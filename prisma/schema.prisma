@@ -1924,6 +1924,8 @@ model Refund {
   providerRefundRef String?      @unique @map("provider_refund_ref")
   processedAt       DateTime?    @map("processed_at") @db.Timestamptz(3)
   failureReason     String?      @map("failure_reason")
+  /// A FAILED refund is still owed until this: it was tried again, the money was found, or staff closed it.
+  failureClosedAt   DateTime?    @map("failure_closed_at") @db.Timestamptz(3)
   createdAt         DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt         DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
 

@@ -17,7 +17,7 @@ import {
 import { requirePlatformAdmin } from "@/lib/auth/session";
 import { db } from "@/lib/db";
 import { formatIstDate, formatIstDateTime } from "@/lib/ist";
-import { kickoffMoveBlocker } from "@/lib/learning/kickoff";
+import { freeCallLeft, kickoffMoveBlocker, refundHeldKickoff } from "@/lib/learning/kickoff";
 import { kickoffState } from "@/lib/learning/kickoff-call";
 import { ACTIVE_ASSIGNMENT_WHERE, mentorBlocker } from "@/lib/learning/mentor-assignments";
 import { formatScore } from "@/lib/learning/marking";
@@ -87,7 +87,14 @@ export default async function AdminProjectsPage({
         },
         projectReviews: { select: runReviewSelect },
         user: { select: { name: true, email: true } },
-        orderItem: { select: { totalMinor: true } },
+        orderItem: {
+          select: {
+            totalMinor: true,
+            refunds: {
+              select: { status: true, createdAt: true, decidedAt: true, failureClosedAt: true },
+            },
+          },
+        },
         mentorAssignments: {
           orderBy: { assignedAt: "desc" },
           select: {
@@ -382,13 +389,26 @@ export default async function AdminProjectsPage({
                           vacant={since !== null}
                           kickoff={
                             !isBeforeCall(run, now) && !mentorMissedKickoff(run)
-                              ? "held"
+                              ? freeCallLeft(run)
+                                ? "ahead"
+                                : "held"
                               : !run.mentorKickoffAt || run.mentorKickoffAt > now
                                 ? "ahead"
                                 : "missed"
                           }
                         />
-                        {kickoffMoveBlocker(run, { isStaff: true }, now) === null ? (
+                        {kickoffMoveBlocker(
+                          run,
+                          {
+                            isStaff: true,
+                            heldByRefund: refundHeldKickoff(
+                              run,
+                              run.orderItem?.refunds ?? [],
+                              run.projectReviews,
+                            ),
+                          },
+                          now,
+                        ) === null ? (
                           <KickoffActions
                             projectInstanceId={run.id}
                             scheduled={run.mentorKickoffAt !== null && run.mentorKickoffAt > now}
@@ -411,7 +431,8 @@ export default async function AdminProjectsPage({
                             </div>
                           </details>
                         ) : null}
-                        {!kickoffPassed && run.studentMissedKickoffAt && !mentorMissedKickoff(run) ? (
+                        {!kickoffPassed &&
+                        Boolean(run.studentMissedKickoffAt) !== Boolean(run.mentorMissedKickoffAt) ? (
                           <details className="text-left">
                             <summary className="cursor-pointer text-sm font-semibold">
                               Correct the report on the earlier kickoff
@@ -419,8 +440,10 @@ export default async function AdminProjectsPage({
                             <div className="mt-2">
                               <KickoffOutcomeButtons
                                 projectInstanceId={run.id}
-                                recorded="STUDENT_ABSENT"
-                                only="MENTOR_ABSENT"
+                                recorded={
+                                  run.studentMissedKickoffAt ? "STUDENT_ABSENT" : "MENTOR_ABSENT"
+                                }
+                                only={run.studentMissedKickoffAt ? "MENTOR_ABSENT" : undefined}
                               />
                             </div>
                           </details>

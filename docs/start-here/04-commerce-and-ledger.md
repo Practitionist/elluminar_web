@@ -461,8 +461,10 @@ time, and the refund rules must read one time only, `mentorKickoffAt`.
 
 **Whether it was held.** After the kickoff time the mentor reports that it was held, or who did not come, and
 staff can correct it (`recordKickoffOutcome`). A mentor waits 15 minutes before reporting the student absent.
-The student and, for a missed one, staff are told. There is no fee for a kickoff. A missed one can get a new
-time (`kickoffMoveBlocker`), and the run keeps the time that was missed:
+The student and, for a missed one, staff are told. There is no fee for a kickoff. A mentor cannot
+report their own absence once a mentor review is completed; staff can. A missed one can get a new
+time (`kickoffMoveBlocker`), and so can one whose time came while a refund was open that was not paid. Staff can
+correct a report also after the new time is set, until that time comes (`earlierCorrection`). For a missed one the run keeps the time that was missed:
 
 - *The mentor did not come* (`mentorMissedKickoffAt`): the full refund is open and work and reviews are closed
   until a kickoff is reported as held. The due date moves by the days from each time to the next.
@@ -479,7 +481,7 @@ never refunded again, also when it was half. A trigger also keeps the live refun
 admin decision is a compare-and-swap
 `REQUESTED -> PROCESSING`. Then `executeRefund` asks Razorpay whether it already holds a refund
 for this id and adopts it if so; otherwise it calls Razorpay with an idempotency key derived from
-the refund id. A definite rejection moves it to FAILED; a timeout, a 5xx or a 409 "still in
+the refund id. A definite rejection moves it to FAILED (below); a timeout, a 5xx or a 409 "still in
 progress" leaves it in PROCESSING. A 409 "different request with the same idempotency key has
 already been processed" is a rejection, but only after one more lookup finds no refund to adopt
 (`refundFailureVerdict` in `src/lib/payments/razorpay.ts`, `executeRefund`). One idempotent
@@ -489,6 +491,18 @@ reversal, restates the order, issues the credit note and notifies. It
 is called from the action, from the `refund.processed` webhook and from the sweeper. If the
 refund's amount is neither the item's total nor half of a project, `finalizeRefund` throws instead of
 posting it.
+
+**A refund that failed is still owed** (`OWED_REFUND_WHERE`) until `Refund.failureClosedAt`. The student is told
+that the money has not gone out, staff that it is owed, and a project waits as for an open request. On the
+Refunds page staff try it again (`retryFailedRefund`): a new row, so a new idempotency key, with the same amount,
+reason and moment of asking. Or they close it because the student keeps what they bought (`closeFailedRefund`).
+A course can also be asked for again, which replaces the failed request. One that failed because the bank had
+already paid the customer is closed at once.
+
+**Never paid twice.** Before a refund is sent, Razorpay's refunded total of the payment is compared with ours. If
+it is higher and none of it is this refund, nothing is sent and it is marked FAILED for staff. If Razorpay did
+send a refund that we had marked FAILED, the `refund.processed` event or the retry finishes it
+(`adoptSentRefund`); if a newer refund or a lost dispute took its place, nothing is posted and staff are told.
 
 **Subscriptions.** Confirmation looks the row up by provider subscription reference, checks the
 user, and moves `INCOMPLETE -> ACTIVE` using the period Razorpay reports, once Razorpay says `active`. An

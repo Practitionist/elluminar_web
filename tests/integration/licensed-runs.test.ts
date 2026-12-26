@@ -386,6 +386,38 @@ describe("one seat pays for one enrolment and one mentored run", () => {
     expect(await db.projectInstance.count({ where: { userId: ctx.learner.id } })).toBe(2);
   });
 
+  it("a run stays used when its kickoff got a later time after it had started", async () => {
+    for (const how of ["free call", "review given"] as const) {
+      const ctx = await seatedLearner();
+      await kickedOff(ctx, ctx.run, 2);
+      if (how === "free call") {
+        await db.projectInstance.update({
+          where: { id: ctx.run.id },
+          data: { studentMissedKickoffAt: new Date(Date.now() - DAY) },
+        });
+      } else {
+        const assignment = await db.mentorAssignment.findFirstOrThrow({
+          where: { projectInstanceId: ctx.run.id },
+        });
+        await db.projectReview.create({
+          data: {
+            projectInstanceId: ctx.run.id,
+            reviewerId: ctx.mentor.id,
+            mentorAssignmentId: assignment.id,
+            kind: "MENTOR_CHECKPOINT",
+            status: "COMPLETED",
+            decision: "APPROVED",
+            completedAt: new Date(),
+          },
+        });
+      }
+      await loseAndRegain(ctx);
+      const again = await ctx.enrolSeats([ctx.seat.id]);
+      expect(again?.data).toMatchObject({ runsUsedUp: [ctx.project.title] });
+      expect(await db.projectInstance.count({ where: { userId: ctx.learner.id } })).toBe(1);
+    }
+  });
+
   it("passing seats on never starts more mentored runs than the licence has seats", async () => {
     const ctx = await seatedLearner();
     await db.orgLicense.update({ where: { id: ctx.license.id }, data: { seats: 1 } });

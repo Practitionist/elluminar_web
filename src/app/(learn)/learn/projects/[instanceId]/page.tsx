@@ -17,12 +17,14 @@ import { kickoffState } from "@/lib/learning/kickoff-call";
 import { vacancyOptionText } from "@/lib/learning/mentor-assignments";
 import {
   hasOpenRefund,
+  OWED_REFUND_WHERE,
   isBeforeKickoff,
   isStartedRun,
   vacantSince,
   workNotOpenReason,
 } from "@/lib/learning/project-runs";
 import { attemptsAllowed, isStepDone, loadRunProgress } from "@/lib/learning/review-rounds";
+import { formatMoney } from "@/lib/money";
 import { isStorageConfigured } from "@/lib/storage";
 import { parseUuidParam } from "@/lib/route-params";
 
@@ -158,6 +160,9 @@ export default async function ProjectWorkspacePage({
               ? "Every step is done. Your mentor gives the final marking next."
               : STATUS_HINT[instance.status]));
   const refundOpen = paidItem ? await hasOpenRefund(db, paidItem.id) : false;
+  const owedRefund = refundOpen
+    ? await db.refund.findFirst({ where: { orderItemId: paidItem!.id, ...OWED_REFUND_WHERE } })
+    : null;
   const submissionsByMilestone = new Map<string, typeof instance.milestoneSubmissions>();
   for (const s of instance.milestoneSubmissions) {
     const list = submissionsByMilestone.get(s.milestoneId) ?? [];
@@ -225,8 +230,9 @@ export default async function ProjectWorkspacePage({
           ) : null}
           {refundOpen ? (
             <p className="text-muted-foreground mt-3 text-sm">
-              You&apos;ve asked for a refund. We&apos;ll decide it before work on this project goes
-              on.
+              {owedRefund
+                ? `Your refund of ${formatMoney(owedRefund.amountMinor, owedRefund.currency)} is approved, but the money has not gone out yet. We're working on it, and you don't have to do anything. The project waits until this is settled.`
+                : "You've asked for a refund. We'll decide it before work on this project goes on."}
             </p>
           ) : paidItem && refund && refundTerms && refund.why !== "OVER" ? (
             <div className="mt-3 flex flex-wrap items-center gap-3">

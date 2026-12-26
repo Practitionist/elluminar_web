@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { recordKickoffOutcome } from "@/actions/kickoff";
 import { cancelKickoff, replaceMentor, rescheduleKickoff } from "@/actions/mentor";
 import { reviewMilestoneSubmission, submitMilestone } from "@/actions/project-work";
-import { decideRefund, requestRefund } from "@/actions/refunds";
+import { decideRefund, requestRefund, settleFailedRefund } from "@/actions/refunds";
 import { issueInvoice } from "@/lib/commerce/invoices";
 import { postLedgerTransaction } from "@/lib/commerce/ledger";
 import { ledgerKeys, saleRecipe } from "@/lib/commerce/ledger-recipes";
@@ -92,8 +92,14 @@ const ask = (ctx: Sold, expectedMinor?: string) => {
 const latestRefund = (ctx: Sold) =>
   db.refund.findFirstOrThrow({
     where: { orderItemId: ctx.item.id },
-    orderBy: { createdAt: "desc" },
+    // A new attempt keeps the moment of asking, so the newest row is told by its id.
+    orderBy: { id: "desc" },
   });
+const settle = (ctx: Sold, refundId: string, step: "RETRY" | "CLOSE") => {
+  actAs(ctx.admin);
+  return settleFailedRefund({ refundId, step });
+};
+const told = (userId: string, title: string) => db.notification.count({ where: { userId, title } });
 const approve = (ctx: Sold, refundId: string) => {
   actAs(ctx.admin);
   return decideRefund({ refundId, decision: "APPROVED" });
@@ -326,15 +332,108 @@ describe("a half refund that goes wrong", () => {
     expect(await books(ctx)).toEqual(HALF_SALE);
   });
 
-  it("changes nothing when the provider refuses, and can be asked for again", async () => {
+  it("stays owed when the provider refuses, and goes out as it was asked for", async () => {
     const ctx = await sold();
+    await handIn(ctx);
     await ask(ctx);
+    const first = await latestRefund(ctx);
     fakeProvider.refundBehaviour = "reject";
     expect((await approve(ctx, (await latestRefund(ctx)).id))?.serverError).toContain("declined");
     expect(await books(ctx)).toEqual(WHOLE_SALE);
-    expect((await run(ctx)).status).toBe("IN_PROGRESS");
+    expect(await told(ctx.learner.id, "Your refund has not gone out yet")).toBe(1);
+    expect(await told(ctx.admin.id, "A refund did not go out")).toBe(1);
+    // The project waits, as for an open request, and nothing can take the half away.
+    expect((await review(ctx))?.serverError).toContain("refund open");
+    expect((await ask(ctx))?.serverError).toContain("already open");
+
     fakeProvider.refundBehaviour = "accept";
-    expect(await refunded(ctx)).toMatchObject({ status: "PROCESSED", amountMinor: HALF });
+    const again = await Promise.all([
+      settle(ctx, first.id, "RETRY"),
+      settle(ctx, first.id, "RETRY"),
+    ]);
+    expect(again.filter((r) => r?.serverError)).toHaveLength(1);
+    const second = await latestRefund(ctx);
+    expect(second.id).not.toBe(first.id);
+    expect(second).toMatchObject({
+      status: "PROCESSED",
+      amountMinor: HALF,
+      kind: "PARTIAL",
+      reason: "STARTED_NOT_REVIEWED",
+      createdAt: first.createdAt,
+    });
+    expect(await db.refund.count()).toBe(2);
+    expect(await books(ctx)).toEqual(HALF_SALE);
+  });
+
+  it("is closed by staff when the student keeps the project, which then goes on", async () => {
+    const ctx = await sold();
+    const refund = await refunded(ctx);
+    await deliverWebhook(refundEvent(ctx, "failed", refund), "evt_half_failed_closed");
+    await db.refund.update({ where: { id: refund.id }, data: { processedAt: inDays(-9) } });
+    await db.mentorAssignment.update({
+      where: { id: ctx.assignment.id },
+      data: { unassignedAt: inDays(-8) },
+    });
+    expect((await settle(ctx, refund.id, "CLOSE"))?.serverError).toBeUndefined();
+    // The days the refund took do not count as days without a mentor.
+    expect(await share(ctx)).toBe("HALF");
+    expect((await handIn(ctx))?.serverError).toBeUndefined();
+    expect((await settle(ctx, refund.id, "RETRY"))?.serverError).toContain("already settled");
+  });
+
+  it("is finished, not sent again, when the money went out after we marked it failed", async () => {
+    for (const how of ["webhook", "retry"] as const) {
+      const ctx = await sold();
+      await ask(ctx);
+      const { id } = await latestRefund(ctx);
+      await db.refund.update({ where: { id }, data: { status: "FAILED", decidedAt: new Date() } });
+      const sent = await fakeProvider.refund({
+        providerPaymentRef: `pay_${ctx.item.id}`,
+        amountMinor: HALF,
+        refundId: id,
+      });
+      const calls = fakeProvider.refundCalls;
+      if (how === "webhook") {
+        const event = refundEvent(ctx, "processed", { id, providerRefundRef: sent.providerRefundRef });
+        for (const n of [1, 2]) await deliverWebhook(event, `evt_late_processed_${n}`);
+      } else {
+        expect((await settle(ctx, id, "RETRY"))?.data?.status).toBe("processed");
+      }
+      expect(fakeProvider.refundCalls).toBe(calls);
+      expect(await latestRefund(ctx)).toMatchObject({
+        status: "PROCESSED",
+        providerRefundRef: sent.providerRefundRef,
+      });
+      expect(await books(ctx)).toEqual(HALF_SALE);
+      expect(await told(ctx.admin.id, "A customer may have been refunded twice")).toBe(0);
+    }
+  });
+
+  it("tells staff when a failed refund is paid after a newer one took its place", async () => {
+    const ctx = await sold();
+    await ask(ctx);
+    const first = await latestRefund(ctx);
+    fakeProvider.refundBehaviour = "reject";
+    await approve(ctx, first.id);
+    fakeProvider.refundBehaviour = "accept";
+    await settle(ctx, first.id, "RETRY");
+    await deliverWebhook(
+      refundEvent(ctx, "processed", { id: first.id, providerRefundRef: "rfnd_late" }),
+      "evt_paid_twice",
+    );
+    expect(await told(ctx.admin.id, "A customer may have been refunded twice")).toBe(1);
+    expect(await books(ctx)).toEqual(HALF_SALE);
+  });
+
+  it("is not sent while Razorpay shows more refunded than our books", async () => {
+    const ctx = await sold();
+    await ask(ctx);
+    fakeProvider.dashboardRefundedMinor = 100n;
+    const { id } = await latestRefund(ctx);
+    expect((await approve(ctx, id))?.serverError).toContain("more refunded");
+    expect(fakeProvider.refundCalls).toBe(0);
+    expect(await latestRefund(ctx)).toMatchObject({ status: "FAILED", failureClosedAt: null });
+    expect(await told(ctx.admin.id, "A refund did not go out")).toBe(1);
   });
 
   it("that fails at the bank later puts back exactly the half it took", async () => {
@@ -345,12 +444,29 @@ describe("a half refund that goes wrong", () => {
     }
     expect(await books(ctx)).toEqual(WHOLE_SALE);
     expect((await run(ctx)).status).toBe("IN_PROGRESS");
-    expect((await db.order.findUniqueOrThrow({ where: { id: ctx.item.orderId } })).status).toBe(
-      "PAID",
-    );
+    expect(await db.order.findUniqueOrThrow({ where: { id: ctx.item.orderId } })).toMatchObject({
+      status: "PAID",
+    });
     expect(await db.invoice.count({ where: { kind: "CREDIT_NOTE", voidedAt: null } })).toBe(0);
-    expect(await refunded(ctx)).toMatchObject({ amountMinor: HALF });
+    // More than 7 days without a mentor would be a full refund. The half that failed stays a half.
+    await db.mentorAssignment.update({
+      where: { id: ctx.assignment.id },
+      data: { unassignedAt: inDays(-8) },
+    });
+    expect((await ask(ctx))?.serverError).toContain("already open");
+    expect((await settle(ctx, refund.id, "RETRY"))?.serverError).toBeUndefined();
+    expect(await latestRefund(ctx)).toMatchObject({ status: "PROCESSED", amountMinor: HALF });
     expect(await books(ctx)).toEqual(HALF_SALE);
+  });
+
+  it("a full refund from before the kickoff stays full when it fails after it", async () => {
+    const ctx = await sold(2);
+    const refund = await refunded(ctx);
+    await deliverWebhook(refundEvent(ctx, "failed", refund), "evt_full_failed");
+    await passKickoff(ctx);
+    expect((await settle(ctx, refund.id, "RETRY"))?.serverError).toBeUndefined();
+    expect(await latestRefund(ctx)).toMatchObject({ status: "PROCESSED", amountMinor: PAID });
+    expect(await books(ctx)).toEqual(NOTHING);
   });
 
   it("a dispute lost afterwards takes back the other half, once", async () => {
@@ -369,6 +485,11 @@ describe("a half refund that goes wrong", () => {
     expect(await books(ctx)).toEqual(HALF_SALE);
     expect((await run(ctx)).status).toBe("REFUNDED");
     expect((await ask(ctx))?.serverError).toBeDefined();
+    // Staff are told what is owed, and can only send it.
+    expect(await told(ctx.admin.id, "A refund did not go out")).toBe(1);
+    expect((await settle(ctx, refund.id, "CLOSE"))?.serverError).toContain("only be refunded");
+    expect((await settle(ctx, refund.id, "RETRY"))?.serverError).toBeUndefined();
+    expect(await books(ctx)).toEqual(NOTHING);
   });
 
   it("a dispute lost for all of the payment is left to staff", async () => {
@@ -419,6 +540,34 @@ describe("a kickoff the mentor missed", () => {
     expect(await share(ctx)).toBe("FULL");
     expect((await newTime(ctx, "mentor", 2))?.serverError).toBeUndefined();
     expect(await share(ctx)).toBe("FULL");
+  });
+
+  it("is not for a mentor to report after a review, but staff still can", async () => {
+    const ctx = await sold();
+    await handIn(ctx);
+    await review(ctx);
+    expect((await report(ctx, "mentor", "MENTOR_ABSENT"))?.serverError).toContain("review has been given");
+    expect(await share(ctx)).toBe("NONE");
+    expect((await report(ctx, "admin", "MENTOR_ABSENT"))?.serverError).toBeUndefined();
+    expect(await share(ctx)).toBe("FULL");
+  });
+
+  it("was wrongly reported: staff correct it before the new call", async () => {
+    for (const truth of ["HELD", "STUDENT_ABSENT"] as const) {
+      const ctx = await sold();
+      const before = await run(ctx);
+      await report(ctx, "admin", "MENTOR_ABSENT");
+      await newTime(ctx, "mentor", 3);
+      expect((await report(ctx, "admin", truth))?.serverError).toBeUndefined();
+      expect(await share(ctx)).toBe("HALF");
+      const after = await run(ctx);
+      expect(after.dueAt).toEqual(before.dueAt);
+      expect(after).toMatchObject(
+        truth === "HELD"
+          ? { kickoffOutcome: "HELD", mentorKickoffAt: before.mentorKickoffAt }
+          : { kickoffOutcome: null, studentMissedKickoffAt: before.mentorKickoffAt },
+      );
+    }
   });
 
   it("is refunded in full, and nothing can change the amount while the request is open", async () => {
@@ -480,6 +629,26 @@ describe("a kickoff the student missed", () => {
     expect(await share(ctx)).toBe("HALF");
   });
 
+  it("can be with a new mentor, for whom the due date and refund stay too", async () => {
+    const ctx = await sold();
+    await report(ctx, "mentor", "STUDENT_ABSENT");
+    const user = await createUser();
+    const profile = await db.mentorProfile.create({
+      data: { userId: user.id, headline: "Other", status: "ACTIVE" },
+    });
+    const { dueAt } = await run(ctx);
+    actAs(ctx.admin);
+    const replaced = await replaceMentor({
+      projectInstanceId: ctx.id,
+      mentorProfileId: profile.id,
+      reason: "UNAVAILABLE",
+      kickoffAt: inDays(2),
+    });
+    expect(replaced?.serverError).toBeUndefined();
+    expect((await run(ctx)).dueAt).toEqual(dueAt);
+    expect(await share(ctx)).toBe("HALF");
+  });
+
   it("does not reopen the refund when staff cancel the free call", async () => {
     const ctx = await sold();
     await report(ctx, "mentor", "STUDENT_ABSENT");
@@ -499,5 +668,21 @@ describe("a kickoff the student missed", () => {
     expect((await report(ctx, "admin", "MENTOR_ABSENT"))?.serverError).toBeUndefined();
     expect(await share(ctx)).toBe("FULL");
     expect((await run(ctx)).dueAt!.getTime()).toBeGreaterThan(dueAt!.getTime());
+  });
+});
+
+describe("a kickoff that a refund request kept from taking place", () => {
+  it("gets a new time from staff once the request is rejected, and the full refund with it", async () => {
+    const ctx = await sold(1);
+    await ask(ctx);
+    const { id } = await latestRefund(ctx);
+    await db.refund.update({ where: { id }, data: { createdAt: inDays(-1) } });
+    await passKickoff(ctx);
+    actAs(ctx.admin);
+    await decideRefund({ refundId: id, decision: "REJECTED" });
+    expect((await newTime(ctx, "mentor", 3))?.serverError).toContain("Report what happened first");
+    expect((await newTime(ctx, "admin", 3))?.serverError).toBeUndefined();
+    expect(await share(ctx)).toBe("FULL");
+    expect((await run(ctx)).dueAt!.getTime()).toBeGreaterThan(inDays(16).getTime());
   });
 });

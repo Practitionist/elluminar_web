@@ -23,6 +23,7 @@ import { itemLine, restateOrder, reverseOrderItem } from "@/lib/commerce/sale-re
 import { db } from "@/lib/db";
 import { formatIstDateTime } from "@/lib/ist";
 import { revokeCourseAccess } from "@/lib/learning/access-grants";
+import { OWED_REFUND_WHERE } from "@/lib/learning/project-runs";
 import { formatMoney } from "@/lib/money";
 import { notifyStaff, notifyStaffDaily } from "@/lib/observability/staff-notice";
 import {
@@ -332,6 +333,10 @@ export async function reverseSale(
       decidedAt: new Date(),
       note: "This payment has already been returned to you after a dispute.",
     },
+  });
+  await tx.refund.updateMany({
+    where: { paymentId: payment.id, ...OWED_REFUND_WHERE },
+    data: { failureClosedAt: new Date() },
   });
 
   let mandateToCancel: string | undefined;

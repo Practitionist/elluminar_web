@@ -200,6 +200,13 @@ export const razorpayProvider: PaymentProvider = {
     return match ? toProviderRefund(match) : null;
   },
 
+  async fetchRefundedMinor({ providerPaymentRef }) {
+    const payment = await bounded("payments.fetch", () =>
+      razorpay().payments.fetch(providerPaymentRef),
+    );
+    return BigInt(payment.amount_refunded ?? 0);
+  },
+
   async fetchDisputeFacts({ providerDisputeRef, providerPaymentRef }) {
     const [dispute, payment] = await Promise.all([
       bounded("disputes.fetch", () => razorpay().disputes.fetch(providerDisputeRef)),

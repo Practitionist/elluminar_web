@@ -98,6 +98,7 @@ export default async function OrdersPage() {
               const openRefund = item.refunds.find((r) =>
                 ["REQUESTED", "APPROVED", "PROCESSING"].includes(r.status),
               );
+              const owedRefund = item.refunds.find((r) => r.status === "FAILED" && !r.failureClosedAt);
               const processedRefund = item.refunds.find((r) => r.status === "PROCESSED");
               const run = item.projectInstances[0];
               const refund = run ? projectRefund(run, now) : null;
@@ -108,7 +109,7 @@ export default async function OrdersPage() {
                 item.fulfillmentStatus === "FULFILLED" &&
                 !openRefund &&
                 (item.itemType === "PROJECT"
-                  ? refund !== null && refund.share !== "NONE"
+                  ? !owedRefund && refund !== null && refund.share !== "NONE"
                   : Boolean(item.refundableUntil && item.refundableUntil > now));
 
               return (
@@ -121,7 +122,9 @@ export default async function OrdersPage() {
                     <div className="text-xs text-muted-foreground">
                       {item.itemType === "PROJECT"
                         ? // Said only while it can still be acted on.
-                          item.fulfillmentStatus === "FULFILLED" && item.totalMinor > 0n && !openRefund
+                          item.fulfillmentStatus === "FULFILLED" && item.totalMinor > 0n &&
+                            !openRefund &&
+                            !owedRefund
                           ? terms
                           : null
                         : item.refundableUntil
@@ -137,6 +140,12 @@ export default async function OrdersPage() {
                           ? `${formatMoney(processedRefund.amountMinor)} refunded`
                           : "refunded"}
                       </Pill>
+                    )}
+                    {owedRefund && !openRefund && (
+                      <span className="max-w-56 text-xs">
+                        Your refund of {formatMoney(owedRefund.amountMinor)} has not gone out yet.
+                        We&apos;re working on it, and you don&apos;t have to do anything.
+                      </span>
                     )}
                     {openRefund && (
                       <Pill tone={REFUND_STATUS_TONE[openRefund.status] ?? "distinction"}>

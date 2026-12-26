@@ -2,6 +2,7 @@ import { StatCard } from "@/components/dashboard/stat-card";
 import { Pill } from "@/components/shared";
 import { requireStudioTenant } from "@/lib/auth/session";
 import { sellerCommissionBps } from "@/lib/commerce/commission";
+import { soldItems } from "@/lib/commerce/dispute-hold";
 import { payoutPositions, SELLER_PAYOUT_WAIT_DAYS } from "@/lib/commerce/payout-eligibility";
 import { getPlatformSettings } from "@/lib/commerce/pricing";
 import { db } from "@/lib/db";
@@ -56,6 +57,16 @@ export default async function EarningsPage({
     _sum: { totalMinor: true, sellerEarningsMinor: true },
     _count: { _all: true },
   });
+  // A half refunded project is still sold by the half that was kept.
+  const halves = await soldItems(db, {
+    sellerOrganizationId: tenant.id,
+    fulfillmentStatus: "REFUNDED",
+  });
+  const grossMinor = halves.reduce((sum, h) => sum + h.sale.totalMinor, totals._sum.totalMinor ?? 0n);
+  const netMinor = halves.reduce(
+    (sum, h) => sum + (h.sale.sellerEarningsMinor ?? 0n),
+    totals._sum.sellerEarningsMinor ?? 0n,
+  );
 
   return (
     <div className="space-y-8">
@@ -73,16 +84,16 @@ export default async function EarningsPage({
         <StatCard
           icon="billing"
           label="Gross sales"
-          value={formatMoney(totals._sum?.totalMinor ?? 0n)}
+          value={formatMoney(grossMinor)}
           tone="info"
         />
         <StatCard
           icon="payouts"
           label="Net earnings"
-          value={formatMoney(totals._sum?.sellerEarningsMinor ?? 0n)}
+          value={formatMoney(netMinor)}
           tone="success"
         />
-        <StatCard icon="orders" label="Items sold" value={totals._count?._all ?? 0} tone="distinction" />
+        <StatCard icon="orders" label="Items sold" value={totals._count._all + halves.length} tone="distinction" />
       </div>
 
       <div>

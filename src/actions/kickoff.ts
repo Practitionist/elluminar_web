@@ -6,8 +6,13 @@ import { z } from "zod";
 import { writeAudit } from "@/lib/audit";
 import { isPlatformAdmin } from "@/lib/auth/roles";
 import { db } from "@/lib/db";
-import { formatIstDateTime } from "@/lib/ist";
-import { kickoffManagerWhere, kickoffMentorWhere, promisedKickoffAt } from "@/lib/learning/kickoff";
+import { formatIstDate, formatIstDateTime } from "@/lib/ist";
+import {
+  earlierCorrection,
+  kickoffManagerWhere,
+  kickoffMentorWhere,
+  promisedKickoffAt,
+} from "@/lib/learning/kickoff";
 import { kickoffState, outcomeBlocker } from "@/lib/learning/kickoff-call";
 import {
   DAY_MS,
@@ -15,7 +20,6 @@ import {
   isBeforeCall,
   isStartedRun,
   lockRun,
-  mentorMissedKickoff,
   runStateSelect,
   vacancyDays,
 } from "@/lib/learning/project-runs";
@@ -25,6 +29,8 @@ import { ActionError, authActionClient } from "@/lib/safe-action";
 import { KICKOFF_OUTCOMES, kickoffOutcomeSchema } from "@/lib/validation/mentor";
 
 /** The kickoff call. Its assigned mentor and staff use the same actions; everyone else finds no project. */
+
+const KICKOFF_REPORTED = "project.kickoff.reported";
 
 const NOT_YOURS = "There is no project in progress here that you can arrange the kickoff of.";
 
@@ -139,11 +145,23 @@ export const recordKickoffOutcome = authActionClient
         );
       }
       const beforeCall = isBeforeCall(run, now);
-      // Staff learnt that the mentor, not the student, missed the kickoff that the coming one replaces.
-      const earlier =
-        isStaff && beforeCall && outcome === "MENTOR_ABSENT" && !mentorMissedKickoff(run)
-          ? run.studentMissedKickoffAt
-          : null;
+      // Before the coming call, staff can only mean the missed one that it replaces.
+      const earlier = isStaff && beforeCall ? earlierCorrection(run, outcome) : null;
+      if (earlier?.was === "MENTOR_ABSENT") {
+        const absences = await tx.auditLog.count({
+          where: {
+            entityType: "ProjectInstance",
+            entityId: run.id,
+            action: KICKOFF_REPORTED,
+            changes: { some: { field: "kickoffOutcome", after: "MENTOR_ABSENT" } },
+          },
+        });
+        if (absences > 1) {
+          throw new ActionError(
+            "The mentor was reported absent more than once, so it isn't clear which report is wrong.",
+          );
+        }
+      }
       const blocked = earlier
         ? null
         : outcomeBlocker({ mentorKickoffAt: run.mentorKickoffAt, beforeCall }, outcome, now);
@@ -162,26 +180,41 @@ export const recordKickoffOutcome = authActionClient
         if (onDuty === 0) {
           throw new ActionError("You became the mentor after the kickoff. Our team reports on it.");
         }
+        // It opens the full refund, so after a paid review a mentor cannot do that alone.
+        if (outcome === "MENTOR_ABSENT") {
+          const reviewed = await tx.projectReview.count({
+            where: {
+              projectInstanceId: run.id,
+              kind: { not: "AI_FIRST_PASS" },
+              status: "COMPLETED",
+            },
+          });
+          if (reviewed > 0) {
+            throw new ActionError(
+              "A review has been given since the kickoff. Contact our team if you were not there.",
+            );
+          }
+        }
       }
       if (!earlier && run.kickoffOutcome === outcome) throw new ActionError("That is already on record.");
       const next = earlier ? await promisedKickoffAt(tx, run) : null;
+      const dueAt =
+        earlier && run.dueAt && next
+          ? new Date(
+              run.dueAt.getTime() + earlier.days * vacancyDays(earlier.missedAt, next) * DAY_MS,
+            )
+          : run.dueAt;
       const saved = await tx.projectInstance.updateMany({
         where: {
           id: run.id,
           status: run.status,
           kickoffOutcome: run.kickoffOutcome,
+          mentorKickoffAt: run.mentorKickoffAt,
+          mentorMissedKickoffAt: run.mentorMissedKickoffAt,
           studentMissedKickoffAt: run.studentMissedKickoffAt,
         },
         data: earlier
-          ? {
-              mentorMissedKickoffAt: earlier,
-              studentMissedKickoffAt: null,
-              // The new time was set without giving the lost days back.
-              dueAt:
-                run.dueAt && next
-                  ? new Date(run.dueAt.getTime() + vacancyDays(earlier, next) * DAY_MS)
-                  : run.dueAt,
-            }
+          ? { ...earlier.data, dueAt }
           : { kickoffOutcome: outcome },
       });
       if (saved.count !== 1) {
@@ -191,11 +224,11 @@ export const recordKickoffOutcome = authActionClient
         actorUserId: user.id,
         actorKind: isStaff ? "ADMIN" : "USER",
         organizationId: run.organizationId,
-        action: "project.kickoff.reported",
+        action: KICKOFF_REPORTED,
         entityType: "ProjectInstance",
         entityId: run.id,
         changes: earlier
-          ? [{ field: "earlierKickoffOutcome", before: "STUDENT_ABSENT", after: outcome }]
+          ? [{ field: "earlierKickoffOutcome", before: earlier.was, after: outcome }]
           : [{ field: "kickoffOutcome", before: run.kickoffOutcome, after: outcome }],
       });
       const paid = (run.orderItem?.totalMinor ?? 0n) > 0n;
@@ -206,12 +239,21 @@ export const recordKickoffOutcome = authActionClient
           : ` You get one free new call, and your mentor or our team sets the time. Your due date${paid ? " and your refund" : ""} stay as they are.`,
         MENTOR_ABSENT: ` We're sorry. You'll get a new call, and your due date moves by the time you lose. Work waits until it has been held.${paid ? " Until then you can ask for a full refund." : ""}`,
       }[outcome];
+      // The coming call is set already, so what it is for has changed.
+      const correction = {
+        HELD: " So the new call is off.",
+        STUDENT_ABSENT: " The new call that is set is your one free one.",
+        MENTOR_ABSENT: whatNow,
+      }[outcome];
+      const news = earlier
+        ? `${correction}${dueAt ? ` Your due date is now ${formatIstDate(dueAt)}.` : ""}`
+        : whatNow;
       await tx.notification.create({
         data: {
           userId: run.userId,
           category: "PROJECT",
           title: outcome === "HELD" ? "Your kickoff is on record" : "Your kickoff did not take place",
-          body: `On record for “${run.project.title}”: ${KICKOFF_OUTCOMES[outcome].toLowerCase()}.${whatNow} If that isn't right, contact support.`,
+          body: `On record for “${run.project.title}”: ${KICKOFF_OUTCOMES[outcome].toLowerCase()}.${news} If that isn't right, contact support.`,
           actionUrl: `/learn/projects/${run.id}`,
         },
       });

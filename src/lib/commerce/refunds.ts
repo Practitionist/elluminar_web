@@ -2,17 +2,28 @@ import "server-only";
 
 import * as Sentry from "@sentry/nextjs";
 
-import { refundHold } from "@/lib/commerce/dispute-hold";
+import type { Prisma } from "@/generated/prisma/client";
+import { writeAudit } from "@/lib/audit";
+import { lockPayment, refundHold } from "@/lib/commerce/dispute-hold";
 import { stopLostDisputeForStaff } from "@/lib/commerce/disputes";
 import { issueCreditNote } from "@/lib/commerce/invoices";
 import { ledgerKeys, splitSale } from "@/lib/commerce/ledger-recipes";
 import { halfRefundMinor } from "@/lib/commerce/project-refund";
 import { itemLine, restateOrder, reverseOrderItem } from "@/lib/commerce/sale-reversal";
 import { db } from "@/lib/db";
+import {
+  isBeforeKickoff,
+  lockRun,
+  OWED_REFUND_WHERE,
+  runStateSelect,
+} from "@/lib/learning/project-runs";
 import { formatMoney } from "@/lib/money";
+import { notifyStaff } from "@/lib/observability/staff-notice";
 import { createRunReporter } from "@/lib/observability/throttled-capture";
 import { getPaymentProvider } from "@/lib/payments";
 import { ProviderRejectedError, type ProviderRefund } from "@/lib/payments/provider";
+
+type Tx = Prisma.TransactionClient;
 
 /**
  * Refund execution. A refund that has been approved sits in PROCESSING until
@@ -25,6 +36,10 @@ import { ProviderRejectedError, type ProviderRefund } from "@/lib/payments/provi
  *
  * A timeout or 5xx from the provider is NOT a refusal: the refund may exist on
  * their side. The row stays in PROCESSING and the sweeper resolves it.
+ *
+ * FAILED is final for a row, but the money is still owed (`OWED_REFUND_WHERE`) until `failureClosedAt`: staff try
+ * again (`retryFailedRefund`), it turns out to have been sent (`adoptSentRefund`), or staff close it. Another
+ * attempt is a new row, so a new idempotency key, that keeps the amount, the reason and when it was asked for.
  */
 
 export type RefundExecution =
@@ -80,10 +95,28 @@ export async function executeRefund(
         }
         if (hold?.outcome === "bank-paid") {
           const reason = "The bank has already returned this payment to the customer in a dispute.";
-          await markRefundFailed(refund.id, reason);
+          await failRefund(refund.id, reason, { owed: false });
           return { status: "failed", reason };
         }
-        providerRefund = await provider.refund({
+        if (await providerRefundedMore(refund, ref)) {
+          // Either our own earlier request that the lookup missed, or money that our books do not know.
+          providerRefund = await provider.findRefund({
+            providerPaymentRef: ref,
+            refundId: refund.id,
+          });
+          if (!providerRefund) {
+            const reason =
+              "Not sent: Razorpay shows more refunded on this payment than our books. Check it in the Razorpay dashboard before you try again.";
+            await failRefund(refund.id, reason);
+            Sentry.captureMessage("refund stopped: the provider has refunded more than our books", {
+              level: "error",
+              tags: { area: "refund" },
+              extra: { refundId: refund.id, paymentId: refund.paymentId },
+            });
+            return { status: "failed", reason };
+          }
+        }
+        providerRefund ??= await provider.refund({
           providerPaymentRef: ref,
           amountMinor: refund.amountMinor,
           refundId: refund.id,
@@ -117,7 +150,7 @@ export async function executeRefund(
         }
       }
       if (!existing) {
-        await markRefundFailed(refund.id, err.message);
+        await failRefund(refund.id, err.message);
         if (err.reason === "idempotency-key-reused") {
           Sentry.captureMessage("refund refused: its idempotency key was already used", {
             level: "error",
@@ -130,7 +163,7 @@ export async function executeRefund(
       providerRefund = existing;
     }
     if (providerRefund.status === "failed") {
-      await markRefundFailed(refund.id, "The provider reported the refund as failed.");
+      await failRefund(refund.id, "The provider reported the refund as failed.");
       return { status: "failed", reason: "The payment provider could not process this refund." };
     }
   }
@@ -147,13 +180,314 @@ function reportModeMismatch(refundId: string, onUnknownOutcome?: (err: unknown) 
   else Sentry.captureException(err, { tags: { area: "refund" }, extra: { refundId } });
 }
 
-/** PROCESSING → FAILED. Nothing was reversed while PROCESSING, so nothing is restored. */
-async function markRefundFailed(refundId: string, failureReason: string) {
-  await db.refund.updateMany({
-    where: { id: refundId, status: "PROCESSING" },
-    data: { status: "FAILED", failureReason: failureReason.slice(0, 500) },
+/**
+ * Whether the provider has refunded more on the payment than our finished refunds, and others of ours that are on
+ * their way, add up to. The provider is asked first, so a refund that finishes meanwhile only adds to our side.
+ */
+async function providerRefundedMore(
+  refund: { id: string; paymentId: string },
+  providerPaymentRef: string,
+): Promise<boolean> {
+  const theirs = await getPaymentProvider().fetchRefundedMinor({ providerPaymentRef });
+  const ours = await db.refund.aggregate({
+    where: {
+      paymentId: refund.paymentId,
+      id: { not: refund.id },
+      status: { in: ["PROCESSED", "PROCESSING"] },
+    },
+    _sum: { amountMinor: true },
+  });
+  return theirs > (ours._sum.amountMinor ?? 0n);
+}
+
+/**
+ * PROCESSING → FAILED. Nothing was reversed while PROCESSING, so nothing is restored. `owed` is false when the
+ * customer has the money already.
+ */
+export async function failRefund(
+  refundId: string,
+  failureReason: string,
+  opts: { owed?: boolean; providerRefundRef?: string } = {},
+) {
+  const { owed = true, providerRefundRef } = opts;
+  await db.$transaction(async (tx) => {
+    const failed = await tx.refund.updateMany({
+      where: { id: refundId, status: "PROCESSING" },
+      data: {
+        status: "FAILED",
+        failureReason: failureReason.slice(0, 500),
+        providerRefundRef,
+        failureClosedAt: owed ? undefined : new Date(),
+      },
+    });
+    if (failed.count === 1 && owed) await announceFailedRefund(tx, refundId);
   });
   Sentry.logger.info("refund failed at provider", { refundId });
+}
+
+/** Tells the student that the money has not gone out, and staff that it is owed. */
+export async function announceFailedRefund(tx: Tx, refundId: string) {
+  const refund = await tx.refund.findUniqueOrThrow({
+    where: { id: refundId },
+    include: {
+      orderItem: { select: { titleSnapshot: true, itemType: true } },
+      payment: { select: { order: { select: { userId: true, orderNo: true } } } },
+    },
+  });
+  const amount = formatMoney(refund.amountMinor, refund.currency);
+  const { order } = refund.payment;
+  if (order) {
+    await tx.notification.create({
+      data: {
+        userId: order.userId,
+        category: "REFUND",
+        title: "Your refund has not gone out yet",
+        body: `We approved your refund of ${amount}${refund.orderItem ? ` for “${refund.orderItem.titleSnapshot}”` : ""}, but the payment company could not send it. We're working on it, and you don't have to do anything.${refund.orderItem?.itemType === "PROJECT" ? " The amount stays as it was when you asked. Your project waits until this is settled." : ""}`,
+        actionUrl: "/learn/orders",
+      },
+    });
+  }
+  await notifyStaff(tx, {
+    category: "REFUND",
+    title: "A refund did not go out",
+    body: `${amount} is still owed${order ? ` on order #${order.orderNo}` : ""}${refund.orderItem ? ` for “${refund.orderItem.titleSnapshot}”` : ""}. Try it again on the Refunds page.`,
+    actionUrl: "/admin/refunds",
+  });
+}
+
+type FailedRefund = Prisma.RefundGetPayload<object>;
+
+/** The refunds of the same thing: the order item, or the payment when it bought nothing. */
+const sameTarget = (refund: Pick<FailedRefund, "paymentId" | "orderItemId">) => ({
+  paymentId: refund.paymentId,
+  orderItemId: refund.orderItemId,
+});
+
+/** Closes a failed refund and puts a new attempt in PROCESSING in its place. The caller holds the payment's lock. */
+async function nextAttempt(
+  tx: Tx,
+  failed: FailedRefund,
+  decidedById: string | null,
+): Promise<string> {
+  const now = new Date();
+  await tx.refund.updateMany({
+    where: { ...sameTarget(failed), ...OWED_REFUND_WHERE },
+    data: { failureClosedAt: now },
+  });
+  const { paymentId, orderItemId, kind, amountMinor, currency, reason, note } = failed;
+  const { requestedById, createdAt } = failed;
+  const { id } = await tx.refund.create({
+    data: {
+      paymentId,
+      orderItemId,
+      kind,
+      amountMinor,
+      currency,
+      reason,
+      note,
+      requestedById,
+      createdAt,
+      status: "PROCESSING",
+      decidedById,
+      decidedAt: now,
+    },
+    select: { id: true },
+  });
+  return id;
+}
+
+/**
+ * Finishes a refund that we had marked FAILED and that the provider did send. When something else has taken its
+ * place, a newer refund or a lost dispute, nothing is posted and staff are told, because the customer may have been
+ * paid twice.
+ */
+export async function adoptSentRefund(
+  refundId: string,
+  providerRefundRef: string,
+): Promise<"processed" | "conflict" | "noop"> {
+  const result = await db.$transaction(async (tx) => {
+    const named = await tx.refund.findUniqueOrThrow({
+      where: { id: refundId },
+      select: { paymentId: true },
+    });
+    await lockPayment(tx, { id: named.paymentId });
+    const failed = await tx.refund.findFirst({ where: { id: refundId, status: "FAILED" } });
+    if (!failed) return "noop" as const;
+    const [live, item, repostedHere] = await Promise.all([
+      tx.refund.count({
+        where: { ...sameTarget(failed), status: { notIn: ["FAILED", "REJECTED"] } },
+      }),
+      failed.orderItemId
+        ? tx.orderItem.findUniqueOrThrow({
+            where: { id: failed.orderItemId },
+            select: { fulfillmentStatus: true },
+          })
+        : null,
+      tx.ledgerTransaction.count({ where: { idempotencyKey: ledgerKeys.refundFailed(failed.id) } }),
+    ]);
+    const saleStands = !item || item.fulfillmentStatus === "FULFILLED" || repostedHere > 0;
+    if (live > 0 || !saleStands) {
+      await notifyStaff(tx, {
+        category: "REFUND",
+        title: "A customer may have been refunded twice",
+        body: `Razorpay sent ${formatMoney(failed.amountMinor, failed.currency)} (${providerRefundRef}) for a refund that we had marked as failed, and it has been replaced since. Compare the payment in the Razorpay dashboard with our books before anything else is sent.`,
+        actionUrl: "/admin/refunds",
+      });
+      return "conflict" as const;
+    }
+    // The reference names one row, and the failed one may have a reversal of its own already.
+    await tx.refund.updateMany({
+      where: { id: failed.id, status: "FAILED" },
+      data: { providerRefundRef: null },
+    });
+    const id = await nextAttempt(tx, failed, failed.decidedById);
+    return { id, ...(await finalizeInTx(tx, id, { providerRefundRef })) };
+  }, FINALIZE_TX_OPTIONS);
+  if (typeof result === "string") {
+    if (result === "conflict") {
+      Sentry.captureMessage("a refund marked failed was paid after it was replaced", {
+        level: "error",
+        tags: { area: "refund" },
+        extra: { refundId, providerRefundRef },
+      });
+    }
+    return result;
+  }
+  reportFinalized(result.id, result);
+  return "processed";
+}
+
+export type RefundRetry = RefundExecution | { status: "refused"; reason: string };
+
+/** Staff try a failed refund again: the same amount, reason and moment of asking, under a new id. */
+export async function retryFailedRefund(refundId: string, staffUserId: string): Promise<RefundRetry> {
+  const gone = { status: "refused", reason: "Refund not found or already settled." } as const;
+  const failed = await db.refund.findFirst({
+    where: { id: refundId, ...OWED_REFUND_WHERE },
+    include: { payment: true },
+  });
+  if (!failed) return gone;
+  const { provider: kind, providerPaymentRef, mode } = failed.payment;
+  if (kind === "RAZORPAY" && providerPaymentRef) {
+    const provider = getPaymentProvider();
+    if (provider.mode() !== mode) {
+      return {
+        status: "refused",
+        reason: "This payment was taken with the other Razorpay account (test or live).",
+      };
+    }
+    // An earlier attempt may have gone out after all. Then that one is finished and nothing is sent.
+    const earlier = await db.refund.findMany({
+      where: { ...sameTarget(failed), status: "FAILED" },
+      orderBy: { id: "asc" },
+      select: { id: true },
+    });
+    try {
+      for (const { id } of earlier) {
+        const sent = await provider.findRefund({ providerPaymentRef, refundId: id });
+        if (!sent || sent.status === "failed") continue;
+        const adopted = await adoptSentRefund(id, sent.providerRefundRef);
+        if (adopted === "processed") return { status: "processed" };
+        return {
+          status: "refused",
+          reason: "Razorpay already sent an earlier attempt. Check the payment in its dashboard.",
+        };
+      }
+    } catch (err) {
+      Sentry.captureException(err, { tags: { area: "refund" }, extra: { refundId } });
+      return { status: "refused", reason: "Razorpay could not be asked. Try again in a few minutes." };
+    }
+  }
+
+  const attempt = await db.$transaction(async (tx) => {
+    await lockPayment(tx, { id: failed.paymentId });
+    const current = await tx.refund.findFirst({ where: { id: refundId, ...OWED_REFUND_WHERE } });
+    if (!current) return gone;
+    if (await refundHold(tx, failed.paymentId)) {
+      return {
+        status: "refused" as const,
+        reason: "The customer's bank has disputed this payment. Wait for its decision.",
+      };
+    }
+    const id = await nextAttempt(tx, current, staffUserId);
+    await writeAudit(tx, {
+      actorUserId: staffUserId,
+      actorKind: "ADMIN",
+      action: "refund.retried",
+      entityType: "Refund",
+      entityId: refundId,
+      changes: [{ field: "newAttempt", after: id }],
+    });
+    return { status: "claimed" as const, id };
+  });
+  return attempt.status === "claimed" ? executeRefund(attempt.id) : attempt;
+}
+
+/**
+ * Staff close a failed refund because the student keeps what they bought. Not for one paid another way: the books
+ * would still show the sale. Returns why it cannot be closed, or null.
+ */
+export async function closeFailedRefund(
+  refundId: string,
+  staffUserId: string,
+): Promise<string | null> {
+  const gone = "Refund not found or already settled.";
+  const named = await db.refund.findFirst({
+    where: { id: refundId, ...OWED_REFUND_WHERE },
+    select: { paymentId: true },
+  });
+  if (!named) return gone;
+  return db.$transaction(async (tx) => {
+    await lockPayment(tx, { id: named.paymentId });
+    const refund = await tx.refund.findUniqueOrThrow({
+      where: { id: refundId },
+      include: { orderItem: { include: { order: true, projectInstances: { select: { id: true } } } } },
+    });
+    const item = refund.orderItem;
+    if (item?.fulfillmentStatus !== "FULFILLED") {
+      return "The buyer has nothing for this money, so it can only be refunded.";
+    }
+    const runId = item.projectInstances[0]?.id;
+    if (runId) await lockRun(tx, runId);
+    const now = new Date();
+    const closed = await tx.refund.updateMany({
+      where: { id: refundId, ...OWED_REFUND_WHERE },
+      data: { failureClosedAt: now },
+    });
+    if (closed.count !== 1) return gone;
+    if (runId && refund.processedAt) {
+      const run = await tx.projectInstance.findUniqueOrThrow({
+        where: { id: runId },
+        select: runStateSelect,
+      });
+      // The refund took the mentor off, so the 7 days without one count from now, when the project goes on.
+      // Before the start they decide nothing, and moving them could make the kickoff look held.
+      if (!isBeforeKickoff(run, now)) {
+        await tx.mentorAssignment.updateMany({
+          where: { projectInstanceId: runId, unassignedAt: { gte: refund.processedAt } },
+          data: { unassignedAt: now },
+        });
+      }
+    }
+    await writeAudit(tx, {
+      actorUserId: staffUserId,
+      actorKind: "ADMIN",
+      action: "refund.failure_closed",
+      entityType: "Refund",
+      entityId: refundId,
+      changes: [{ field: "failureClosedAt", after: now.toISOString() }],
+    });
+    await tx.notification.create({
+      data: {
+        userId: item.order.userId,
+        category: "REFUND",
+        title: "Your refund request is closed",
+        body: `No refund was sent for “${item.titleSnapshot}”, and you keep it. If that isn't what you agreed with us, contact support.`,
+        actionUrl: "/learn/orders",
+      },
+    });
+    return null;
+  });
 }
 
 /**
@@ -166,80 +500,93 @@ export async function finalizeRefund(
   refundId: string,
   provider: { providerRefundRef: string | null },
 ): Promise<boolean> {
-  // The money has already left at the provider, so the reversal is posted
-  // regardless; a run that already had its verdict needs a person.
-  let instanceUntouched = false;
-  const finalized = await db.$transaction(async (tx) => {
-    const claimed = await tx.refund.updateMany({
-      where: { id: refundId, status: "PROCESSING" },
-      data: {
-        status: "PROCESSED",
-        providerRefundRef: provider.providerRefundRef ?? undefined,
-        processedAt: new Date(),
-      },
-    });
-    if (claimed.count === 0) return false;
+  const result = await db.$transaction(
+    (tx) => finalizeInTx(tx, refundId, provider),
+    FINALIZE_TX_OPTIONS,
+  );
+  reportFinalized(refundId, result);
+  return result.finalized;
+}
 
-    const refund = await tx.refund.findUniqueOrThrow({
-      where: { id: refundId },
-      include: { orderItem: { include: { order: true } } },
-    });
-    const item = refund.orderItem;
-    if (!item) return true;
+/** Many statements (claim, access, ledger, credit note) at ~200 ms each: the 5 s default is too short. */
+const FINALIZE_TX_OPTIONS = { timeout: 15_000, maxWait: 5_000 };
 
-    // A refund is a whole item or half of a project. Anything else is a mistake, and is never posted.
-    const isHalf =
-      refund.kind === "PARTIAL" &&
-      item.itemType === "PROJECT" &&
-      refund.amountMinor === halfRefundMinor(item.totalMinor);
-    if (refund.amountMinor !== item.totalMinor && !isHalf) {
-      throw new Error(`refund ${refund.id} is neither the whole order item nor half of a project`);
-    }
-    const { returned } = splitSale(item, refund.amountMinor);
-    // Approval checked under the run's lock that it was unfinished, and nobody can decide it while the
-    // refund is open.
-    const reversed = await reverseOrderItem(tx, item, returned, {
-      kind: "REFUND",
-      idempotencyKey: ledgerKeys.refund(refund.id),
-      currency: refund.currency,
-      paymentId: refund.paymentId,
-      refundId: refund.id,
-      memo: `Refund: ${item.titleSnapshot}`,
-    });
-    instanceUntouched = reversed.runAlreadyDecided;
-    await restateOrder(tx, item.orderId);
+/** `instanceUntouched`: the money has left, but the run already had its verdict, so a person must look. */
+type Finalized = { finalized: boolean; instanceUntouched: boolean };
 
-    // Credit note for the refunded item, against the invoice it was sold on.
-    await issueCreditNote(tx, {
-      original: { orderId: item.orderId },
-      paymentId: refund.paymentId,
-      cause: { refundId: refund.id },
-      currency: refund.currency,
-      lines: [itemLine(item, returned)],
-    });
+async function finalizeInTx(
+  tx: Tx,
+  refundId: string,
+  provider: { providerRefundRef: string | null },
+): Promise<Finalized> {
+  const claimed = await tx.refund.updateMany({
+    where: { id: refundId, status: "PROCESSING" },
+    data: {
+      status: "PROCESSED",
+      providerRefundRef: provider.providerRefundRef ?? undefined,
+      processedAt: new Date(),
+    },
+  });
+  if (claimed.count === 0) return { finalized: false, instanceUntouched: false };
 
-    await tx.notification.create({
-      data: {
-        userId: item.order.userId,
-        category: "REFUND",
-        title: "Refund processed",
-        body: `Your refund of ${formatMoney(refund.amountMinor, refund.currency)} for "${item.titleSnapshot}" is on its way (5–7 business days).`,
-        actionUrl: "/learn/orders",
-      },
-    });
-    return true;
-    // Many statements (claim, access, ledger, credit note) at ~200 ms each: the 5 s default is too short.
-  }, { timeout: 15_000, maxWait: 5_000 });
+  const refund = await tx.refund.findUniqueOrThrow({
+    where: { id: refundId },
+    include: { orderItem: { include: { order: true } } },
+  });
+  const item = refund.orderItem;
+  if (!item) return { finalized: true, instanceUntouched: false };
 
+  // A refund is a whole item or half of a project. Anything else is a mistake, and is never posted.
+  const isHalf =
+    refund.kind === "PARTIAL" &&
+    item.itemType === "PROJECT" &&
+    refund.amountMinor === halfRefundMinor(item.totalMinor);
+  if (refund.amountMinor !== item.totalMinor && !isHalf) {
+    throw new Error(`refund ${refund.id} is neither the whole order item nor half of a project`);
+  }
+  const { returned } = splitSale(item, refund.amountMinor);
+  // Approval checked under the run's lock that it was unfinished, and nobody can decide it while the
+  // refund is open.
+  const reversed = await reverseOrderItem(tx, item, returned, {
+    kind: "REFUND",
+    idempotencyKey: ledgerKeys.refund(refund.id),
+    currency: refund.currency,
+    paymentId: refund.paymentId,
+    refundId: refund.id,
+    memo: `Refund: ${item.titleSnapshot}`,
+  });
+  await restateOrder(tx, item.orderId);
+
+  // Credit note for the refunded item, against the invoice it was sold on.
+  await issueCreditNote(tx, {
+    original: { orderId: item.orderId },
+    paymentId: refund.paymentId,
+    cause: { refundId: refund.id },
+    currency: refund.currency,
+    lines: [itemLine(item, returned)],
+  });
+
+  await tx.notification.create({
+    data: {
+      userId: item.order.userId,
+      category: "REFUND",
+      title: "Refund processed",
+      body: `Your refund of ${formatMoney(refund.amountMinor, refund.currency)} for "${item.titleSnapshot}" is on its way (5–7 business days).`,
+      actionUrl: "/learn/orders",
+    },
+  });
+  return { finalized: true, instanceUntouched: reversed.runAlreadyDecided };
+}
+
+function reportFinalized(refundId: string, { finalized, instanceUntouched }: Finalized) {
   if (finalized) Sentry.logger.info("refund processed", { refundId });
-  if (finalized && instanceUntouched) {
+  if (instanceUntouched) {
     Sentry.captureMessage("refund finalised for a project that already had its verdict", {
       level: "error",
       tags: { area: "refund" },
       extra: { refundId, note: "instance status left as is; check the mentor fee and credential" },
     });
   }
-  return finalized;
 }
 
 /**

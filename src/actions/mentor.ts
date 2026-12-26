@@ -13,12 +13,15 @@ import {
   KICKOFF_CANCELLED,
   KICKOFF_RESCHEDULED,
   dueDateShift,
+  freeCallLeft,
+  heldKickoffSelect,
   kickoffManagerWhere,
   kickoffMoveBlocker,
   MENTOR_KICKOFF_MAX_DAYS,
   newCallData,
   newKickoffBlocker,
   promisedKickoffAt,
+  refundHeldKickoff,
 } from "@/lib/learning/kickoff";
 import {
   createPrimaryAssignment,
@@ -366,7 +369,8 @@ export const replaceMentor = adminActionClient
       const since = vacantSince(run) ?? now;
       // A cancelled kickoff has no time, and was not held. One the last mentor missed is still owed.
       const kickoffNotHeld = mentorMissedKickoff(run) || isBeforeCall(run, now);
-      if (!kickoffNotHeld && parsedInput.kickoffAt) {
+      // The student's one free new call can be with the new mentor.
+      if (!kickoffNotHeld && !freeCallLeft(run) && parsedInput.kickoffAt) {
         throw new ActionError("The kickoff has already been held, so it can't be rescheduled.");
       }
       const promised = parsedInput.kickoffAt ? await promisedKickoffAt(tx, run) : null;
@@ -511,7 +515,7 @@ async function runAwaitingKickoff(
     where: { id: projectInstanceId, ...kickoffManagerWhere(user) },
     include: {
       project: { select: { title: true, durationWeeksMax: true } },
-      orderItem: { select: { totalMinor: true } },
+      ...heldKickoffSelect,
       mentorAssignments: {
         select: {
           role: true,
@@ -580,7 +584,14 @@ export const rescheduleKickoff = authActionClient
         isStaff,
       });
       const now = new Date();
-      const notNow = kickoffMoveBlocker(run, { isStaff }, now);
+      const notNow = kickoffMoveBlocker(
+        run,
+        {
+          isStaff,
+          heldByRefund: refundHeldKickoff(run, run.orderItem?.refunds ?? [], run.projectReviews),
+        },
+        now,
+      );
       if (notNow) throw new ActionError(notNow);
       if (!isStaff && kickoffAt.getTime() > now.getTime() + MENTOR_KICKOFF_MAX_DAYS * DAY_MS) {
         throw new ActionError(
@@ -614,7 +625,7 @@ export const rescheduleKickoff = authActionClient
       const dueMoved = dueAt?.getTime() !== run.dueAt?.getTime();
       const rights = mentorMissedKickoff(run)
         ? `${paid ? " You can ask for a full refund until it has been held." : ""}${dueAt && dueMoved ? ` Your new due date is ${formatIstDate(dueAt)}.` : ""}`
-        : !isBeforeKickoff(run, now)
+        : run.kickoffOutcome === "STUDENT_ABSENT" || run.studentMissedKickoffAt
           ? ` This is your one free new call. Your due date${paid ? " and your refund" : ""} stay as they were.`
           : paid
             ? " You can ask for a full refund until then."

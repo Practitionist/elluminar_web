@@ -44,6 +44,9 @@ rules; a change here needs one that fails without it.
 15. What a project can be refunded for is decided only by `projectRefund` (`project-refund.ts`), as of the moment
     the student asked and under the run's lock. A half refund reverses its share of the sale through
     `splitSale`; read what is still sold through `stillSold`, never from `fulfillmentStatus` alone.
+16. A FAILED refund is owed until `failureClosedAt`. Another attempt is a new row made only by `nextAttempt` in
+    `refunds.ts`, which keeps the amount, reason and moment of asking. Never set a refund FAILED except through
+    `failRefund` or where the same transaction closes it or announces it.
 
 ## Lock order
 

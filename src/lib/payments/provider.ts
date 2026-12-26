@@ -152,6 +152,8 @@ export interface PaymentProvider {
     providerPaymentRef: string;
     refundId: string;
   }): Promise<ProviderRefund | null>;
+  /** What the provider has refunded on a payment in all, by us or in its dashboard. */
+  fetchRefundedMinor(input: { providerPaymentRef: string }): Promise<bigint>;
   /** What the provider says about a dispute and its payment today, for staff to read before they decide. */
   fetchDisputeFacts(input: {
     providerDisputeRef: string;

@@ -183,6 +183,7 @@ export async function decideDispute(input: {
         where: { id: { in: asked.unsentRefundIds }, paymentId: payment.id, status: "PROCESSING" },
         data: {
           status: "FAILED",
+          failureClosedAt: new Date(),
           failureReason: "Never sent: staff found that the customer already got this payment back.",
         },
       });

@@ -1,6 +1,12 @@
 import "server-only";
 
 import type { Prisma } from "@/generated/prisma/client";
+import type {
+  KickoffOutcome,
+  ProjectReviewKind,
+  ProjectReviewStatus,
+  RefundStatus,
+} from "@/generated/prisma/enums";
 import { isBeforeKickoff, mentorMissedKickoff, vacancyDays, type RunState } from "@/lib/learning/project-runs";
 
 /**
@@ -64,11 +70,12 @@ export function newKickoffBlocker(next: Date, promised: Date | null, now: Date):
 /**
  * Why the kickoff cannot be given another time now, or null: before its time it can, and after it only when it
  * was missed. A student who missed one gets exactly one free new call. Beyond that only staff can set one, and
- * only while a kickoff is still owed because the mentor missed one.
+ * only while a kickoff is still owed because the mentor missed one. `heldByRefund`: the call could not take place,
+ * because a refund was open (`refundHeldKickoff`), so staff can set it again.
  */
 export function kickoffMoveBlocker(
   run: RunState,
-  by: { isStaff: boolean },
+  by: { isStaff: boolean; heldByRefund?: boolean },
   now: Date,
 ): string | null {
   if (!run.mentorKickoffAt || run.mentorKickoffAt > now) return null;
@@ -77,15 +84,85 @@ export function kickoffMoveBlocker(
   }
   switch (run.kickoffOutcome) {
     case null:
+      if (by.isStaff && by.heldByRefund) return null;
       return "The kickoff time has passed. Report what happened first: only a missed kickoff gets a new time.";
     case "HELD":
       return "The kickoff was held, so it can't get a new time.";
     case "MENTOR_ABSENT":
       return null;
     case "STUDENT_ABSENT":
-      if (!run.studentMissedKickoffAt || (by.isStaff && mentorMissedKickoff(run))) return null;
+      if (freeCallLeft(run) || (by.isStaff && mentorMissedKickoff(run))) return null;
       return "The student has already had their one free new kickoff.";
   }
+}
+
+/** The student missed the kickoff and has not had their one free new call. */
+export const freeCallLeft = (run: RunState): boolean =>
+  run.kickoffOutcome === "STUDENT_ABSENT" && run.studentMissedKickoffAt === null;
+
+/**
+ * Whether the kickoff's time came while a refund of the project was open, and no mentor review was given since.
+ * Nobody could join then, so the student never had the call.
+ */
+export function refundHeldKickoff(
+  run: { mentorKickoffAt: Date | null },
+  refunds: Array<{
+    status: RefundStatus;
+    createdAt: Date;
+    decidedAt: Date | null;
+    failureClosedAt: Date | null;
+  }>,
+  reviews: Array<{ kind: ProjectReviewKind; status: ProjectReviewStatus }>,
+): boolean {
+  const { mentorKickoffAt: time } = run;
+  if (!time || reviews.some((r) => r.kind !== "AI_FIRST_PASS" && r.status === "COMPLETED")) {
+    return false;
+  }
+  return refunds.some((r) => {
+    const end = r.status === "REJECTED" ? r.decidedAt : r.status === "FAILED" ? r.failureClosedAt : null;
+    return end !== null && r.createdAt <= time && end > time;
+  });
+}
+
+/** What `refundHeldKickoff` reads of a run. */
+export const heldKickoffSelect = {
+  orderItem: {
+    select: {
+      totalMinor: true,
+      refunds: {
+        select: { status: true, createdAt: true, decidedAt: true, failureClosedAt: true },
+      },
+    },
+  },
+  projectReviews: { select: { kind: true, status: true } },
+} satisfies Prisma.ProjectInstanceSelect;
+
+/**
+ * Staff correct the report on the missed kickoff that the coming one replaces. Null when there is none, or the
+ * report says so already. `days`: 1 gives the lost days back, -1 takes them away again.
+ */
+export function earlierCorrection(run: RunState, outcome: KickoffOutcome) {
+  const { mentorMissedKickoffAt: byMentor, studentMissedKickoffAt: byStudent } = run;
+  if (byStudent && !byMentor && outcome === "MENTOR_ABSENT") {
+    return {
+      was: "STUDENT_ABSENT" as const,
+      missedAt: byStudent,
+      days: 1,
+      data: { mentorMissedKickoffAt: byStudent, studentMissedKickoffAt: null },
+    };
+  }
+  // With both on record it is not clear which one is meant.
+  if (!byMentor || byStudent || outcome === "MENTOR_ABSENT") return null;
+  return {
+    was: "MENTOR_ABSENT" as const,
+    missedAt: byMentor,
+    days: -1,
+    data:
+      outcome === "HELD"
+        ? // It took place, so the new call is off.
+          { mentorMissedKickoffAt: null, mentorKickoffAt: byMentor, kickoffOutcome: outcome }
+        : { mentorMissedKickoffAt: null, studentMissedKickoffAt: byMentor },
+  };
 }
 
 /** The columns that change with a new time: the report is about the old one, which is kept if it was missed. */
@@ -101,7 +178,7 @@ export const newCallData = (run: RunState) => ({
 
 /**
  * How a kickoff's new time moves the due date, as `dueDateAfterReplacement` reads it. A project that has not
- * started gets its full duration from the new time. After a mentor's absence it gets back the days from the
+ * started, or whose only call a refund kept from taking place, gets its full duration from the new time. After a mentor's absence it gets back the days from the
  * last time given (`promised`) to the new one, whoever sets it. A student's absence moves nothing.
  */
 export function dueDateShift(
@@ -114,5 +191,5 @@ export function dueDateShift(
   if (mentorMissedKickoff(run)) {
     return { vacancyDays: promised ? vacancyDays(promised, next) : 0, newKickoffAt: null };
   }
-  return { vacancyDays: 0, newKickoffAt: isBeforeKickoff(run, now) ? next : null };
+  return { vacancyDays: 0, newKickoffAt: isBeforeKickoff(run, now) || !run.studentMissedKickoffAt ? next : null };
 }

@@ -41,10 +41,12 @@ A project could be refunded in full until its kickoff time and after that only w
 
 1. **Work waits while a kickoff is owed.** Otherwise a mentor could be paid for a review of a project that is then refunded in full. This is the rule before a first kickoff too.
 2. **A report waits while a refund is open.** If staff find that the mentor was absent after the student asked for half, they reject the request, record it, and the student asks again for everything. The page tells students to contact support first.
-3. **A mentor's absence reopens the full refund also when it is recorded after a first review.** Only staff can correct a report, so this is always a person's decision.
-4. **If the mentor says HELD and the student disagrees**, the student writes to support and staff correct the report. Staff can also correct an absence that was wrongly put on the student, after the free call was set and before its time.
+3. **A mentor's absence reopens the full refund also when it is recorded after a first review**, but then only staff can record it. A mentor who has given a review cannot report their own absence, because that would open the full refund on work already paid for.
+4. **If the mentor says HELD and the student disagrees**, the student writes to support and staff correct the report. Staff can also correct a wrong absence of either after the new call was set and before its time, unless more than one is on record.
 5. **If a student misses the call that replaces one the mentor missed**, the full refund stays open and they get their free call. If they miss that too, only staff can set another, because the project cannot go on without one.
-6. **The author gives back half of their share**, in the same proportion as the sale.
+6. **A refund that fails is still owed as it was asked for.** The project waits, the student is told, and staff try again with the same amount, or close it when the student agrees to keep the project. So a half never becomes a full refund because the bank failed, nor a full one a half.
+7. **A kickoff whose time came while a refund was open** never took place. If the refund is not paid and no review was given since, staff can set a new time, and the project then starts at that time.
+8. **The author gives back half of their share**, in the same proportion as the sale.
 
 ## Projects nobody bought
 
@@ -60,7 +62,7 @@ A run from a college licence, a programme seat or a staff grant has no refund: t
 ## Consequences
 
 - A mentor who forgets to report HELD keeps the refund open and the work closed. The projects page for staff marks such a run.
-- After a half refund that fails at the bank the run comes back without a mentor, as after a full one. If none is assigned in 7 days, the student can ask for everything.
+- After a refund that fails at the bank the run comes back without a mentor and waits. If staff close the refund, the 7 days without a mentor count from then.
 
 ## Revisit when
 

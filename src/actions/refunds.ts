@@ -14,9 +14,14 @@ import {
   refundStateSelect,
   type ProjectRefund,
 } from "@/lib/commerce/project-refund";
-import { executeRefund } from "@/lib/commerce/refunds";
+import { closeFailedRefund, executeRefund, retryFailedRefund } from "@/lib/commerce/refunds";
 import { db } from "@/lib/db";
-import { lockRun, MENTOR_VACANCY_REFUND_DAYS } from "@/lib/learning/project-runs";
+import {
+  hasOpenRefund,
+  lockRun,
+  MENTOR_VACANCY_REFUND_DAYS,
+  OWED_REFUND_WHERE,
+} from "@/lib/learning/project-runs";
 import { formatMoney } from "@/lib/money";
 import { getPaymentProvider } from "@/lib/payments";
 import { isUniqueViolationOn } from "@/lib/prisma-error";
@@ -113,6 +118,10 @@ export const requestRefund = authActionClient
         if (item.itemType === "PROJECT" && run) await lockRun(tx, run.id);
         const askedAt = new Date();
         if (item.itemType === "PROJECT") {
+          // One that failed is still owed for the amount and moment it was asked for: staff send it again.
+          if (await hasOpenRefund(tx, item.id)) {
+            throw new ActionError("A refund request is already open for this item.");
+          }
           if (!run) throw new ActionError("This project can't be refunded here. Contact support.");
           const state = await tx.projectInstance.findUniqueOrThrow({
             where: { id: run.id },
@@ -128,6 +137,11 @@ export const requestRefund = authActionClient
         } else {
           const blocked = courseRefundBlocker(await loadCourseRefundState(tx, item.id), askedAt);
           if (blocked) throw new ActionError(blocked);
+          // This request takes the place of one that failed.
+          await tx.refund.updateMany({
+            where: { orderItemId: item.id, ...OWED_REFUND_WHERE },
+            data: { failureClosedAt: askedAt },
+          });
         }
         if (parsedInput.expectedMinor && BigInt(parsedInput.expectedMinor) !== amountMinor) {
           throw new ActionError(
@@ -290,10 +304,39 @@ export const decideRefund = adminActionClient
     revalidatePath("/admin/refunds");
 
     if (result.status === "failed") {
-      throw new ActionError(`The payment provider declined the refund: ${result.reason}`);
+      throw new ActionError(
+        `The payment provider declined the refund: ${result.reason} If it is still owed, it is listed under “Did not go out”.`,
+      );
     }
     // "pending": the provider did not answer. The refund stays in PROCESSING and
     // the sweeper finishes it; retrying by hand cannot double-refund.
+    return {
+      ok: true,
+      status: result.status === "pending" ? ("pending" as const) : ("processed" as const),
+    };
+  });
+
+/**
+ * A refund that failed, which the buyer is still owed: staff send it again as it was asked for, or close it
+ * because the buyer keeps what they bought.
+ */
+export const settleFailedRefund = adminActionClient
+  .inputSchema(z.object({ refundId: z.uuid(), step: z.enum(["RETRY", "CLOSE"]) }))
+  .action(async ({ parsedInput, ctx }) => {
+    const { refundId, step } = parsedInput;
+    const staffUserId = ctx.session.user.id;
+    if (step === "CLOSE") {
+      const blocked = await closeFailedRefund(refundId, staffUserId);
+      revalidatePath("/admin/refunds");
+      if (blocked) throw new ActionError(blocked);
+      return { ok: true, status: "closed" as const };
+    }
+    const result = await retryFailedRefund(refundId, staffUserId);
+    revalidatePath("/admin/refunds");
+    if (result.status === "refused") throw new ActionError(result.reason);
+    if (result.status === "failed") {
+      throw new ActionError(`The refund did not go out again: ${result.reason}`);
+    }
     return {
       ok: true,
       status: result.status === "pending" ? ("pending" as const) : ("processed" as const),
