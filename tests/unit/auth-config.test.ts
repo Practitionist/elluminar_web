@@ -165,6 +165,67 @@ describe("the auth rate limit", () => {
   });
 });
 
+describe("better-auth's own admin endpoints", () => {
+  const paths = Object.values(auth.api)
+    .map((endpoint) => (endpoint as { path?: string }).path)
+    .filter((path): path is string => path?.startsWith("/admin/") ?? false);
+
+  it("are all listed as disabled, those of a newer version included", () => {
+    expect(paths.length).toBeGreaterThan(10);
+    expect([...paths].sort()).toEqual([...(auth.options.disabledPaths ?? [])].sort());
+  });
+
+  it("answer 404 to a platform admin and change nothing", async () => {
+    await signedUp("staff@example.test");
+    store.user[0]!.role = "ADMIN";
+    const cookie = cookiesOf(await signIn("staff@example.test"));
+    await signedUp();
+    const target = store.user[1]!;
+    const attempts: Array<[string, Row]> = [
+      ["/admin/set-role", { userId: target.id, role: "ADMIN" }],
+      ["/admin/set-user-password", { userId: target.id, newPassword: "another long password" }],
+      ["/admin/impersonate-user", { userId: target.id }],
+      ["/admin/ban-user", { userId: target.id }],
+      ["/admin/remove-user", { userId: target.id }],
+    ];
+    const sessions = store.session.length;
+    for (const [path, body] of attempts) {
+      // The spellings a router may treat as the same path.
+      for (const spelling of [
+        path,
+        `${path}/`,
+        path.replace("/admin/", "/admin//"),
+        path.replace("/admin/", "//admin/"),
+        path.replace("-", "%2D"),
+        path.replace("admin", "%61dmin"),
+      ]) {
+        caller += 1;
+        expect((await call(spelling, body, { cookie })).status, spelling).toBe(404);
+      }
+    }
+    expect(store.user).toHaveLength(2);
+    expect(target).toMatchObject({ role: "USER" });
+    expect(target.banned ?? false).toBe(false);
+    expect(store.session).toHaveLength(sessions);
+  });
+});
+
+describe("the verification email", () => {
+  it("tells someone who did not sign up to ignore it, and carries one link", async () => {
+    await signedUp();
+    const { text } = mail.mock.calls[0]![0];
+    expect(text).toContain("If it was not you, ignore this email");
+    expect(text).toContain("Nothing is active until the address is confirmed");
+    expect(text.match(/https?:\/\/\S+/g)).toHaveLength(1);
+  });
+
+  it("is true: the account cannot be used before that", async () => {
+    await call("/sign-up/email", { name: "A", email: "a@example.test", password: PASSWORD, ...ADULT });
+    expect((await signIn("a@example.test")).status).toBe(403);
+    expect(store.session).toHaveLength(0);
+  });
+});
+
 describe("names", () => {
   it("are refused at sign-up with a reason", async () => {
     const response = await call("/sign-up/email", {
