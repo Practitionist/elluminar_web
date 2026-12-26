@@ -756,6 +756,8 @@ export const grantReviewRound = adminActionClient
       projectInstanceId: z.uuid(),
       /** How many were allowed on top when staff decided, so two decisions at once allow one. */
       extraReviews: z.number().int().min(0),
+      /** After a FAIL: open the run without its mentor, so staff can assign another (`replaceMentor`). */
+      findNewMentor: z.boolean().default(false),
     }),
   )
   .action(async ({ parsedInput, ctx }) => {
@@ -786,6 +788,16 @@ export const grantReviewRound = adminActionClient
       const { steps, plan } = await loadRunProgress(tx, run);
       if (failed) {
         if (paymentEnded(run, now)) throw new ActionError(PAYMENT_ENDED);
+        // A finished run takes no place, so opening it again needs a free one, as an assignment does.
+        if (
+          mentor?.profile.status === "ACTIVE" &&
+          !parsedInput.findNewMentor &&
+          mentor.activeRuns >= mentor.profile.maxActiveInstances
+        ) {
+          throw new ActionError(
+            `This project's mentor is full (${mentor.activeRuns} of ${mentor.profile.maxActiveInstances} projects). Choose “Allow, with another mentor” and then assign one, or try again when they have a free place.`,
+          );
+        }
       } else if (stepsOutOfReviews(steps, plan).length === 0) {
         throw new ActionError("No step is waiting for another review.");
       }
@@ -816,11 +828,12 @@ export const grantReviewRound = adminActionClient
           },
           data: { status: "CHANGES_REQUESTED" },
         });
-        if (mentor && mentor.profile.status !== "ACTIVE") {
+        const suspended = mentor?.profile.status !== "ACTIVE";
+        if (mentor && (suspended || parsedInput.findNewMentor)) {
           await startVacancy(tx, {
             projectInstanceId,
             mentorProfileId: mentor.profile.id,
-            reason: "SUSPENDED",
+            reason: suspended ? "SUSPENDED" : "OTHER",
             actorUserId,
             now,
           });

@@ -145,6 +145,7 @@ export default async function ModerationPage() {
                         rubricId: p.rubricId,
                         includedReviews: p.includedReviews,
                         updatedAt: p.updatedAt,
+                        licenceIds: licences.map((l) => l.id),
                       }}
                     />
                   </div>

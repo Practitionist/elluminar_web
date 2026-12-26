@@ -183,6 +183,17 @@ async function buildTargets() {
   const learn = (name: string, route: string, email = LEARNER, mobile = false) =>
     add({ area: "learner", name, route, path: route, email, mobile });
   learn("home", "/learn", LEARNER, true);
+  learn("classes", "/learn/classes", LEARNER, true);
+  addDynamic(
+    await one(
+      "live class",
+      `select u.email, s.id from live_sessions s
+       join enrollments e on e.cohort_id = s.cohort_id join users u on u.id = e.user_id
+       where s.status = 'SCHEDULED' order by s.scheduled_start_at limit 1`,
+    ),
+    { area: "learner", name: "join-class", route: "/join/[id]", mobile: true },
+    (r) => `/join/${r.id}`,
+  );
   learn("projects", "/learn/projects");
   learn("programs", "/learn/programs", "aditi@nalanda.test");
   learn("orders", "/learn/orders");

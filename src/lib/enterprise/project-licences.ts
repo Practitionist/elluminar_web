@@ -1,5 +1,6 @@
 import "server-only";
 
+import type { Prisma } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
 
 /**
@@ -9,12 +10,13 @@ import { db } from "@/lib/db";
  */
 export async function licencesFacingMoreReviews(
   project: { id: string; includedReviews: number; approvedReviews: number | null },
+  client: Pick<Prisma.TransactionClient, "orgLicense"> = db,
   now = new Date(),
 ) {
   if (project.approvedReviews === null || project.includedReviews <= project.approvedReviews) {
     return [];
   }
-  return db.orgLicense.findMany({
+  return client.orgLicense.findMany({
     where: {
       kind: "PROGRAM",
       endsAt: { gt: now },

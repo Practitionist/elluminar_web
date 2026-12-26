@@ -6,8 +6,6 @@ import { z } from "zod";
 import type { Prisma } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
 import { formatIstDateTime } from "@/lib/ist";
-import { isFermionConfigured } from "@/lib/fermion/client";
-import { provisionFermionLiveSession } from "@/lib/fermion/live";
 import { accessGrantingEnrollmentWhere } from "@/lib/learning/enrollment";
 import { optionalMeetingLinkSchema } from "@/lib/meeting-link";
 import { ActionError, studioActionClient } from "@/lib/safe-action";
@@ -33,8 +31,7 @@ export const scheduleLiveSession = studioActionClient(["OWNER", "ADMIN", "INSTRU
       throw new ActionError("Cohort not found.");
     }
 
-    const useFermion = isFermionConfigured() && !parsedInput.joinUrl;
-    if (!useFermion && !parsedInput.joinUrl) {
+    if (!parsedInput.joinUrl) {
       throw new ActionError("Add the meeting link students will join with.");
     }
     const session = await db.liveSession.create({
@@ -48,15 +45,11 @@ export const scheduleLiveSession = studioActionClient(["OWNER", "ADMIN", "INSTRU
         scheduledEndAt: new Date(
           parsedInput.scheduledStartAt.getTime() + parsedInput.durationMin * 60_000,
         ),
-        provider: useFermion ? "FERMION" : "EXTERNAL_LINK",
-        joinUrl: parsedInput.joinUrl || null,
+        provider: "EXTERNAL_LINK",
+        joinUrl: parsedInput.joinUrl,
         hostUserId: ctx.session.user.id,
       },
     });
-
-    if (useFermion) {
-      await provisionFermionLiveSession(session.id).catch(() => undefined);
-    }
 
     // Notify enrolled learners (in-app; email fan-out arrives with Novu, issue old#10).
     const enrollments = await db.enrollment.findMany({
@@ -169,6 +162,35 @@ export const cancelLiveSession = studioActionClient(["OWNER", "ADMIN", "INSTRUCT
         session.cohortId,
         `Live class cancelled: ${session.title}`,
         `The class on ${formatIstDateTime(session.scheduledStartAt)} won't happen. If you added it to your calendar, remove it there.`,
+      );
+    });
+
+    revalidatePath(`/studio/${ctx.tenant.slug}/cohorts`);
+    return { ok: true };
+  });
+
+/** Gives a class a meeting link, or replaces it. This is also how an old Fermion class gets one. */
+export const setLiveSessionLink = studioActionClient(["OWNER", "ADMIN", "INSTRUCTOR"])
+  .inputSchema(
+    z.object({ tenantSlug: slugSchema, liveSessionId: z.uuid(), joinUrl: optionalMeetingLinkSchema }),
+  )
+  .action(async ({ parsedInput, ctx }) => {
+    const { liveSessionId, joinUrl } = parsedInput;
+    if (!joinUrl) throw new ActionError("Add the meeting link students will join with.");
+
+    await db.$transaction(async (tx) => {
+      const where = upcomingClassWhere(liveSessionId, ctx.tenant.id, new Date());
+      const changed = await tx.liveSession.updateMany({
+        where,
+        data: { joinUrl, provider: "EXTERNAL_LINK" },
+      });
+      if (changed.count !== 1) throw new ActionError(CLASS_GONE);
+      const session = await tx.liveSession.findUniqueOrThrow({ where: { id: liveSessionId } });
+      await notifyCohort(
+        tx,
+        session.cohortId,
+        `Meeting link updated: ${session.title}`,
+        `Join from your Elluminar classes on ${formatIstDateTime(session.scheduledStartAt)}.`,
       );
     });
 

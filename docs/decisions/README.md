@@ -24,7 +24,7 @@ would make us revisit it. Business decisions are kept in Notion (Elluminar / Dec
 | [0017](0017-new-supabase-project.md) | A new Supabase project in Mumbai with one baseline migration | Partly: the baseline exists; the owner creates the project |
 | [0018](0018-access-grants.md) | Course access is a set of independent grants, not a status | Yes |
 | [0019](0019-mentor-fee-per-review.md) | Mentors are paid a fixed fee per completed review, by the platform | Yes |
-| [0020](0020-merge-and-migration-rules.md) | Who merges, and how a database change is approved and applied | Merging yes; the apply workflow is planned |
+| [0020](0020-merge-and-migration-rules.md) | Who merges, and how a database change is approved and applied | Yes; the apply workflow waits for the first hosted database |
 | [0021](0021-project-reviews-and-frozen-runs.md) | A number of mentor reviews per project; a run keeps the project it started with; the platform's own sales are its revenue | Yes |
 | [0022](0022-public-credential-and-appeals.md) | What a credential's public page shows, and one appeal per failed final marking | Yes; proposed defaults, waiting for the owner |
 

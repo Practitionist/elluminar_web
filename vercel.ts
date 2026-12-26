@@ -11,7 +11,8 @@ import type { VercelConfig } from "@vercel/config/v1";
  */
 export const config: VercelConfig = {
   framework: "nextjs",
-  buildCommand: "pnpm build",
+  // The check stops a live branch from building ahead of its database; pull request previews skip it.
+  buildCommand: "pnpm exec tsx scripts/ci/database-ready.mts && pnpm build",
   // Mumbai, next to the database (ap-south-1).
   regions: ["bom1"],
   schedules: {

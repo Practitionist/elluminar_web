@@ -216,7 +216,7 @@ export async function seedComplexMockData(db: PrismaClient, commercials: SeedCom
         title: "Kick-off and Q&A",
         scheduledStartAt: daysFromNow(14),
         scheduledEndAt: new Date(daysFromNow(14).getTime() + 3_600_000),
-        joinUrl: "https://meet.example.test/kickoff",
+        joinUrl: "https://meet.google.com/abc-defg-hij",
         hostUserId: demoOwner.userId,
       },
     });

@@ -213,31 +213,48 @@ export function WithdrawButton({ projectInstanceId }: { projectInstanceId: strin
 export function GrantReviewRoundButton({
   projectInstanceId,
   extraReviews,
+  failed = false,
 }: {
   projectInstanceId: string;
   /** Allowed so far, so a click on an old page does not allow a second one. */
   extraReviews: number;
+  /** The run ended with a FAIL: it can also be opened for another mentor. */
+  failed?: boolean;
 }) {
   const { execute, isPending } = useAction(grantReviewRound, {
     onSuccess: () => toast.success("One more review allowed. The student has been told."),
     onError: ({ error }) => toast.error(error.serverError ?? "Failed"),
   });
+  const allow = (question: string, findNewMentor: boolean) => {
+    if (window.confirm(`${question} The mentor earns another review fee for it.`)) {
+      execute({ projectInstanceId, extraReviews, findNewMentor });
+    }
+  };
   return (
-    <Button
-      size="sm"
-      variant="outline"
-      disabled={isPending}
-      onClick={() => {
-        if (
-          window.confirm(
-            "Allow one more mentor review? The mentor earns another review fee for it.",
-          )
-        ) {
-          execute({ projectInstanceId, extraReviews });
-        }
-      }}
-    >
-      {isPending ? "Saving…" : "Allow one more review"}
-    </Button>
+    <div className="flex flex-wrap gap-2">
+      <Button
+        size="sm"
+        variant="outline"
+        disabled={isPending}
+        onClick={() => allow("Allow one more mentor review?", false)}
+      >
+        {isPending ? "Saving…" : "Allow one more review"}
+      </Button>
+      {failed ? (
+        <Button
+          size="sm"
+          variant="ghost"
+          disabled={isPending}
+          onClick={() =>
+            allow(
+              "Allow one more review and take the current mentor off? The project then needs a new mentor, whom you assign in the list above.",
+              true,
+            )
+          }
+        >
+          Allow, with another mentor
+        </Button>
+      ) : null}
+    </div>
   );
 }

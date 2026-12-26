@@ -10,6 +10,7 @@ import { saveListPrice } from "@/lib/commerce/list-price";
 import { getGstRateBps } from "@/lib/commerce/pricing";
 import { PRICE_FLOOR_SELLER_MESSAGE, projectNetBlocker } from "@/lib/commerce/project-price-floor";
 import { db } from "@/lib/db";
+import { licencesFacingMoreReviews } from "@/lib/enterprise/project-licences";
 import { projectGaps } from "@/lib/learning/project-content";
 import { taxFromInclusive } from "@/lib/money";
 import { ActionError, adminActionClient, studioActionClient } from "@/lib/safe-action";
@@ -315,6 +316,8 @@ export const reviewProject = adminActionClient
         includedReviews: z.number().int(),
         /** Covers the project's own fields, the title and the brief among them. */
         updatedAt: z.coerce.date(),
+        /** The licences the page named as costing more (`licencesFacingMoreReviews`). */
+        licenceIds: z.array(z.uuid()),
       }),
     }),
   )
@@ -324,20 +327,31 @@ export const reviewProject = adminActionClient
     if (parsedInput.decision === "PUBLISHED" && project.status !== "IN_REVIEW") {
       throw new ActionError("This project isn't waiting for approval. Reload the page.");
     }
+    const { licenceIds, ...seen } = parsedInput.seen;
     await db.$transaction(async (tx) => {
       const { count } = await tx.project.updateMany({
-        where: { id: project.id, status: project.status, ...parsedInput.seen },
+        where: { id: project.id, status: project.status, ...seen },
         data: {
           status: parsedInput.decision,
           ...(parsedInput.decision === "PUBLISHED"
-            ? { approvedReviews: parsedInput.seen.includedReviews }
+            ? { approvedReviews: seen.includedReviews }
             : {}),
           publishedAt: parsedInput.decision === "PUBLISHED" ? new Date() : project.publishedAt,
         },
       });
-      if (count !== 1) throw new ActionError(
+      if (count !== 1) {
+        throw new ActionError(
           "The author changed this project after you opened the page. Reload it and read it again.",
         );
+      }
+      if (parsedInput.decision === "PUBLISHED") {
+        const affected = await licencesFacingMoreReviews(project, tx);
+        if (affected.some((l) => !licenceIds.includes(l.id))) {
+          throw new ActionError(
+            "Another licence now includes this project and would cost more. Reload the page to see it.",
+          );
+        }
+      }
       await writeAudit(tx, {
         actorUserId: ctx.session.user.id,
         actorKind: "ADMIN",

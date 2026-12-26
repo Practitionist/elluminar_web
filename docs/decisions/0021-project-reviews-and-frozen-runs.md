@@ -17,7 +17,7 @@ Every hand-in of every step opened a review that the platform pays for, two per 
 - Every reviewed step is sure of its first review. A second look at a step only takes a spare one. So at most `includedReviews - 1` steps can be reviewed steps, and a project with more cannot be sent for approval.
 - When a step has no review left, the student hands in the fixed work without one, and the mentor judges it in the final marking.
 - All other steps are self-checks: the student ticks them off, with no review, no fee and no wait, also while the mentor reviews another step.
-- Staff can allow one more review at a time (`ProjectInstance.extraReviews`), for a step or after a failed final marking. After a FAIL the run opens again, the student gets at least 14 more days, the reviewed steps have to be handed in again, and the new verdict supersedes the failed one.
+- Staff can allow one more review at a time (`ProjectInstance.extraReviews`), for a step or after a failed final marking. After a FAIL the run opens again, the student gets at least 14 more days, the reviewed steps have to be handed in again, and the new verdict supersedes the failed one. The mentor needs a free place for it, as for an assignment; if they are full, staff open the run for another mentor.
 - A FAIL waits until every step is done or the due date has passed, so the final marking comes after the fix.
 
 `reviewPlan` (`src/lib/learning/review-rounds.ts`) is the only place that counts. Every review is opened under the run's row lock. A defense is separate: it has its own fee and place in the lowest price.

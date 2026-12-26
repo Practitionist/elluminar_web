@@ -363,8 +363,10 @@ export default async function ProjectWorkspacePage({
                 )}
                 {canHandIn && outOfAttempts && (
                   <p className="mt-3 text-sm">
-                    You&apos;ve handed in this step as often as you can. If you need to change it,
-                    contact support.
+                    You&apos;ve handed in this step as often as you can.{" "}
+                    {selfCheck
+                      ? "What you handed in last counts."
+                      : "If you need to change it, contact support."}
                   </p>
                 )}
                 {canHandIn && !outOfAttempts && (
