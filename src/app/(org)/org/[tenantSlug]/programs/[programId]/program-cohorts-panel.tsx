@@ -17,6 +17,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { formatIstDate } from "@/lib/ist";
 
 type CohortRow = {
   id: string;
@@ -74,7 +75,7 @@ export function ProgramCohortsPanel({
                   · {c.enrolled}
                   {c.capacity ? `/${c.capacity}` : ""} enrolled
                   {c.startsAt
-                    ? ` · ${new Date(c.startsAt).toLocaleDateString("en-IN", { dateStyle: "medium" })}`
+                    ? ` · ${formatIstDate(new Date(c.startsAt))}`
                     : ""}
                 </span>
               </div>
