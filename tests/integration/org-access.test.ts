@@ -106,7 +106,7 @@ describe("an organization that is not approved", () => {
         endsAt: new Date(Date.now() + DAY),
         catalogCourseIds: [],
       }),
-      await importRoster({ tenantSlug: slug, licenseId: l.id, csv: "a@example.test" }),
+      await importRoster({ tenantSlug: slug, licenseId: l.id, csv: "a@example.test", allAdults: true }),
       await upsertProgram({ tenantSlug: slug, title: "Programme", slug: "programme" }),
     ];
     const creator = await createTenant({ status: "APPLIED" });
@@ -161,6 +161,7 @@ describe("a seat needs the person's consent", () => {
       tenantSlug: slug,
       licenseId: l.id,
       csv: `${person.email}\nnobody@example.test`,
+      allAdults: true,
     });
     // Both count the same: the answer does not say which address has an account.
     expect(result?.data).toMatchObject({ invited: 2, alreadySeated: 0, rejected: [] });
@@ -208,13 +209,13 @@ describe("a seat needs the person's consent", () => {
       data: { organizationId: tenant.id, userId: person.id, role: "MEMBER" },
     });
     actAs(owner);
-    await importRoster({ tenantSlug: slug, licenseId: l.id, csv: person.email });
+    await importRoster({ tenantSlug: slug, licenseId: l.id, csv: person.email, allAdults: true });
     const seat = await seatOf(l.id, person.email);
     expect(seat).toMatchObject({ status: "ACTIVATED" }); // already a member
     await revokeSeat({ tenantSlug: slug, seatId: seat!.id });
     expect(await membership(tenant.id, person.id)).toMatchObject({ status: "REMOVED" });
 
-    await importRoster({ tenantSlug: slug, licenseId: l.id, csv: person.email });
+    await importRoster({ tenantSlug: slug, licenseId: l.id, csv: person.email, allAdults: true });
     await takeUpWaitingSeats(person);
     expect(await seatOf(l.id, person.email)).toMatchObject({ id: seat!.id, status: "INVITED" });
 
@@ -227,7 +228,7 @@ describe("a seat needs the person's consent", () => {
     const { tenant, owner, slug } = await enterprise();
     const l = await licence(tenant.id);
     actAs(owner);
-    await importRoster({ tenantSlug: slug, licenseId: l.id, csv: "wait@example.test" });
+    await importRoster({ tenantSlug: slug, licenseId: l.id, csv: "wait@example.test", allAdults: true });
     const seat = await seatOf(l.id, "wait@example.test");
     await revokeSeat({ tenantSlug: slug, seatId: seat!.id });
     expect((await db.invitation.findFirstOrThrow()).status).toBe("CANCELLED");
@@ -244,11 +245,11 @@ describe("roster limits", () => {
     const rows = (n: number) =>
       Array.from({ length: n }, (_, i) => `p${i}@example.test`).join("\n");
 
-    const onDraft = await importRoster({ tenantSlug: slug, licenseId: draft.id, csv: rows(1) });
+    const onDraft = await importRoster({ tenantSlug: slug, licenseId: draft.id, csv: rows(1), allAdults: true });
     expect(onDraft?.serverError).toContain("isn't active yet");
-    const tooMany = await importRoster({ tenantSlug: slug, licenseId: small.id, csv: rows(201) });
+    const tooMany = await importRoster({ tenantSlug: slug, licenseId: small.id, csv: rows(201), allAdults: true });
     expect(tooMany?.serverError).toContain("at most 200 people");
-    const over = await importRoster({ tenantSlug: slug, licenseId: small.id, csv: rows(2) });
+    const over = await importRoster({ tenantSlug: slug, licenseId: small.id, csv: rows(2), allAdults: true });
     expect(over?.data).toMatchObject({
       invited: 1,
       rejected: [{ email: "p1@example.test", reason: "Seat capacity reached" }],
@@ -269,7 +270,7 @@ describe("roster limits", () => {
       })),
     });
     actAs(owner);
-    const result = await importRoster({ tenantSlug: slug, licenseId: l.id, csv: "a@example.test" });
+    const result = await importRoster({ tenantSlug: slug, licenseId: l.id, csv: "a@example.test", allAdults: true });
     expect(result?.serverError).toContain("in 24 hours");
     expect(await db.licenseSeat.count()).toBe(0);
   });
@@ -416,7 +417,7 @@ describe("team management", () => {
     const t = await team();
     const l = await licence(t.tenant.id);
     actAs(t.owner);
-    await importRoster({ tenantSlug: t.slug, licenseId: l.id, csv: t.other.email });
+    await importRoster({ tenantSlug: t.slug, licenseId: l.id, csv: t.other.email, allAdults: true });
     expect(await seatOf(l.id, t.other.email)).toMatchObject({ status: "ACTIVATED" });
     await removeMember({ tenantSlug: t.slug, membershipId: t.row.id });
     expect(await seatOf(l.id, t.other.email)).toMatchObject({ status: "REVOKED" });
@@ -427,7 +428,7 @@ describe("team management", () => {
     const l = await licence(t.tenant.id);
     const person = await createUser();
     actAs(t.owner);
-    await importRoster({ tenantSlug: t.slug, licenseId: l.id, csv: person.email });
+    await importRoster({ tenantSlug: t.slug, licenseId: l.id, csv: person.email, allAdults: true });
     await vi.waitFor(() => mailedToken(person.email));
     const oldToken = mailedToken(person.email);
     const { id: invitationId } = await db.invitation.findFirstOrThrow();

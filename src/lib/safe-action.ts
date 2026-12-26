@@ -6,19 +6,33 @@ import type { OrgType } from "@/generated/prisma/enums";
 import { CONTENT_TEAM_ROLES, isPlatformAdmin, type OrgRole } from "@/lib/auth/roles";
 import { getSession, resolveTenantAccess, type TenantDenial } from "@/lib/auth/session";
 import { ORG_TENANT_TYPES, STUDIO_TENANT_TYPES } from "@/lib/auth/tenant-access";
+import { hasConfirmedAdulthood } from "@/lib/consent/gate";
 import { checkRateLimit, type RateLimitPolicy } from "@/lib/rate-limit";
 import { clientIp } from "@/lib/request-ip";
 
 export class ActionError extends Error {}
 
-/** Base client: returns ActionError messages verbatim, masks everything else. */
-export const actionClient = createSafeActionClient({
+/** Returns ActionError messages verbatim, masks everything else. */
+const baseClient = createSafeActionClient({
   handleServerError(e) {
     if (e instanceof ActionError) return e.message;
     console.error("[action]", e);
     Sentry.captureException(e);
     return "Something went wrong. Please try again.";
   },
+});
+
+const UNCONFIRMED_MESSAGE =
+  "Please confirm that you're 18 or older first: open your dashboard to do it.";
+
+/**
+ * Base client, open to visitors. A signed-in person who has not confirmed being 18 or older is
+ * refused, so no action works for them except through `unconfirmedActionClient`.
+ */
+export const actionClient = baseClient.use(async ({ next }) => {
+  const session = await getSession();
+  if (session && !hasConfirmedAdulthood(session.user)) throw new ActionError(UNCONFIRMED_MESSAGE);
+  return next();
 });
 
 /**
@@ -62,6 +76,14 @@ export function rateLimit(policy: RateLimitPolicy, opts: { perOrganization?: boo
 
 /** Requires a signed-in user; exposes { session } in ctx. */
 export const authActionClient = actionClient.use(async ({ next }) => {
+  const session = await getSession();
+  if (!session) throw new ActionError("You must be signed in.");
+  Sentry.setUser({ id: session.user.id });
+  return next({ ctx: { session } });
+});
+
+/** Signed in, confirmed or not. For the age gate's own action and nothing else. */
+export const unconfirmedActionClient = baseClient.use(async ({ next }) => {
   const session = await getSession();
   if (!session) throw new ActionError("You must be signed in.");
   Sentry.setUser({ id: session.user.id });

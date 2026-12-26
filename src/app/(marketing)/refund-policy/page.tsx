@@ -2,6 +2,7 @@ import Link from "next/link";
 
 import { LegalSection, LegalShell } from "@/components/marketing/legal-shell";
 import { BRAND } from "@/lib/brand";
+import { LEGAL_EFFECTIVE_DATE } from "@/lib/consent/notices";
 
 export const metadata = {
   title: "Refund & Cancellation Policy",
@@ -12,7 +13,7 @@ export default function RefundPolicyPage() {
   return (
     <LegalShell
       title="Refund & Cancellation Policy"
-      effectiveDate="26 December 2026"
+      effectiveDate={LEGAL_EFFECTIVE_DATE}
     >
       <LegalSection heading="The short version">
         <p>
@@ -20,8 +21,8 @@ export default function RefundPolicyPage() {
           of purchase: <strong>14 days</strong>, unless the course page gives a
           different number. It closes early once you have used a meaningful part
           of what you bought. Projects are refundable until your mentor kickoff
-          is scheduled. A refund is for the whole item, goes to the original payment
-          method, and comes with a GST credit note.
+          time. Refunds are for whole items only, never part of one; they go to
+          the original payment method and come with a GST credit note.
         </p>
       </LegalSection>
 
@@ -52,12 +53,17 @@ export default function RefundPolicyPage() {
       <LegalSection heading="Mentor-guided projects">
         <ul>
           <li>
-            Refundable until <strong>a mentor is assigned and your kickoff
-            is scheduled</strong>, however long ago you bought it.
+            Refundable until <strong>your mentor kickoff time</strong>, however
+            long ago you bought it.
           </li>
           <li>
-            From that moment mentor time is committed to you, and the purchase is
-            no longer refundable, even if the kickoff call is still ahead.
+            From the kickoff time on, mentor time is committed to you and the
+            project is not refundable, except as below.
+          </li>
+          <li>
+            <strong>If your mentor becomes unavailable</strong>, we find you a
+            replacement within 7 days and extend your deadline by the time you
+            lost. If we can&rsquo;t, you can choose a full refund of the project.
           </li>
         </ul>
       </LegalSection>

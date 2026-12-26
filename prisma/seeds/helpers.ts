@@ -28,10 +28,16 @@ export async function ensureUser(
   name: string,
   role: PlatformRole = "USER",
 ) {
+  const now = new Date();
+  // Demo and staff accounts count as confirmed adults, so they can sign in past the age gate.
+  await db.user.updateMany({
+    where: { email, adultConfirmedAt: null },
+    data: { adultConfirmedAt: now },
+  });
   return db.user.upsert({
     where: { email },
     update: { role },
-    create: { email, name, role, emailVerified: true, onboardedAt: new Date() },
+    create: { email, name, role, emailVerified: true, onboardedAt: now, adultConfirmedAt: now },
   });
 }
 

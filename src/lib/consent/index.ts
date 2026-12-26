@@ -3,7 +3,9 @@ import "server-only";
 import type { ConsentDecision, ConsentPurpose } from "@/generated/prisma/enums";
 import type { Prisma } from "@/generated/prisma/client";
 import { assertConsentScope, isConsentGranted } from "@/lib/consent/current";
+import { PRIVACY_NOTICE, TERMS_NOTICE } from "@/lib/consent/notices";
 import { db } from "@/lib/db";
+import { isUniqueViolationOn } from "@/lib/prisma-error";
 
 /**
  * The only writer of `NoticeVersion`, `ConsentRecord` and `User.adultConfirmedAt`. What people were
@@ -115,12 +117,55 @@ export async function recordingConsentedUserIds(liveSessionId: string): Promise<
 }
 
 /** Records that a person confirmed being 18 or older. The first confirmation stands. */
-export async function confirmAdulthood(userId: string, now = new Date()): Promise<boolean> {
-  const { count } = await db.user.updateMany({
+export async function confirmAdulthood(
+  userId: string,
+  now = new Date(),
+  client: Client = db,
+): Promise<boolean> {
+  const { count } = await client.user.updateMany({
     where: { id: userId, adultConfirmedAt: null },
     data: { adultConfirmedAt: now },
   });
   return count === 1;
+}
+
+/** The published version with exactly this text, publishing it first if there is none. */
+async function noticeFor(purpose: ConsentPurpose, body: string) {
+  const find = () => db.noticeVersion.findFirst({ where: { purpose, language: "en", body } });
+  const existing = await find();
+  if (existing) return existing;
+  try {
+    return await publishNotice({ purpose, body });
+  } catch (err) {
+    // Someone else published at the same moment.
+    const winner = isUniqueViolationOn(err, "purpose", "language", "version") && (await find());
+    if (winner) return winner;
+    throw err;
+  }
+}
+
+/**
+ * A person's yes to "18 or older?" together with their acceptance of the current terms and privacy
+ * notice. All three commit together, so a confirmed account always has both records. Repeating it
+ * records nothing and returns false.
+ */
+export async function recordAdultAcceptance(userId: string): Promise<boolean> {
+  const [terms, privacy] = [
+    await noticeFor("TERMS_OF_USE", TERMS_NOTICE),
+    await noticeFor("PRIVACY_NOTICE", PRIVACY_NOTICE),
+  ];
+  return db.$transaction(async (tx) => {
+    if (!(await confirmAdulthood(userId, new Date(), tx))) return false;
+    for (const notice of [terms, privacy]) {
+      await recordConsent(tx, {
+        userId,
+        purpose: notice.purpose,
+        noticeVersionId: notice.id,
+        decision: "GRANTED",
+      });
+    }
+    return true;
+  });
 }
 
 function answersOf(

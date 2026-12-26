@@ -2,6 +2,7 @@ import Link from "next/link";
 
 import { LegalSection, LegalShell } from "@/components/marketing/legal-shell";
 import { BRAND } from "@/lib/brand";
+import { LEGAL_EFFECTIVE_DATE } from "@/lib/consent/notices";
 
 export const metadata = {
   title: "Terms of Service",
@@ -10,7 +11,7 @@ export const metadata = {
 
 export default function TermsPage() {
   return (
-    <LegalShell title="Terms of Service" effectiveDate="26 December 2026">
+    <LegalShell title="Terms of Service" effectiveDate={LEGAL_EFFECTIVE_DATE}>
       <LegalSection heading="1. Who we are">
         <p>
           {BRAND.legalEntity} (&ldquo;{BRAND.name}&rdquo;, &ldquo;we&rdquo;,
@@ -26,10 +27,16 @@ export default function TermsPage() {
         <p>
           You must provide accurate information when registering and keep your
           credentials secure. You are responsible for activity under your
-          account. You must be at least 18: we have no way to record a parent&rsquo;s
-          consent yet, so please don&rsquo;t open an account if you are younger. We may
-          suspend accounts that violate these Terms, our policies, or
-          applicable law.
+          account. We may suspend accounts that violate these Terms, our
+          policies, or applicable law.
+        </p>
+        <p>
+          <strong>You must be 18 or older.</strong> We have no way to record a
+          parent&rsquo;s consent yet, so please don&rsquo;t open an account if you are
+          younger. We ask you to confirm your age before you use an account, and
+          we keep a record of your answer and of your acceptance of these Terms.
+          A company or university that adds people to the platform must confirm
+          that everyone it lists is 18 or older.
         </p>
       </LegalSection>
 

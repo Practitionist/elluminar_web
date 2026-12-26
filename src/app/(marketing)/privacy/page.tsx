@@ -2,6 +2,7 @@ import Link from "next/link";
 
 import { LegalSection, LegalShell } from "@/components/marketing/legal-shell";
 import { BRAND } from "@/lib/brand";
+import { LEGAL_EFFECTIVE_DATE } from "@/lib/consent/notices";
 
 export const metadata = {
   title: "Privacy Policy",
@@ -10,7 +11,7 @@ export const metadata = {
 
 export default function PrivacyPage() {
   return (
-    <LegalShell title="Privacy Policy" effectiveDate="26 December 2026">
+    <LegalShell title="Privacy Policy" effectiveDate={LEGAL_EFFECTIVE_DATE}>
       <LegalSection heading="1. Scope">
         <p>
           This policy explains how {BRAND.legalEntity} (&ldquo;{BRAND.name}
@@ -26,6 +27,12 @@ export default function PrivacyPage() {
           <li>
             <strong>Account data</strong> — name, email, password hash,
             timezone, and a phone number or profile details if you give them.
+          </li>
+          <li>
+            <strong>Age confirmation and consent records</strong> — the date and
+            time you confirmed you are 18 or older, and which version of the
+            Terms and of this policy you accepted, with the exact words you were
+            shown. We don&rsquo;t ask for your date of birth.
           </li>
           <li>
             <strong>Learning data</strong> — enrollments, lesson progress, quiz
@@ -145,11 +152,22 @@ export default function PrivacyPage() {
         </p>
       </LegalSection>
 
-      <LegalSection heading="9. Children">
+      <LegalSection heading="9. Age">
         <p>
           The platform is for people aged 18 and over. We have no way to record
-          a parent&rsquo;s consent yet. If you believe someone younger has an
-          account, tell us and we will remove it.
+          a parent&rsquo;s consent yet, so we ask before an account can be used, and
+          we keep the answer to show that we asked. If you answer no on the
+          sign-up form, no account is created and nothing you typed is saved. If
+          you sign in with Google, the account is created from your Google name
+          and email before we can ask; it can&rsquo;t be used until you answer yes,
+          and a no is not recorded: you can delete the account there and then,
+          unless it holds records we must keep. A company or university that lists you
+          confirms to us that you are 18 or older, and we log that it did.
+        </p>
+        <p>
+          The record of a yes and of what you accepted is added to, never
+          edited. If you believe someone younger has an account, tell us and we
+          will remove it.
         </p>
       </LegalSection>
 

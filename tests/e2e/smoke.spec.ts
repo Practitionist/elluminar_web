@@ -30,7 +30,7 @@ test("pricing page shows the full tier ladder", async ({ page }) => {
     "Explore the marketplace",
     "The full self-paced library",
     "Guided practice with real mentors",
-    "A mentor-backed career outcome",
+    "For learners who want to go further",
   ]) {
     await expect(page.getByText(tagline)).toBeVisible();
   }
@@ -39,6 +39,9 @@ test("pricing page shows the full tier ladder", async ({ page }) => {
 test("auth pages are reachable", async ({ page }) => {
   await page.goto("/sign-up");
   await expect(page.getByText(/create your account/i).first()).toBeVisible();
+  await expect(page.getByText("Are you 18 or older?")).toBeVisible();
+  await expect(page.getByRole("radio", { name: "Yes" })).not.toBeChecked();
+  await expect(page.getByRole("radio", { name: "No" })).not.toBeChecked();
   await page.goto("/sign-in");
   await expect(page.getByText(/welcome back/i).first()).toBeVisible();
 });

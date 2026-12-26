@@ -89,6 +89,19 @@ an `ActionError` with a message from `TENANT_DENIAL_MESSAGE` in `src/lib/safe-ac
 caller states its roles, so INSTRUCTOR is never granted licence and roster work by accident.
 Platform admins pass every membership, surface and status check.
 
+## The 18+ gate
+
+Every account must have `User.adultConfirmedAt` before it can use a signed-in surface.
+
+- Email sign-up sends the answer and the acceptance; `src/lib/auth/index.ts` refuses the request
+  without both, before anything is stored, then records them through `src/lib/consent`.
+- Google sign-up and older accounts are sent to `/confirm-age`, which returns them to the page they
+  asked for (`src/lib/consent/gate.ts`; the proxy passes the path along).
+- `requireUser` (and so every page guard) redirects; `actionClient` (and so every action client)
+  refuses. Only `unconfirmedActionClient`, used by the gate's own action, lets such a session act.
+  A page that reads `getSession` directly is not gated: use `requireUser` for anything signed-in.
+- A roster import needs the admin's confirmation that everyone listed is 18 or older; it is audited.
+
 ## Creating organisations and inviting people
 
 Every organisation, membership and invitation write goes through our own code. Better-auth's

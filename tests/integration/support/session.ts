@@ -1,5 +1,12 @@
 /** Who the next action call runs as. `null` = signed out. */
-type Actor = { id: string; email: string; name: string; role?: string | null };
+type Actor = {
+  id: string;
+  email: string;
+  name: string;
+  role?: string | null;
+  /** Left out: confirmed. `null`: not yet, so the age gate applies. */
+  adultConfirmedAt?: Date | null;
+};
 
 let actor: Actor | null = null;
 
@@ -22,7 +29,11 @@ export function currentSession() {
       ipAddress: null,
       userAgent: null,
     },
-    user: { ...actor, role: actor.role ?? "USER" },
+    user: {
+      ...actor,
+      role: actor.role ?? "USER",
+      adultConfirmedAt: actor.adultConfirmedAt === undefined ? now : actor.adultConfirmedAt,
+    },
   };
 }
 

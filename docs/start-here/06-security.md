@@ -126,7 +126,10 @@ real, consented data (issue old#37).
   90 days (`src/lib/audit.ts`).
 - Consent is recorded by `src/lib/consent`: the exact notice text per version (`NoticeVersion`) and
   each person's answers (`ConsentRecord`), neither of which can be changed. Consent to being
-  recorded is given per live session. No screen asks for any of it yet.
+  recorded is given per live session, and no screen asks for that yet. The 18+ confirmation and the
+  acceptance of the terms and privacy notice are recorded at sign-up or at the one-time gate
+  ([Tenancy and authorisation](03-tenancy-and-authorisation.md)); the words shown are in
+  `src/lib/consent/notices.ts`.
 - India's Digital Personal Data Protection Rules were notified in November 2025. The main
   obligations (notice, security safeguards, breach intimation, erasure, data-principal rights)
   apply from about 13 May 2027. Export and erasure tooling is issue old#24. The policy register

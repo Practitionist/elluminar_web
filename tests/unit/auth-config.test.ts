@@ -11,6 +11,7 @@ const redis = vi.hoisted(() => ({ down: false, counts: new Map<string, number>()
 const mail = vi.hoisted(() => 
   vi.fn<(message: { to: string; text: string }) => Promise<{ id: string }>>(async () => ({ id: "1" })),
 );
+const accepted = vi.hoisted(() => vi.fn<(userId: string) => Promise<boolean>>(async () => true));
 const sentry = vi.hoisted(() => ({ captureException: vi.fn(), captureMessage: vi.fn() }));
 
 // In the app the Prisma schema's `@default(uuid(7))` fills ids; here better-auth has to.
@@ -41,6 +42,7 @@ vi.mock("@/env", () => ({
 vi.mock("@/lib/db", () => ({ db: { user: { findUnique: async () => null } } }));
 vi.mock("@/lib/email", () => ({ sendEmail: mail }));
 vi.mock("@sentry/nextjs", () => sentry);
+vi.mock("@/lib/consent", () => ({ recordAdultAcceptance: accepted }));
 vi.mock("@upstash/redis", () => ({
   Redis: class {
     pipeline() {
@@ -64,6 +66,8 @@ vi.mock("@upstash/redis", () => ({
 import { auth } from "@/lib/auth";
 
 const PASSWORD = "correct horse battery";
+/** What the sign-up form sends with the account details. */
+const ADULT = { isAdult: true, acceptTerms: true };
 let caller = 0;
 
 async function call(path: string, body?: Row, headers: Record<string, string> = {}, ip = `203.0.113.${caller}`) {
@@ -85,7 +89,7 @@ const cookiesOf = (response: Response) =>
   response.headers.getSetCookie().map((c) => c.split(";")[0]).join("; ");
 
 async function signedUp(email = "asha@example.test") {
-  const response = await call("/sign-up/email", { name: "Asha", email, password: PASSWORD });
+  const response = await call("/sign-up/email", { name: "Asha", email, password: PASSWORD, ...ADULT });
   expect(response.status).toBe(200);
   store.user.at(-1)!.emailVerified = true;
 }
@@ -104,6 +108,7 @@ beforeEach(() => {
   redis.counts.clear();
   redis.keys.length = 0;
   mail.mockClear();
+  accepted.mockClear();
   caller += 1;
 });
 
@@ -166,6 +171,7 @@ describe("names", () => {
       name: "Claim https://evil.example",
       email: "a@example.test",
       password: PASSWORD,
+      ...ADULT,
     });
     expect(response.status).toBe(400);
     expect(await response.json()).toMatchObject({ message: expect.stringMatching(/web or email/) });
@@ -190,5 +196,58 @@ describe("names", () => {
       emailVerified: true,
     });
     expect(user.name).toBe("bAsha/b evil com");
+  });
+});
+
+describe("the age question at the sign-up endpoint", () => {
+  const signUp = (answers: Row) =>
+    call("/sign-up/email", {
+      name: "Asha",
+      email: "asha@example.test",
+      password: PASSWORD,
+      ...answers,
+    });
+
+  it.each([
+    ["no answer", {}],
+    ["no", { isAdult: false, acceptTerms: true }],
+    ["a yes that is not a boolean", { isAdult: "true", acceptTerms: true }],
+    ["terms not accepted", { isAdult: true }],
+  ])("refuses %s and stores nothing", async (_label, answers) => {
+    const response = await signUp(answers);
+    expect(response.status).toBe(400);
+    expect(store.user).toHaveLength(0);
+    expect(store.account).toHaveLength(0);
+    expect(store.verification).toHaveLength(0);
+    expect(mail).not.toHaveBeenCalled();
+    expect(accepted).not.toHaveBeenCalled();
+  });
+
+  it("records a yes for the account it created, and only that one", async () => {
+    expect((await signUp(ADULT)).status).toBe(200);
+    expect(accepted.mock.calls).toEqual([[store.user[0]!.id]]);
+    // The same address again gets the generic answer and no record.
+    expect((await signUp(ADULT)).status).toBe(200);
+    expect(accepted).toHaveBeenCalledTimes(1);
+  });
+
+  it("cannot be skipped by setting the confirmation directly", async () => {
+    await signUp({ ...ADULT, adultConfirmedAt: new Date().toISOString() });
+    expect(store.user[0]?.adultConfirmedAt ?? null).toBeNull();
+    store.user.length = 0;
+    await signedUp();
+    const cookie = cookiesOf(await signIn());
+    await call("/update-user", { adultConfirmedAt: new Date().toISOString() }, { cookie });
+    expect(store.user[0]!.adultConfirmedAt ?? null).toBeNull();
+  });
+
+  it("is not asked of an account made another way, which the gate catches", async () => {
+    const context = await auth.$context;
+    await context.internalAdapter.createUser({
+      name: "Asha",
+      email: "google@example.test",
+      emailVerified: true,
+    });
+    expect(accepted).not.toHaveBeenCalled();
   });
 });

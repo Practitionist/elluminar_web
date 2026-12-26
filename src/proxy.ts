@@ -1,6 +1,8 @@
 import { getSessionCookie } from "better-auth/cookies";
 import { NextResponse, type NextRequest } from "next/server";
 
+import { NEXT_PATH_HEADER } from "@/lib/consent/gate";
+
 /**
  * Optimistic auth gate: checks only for the presence of the session cookie
  * (fast, no DB). Real authorization happens in server components/actions via
@@ -39,7 +41,10 @@ export default function proxy(request: NextRequest) {
     url.searchParams.set("next", pathname);
     return NextResponse.redirect(url);
   }
-  return NextResponse.next();
+  // Layouts and pages do not know their own URL; the age gate needs it to send people back.
+  const headers = new Headers(request.headers);
+  headers.set(NEXT_PATH_HEADER, `${pathname}${request.nextUrl.search}`);
+  return NextResponse.next({ request: { headers } });
 }
 
 export const config = {
