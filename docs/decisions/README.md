@@ -7,7 +7,7 @@ would make us revisit it. Business decisions are kept in Notion (Elluminar / Dec
 |---|---|---|
 | [0001](0001-modular-monolith.md) | One Next.js modular monolith | Yes |
 | [0002](0002-host-on-vercel-mumbai.md) | Host on Vercel in Mumbai | Yes |
-| [0003](0003-database-and-data-api.md) | Supabase Postgres, Data API closed, separate production database. Amended by 0017 | Partly: lock-down and migration landed; production database pending |
+| [0003](0003-database-and-data-api.md) | Supabase Postgres, Data API closed, separate production database. Amended by 0017 | Lock-down and migration landed; the production project is created at launch |
 | [0004](0004-tenant-isolation.md) | Tenant isolation by ownership predicate. Amended by 0015 | Yes (pull request old#93) |
 | [0005](0005-authorisation-policy.md) | One authorisation policy; no preview bypass. Amended by 0015 | Yes (pull request old#93) |
 | [0006](0006-payment-state-machine.md) | Payments bound to orders; compare-and-swap transitions. Amended by 0016 | Yes (pull request old#93) |

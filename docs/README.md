@@ -42,7 +42,7 @@ each is for.
 | [03 Tenancy and authorisation](start-here/03-tenancy-and-authorisation.md) | Tenants, roles, guards, the ownership rule |
 | [04 Commerce and ledger](start-here/04-commerce-and-ledger.md) | Checkout, fulfilment, refunds, subscriptions, ledger, invoices |
 | [05 Async and reliability](start-here/05-async-and-reliability.md) | Webhooks, scheduled work, failure handling |
-| [06 Security](start-here/06-security.md) | Trust boundaries, known gaps, the 2026-11-11 database lock-down |
+| [06 Security](start-here/06-security.md) | Trust boundaries, what leaves the application, closed findings, personal data, environments |
 | [07 Testing](start-here/07-testing.md) | What is tested, the integration harness, CI |
 
 ## Decisions

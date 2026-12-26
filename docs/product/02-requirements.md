@@ -115,7 +115,7 @@ test. Horizon 1 rows are commitments; later rows are hypotheses (see
 | NFR-01 Integrity | Every change to an order, payment, refund, enrolment, project instance, licence or payout is a compare-and-swap inside a transaction, verified by row count |
 | NFR-02 Idempotency | Every webhook, scheduled job and money operation can run twice with the same result |
 | NFR-03 Isolation | No request can read or change another tenant's rows; proven by integration tests |
-| NFR-04 Abuse | State-changing server actions are rate limited (old#65). Partly met after the hardening follow-ups: checkout, subscription, refund request, add to cart, coupon creation, upload presigning, discussion posting, tenant applications, roster imports and invitations are limited (`src/lib/rate-limit.ts`); other actions are not |
+| NFR-04 Abuse | Server actions that move money, send mail, store files or publish posts are rate limited per caller (old#65); the policies are in `src/lib/rate-limit.ts` |
 | NFR-05 Latency | Compute runs in the same region as the database; a payment webhook answers well inside five seconds |
 | NFR-06 Retention | Personal data can be anonymised while invoices and ledger entries are kept for the statutory period |
 | NFR-07 Environments | Non-production never uses the production database |
