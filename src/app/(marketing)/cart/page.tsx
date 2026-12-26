@@ -2,7 +2,7 @@ import { ShoppingBag } from "lucide-react";
 import Link from "next/link";
 
 import { getActiveCart } from "@/lib/commerce/cart";
-import { cartSummary } from "@/lib/commerce/cart-summary";
+import { cartFingerprint, cartSummary } from "@/lib/commerce/cart-summary";
 import { Button } from "@/components/ui/button";
 import { getSession } from "@/lib/auth/session";
 import { db } from "@/lib/db";
@@ -90,11 +90,7 @@ export default async function CartPage() {
               Order summary
             </div>
             <OrderSummary
-              key={[
-                ...pricing.lines.map((l) => l.cartItemId),
-                pricing.totalMinor,
-                pricing.unavailable.length,
-              ].join()}
+              key={`${cartFingerprint(pricing.lines)}/${pricing.unavailable.length}`}
               summary={cartSummary(pricing)}
               buyerEmail={buyerEmail}
               blocked={pricing.unavailable.length > 0}

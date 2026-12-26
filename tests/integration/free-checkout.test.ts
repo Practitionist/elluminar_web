@@ -1,3 +1,4 @@
+import * as Sentry from "@sentry/nextjs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { addToCart, previewCoupon } from "@/actions/cart";
@@ -6,6 +7,7 @@ import { requestRefund } from "@/actions/refunds";
 import { COUPON_NOT_FOR_THIS_CART } from "@/lib/commerce/coupon-problem";
 import { fulfillFreeOrder } from "@/lib/commerce/fulfillment";
 import { db } from "@/lib/db";
+import { sendEmail } from "@/lib/email";
 
 import { buy, startCheckout } from "./support/checkout";
 import { fakeProvider } from "./support/fake-provider";
@@ -71,7 +73,7 @@ const coupon = (data: Partial<Parameters<typeof db.coupon.create>[0]["data"]> = 
   });
 
 describe("enrolling for free", () => {
-  it("completes with no provider, payment, ledger entry or invoice, and leaves the cart alone", async () => {
+  it("completes with no provider, payment, ledger entry or invoice, and takes only itself out of the cart", async () => {
     const course = await freeCourse();
     const { course: paid } = await createCourse((await createTenant()).tenant.id);
     const student = await createUser();
@@ -114,6 +116,27 @@ describe("enrolling for free", () => {
     expect(await db.order.count()).toBe(1);
     expect(await db.enrollmentGrant.count()).toBe(1);
     expect(await db.notification.count({ where: { userId: student.id } })).toBe(1);
+  });
+
+  it("a failure after the enrolment is saved is reported, not shown as a failed enrolment", async () => {
+    const course = await freeCourse();
+    const student = await createUser();
+    actAs(student);
+    const failure = new Error("receipt step failed");
+    // Thrown at once rather than as a rejected send, which the receipt step already handles.
+    vi.mocked(sendEmail).mockImplementationOnce(() => {
+      throw failure;
+    });
+    const result = await createCheckout({ freeItem: { courseId: course.id } });
+
+    expect(result?.serverError).toBeUndefined();
+    expect(result?.data?.status).toBe("enrolled");
+    const { orderId } = result!.data!;
+    expect(await fulfilmentFootprint(orderId)).toEqual(NOTHING_BUT_ACCESS);
+    expect(Sentry.captureException).toHaveBeenCalledWith(
+      failure,
+      expect.objectContaining({ extra: { orderId } }),
+    );
   });
 
   it("never completes anything that costs money, whatever the caller sends", async () => {

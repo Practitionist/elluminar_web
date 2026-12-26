@@ -1,8 +1,10 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useAction } from "next-safe-action/hooks";
 import { useState, type ReactNode } from "react";
+import { toast } from "sonner";
 
 import { previewCoupon } from "@/actions/cart";
 import { Pill } from "@/components/shared/pill";
@@ -37,10 +39,19 @@ export function OrderSummary({
   /** Something in the cart can't be bought. */
   blocked: boolean;
 }) {
+  const router = useRouter();
   const [applied, setApplied] = useState<CartSummary | null>(null);
   const [code, setCode] = useState("");
   const { execute, isPending, result, reset } = useAction(previewCoupon, {
-    onSuccess: ({ data }) => setApplied(data ?? null),
+    onSuccess: ({ data }) => {
+      if (!data) return;
+      if (data.fingerprint === summary.fingerprint) {
+        setApplied(data);
+        return;
+      }
+      toast.info("Your cart changed in another tab. Check it, then apply the code again.");
+      router.refresh();
+    },
   });
   const shown = applied ?? summary;
   const problem = result.serverError ?? result.validationErrors?.couponCode?._errors?.[0] ?? null;

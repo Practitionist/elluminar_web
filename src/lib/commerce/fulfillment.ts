@@ -148,7 +148,15 @@ export async function fulfillFreeOrder(
       ? { settled: { outcome: "already-fulfilled", orderId: placed.doneOrderId } }
       : claimFreeOrder(tx, placed.placedOrderId, userId);
   });
-  if (result.outcome === "fulfilled") await afterFulfilment(result);
+  if (result.outcome === "fulfilled") {
+    // The student is enrolled by now, and no webhook would come back to say so after an error.
+    await afterFulfilment(result).catch((err) =>
+      Sentry.captureException(err, {
+        tags: { area: "fulfillment" },
+        extra: { orderId: result.orderId },
+      }),
+    );
+  }
   if (!("orderId" in result)) throw new Error("a free order ended without an order");
   return { orderId: result.orderId };
 }

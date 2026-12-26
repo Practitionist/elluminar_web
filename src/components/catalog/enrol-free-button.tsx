@@ -10,7 +10,7 @@ import { useSession } from "@/lib/auth/client";
 import { confirmAgeHref, hasConfirmedAdulthood } from "@/lib/consent/gate";
 
 /**
- * Joins a free course or a free cohort in one click, without the cart. The server decides whether it
+ * Joins a free course or a free cohort in one click, without going to the cart. The server decides whether it
  * is free; signing in and the 18+ confirmation come first, and both bring the visitor back here.
  */
 export function EnrolFreeButton({

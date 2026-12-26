@@ -51,7 +51,7 @@ export const createCheckout = authActionClient
   .inputSchema(
     z.object({
       couponCode: couponCodeSchema.optional(),
-      /** "Enrol for free": this one thing, leaving the cart alone. Refused if it costs anything. */
+      /** "Enrol for free": this one thing, not the cart. Refused if it costs anything. */
       freeItem: z
         .union([z.strictObject({ courseId: z.uuid() }), z.strictObject({ cohortId: z.uuid() })])
         .optional(),

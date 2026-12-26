@@ -396,10 +396,11 @@ same code as a paid order. It never waits as an unpaid order.
   `CouponRedemption` if a coupon was used. Screens show such an order as "free".
 - *Only at zero.* The move to PAID requires, in its `where`, the buyer's own pending order with a stored
   total of zero, no payment, no item above zero and no project. Nothing the caller sends sets a price.
-- *Once.* The buyer's `users` row is locked first. A repeat click or a second tab then finds the finished
-  order and returns it.
-- *The button.* "Enrol for free" on the course page sends one course or cohort (`freeItem`) and leaves the
-  cart alone. It passes every rule of buying: signed in, 18 or older and terms accepted, on sale, an approved
+- *Once.* The buyer's `users` row is locked first, so a repeat click or a second tab never enrols twice.
+  It normally gets the finished order back; a late request from the cart can find the cart already empty and
+  is told so.
+- *The button.* "Enrol for free" on the course page sends one course or cohort (`freeItem`). If
+  that same course or cohort is in the cart it is taken out; everything else in the cart stays. It passes every rule of buying: signed in, 18 or older and terms accepted, on sale, an approved
   studio, not already bought, a free seat. A course whose author switched self-paced access off is joined only
   through a cohort, whatever its own price says; that also holds for paid courses.
 - *Afterwards.* There is nothing to refund, so no refund window is set and no refund is offered. Without a
@@ -509,7 +510,8 @@ filter, and its scope rows can only narrow, never widen it.
 
 The cart's coupon box calls `previewCoupon` (`src/actions/cart.ts`), which prices the cart with the same
 `resolveCartPricing` as checkout and shows the old total, the discount and the new total. It reserves
-nothing; checkout checks everything again. `couponProblem` words a refusal. Only a coupon that covers
+nothing; checkout checks everything again. If another tab changed the cart meanwhile (`cartFingerprint`), the
+page reloads it and asks for the code again. `couponProblem` words a refusal. Only a coupon that covers
 something in the cart gets a specific reason (expired, already used, limit reached, minimum not met). An unknown code, one
 switched off or not started, and one for another studio or kind of item all get the same sentence, so the
 box cannot be used to find codes. Tries are rate limited per student.

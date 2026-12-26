@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { cartSummary } from "@/lib/commerce/cart-summary";
+import { cartFingerprint, cartSummary } from "@/lib/commerce/cart-summary";
 import { COUPON_NOT_FOR_THIS_CART, couponProblem } from "@/lib/commerce/coupon-problem";
 import { computeCartTotals } from "@/lib/commerce/totals";
 import { priceDisplay } from "@/lib/ui/price";
@@ -74,6 +74,34 @@ describe("cartSummary", () => {
     expect(summary([30_000n], 10_000)).toMatchObject({ total: "₹0", free: true });
     expect(summary([30_000n], 9_999).free).toBe(false);
     expect(summary([0n], null)).toMatchObject({ coupon: null, free: true });
+  });
+});
+
+describe("cartFingerprint", () => {
+  const line = (cartItemId: string, unitAmountMinor: bigint) => ({
+    cartItemId,
+    unitAmountMinor,
+    entitlementDiscountMinor: 0n,
+    couponDiscountMinor: 0n,
+  });
+  const cart = [line("a", 30_000n), line("b", 10_000n)];
+  const original = cartFingerprint(cart);
+
+  it("stays the same with a coupon, and in any order", () => {
+    const discounted = cart.map((l) => ({ ...l, couponDiscountMinor: 5_000n }));
+    expect(cartFingerprint(discounted.reverse())).toBe(original);
+  });
+
+  it("changes when an item is added, removed, swapped or priced differently", () => {
+    for (const changed of [
+      [...cart, line("c", 0n)],
+      [cart[0]!],
+      [cart[0]!, line("c", 10_000n)],
+      [cart[0]!, line("b", 9_999n)],
+      [cart[0]!, { ...cart[1]!, entitlementDiscountMinor: 1n }],
+    ]) {
+      expect(cartFingerprint(changed)).not.toBe(original);
+    }
   });
 });
 
