@@ -12,6 +12,8 @@ import {
   appealBlocker,
   appealDeadline,
   loadVerdict,
+  neverHandedIn,
+  neverHandedInMessage,
 } from "@/lib/learning/appeals";
 import {
   countDays,
@@ -25,6 +27,7 @@ import { kickoffState } from "@/lib/learning/kickoff-call";
 import { vacancyOptionText } from "@/lib/learning/mentor-assignments";
 import {
   hasOpenRefund,
+  OWED_REFUND_WHERE,
   isBeforeKickoff,
   isPastDue,
   isStartedRun,
@@ -32,7 +35,9 @@ import {
   vacantSince,
   workNotOpenReason,
 } from "@/lib/learning/project-runs";
+import { paymentEnded, paymentSelect } from "@/lib/learning/reopen";
 import { attemptsAllowed, isStepDone, loadRunProgress } from "@/lib/learning/review-rounds";
+import { formatMoney } from "@/lib/money";
 import { isStorageConfigured } from "@/lib/storage";
 import { parseUuidParam } from "@/lib/route-params";
 
@@ -115,7 +120,8 @@ export default async function ProjectWorkspacePage({
           },
         },
       },
-      orderItem: { select: { id: true, totalMinor: true } },
+      ...paymentSelect,
+      orderItem: { select: { id: true, totalMinor: true, fulfillmentStatus: true } },
       mentorAssignments: {
         include: { mentorProfile: { include: { user: { select: { name: true } } } } },
       },
@@ -152,9 +158,12 @@ export default async function ProjectWorkspacePage({
   // The same rule `submitMilestone` applies: the work stays as it was while it is marked again.
   const markedAgain = appeal?.status === "ACCEPTED" && isStartedRun(instance.status);
   const appealUntil =
-    verdict?.completedAt && appealBlocker(instance, verdict, now) === null
+    verdict?.completedAt &&
+    appealBlocker(instance, verdict, now) === null &&
+    !paymentEnded(instance, now)
       ? appealDeadline(verdict.completedAt)
       : null;
+  const missingSteps = neverHandedIn(steps);
   const credential = instance.credentials.find((c) => !c.revokedAt) ?? instance.credentials[0];
   const allDone = steps.length > 0 && steps.every(isStepDone);
   const statusHint =
@@ -180,6 +189,9 @@ export default async function ProjectWorkspacePage({
     { ...instance, notOpen, vacant: since !== null, refundOpen, markedAgain, allDone },
     now,
   );
+  const owedRefund = refundOpen
+    ? await db.refund.findFirst({ where: { orderItemId: paidItem!.id, ...OWED_REFUND_WHERE } })
+    : null;
   const submissionsByMilestone = new Map<string, typeof instance.milestoneSubmissions>();
   for (const s of instance.milestoneSubmissions) {
     const list = submissionsByMilestone.get(s.milestoneId) ?? [];
@@ -247,8 +259,9 @@ export default async function ProjectWorkspacePage({
           ) : null}
           {refundOpen ? (
             <p className="text-muted-foreground mt-3 text-sm">
-              You&apos;ve asked for a refund. We&apos;ll decide it before work on this project goes
-              on.
+              {owedRefund
+                ? `Your refund of ${formatMoney(owedRefund.amountMinor, owedRefund.currency)} is approved, but the money has not gone out yet. We're working on it, and you don't have to do anything. The project waits until this is settled.`
+                : "You've asked for a refund. We'll decide it before work on this project goes on."}
             </p>
           ) : paidItem && refund && refundTerms && refund.why !== "OVER" ? (
             <div className="mt-3 flex flex-wrap items-center gap-3">
@@ -278,13 +291,20 @@ export default async function ProjectWorkspacePage({
               )}
             </>
           )}
-          {appealUntil ? (
+          {appealUntil && missingSteps.length > 0 ? (
+            <p className="text-muted-foreground mt-3 text-sm">{neverHandedInMessage(missingSteps)}</p>
+          ) : appealUntil && refundOpen ? (
+            <p className="text-muted-foreground mt-3 text-sm">
+              We decide your refund first. If it&apos;s declined, you can still appeal the final
+              marking until {formatIstDate(appealUntil)}.
+            </p>
+          ) : appealUntil ? (
             <AppealForm projectInstanceId={instance.id} until={formatIstDate(appealUntil)} />
           ) : null}
           {appeal?.status === "OPEN" ? (
             <p className="mt-3 text-sm">
               You appealed this final marking. Our team will decide, and you&apos;ll get a
-              notification.
+              notification.{refundOpen ? " We decide your refund first." : ""}
             </p>
           ) : null}
           {appeal?.status === "DECLINED" ? (

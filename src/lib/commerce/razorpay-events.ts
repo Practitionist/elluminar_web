@@ -13,7 +13,12 @@ import {
 import { voidCreditNote } from "@/lib/commerce/invoices";
 import { postLedgerTransaction } from "@/lib/commerce/ledger";
 import { ledgerKeys, saleRecipe, splitSale } from "@/lib/commerce/ledger-recipes";
-import { finalizeRefund } from "@/lib/commerce/refunds";
+import {
+  adoptSentRefund,
+  announceFailedRefund,
+  failRefund,
+  finalizeRefund,
+} from "@/lib/commerce/refunds";
 import { restateOrder } from "@/lib/commerce/sale-reversal";
 import { handleRazorpaySubscriptionEvent } from "@/lib/commerce/subscriptions";
 import { reissueCourseCredentialAfterRepurchase } from "@/lib/credentials/issue";
@@ -145,12 +150,13 @@ async function handleRefundEvent(
 ): Promise<EventResult> {
   // Match by providerRefundRef, falling back to the refund id we send in notes
   // (covers a crash before providerRefundRef was persisted).
-  const refund = await db.refund.findFirst({
-    where: {
-      OR: [{ providerRefundRef: entity.id }, ...(entity.refundId ? [{ id: entity.refundId }] : [])],
-    },
-    include: { payment: { select: { providerPaymentRef: true, mode: true } } },
-  });
+  // The reference comes first: the id in the notes can be of a failed row that another one replaced.
+  const include = { payment: { select: { providerPaymentRef: true, mode: true } } };
+  const refund =
+    (await db.refund.findUnique({ where: { providerRefundRef: entity.id }, include })) ??
+    (entity.refundId
+      ? await db.refund.findUnique({ where: { id: entity.refundId }, include })
+      : null);
   // `notes` is free text on their side; the refund must also be for the
   // payment we hold, or an event for one payment could settle another's refund.
   const samePayment =
@@ -167,6 +173,18 @@ async function handleRefundEvent(
     return skipped("no refund of ours matches this event");
   }
 
+  if (eventType === "refund.processed" && refund.status === "FAILED") {
+    // We gave up on it, and the money went out after all. Its status today is asked, because an event can come
+    // late, after the refund failed for good.
+    const now = await getPaymentProvider().findRefund({
+      providerPaymentRef: refund.payment.providerPaymentRef!,
+      refundId: refund.id,
+    });
+    if (now?.status === "failed") return skipped("the refund failed after this event");
+    await adoptSentRefund(refund.id, entity.id);
+    return processed;
+  }
+
   if (eventType === "refund.processed") {
     // Normally the approval action already finalised. If it crashed after the
     // provider call, this is what revokes access and reverses the ledger.
@@ -177,9 +195,8 @@ async function handleRefundEvent(
   // refund.failed
   if (refund.status === "PROCESSING") {
     // Never finalised, so nothing was revoked or reversed — only the status moves.
-    await db.refund.updateMany({
-      where: { id: refund.id, status: "PROCESSING" },
-      data: { status: "FAILED", providerRefundRef: entity.id },
+    await failRefund(refund.id, "The bank could not take the refund.", {
+      providerRefundRef: entity.id,
     });
     return processed;
   }
@@ -207,9 +224,14 @@ async function handleRefundEvent(
     await lockPayment(tx, { id: refund.paymentId });
     const failed = await tx.refund.updateMany({
       where: { id: refund.id, status: "PROCESSED" },
-      data: { status: "FAILED", providerRefundRef: entity.id },
+      data: {
+        status: "FAILED",
+        providerRefundRef: entity.id,
+        failureReason: "The bank could not take the refund.",
+      },
     });
     if (failed.count === 0) return false;
+    await announceFailedRefund(tx, refund.id);
     await voidCreditNote(tx, refund.id);
     if (!item) return true;
     const reversal = await tx.ledgerTransaction.findUnique({

@@ -11,10 +11,15 @@ import type { RefundReason } from "@/generated/prisma/enums";
 import { requirePlatformAdmin } from "@/lib/auth/session";
 import { db } from "@/lib/db";
 import { formatIstDate } from "@/lib/ist";
+import { OWED_REFUND_WHERE } from "@/lib/learning/project-runs";
 import { formatMoney } from "@/lib/money";
 import { KICKOFF_OUTCOMES } from "@/lib/validation/mentor";
 
-import { RefundDecisionButtons } from "./refund-decision-buttons";
+import {
+  DashboardRefundForm,
+  FailedRefundButtons,
+  RefundDecisionButtons,
+} from "./refund-decision-buttons";
 
 export const metadata = { title: "Refund requests" };
 
@@ -44,8 +49,52 @@ export default async function AdminRefundsPage() {
     },
   });
 
+  const failed = await db.refund.findMany({
+    where: OWED_REFUND_WHERE,
+    orderBy: { createdAt: "asc" },
+    include: {
+      orderItem: { select: { titleSnapshot: true, fulfillmentStatus: true } },
+      payment: {
+        select: { providerPaymentRef: true, order: { select: { orderNo: true, user: true } } },
+      },
+    },
+  });
+
   return (
     <div className="space-y-6">
+      {failed.length > 0 ? (
+        <section className="space-y-3">
+          <h2 className="text-base font-extrabold">Did not go out</h2>
+          <p className="text-sm text-muted-foreground">
+            Approved, and still owed. A project waits until its refund is sent or closed. Trying again
+            sends the same amount.
+          </p>
+          {failed.map((r) => (
+            <div
+              key={r.id}
+              className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border px-4 py-3 text-sm"
+            >
+              <div className="max-w-2xl">
+                <div className="font-medium">
+                  {formatMoney(r.amountMinor, r.currency)} ·{" "}
+                  {r.orderItem?.titleSnapshot ?? "Whole payment (nothing was given for it)"}
+                </div>
+                <div className="text-xs text-muted-foreground">
+                  Order #{r.payment.order?.orderNo} · {r.payment.order?.user.name} ·{" "}
+                  {r.payment.order?.user.email} · asked {formatIstDate(r.createdAt)} ·{" "}
+                  {r.payment.providerPaymentRef}
+                </div>
+                {r.failureReason ? <p className="mt-1 text-xs">{r.failureReason}</p> : null}
+              </div>
+              <FailedRefundButtons
+                refundId={r.id}
+                canClose={r.orderItem?.fulfillmentStatus === "FULFILLED"}
+              />
+              {r.payment.providerPaymentRef ? <DashboardRefundForm refundId={r.id} /> : null}
+            </div>
+          ))}
+        </section>
+      ) : null}
       <h1 className="font-display text-2xl font-medium tracking-tight sm:text-3xl">
         Refund requests
       </h1>

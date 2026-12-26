@@ -191,7 +191,7 @@ export async function startVacancy(
       project: { select: { title: true } },
     },
   });
-  const lateDays = await giveDaysBack(tx, run, late, "LATE_REVIEW", {
+  const lateDays = await giveDaysBack(tx, run, { LATE_REVIEW: late }, {
     userId: input.actorUserId,
     kind: "ADMIN",
   });

@@ -47,14 +47,20 @@ export async function lockPayment(
 /** An order item with the part of its sale whose money we still have. */
 export type SoldItem = { item: OrderItem; sale: SaleSnapshot };
 
+/** What is still sold on an order (`soldItems`). */
+export const stillSold = (tx: Pick<Tx, "orderItem">, orderId: string) => soldItems(tx, { orderId });
+
 /**
- * What is still sold on an order: every fulfilled item whole, and the half that a half refund left with us,
- * until a dispute takes that too.
+ * What is still sold of the order items that match: every fulfilled item whole, and the half that a half
+ * refund left with us, until a dispute takes that too.
  */
-export async function stillSold(tx: Pick<Tx, "orderItem">, orderId: string): Promise<SoldItem[]> {
+export async function soldItems(
+  tx: Pick<Tx, "orderItem">,
+  where: Prisma.OrderItemWhereInput,
+): Promise<SoldItem[]> {
   const items = await tx.orderItem.findMany({
     where: {
-      orderId,
+      AND: where,
       OR: [
         { fulfillmentStatus: "FULFILLED" },
         {

@@ -2,7 +2,7 @@ import { ShoppingBag } from "lucide-react";
 import Link from "next/link";
 
 import { getActiveCart } from "@/lib/commerce/cart";
-import { Pill } from "@/components/shared";
+import { cartFingerprint, cartSummary } from "@/lib/commerce/cart-summary";
 import { Button } from "@/components/ui/button";
 import { getSession } from "@/lib/auth/session";
 import { db } from "@/lib/db";
@@ -11,7 +11,7 @@ import { PROJECT_REFUND_TERMS } from "@/lib/commerce/refund-terms";
 import { formatMoney } from "@/lib/money";
 
 import { CartLines } from "./cart-lines";
-import { CheckoutButton } from "./checkout-button";
+import { OrderSummary } from "./order-summary";
 
 export const metadata = { title: "Cart" };
 
@@ -54,7 +54,7 @@ export default async function CartPage() {
   }
 
   const buyerEmail = session
-    ? (await db.user.findUnique({ where: { id: session.user.id } }))?.email
+    ? ((await db.user.findUnique({ where: { id: session.user.id } }))?.email ?? "")
     : null;
 
   return (
@@ -89,55 +89,12 @@ export default async function CartPage() {
             <div className="text-xs font-extrabold tracking-wider text-muted-foreground uppercase">
               Order summary
             </div>
-            <div className="mt-4 space-y-3 text-sm">
-              <div className="flex justify-between">
-                <span className="text-muted-foreground">Subtotal</span>
-                <span className="font-semibold">{formatMoney(pricing.subtotalMinor)}</span>
-              </div>
-              {pricing.discountMinor > 0n && (
-                <div className="flex justify-between">
-                  <span className="flex items-center gap-1.5 text-muted-foreground">
-                    Discount
-                    {pricing.appliedEntitlement && (
-                      <Pill tone="success" className="px-2 py-0.5 text-[10px]">
-                        Member
-                      </Pill>
-                    )}
-                  </span>
-                  <span className="font-semibold text-success-subtle-foreground">
-                    −{formatMoney(pricing.discountMinor)}
-                  </span>
-                </div>
-              )}
-              {pricing.taxMinor > 0n && (
-                <div className="flex justify-between text-xs text-muted-foreground">
-                  <span>Includes GST</span>
-                  <span>{formatMoney(pricing.taxMinor)}</span>
-                </div>
-              )}
-              <div className="flex items-baseline justify-between border-t border-border pt-3">
-                <span className="font-display text-lg font-medium">Total</span>
-                <span className="font-display text-lg font-medium">
-                  {formatMoney(pricing.totalMinor)}
-                </span>
-              </div>
-            </div>
-            <div className="mt-5">
-              {pricing.unavailable.length > 0 ? (
-                <Button disabled className="w-full rounded-full">
-                  Remove unavailable items first
-                </Button>
-              ) : session ? (
-                <CheckoutButton email={buyerEmail ?? ""} />
-              ) : (
-                <Button
-                  render={<Link href="/sign-in?next=/cart" />}
-                  className="w-full rounded-full"
-                >
-                  Sign in to checkout
-                </Button>
-              )}
-            </div>
+            <OrderSummary
+              key={`${cartFingerprint(pricing.lines)}/${pricing.unavailable.length}`}
+              summary={cartSummary(pricing)}
+              buyerEmail={buyerEmail}
+              blocked={pricing.unavailable.length > 0}
+            />
             <p className="mt-4 text-xs text-muted-foreground">
               Courses have a refund window, shown on the course page. {PROJECT_REFUND_TERMS}
             </p>

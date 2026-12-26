@@ -36,7 +36,7 @@ export const UNFINISHED_RUN_STATUSES = [
 
 export const OPEN_REVIEW_STATUSES = ["PENDING", "IN_PROGRESS"] satisfies ProjectReviewStatus[];
 
-export const OPEN_REFUND_STATUSES = ["REQUESTED", "APPROVED", "PROCESSING"] satisfies RefundStatus[];
+const OPEN_REFUND_STATUSES = ["REQUESTED", "APPROVED", "PROCESSING"] satisfies RefundStatus[];
 
 /** How long a started run may go without a mentor before its learner may choose a full refund. */
 export const MENTOR_VACANCY_REFUND_DAYS = 7;
@@ -187,11 +187,25 @@ export async function lockRun(tx: Tx, projectInstanceId: string) {
   await tx.$queryRaw`SELECT "id" FROM "project_instances" WHERE "id" = ${projectInstanceId}::uuid FOR UPDATE`;
 }
 
-/** Whether the learner has a refund open on the item that paid for the run. Read it under the lock. */
+/** Failed, and neither tried again nor closed by staff: the money is still owed. */
+export const OWED_REFUND_WHERE = {
+  status: "FAILED",
+  failureClosedAt: null,
+} satisfies Prisma.RefundWhereInput;
+
+/** A refund that puts the project on hold: undecided, on its way, or failed and still owed. */
+export const HOLDING_REFUND_WHERE = {
+  OR: [{ status: { in: OPEN_REFUND_STATUSES } }, OWED_REFUND_WHERE],
+} satisfies Prisma.RefundWhereInput;
+
+/**
+ * Whether the learner has a refund open on the item that paid for the run. One that failed counts while it is
+ * owed, so what they asked for cannot change under them. Read it under the lock.
+ */
 export async function hasOpenRefund(tx: Tx, orderItemId: string | null): Promise<boolean> {
   if (!orderItemId) return false;
   const open = await tx.refund.count({
-    where: { orderItemId, status: { in: OPEN_REFUND_STATUSES } },
+    where: { orderItemId, ...HOLDING_REFUND_WHERE },
   });
   return open > 0;
 }

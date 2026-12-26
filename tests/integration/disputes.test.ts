@@ -333,6 +333,7 @@ describe("a dispute that Razorpay closed", () => {
       status: "pending",
       raw: {},
       paymentRef,
+      amountMinor,
     });
     expect((await settle())?.serverError).toContain("on its way");
     lookup.mockRestore();
@@ -343,6 +344,8 @@ describe("a dispute that Razorpay closed", () => {
       id: refundId,
       amountMinor,
       status: "FAILED",
+      // Nothing is owed: the customer has the money.
+      failureClosedAt: expect.any(Date),
     });
     expect(await sweepStuckRefunds()).toMatchObject({ processed: 0 });
     expect(fakeProvider.refundCalls).toBe(0);

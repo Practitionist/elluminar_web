@@ -254,9 +254,9 @@ export async function moveSeatToProgramCohort(input: {
  * caller holds the licence's lock.
  *
  * A licence of N seats pays for at most N mentored runs of each project in the programme, however
- * often seats are revoked, given back or passed on. A withdrawn run counts once a mentor was on it at
- * the kickoff time, because from then on it costs mentor fees; one withdrawn earlier cost nothing and
- * gives its place back. For the same reason a learner whose run was used does not start a second one
+ * often seats are revoked, given back or passed on. A withdrawn run counts once a mentor was on it when
+ * it started, because from then on it costs mentor fees, or once a mentor review was completed, because
+ * the kickoff can get a new time later; one withdrawn earlier cost nothing and gives its place back. For the same reason a learner whose run was used does not start a second one
  * by losing the seat and getting it again.
  */
 async function mentoredRunAvailable(
@@ -274,8 +274,13 @@ async function mentoredRunAvailable(
      AND (i."status" <> 'WITHDRAWN' OR EXISTS (
            SELECT 1 FROM "mentor_assignments" a
             WHERE a."project_instance_id" = i."id"
-              AND i."mentor_kickoff_at" IS NOT NULL
-              AND (a."unassigned_at" IS NULL OR a."unassigned_at" >= i."mentor_kickoff_at")))
+              AND coalesce(i."student_missed_kickoff_at", i."mentor_kickoff_at") IS NOT NULL
+              AND (a."unassigned_at" IS NULL OR
+                   a."unassigned_at" >= coalesce(i."student_missed_kickoff_at", i."mentor_kickoff_at")))
+          OR EXISTS (
+           SELECT 1 FROM "project_reviews" r
+            WHERE r."project_instance_id" = i."id"
+              AND r."kind" <> 'AI_FIRST_PASS' AND r."status" = 'COMPLETED'))
     WHERE l."id" = ${orgLicenseId}::uuid
     GROUP BY l."id"`;
   return row !== undefined && row.usedByLearner === 0 && row.used < row.seats;

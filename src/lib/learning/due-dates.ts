@@ -7,8 +7,8 @@ import { db } from "@/lib/db";
 import { istDay, istDayStart } from "@/lib/ist";
 import {
   DAY_MS,
+  HOLDING_REFUND_WHERE,
   isStartedRun,
-  OPEN_REFUND_STATUSES,
   OPEN_REVIEW_STATUSES,
   STARTED_RUN_STATUSES,
   vacancyDays,
@@ -119,24 +119,46 @@ export const spanFromText = (text: string): DaySpan => {
   return { from: from!, to: to! };
 };
 
-/** The days the run already got back, whatever for. The audit log keeps them, and cannot be changed. */
-export async function daysGivenBack(
-  tx: Pick<Tx, "auditLogChange">,
-  projectInstanceId: string,
-): Promise<DaySpan[]> {
-  const rows = await tx.auditLogChange.findMany({
-    where: {
-      field: "days",
-      auditLog: {
-        entityType: "ProjectInstance",
-        entityId: projectInstanceId,
-        action: DAYS_GIVEN_BACK,
-      },
-    },
-    select: { after: true },
-  });
-  return rows.flatMap(({ after }) => (after ? [spanFromText(after)] : []));
+/** Why a student lost days. A late review, a vacancy, a missed kickoff and a refund request can overlap. */
+export type LostReason = "LATE_REVIEW" | "NO_MENTOR" | "MISSED_KICKOFF";
+export type LostDays = Partial<Record<LostReason, DaySpan[]>>;
+
+type Recorded = Array<{ reason: string; field: "days" | "daysTakenBack"; span: DaySpan }>;
+
+/** What is on record per reason, in the order it was written. Reasons keep their own days, so one can be undone. */
+export function replayDays(rows: Recorded): Map<string, DaySpan[]> {
+  const byReason = new Map<string, DaySpan[]>();
+  for (const { reason, field, span } of rows) {
+    const had = byReason.get(reason) ?? [];
+    byReason.set(reason, field === "days" ? [...had, span] : daysNotGiven(had, [span]));
+  }
+  return byReason;
 }
+
+async function loadDays(tx: Pick<Tx, "auditLog">, projectInstanceId: string) {
+  const rows = await tx.auditLog.findMany({
+    where: { entityType: "ProjectInstance", entityId: projectInstanceId, action: DAYS_GIVEN_BACK },
+    // Time-ordered ids, and every writer holds the run's lock.
+    orderBy: { id: "asc" },
+    select: { changes: { select: { field: true, after: true } } },
+  });
+  return replayDays(
+    rows.flatMap(({ changes }) => {
+      const reason = changes.find((c) => c.field === "reason")?.after ?? "";
+      return changes.flatMap(({ field, after }) =>
+        after && (field === "days" || field === "daysTakenBack")
+          ? [{ reason, field, span: spanFromText(after) }]
+          : [],
+      );
+    }),
+  );
+}
+
+const union = (byReason: Map<string, DaySpan[]>) => daysNotGiven([...byReason.values()].flat(), []);
+
+/** The days a student got back so far, whatever for. The audit log keeps them, and cannot be changed. */
+export const daysGivenBack = async (tx: Pick<Tx, "auditLog">, projectInstanceId: string) =>
+  union(await loadDays(tx, projectInstanceId));
 
 /** The late days of what the mentor owes now: an open review, or the final marking. */
 export async function lateNow(tx: Tx, projectInstanceId: string, now: Date): Promise<DaySpan[]> {
@@ -157,20 +179,17 @@ export async function lateNow(tx: Tx, projectInstanceId: string, now: Date): Pro
 
 type Actor = { userId: string; kind: ActorKind };
 
-/**
- * Records the days a student lost and returns how many of them are new, for the caller to add to the due
- * date in the same transaction. A late review, a time without a mentor and a missed kickoff can cover the
- * same day; it is given once, whichever comes first. The caller holds the run's lock.
- */
-export async function giveDaysBack(
+type RunRef = { id: string; organizationId: string };
+
+async function record(
   tx: Tx,
-  run: { id: string; organizationId: string },
-  lost: DaySpan[],
-  reason: "LATE_REVIEW" | "NO_MENTOR" | "MISSED_KICKOFF",
+  run: RunRef,
+  reason: string,
+  field: Recorded[number]["field"],
+  spans: DaySpan[],
   actor: Actor,
-): Promise<number> {
-  const spans = daysNotGiven(lost, await daysGivenBack(tx, run.id));
-  if (spans.length === 0) return 0;
+) {
+  if (spans.length === 0) return;
   await writeAudit(tx, {
     actorUserId: actor.userId,
     actorKind: actor.kind,
@@ -180,41 +199,84 @@ export async function giveDaysBack(
     entityId: run.id,
     changes: [
       { field: "reason", after: reason },
-      ...spans.map((span) => ({ field: "days", after: spanToText(span) })),
+      ...spans.map((span) => ({ field, after: spanToText(span) })),
     ],
   });
-  return countDays(spans);
 }
 
 /**
- * The days lost to a kickoff the mentor missed, from its time to the new one, with those of a review that was
- * late before that. Reviews that wait can only go on after the new kickoff, so they are due 3 days after it.
+ * Records the days a student lost and returns how many of them are new, for the caller to add to the due
+ * date in the same transaction. A day lost for two reasons is on record for both and given once. The caller
+ * holds the run's lock.
  */
-export async function giveMissedKickoffBack(
+export async function giveDaysBack(
   tx: Tx,
-  run: { id: string; organizationId: string },
-  from: Date | null,
-  next: Date,
+  run: RunRef,
+  lost: LostDays,
   actor: Actor,
-  now: Date,
 ): Promise<number> {
-  const late = await lateNow(tx, run.id, now);
-  const lost = from ? [waitSpan(from, vacancyDays(from, next))] : [];
-  const days = await giveDaysBack(tx, run, [...lost, ...late], "MISSED_KICKOFF", actor);
-  const dueAt = reviewDueAt(next);
+  const known = await loadDays(tx, run.id);
+  for (const [reason, spans] of Object.entries(lost)) {
+    const fresh = daysNotGiven(spans, known.get(reason) ?? []);
+    await record(tx, run, reason, "days", fresh, actor);
+  }
+  return countDays(daysNotGiven(Object.values(lost).flat(), union(known)));
+}
+
+/** Reviews and the final marking that wait are due 3 days from `from`. */
+export async function restartReviews(tx: Tx, projectInstanceId: string, from: Date) {
+  const dueAt = reviewDueAt(from);
   await tx.projectReview.updateMany({
     where: {
-      projectInstanceId: run.id,
+      projectInstanceId,
       status: { in: OPEN_REVIEW_STATUSES },
       turnaroundTargetAt: { not: null },
     },
     data: { turnaroundTargetAt: dueAt },
   });
   await tx.projectInstance.updateMany({
-    where: { id: run.id, finalMarkingDueAt: { not: null } },
+    where: { id: projectInstanceId, finalMarkingDueAt: { not: null } },
     data: { finalMarkingDueAt: dueAt },
   });
+}
+
+/**
+ * The days lost to a kickoff the mentor missed, from its time to the new one, with those of a review that was
+ * late before that. Reviews that wait can only go on after the new kickoff.
+ */
+export async function giveMissedKickoffBack(
+  tx: Tx,
+  run: RunRef,
+  from: Date | null,
+  next: Date,
+  actor: Actor,
+  now: Date,
+): Promise<number> {
+  const lost: LostDays = {
+    LATE_REVIEW: await lateNow(tx, run.id, now),
+    MISSED_KICKOFF: from ? [waitSpan(from, vacancyDays(from, next))] : [],
+  };
+  const days = await giveDaysBack(tx, run, lost, actor);
+  await restartReviews(tx, run.id, next);
   return days;
+}
+
+/**
+ * The mentor did not miss the kickoff after all: the days given for that are taken away again, unless they were
+ * lost for another reason too. Returns how many. Work is open again, so what waits is due from now.
+ */
+export async function takeKickoffDaysBack(
+  tx: Tx,
+  run: RunRef,
+  actor: Actor,
+  now: Date,
+): Promise<number> {
+  const known = await loadDays(tx, run.id);
+  const spans = daysNotGiven(known.get("MISSED_KICKOFF") ?? [], []);
+  await record(tx, run, "MISSED_KICKOFF", "daysTakenBack", spans, actor);
+  const others = new Map([...known].filter(([reason]) => reason !== "MISSED_KICKOFF"));
+  await restartReviews(tx, run.id, now);
+  return countDays(daysNotGiven(spans, union(others)));
 }
 
 /** Runs that are going on: a mentor, no refund being decided. Ask `workNotOpenReason` as well. */
@@ -224,7 +286,7 @@ const GOING_ON_WHERE = {
   // Written so that a run nobody bought matches.
   OR: [
     { orderItemId: null },
-    { orderItem: { is: { refunds: { none: { status: { in: OPEN_REFUND_STATUSES } } } } } },
+    { orderItem: { is: { refunds: { none: HOLDING_REFUND_WHERE } } } },
   ],
 } satisfies Prisma.ProjectInstanceWhereInput;
 

@@ -175,7 +175,7 @@ export const submitMilestone = authActionClient
         allDone && assignment ? (run.finalMarkingDueAt ?? reviewDueAt(now)) : null;
       const lateDays =
         run.finalMarkingDueAt && !finalMarkingDueAt
-          ? await giveDaysBack(tx, run, await lateNow(tx, run.id, now), "LATE_REVIEW", {
+          ? await giveDaysBack(tx, run, { LATE_REVIEW: await lateNow(tx, run.id, now) }, {
               userId: ctx.session.user.id,
               kind: "USER",
             })
@@ -449,7 +449,7 @@ export const reviewMilestoneSubmission = authActionClient
         where: { id: review.projectInstanceId },
         select: { dueAt: true },
       });
-      const lateDays = await giveDaysBack(tx, review.projectInstance, late, "LATE_REVIEW", {
+      const lateDays = await giveDaysBack(tx, review.projectInstance, { LATE_REVIEW: late }, {
         userId: ctx.session.user.id,
         kind: "USER",
       });
@@ -642,7 +642,7 @@ export const finalizeProjectInstance = authActionClient
           const tooEarly = appeal ? null : failNotAllowedReason({ dueAt, stepsLeft }, now);
           if (tooEarly) throw new ActionError(tooEarly);
           // Staff can open the run again, and the date then counts from this one.
-          await giveDaysBack(tx, run, late, "LATE_REVIEW", {
+          await giveDaysBack(tx, run, { LATE_REVIEW: late }, {
             userId: ctx.session.user.id,
             kind: "USER",
           });

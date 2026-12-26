@@ -11,6 +11,8 @@ import {
   APPEAL_REQUESTED,
   appealBlocker,
   loadVerdict,
+  neverHandedIn,
+  neverHandedInMessage,
 } from "@/lib/learning/appeals";
 import { reviewDueAt } from "@/lib/learning/due-dates";
 import {
@@ -20,7 +22,13 @@ import {
   mentorBlocker,
 } from "@/lib/learning/mentor-assignments";
 import { hasOpenRefund, lockRun } from "@/lib/learning/project-runs";
-import { lockRunForExtraReview, PAYMENT_ENDED, paymentEnded } from "@/lib/learning/reopen";
+import {
+  lockRunForExtraReview,
+  PAYMENT_ENDED,
+  paymentEnded,
+  paymentSelect,
+} from "@/lib/learning/reopen";
+import { loadRunSteps } from "@/lib/learning/review-rounds";
 import { notifyStaff } from "@/lib/observability/staff-notice";
 import { ActionError, adminActionClient, ownerActionClient } from "@/lib/safe-action";
 
@@ -39,12 +47,33 @@ export const requestAppeal = ownerActionClient
       await lockRun(tx, projectInstanceId);
       const run = await tx.projectInstance.findFirst({
         where: { id: projectInstanceId, userId },
-        select: { id: true, status: true, organizationId: true, project: { select: { title: true } } },
+        select: {
+          id: true,
+          status: true,
+          organizationId: true,
+          orderItemId: true,
+          projectId: true,
+          stepsVersion: true,
+          project: { select: { title: true } },
+          ...paymentSelect,
+        },
       });
       if (!run) throw new ActionError("Project not found.");
       const verdict = await loadVerdict(tx, run.id);
       const blocked = appealBlocker(run, verdict, new Date());
       if (blocked || !verdict) throw new ActionError(blocked ?? "Project not found.");
+      if (paymentEnded(run, new Date())) {
+        throw new ActionError(
+          "What paid for this project was refunded or has ended, so its final marking can't be appealed.",
+        );
+      }
+      if (await hasOpenRefund(tx, run.orderItemId)) {
+        throw new ActionError(
+          "You have a refund open for this project, and we decide that first. If it's declined, you can still appeal until your time to appeal ends.",
+        );
+      }
+      const missing = neverHandedIn(await loadRunSteps(tx, run));
+      if (missing.length > 0) throw new ActionError(neverHandedInMessage(missing));
       const appeal = await tx.verdictAppeal.create({
         data: { projectReviewId: verdict.id, reason },
         select: { id: true },
@@ -116,6 +145,12 @@ export const decideAppeal = adminActionClient
       if (run.status !== "FAILED" || verdict?.appeal?.id !== appealId) {
         throw new ActionError(ALREADY_DECIDED);
       }
+      // Whoever gave the marking can send it to someone else, but cannot turn down a complaint about it.
+      if (!accepted && verdict.reviewerId === actorUserId) {
+        throw new ActionError(
+          "You gave this final marking, so you can't decline its appeal. Accept it, or ask someone else on the team to decide.",
+        );
+      }
       const decided = await tx.verdictAppeal.updateMany({
         where: { id: appealId, status: "OPEN" },
         data: {
@@ -162,6 +197,7 @@ export const decideAppeal = adminActionClient
       if (await hasOpenRefund(tx, run.orderItemId)) {
         throw new ActionError("The student has a refund open for this project. Decide it first.");
       }
+      const reviewed = (await loadRunSteps(tx, run)).filter((s) => s.isReviewCheckpoint);
       const reopened = await tx.projectInstance.updateMany({
         where: { id: run.id, status: "FAILED", extraReviews: run.extraReviews },
         data: {
@@ -175,9 +211,13 @@ export const decideAppeal = adminActionClient
       if (reopened.count !== 1) {
         throw new ActionError("The project changed meanwhile. Reload and retry.");
       }
-      // Work the first mentor failed without its step review is judged in the new final marking.
+      // The student cannot hand in again, so the latest work of each step is judged as it is, also when
+      // it was sent back or was still waiting for its step review.
       await tx.milestoneSubmission.updateMany({
-        where: { projectInstanceId: run.id, status: "IN_REVIEW" },
+        where: {
+          id: { in: reviewed.flatMap((s) => (s.latest ? [s.latest.id] : [])) },
+          status: { in: ["IN_REVIEW", "CHANGES_REQUESTED"] },
+        },
         data: { status: "SUBMITTED" },
       });
       const former = await tx.mentorAssignment.findMany({

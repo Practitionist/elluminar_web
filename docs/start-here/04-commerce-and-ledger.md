@@ -18,7 +18,8 @@ Every number in the worked example below is invented for illustration.
 | Piece | File |
 |---|---|
 | Cart and pricing (tax inside the price, coupons, what may be sold) | `src/actions/cart.ts`, `src/lib/commerce/cart.ts`, `src/lib/commerce/pricing.ts`, `src/lib/commerce/totals.ts` |
-| Checkout and browser confirmation | `src/actions/checkout.ts` |
+| Checkout, free enrolment and browser confirmation | `src/actions/checkout.ts` |
+| Why a coupon does not apply; the totals the cart shows | `src/lib/commerce/coupon-problem.ts`, `src/lib/commerce/cart-summary.ts` |
 | Fulfilment (enrolments, project instances, ledger, invoice) | `src/lib/commerce/fulfillment.ts` |
 | The ledger: posting, accounts, balances, invoice numbers | `src/lib/commerce/ledger.ts` |
 | The chart of accounts, posting recipes and idempotency keys | `src/lib/commerce/ledger-recipes.ts` |
@@ -390,6 +391,27 @@ row:
 The order's row lock decides between the webhook and the browser: the second caller
 waits, sees the status has changed and gets zero rows. Both return success.
 
+**Orders with nothing to pay.** A free course or cohort seat, or a cart that a coupon takes to zero, completes
+without Razorpay. `createCheckout` prices it from the database like any other order, and
+`fulfillFreeOrder` creates the order, moves it to PAID and gives access in one transaction, through the
+same code as a paid order. It never waits as an unpaid order.
+
+- *No money rows.* There is no `Payment`, no ledger transaction and no invoice, because no money moved
+  and nothing was billed. The order and its items (price, discount, total zero) are the record, with the
+  `CouponRedemption` if a coupon was used. Screens show such an order as "free".
+- *Only at zero.* The move to PAID requires, in its `where`, the buyer's own pending order with a stored
+  total of zero, no payment, no item above zero and no project. Nothing the caller sends sets a price.
+- *Once.* The buyer's `users` row is locked first, so a repeat click or a second tab never enrols twice.
+  It normally gets the finished order back; a late request from the cart can find the cart already empty and
+  is told so.
+- *The button.* "Enrol for free" on the course page sends one course or cohort (`freeItem`). If
+  that same course or cohort is in the cart it is taken out; everything else in the cart stays. It passes every rule of buying: signed in, 18 or older and terms accepted, on sale, an approved
+  studio, not already bought, a free seat. A course whose author switched self-paced access off is joined only
+  through a cohort, whatever its own price says; that also holds for paid courses.
+- *Afterwards.* There is nothing to refund, so no refund window is set and no refund is offered. Without a
+  payment there is nothing to dispute. The studio's sales figures leave free items out. A student cannot leave a free
+  course yet.
+
 **Projects that cannot be bought yet.** A project that needs a live defense (`hasDefense`: every
 Capstone and Flagship, and a Sprint that asks for one) is shown as "Coming soon", because nothing records
 a defense and its credential could never be issued. `isProjectComingSoon` is asked by every path that
@@ -462,8 +484,10 @@ time, and the refund rules must read one time only, `mentorKickoffAt`.
 
 **Whether it was held.** After the kickoff time the mentor reports that it was held, or who did not come, and
 staff can correct it (`recordKickoffOutcome`). A mentor waits 15 minutes before reporting the student absent.
-The student and, for a missed one, staff are told. There is no fee for a kickoff. A missed one can get a new
-time (`kickoffMoveBlocker`), and the run keeps the time that was missed:
+The student and, for a missed one, staff are told. There is no fee for a kickoff. A mentor cannot
+report their own absence once a mentor review is completed; staff can. A missed one can get a new
+time (`kickoffMoveBlocker`), and so can one whose time came while a refund was open that was not paid. Staff can
+correct a report also after the new time is set, until that time comes (`earlierCorrection`). For a missed one the run keeps the time that was missed:
 
 - *The mentor did not come* (`mentorMissedKickoffAt`): the full refund is open and work and reviews are closed
   until a kickoff is reported as held. The due date moves by the days from each time to the next.
@@ -480,7 +504,7 @@ never refunded again, also when it was half. A trigger also keeps the live refun
 admin decision is a compare-and-swap
 `REQUESTED -> PROCESSING`. Then `executeRefund` asks Razorpay whether it already holds a refund
 for this id and adopts it if so; otherwise it calls Razorpay with an idempotency key derived from
-the refund id. A definite rejection moves it to FAILED; a timeout, a 5xx or a 409 "still in
+the refund id. A definite rejection moves it to FAILED (below); a timeout, a 5xx or a 409 "still in
 progress" leaves it in PROCESSING. A 409 "different request with the same idempotency key has
 already been processed" is a rejection, but only after one more lookup finds no refund to adopt
 (`refundFailureVerdict` in `src/lib/payments/razorpay.ts`, `executeRefund`). One idempotent
@@ -490,6 +514,24 @@ reversal, restates the order, issues the credit note and notifies. It
 is called from the action, from the `refund.processed` webhook and from the sweeper. If the
 refund's amount is neither the item's total nor half of a project, `finalizeRefund` throws instead of
 posting it.
+
+**A refund that failed is still owed** (`OWED_REFUND_WHERE`) until `Refund.failureClosedAt`. The student is told
+that the money has not gone out, staff that it is owed, and a project waits as for an open request. On the
+Refunds page staff try it again (`retryFailedRefund`): a new row, so a new idempotency key, with the same amount,
+reason and moment of asking. Or they close it because the student keeps what they bought (`closeFailedRefund`).
+A course can also be asked for again, which replaces the failed request. One that failed because the bank had
+already paid the customer is closed at once.
+
+**Never paid twice.** Before a refund is sent, the refunds Razorpay lists for the payment, failed ones aside, are
+added up and compared with ours. If they are higher and none of it is this refund, nothing is sent and it is marked FAILED for staff. If Razorpay did
+send a refund that we had marked FAILED, the `refund.processed` event or the retry finishes it
+(`adoptSentRefund`); if a newer refund or a lost dispute took its place, nothing is posted and staff are told.
+
+**Refunds made in the Razorpay dashboard.** On a failed refund staff can enter the id of one
+(`settleByProviderRefund`). Razorpay must list it for that payment as processed, and no row of ours may hold it.
+"Already paid back" needs exactly the owed amount and finishes our refund with it. One for something else is
+recorded in `external_refunds`, which only explains Razorpay's total: it reverses no sale, so a developer still
+has to correct the books for it.
 
 **Subscriptions.** Confirmation looks the row up by provider subscription reference, checks the
 user, and moves `INCOMPLETE -> ACTIVE` using the period Razorpay reports, once Razorpay says `active`. An
@@ -512,6 +554,14 @@ COURSE, PROJECT, PLAN, ORGANIZATION; a CHECK makes exactly the matching column n
 a coupon only to lines that pass all of them: item types, target ids, and seller organisations.
 `Coupon.organizationId` is the authority for an organisation's own coupon: it fixes the seller
 filter, and its scope rows can only narrow, never widen it.
+
+The cart's coupon box calls `previewCoupon` (`src/actions/cart.ts`), which prices the cart with the same
+`resolveCartPricing` as checkout and shows the old total, the discount and the new total. It reserves
+nothing; checkout checks everything again. If another tab changed the cart meanwhile (`cartFingerprint`), the
+page reloads it and asks for the code again. `couponProblem` words a refusal. Only a coupon that covers
+something in the cart gets a specific reason (expired, already used, limit reached, minimum not met). An unknown code, one
+switched off or not started, and one for another studio or kind of item all get the same sentence, so the
+box cannot be used to find codes. Tries are rate limited per student.
 
 **Seats and coupon uses are held by unpaid orders.** Checkout locks the coupon and each cohort, counts,
 and creates the order in one transaction (`src/lib/commerce/reservations.ts`). An order counts against
@@ -581,7 +631,9 @@ or waits for the lock and is refused.
 projects page (`decideAppeal`). Accepting is the same grant as `grantReviewRound`, one more in
 `ProjectInstance.extraReviews`, so it adds no price, refund or fee rule: the platform pays the new mentor the
 usual fee of a final marking and the first one keeps theirs. Staff choose the new mentor in the same step,
-and the mentor who gave the FAIL is refused. The work is marked as it was handed in; nothing can be added
+and the mentor who gave the FAIL is refused. A member of staff who gave it can accept its appeal, but not
+decline it. Work with a reviewed step never handed in cannot be appealed: staff can allow another review
+instead. The work is marked as it was handed in; nothing can be added
 meanwhile. While an appeal is open, no other extra review can be allowed.
 
 **Recovery.** A sweeper (`/api/cron/sweep`) retries failed webhook events, finishes refunds left

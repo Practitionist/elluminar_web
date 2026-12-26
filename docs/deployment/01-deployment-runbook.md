@@ -98,6 +98,10 @@ data. At launch, repeat these steps for a separate production project.
    prefix), so switching to live keys provisions fresh live-mode plans. A changed price gets a new plan
    by itself.
 4. Live keys need the legal entity details in `src/lib/brand.ts` to be real (issue old#37).
+5. Before live payments, find out with Razorpay in test mode: does a payment's `amount_refunded` include
+   refunds that are still pending, does it fall after a refund failed, and does the payment's list of refunds
+   show a failed one as `failed`? The check before a refund is sent (`providerRefundedMore` in
+   `src/lib/commerce/refunds.ts`) adds up that list, pending ones included and failed ones not.
 
 ### When a payment is disputed
 

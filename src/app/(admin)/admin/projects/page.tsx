@@ -26,7 +26,7 @@ import {
   REVIEW_DUE_DAYS,
   reviewDaysLate,
 } from "@/lib/learning/due-dates";
-import { kickoffMoveBlocker } from "@/lib/learning/kickoff";
+import { freeCallLeft, kickoffMoveBlocker, refundHeldKickoff } from "@/lib/learning/kickoff";
 import { kickoffState } from "@/lib/learning/kickoff-call";
 import { ACTIVE_ASSIGNMENT_WHERE, mentorBlocker } from "@/lib/learning/mentor-assignments";
 import { formatScore } from "@/lib/learning/marking";
@@ -75,7 +75,7 @@ export default async function AdminProjectsPage({
 }: {
   searchParams: Promise<{ failedPage?: string | string[] }>;
 }) {
-  await requirePlatformAdmin();
+  const { user: staff } = await requirePlatformAdmin();
   const asked = Number((await searchParams).failedPage);
   const failedPage = Number.isInteger(asked) && asked > 1 && asked <= 10_000 ? asked : 1;
   const now = new Date();
@@ -102,7 +102,14 @@ export default async function AdminProjectsPage({
         },
         projectReviews: { select: runReviewSelect },
         user: { select: { name: true, email: true } },
-        orderItem: { select: { totalMinor: true } },
+        orderItem: {
+          select: {
+            totalMinor: true,
+            refunds: {
+              select: { status: true, createdAt: true, decidedAt: true, failureClosedAt: true },
+            },
+          },
+        },
         mentorAssignments: {
           orderBy: { assignedAt: "desc" },
           select: {
@@ -207,7 +214,9 @@ export default async function AdminProjectsPage({
       kickoffPassed: run.status !== "PENDING_KICKOFF" && !isBeforeCall(run, now),
       kickoffChoice:
         !isBeforeCall(run, now) && !mentorMissedKickoff(run)
-          ? ("held" as const)
+          ? freeCallLeft(run)
+            ? ("ahead" as const)
+            : ("held" as const)
           : !run.mentorKickoffAt || run.mentorKickoffAt > now
             ? ("ahead" as const)
             : ("missed" as const),
@@ -277,19 +286,27 @@ export default async function AdminProjectsPage({
                   </p>
                   <p className="text-muted-foreground whitespace-pre-line">{review.summary}</p>
                 </div>
-                <AppealDecision
-                  appealId={id}
-                  mentors={mentors.map((m) => ({
-                    id: m.id,
-                    label: mentorLabel(m),
-                    blocked: mentorBlocker({
-                      mentor: m,
-                      activeRuns: m._count.assignments,
-                      run: review.projectInstance,
-                      appealedReviewerId: review.reviewerId,
-                    }),
-                  }))}
-                />
+                {/* The same rule `decideAppeal` applies. */}
+                {review.projectInstance.userId === staff.id ? (
+                  <p className="font-medium">
+                    This is your own appeal, so someone else on the team has to decide.
+                  </p>
+                ) : (
+                  <AppealDecision
+                    appealId={id}
+                    gaveTheMarking={review.reviewerId === staff.id}
+                    mentors={mentors.map((m) => ({
+                      id: m.id,
+                      label: mentorLabel(m),
+                      blocked: mentorBlocker({
+                        mentor: m,
+                        activeRuns: m._count.assignments,
+                        run: review.projectInstance,
+                        appealedReviewerId: review.reviewerId,
+                      }),
+                    }))}
+                  />
+                )}
               </div>
             ))}
           </div>
@@ -499,7 +516,18 @@ export default async function AdminProjectsPage({
                           vacant={since !== null}
                           kickoff={kickoffChoice}
                         />
-                        {kickoffMoveBlocker(run, { isStaff: true }, now) === null ? (
+                        {kickoffMoveBlocker(
+                          run,
+                          {
+                            isStaff: true,
+                            heldByRefund: refundHeldKickoff(
+                              run,
+                              run.orderItem?.refunds ?? [],
+                              run.projectReviews,
+                            ),
+                          },
+                          now,
+                        ) === null ? (
                           <KickoffActions
                             projectInstanceId={run.id}
                             scheduled={run.mentorKickoffAt !== null && run.mentorKickoffAt > now}
@@ -536,7 +564,8 @@ export default async function AdminProjectsPage({
                             </div>
                           </details>
                         ) : null}
-                        {!kickoffPassed && run.studentMissedKickoffAt && !mentorMissedKickoff(run) ? (
+                        {!kickoffPassed &&
+                        Boolean(run.studentMissedKickoffAt) !== Boolean(run.mentorMissedKickoffAt) ? (
                           <details className="text-left">
                             <summary className="cursor-pointer text-sm font-semibold">
                               Correct the report on the earlier kickoff
@@ -544,8 +573,10 @@ export default async function AdminProjectsPage({
                             <div className="mt-2">
                               <KickoffOutcomeButtons
                                 projectInstanceId={run.id}
-                                recorded="STUDENT_ABSENT"
-                                only="MENTOR_ABSENT"
+                                recorded={
+                                  run.studentMissedKickoffAt ? "STUDENT_ABSENT" : "MENTOR_ABSENT"
+                                }
+                                only={run.studentMissedKickoffAt ? "MENTOR_ABSENT" : undefined}
                               />
                             </div>
                           </details>

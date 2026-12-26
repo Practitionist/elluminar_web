@@ -56,6 +56,15 @@ export function appealBlocker(
   return null;
 }
 
+/** The steps a mentor reviews that were never handed in. While there is one, the work cannot pass as it is. */
+export const neverHandedIn = (
+  steps: Array<{ title: string; isReviewCheckpoint: boolean; latest: object | null }>,
+) => steps.filter((s) => s.isReviewCheckpoint && !s.latest).map((s) => s.title);
+
+/** Said to the student in place of an appeal that could only end in another FAIL. */
+export const neverHandedInMessage = (titles: string[]) =>
+  `These steps were never handed in, so marking the work again can't help: ${titles.join(", ")}. Contact support: our team can allow one more review, so that you can finish them.`;
+
 /** The verdict of a run that counts now, with its appeal. */
 export const loadVerdict = (
   tx: Pick<Prisma.TransactionClient, "projectReview">,

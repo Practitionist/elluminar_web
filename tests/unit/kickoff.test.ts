@@ -2,9 +2,11 @@ import { describe, expect, it } from "vitest";
 
 import {
   dueDateShift,
+  earlierCorrection,
   kickoffMoveBlocker,
   newCallData,
   newKickoffBlocker,
+  refundHeldKickoff,
 } from "@/lib/learning/kickoff";
 import type { RunState } from "@/lib/learning/project-runs";
 
@@ -91,5 +93,60 @@ describe("another time for a kickoff", () => {
     expect(shift({ studentMissedKickoffAt: at("05"), mentorKickoffAt: at("12") })).toEqual(nothing);
     // Not started: the full duration follows the new time.
     expect(shift({ mentorKickoffAt: at("12") })).toEqual({ vacancyDays: 0, newKickoffAt: at("15") });
+  });
+});
+
+describe("a kickoff whose time came while a refund was open", () => {
+  const request = (over: Partial<Parameters<typeof refundHeldKickoff>[1][number]> = {}) => ({
+    status: "REJECTED" as const,
+    createdAt: at("04"),
+    decidedAt: at("06"),
+    failureClosedAt: null,
+    ...over,
+  });
+  const held = (over: Parameters<typeof request>[0] = {}, reviews: Parameters<typeof refundHeldKickoff>[2] = []) =>
+    refundHeldKickoff(run(), [request(over)], reviews);
+
+  it("was held up only when the request covered it and no review was given since", () => {
+    expect(held()).toBe(true);
+    expect(held({ decidedAt: at("04") })).toBe(false);
+    expect(held({ createdAt: at("06"), decidedAt: at("07") })).toBe(false);
+    expect(held({ status: "FAILED", decidedAt: at("04"), failureClosedAt: at("08") })).toBe(true);
+    expect(held({ status: "FAILED", failureClosedAt: null })).toBe(false);
+    expect(held({}, [{ kind: "MENTOR_CHECKPOINT", status: "COMPLETED" }])).toBe(false);
+  });
+
+  it("gets a new time from staff only, with the full duration after it", () => {
+    expect(kickoffMoveBlocker(run(), { isStaff: true, heldByRefund: true }, NOW)).toBeNull();
+    expect(kickoffMoveBlocker(run(), { isStaff: false, heldByRefund: true }, NOW)).not.toBeNull();
+    expect(dueDateShift(run(), at("15"), at("05"), NOW)).toMatchObject({ newKickoffAt: at("15") });
+  });
+});
+
+describe("correcting the report on an earlier kickoff", () => {
+  it("turns one absence into the other, or puts back the kickoff that was held", () => {
+    const student = run({ studentMissedKickoffAt: at("05"), mentorKickoffAt: at("12") });
+    expect(earlierCorrection(student, "MENTOR_ABSENT")).toMatchObject({
+      days: 1,
+      data: { mentorMissedKickoffAt: at("05"), studentMissedKickoffAt: null },
+    });
+    const mentor = run({ mentorMissedKickoffAt: at("05"), mentorKickoffAt: at("12") });
+    expect(earlierCorrection(mentor, "STUDENT_ABSENT")).toMatchObject({
+      days: -1,
+      data: { mentorMissedKickoffAt: null, studentMissedKickoffAt: at("05") },
+    });
+    expect(earlierCorrection(mentor, "HELD")?.data).toEqual({
+      mentorMissedKickoffAt: null,
+      mentorKickoffAt: at("05"),
+      kickoffOutcome: "HELD",
+    });
+  });
+
+  it("does nothing without one, when it says so already, or when both are on record", () => {
+    expect(earlierCorrection(run(), "MENTOR_ABSENT")).toBeNull();
+    const mentor = { mentorMissedKickoffAt: at("05") };
+    expect(earlierCorrection(run(mentor), "MENTOR_ABSENT")).toBeNull();
+    const both = run({ ...mentor, studentMissedKickoffAt: at("06") });
+    expect(earlierCorrection(both, "HELD")).toBeNull();
   });
 });
