@@ -33,7 +33,7 @@ describe("the notice of what a college or company can see", () => {
     );
     expect(headers).toEqual([
       ["Student", "Email", "Program", "Cohort", "Status", "Completed at", "Items detail"],
-      ["Student", "Email", "Course", "Source", "Progress %", "Last activity", "Status"],
+      ["Student", "Email", "Course", "Source", "Progress %", "Activity", "Status"],
     ]);
   });
 });

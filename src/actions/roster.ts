@@ -2,8 +2,6 @@
 
 import { revalidatePath } from "next/cache";
 
-import type { Prisma } from "@/generated/prisma/client";
-import type { SeatStatus } from "@/generated/prisma/enums";
 import {
   createOrgInvitation,
   invitationQuotaAllows,
@@ -12,6 +10,7 @@ import {
 import { writeAudit } from "@/lib/audit";
 import { db } from "@/lib/db";
 import { queueInvitationEmails } from "@/lib/enterprise/invitation-mail";
+import { addressesNotToInvite, closeInvitationsOfSeat } from "@/lib/enterprise/person-invitations";
 import {
   activateSeatsOnLicense,
   claimSeatForEmail,
@@ -71,45 +70,6 @@ async function inviteToOrganization(
   }
   queueInvitationEmails(mail);
   return mail.length;
-}
-
-/**
- * A revoked seat that was never taken up may still have its invitation in the person's inbox, and
- * accepting it would make them a member who can spend a credit pool. Cancelled unless another seat
- * is waiting for the same address. Staff invitations (any other role) are left alone.
- */
-async function cancelUnneededInvitation(
-  tx: Prisma.TransactionClient,
-  organizationId: string,
-  seat: { id: string; status: SeatStatus; inviteEmail: string | null; userId: string | null },
-) {
-  if (seat.status !== "INVITED" || !seat.inviteEmail) return;
-  // A person who changed their address may have been invited under the new one as well.
-  const holder = seat.userId
-    ? await tx.user.findUnique({ where: { id: seat.userId }, select: { email: true } })
-    : null;
-  const emails = [seat.inviteEmail, ...(holder ? [holder.email] : [])].map((email) => ({
-    equals: email,
-    mode: "insensitive" as const,
-  }));
-  const waiting = await tx.licenseSeat.count({
-    where: {
-      organizationId,
-      status: "INVITED",
-      OR: emails.map((inviteEmail) => ({ inviteEmail })),
-      id: { not: seat.id },
-    },
-  });
-  if (waiting > 0) return;
-  await tx.invitation.updateMany({
-    where: {
-      organizationId,
-      OR: emails.map((email) => ({ email })),
-      role: "MEMBER",
-      status: "PENDING",
-    },
-    data: { status: "CANCELLED" },
-  });
 }
 
 async function assertInvitationQuota(organizationId: string, inviterId: string, count: number) {
@@ -200,7 +160,7 @@ export const revokeSeat = orgAdminClient
     await db
       .$transaction(async (tx) => {
         const seat = await revokeSeatCore(tx, organizationId, parsedInput.seatId);
-        await cancelUnneededInvitation(tx, organizationId, seat);
+        await closeInvitationsOfSeat(tx, organizationId, seat);
         await writeAudit(tx, {
           actorUserId: ctx.session.user.id,
           actorKind: "USER",
@@ -235,7 +195,10 @@ export const transferSeat = orgAdminClient
         });
         if (license !== 1) throw new ActionError("This license isn't active.");
         const revoked = await revokeSeatCore(tx, organizationId, parsedInput.seatId);
-        await cancelUnneededInvitation(tx, organizationId, revoked);
+        await closeInvitationsOfSeat(tx, organizationId, revoked);
+        const newEmail = parsedInput.newEmail.toLowerCase();
+        const refusal = (await addressesNotToInvite(tx, organizationId, [newEmail])).get(newEmail);
+        if (refusal) throw new ActionError(refusal);
         // Reuses a REVOKED row for the new email; rolls the revoke back if the
         // email already holds a live seat.
         const outcome = await claimSeatForEmail(

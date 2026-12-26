@@ -7,16 +7,18 @@ import type { OrgType } from "@/generated/prisma/enums";
  * What the administrators of a college or company can see about a person in it, in the words people
  * read before they accept its invitation. It describes these, and must change with them:
  *  - the roster, team list, programme, licence and report pages under `src/app/(org)`;
- *  - the files made by `generateReport` in `src/lib/enterprise/reports.ts`.
+ *  - the files made by `generateReport` in `src/lib/enterprise/reports.ts`;
+ *  - the words and limits in `src/lib/enterprise/organization-view.ts`.
  *
  * Each acceptance is kept with the exact text (`NoticeVersion`). Any change to it is a new version,
  * which people who already accepted are asked to read on their dashboard. Nothing is blocked.
  */
 export const ORGANIZATION_NOTICE = {
   sees: [
-    "Your name, the email address of your account (the new one too, if you change it), your role, and when you accepted.",
-    "The programs and groups it puts you in. For each course and project in them: not started, in progress or done.",
-    "In the files it can download: how far you are in each course it pays for, in percent, when you were last active in it, and how each project in its programs stands, also when you did not pass.",
+    "Your name, the email address of your account (the new one too, if you change it while you are in it), your role, and the day your seat became active.",
+    "The programs and groups it puts you in, and whether and on which day you finished a program.",
+    "For each project in its programs: not started, in progress, passed or not completed. Not completed means that you did not pass or that the project was stopped; it isn't told which. While you can still appeal, or a project is open again, it shows as in progress.",
+    "For each course it pays for: how far you are, in percent, whether you finished it, whether your access is open or has ended, and whether you were active this week, this month or not. Never the exact time. If another college or company pays for the same course at the same time, both see the same progress.",
     "What you chose with its credit, on which day, and what it cost.",
   ],
   hidden: [
@@ -25,9 +27,9 @@ export const ORGANIZATION_NOTICE = {
     "Your credentials, unless you share them.",
   ],
   ifNot:
-    "If you don't accept, you don't get what it pays for, and nothing else changes: you can use an account of your own as before. It sees the address it typed and that you have not accepted. If you decline, it sees that you declined.",
+    "If you don't accept, you don't get what it pays for, and nothing else changes: you can use an account of your own as before. It sees the address it typed and that you have not accepted. If you decline, or ask for no more email about the invitation, it sees that too.",
   leaving:
-    "If you leave, or it ends your place, the access it pays for ends and unfinished projects from it stop. Finished projects and credentials stay yours. It can still download the record of what it paid for, with your name and email address.",
+    "If you leave, or it ends your place, the access that came with your seat ends and unfinished projects from it stop. What you chose with its credit stays open until its credit ends, and until then it sees your progress in it. Finished projects and credentials stay yours. It can still download the record of what it paid for, with your name and email address as they were on the day you left; later changes are not shown.",
 } as const;
 
 export const ORGANIZATION_NOTICE_BODY = [

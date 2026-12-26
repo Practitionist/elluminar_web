@@ -144,7 +144,10 @@ tabs cannot both accept. The signed-in user's email must equal the invited addre
 (`wrong-recipient` otherwise; for a changed address see below). It then creates the `Membership` with the invited role, or
 restores a REMOVED one; if the person is already an ACTIVE or SUSPENDED member the whole
 transaction rolls back, claim included (`already-member`). `declineOrgInvitation` turns one down; the
-roster then says so, and the seat stays reserved until an admin revokes it.
+roster and the list of people then say so, and the seat stays reserved until an admin revokes it. Accepting, declining
+or ending a seat also closes the person's other open learner invitations there (`closeInvitationsOf`).
+An import or a transfer never writes again to an address that declined, or that asked for no more email; it
+answers why (`addressesNotToInvite`). Only an owner can send a declined one again, one at a time.
 
 Callers: `inviteMember` and `acceptInvitation` in `src/actions/tenant.ts` (studio invitations
 are offered only to ADMIN, INSTRUCTOR and MEMBER; nobody invites an OWNER through the form),
@@ -159,10 +162,10 @@ seats, and sends its mail after the response in small batches
 (`src/lib/enterprise/invitation-mail.ts`).
 
 **Managing the team** is owner-only: `src/actions/members.ts` removes a member, changes a role, and
-cancels or resends an invitation, for studio and org alike. Every change that could remove an OWNER
+cancels or resends an invitation, also a declined one, for studio and org alike. Every change that could remove an OWNER
 takes the organisation's row lock and is refused when no other active OWNER is left. Removing a
 member also revokes their licence seats and cancels the pending invitations they sent in that
-organisation. A seat reserved by a cancelled invitation stays reserved: revoke it and import the
+organisation and the learner invitations to them, under every address it knew them by. A seat reserved by a cancelled invitation stays reserved: revoke it and import the
 address again to send a new one. Resending replaces the token, so the old link stops working.
 
 ## Seats need consent
@@ -180,14 +183,18 @@ sign-in, or opening `/learn`. It is safe to call at any time.
 **What the organisation can see** is on the acceptance page of a college or company, before the
 button. The words are in `src/lib/consent/organization-notice.ts` and describe the pages under
 `src/app/(org)` and the files of `src/lib/enterprise/reports.ts`: change them together, and the privacy
-page too. The page sends back which text it showed; an acceptance with another text is refused, and
+page too. Those read people, projects, activity and course progress only through
+`src/lib/enterprise/organization-view.ts`: a project is not started, in progress, passed or not completed, activity is a
+week, a month or none, and progress made after the organisation's own access ended is left out. A learner who
+left keeps the name and email of that day (`Membership.leftName`, `leftEmail`, written by `recordDepartures`)
+until they come back. The page sends back which text it showed; an acceptance with another text is refused, and
 the record (`ORGANIZATION_ACCESS`, one per organisation) commits with the membership. When the text
 changes, members see a request to read it on their dashboard and at `/account/organisations`. Nothing
 is blocked.
 
 **When a person changes their address** (`confirmEmailChange`), what waits for the old one keeps showing
 the address the organisation typed, and notes the account: `Invitation.movedToUserId` and
-`LicenseSeat.userId`. This happens only if the account had confirmed the old address, and after the
+`LicenseSeat.userId`. An invitation that gives a role with powers does not follow. This happens only if the account had confirmed the old address, and after the
 new one is proven with its code. It gives nothing by itself: accepting still takes the link, which is
 only ever mailed to the typed address. So a former holder of a college address cannot take an
 invitation meant for the person who has it now, and that person can still accept it.
@@ -195,6 +202,9 @@ invitation meant for the person who has it now, and that person can still accept
 An import of the old or the new address finds the live seat and answers "already seated". If the seat is
 still waiting and the new address was typed, that address gets an invitation too, for the same seat. The
 roster keeps the typed address, and once accepted shows the person with "invited as" the old one.
+
+Addresses are stored in lower case and compared exactly. Never use Prisma's `mode: "insensitive"` with
+`equals` for one: it is an ILIKE, in which `_` matches any character.
 
 A membership that ended (`REMOVED`) is not consent. A person whose seat was revoked must accept a
 new invitation. `tests/integration/org-access.test.ts` and

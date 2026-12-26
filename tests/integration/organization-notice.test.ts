@@ -1,22 +1,26 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { confirmOrganizationNotice } from "@/actions/account";
-import { importRoster, revokeSeat } from "@/actions/roster";
+import { cancelLicense } from "@/actions/license";
+import { removeMember, resendInvitation } from "@/actions/members";
+import { importRoster, revokeSeat, transferSeat } from "@/actions/roster";
 import { acceptInvitation, declineInvitation } from "@/actions/tenant";
 import { POST as stopReminders } from "@/app/api/invitation-reminders/route";
-import { keepInvitationsAfterEmailChange } from "@/lib/auth/organizations";
+import { createOrgInvitation, keepInvitationsAfterEmailChange } from "@/lib/auth/organizations";
 import { loadPersonOrganizations } from "@/lib/consent/organization-records";
 import { ORGANIZATION_NOTICE_BODY, ORGANIZATION_NOTICE_KEY } from "@/lib/consent/organization-notice";
 import { db } from "@/lib/db";
 import { sendEmail } from "@/lib/email";
 import { INVITATION_DAILY_LIMIT } from "@/lib/email/outbox";
-import { keepSeatsAfterEmailChange } from "@/lib/enterprise/roster";
+import { DECLINED_REASON, STOPPED_REASON } from "@/lib/enterprise/person-invitations";
+import { generateReport } from "@/lib/enterprise/reports";
+import { activateSeatsForUser, keepSeatsAfterEmailChange } from "@/lib/enterprise/roster";
 import { stopLinkToken } from "@/lib/enterprise/invitation-links";
 import { istDay, istDayStart } from "@/lib/ist";
 import { sweepReminders } from "@/lib/reminders";
 
 import { databaseMessage } from "./support/database-error";
-import { createTenant, createUser, type TestUser } from "./support/fixtures";
+import { createCourse, createTenant, createUser, enrol, type TestUser } from "./support/fixtures";
 import { actAs } from "./support/session";
 
 /** Invitations from a college: the notice, the reminders, and a person who changes their address. */
@@ -229,8 +233,11 @@ describe("reminders of an invitation", () => {
     const seat = (await seatRows()).find((s) => s.inviteEmail === "stop@example.test")!;
     actAs(owner);
     await revokeSeat({ tenantSlug: tenant.slug, seatId: seat.id });
-    await invite("stop@example.test");
     mail.mockClear();
+    expect(await invite("stop@example.test")).toMatchObject({
+      invited: 0,
+      rejected: [{ email: "stop@example.test", reason: STOPPED_REASON }],
+    });
     await sweepReminders(on(3));
     await sweepReminders(on(10));
     expect(mailTo("stop@example.test")).toHaveLength(0);
@@ -332,5 +339,282 @@ describe("a person who changes their address while an invitation waits", () => {
     actAs(owner);
     await revokeSeat({ tenantSlug: tenant.slug, seatId: (await seatRows())[0]!.id });
     expect(await db.invitation.count({ where: { status: "PENDING" } })).toBe(0);
+  });
+});
+
+describe("addresses that look alike", () => {
+  it("an underscore matches only itself, so one person never gets another's seat or invitation", async () => {
+    const { tenant, owner, licence, invite, seatRows } = await college();
+    const other = await createUser();
+    await db.user.update({ where: { id: other.id }, data: { email: "john.doe@example.test" } });
+    await db.membership.create({
+      data: { organizationId: tenant.id, userId: other.id, role: "MEMBER" },
+    });
+    // Neither "already a member" nor "already seated" because of the other person.
+    expect(await invite("john_doe@example.test")).toMatchObject({ invited: 1, alreadySeated: 0 });
+    expect(mailTo("john_doe@example.test")).toHaveLength(1);
+
+    expect(await activateSeatsForUser(other.id, "john.doe@example.test")).toBe(0);
+    expect(await seatRows()).toMatchObject([{ status: "INVITED", userId: null }]);
+
+    // Removing one leaves the other's seat and invitation alone.
+    actAs(owner);
+    const { id: membershipId } = await db.membership.findFirstOrThrow({ where: { userId: other.id } });
+    await removeMember({ tenantSlug: tenant.slug, membershipId });
+    expect(await seatRows()).toMatchObject([{ status: "INVITED", inviteEmail: "john_doe@example.test" }]);
+    expect((await db.invitation.findFirstOrThrow()).status).toBe("PENDING");
+
+    // And the other way round: the pattern is the account's address.
+    const underscore = await createUser();
+    await db.user.update({ where: { id: underscore.id }, data: { email: "jane_doe@example.test" } });
+    await db.membership.create({
+      data: { organizationId: tenant.id, userId: underscore.id, role: "MEMBER" },
+    });
+    await invite("jane.doe@example.test");
+    expect(await activateSeatsForUser(underscore.id, "jane_doe@example.test")).toBe(0);
+    await keepSeatsAfterEmailChange(underscore.id, "jane_doe@example.test", "jane2@example.test");
+    expect(await db.licenseSeat.count({ where: { licenseId: licence.id, userId: { not: null } } })).toBe(0);
+  });
+
+  it("the database refuses a seat under an address that is not in lower case", async () => {
+    const { tenant, licence } = await college();
+    const refused = await db.licenseSeat
+      .create({
+        data: { organizationId: tenant.id, licenseId: licence.id, inviteEmail: "Asha@Example.test" },
+      })
+      .catch((err: unknown) => err);
+    expect(databaseMessage(refused)).toContain("license_seats_invite_email_lower_case");
+  });
+});
+
+describe("somebody who was removed", () => {
+  it("cannot come back through an older invitation, under any address they had", async () => {
+    const { tenant, owner, licence, invite } = await college();
+    // A credit pool, so that being a member is worth something.
+    await db.orgLicense.create({
+      data: {
+        organizationId: tenant.id,
+        kind: "CREDIT_POOL",
+        seats: 0,
+        startsAt: new Date(Date.now() - DAY),
+        endsAt: new Date(Date.now() + 60 * DAY),
+        status: "ACTIVE",
+      },
+    });
+    const person = await createUser();
+    await invite(person.email);
+    const tokens = [lastToken(person.email)];
+    const second = await changeEmail(person);
+    await invite(second.email);
+    tokens.push(lastToken(second.email));
+    const third = await changeEmail(second);
+    // Invited again under today's address, from the team form or another licence.
+    const created = await createOrgInvitation({
+      organizationId: tenant.id,
+      email: third.email,
+      role: "MEMBER",
+      inviterId: owner.id,
+    });
+    if (!created.ok) throw new Error(created.reason);
+
+    actAs(third);
+    expect((await acceptInvitation(answer(created.token)))?.data?.ok).toBe(true);
+    expect(await db.invitation.count({ where: { status: "PENDING" } })).toBe(0);
+    expect(await invite(second.email)).toMatchObject({ invited: 0, alreadySeated: 1 });
+
+    actAs(owner);
+    const { id: membershipId } = await db.membership.findFirstOrThrow({ where: { userId: person.id } });
+    await removeMember({ tenantSlug: tenant.slug, membershipId });
+    actAs(third);
+    for (const token of tokens) {
+      expect((await acceptInvitation(answer(token)))?.serverError).toContain("invalid");
+    }
+    expect(await db.licenseSeat.count({ where: { licenseId: licence.id, status: { not: "REVOKED" } } })).toBe(0);
+    mail.mockClear();
+    await sweepReminders(on(3));
+    expect(mail).not.toHaveBeenCalled();
+  });
+
+  it("an invitation that gives a role with powers does not follow a change of address", async () => {
+    const { tenant, owner } = await college();
+    const person = await createUser();
+    const created = await createOrgInvitation({
+      organizationId: tenant.id,
+      email: person.email,
+      role: "ADMIN",
+      inviterId: owner.id,
+    });
+    if (!created.ok) throw new Error(created.reason);
+    actAs(await changeEmail(person));
+    expect((await acceptInvitation(answer(created.token)))?.serverError).toContain("different email");
+    expect((await db.invitation.findFirstOrThrow()).movedToUserId).toBeNull();
+  });
+});
+
+describe("after someone declined", () => {
+  it("no import or transfer writes again, the admin is told why, and only an owner can send it again", async () => {
+    const { tenant, owner, licence, invite, seatRows } = await college();
+    const person = await createUser();
+    await invite(person.email, "other@example.test");
+    actAs(person);
+    await declineInvitation(answer(lastToken(person.email)));
+    mail.mockClear();
+    expect(await invite(person.email)).toMatchObject({ alreadySeated: 1 });
+
+    const seat = (await seatRows()).find((s) => s.inviteEmail === person.email)!;
+    actAs(owner);
+    await revokeSeat({ tenantSlug: tenant.slug, seatId: seat.id });
+    expect(await invite(person.email)).toMatchObject({
+      invited: 0,
+      rejected: [{ email: person.email, reason: DECLINED_REASON }],
+    });
+    const other = (await seatRows()).find((s) => s.inviteEmail === "other@example.test")!;
+    const moved = await transferSeat({
+      tenantSlug: tenant.slug,
+      seatId: other.id,
+      newEmail: person.email,
+      isAdult: true,
+    });
+    expect(moved?.serverError).toBe(DECLINED_REASON);
+    expect(mailTo(person.email)).toHaveLength(0);
+
+    await db.$executeRaw`UPDATE invitations SET updated_at = now() - interval '1 day'`;
+    const invitation = await db.invitation.findFirstOrThrow({ where: { email: person.email } });
+    const input = { tenantSlug: tenant.slug, invitationId: invitation.id };
+    expect((await resendInvitation(input))?.serverError).toBeUndefined();
+    actAs(person);
+    expect((await acceptInvitation(answer(lastToken(person.email))))?.data?.ok).toBe(true);
+    expect(await db.licenseSeat.count({ where: { licenseId: licence.id, userId: person.id } })).toBe(0);
+  });
+
+  it("the other address of the same person counts as declined too", async () => {
+    const { invite } = await college();
+    const person = await createUser();
+    await invite(person.email);
+    const moved = await changeEmail(person);
+    await invite(moved.email);
+    actAs(moved);
+    await declineInvitation(answer(lastToken(moved.email)));
+    expect(await db.invitation.findMany({ select: { status: true } })).toEqual([
+      { status: "DECLINED" },
+      { status: "DECLINED" },
+    ]);
+    mail.mockClear();
+    expect(await invite(moved.email)).toMatchObject({
+      rejected: [{ email: moved.email, reason: DECLINED_REASON }],
+    });
+    expect(mail).not.toHaveBeenCalled();
+  });
+});
+
+it("an invitation made before they lasted 14 days gets no reminder", async () => {
+  const { invite } = await college();
+  await invite("early@example.test");
+  await db.invitation.updateMany({ data: { expiresAt: new Date(Date.now() + 3 * DAY) } });
+  mail.mockClear();
+  for (const day of [0, 1, 2, 3]) await sweepReminders(on(day));
+  expect(mail).not.toHaveBeenCalled();
+});
+
+describe("the files of an organization", () => {
+  async function seated() {
+    const org = await college();
+    const person = await createUser();
+    await org.invite(person.email);
+    actAs(person);
+    await acceptInvitation(answer(lastToken(person.email)));
+    const { tenant: seller } = await createTenant();
+    const { course } = await createCourse(seller.id);
+    const enrollment = await enrol(person, course.id, {
+      progressBps: 4000,
+      grant: { source: "ORG_LICENSE", orgLicenseId: org.licence.id },
+    });
+    await db.enrollment.update({
+      where: { id: enrollment.id },
+      data: { lastActivityAt: new Date() },
+    });
+    const csv = async () => {
+      const report = await db.reportExport.create({
+        data: { organizationId: org.tenant.id, kind: "ENGAGEMENT", requestedById: org.owner.id },
+      });
+      return (await generateReport(report.id))!.inlineCsv!;
+    };
+    const rename = () =>
+      db.user.update({
+        where: { id: person.id },
+        data: { name: "Changed Later", email: "later@example.test" },
+      });
+    return { ...org, person, course, enrollment, csv, rename };
+  }
+
+  it("say how active someone was, never when", async () => {
+    const { csv, person } = await seated();
+    const text = await csv();
+    expect(text).toContain(`${person.email},`);
+    expect(text).toContain("active this week");
+    expect(text).not.toMatch(/\d{2}:\d{2}/);
+  });
+
+  it.each(["seat", "membership", "licence"])(
+    "keep name and email of the day the person left, when it ends with the %s",
+    async (what) => {
+      const { tenant, owner, licence, person, csv, rename, seatRows } = await seated();
+      await rename();
+      expect(await csv()).toContain("later@example.test"); // still in it
+      await db.user.update({ where: { id: person.id }, data: { name: person.name, email: person.email } });
+
+      actAs(owner);
+      const tenantSlug = tenant.slug;
+      if (what === "seat") await revokeSeat({ tenantSlug, seatId: (await seatRows())[0]!.id });
+      if (what === "licence") await cancelLicense({ tenantSlug, licenseId: licence.id });
+      if (what === "membership") {
+        const { id } = await db.membership.findFirstOrThrow({ where: { userId: person.id } });
+        await removeMember({ tenantSlug, membershipId: id });
+      }
+      await rename();
+      const text = await csv();
+      expect(text).toContain(person.email);
+      expect(text).toContain(person.name);
+      expect(text).not.toContain("later@example.test");
+      expect(text).not.toContain("Changed Later");
+    },
+  );
+
+  it("show someone who comes back as they are now", async () => {
+    const { tenant, owner, person, csv, rename, invite, seatRows } = await seated();
+    actAs(owner);
+    await revokeSeat({ tenantSlug: tenant.slug, seatId: (await seatRows())[0]!.id });
+    await rename();
+    await invite("later@example.test");
+    actAs({ ...person, email: "later@example.test" });
+    await acceptInvitation(answer(lastToken("later@example.test")));
+    expect(await csv()).toContain("later@example.test");
+    expect(await db.membership.findFirstOrThrow({ where: { userId: person.id } })).toMatchObject({
+      status: "ACTIVE",
+      leftName: null,
+      leftEmail: null,
+    });
+  });
+
+  it("leave out what a second organization paid for after the first one's access ended", async () => {
+    const first = await seated();
+    const second = await college();
+    await db.enrollmentGrant.create({
+      data: {
+        enrollmentId: first.enrollment.id,
+        source: "ORG_LICENSE",
+        orgLicenseId: second.licence.id,
+      },
+    });
+    actAs(first.owner);
+    await revokeSeat({
+      tenantSlug: first.tenant.slug,
+      seatId: (await first.seatRows())[0]!.id,
+    });
+    await db.enrollment.update({
+      where: { id: first.enrollment.id },
+      data: { progressBps: 9000, lastActivityAt: new Date(Date.now() + 60_000) },
+    });
+    expect(await first.csv()).not.toContain(first.course.title);
   });
 });

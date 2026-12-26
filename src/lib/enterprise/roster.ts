@@ -2,7 +2,9 @@ import "server-only";
 
 import { writeAudit } from "@/lib/audit";
 import { db } from "@/lib/db";
+import { recordDepartures } from "@/lib/enterprise/departures";
 import { endLicensedAccess } from "@/lib/enterprise/licensed-access";
+import { addressesNotToInvite } from "@/lib/enterprise/person-invitations";
 import { isUniqueViolationOn } from "@/lib/prisma-error";
 
 import type { Prisma } from "@/generated/prisma/client";
@@ -80,10 +82,17 @@ export async function claimSeatForEmail(
 ): Promise<SeatClaimOutcome> {
   const { organizationId, licenseId } = license;
   const normalized = email.toLowerCase();
-  const user = await tx.user.findUnique({
-    where: { email: normalized },
-    select: { id: true },
+  const user = await tx.user.findUnique({ where: { email: normalized }, select: { id: true } });
+  // Accounts this organization once knew by the address and that may have changed it since.
+  const joinedAs = await tx.invitation.findMany({
+    where: {
+      organizationId,
+      email: normalized,
+      OR: [{ acceptedById: { not: null } }, { movedToUserId: { not: null } }],
+    },
+    select: { acceptedById: true, movedToUserId: true },
   });
+  const knownIds = joinedAs.flatMap((i) => i.acceptedById ?? i.movedToUserId ?? []);
 
   const held = await tx.licenseSeat.findMany({
     where: {
@@ -91,10 +100,10 @@ export async function claimSeatForEmail(
       licenseId,
       OR: [
         ...(user ? [{ userId: user.id }] : []),
-        { userId: null, inviteEmail: { equals: normalized, mode: "insensitive" as const } },
+        { userId: null, inviteEmail: normalized },
         {
           status: { not: "REVOKED" as const },
-          inviteEmail: { equals: normalized, mode: "insensitive" as const },
+          OR: [{ inviteEmail: normalized }, { userId: { in: knownIds } }],
         },
       ],
     },
@@ -181,15 +190,23 @@ export async function importRosterRows(
       if (license.status !== "ACTIVE") {
         throw new RosterError("This license isn't active yet. Import the roster once it is.");
       }
+      const refusals = await addressesNotToInvite(tx, organizationId, [
+        ...rows.map((r) => r.email),
+        ...license.seatsAssigned.flatMap((s) => s.inviteEmail ?? []),
+      ]);
+      const refused = (email: string) => {
+        const reason = refusals.get(email);
+        return reason ? { email, reason } : null;
+      };
       if (license.kind === "CREDIT_POOL") {
         // Pools have no seats: members redeem directly, so importing a pool's
         // roster only invites the addresses to the organization (the caller sends
         // MEMBER invitations; accepting one creates the membership).
         const result: ImportResult = {
-          invited: rows.map((r) => r.email),
+          invited: rows.map((r) => r.email).filter((email) => !refusals.has(email)),
           alreadySeated: [],
           inviteAgain: [],
-          rejected: [],
+          rejected: rows.flatMap((r) => refused(r.email) ?? []),
         };
         await recordImport(result);
         return result;
@@ -199,10 +216,11 @@ export async function importRosterRows(
       const occupiedEmails = new Set(
         license.seatsAssigned.flatMap((s) => [lower(s.user?.email), lower(s.inviteEmail)]),
       );
-      const movedWhileWaiting = new Set(
+      /** From the new address of a person to the one their waiting seat was typed under. */
+      const movedWhileWaiting = new Map(
         license.seatsAssigned
           .filter((s) => s.status === "INVITED" && s.user && lower(s.user.email) !== lower(s.inviteEmail))
-          .map((s) => lower(s.user?.email)),
+          .map((s) => [lower(s.user?.email), lower(s.inviteEmail)]),
       );
       let used = license.seatsAssigned.length;
 
@@ -210,7 +228,16 @@ export async function importRosterRows(
       for (const row of rows) {
         if (occupiedEmails.has(row.email)) {
           result.alreadySeated.push(row.email);
-          if (movedWhileWaiting.has(row.email)) result.inviteAgain.push(row.email);
+          const typedAs = movedWhileWaiting.get(row.email);
+          if (typedAs === undefined) continue;
+          const reason = refusals.get(row.email) ?? refusals.get(typedAs);
+          if (reason) result.rejected.push({ email: row.email, reason });
+          else result.inviteAgain.push(row.email);
+          continue;
+        }
+        const refusal = refused(row.email);
+        if (refusal) {
+          result.rejected.push(refusal);
           continue;
         }
         if (used >= license.seats) {
@@ -255,7 +282,7 @@ export async function activateSeatsForUser(userId: string, email: string) {
       ...waitingFor(userId, email),
       ...takeUpAllowed(userId, now),
     },
-    select: { id: true },
+    select: { id: true, organizationId: true },
   });
   let activated = 0;
   for (const seat of seats) {
@@ -271,6 +298,8 @@ export async function activateSeatsForUser(userId: string, email: string) {
         data: { userId, status: "ACTIVATED", activatedAt: now },
       });
       activated += count;
+      // Someone who comes back is shown as they are now.
+      if (count === 1) await recordDepartures(db, seat.organizationId, userId);
     } catch (err) {
       // The user already has a seat row on this licence under a former email address.
       if (!isUniqueViolationOn(err, "licenseId", "userId")) throw err;
@@ -286,7 +315,7 @@ export async function activateSeatsForUser(userId: string, email: string) {
  * emailed invitation.
  */
 const waitingFor = (userId: string, email: string) => ({
-  OR: [{ userId }, { inviteEmail: { equals: email, mode: "insensitive" as const } }],
+  OR: [{ userId }, { inviteEmail: email.toLowerCase() }],
 });
 
 /**
@@ -295,16 +324,15 @@ const waitingFor = (userId: string, email: string) => ({
  * under the new address or their account, that one counts and nothing changes.
  */
 export async function keepSeatsAfterEmailChange(userId: string, oldEmail: string, newEmail: string) {
-  const typedAs = (email: string) => ({
-    inviteEmail: { equals: email, mode: "insensitive" as const },
-  });
   await db.licenseSeat.updateMany({
     where: {
-      ...typedAs(oldEmail),
+      inviteEmail: oldEmail.toLowerCase(),
       status: "INVITED",
       license: {
         seatsAssigned: {
-          none: { OR: [{ userId }, { ...typedAs(newEmail), status: { not: "REVOKED" } }] },
+          none: {
+            OR: [{ userId }, { inviteEmail: newEmail.toLowerCase(), status: { not: "REVOKED" } }],
+          },
         },
       },
     },
@@ -334,19 +362,25 @@ function takeUpAllowed(userId: string, now: Date) {
  * licence becomes active, and for a roster that names existing members.
  */
 export async function activateSeatsOnLicense(licenseId: string) {
+  const { organizationId, kind, status } = await db.orgLicense.findUniqueOrThrow({
+    where: { id: licenseId },
+    select: { organizationId: true, kind: true, status: true },
+  });
+  // A credit pool is open to every member, so it brings back those whose last licence had ended.
+  if (kind === "CREDIT_POOL" && status === "ACTIVE") await recordDepartures(db, organizationId);
   const seats = await db.licenseSeat.findMany({
     where: { licenseId, status: "INVITED", inviteEmail: { not: null } },
-    select: { organizationId: true, inviteEmail: true, userId: true },
+    select: { inviteEmail: true, userId: true },
   });
   if (seats.length === 0) return 0;
   const members = await db.user.findMany({
     where: {
       OR: [
-        { email: { in: seats.map((s) => s.inviteEmail!.toLowerCase()) } },
+        { email: { in: seats.map((s) => s.inviteEmail!) } },
         { id: { in: seats.flatMap((s) => s.userId ?? []) } },
       ],
       emailVerified: true,
-      memberships: { some: { organizationId: seats[0]!.organizationId, status: "ACTIVE" } },
+      memberships: { some: { organizationId, status: "ACTIVE" } },
     },
     select: { id: true, email: true },
   });
@@ -386,6 +420,7 @@ export async function revokeSeatCore(
         data: { status: "REMOVED" },
       });
     }
+    await recordDepartures(tx, organizationId, seat.userId);
   }
   return seat;
 }

@@ -89,15 +89,17 @@ export function MemberControls({
   );
 }
 
-/** Resend and cancel for one pending invitation. */
+/** Resend and cancel for one invitation. A declined one can only be sent again. */
 export function InvitationControls({
   tenantSlug,
   invitationId,
   email,
+  declined = false,
 }: {
   tenantSlug: string;
   invitationId: string;
   email: string;
+  declined?: boolean;
 }) {
   const router = useRouter();
   const resend = useAction(resendInvitation, {
@@ -124,20 +126,26 @@ export function InvitationControls({
         className="rounded-full"
         aria-label={`Send the invitation to ${email} again`}
         disabled={pending}
-        onClick={() => resend.execute({ tenantSlug, invitationId })}
+        onClick={() => {
+          if (!declined || window.confirm(`${email} declined. Send the invitation again?`)) {
+            resend.execute({ tenantSlug, invitationId });
+          }
+        }}
       >
         Resend
       </Button>
-      <Button
-        size="sm"
-        variant="ghost"
-        className="rounded-full"
-        aria-label={`Cancel the invitation to ${email}`}
-        disabled={pending}
-        onClick={() => cancel.execute({ tenantSlug, invitationId })}
-      >
-        Cancel
-      </Button>
+      {declined ? null : (
+        <Button
+          size="sm"
+          variant="ghost"
+          className="rounded-full"
+          aria-label={`Cancel the invitation to ${email}`}
+          disabled={pending}
+          onClick={() => cancel.execute({ tenantSlug, invitationId })}
+        >
+          Cancel
+        </Button>
+      )}
     </div>
   );
 }

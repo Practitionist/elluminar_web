@@ -383,6 +383,9 @@ model Membership {
   user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
   role           MemberRole
   status         MemberStatus @default(ACTIVE)
+  /// Name and email on the day the person left, which is what the organization keeps seeing. Both or neither (SQL CHECK).
+  leftName       String?      @map("left_name")
+  leftEmail      String?      @map("left_email")
   createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt      DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
 
@@ -2707,6 +2710,7 @@ model LicenseSeat {
   license        OrgLicense   @relation(fields: [organizationId, licenseId], references: [organizationId, id], onDelete: Restrict)
   userId         String?      @map("user_id") @db.Uuid
   user           User?        @relation(fields: [userId], references: [id], onDelete: Restrict)
+  /// Always lower case (SQL CHECK).
   inviteEmail    String?      @map("invite_email")
   status         SeatStatus   @default(INVITED)
   assignedAt     DateTime     @default(now()) @map("assigned_at") @db.Timestamptz(3)

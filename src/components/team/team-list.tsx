@@ -2,6 +2,7 @@ import { Pill, type PillTone } from "@/components/shared";
 import type { MemberRole } from "@/generated/prisma/enums";
 import { hasOrgRole } from "@/lib/auth/roles";
 import { db } from "@/lib/db";
+import { shownPerson, shownPersonSelect } from "@/lib/enterprise/organization-view";
 
 import { InvitationControls, MemberControls } from "./member-controls";
 
@@ -13,7 +14,7 @@ const ROLE_TONE: Record<MemberRole, PillTone> = {
 };
 
 /**
- * Members and pending invitations of one organization, with the owner-only controls. The page that
+ * Members and unanswered or declined invitations of one organization, with the owner-only controls. The page that
  * renders it must already have checked that the viewer is an owner or an admin.
  *
  * An invitation shows only the address that was typed. Whether that address has an account, and
@@ -30,18 +31,21 @@ export async function TeamList({
   viewerRole: MemberRole | null;
 }) {
   const canManage = viewerRole === null || hasOrgRole(viewerRole, ["OWNER"]);
-  const [members, invitations] = await Promise.all([
+  const [rows, answers] = await Promise.all([
     db.membership.findMany({
       where: { organizationId, status: "ACTIVE" },
-      include: { user: { select: { name: true, email: true } } },
+      include: { user: { select: shownPersonSelect(organizationId) } },
       orderBy: { createdAt: "asc" },
     }),
-    // Lapsed ones too: an owner can send them again.
+    // Lapsed and declined ones too: an owner can send them again.
     db.invitation.findMany({
-      where: { organizationId, status: "PENDING" },
+      where: { organizationId, status: { in: ["PENDING", "DECLINED"] } },
       orderBy: { expiresAt: "asc" },
     }),
   ]);
+  const members = rows.map((m) => ({ ...m, user: shownPerson(m.user) }));
+  const open = new Set(answers.filter((i) => i.status === "PENDING").map((i) => i.email));
+  const invitations = answers.filter((i) => i.status === "PENDING" || !open.has(i.email));
   const now = new Date();
 
   return (
@@ -75,10 +79,20 @@ export async function TeamList({
           <div className="text-muted-foreground">{i.email}</div>
           <div className="flex items-center gap-2">
             <Pill tone="neutral">
-              {i.expiresAt > now ? "invited" : "invitation expired"} · {i.role.toLowerCase()}
+              {i.status === "DECLINED"
+                ? "declined"
+                : i.expiresAt > now
+                  ? "invited"
+                  : "invitation expired"}{" "}
+              · {i.role.toLowerCase()}
             </Pill>
             {canManage ? (
-              <InvitationControls tenantSlug={tenantSlug} invitationId={i.id} email={i.email} />
+              <InvitationControls
+                tenantSlug={tenantSlug}
+                invitationId={i.id}
+                email={i.email}
+                declined={i.status === "DECLINED"}
+              />
             ) : null}
           </div>
         </div>

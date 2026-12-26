@@ -15,6 +15,7 @@ import {
   ORGANIZATION_NOTICE_KEY,
 } from "@/lib/consent/organization-notice";
 import { isAcceptLinkFor, linkedInvitationId } from "@/lib/enterprise/invitation-links";
+import { closeInvitationsOf } from "@/lib/enterprise/person-invitations";
 import { activateSeatsForUser } from "@/lib/enterprise/roster";
 import { MAX_ORG_NAME, sanitizeName } from "@/lib/names";
 
@@ -124,7 +125,7 @@ export async function createOrgInvitation(input: {
     where: {
       organizationId: input.organizationId,
       status: "ACTIVE",
-      user: { email: { equals: email, mode: "insensitive" } },
+      user: { email },
     },
     select: { id: true },
   });
@@ -259,7 +260,7 @@ export async function openInvitation(input: { token: string; userId: string; use
   }
   if (
     invitation.email.toLowerCase() !== input.userEmail.toLowerCase() &&
-    invitation.movedToUserId !== input.userId
+    !(invitation.role === "MEMBER" && invitation.movedToUserId === input.userId)
   ) {
     return { ok: false as const, reason: "wrong-recipient" as const };
   }
@@ -330,13 +331,19 @@ export async function acceptOrgInvitation(input: {
     } else {
       const restored = await tx.membership.updateMany({
         where: { id: existing.id, status: "REMOVED" },
-        data: { status: "ACTIVE", role: invitation.role },
+        data: { status: "ACTIVE", role: invitation.role, leftName: null, leftEmail: null },
       });
       if (restored.count !== 1) {
         // Undo the claim: the caller already belongs (or is suspended) here.
         throw new AlreadyMemberError();
       }
     }
+    await closeInvitationsOf(
+      tx,
+      { organizationId: invitation.organizationId, userId: input.userId },
+      "CANCELLED",
+      ["PENDING", "DECLINED"],
+    );
     if (notice) {
       await recordConsent(tx, {
         userId: input.userId,
@@ -388,6 +395,13 @@ export async function declineOrgInvitation(input: {
       data: { status: "DECLINED", respondedAt: new Date() },
     });
     if (count !== 1) return { ok: false as const, reason: "invalid" as const };
+    if (invitation.role === "MEMBER") {
+      await closeInvitationsOf(
+        tx,
+        { organizationId: invitation.organizationId, userId: input.userId },
+        "DECLINED",
+      );
+    }
     if (notice) {
       await recordConsent(tx, {
         userId: input.userId,
@@ -404,11 +418,12 @@ export async function declineOrgInvitation(input: {
 /**
  * Invitations still waiting for the address an account has just given up. They keep the address the
  * organization typed, which is all it sees, and note the account, so that the link in that mailbox
- * works for it too. Only for an address the account had confirmed.
+ * works for it too. Only for an address the account had confirmed, and only an invitation as a
+ * learner: one that gives a role with powers stays with the address it was sent to.
  */
 export async function keepInvitationsAfterEmailChange(userId: string, oldEmail: string) {
   await db.invitation.updateMany({
-    where: { email: oldEmail.toLowerCase(), status: "PENDING" },
+    where: { email: oldEmail.toLowerCase(), role: "MEMBER", status: "PENDING" },
     data: { movedToUserId: userId },
   });
 }

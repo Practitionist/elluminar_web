@@ -12,6 +12,7 @@ import { TeamList } from "@/components/team/team-list";
 import { requireOrgTenant } from "@/lib/auth/session";
 import { db } from "@/lib/db";
 import { tenantLabels } from "@/lib/enterprise/labels";
+import { shownPerson, shownPersonSelect } from "@/lib/enterprise/organization-view";
 import { formatIstDate } from "@/lib/ist";
 
 import { RosterImportForm } from "./roster-import-form";
@@ -37,20 +38,24 @@ export default async function RosterPage({ params }: { params: Promise<{ tenantS
       program: { select: { title: true } },
       seatsAssigned: {
         orderBy: { assignedAt: "desc" },
-        include: { user: { select: { name: true, email: true } } },
+        include: { user: { select: shownPersonSelect(tenant.id) } },
       },
     },
   });
 
   const invitations = await db.invitation.findMany({
     where: { organizationId: tenant.id, status: { in: ["DECLINED", "PENDING"] } },
-    select: { email: true, status: true },
+    select: { email: true, status: true, remindersStoppedAt: true },
   });
   const emailsWith = (status: "DECLINED" | "PENDING") =>
     invitations.filter((i) => i.status === status).map((i) => i.email.toLowerCase());
   const pending = new Set(emailsWith("PENDING"));
   // A newer invitation to the same address is open again.
   const declined = new Set(emailsWith("DECLINED").filter((email) => !pending.has(email)));
+
+  const stopped = new Set(
+    invitations.filter((i) => i.remindersStoppedAt).map((i) => i.email.toLowerCase()),
+  );
 
   return (
     <div className="space-y-8">
@@ -124,7 +129,7 @@ export default async function RosterPage({ params }: { params: Promise<{ tenantS
                       {license.seatsAssigned.map((seat) => {
                         // Only a seat its holder took up says who they are. Before that (and
                         // after a revoke) the roster shows the address that was typed.
-                        const holder = seat.status === "ACTIVATED" ? seat.user : null;
+                        const holder = seat.status === "ACTIVATED" && seat.user ? shownPerson(seat.user) : null;
                         const typed = seat.inviteEmail?.toLowerCase() ?? "";
                         return (
                           <TableRow key={seat.id}>
@@ -136,7 +141,9 @@ export default async function RosterPage({ params }: { params: Promise<{ tenantS
                                     ? ""
                                     : declined.has(typed)
                                       ? "invitation declined; revoke the seat to give it to someone else"
-                                      : "invitation not accepted yet")}
+                                      : stopped.has(typed)
+                                        ? "invitation not accepted yet; asked for no more email"
+                                        : "invitation not accepted yet")}
                               </div>
                               {holder && typed && typed !== holder.email.toLowerCase() ? (
                                 <div className="text-muted-foreground text-xs">

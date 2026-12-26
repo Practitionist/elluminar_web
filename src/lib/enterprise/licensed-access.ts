@@ -1,6 +1,7 @@
 import "server-only";
 
 import type { Prisma } from "@/generated/prisma/client";
+import { recordDepartures } from "@/lib/enterprise/departures";
 import { revokeCourseAccess } from "@/lib/learning/access-grants";
 import { endRunWork, UNFINISHED_RUN_STATUSES } from "@/lib/learning/project-runs";
 
@@ -42,6 +43,14 @@ export async function endLicensedAccess(
         actionUrl: `/learn/projects/${run.id}`,
       })),
     });
+  }
+  // One person's seat: `revokeSeatCore` does this, once it has decided about the membership.
+  if (!licence.userId) {
+    const { organizationId } = await tx.orgLicense.findUniqueOrThrow({
+      where: { id: licence.orgLicenseId },
+      select: { organizationId: true },
+    });
+    await recordDepartures(tx, organizationId);
   }
   return { grantsRevoked, runsWithdrawn: withdrawn.length };
 }

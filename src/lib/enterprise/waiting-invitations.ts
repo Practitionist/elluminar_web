@@ -39,12 +39,16 @@ export async function findWaitingInvitations(input: {
       organizationId: true,
       email: true,
       expiresAt: true,
+      createdAt: true,
       movedToUserId: true,
       organization: { select: { displayName: true } },
     },
   });
-  const due = invitations.filter(({ expiresAt }) => {
-    const age = day - istDay(new Date(expiresAt.getTime() - MEMBER_INVITATION_TTL_MS));
+  const due = invitations.filter(({ expiresAt, createdAt }) => {
+    const sentAt = expiresAt.getTime() - MEMBER_INVITATION_TTL_MS;
+    // One made while invitations lasted 72 hours seems sent before it existed. It gets no reminder.
+    if (sentAt < createdAt.getTime() - 60_000) return false;
+    const age = day - istDay(new Date(sentAt));
     return age >= days.from && age <= days.to;
   });
   if (due.length === 0) return [];

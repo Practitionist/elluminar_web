@@ -14,7 +14,10 @@ import {
   INVITATIONS_PER_DAY,
 } from "@/lib/auth/organizations";
 import { db } from "@/lib/db";
+import { recordDepartures } from "@/lib/enterprise/departures";
+import { closeInvitationsOf } from "@/lib/enterprise/person-invitations";
 import { revokeSeatCore } from "@/lib/enterprise/roster";
+import { isUniqueViolationOn } from "@/lib/prisma-error";
 
 /** A refusal whose message is meant for the owner managing the team. */
 export class MemberError extends Error {}
@@ -47,7 +50,8 @@ async function assertAnotherOwner(
 /**
  * Ends a membership. In an enterprise or university the person's licence seats go with it: a seat
  * grants course access on its own, without looking at membership. Invitations they sent that are
- * still pending are cancelled too, so nobody joins on the word of someone who was removed.
+ * still pending are cancelled too, so nobody joins on the word of someone who was removed, and so are
+ * those to the person, so they cannot come back through an old one.
  */
 export async function removeMember(input: {
   organizationId: string;
@@ -77,12 +81,14 @@ export async function removeMember(input: {
         status: { in: ["INVITED", "ACTIVATED"] },
         OR: [
           { userId: member.userId },
-          { userId: null, inviteEmail: { equals: member.user.email, mode: "insensitive" } },
+          { userId: null, inviteEmail: member.user.email },
         ],
       },
       select: { id: true },
     });
     for (const seat of seats) await revokeSeatCore(tx, organizationId, seat.id);
+    await closeInvitationsOf(tx, { organizationId, userId: member.userId }, "CANCELLED");
+    await recordDepartures(tx, organizationId, member.userId);
 
     const invitations = await tx.invitation.updateMany({
       where: { organizationId, inviterId: member.userId, status: "PENDING" },
@@ -165,7 +171,7 @@ export async function cancelInvitation(input: {
 }
 
 /**
- * Gives a pending invitation (lapsed or not) a new link and a full lifetime, and returns the token
+ * Gives a pending (lapsed or not) or declined invitation a new link and a full lifetime, and returns the token
  * for the caller to mail. The old link stops working: only one hash is stored. It is one more email
  * to someone outside the organization, so it counts toward the daily cap like a new invitation.
  */
@@ -185,19 +191,26 @@ export async function renewInvitation(input: {
   return db.$transaction(async (tx) => {
     const invitation = await tx.invitation.findFirst({
       where: { id: invitationId, organizationId },
-      select: { role: true, email: true },
+      select: { role: true, email: true, status: true },
     });
-    if (!invitation) throw new MemberError("That invitation is no longer pending.");
-    const { role, email } = invitation;
+    if (!invitation || !["PENDING", "DECLINED"].includes(invitation.status)) {
+      throw new MemberError("That invitation is no longer pending.");
+    }
+    const { role, email, status } = invitation;
     const { count } = await tx.invitation.updateMany({
       where: {
         id: invitationId,
         organizationId,
         role,
-        status: "PENDING",
+        status,
         updatedAt: { lt: new Date(now - INVITATION_RESEND_COOLDOWN_MS) },
       },
-      data: { tokenHash: hashInvitationToken(token), expiresAt: new Date(now + invitationTtlMs(role)) },
+      data: {
+        status: "PENDING",
+        respondedAt: null,
+        tokenHash: hashInvitationToken(token),
+        expiresAt: new Date(now + invitationTtlMs(role)),
+      },
     });
     if (count !== 1) {
       throw new MemberError(
@@ -213,5 +226,11 @@ export async function renewInvitation(input: {
       entityId: invitationId,
     });
     return { email, token };
+  }).catch((err: unknown) => {
+    // A declined one cannot reopen beside a newer invitation to the same address.
+    if (isUniqueViolationOn(err, "organizationId", "email")) {
+      throw new MemberError("That address already has a newer invitation.");
+    }
+    throw err;
   });
 }

@@ -1,7 +1,15 @@
 import "server-only";
 
+import type { EnrollmentGrantSource } from "@/generated/prisma/enums";
 import { db } from "@/lib/db";
-import { isGrantLive } from "@/lib/learning/enrollment";
+import {
+  courseView,
+  projectResult,
+  projectResultSelect,
+  shownPerson,
+  shownPersonSelect,
+} from "@/lib/enterprise/organization-view";
+import { formatIstDate } from "@/lib/ist";
 import { isStorageConfigured, STORAGE_BUCKETS, uploadBufferAsAsset } from "@/lib/storage";
 
 /** Minimal CSV escaping (quotes, commas, and both line-break characters). */
@@ -20,6 +28,10 @@ export const personalGrantWhere = {
   source: { in: ["PURCHASE" as const, "SUBSCRIPTION" as const, "FREE" as const] },
   revokedAt: null,
 };
+
+/** `personalGrantWhere` for a grant already in memory. */
+export const isPersonalGrant = (grant: { source: EnrollmentGrantSource; revokedAt: Date | null }) =>
+  grant.revokedAt === null && personalGrantWhere.source.in.some((s) => s === grant.source);
 
 /** Grants this organization's licences paid for, directly or through one of its programmes. */
 const fundedGrantWhere = (organizationId: string) => ({ orgLicense: { organizationId } });
@@ -70,35 +82,45 @@ export async function generateReport(reportExportId: string) {
           licenseSeat: { organizationId: report.organizationId },
         },
         include: {
-          user: { select: { name: true, email: true } },
+          user: { select: shownPersonSelect(report.organizationId) },
           programCohort: { include: { program: { select: { title: true } } } },
           enrollmentGrants: {
             where: { enrollment: licenceFundedWhere(report.organizationId) },
             distinct: ["enrollmentId"],
-            include: { enrollment: { include: { course: { select: { title: true } } } } },
+            select: {
+              enrollment: {
+                include: {
+                  course: { select: { title: true } },
+                  grants: { where: fundedGrantWhere(report.organizationId) },
+                },
+              },
+            },
           },
           projectInstances: {
-            include: { project: { select: { title: true } } },
+            // The newest run of each project: an earlier one was stopped.
+            orderBy: { createdAt: "desc" },
+            distinct: ["projectId"],
+            select: { ...projectResultSelect, project: { select: { title: true } } },
           },
         },
       });
       csv = toCsv(
         ["Student", "Email", "Program", "Cohort", "Status", "Completed at", "Items detail"],
         enrollments.map((pe) => [
-          pe.user.name,
-          pe.user.email,
+          shownPerson(pe.user).name,
+          shownPerson(pe.user).email,
           pe.programCohort.program.title,
           pe.programCohort.name,
           pe.status,
-          pe.completedAt?.toISOString() ?? "",
+          pe.completedAt ? formatIstDate(pe.completedAt) : "",
           [
-            ...pe.enrollmentGrants.map(
-              ({ enrollment: e }) =>
-                `${e.course.title}: ${e.completedAt ? "completed" : `${Math.round(e.progressBps / 100)}%`}`,
-            ),
-            ...pe.projectInstances.map(
-              (i) => `${i.project.title}: ${i.status.toLowerCase()}`,
-            ),
+            ...pe.enrollmentGrants.flatMap(({ enrollment: e }) => {
+              const view = courseView(e, e.grants);
+              return view
+                ? [`${e.course.title}: ${view.completed ? "completed" : `${view.percent}%`}`]
+                : [];
+            }),
+            ...pe.projectInstances.map((i) => `${i.project.title}: ${projectResult(i)}`),
           ].join(" | "),
         ]),
       );
@@ -112,26 +134,30 @@ export async function generateReport(reportExportId: string) {
             where: fundedGrantWhere(report.organizationId),
             orderBy: { createdAt: "desc" },
           },
-          user: { select: { name: true, email: true } },
+          user: { select: shownPersonSelect(report.organizationId) },
           course: { select: { title: true } },
         },
-        orderBy: { lastActivityAt: { sort: "desc", nulls: "last" } },
+        // Not by activity: the order would tell what the "Activity" column leaves out.
+        orderBy: [{ course: { title: "asc" } }, { id: "asc" }],
       });
       csv = toCsv(
-        ["Student", "Email", "Course", "Source", "Progress %", "Last activity", "Status"],
-        enrollments.map((e) => [
-          e.user.name,
-          e.user.email,
-          e.course.title,
-          e.grants[0]?.source ?? "",
-          Math.round(e.progressBps / 100),
-          e.lastActivityAt?.toISOString() ?? "",
-          e.completedAt
-            ? "COMPLETED"
-            : e.grants.some((g) => isGrantLive(g))
-              ? "ACTIVE"
-              : "ENDED",
-        ]),
+        ["Student", "Email", "Course", "Source", "Progress %", "Activity", "Status"],
+        enrollments.flatMap((e) => {
+          const view = courseView(e, e.grants);
+          if (!view) return [];
+          const { name, email } = shownPerson(e.user);
+          return [
+            [
+              name,
+              email,
+              e.course.title,
+              e.grants[0]?.source ?? "",
+              view.percent,
+              view.activity,
+              view.completed ? "COMPLETED" : view.live ? "ACTIVE" : "ENDED",
+            ],
+          ];
+        }),
       );
     }
 

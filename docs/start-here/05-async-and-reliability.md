@@ -203,7 +203,8 @@ link that stops them. Sending an invitation again starts its days again.
 
 - **Share.** At most `INVITATION_DAILY_LIMIT` a day, inside the share of mail that can wait. What finds no room is
   tried on later days: until day 9 for the first and day 13 for the last. A roster larger than that
-  leaves some people without a reminder while we are on the free email plan.
+  leaves some people without a reminder while we are on the free email plan. An invitation made while
+  they lasted 72 hours gets none.
 - **Links** (`src/lib/enterprise/invitation-links.ts`) are signed and added at the moment of sending, never stored. The one that
   opens the invitation also stops working when the invitation is sent again.
 - **Stopping** needs no sign-in: the link opens a page, and only its button, a POST to
@@ -222,7 +223,8 @@ notice a day.
 there says what it returns. No migration is needed.
 
 **Personal data.** Rows are deleted 30 days after their time and with the account. Erasing a person by hand
-must delete their `outbox_emails` rows too, also those of invitations to their address.
+must delete their `outbox_emails` rows too, also those of invitations to their address,
+and overwrite `left_name` and `left_email` in their `memberships`.
 
 ## Why Postgres is the queue
 

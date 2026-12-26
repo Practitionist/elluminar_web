@@ -268,7 +268,8 @@ Unique and partial-unique indexes on plain columns are declared in `prisma/schem
 | One active price per target, currency, region, interval and mentor level, NULLs counted as values | `prices_one_active_key` (schema, recreated `NULLS NOT DISTINCT` in SQL) |
 | Emails and coupon codes are unique case-insensitively | `users_email_ci_key`, `coupons_code_ci_key` (SQL) |
 | One pending invitation per organization and email | `invitations_pending_per_org_email_key` (SQL) |
-| One unclaimed seat invite per licence and email | `license_seats_invited_email_key` (SQL) |
+| One unclaimed seat invite per licence and email, stored in lower case | `license_seats_invited_email_key`, `license_seats_invite_email_lower_case` (SQL) |
+| An organization keeps both the name and the email of someone who left, or neither | `memberships_left_name_with_email` (SQL) |
 | One ledger account per owner, kind and currency | `ledger_accounts_*_key` (SQL) |
 | The target FK matches the item type on prices, cart items, order items, program items, licence consumptions and coupon scope items | `*_target_matches_*` CHECKs (SQL) |
 | A credential's source matches its kind | `credentials_source_matches_kind` (SQL) |
