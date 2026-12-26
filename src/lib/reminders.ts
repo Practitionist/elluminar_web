@@ -1,21 +1,24 @@
 import "server-only";
 
 import { env } from "@/env";
+import { BRAND } from "@/lib/brand";
 import type { OutboxEmail } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
-import { queueEmails, sendDueEmails, type NewOutboxEmail } from "@/lib/email/outbox";
+import { queueEmails, sendDueEmails, type NewReminder } from "@/lib/email/outbox";
 import { formatIstDate, formatIstDateTime, istDay, istDayStart } from "@/lib/ist";
 import { mentorNotice, studentNotice } from "@/lib/learning/due-date-reminders";
 import { dayFromToday, loadOwedReviews, loadRunsWithWorkLeft } from "@/lib/learning/due-dates";
 import { accessGrantingEnrollmentWhere } from "@/lib/learning/enrollment";
 import { STARTED_RUN_STATUSES } from "@/lib/learning/project-runs";
+import { findWaitingInvitations } from "@/lib/enterprise/waiting-invitations";
 import { createRunReporter } from "@/lib/observability/throttled-capture";
 
 /**
  * Reminder emails. To add one, write a function like the ones below and list it in `REMINDERS`. It
  * returns every reminder that should be out at `now`, each with:
- *  - its key: `aboutId` (what it is about), `aboutAt` (the time it announces) and `userId`. The same
- *    key is sent once; a new time is a new key;
+ *  - its key: `aboutId` (what it is about), `aboutAt` (the time it announces) and the recipient: a
+ *    `userId`, or an `invitationId` for someone who may have no account. The same key is sent once; a
+ *    new time is a new key;
  *  - `dueAt` and `usefulUntil`, at most 24 hours apart, with `dueAt <= now < usefulUntil`.
  *
  * The same function answers "still wanted?": right before sending it is asked again with `only`, and
@@ -25,8 +28,8 @@ import { createRunReporter } from "@/lib/observability/throttled-capture";
  * Reminders are service messages: no promotion. Link to a page of ours that checks access, never to
  * the meeting itself.
  */
-type Reminder = Omit<NewOutboxEmail, "kind">;
-type FindReminders = (now: Date, only?: { aboutId: string; userId: string }) => Promise<Reminder[]>;
+/** `only.userId` is missing for a reminder that goes to an invitation. */
+type FindReminders = (now: Date, only?: { aboutId: string; userId?: string }) => Promise<NewReminder[]>;
 
 const MINUTE = 60_000;
 /** The sweep comes 15 to 30 minutes apart, so this arrives 45 to 75 minutes before the class. */
@@ -209,12 +212,37 @@ const reviewDue: FindReminders = async (now, only) => {
     });
 };
 
+/**
+ * An invitation from a college or company that nobody has answered, to the address it was typed
+ * for. Two in all: from day 3, and from day 10 after it was sent. One that finds no room in the
+ * day's share is tried the next day until its days are over. The links are added when it is sent.
+ */
+const invitationWaiting =
+  (kind: string, days: { from: number; to: number }): FindReminders =>
+  async (now, only) => {
+    const { at, window } = mailDay(now);
+    const waiting = await findWaitingInvitations({ kind, days, day: istDay(at), window, now, only });
+    return waiting.map(({ id, expiresAt, organizationName }) => ({
+      aboutId: id,
+      aboutAt: window.dueAt,
+      invitationId: id,
+      ...window,
+      subject: `Reminder: ${organizationName} invited you to learn on ${BRAND.name}`,
+      text: [
+        `${organizationName} has invited this address to courses and projects it pays for on ${BRAND.name}. The invitation has not been answered yet and is open until ${formatIstDate(expiresAt)}.`,
+        `Before you accept, you can read what ${organizationName} would be able to see. If you do nothing, you don't get what it pays for, and nothing else changes.`,
+      ].join("\n\n"),
+    }));
+  };
+
 const REMINDERS = new Map<string, FindReminders>([
   ["live-class", liveClass],
   ["kickoff", kickoff],
   ["project-due", projectDue("tomorrow")],
   ["project-past-due", projectDue("past")],
   ["review-due", reviewDue],
+  ["invitation-waiting", invitationWaiting("invitation-waiting", { from: 3, to: 9 })],
+  ["invitation-last-call", invitationWaiting("invitation-last-call", { from: 10, to: 13 })],
 ]);
 
 /** Puts the reminders that are due in the outbox, then sends what waits there. */
@@ -234,6 +262,6 @@ export async function sweepReminders(now = new Date()) {
 
 async function stillWanted(email: OutboxEmail, at: Date): Promise<boolean> {
   const { kind, aboutId, aboutAt, userId } = email;
-  const wanted = (await REMINDERS.get(kind)?.(at, { aboutId, userId })) ?? [];
+  const wanted = (await REMINDERS.get(kind)?.(at, { aboutId, userId: userId ?? undefined })) ?? [];
   return wanted.some((reminder) => reminder.aboutAt.getTime() === aboutAt.getTime());
 }

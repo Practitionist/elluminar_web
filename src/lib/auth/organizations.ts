@@ -8,13 +8,26 @@ import { env } from "@/env";
 import { type AuditEntry, writeAudit } from "@/lib/audit";
 import { db } from "@/lib/db";
 import { sendEmail } from "@/lib/email";
+import { publishedNotice, recordConsent } from "@/lib/consent";
+import {
+  hasOrganizationNotice,
+  ORGANIZATION_NOTICE_BODY,
+  ORGANIZATION_NOTICE_KEY,
+} from "@/lib/consent/organization-notice";
+import { isAcceptLinkFor, linkedInvitationId } from "@/lib/enterprise/invitation-links";
 import { activateSeatsForUser } from "@/lib/enterprise/roster";
 import { MAX_ORG_NAME, sanitizeName } from "@/lib/names";
 
 /** Organizations a non-staff user may own at once. */
 export const OWNED_ORGANIZATION_LIMIT = 3;
 
+/** An invitation that gives a role with powers. */
 export const INVITATION_TTL_MS = 72 * 60 * 60 * 1000;
+/** A learner's, long enough for the reminders on day 3 and day 10 (`src/lib/reminders.ts`). */
+export const MEMBER_INVITATION_TTL_MS = 14 * 24 * 60 * 60 * 1000;
+
+export const invitationTtlMs = (role: MemberRole) =>
+  role === "MEMBER" ? MEMBER_INVITATION_TTL_MS : INVITATION_TTL_MS;
 
 /**
  * Invitation emails one organization, and separately one person, may send in 24 hours. Counted from
@@ -141,7 +154,7 @@ export async function createOrgInvitation(input: {
         email,
         role: input.role,
         tokenHash: hashInvitationToken(token),
-        expiresAt: new Date(now.getTime() + INVITATION_TTL_MS),
+        expiresAt: new Date(now.getTime() + invitationTtlMs(input.role)),
         inviterId: input.inviterId,
       },
       select: { id: true },
@@ -206,48 +219,92 @@ export type AcceptInvitationResult =
     }
   | {
       ok: false;
-      reason: "invalid" | "wrong-recipient" | "already-member" | "unverified" | "org-unavailable";
+      reason:
+        | "invalid"
+        | "wrong-recipient"
+        | "already-member"
+        | "unverified"
+        | "org-unavailable"
+        | "notice-changed";
     };
 
 /** An organization in one of these states takes no new members. */
 const CLOSED_ORG_STATUSES = ["SUSPENDED", "CLOSED"] satisfies OrgStatus[];
 
 /**
- * Accepts a PENDING, unexpired invitation addressed to the user's verified
- * email: the invitation flips PENDING → ACCEPTED (compare-and-swap, which also
- * requires the organization to still be open) and the membership is created,
- * or a REMOVED one restored, in the same transaction.
+ * The open invitation an emailed link is for, if this person may answer it. Two things are needed:
+ * the link, and an account whose confirmed address is the invited one, or was when that account
+ * changed its address (`movedToUserId`). The link goes only to the address the organization typed,
+ * so an old address that belongs to someone else by now gives its former holder nothing.
+ */
+export async function openInvitation(input: { token: string; userId: string; userEmail: string }) {
+  const linkedId = linkedInvitationId(input.token);
+  const [invitation, user] = await Promise.all([
+    db.invitation.findUnique({
+      where: linkedId ? { id: linkedId } : { tokenHash: hashInvitationToken(input.token) },
+      include: {
+        organization: { select: { status: true, type: true, slug: true, displayName: true } },
+      },
+    }),
+    // Read from the row, not the (cookie-cached) session.
+    db.user.findUnique({ where: { id: input.userId }, select: { emailVerified: true } }),
+  ]);
+  if (
+    !invitation ||
+    (linkedId && !isAcceptLinkFor(input.token, invitation)) ||
+    invitation.status !== "PENDING" ||
+    invitation.expiresAt <= new Date()
+  ) {
+    return { ok: false as const, reason: "invalid" as const };
+  }
+  if (
+    invitation.email.toLowerCase() !== input.userEmail.toLowerCase() &&
+    invitation.movedToUserId !== input.userId
+  ) {
+    return { ok: false as const, reason: "wrong-recipient" as const };
+  }
+  // The address is the whole proof of identity, so it must be verified.
+  if (!user?.emailVerified) return { ok: false as const, reason: "unverified" as const };
+  if ((CLOSED_ORG_STATUSES as OrgStatus[]).includes(invitation.organization.status)) {
+    return { ok: false as const, reason: "org-unavailable" as const };
+  }
+  return { ok: true as const, invitation };
+}
+
+/** The published notice to record an answer against, or null when none is needed or none was shown. */
+async function noticeShown(type: OrgType, key: string | undefined) {
+  return hasOrganizationNotice(type) && key === ORGANIZATION_NOTICE_KEY
+    ? publishedNotice("ORGANIZATION_ACCESS", ORGANIZATION_NOTICE_BODY)
+    : null;
+}
+
+/**
+ * Accepts a PENDING, unexpired invitation (`openInvitation` says whose): it flips PENDING → ACCEPTED
+ * (compare-and-swap, which also requires the organization to still be open and the link not to have
+ * been replaced) and the membership is created, or a REMOVED one restored, in the same transaction.
+ * For a college or company the record of the notice the person was shown commits with them.
  */
 export async function acceptOrgInvitation(input: {
   token: string;
   userId: string;
   userEmail: string;
+  /** `ORGANIZATION_NOTICE_KEY` of the page the person answered on. */
+  notice?: string;
 }): Promise<AcceptInvitationResult> {
+  const opened = await openInvitation(input);
+  if (!opened.ok) return opened;
+  const { invitation } = opened;
+  const notice = await noticeShown(invitation.organization.type, input.notice);
+  if (!notice && hasOrganizationNotice(invitation.organization.type)) {
+    return { ok: false, reason: "notice-changed" };
+  }
   const now = new Date();
-  const [invitation, user] = await Promise.all([
-    db.invitation.findUnique({
-      where: { tokenHash: hashInvitationToken(input.token) },
-      include: { organization: { select: { status: true, type: true, slug: true } } },
-    }),
-    // Read from the row, not the (cookie-cached) session.
-    db.user.findUnique({ where: { id: input.userId }, select: { emailVerified: true } }),
-  ]);
-  if (!invitation || invitation.status !== "PENDING" || invitation.expiresAt <= now) {
-    return { ok: false, reason: "invalid" };
-  }
-  if (invitation.email.toLowerCase() !== input.userEmail.toLowerCase()) {
-    return { ok: false, reason: "wrong-recipient" };
-  }
-  // The email match is the whole proof of identity, so the address must be verified.
-  if (!user?.emailVerified) return { ok: false, reason: "unverified" };
-  if ((CLOSED_ORG_STATUSES as OrgStatus[]).includes(invitation.organization.status)) {
-    return { ok: false, reason: "org-unavailable" };
-  }
 
   const result = await db.$transaction(async (tx): Promise<AcceptInvitationResult> => {
     const claimed = await tx.invitation.updateMany({
       where: {
         id: invitation.id,
+        tokenHash: invitation.tokenHash,
         status: "PENDING",
         expiresAt: { gt: now },
         organization: { status: { notIn: CLOSED_ORG_STATUSES } },
@@ -280,6 +337,15 @@ export async function acceptOrgInvitation(input: {
         throw new AlreadyMemberError();
       }
     }
+    if (notice) {
+      await recordConsent(tx, {
+        userId: input.userId,
+        purpose: "ORGANIZATION_ACCESS",
+        noticeVersionId: notice.id,
+        decision: "GRANTED",
+        organizationId: invitation.organizationId,
+      });
+    }
     return {
       ok: true,
       organizationId: invitation.organizationId,
@@ -301,3 +367,56 @@ export async function acceptOrgInvitation(input: {
 }
 
 class AlreadyMemberError extends Error {}
+
+/**
+ * Turns an invitation down. Its seat stays reserved until the organization ends it, as for one that
+ * was cancelled, so a second import of the same roster does not write to the person again.
+ */
+export async function declineOrgInvitation(input: {
+  token: string;
+  userId: string;
+  userEmail: string;
+  notice?: string;
+}): Promise<{ ok: true } | Extract<AcceptInvitationResult, { ok: false }>> {
+  const opened = await openInvitation(input);
+  if (!opened.ok) return opened;
+  const { invitation } = opened;
+  const notice = await noticeShown(invitation.organization.type, input.notice);
+  return db.$transaction(async (tx) => {
+    const { count } = await tx.invitation.updateMany({
+      where: { id: invitation.id, tokenHash: invitation.tokenHash, status: "PENDING" },
+      data: { status: "DECLINED", respondedAt: new Date() },
+    });
+    if (count !== 1) return { ok: false as const, reason: "invalid" as const };
+    if (notice) {
+      await recordConsent(tx, {
+        userId: input.userId,
+        purpose: "ORGANIZATION_ACCESS",
+        noticeVersionId: notice.id,
+        decision: "DECLINED",
+        organizationId: invitation.organizationId,
+      });
+    }
+    return { ok: true as const };
+  });
+}
+
+/**
+ * Invitations still waiting for the address an account has just given up. They keep the address the
+ * organization typed, which is all it sees, and note the account, so that the link in that mailbox
+ * works for it too. Only for an address the account had confirmed.
+ */
+export async function keepInvitationsAfterEmailChange(userId: string, oldEmail: string) {
+  await db.invitation.updateMany({
+    where: { email: oldEmail.toLowerCase(), status: "PENDING" },
+    data: { movedToUserId: userId },
+  });
+}
+
+/** Ends the reminders about an invitation. Whoever holds the link may do it, without signing in. */
+export async function stopInvitationReminders(invitationId: string) {
+  await db.invitation.updateMany({
+    where: { id: invitationId, remindersStoppedAt: null },
+    data: { remindersStoppedAt: new Date() },
+  });
+}

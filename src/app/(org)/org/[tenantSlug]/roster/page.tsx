@@ -42,6 +42,16 @@ export default async function RosterPage({ params }: { params: Promise<{ tenantS
     },
   });
 
+  const invitations = await db.invitation.findMany({
+    where: { organizationId: tenant.id, status: { in: ["DECLINED", "PENDING"] } },
+    select: { email: true, status: true },
+  });
+  const emailsWith = (status: "DECLINED" | "PENDING") =>
+    invitations.filter((i) => i.status === status).map((i) => i.email.toLowerCase());
+  const pending = new Set(emailsWith("PENDING"));
+  // A newer invitation to the same address is open again.
+  const declined = new Set(emailsWith("DECLINED").filter((email) => !pending.has(email)));
+
   return (
     <div className="space-y-8">
       <div>
@@ -115,14 +125,24 @@ export default async function RosterPage({ params }: { params: Promise<{ tenantS
                         // Only a seat its holder took up says who they are. Before that (and
                         // after a revoke) the roster shows the address that was typed.
                         const holder = seat.status === "ACTIVATED" ? seat.user : null;
+                        const typed = seat.inviteEmail?.toLowerCase() ?? "";
                         return (
                           <TableRow key={seat.id}>
                             <TableCell>
                               <div className="font-medium">{holder?.name ?? seat.inviteEmail}</div>
                               <div className="text-muted-foreground text-xs">
                                 {holder?.email ??
-                                  (seat.status === "INVITED" ? "invitation not accepted yet" : "")}
+                                  (seat.status !== "INVITED"
+                                    ? ""
+                                    : declined.has(typed)
+                                      ? "invitation declined; revoke the seat to give it to someone else"
+                                      : "invitation not accepted yet")}
                               </div>
+                              {holder && typed && typed !== holder.email.toLowerCase() ? (
+                                <div className="text-muted-foreground text-xs">
+                                  invited as {seat.inviteEmail}
+                                </div>
+                              ) : null}
                             </TableCell>
                             <TableCell>
                               <Pill tone={SEAT_STATUS_TONE[seat.status] ?? "neutral"}>

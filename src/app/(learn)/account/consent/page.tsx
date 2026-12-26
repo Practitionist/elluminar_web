@@ -19,6 +19,7 @@ const PURPOSES: Record<ConsentPurpose, string> = {
   SESSION_REPLAY: "Screen replay for fixing problems",
   MARKETING_EMAIL: "Marketing email",
   MENTOR_NAME_PUBLIC: "Your name on students' credentials",
+  ORGANIZATION_ACCESS: "What a college or company can see",
 };
 const DECISIONS: Record<ConsentDecision, string> = {
   GRANTED: "Agreed",
@@ -31,7 +32,10 @@ export default async function ConsentPage() {
   const records = await db.consentRecord.findMany({
     where: { userId: user.id },
     orderBy: { recordedAt: "desc" },
-    include: { noticeVersion: { select: { version: true, body: true } } },
+    include: {
+      noticeVersion: { select: { version: true, body: true } },
+      organization: { select: { displayName: true } },
+    },
   });
   const marketing = records.filter((r) => r.purpose === "MARKETING_EMAIL");
 
@@ -72,7 +76,9 @@ export default async function ConsentPage() {
             {records.map((r) => (
               <li key={r.id} className="space-y-1 py-3">
                 <div className="text-sm font-bold">
-                  {PURPOSES[r.purpose]}: {DECISIONS[r.decision].toLowerCase()}
+                  {r.organization
+                    ? `What ${r.organization.displayName} can see: ${r.decision === "DECLINED" ? "shown, and you declined its invitation" : "read"}`
+                    : `${PURPOSES[r.purpose]}: ${DECISIONS[r.decision].toLowerCase()}`}
                 </div>
                 <div className="text-xs text-muted-foreground">
                   Version {r.noticeVersion.version}, {formatIstDateTime(r.recordedAt)}

@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { getSession } from "@/lib/auth/session";
 import { confirmAgeHref, hasConfirmedAdulthood } from "@/lib/consent/gate";
 
-/** The page is a client component, so the age gate is applied here, before the button is offered. */
+/** Applies the age gate before the invitation is shown: the page reads the bare session. */
 export default async function AcceptInvitationLayout({
   children,
   params,

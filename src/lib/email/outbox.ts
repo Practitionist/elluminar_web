@@ -3,6 +3,7 @@ import "server-only";
 import type { OutboxEmail, Prisma } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
 import { sendEmail } from "@/lib/email";
+import { withInvitationLinks } from "@/lib/enterprise/invitation-links";
 import { notifyStaffDaily } from "@/lib/observability/staff-notice";
 import { createRunReporter } from "@/lib/observability/throttled-capture";
 
@@ -17,12 +18,21 @@ export const DAILY_EMAIL_LIMIT = 100;
 /** The part of it the outbox leaves for sign-up, password and receipt mail. */
 export const DIRECT_MAIL_RESERVE = 40;
 
+/** Reminders of an invitation not accepted yet. One large roster must not use up the due dates' share. */
+export const INVITATION_KINDS = ["invitation-waiting", "invitation-last-call"];
+export const INVITATION_DAILY_LIMIT = 15;
 /**
  * Email that can wait for tomorrow's share, by its key in REMINDERS. It gets a part of the outbox's share, so that a
  * busy day of due dates leaves room for a class in the evening.
  */
-export const PATIENT_KINDS = ["project-due", "project-past-due", "review-due"];
+export const PATIENT_KINDS = ["project-due", "project-past-due", "review-due", ...INVITATION_KINDS];
 export const PATIENT_DAILY_LIMIT = 30;
+
+/** A kind may be in several shares; each must have room. */
+const SHARES = [
+  { kinds: PATIENT_KINDS, limit: PATIENT_DAILY_LIMIT },
+  { kinds: INVITATION_KINDS, limit: INVITATION_DAILY_LIMIT },
+];
 
 const MINUTE = 60_000;
 /**
@@ -43,10 +53,14 @@ const RETENTION_MS = 30 * 24 * 60 * MINUTE;
 /** Any constant: it only has to be the same for every claim. */
 const CLAIM_LOCK = 26_001;
 
-export type NewOutboxEmail = Pick<
+type Message = Pick<
   OutboxEmail,
-  "kind" | "aboutId" | "aboutAt" | "userId" | "subject" | "text" | "dueAt" | "usefulUntil"
+  "kind" | "aboutId" | "aboutAt" | "subject" | "text" | "dueAt" | "usefulUntil"
 >;
+/** An account, or the address of an invitation, which may have no account. */
+type Recipient = { userId: string } | { invitationId: string };
+export type NewReminder = Omit<Message, "kind"> & Recipient;
+export type NewOutboxEmail = NewReminder & Pick<Message, "kind">;
 
 /** Stores each email once: one whose kind, subject matter, time and recipient are known is skipped. */
 export async function queueEmails(emails: NewOutboxEmail[]): Promise<number> {
@@ -68,7 +82,7 @@ export async function sendDueEmails(
   const results = { sent: 0, held: 0, notSent: await closeOverdue(now), limitReached: false };
 
   let failuresInARow = 0;
-  let patientDone = false;
+  const usedUp = new Set<string>();
   while (Date.now() - startedAt < RUN_BUDGET_MS && failuresInARow < STOP_AFTER_FAILURES) {
     const at = clock();
     const email = await db.outboxEmail.findFirst({
@@ -77,10 +91,13 @@ export async function sendDueEmails(
         attempts: { lt: RETRY_AFTER_MINUTES.length },
         nextAttemptAt: { lte: at },
         usefulUntil: { gt: at },
-        ...(patientDone ? { kind: { notIn: PATIENT_KINDS } } : {}),
+        kind: { notIn: [...usedUp] },
       },
       orderBy: [{ usefulUntil: "asc" }, { id: "asc" }],
-      include: { user: { select: { email: true } } },
+      include: {
+        user: { select: { email: true } },
+        invitation: { select: { id: true, email: true, tokenHash: true } },
+      },
     });
     if (!email) break;
     if (!(await stillWanted(email, at))) {
@@ -92,8 +109,8 @@ export async function sendDueEmails(
     }
     const claim = await claimForSending(email, at);
     if (claim === "taken") continue;
-    if (claim === "patient-limit") {
-      patientDone = true;
+    if (typeof claim === "object") {
+      for (const kind of claim.usedUp) usedUp.add(kind);
       continue;
     }
     if (claim === "limit") {
@@ -102,10 +119,14 @@ export async function sendDueEmails(
       break;
     }
 
+    const { invitation } = email;
+    // Exactly one of the two is there (SQL CHECK).
+    const to = (invitation ?? email.user!).email;
+    const text = invitation ? withInvitationLinks(email.text, invitation) : email.text;
     let id: string;
     try {
       ({ id } = await sendEmail(
-        { to: email.user.email, subject: email.subject, text: email.text },
+        { to, subject: email.subject, text },
         { key: `outbox/${email.id}`, timeoutMs: SEND_TIMEOUT_MS },
       ));
     } catch {
@@ -149,7 +170,7 @@ const unchanged = (email: OutboxEmail) =>
 async function claimForSending(
   email: OutboxEmail,
   at: Date,
-): Promise<"claimed" | "taken" | "limit" | "patient-limit"> {
+): Promise<"claimed" | "taken" | "limit" | { usedUp: string[] }> {
   return db.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(${CLAIM_LOCK}::bigint)`;
     const today = {
@@ -159,11 +180,10 @@ async function claimForSending(
     } satisfies Prisma.OutboxEmailWhereInput;
     const usedToday = await tx.outboxEmail.count({ where: today });
     if (usedToday >= DAILY_EMAIL_LIMIT - DIRECT_MAIL_RESERVE) return "limit";
-    if (PATIENT_KINDS.includes(email.kind)) {
-      const patient = await tx.outboxEmail.count({
-        where: { ...today, kind: { in: PATIENT_KINDS } },
-      });
-      if (patient >= PATIENT_DAILY_LIMIT) return "patient-limit";
+    for (const { kinds, limit } of SHARES) {
+      if (!kinds.includes(email.kind)) continue;
+      const used = await tx.outboxEmail.count({ where: { ...today, kind: { in: kinds } } });
+      if (used >= limit) return { usedUp: kinds };
     }
     const { count } = await tx.outboxEmail.updateMany({
       where: unchanged(email),

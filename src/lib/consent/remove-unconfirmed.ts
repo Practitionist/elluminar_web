@@ -21,6 +21,7 @@ export const KEPT_LISTS = {
   memberships: true,
   invitationsSent: true,
   invitationsAccepted: true,
+  invitationsMoved: true,
   organizationsApproved: true,
   mediaUploaded: true,
   videosUploaded: true,

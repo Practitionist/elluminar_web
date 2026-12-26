@@ -5,6 +5,8 @@ import { revalidatePath } from "next/cache";
 import type { SocialLinkKind } from "@/generated/prisma/enums";
 import {
   acceptOrgInvitation,
+  type AcceptInvitationResult,
+  declineOrgInvitation,
   invitationQuotaAllows,
   INVITATIONS_PER_DAY,
   createOrganizationWithOwner,
@@ -138,27 +140,28 @@ export const inviteMember = studioActionClient(["OWNER", "ADMIN"], { requireAppr
     return { ok: true };
   });
 
+const INVITATION_REFUSED: Record<
+  Extract<AcceptInvitationResult, { ok: false }>["reason"],
+  string
+> = {
+  invalid: "This invitation is invalid or has expired.",
+  "wrong-recipient": "This invitation was sent to a different email address.",
+  "already-member": "You are already a member of this organisation.",
+  unverified: "Verify your email address before accepting this invitation.",
+  "org-unavailable": "This organisation isn't accepting new members right now.",
+  "notice-changed":
+    "What this organisation can see has to be read first. Reload the page, read it and accept again.",
+};
+
 export const acceptInvitation = authActionClient
   .inputSchema(acceptInvitationSchema)
   .action(async ({ parsedInput, ctx }) => {
     const result = await acceptOrgInvitation({
-      token: parsedInput.token,
+      ...parsedInput,
       userId: ctx.session.user.id,
       userEmail: ctx.session.user.email,
     });
-    if (!result.ok) {
-      throw new ActionError(
-        result.reason === "wrong-recipient"
-          ? "This invitation was sent to a different email address."
-          : result.reason === "already-member"
-            ? "You are already a member of this organisation."
-            : result.reason === "unverified"
-              ? "Verify your email address before accepting this invitation."
-              : result.reason === "org-unavailable"
-                ? "This organisation isn't accepting new members right now."
-                : "This invitation is invalid or has expired.",
-      );
-    }
+    if (!result.ok) throw new ActionError(INVITATION_REFUSED[result.reason]);
     // Creator teams author in the studio. In enterprise and university orgs, owners and
     // admins run the org portal; everyone else is a learner.
     const destination =
@@ -168,6 +171,18 @@ export const acceptInvitation = authActionClient
           ? `/org/${result.organizationSlug}`
           : "/learn/org";
     return { ok: true, destination };
+  });
+
+export const declineInvitation = authActionClient
+  .inputSchema(acceptInvitationSchema)
+  .action(async ({ parsedInput, ctx }) => {
+    const result = await declineOrgInvitation({
+      ...parsedInput,
+      userId: ctx.session.user.id,
+      userEmail: ctx.session.user.email,
+    });
+    if (!result.ok) throw new ActionError(INVITATION_REFUSED[result.reason]);
+    return { ok: true };
   });
 
 /** Platform admin: approve or suspend a tenant application. */

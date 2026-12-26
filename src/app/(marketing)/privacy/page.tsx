@@ -44,9 +44,10 @@ export default function PrivacyPage() {
             our payment partner (Razorpay) and never stored by us.
           </li>
           <li>
-            <strong>Organisation data</strong> — if your employer or university
-            invites you, the email address it typed, whether you accepted, and
-            your progress in what it pays for.
+            <strong>Organisation data</strong> — if your college or company
+            invites you, the email address it typed, whether you accepted or
+            declined, which version of the notice in section 4 you were shown,
+            and your progress in what it pays for.
           </li>
           <li>
             <strong>Technical data</strong> — IP address, device and log
@@ -79,11 +80,20 @@ export default function PrivacyPage() {
             submissions for content you enrolled in with them.
           </li>
           <li>
-            <strong>Your employer or university</strong> — if you accepted its
-            invitation, its administrators see your name, email and progress
-            in what it pays for. They don&rsquo;t see what you bought yourself,
-            except that a course you already own counts as done in their
-            program once you complete it.
+            <strong>Your college or company</strong> — if you accept its
+            invitation, its administrators see your name, the email address of
+            your account, your role and when you accepted; the programs and
+            groups it puts you in; how far you are in the courses it pays for
+            and when you were last active in them; how the projects in its
+            programs stand, also when you did not pass; and what you chose with
+            its credit. They don&rsquo;t see your quiz answers or scores, the
+            work you hand in, your marks, what a mentor writes to you, your
+            appeals, or what you buy yourself, except that a course you already
+            own counts as done in their program once you complete it. We show
+            you this before you accept, and you can read it again in your
+            account under College or company. After you leave, they can still
+            download the record of what they paid for, with your name and email
+            address.
           </li>
           <li>
             <strong>Public pages</strong> — a credential verification page can be
@@ -91,6 +101,14 @@ export default function PrivacyPage() {
             public about you, write to us (section 5).
           </li>
         </ul>
+        <p>
+          When a college or company gives us your address to invite you, we send
+          its invitation and at most two reminders of it, about three and ten
+          days later, whether or not you have an account. Every reminder has a
+          link that stops them without signing in. If you don&rsquo;t accept,
+          the college or company sees only the address it typed and that you
+          have not accepted, or that you declined.
+        </p>
       </LegalSection>
 
       <LegalSection heading="5. Your rights (DPDP Act)">

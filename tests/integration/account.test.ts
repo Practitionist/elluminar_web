@@ -126,6 +126,44 @@ describe("password and email", () => {
   });
 });
 
+describe("an invitation waiting for the old address", () => {
+  const waiting = async () => {
+    const owner = await join("owner@example.test");
+    const { id: organizationId } = await db.organization.create({
+      data: { slug: "college", displayName: "College", type: "UNIVERSITY", status: "APPROVED" },
+    });
+    return db.invitation.create({
+      data: {
+        organizationId,
+        email: EMAIL,
+        tokenHash: "hash",
+        expiresAt: new Date(Date.now() + 86_400_000),
+        inviterId: owner.id,
+      },
+    });
+  };
+  const changeAddress = async () => {
+    await requestEmailChange({ newEmail: NEW_EMAIL, password: PASSWORD });
+    const { text } = vi.mocked(sendEmail).mock.calls.at(-1)![0] as { text: string };
+    const code = /\b\d{6}\b/.exec(text)![0];
+    const wrong = code === "000000" ? "000001" : "000000";
+    expect((await confirmEmailChange({ newEmail: NEW_EMAIL, code: wrong }))?.serverError).toBeDefined();
+    const before = await db.invitation.findFirstOrThrow();
+    expect(before.movedToUserId).toBeNull();
+    expect((await confirmEmailChange({ newEmail: NEW_EMAIL, code }))?.data).toEqual({ ok: true });
+  };
+
+  it("notes the account only once the new address is proven, and still shows the old one", async () => {
+    await waiting();
+    await signIn();
+    await changeAddress();
+    expect(await db.invitation.findFirstOrThrow()).toMatchObject({
+      email: EMAIL,
+      movedToUserId: userId,
+    });
+  });
+});
+
 describe("marketing consent", () => {
   it("is withdrawn by a new record, once", async () => {
     const notice = await publishNotice({ purpose: "MARKETING_EMAIL", body: "May we write?" });

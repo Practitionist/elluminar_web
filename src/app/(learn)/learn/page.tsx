@@ -2,6 +2,7 @@ import { Award, ChevronRight, ScrollText } from "lucide-react";
 import Link from "next/link";
 
 import { ClassList } from "@/components/learning/class-list";
+import { OrganizationNoticePrompt } from "@/components/learning/organization-notice-prompt";
 import { Pill } from "@/components/shared";
 import { requireUser } from "@/lib/auth/session";
 import { db } from "@/lib/db";
@@ -66,6 +67,8 @@ export default async function LearnDashboardPage() {
           />
         </div>
       </div>
+
+      <OrganizationNoticePrompt userId={userId} />
 
       <div className="grid gap-5 lg:grid-cols-[1fr_320px]">
         <div className="space-y-6">

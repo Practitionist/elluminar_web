@@ -54,6 +54,8 @@ export const invitationActionSchema = z.object({
 
 export const acceptInvitationSchema = z.object({
   token: z.string().min(16).max(128),
+  /** Which text about what the organisation can see was on the page. */
+  notice: z.string().max(64).optional(),
 });
 
 export const reviewTenantSchema = z.object({

@@ -48,6 +48,11 @@ export type ImportResult = {
   /** Addresses given a seat (or, for a pool, to be invited), whether or not an account exists. */
   invited: string[];
   alreadySeated: string[];
+  /**
+   * Those of `alreadySeated` whose waiting seat was typed under the person's former address. They
+   * get an invitation at the address typed now, because the first one may be out of their reach.
+   */
+  inviteAgain: string[];
   rejected: Array<{ email: string; reason: string }>;
 };
 
@@ -64,6 +69,9 @@ export type SeatClaimOutcome = "invited" | "already-seated";
  * (licenseId, lower(inviteEmail)) make a blind create crash on re-invites. A
  * reused row keeps its `userId` for the same reason, so a reader must check
  * `status`, never `userId`, to know whether a seat has been taken up.
+ *
+ * A live seat keeps the address it was typed under when its holder changes theirs, so both the old
+ * address and the new one find it, and neither gives the same person a second seat.
  */
 export async function claimSeatForEmail(
   tx: Prisma.TransactionClient,
@@ -84,6 +92,10 @@ export async function claimSeatForEmail(
       OR: [
         ...(user ? [{ userId: user.id }] : []),
         { userId: null, inviteEmail: { equals: normalized, mode: "insensitive" as const } },
+        {
+          status: { not: "REVOKED" as const },
+          inviteEmail: { equals: normalized, mode: "insensitive" as const },
+        },
       ],
     },
     select: { id: true, userId: true, status: true },
@@ -173,20 +185,32 @@ export async function importRosterRows(
         // Pools have no seats: members redeem directly, so importing a pool's
         // roster only invites the addresses to the organization (the caller sends
         // MEMBER invitations; accepting one creates the membership).
-        const result = { invited: rows.map((r) => r.email), alreadySeated: [], rejected: [] };
+        const result: ImportResult = {
+          invited: rows.map((r) => r.email),
+          alreadySeated: [],
+          inviteAgain: [],
+          rejected: [],
+        };
         await recordImport(result);
         return result;
       }
 
+      const lower = (email?: string | null) => email?.toLowerCase() ?? "";
       const occupiedEmails = new Set(
-        license.seatsAssigned.map((s) => (s.user?.email ?? s.inviteEmail ?? "").toLowerCase()),
+        license.seatsAssigned.flatMap((s) => [lower(s.user?.email), lower(s.inviteEmail)]),
+      );
+      const movedWhileWaiting = new Set(
+        license.seatsAssigned
+          .filter((s) => s.status === "INVITED" && s.user && lower(s.user.email) !== lower(s.inviteEmail))
+          .map((s) => lower(s.user?.email)),
       );
       let used = license.seatsAssigned.length;
 
-      const result: ImportResult = { invited: [], alreadySeated: [], rejected: [] };
+      const result: ImportResult = { invited: [], alreadySeated: [], inviteAgain: [], rejected: [] };
       for (const row of rows) {
         if (occupiedEmails.has(row.email)) {
           result.alreadySeated.push(row.email);
+          if (movedWhileWaiting.has(row.email)) result.inviteAgain.push(row.email);
           continue;
         }
         if (used >= license.seats) {
@@ -228,8 +252,7 @@ export async function activateSeatsForUser(userId: string, email: string) {
   const seats = await db.licenseSeat.findMany({
     where: {
       status: "INVITED",
-      // A reused seat keeps its former holder; anybody else's is found by the invited address.
-      OR: [{ userId }, { userId: null, inviteEmail: { equals: email, mode: "insensitive" } }],
+      ...waitingFor(userId, email),
       ...takeUpAllowed(userId, now),
     },
     select: { id: true },
@@ -242,7 +265,7 @@ export async function activateSeatsForUser(userId: string, email: string) {
         where: {
           id: seat.id,
           status: "INVITED",
-          OR: [{ userId }, { userId: null }],
+          ...waitingFor(userId, email),
           ...takeUpAllowed(userId, now),
         },
         data: { userId, status: "ACTIVATED", activatedAt: now },
@@ -254,6 +277,39 @@ export async function activateSeatsForUser(userId: string, email: string) {
     }
   }
   return activated;
+}
+
+/**
+ * A seat waits for the account it is reserved for, and for whoever has the address it was typed
+ * under, whichever takes it up first: an address can pass to another person at a college. Taking it
+ * up also needs the membership, which someone who is not in the organization yet gets only with the
+ * emailed invitation.
+ */
+const waitingFor = (userId: string, email: string) => ({
+  OR: [{ userId }, { inviteEmail: { equals: email, mode: "insensitive" as const } }],
+});
+
+/**
+ * Seats still waiting for the address an account has just given up are reserved for that account.
+ * Only for an address the account had confirmed. Where the licence already has a row for this person,
+ * under the new address or their account, that one counts and nothing changes.
+ */
+export async function keepSeatsAfterEmailChange(userId: string, oldEmail: string, newEmail: string) {
+  const typedAs = (email: string) => ({
+    inviteEmail: { equals: email, mode: "insensitive" as const },
+  });
+  await db.licenseSeat.updateMany({
+    where: {
+      ...typedAs(oldEmail),
+      status: "INVITED",
+      license: {
+        seatsAssigned: {
+          none: { OR: [{ userId }, { ...typedAs(newEmail), status: { not: "REVOKED" } }] },
+        },
+      },
+    },
+    data: { userId },
+  });
 }
 
 /** `activateSeatsForUser` for pages: a failure must never take the learner's home page down. */
@@ -280,12 +336,15 @@ function takeUpAllowed(userId: string, now: Date) {
 export async function activateSeatsOnLicense(licenseId: string) {
   const seats = await db.licenseSeat.findMany({
     where: { licenseId, status: "INVITED", inviteEmail: { not: null } },
-    select: { organizationId: true, inviteEmail: true },
+    select: { organizationId: true, inviteEmail: true, userId: true },
   });
   if (seats.length === 0) return 0;
   const members = await db.user.findMany({
     where: {
-      email: { in: seats.map((s) => s.inviteEmail!.toLowerCase()) },
+      OR: [
+        { email: { in: seats.map((s) => s.inviteEmail!.toLowerCase()) } },
+        { id: { in: seats.flatMap((s) => s.userId ?? []) } },
+      ],
       emailVerified: true,
       memberships: { some: { organizationId: seats[0]!.organizationId, status: "ACTIVE" } },
     },

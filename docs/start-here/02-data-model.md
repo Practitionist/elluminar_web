@@ -102,7 +102,8 @@ Auth's organization plugin is not installed, so there is no vendor endpoint that
 members or organizations: every write goes through the application's own actions.
 
 `Invitation` stores only `tokenHash` (SHA-256 of the emailed token), a `kind`, a `role` and a
-`status`. At most one `PENDING` invitation exists per organization and lower-cased email.
+`status`. At most one `PENDING` invitation exists per organization and lower-cased email. `movedToUserId`
+is the account that had the address and changed its own; `remindersStoppedAt` ends reminders to it.
 
 The platform itself is not an organization. It appears in the ledger as the `PLATFORM` owner.
 
@@ -276,7 +277,7 @@ Unique and partial-unique indexes on plain columns are declared in `prisma/schem
 | A live session has the target its purpose needs, ends after it starts, and has a web link when it is external | `live_sessions_*` CHECKs (SQL) |
 | A kickoff link is an https address, and only a kickoff with a time has an outcome | `mentor_assignments_kickoff_link`, `project_instances_kickoff_outcome_has_time` (SQL) |
 | A lesson with learner history cannot be deleted; the studio archives it (`archivedAt`) | `RESTRICT` from `lesson_progress`, quiz attempts and submissions (schema) |
-| Notices and consent answers are never changed; recording consent is per session | Triggers `notice_versions_immutable`, `consent_records_immutable`, `consent_records_session_matches_purpose` (SQL) |
+| Notices and consent answers are never changed; recording consent is per session, and what an organization can see is per organization | Triggers `notice_versions_immutable`, `consent_records_immutable`, CHECKs `consent_records_session_matches_purpose`, `consent_records_organization_matches_purpose` (SQL) |
 | A ledger account's owner matches its kind | `ledger_accounts_owner_matches_kind` (SQL) |
 | Money amounts are non-negative (refunds, ledger entries, payouts and licence draws strictly positive); basis points are 0 to 10000; cart quantities are positive; currency codes are three upper-case letters | `*_amounts_nonnegative`, `*_amount_positive`, `*_bps_range`, `cart_items_quantity_positive`, `*_currency_format` CHECKs (SQL) |
 | A ledger transaction balances, has two or more entries and stays in one currency | Deferred constraint triggers `ledger_txn_balanced`, `ledger_entry_balanced` (SQL) |
@@ -284,7 +285,8 @@ Unique and partial-unique indexes on plain columns are declared in `prisma/schem
 | Tables whose rows are final also refuse `TRUNCATE` | Triggers `*_no_truncate` (SQL) |
 | A ledger account never changes owner, kind or currency and is never deleted | Trigger `ledger_accounts_identity_immutable` (SQL) |
 | A lesson belongs to a section of its own course, in its own organization | Composite foreign keys (schema) |
-| An outbox email is unique per kind, subject, time and recipient, and is only tried within 24 hours | Unique on `outbox_emails` (schema), `outbox_emails_useful_within_a_day` (SQL) |
+| An outbox email is unique per kind, subject, time and recipient, and is only tried within 24 hours | Uniques on `outbox_emails` (schema), `outbox_emails_useful_within_a_day` (SQL) |
+| An outbox email goes to an account or to an invitation's address, never both | `outbox_emails_exactly_one_recipient` (SQL) |
 | The Supabase Data API can read and write nothing | Row-level security on every table with no policies; `REVOKE` from `anon`, `authenticated` and `service_role`, including default privileges; function execution revoked from `PUBLIC`; every function pins `search_path` (SQL) |
 
 ## Dropped in the rewrite

@@ -9,7 +9,7 @@ import {
   hashInvitationToken,
   INVITATION_RESEND_COOLDOWN_MS,
   INVITATION_RESENT_ACTION,
-  INVITATION_TTL_MS,
+  invitationTtlMs,
   invitationQuotaAllows,
   INVITATIONS_PER_DAY,
 } from "@/lib/auth/organizations";
@@ -183,24 +183,27 @@ export async function renewInvitation(input: {
   const token = randomBytes(32).toString("base64url");
   const now = Date.now();
   return db.$transaction(async (tx) => {
+    const invitation = await tx.invitation.findFirst({
+      where: { id: invitationId, organizationId },
+      select: { role: true, email: true },
+    });
+    if (!invitation) throw new MemberError("That invitation is no longer pending.");
+    const { role, email } = invitation;
     const { count } = await tx.invitation.updateMany({
       where: {
         id: invitationId,
         organizationId,
+        role,
         status: "PENDING",
         updatedAt: { lt: new Date(now - INVITATION_RESEND_COOLDOWN_MS) },
       },
-      data: { tokenHash: hashInvitationToken(token), expiresAt: new Date(now + INVITATION_TTL_MS) },
+      data: { tokenHash: hashInvitationToken(token), expiresAt: new Date(now + invitationTtlMs(role)) },
     });
     if (count !== 1) {
       throw new MemberError(
         "That invitation is no longer pending, or was sent in the last few minutes.",
       );
     }
-    const { email } = await tx.invitation.findUniqueOrThrow({
-      where: { id: invitationId },
-      select: { email: true },
-    });
     await writeAudit(tx, {
       actorUserId: actor.userId,
       actorKind: actor.kind,

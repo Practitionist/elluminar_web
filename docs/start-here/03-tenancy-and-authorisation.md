@@ -133,17 +133,18 @@ compare-and-swap on the status the admin saw, so two reviews cannot both apply.
 stores only its SHA-256 (`tokenHash`, unique); the plain token exists only in the emailed link
 (`/accept-invitation/<token>`), so a database read cannot be turned into a membership. Rules it
 enforces: the email is lower-cased, an ACTIVE member cannot be invited again, a lapsed PENDING
-invitation (72-hour `INVITATION_TTL_MS`) is first moved to EXPIRED, and a second PENDING
+invitation (`invitationTtlMs`: 14 days for a MEMBER, 72 hours for a role with powers) is first moved to EXPIRED, and a second PENDING
 invitation for the same organisation and email is refused. The last rule is also held by the
 partial unique index `invitations_pending_per_org_email_key` in
 `prisma/migrations/0_init/migration.sql`.
 
-`acceptOrgInvitation` looks the invitation up by hash and then, in one transaction, claims it
+`acceptOrgInvitation` finds the invitation through `openInvitation` and then, in one transaction, claims it
 with `updateMany({ id, status: PENDING, expiresAt > now })` and requires one row changed, so two
 tabs cannot both accept. The signed-in user's email must equal the invited address
-(`wrong-recipient` otherwise). It then creates the `Membership` with the invited role, or
+(`wrong-recipient` otherwise; for a changed address see below). It then creates the `Membership` with the invited role, or
 restores a REMOVED one; if the person is already an ACTIVE or SUSPENDED member the whole
-transaction rolls back, claim included (`already-member`).
+transaction rolls back, claim included (`already-member`). `declineOrgInvitation` turns one down; the
+roster then says so, and the seat stays reserved until an admin revokes it.
 
 Callers: `inviteMember` and `acceptInvitation` in `src/actions/tenant.ts` (studio invitations
 are offered only to ADMIN, INSTRUCTOR and MEMBER; nobody invites an OWNER through the form),
@@ -176,8 +177,28 @@ these hold: the user's email is verified and matches, they are an ACTIVE member 
 in its window. Whichever comes last triggers it: acceptance, the licence payment or activation, a
 sign-in, or opening `/learn`. It is safe to call at any time.
 
+**What the organisation can see** is on the acceptance page of a college or company, before the
+button. The words are in `src/lib/consent/organization-notice.ts` and describe the pages under
+`src/app/(org)` and the files of `src/lib/enterprise/reports.ts`: change them together, and the privacy
+page too. The page sends back which text it showed; an acceptance with another text is refused, and
+the record (`ORGANIZATION_ACCESS`, one per organisation) commits with the membership. When the text
+changes, members see a request to read it on their dashboard and at `/account/organisations`. Nothing
+is blocked.
+
+**When a person changes their address** (`confirmEmailChange`), what waits for the old one keeps showing
+the address the organisation typed, and notes the account: `Invitation.movedToUserId` and
+`LicenseSeat.userId`. This happens only if the account had confirmed the old address, and after the
+new one is proven with its code. It gives nothing by itself: accepting still takes the link, which is
+only ever mailed to the typed address. So a former holder of a college address cannot take an
+invitation meant for the person who has it now, and that person can still accept it.
+
+An import of the old or the new address finds the live seat and answers "already seated". If the seat is
+still waiting and the new address was typed, that address gets an invitation too, for the same seat. The
+roster keeps the typed address, and once accepted shows the person with "invited as" the old one.
+
 A membership that ended (`REMOVED`) is not consent. A person whose seat was revoked must accept a
-new invitation. `tests/integration/org-access.test.ts` holds these cases.
+new invitation. `tests/integration/org-access.test.ts` and
+`tests/integration/organization-notice.test.ts` hold these cases.
 
 ## The ownership rule
 

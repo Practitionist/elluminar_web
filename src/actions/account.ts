@@ -9,12 +9,14 @@ import { z } from "zod";
 import { writeAudit } from "@/lib/audit";
 import { auth } from "@/lib/auth";
 import { maskEmail, resetLinksOf } from "@/lib/auth/account";
+import { keepInvitationsAfterEmailChange } from "@/lib/auth/organizations";
 import { isRecentSignIn } from "@/lib/auth/two-factor";
 import { BRAND } from "@/lib/brand";
 import { withdrawConsent } from "@/lib/consent";
+import { recordOrganizationNoticeRead } from "@/lib/consent/organization-records";
 import { db } from "@/lib/db";
 import { sendEmail } from "@/lib/email";
-import { takeUpWaitingSeats } from "@/lib/enterprise/roster";
+import { keepSeatsAfterEmailChange, takeUpWaitingSeats } from "@/lib/enterprise/roster";
 import { nameProblem, sanitizeName } from "@/lib/names";
 import { ActionError, ownerActionClient } from "@/lib/safe-action";
 
@@ -169,6 +171,16 @@ export const confirmEmailChange = ownerActionClient
         entityId: user.id,
       });
     });
+    // The change stands whatever happens here: a waiting invitation can be sent again.
+    if (user.emailVerified) {
+      try {
+        await keepInvitationsAfterEmailChange(user.id, oldEmail);
+        await keepSeatsAfterEmailChange(user.id, oldEmail, newEmail);
+      } catch (err) {
+        console.error("[waiting invitations after email change]", err);
+        Sentry.captureException(err);
+      }
+    }
     await takeUpWaitingSeats({ id: user.id, email: newEmail });
     revalidatePath("/account", "layout");
     return { ok: true };
@@ -224,3 +236,17 @@ export const withdrawMarketingConsent = ownerActionClient.action(async ({ ctx })
   revalidatePath("/account/consent");
   return { withdrawn };
 });
+
+/** Someone already in a college or company has read the current notice of what it can see. */
+export const confirmOrganizationNotice = ownerActionClient
+  .inputSchema(z.object({ organizationId: z.uuid(), notice: z.string().max(64) }))
+  .action(async ({ ctx, parsedInput }) => {
+    const recorded = await recordOrganizationNoticeRead({
+      ...parsedInput,
+      userId: ctx.session.user.id,
+    });
+    if (!recorded) throw new ActionError("This text has changed. Reload the page to read it.");
+    revalidatePath("/account/organisations");
+    revalidatePath("/learn");
+    return { ok: true };
+  });

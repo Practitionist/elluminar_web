@@ -81,14 +81,22 @@ async function inviteToOrganization(
 async function cancelUnneededInvitation(
   tx: Prisma.TransactionClient,
   organizationId: string,
-  seat: { id: string; status: SeatStatus; inviteEmail: string | null },
+  seat: { id: string; status: SeatStatus; inviteEmail: string | null; userId: string | null },
 ) {
   if (seat.status !== "INVITED" || !seat.inviteEmail) return;
+  // A person who changed their address may have been invited under the new one as well.
+  const holder = seat.userId
+    ? await tx.user.findUnique({ where: { id: seat.userId }, select: { email: true } })
+    : null;
+  const emails = [seat.inviteEmail, ...(holder ? [holder.email] : [])].map((email) => ({
+    equals: email,
+    mode: "insensitive" as const,
+  }));
   const waiting = await tx.licenseSeat.count({
     where: {
       organizationId,
       status: "INVITED",
-      inviteEmail: { equals: seat.inviteEmail, mode: "insensitive" },
+      OR: emails.map((inviteEmail) => ({ inviteEmail })),
       id: { not: seat.id },
     },
   });
@@ -96,7 +104,7 @@ async function cancelUnneededInvitation(
   await tx.invitation.updateMany({
     where: {
       organizationId,
-      email: { equals: seat.inviteEmail, mode: "insensitive" },
+      OR: emails.map((email) => ({ email })),
       role: "MEMBER",
       status: "PENDING",
     },
@@ -168,7 +176,10 @@ export const importRoster = orgAdminClient
       throw toActionError(err);
     });
 
-    const sent = await inviteToOrganization(ctx.tenant, ctx.session.user, result.invited);
+    const sent = await inviteToOrganization(ctx.tenant, ctx.session.user, [
+      ...result.invited,
+      ...result.inviteAgain,
+    ]);
     if (license.kind !== "CREDIT_POOL") await activateMembers(license.id);
     // Seats count whether or not an invitation was needed; a credit pool has no seats, so only
     // invitations actually created count (existing members and pending invitations are skipped).

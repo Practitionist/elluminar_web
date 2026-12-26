@@ -99,7 +99,9 @@ export function RosterImportForm({
           </Button>
           <p className="text-xs text-muted-foreground">
             Up to {ROSTER_MAX_ROWS} people per file; importing the same file again changes
-            nothing. Each person gets an email, and their seat activates when they accept.
+            nothing. Each person gets an email, and their seat activates when they accept. Someone
+            who changed their email address keeps their one seat: they count as already seated under
+            the old address and the new one.
           </p>
         </form>
       </DialogContent>
