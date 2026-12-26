@@ -10,10 +10,12 @@ import { formatIstDate } from "@/lib/ist";
 import { appealBeingMarked } from "@/lib/learning/appeals";
 import {
   addDays,
+  capToFunding,
   DUE_DATE_EXTENDED,
   DUE_DATE_SET_BY_STAFF,
   EXTENSION_DAYS,
   extensionBlocker,
+  fundingSelect,
   giveWaitingBack,
 } from "@/lib/learning/due-dates";
 import {
@@ -31,6 +33,7 @@ const CHANGED = "The project changed meanwhile. Reload and retry.";
 
 const select = {
   ...runStateSelect,
+  ...fundingSelect,
   id: true,
   userId: true,
   organizationId: true,
@@ -55,7 +58,10 @@ function refresh(projectInstanceId: string) {
   revalidatePath(`/mentor/instances/${projectInstanceId}`);
 }
 
-/** A student adds 14 days to the due date, once per project. It changes nothing about refunds. */
+/**
+ * A student adds 14 days to the due date, once per project, or fewer when the licence that pays ends before that.
+ * It changes nothing about refunds.
+ */
 export const extendDueDate = ownerActionClient
   .inputSchema(z.object({ projectInstanceId: z.uuid() }))
   .action(async ({ parsedInput, ctx }) => {
@@ -82,7 +88,10 @@ export const extendDueDate = ownerActionClient
         now,
       );
       if (blocked || !run.dueAt) throw new ActionError(blocked ?? CHANGED);
-      const dueAt = addDays(run.dueAt, EXTENSION_DAYS);
+      const next = capToFunding(run, run.dueAt, addDays(run.dueAt, EXTENSION_DAYS), now);
+      // Refused before anything is written, so the extension is not used up.
+      if (next.blocked !== null) throw new ActionError(next.blocked);
+      const { dueAt } = next;
       const extended = await tx.projectInstance.updateMany({
         where: { id: run.id, userId, status: run.status, dueDateExtendedAt: null, dueAt: run.dueAt },
         data: { dueAt, dueDateExtendedAt: now },
@@ -152,7 +161,9 @@ export const addProjectTime = adminActionClient
       if (notOpen) throw new ActionError(notOpen);
       const actor = { userId: ctx.session.user.id, kind: "ADMIN" as const };
       const owed = addDays(run.dueAt, await giveWaitingBack(tx, run, actor, now));
-      const dueAt = addDays(owed > now ? owed : now, days);
+      const next = capToFunding(run, owed, addDays(owed > now ? owed : now, days), now);
+      if (next.blocked !== null) throw new ActionError(next.blocked);
+      const { dueAt } = next;
       const moved = await tx.projectInstance.updateMany({
         where: { id: run.id, status: run.status, dueAt: run.dueAt },
         data: { dueAt },

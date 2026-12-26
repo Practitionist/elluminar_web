@@ -178,7 +178,8 @@ the instant between the check and the send is still announced.
 
 The rules are in [ADR 0024](../decisions/0024-due-dates.md). In-app notices come from the daily job, at 5:30 am
 IST. Email comes from the sweep, from 9 am IST until 9 am the next day. At most `PATIENT_DAILY_LIMIT` of them go out a day, so
-that a class in the evening still gets its reminder; what is left goes out after the count starts again at 5:30 am.
+that a class in the evening still gets its reminder; what is left is tried again after the count starts anew at 5:30 am, but only while its
+window is open. What is still waiting at 9 am expires unsent; the notice in the app does not depend on it.
 
 | Who | When | In the app | Email |
 |---|---|---|---|

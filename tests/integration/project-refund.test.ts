@@ -15,6 +15,7 @@ import { ledgerKeys, saleRecipe } from "@/lib/commerce/ledger-recipes";
 import { projectRefund, refundStateSelect } from "@/lib/commerce/project-refund";
 import { sweepStuckRefunds } from "@/lib/commerce/refunds";
 import { db } from "@/lib/db";
+import { reviewDueAt } from "@/lib/learning/due-dates";
 import type { KickoffOutcome } from "@/lib/validation/mentor";
 
 import { deliverWebhook } from "./support/checkout";
@@ -33,17 +34,18 @@ const inDays = (days: number) => new Date(Date.now() + days * DAY);
 
 /** A project sold, posted and invoiced, whose kickoff was (or is) `kickoffIn` days from now. */
 async function sold(kickoffIn = -2) {
+  const startedAt = inDays(Math.min(-9, kickoffIn - 7));
   const ctx = await boughtProject({
     run: {
       status: "IN_PROGRESS",
-      startedAt: inDays(-9),
+      startedAt,
       mentorKickoffAt: inDays(kickoffIn),
       dueAt: inDays(kickoffIn + 14),
     },
   });
   await db.mentorAssignment.update({
     where: { id: ctx.assignment.id },
-    data: { assignedAt: inDays(-9) },
+    data: { assignedAt: startedAt },
   });
   const payment = await db.payment.findFirstOrThrow({ where: { orderId: ctx.item.orderId } });
   await db.$transaction(async (tx) => {
@@ -386,7 +388,8 @@ describe("a half refund that goes wrong", () => {
   });
 
   it("is closed by staff when the student keeps the project, which then goes on", async () => {
-    const ctx = await sold();
+    // Started long before the refund, so that the days since could make it a full one.
+    const ctx = await sold(-12);
     const refund = await refunded(ctx);
     await deliverWebhook(refundEvent(ctx, "failed", refund), "evt_half_failed_closed");
     await db.refund.update({ where: { id: refund.id }, data: { processedAt: inDays(-9) } });
@@ -401,8 +404,27 @@ describe("a half refund that goes wrong", () => {
     expect((await settle(ctx, refund.id, "RETRY"))?.serverError).toContain("already settled");
   });
 
+  it("gives back the days a review was late before the request, also after the refund ended it", async () => {
+    const ctx = await sold(-10);
+    const { dueAt } = await run(ctx);
+    await handIn(ctx);
+    await db.projectReview.updateMany({
+      where: { projectInstanceId: ctx.id },
+      data: { turnaroundTargetAt: reviewDueAt(inDays(-8)) },
+    });
+    await ask(ctx);
+    const { id } = await latestRefund(ctx);
+    await db.refund.update({ where: { id }, data: { createdAt: inDays(-4) } });
+    expect((await approve(ctx, id))?.serverError).toBeUndefined();
+    await deliverWebhook(refundEvent(ctx, "failed", await latestRefund(ctx)), "evt_failed_late_review");
+    expect((await settle(ctx, id, "CLOSE"))?.serverError).toBeUndefined();
+    // One day late when the student asked, then four on hold.
+    expect(((await run(ctx)).dueAt!.getTime() - dueAt!.getTime()) / DAY).toBe(5);
+  });
+
   it("counts the days without a mentor from the closing also after a refused retry", async () => {
-    const ctx = await sold();
+    // Started long before the refund, so that the days since could make it a full one.
+    const ctx = await sold(-12);
     const refund = await refunded(ctx);
     await deliverWebhook(refundEvent(ctx, "failed", refund), "evt_half_failed_twice");
     await db.refund.update({ where: { id: refund.id }, data: { processedAt: inDays(-9) } });

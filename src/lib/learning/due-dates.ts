@@ -84,6 +84,47 @@ export function extensionBlocker(
   return null;
 }
 
+/** The licence a run ends with (`endLicensedAccess`): the one that pays for it, or that of the programme seat. */
+export const fundingSelect = {
+  orgLicense: { select: { status: true, endsAt: true } },
+  programEnrollment: {
+    select: { licenseSeat: { select: { license: { select: { status: true, endsAt: true } } } } },
+  },
+} satisfies Prisma.ProjectInstanceSelect;
+
+type FundedRun = Prisma.ProjectInstanceGetPayload<{ select: typeof fundingSelect }>;
+
+export const fundingLicense = (run: FundedRun) =>
+  run.orgLicense ?? run.programEnrollment?.licenseSeat?.license ?? null;
+
+/**
+ * `next`, a later due date than `dueAt`, but never after the licence that pays for the project: the project ends
+ * with it. Refused when the licence has ended or leaves no extra day.
+ */
+export function capToFunding(
+  run: FundedRun,
+  dueAt: Date,
+  next: Date,
+  now: Date,
+): { dueAt: Date; blocked: null } | { dueAt: null; blocked: string } {
+  const license = fundingLicense(run);
+  if (!license) return { dueAt: next, blocked: null };
+  if (license.status !== "ACTIVE" || license.endsAt <= now) {
+    return {
+      dueAt: null,
+      blocked: "The licence that pays for this project has ended, so its due date can't be moved.",
+    };
+  }
+  const capped = license.endsAt < next ? license.endsAt : next;
+  if (istDay(capped) <= istDay(dueAt)) {
+    return {
+      dueAt: null,
+      blocked: `The licence that pays for this project ends on ${formatIstDate(license.endsAt)}, and the project ends with it, so there is no more time to add.`,
+    };
+  }
+  return { dueAt: capped, blocked: null };
+}
+
 /** Days from `from` to `to`, both included, as `istDay` numbers. Empty when `to` is before `from`. */
 export type DaySpan = { from: number; to: number };
 
@@ -331,6 +372,30 @@ export const dueDateMoved = (
 });
 
 /**
+ * Before a refund ends a run and cancels its reviews, the days a review was already late when the student asked are
+ * given back. They count if the refund fails later and the student keeps the project. The caller holds the run's lock.
+ */
+export async function giveLateDaysBeforeRefund(
+  tx: Tx,
+  projectInstanceId: string,
+  askedAt: Date,
+  actor: Actor,
+): Promise<void> {
+  const run = await tx.projectInstance.findUniqueOrThrow({
+    where: { id: projectInstanceId },
+    select: { id: true, organizationId: true, status: true, dueAt: true },
+  });
+  if (!isStartedRun(run.status) || !run.dueAt) return;
+  const late = await lateNow(tx, run.id, askedAt);
+  const days = await giveDaysBack(tx, run, { LATE_REVIEW: late }, actor);
+  if (days === 0) return;
+  await tx.projectInstance.updateMany({
+    where: { id: run.id, status: run.status },
+    data: { dueAt: addDays(run.dueAt, days) },
+  });
+}
+
+/**
  * A refund request ended and the student keeps the project. Nobody could work since `heldSince`, so the student
  * gets the days back, and what waits for the mentor is due 3 days from now. The caller holds the run's lock.
  */
@@ -421,8 +486,12 @@ const ON_DUTY = {
 
 const person = { select: { id: true, name: true, erasedAt: true, banned: true } } as const;
 
+/** The last row of the page before, in the order of the lists below: by date, then by run. */
+export type DueCursor = { dueAt: Date; projectInstanceId: string };
+
 /** Which reviews to look at. `due` left out: all that are owed. */
 type OwedFilter = {
+  after?: DueCursor;
   due?: Prisma.DateTimeFilter;
   mentorUserId?: string;
   projectInstanceId?: string;
@@ -430,6 +499,7 @@ type OwedFilter = {
 
 /** A review that waits has a row; a final marking has only its date on the run. A run owes one or the other. */
 function owedWhere(now: Date, filter: OwedFilter) {
+  const { after } = filter;
   const due = filter.due ?? { not: null };
   const run = {
     ...goingOnWhere(now),
@@ -444,8 +514,23 @@ function owedWhere(now: Date, filter: OwedFilter) {
       kind: { not: "AI_FIRST_PASS" },
       turnaroundTargetAt: due,
       projectInstance: run,
+      ...(after && {
+        OR: [
+          { turnaroundTargetAt: { gt: after.dueAt } },
+          { turnaroundTargetAt: after.dueAt, projectInstanceId: { gt: after.projectInstanceId } },
+        ],
+      }),
     } satisfies Prisma.ProjectReviewWhereInput,
-    finalMarking: { ...run, finalMarkingDueAt: due } satisfies Prisma.ProjectInstanceWhereInput,
+    finalMarking: {
+      ...run,
+      finalMarkingDueAt: due,
+      ...(after && {
+        OR: [
+          { finalMarkingDueAt: { gt: after.dueAt } },
+          { finalMarkingDueAt: after.dueAt, id: { gt: after.projectInstanceId } },
+        ],
+      }),
+    } satisfies Prisma.ProjectInstanceWhereInput,
   };
 }
 
@@ -464,7 +549,7 @@ export async function loadOwedReviews(now: Date, filter: OwedFilter = {}, take =
   const [reviews, finalMarkings] = await Promise.all([
     db.projectReview.findMany({
       where: where.review,
-      orderBy: [{ turnaroundTargetAt: "asc" }, { id: "asc" }],
+      orderBy: [{ turnaroundTargetAt: "asc" }, { projectInstanceId: "asc" }],
       take,
       select: { turnaroundTargetAt: true, projectInstance: { select } },
     }),
@@ -496,7 +581,11 @@ export async function loadOwedReviews(now: Date, filter: OwedFilter = {}, take =
       dueAt,
       what,
     }))
-    .sort((a, b) => a.dueAt.getTime() - b.dueAt.getTime())
+    .sort(
+      (a, b) =>
+        a.dueAt.getTime() - b.dueAt.getTime() ||
+        (a.projectInstanceId < b.projectInstanceId ? -1 : 1),
+    )
     .slice(0, take);
 }
 export type OwedReview = Awaited<ReturnType<typeof loadOwedReviews>>[number];
@@ -510,7 +599,11 @@ export async function countOwedReviews(now: Date, filter: OwedFilter): Promise<n
   return counts[0] + counts[1];
 }
 
-type WorkLeftFilter = { due: Prisma.DateTimeFilter; projectInstanceId?: string };
+type WorkLeftFilter = {
+  due: Prisma.DateTimeFilter;
+  projectInstanceId?: string;
+  after?: DueCursor;
+};
 const workLeftWhere = (now: Date, filter: WorkLeftFilter) =>
   ({
     ...goingOnWhere(now),
@@ -518,6 +611,12 @@ const workLeftWhere = (now: Date, filter: WorkLeftFilter) =>
     status: { in: ["IN_PROGRESS", "CHANGES_REQUESTED"] },
     finalMarkingDueAt: null,
     dueAt: filter.due,
+    ...(filter.after && {
+      OR: [
+        { dueAt: { gt: filter.after.dueAt } },
+        { dueAt: filter.after.dueAt, id: { gt: filter.after.projectInstanceId } },
+      ],
+    }),
   }) satisfies Prisma.ProjectInstanceWhereInput;
 
 /** Projects going on in which the student has work to hand in and waits for no review, by due date. */
