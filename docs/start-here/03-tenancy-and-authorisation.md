@@ -94,9 +94,12 @@ Platform admins pass every membership, surface and status check.
 Every account must have `User.adultConfirmedAt` before it can use a signed-in surface.
 
 - Email sign-up sends the answer and the acceptance; `src/lib/auth/index.ts` refuses the request
-  without both, before anything is stored, then records them through `src/lib/consent`.
-- Google sign-up and older accounts are sent to `/confirm-age`, which returns them to the page they
-  asked for (`src/lib/consent/gate.ts`; the proxy passes the path along).
+  without both, before anything is stored. The page sends them again with the emailed code, and
+  only once the address is confirmed are they recorded, through `src/lib/consent`.
+- Someone who types the code later, after signing in instead of on the sign-up page, has not sent
+  the answers again, so the gate below asks.
+- Every other account without a record (Google sign-up, older accounts) is sent to `/confirm-age`, which returns the person to the page
+  they asked for (`src/lib/consent/gate.ts`; the proxy passes the path along).
 - `requireUser` (and so every page guard) redirects; `actionClient` (and so every action client)
   refuses. Only `unconfirmedActionClient`, used by the gate's own action, lets such a session act.
   A page that reads `getSession` directly is not gated: use `requireUser` for anything signed-in.
@@ -305,17 +308,20 @@ Kept so that anyone who finds a remnant of the old behaviour recognises it.
 
 Describes `src/lib/auth/index.ts` today.
 
-- Sessions and verification values (email verification, password reset) are stored in Postgres
+- Sessions and verification values (email codes, password reset) are stored in Postgres
   and nowhere else. There is no cookie cache and no `secondaryStorage`, so a role change, a ban
   or a revoked session applies on the next request. The cost is two indexed lookups, session
   then user, each time a session is read; within one page render the read is shared.
+- An email sign-up is confirmed with a 6-digit code (`src/lib/auth/email-code.ts`), which also signs
+  the person in. Both the code and a request for a new one must come with the account's password
+  ([Security](06-security.md), "Passwords and new addresses").
 - A password reset ends every session of that user (`revokeSessionsOnPasswordReset`).
 - Upstash Redis holds only the rate-limit counters (`src/lib/auth/rate-limit-storage.ts`), so an
   outage there cannot stop a sign-in or log anyone out.
 - A name typed at sign-up or in the account is checked on the server (`src/lib/names.ts`); a name
   from a Google profile is cleaned instead of refused.
-- The configured plugins are `admin` (default role USER, admin role ADMIN), `twoFactor` and
-  `nextCookies`. There is no organisation or SSO plugin; `src/lib/auth/client.ts` mirrors this.
+- The configured plugins are `admin` (default role USER, admin role ADMIN), `twoFactor`,
+  `emailOTP` (only its check of a new address is switched on) and `nextCookies`. There is no organisation or SSO plugin; `src/lib/auth/client.ts` mirrors this.
 - Every sign-in runs `activateSeatsForUser` (see "Seats need consent"); a failure there is logged
   and never blocks sign-in.
 - `DEV_DISABLE_AUTH=true` impersonates a seeded admin (`getSession` in `src/lib/auth/session.ts`).

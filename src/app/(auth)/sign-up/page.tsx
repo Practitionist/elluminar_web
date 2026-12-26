@@ -1,12 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
 import { z } from "zod";
 
 import { AgeAndTermsFields } from "@/components/auth/age-and-terms-fields";
+import { EmailCodeForm } from "@/components/auth/email-code-form";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -18,18 +18,22 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { authClient } from "@/lib/auth/client";
+import { MIN_PASSWORD_LENGTH, PASSWORD_TOO_SHORT_MESSAGE } from "@/lib/auth/password-rules";
 import { ACCEPT_REQUIRED_MESSAGE, UNDER_AGE_MESSAGE } from "@/lib/consent/notices";
 
 const signUpSchema = z.object({
   name: z.string().min(2, "Tell us your name"),
   email: z.email("Enter a valid email"),
-  password: z.string().min(8, "At least 8 characters"),
+  password: z.string().min(MIN_PASSWORD_LENGTH, PASSWORD_TOO_SHORT_MESSAGE),
 });
 
+/** Sent with the sign-up and again with the code (src/lib/auth/index.ts). */
+const ANSWERS = { isAdult: true, acceptTerms: true } as const;
+
 export default function SignUpPage() {
-  const router = useRouter();
   const [loading, setLoading] = useState(false);
   const [underAge, setUnderAge] = useState(false);
+  const [created, setCreated] = useState<{ email: string; password: string } | null>(null);
 
   async function onSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -48,16 +52,17 @@ export default function SignUpPage() {
     }
     setLoading(true);
     // The server refuses the request without both answers (src/lib/auth/index.ts).
-    const body = { ...parsed.data, isAdult: true, acceptTerms: true };
+    const body = { ...parsed.data, ...ANSWERS };
     const { error } = await authClient.signUp.email(body);
     setLoading(false);
     if (error) {
       toast.error(error.message ?? "Sign up failed");
       return;
     }
-    toast.success("Account created — check your inbox to verify your email.");
-    router.push("/verify-email");
+    setCreated(parsed.data);
   }
+
+  if (created) return <EmailCodeForm {...created} answers={ANSWERS} next="/learn" />;
 
   return (
     <Card className="rounded-3xl border border-border ring-0 [--card-spacing:--spacing(6)]">
@@ -87,8 +92,12 @@ export default function SignUpPage() {
               type="password"
               required
               autoComplete="new-password"
-              minLength={8}
+              minLength={MIN_PASSWORD_LENGTH}
+              aria-describedby="password-hint"
             />
+            <p id="password-hint" className="text-xs text-muted-foreground">
+              At least {MIN_PASSWORD_LENGTH} characters.
+            </p>
           </div>
           <AgeAndTermsFields onAnswer={(isAdult) => setUnderAge(!isAdult)} />
           {underAge ? (

@@ -121,7 +121,6 @@ async function buildTargets() {
   pub("forgot-password", "/forgot-password");
   pub("reset-password", "/reset-password", "/reset-password?token=invalid-token");
   pub("two-factor", "/two-factor");
-  pub("verify-email", "/verify-email");
 
   addDynamic(
     await one(

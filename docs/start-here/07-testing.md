@@ -115,6 +115,9 @@ on a local server.
   id and changes nothing; a non-member gets the same answer as a missing tenant; a suspended
   tenant can do nothing; an applicant may draft but not mint coupons; a tenant coupon never
   discounts another tenant's line.
+- **Age and terms** (`age-confirmation.test.ts`): sign-up through the real better-auth configuration
+  records nothing until the emailed code is typed, then both acceptances; a no stores nothing; the
+  gate holds an account without a record.
 - **Files** (`uploads.test.ts`): a learner's submission, a course resource and a server-written
   report are accepted by the database and end linked and READY; a storage fault leaves no READY row.
   Only the calls to storage are faked. A row that the database refuses is invisible to a unit test
