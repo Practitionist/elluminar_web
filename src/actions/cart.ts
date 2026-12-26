@@ -3,10 +3,12 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
-import { getOrCreateActiveCart } from "@/lib/commerce/cart";
-import { assertPurchasable } from "@/lib/commerce/pricing";
+import { getActiveCart, getOrCreateActiveCart } from "@/lib/commerce/cart";
+import { cartSummary } from "@/lib/commerce/cart-summary";
+import { assertPurchasable, resolveCartPricing } from "@/lib/commerce/pricing";
 import { db } from "@/lib/db";
-import { ActionError, actionClient, rateLimit } from "@/lib/safe-action";
+import { ActionError, actionClient, authActionClient, rateLimit } from "@/lib/safe-action";
+import { couponCodeSchema } from "@/lib/validation/coupon";
 
 const addToCartSchema = z.object({
   itemType: z.enum(["COURSE", "COHORT_SEAT", "PROJECT", "PLAN"]),
@@ -67,4 +69,24 @@ export const removeFromCart = actionClient
     await db.cartItem.delete({ where: { id: item.id } });
     revalidatePath("/cart");
     return { ok: true };
+  });
+
+/**
+ * What the cart would cost with a coupon. It reserves nothing: checkout prices the cart again with the
+ * same function and counts the coupon's uses under its lock.
+ */
+export const previewCoupon = authActionClient
+  .use(rateLimit("coupon-preview"))
+  .inputSchema(z.object({ couponCode: couponCodeSchema }))
+  .action(async ({ parsedInput, ctx }) => {
+    const cart = await getActiveCart();
+    if (!cart) throw new ActionError("Your cart is empty.");
+    const pricing = await resolveCartPricing(cart.id, {
+      userId: ctx.session.user.id,
+      couponCode: parsedInput.couponCode,
+    });
+    if (pricing.couponRefusal) throw new ActionError(pricing.couponRefusal);
+    const [blocked] = pricing.unavailable;
+    if (blocked) throw new ActionError(`${blocked.title}: ${blocked.reason}`);
+    return cartSummary(pricing);
   });

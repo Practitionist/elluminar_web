@@ -81,7 +81,9 @@ export default async function AdminOrdersPage() {
                 </TableCell>
                 <TableCell>
                   <Pill tone={ORDER_STATUS_TONE[o.status] ?? "neutral"}>
-                    {o.status.toLowerCase().replace(/_/g, " ")}
+                    {o.status === "PAID" && o.totalMinor === 0n
+                      ? "free"
+                      : o.status.toLowerCase().replace(/_/g, " ")}
                   </Pill>
                 </TableCell>
                 <TableCell className="font-medium">{formatMoney(o.totalMinor)}</TableCell>

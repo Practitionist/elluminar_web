@@ -4,9 +4,10 @@ Money paths. The root `AGENTS.md` applies; the design is in
 `docs/start-here/04-commerce-and-ledger.md`. Integration tests in `tests/integration/` prove these
 rules; a change here needs one that fails without it.
 
-1. Fulfil only through `fulfillCapturedPayment`. The order comes from the `Payment` row matched by
-   provider order reference, never from a caller's id, and the paid amount must equal
-   `Payment.amountMinor` and `Order.totalMinor`.
+1. Fulfil only through `fulfillCapturedPayment`, or `fulfillFreeOrder` for an order whose stored total
+   is zero and holds no project: it has no payment, ledger entry or invoice. A paid order comes from
+   the `Payment` row matched by provider order reference, never from a caller's id, and the paid
+   amount must equal `Payment.amountMinor` and `Order.totalMinor`.
 2. Every status change is `updateMany({ where: { id, status: EXPECTED } })` and requires
    `count === 1`: orders, order items, refunds, subscriptions.
 3. Webhook, browser and sweeper reach the same functions, so each must be safe to run twice.
@@ -47,7 +48,7 @@ rules; a change here needs one that fails without it.
 A transaction that takes several of these row locks takes them in this order, and rows of one kind
 in id order. Skipping some is fine; going back up is a deadlock.
 
-1. Order, then coupon, then cohorts (checkout and fulfilment).
+1. The buyer's user row (free orders only), then order, coupon, cohorts (checkout and fulfilment).
 2. Licence, then program cohort, program enrolment and seat (`src/lib/enterprise/fanout.ts`).
 3. Mentor, then project run, then its reviews and assignments (`src/lib/learning/project-runs.ts`).
 4. Refund or dispute: payment, then dispute, project run, ledger account, order, invoice series.

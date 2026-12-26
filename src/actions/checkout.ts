@@ -9,10 +9,16 @@ import { cohortSeatBlocker } from "@/lib/commerce/cohort-seats";
 import { db } from "@/lib/db";
 import {
   fulfillCapturedPayment,
+  fulfillFreeOrder,
   PaymentMismatchError,
   PaymentModeMismatchError,
 } from "@/lib/commerce/fulfillment";
-import { resolveCartPricing } from "@/lib/commerce/pricing";
+import {
+  assertPurchasable,
+  resolveCartPricing,
+  resolveItemPricing,
+  type CartPricing,
+} from "@/lib/commerce/pricing";
 import {
   couponCapReached,
   hasOpenCohortOrder,
@@ -24,7 +30,10 @@ import { liveGrantWhere } from "@/lib/learning/enrollment";
 import { minusBps, applyBps } from "@/lib/money";
 import { getPaymentProvider } from "@/lib/payments";
 import { ActionError, authActionClient, rateLimit } from "@/lib/safe-action";
+import { couponCodeSchema } from "@/lib/validation/coupon";
 import { billingState, gstinSchema, gstStateCodeSchema } from "@/lib/validation/gst";
+
+import type { Prisma } from "@/generated/prisma/client";
 
 /** How long an unpaid order holds its cohort seats and coupon use. */
 const ORDER_HOLD_MS = 30 * 60_000;
@@ -32,14 +41,20 @@ const ORDER_HOLD_MS = 30 * 60_000;
 const REUSE_MIN_LEFT_MS = 5 * 60_000;
 
 /**
- * Creates a pending Order (full snapshot) from the active cart and returns the
- * provider checkout payload for the browser (Razorpay modal).
+ * Creates an Order (full snapshot) from the active cart, or from one free course or
+ * cohort (`freeItem`), at the prices in the database. With something to pay it stays
+ * pending and the answer is the provider checkout payload for the browser (Razorpay
+ * modal). With nothing to pay it is completed at once and no provider is called.
  */
 export const createCheckout = authActionClient
   .use(rateLimit("checkout"))
   .inputSchema(
     z.object({
-      couponCode: z.string().max(40).optional(),
+      couponCode: couponCodeSchema.optional(),
+      /** "Enrol for free": this one thing, leaving the cart alone. Refused if it costs anything. */
+      freeItem: z
+        .union([z.strictObject({ courseId: z.uuid() }), z.strictObject({ cohortId: z.uuid() })])
+        .optional(),
       billingName: z.string().max(120).optional(),
       billingPhone: z.string().max(20).optional(),
       /** The buyer's state is the GST place of supply. A tax invoice needs it; a plain one does not. */
@@ -50,42 +65,48 @@ export const createCheckout = authActionClient
   .action(async ({ parsedInput, ctx }) => {
     const provider = getPaymentProvider();
     const mode = provider.mode();
-    if (!provider.isConfigured() || !mode) {
-      throw new ActionError("Payments aren't configured yet (set Razorpay test keys in .env).");
-    }
+    const { freeItem } = parsedInput;
+    const quoteFor = { userId: ctx.session.user.id, couponCode: parsedInput.couponCode };
 
-    const cart = await getOrCreateActiveCart();
-    const pricing = await resolveCartPricing(cart.id, {
-      userId: ctx.session.user.id,
-      couponCode: parsedInput.couponCode,
-    });
+    let cartId: string | null = null;
+    let pricing: CartPricing;
+    if (freeItem) {
+      const refused = await assertPurchasable(freeItem);
+      if (refused) throw new ActionError(refused);
+      pricing = await resolveItemPricing(freeItem, quoteFor);
+    } else {
+      cartId = (await getOrCreateActiveCart()).id;
+      pricing = await resolveCartPricing(cartId, quoteFor);
+    }
     const [blocked] = pricing.unavailable;
     if (blocked) {
       throw new ActionError(`${blocked.title}: ${blocked.reason} Remove it from your cart to continue.`);
     }
-    if (pricing.lines.length === 0) throw new ActionError("Your cart is empty.");
-    if (pricing.totalMinor <= 0n) throw new ActionError("Total must be greater than zero.");
+    if (pricing.lines.length === 0) {
+      throw new ActionError(freeItem ? "That isn't available." : "Your cart is empty.");
+    }
     // Never charge the full price to someone who asked for a discount.
-    if (parsedInput.couponCode && !pricing.coupon) {
-      throw new ActionError(
-        "That coupon can't be used: it has expired or reached its limit. Remove it to continue.",
-      );
+    if (pricing.couponRefusal) {
+      // A second click may arrive just after the first one used the coupon and finished.
+      const orderId = cartId && (await completedFreeOrderId(db, cartId, ctx.session.user.id));
+      if (orderId) return { status: "enrolled" as const, orderId };
+      throw new ActionError(`${pricing.couponRefusal} Remove it to continue.`);
+    }
+    const free = pricing.totalMinor === 0n;
+    if (freeItem && !free) {
+      throw new ActionError("That isn't free any more. Reload the page to see its price.");
+    }
+    if (!free && (!provider.isConfigured() || !mode)) {
+      throw new ActionError("Payments aren't configured yet (set Razorpay test keys in .env).");
     }
 
     // Buying what they already own would take money for nothing — refuse before taking it. A
-    // refunded purchase no longer opens the course, so it can be bought again.
-    for (const line of pricing.lines) {
-      if (!line.courseId || line.itemType === "PROJECT") continue;
-      const owned = await db.enrollment.findFirst({
-        where: {
-          userId: ctx.session.user.id,
-          courseId: line.courseId,
-          cohortId: line.itemType === "COHORT_SEAT" ? (line.cohortId ?? null) : null,
-          grants: { some: { source: "PURCHASE", ...liveGrantWhere() } },
-        },
-        select: { id: true },
-      });
-      if (owned) throw new ActionError(`You already own ${line.title}. Remove it from your cart.`);
+    // refunded purchase no longer opens the course, so it can be bought again. A free order asks this
+    // under the buyer's lock instead, below.
+    for (const line of free ? [] : pricing.lines) {
+      if (await owningOrderId(db, ctx.session.user.id, line)) {
+        throw new ActionError(`You already own ${line.title}. Remove it from your cart.`);
+      }
     }
 
     const user = await db.user.findUniqueOrThrow({ where: { id: ctx.session.user.id } });
@@ -94,7 +115,7 @@ export const createCheckout = authActionClient
     // refused, because the first still holds the coupon or the seat.
     const holdsSomething =
       pricing.coupon !== null || pricing.lines.some((l) => l.itemType === "COHORT_SEAT");
-    const reusable = holdsSomething
+    const reusable = holdsSomething && !free
       ? await db.order.findFirst({
           where: {
             userId: user.id,
@@ -112,6 +133,7 @@ export const createCheckout = authActionClient
       : null;
     if (reusable?.payments[0]?.providerOrderRef && sameLines(reusable.items, pricing.lines)) {
       return {
+        status: "payment" as const,
         orderId: reusable.id,
         checkout: provider.checkoutPayload({
           providerOrderRef: reusable.payments[0].providerOrderRef,
@@ -126,7 +148,7 @@ export const createCheckout = authActionClient
       gstin: parsedInput.billingGstin,
       stateCode: parsedInput.billingStateCode,
     });
-    const { order, paymentId } = await db.$transaction(async (tx) => {
+    const placeOrder = async (tx: Prisma.TransactionClient) => {
       if (pricing.coupon) {
         const reached = couponCapReached(await lockCouponUsage(tx, pricing.coupon.id, user.id));
         if (reached === "user" || (await hasOpenCouponOrder(tx, pricing.coupon.id, user.id))) {
@@ -178,7 +200,8 @@ export const createCheckout = authActionClient
           billingStateCode: placeOfSupplyStateCode,
           placeOfSupplyStateCode,
           placedAt: new Date(),
-          expiresAt: new Date(Date.now() + ORDER_HOLD_MS),
+          // A free order is completed in this transaction, so it never waits.
+          expiresAt: free ? null : new Date(Date.now() + ORDER_HOLD_MS),
         },
       });
 
@@ -231,6 +254,46 @@ export const createCheckout = authActionClient
           },
         });
       }
+      return order;
+    };
+
+    if (free) {
+      const { orderId } = await fulfillFreeOrder(user.id, async (tx) => {
+        // Under the buyer's lock: what an earlier click or another tab did is visible now.
+        if (cartId) {
+          const doneOrderId = await completedFreeOrderId(tx, cartId, user.id);
+          if (doneOrderId) return { doneOrderId };
+        }
+        for (const line of pricing.lines) {
+          const owning = await owningOrderId(tx, user.id, line);
+          if (owning && freeItem) return { doneOrderId: owning };
+          if (owning) {
+            throw new ActionError(`You already own ${line.title}. Remove it from your cart.`);
+          }
+        }
+        const order = await placeOrder(tx);
+        if (cartId) {
+          const closed = await tx.cart.updateMany({
+            where: { id: cartId, userId: user.id, status: "ACTIVE" },
+            data: { status: "CONVERTED", convertedOrderId: order.id },
+          });
+          if (closed.count !== 1) {
+            throw new ActionError("Your cart has changed. Reload the page and try again.");
+          }
+        } else if (freeItem) {
+          await tx.cartItem.deleteMany({
+            where: { ...freeItem, cart: { userId: user.id, status: "ACTIVE" } },
+          });
+        }
+        return { placedOrderId: order.id };
+      });
+      revalidatePath("/learn");
+      revalidatePath("/cart");
+      return { status: "enrolled" as const, orderId };
+    }
+
+    const { order, paymentId } = await db.$transaction(async (tx) => {
+      const order = await placeOrder(tx);
       // The single Payment row for this checkout, created with the order so an
       // order can never exist without one. It gains its provider order ref
       // below and is the only way fulfilment finds this order again.
@@ -262,8 +325,43 @@ export const createCheckout = authActionClient
 
     Sentry.logger.info("checkout created", { orderId: order.id, provider: provider.kind });
 
-    return { orderId: order.id, checkout: checkout.clientPayload };
+    return { status: "payment" as const, orderId: order.id, checkout: checkout.clientPayload };
   });
+
+/** The free order this cart has already become, or null. */
+async function completedFreeOrderId(
+  client: Pick<Prisma.TransactionClient, "cart">,
+  cartId: string,
+  userId: string,
+): Promise<string | null> {
+  const cart = await client.cart.findFirst({
+    where: { id: cartId, userId, status: "CONVERTED", convertedOrder: { totalMinor: 0n } },
+    select: { convertedOrderId: true },
+  });
+  return cart?.convertedOrderId ?? null;
+}
+
+/** The order through which this person already holds a line's course or cohort seat, or null. */
+async function owningOrderId(
+  client: Pick<Prisma.TransactionClient, "enrollmentGrant">,
+  userId: string,
+  line: { itemType: string; courseId?: string; cohortId?: string },
+): Promise<string | null> {
+  if (!line.courseId || line.itemType === "PROJECT") return null;
+  const grant = await client.enrollmentGrant.findFirst({
+    where: {
+      source: "PURCHASE",
+      ...liveGrantWhere(),
+      enrollment: {
+        userId,
+        courseId: line.courseId,
+        cohortId: line.itemType === "COHORT_SEAT" ? (line.cohortId ?? null) : null,
+      },
+    },
+    select: { orderItem: { select: { orderId: true } } },
+  });
+  return grant?.orderItem?.orderId ?? null;
+}
 
 type LineKey = {
   itemType: string;
