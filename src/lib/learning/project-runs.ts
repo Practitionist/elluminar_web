@@ -91,10 +91,13 @@ export function vacancyIsOverdue(since: Date | null, at: Date): boolean {
   return since !== null && at.getTime() - since.getTime() >= MENTOR_VACANCY_REFUND_DAYS * DAY_MS;
 }
 
-/** The kickoff has not been held: it is still ahead, or its time came with no mentor to hold it. */
+/**
+ * The kickoff has not been held: it is still ahead, its time came with no mentor to hold it, or it
+ * was cancelled and has no new time yet.
+ */
 export function isBeforeKickoff(run: RunState, at: Date): boolean {
   if (run.status === "PENDING_KICKOFF") return true;
-  if (!run.mentorKickoffAt) return false;
+  if (!run.mentorKickoffAt) return true;
   const since = vacantSince(run);
   return at < run.mentorKickoffAt || (since !== null && since < run.mentorKickoffAt);
 }

@@ -131,9 +131,8 @@ If a payout was sent before the sale went on hold but is not recorded yet, recor
 ## 3. Fermion (parked)
 
 Not required. Without `FERMION_API_KEY` lessons play external video URLs and labs show a
-placeholder. A live session then needs an external meeting link typed in when it is scheduled:
-if that field is left blank the session is created with no way to join, and the learner sees no
-join button (issue old#53). If the webhook is ever configured, set
+placeholder. A live session then needs a Google Meet, Zoom or Microsoft Teams link typed in when
+it is scheduled (`src/lib/meeting-link.ts`); it cannot be scheduled without one. If the webhook is ever configured, set
 `FERMION_WEBHOOK_SECRET`; see [ADR 0011](../decisions/0011-fermion-parked.md).
 
 ## 4. Resend (email)

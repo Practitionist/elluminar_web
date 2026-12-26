@@ -5,62 +5,20 @@ import { z } from "zod";
 
 import { db } from "@/lib/db";
 import { canGrade , isPlatformAdmin as isAdminRole } from "@/lib/auth/roles";
-import { issueCourseCredentialIfEarned } from "@/lib/credentials/issue";
-import { isAttemptExpired } from "@/lib/learning/attempt";
-import { drawQuizQuestions } from "@/lib/learning/quiz";
+import { formatIstDate } from "@/lib/ist";
 import { evaluateDeadline } from "@/lib/learning/deadline";
 import { accessGrantingEnrollmentWhere, requireActiveEnrollment } from "@/lib/learning/enrollment";
 import { isLessonUnlocked } from "@/lib/learning/lesson-access";
+import { completeLesson, refreshCourseProgress, startLesson } from "@/lib/learning/progress";
+import {
+  finalizeExpiredQuizAttempts,
+  finalizeQuizAttempt,
+  saveAttemptAnswers,
+} from "@/lib/learning/quiz-attempts";
 import { isUniqueViolationOn } from "@/lib/prisma-error";
 import { STORAGE_BUCKETS } from "@/lib/storage";
 import { ActionError, authActionClient } from "@/lib/safe-action";
-import { submitAssignmentSchema } from "@/lib/validation/learning";
-
-/**
- * Recomputes cached progress (basis points); completes the course + issues the certificate at 100%.
- *
- * Only for an enrolment that grants access, checked again in the write itself: work graded after a
- * refund or an expiry must not complete the course. Such an enrolment is left exactly as it is.
- */
-async function refreshCourseProgress(enrollmentId: string) {
-  const enrollment = await db.enrollment.findFirst({
-    where: { id: enrollmentId, ...accessGrantingEnrollmentWhere() },
-  });
-  if (!enrollment) return 0;
-  const [totalLessons, completed] = await Promise.all([
-    db.lesson.count({ where: { courseId: enrollment.courseId, archivedAt: null } }),
-    // Only this course's lessons count: a progress row for a lesson of another
-    // course must not push the numerator to 100% and issue the certificate.
-    db.lessonProgress.count({
-      where: {
-        enrollmentId,
-        status: "COMPLETED",
-        lesson: { courseId: enrollment.courseId, archivedAt: null },
-      },
-    }),
-  ]);
-  const progressBps = totalLessons === 0 ? 0 : Math.round((completed * 10000) / totalLessons);
-  const completes = totalLessons > 0 && completed >= totalLessons && !enrollment.completedAt;
-  const { count } = await db.enrollment.updateMany({
-    where: { id: enrollmentId, ...accessGrantingEnrollmentWhere() },
-    data: {
-      progressBps,
-      lastActivityAt: new Date(),
-      ...(completes ? { completedAt: new Date() } : {}),
-    },
-  });
-  if (count !== 1) return enrollment.progressBps;
-
-  if (completes) {
-    await issueCourseCredentialIfEarned(enrollmentId);
-    // Program rollup: a completed course may complete a program.
-    const { rollupCourseCompletion } = await import(
-      "@/lib/enterprise/program-progress"
-    );
-    await rollupCourseCompletion(enrollmentId);
-  }
-  return progressBps;
-}
+import { quizAttemptAnswersSchema, submitAssignmentSchema } from "@/lib/validation/learning";
 
 export const markLessonProgress = authActionClient
   .inputSchema(
@@ -100,26 +58,17 @@ export const markLessonProgress = authActionClient
           : "This lesson completes when you pass the quiz.",
       );
     }
-    await db.lessonProgress.upsert({
-      where: {
-        enrollmentId_lessonId: {
-          enrollmentId: enrollment.id,
-          lessonId: parsedInput.lessonId,
-        },
-      },
-      update: {
-        status: parsedInput.status,
+    if (parsedInput.status === "COMPLETED") {
+      await completeLesson(db, enrollment.id, parsedInput.lessonId);
+    } else {
+      await startLesson(db, enrollment.id, parsedInput.lessonId);
+    }
+    // Where the player is, which may well be behind a completed lesson's end.
+    await db.lessonProgress.updateMany({
+      where: { enrollmentId: enrollment.id, lessonId: parsedInput.lessonId },
+      data: {
         secondsWatched: parsedInput.secondsWatched,
         lastPositionSec: parsedInput.lastPositionSec,
-        completedAt: parsedInput.status === "COMPLETED" ? new Date() : undefined,
-      },
-      create: {
-        enrollmentId: enrollment.id,
-        lessonId: parsedInput.lessonId,
-        status: parsedInput.status,
-        secondsWatched: parsedInput.secondsWatched ?? 0,
-        lastPositionSec: parsedInput.lastPositionSec ?? 0,
-        completedAt: parsedInput.status === "COMPLETED" ? new Date() : null,
       },
     });
     const progressBps = await refreshCourseProgress(enrollment.id);
@@ -147,61 +96,59 @@ export const startQuizAttempt = authActionClient
       throw new ActionError("This quiz isn't available yet.");
     }
 
-    const open = await db.quizAttempt.findFirst({
-      where: { quizId: quiz.id, userId: ctx.session.user.id, submittedAt: null },
-      orderBy: { attemptNo: "desc" },
-    });
-    if (open) return { attemptId: open.id };
+    const userId = ctx.session.user.id;
+    // An attempt whose time ran out is graded, not resumed.
+    await finalizeExpiredQuizAttempts({ quizId: quiz.id, userId });
 
-    const attempts = await db.quizAttempt.count({
-      where: { quizId: quiz.id, userId: ctx.session.user.id },
-    });
-    if (quiz.maxAttempts != null && attempts >= quiz.maxAttempts) {
-      throw new ActionError("No attempts left for this quiz.");
-    }
+    return db.$transaction(async (tx) => {
+      // One start at a time per learner: two tabs must not open two attempts, each with a timer.
+      await tx.$queryRaw`SELECT "id" FROM "users" WHERE "id" = ${userId}::uuid FOR NO KEY UPDATE`;
+      const open = await tx.quizAttempt.findFirst({
+        where: { quizId: quiz.id, userId, submittedAt: null },
+        orderBy: { attemptNo: "desc" },
+      });
+      if (open) return { attemptId: open.id };
 
-    const seed = Math.floor(Math.random() * 2 ** 31);
-    const attempt = await db.quizAttempt.create({
-      data: {
-        quizId: quiz.id,
-        userId: ctx.session.user.id,
-        enrollmentId: enrollment.id,
-        attemptNo: attempts + 1,
-        seed,
-        maxPoints: 0, // set at submit from the drawn set
-        dueAt: quiz.timeLimitSec
-          ? new Date(Date.now() + quiz.timeLimitSec * 1000)
-          : null,
-      },
+      const attempts = await tx.quizAttempt.count({ where: { quizId: quiz.id, userId } });
+      if (quiz.maxAttempts != null && attempts >= quiz.maxAttempts) {
+        throw new ActionError("No attempts left for this quiz.");
+      }
+
+      const attempt = await tx.quizAttempt.create({
+        data: {
+          quizId: quiz.id,
+          userId,
+          enrollmentId: enrollment.id,
+          attemptNo: attempts + 1,
+          seed: Math.floor(Math.random() * 2 ** 31),
+          maxPoints: 0, // set at submit from the drawn set
+          dueAt: quiz.timeLimitSec ? new Date(Date.now() + quiz.timeLimitSec * 1000) : null,
+        },
+      });
+      return { attemptId: attempt.id };
     });
-    return { attemptId: attempt.id };
+  });
+
+/** Saves answers to an open attempt as the learner gives them, so none depend on the final submit. */
+export const saveQuizAnswers = authActionClient
+  .inputSchema(quizAttemptAnswersSchema)
+  .action(async ({ parsedInput, ctx }) => {
+    const saved = await saveAttemptAnswers(
+      parsedInput.attemptId,
+      ctx.session.user.id,
+      parsedInput.answers,
+    );
+    if (!saved) throw new ActionError("Attempt not found.");
+    return saved;
   });
 
 /** Grades an attempt server-side against the drawn question set. */
 export const submitQuizAttempt = authActionClient
-  .inputSchema(
-    z.object({
-      attemptId: z.uuid(),
-      answers: z.record(
-        z.string(),
-        z.union([z.number(), z.array(z.number()), z.string()]),
-      ),
-    }),
-  )
+  .inputSchema(quizAttemptAnswersSchema)
   .action(async ({ parsedInput, ctx }) => {
     const attempt = await db.quizAttempt.findUnique({
       where: { id: parsedInput.attemptId },
-      include: {
-        quiz: {
-          include: {
-            questions: {
-              orderBy: { position: "asc" },
-              include: { options: { orderBy: { position: "asc" } } },
-            },
-            lesson: { select: { courseId: true } },
-          },
-        },
-      },
+      include: { quiz: { select: { lessonId: true, lesson: { select: { courseId: true } } } } },
     });
     if (!attempt || attempt.userId !== ctx.session.user.id) {
       throw new ActionError("Attempt not found.");
@@ -226,125 +173,11 @@ export const submitQuizAttempt = authActionClient
     if (attempt.quiz.lessonId && !enrollment) {
       throw new ActionError("You're not enrolled in this course.");
     }
-    // The countdown in quiz-runner.tsx is a convenience, not a control: without
-    // this check the action can be called directly long after time expired.
-    // Small grace window absorbs clock skew and in-flight submits.
-    if (isAttemptExpired(attempt.dueAt)) {
-      throw new ActionError("Time is up for this attempt.");
-    }
-
-    const drawn = drawQuizQuestions(attempt.quiz.questions, attempt.seed, attempt.quiz.drawCount);
-    let score = 0;
-    let maxPoints = 0;
-    const results: Record<string, boolean> = {};
-    const answerRows: Array<{
-      questionId: string;
-      textAnswer: string | null;
-      isCorrect: boolean;
-      pointsAwarded: number;
-      optionIds: string[];
-    }> = [];
-
-    for (const q of drawn) {
-      maxPoints += q.points;
-      const given = parsedInput.answers[q.id];
-      // Choice answers are indexes into the position-ordered options.
-      const givenIndexes = [
-        ...new Set(
-          typeof given === "number" ? [given] : Array.isArray(given) ? given : [],
-        ),
-      ].filter((i) => Number.isInteger(i) && i >= 0 && i < q.options.length);
-      const correctIndexes = q.options.flatMap((o, i) => (o.isCorrect ? [i] : []));
-      let ok = false;
-      if (q.type === "SINGLE_CHOICE" || q.type === "TRUE_FALSE") {
-        ok =
-          typeof given === "number" &&
-          givenIndexes.length === 1 &&
-          correctIndexes.length === 1 &&
-          givenIndexes[0] === correctIndexes[0];
-      } else if (q.type === "MULTI_CHOICE") {
-        ok =
-          Array.isArray(given) &&
-          correctIndexes.length > 0 &&
-          [...givenIndexes].sort().join(",") === correctIndexes.join(",");
-      } else if (q.type === "SHORT_TEXT") {
-        ok =
-          typeof given === "string" &&
-          given.trim().toLowerCase() === (q.correctText ?? "").trim().toLowerCase();
-      }
-      if (ok) score += q.points;
-      results[q.id] = ok;
-      answerRows.push({
-        questionId: q.id,
-        textAnswer: typeof given === "string" ? given : null,
-        isCorrect: ok,
-        pointsAwarded: ok ? q.points : 0,
-        optionIds: givenIndexes.map((i) => q.options[i]!.id),
-      });
-    }
-
-    const passed = maxPoints > 0 && score * 10000 >= attempt.quiz.passBps * maxPoints;
-    // Compare-and-swap: two submits of one attempt grade it once. Answers are
-    // written in a fixed three statements, not one round trip per question: the
-    // database is a long RTT away and a quiz can draw up to 200 questions.
-    await db.$transaction(
-      async (tx) => {
-        const { count } = await tx.quizAttempt.updateMany({
-          where: { id: attempt.id, submittedAt: null },
-          data: {
-            submittedAt: new Date(),
-            gradedAt: new Date(),
-            scorePoints: score,
-            maxPoints,
-            passed,
-          },
-        });
-        if (count !== 1) throw new ActionError("Already submitted.");
-        if (answerRows.length === 0) return;
-        const answers = await tx.quizAnswer.createManyAndReturn({
-          data: answerRows.map((row) => ({
-            attemptId: attempt.id,
-            questionId: row.questionId,
-            textAnswer: row.textAnswer,
-            isCorrect: row.isCorrect,
-            pointsAwarded: row.pointsAwarded,
-          })),
-          select: { id: true, questionId: true },
-        });
-        const answerIdByQuestion = new Map(answers.map((a) => [a.questionId, a.id]));
-        const selections = answerRows.flatMap((row) =>
-          row.optionIds.map((optionId) => ({
-            answerId: answerIdByQuestion.get(row.questionId)!,
-            optionId,
-          })),
-        );
-        if (selections.length > 0) {
-          await tx.quizAnswerSelection.createMany({ data: selections });
-        }
-      },
-      { timeout: 15_000, maxWait: 5_000 },
-    );
-
-    if (passed && attempt.quiz.lessonId && enrollment) {
-      await db.lessonProgress.upsert({
-        where: {
-          enrollmentId_lessonId: {
-            enrollmentId: enrollment.id,
-            lessonId: attempt.quiz.lessonId,
-          },
-        },
-        update: { status: "COMPLETED", completedAt: new Date() },
-        create: {
-          enrollmentId: enrollment.id,
-          lessonId: attempt.quiz.lessonId,
-          status: "COMPLETED",
-          completedAt: new Date(),
-        },
-      });
-      await refreshCourseProgress(enrollment.id);
-    }
-
-    return { score, maxPoints, passed, results };
+    // The countdown in quiz-runner.tsx is a convenience, not a control: once the time is up only
+    // the answers saved in time are marked, whatever this call carries.
+    const graded = await finalizeQuizAttempt(attempt.id, parsedInput.answers);
+    if (!graded) throw new ActionError("Already submitted.");
+    return graded;
   });
 
 export const submitAssignment = authActionClient
@@ -379,7 +212,7 @@ export const submitAssignment = authActionClient
     });
     if (verdict.action === "reject") {
       throw new ActionError(
-        `The deadline passed ${verdict.dueAt.toLocaleDateString("en-IN", { dateStyle: "medium" })} and late submissions are disabled.`,
+        `The deadline passed ${formatIstDate(verdict.dueAt)} and late submissions are disabled.`,
       );
     }
 
@@ -543,21 +376,7 @@ export const gradeAssignmentSubmission = authActionClient
         where: { id: submission.enrollmentId, ...accessGrantingEnrollmentWhere() },
       })) === 1;
     if (enrolled) {
-      await db.lessonProgress.upsert({
-        where: {
-          enrollmentId_lessonId: {
-            enrollmentId: submission.enrollmentId,
-            lessonId: submission.assignment.lessonId,
-          },
-        },
-        update: { status: "COMPLETED", completedAt: new Date() },
-        create: {
-          enrollmentId: submission.enrollmentId,
-          lessonId: submission.assignment.lessonId,
-          status: "COMPLETED",
-          completedAt: new Date(),
-        },
-      });
+      await completeLesson(db, submission.enrollmentId, submission.assignment.lessonId);
       await refreshCourseProgress(submission.enrollmentId);
     }
 

@@ -2,6 +2,7 @@ import Link from "next/link";
 
 import { requireUser } from "@/lib/auth/session";
 import { db } from "@/lib/db";
+import { formatIstDate } from "@/lib/ist";
 import { cn } from "@/lib/utils";
 
 import { MarkAllReadButton } from "./mark-all-read-button";
@@ -43,7 +44,7 @@ export default async function NotificationsPage() {
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-sm font-bold">{n.title}</span>
                   <span className="shrink-0 text-xs font-semibold text-muted-foreground">
-                    {n.createdAt.toLocaleDateString("en-IN", { dateStyle: "medium" })}
+                    {formatIstDate(n.createdAt)}
                   </span>
                 </div>
                 {n.body && <p className="mt-1 text-sm text-muted-foreground">{n.body}</p>}

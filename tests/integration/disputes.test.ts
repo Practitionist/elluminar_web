@@ -240,7 +240,11 @@ describe("a dispute that Razorpay closed", () => {
     fakeProvider.disputeFacts = { status: "closed", deductedMinor: 0n, refundedMinor: PRICE };
     const seen = await reviewHeldDispute({ disputeId: dispute.id });
     expect(seen?.data?.razorpay).toMatch(/closed.*₹1,180 of the payment is refunded/);
-    expect(seen?.data?.choices).toEqual({ kept: null, returned: null });
+    // Our books have no refund, so "we kept the money" cannot be true.
+    expect(seen?.data?.choices).toEqual({
+      kept: expect.stringContaining("did get money back"),
+      returned: null,
+    });
     fakeProvider.disputeFacts = null;
     expect((await reviewHeldDispute({ disputeId: dispute.id }))?.data?.razorpay).toContain(
       "could not",

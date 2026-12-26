@@ -1,13 +1,16 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
+import { CalendarLinks } from "@/components/learning/calendar-links";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { requireUser } from "@/lib/auth/session";
+import { kickoffEvent } from "@/lib/calendar";
 import { db } from "@/lib/db";
 import { formatIstDate, formatIstDateTime } from "@/lib/ist";
 import { workNotOpenReason } from "@/lib/learning/project-runs";
 import { isStepDone, loadRunProgress } from "@/lib/learning/review-rounds";
+import { FREE_MEET_HINT } from "@/lib/meeting-link";
 import { getSignedReadUrl, isStorageConfigured } from "@/lib/storage";
 import { parseUuidParam } from "@/lib/route-params";
 
@@ -113,6 +116,16 @@ export default async function MentorInstancePage({
             ? ` · kickoff ${formatIstDateTime(instance.mentorKickoffAt)}`
             : ""}
         </p>
+        {instance.mentorKickoffAt && instance.mentorKickoffAt > new Date() && !finalized ? (
+          <div className="mt-2 space-y-1">
+            <CalendarLinks
+              event={kickoffEvent({ ...instance, mentorKickoffAt: instance.mentorKickoffAt })}
+              downloadHref={`/api/calendar/kickoff/${instance.id}`}
+              className="text-muted-foreground"
+            />
+            <p className="text-xs text-muted-foreground">{FREE_MEET_HINT}</p>
+          </div>
+        ) : null}
       </div>
 
       {pendingReviews.map((review) => {

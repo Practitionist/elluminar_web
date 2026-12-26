@@ -3,14 +3,15 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
+import type { Prisma } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
 import { formatIstDateTime } from "@/lib/ist";
 import { isFermionConfigured } from "@/lib/fermion/client";
 import { provisionFermionLiveSession } from "@/lib/fermion/live";
 import { accessGrantingEnrollmentWhere } from "@/lib/learning/enrollment";
+import { optionalMeetingLinkSchema } from "@/lib/meeting-link";
 import { ActionError, studioActionClient } from "@/lib/safe-action";
 import { slugSchema } from "@/lib/validation/tenant";
-import { optionalHttpUrlSchema } from "@/lib/validation/url";
 
 export const scheduleLiveSession = studioActionClient(["OWNER", "ADMIN", "INSTRUCTOR"])
   .inputSchema(
@@ -20,7 +21,7 @@ export const scheduleLiveSession = studioActionClient(["OWNER", "ADMIN", "INSTRU
       title: z.string().min(2).max(160),
       scheduledStartAt: z.coerce.date(),
       durationMin: z.number().int().min(15).max(480).default(90),
-      joinUrl: optionalHttpUrlSchema,
+      joinUrl: optionalMeetingLinkSchema,
     }),
   )
   .action(async ({ parsedInput, ctx }) => {
@@ -76,4 +77,101 @@ export const scheduleLiveSession = studioActionClient(["OWNER", "ADMIN", "INSTRU
 
     revalidatePath(`/studio/${ctx.tenant.slug}/cohorts`);
     return { liveSessionId: session.id };
+  });
+
+/** A class of this studio that has not ended or been cancelled. */
+const upcomingClassWhere = (id: string, organizationId: string, now: Date) =>
+  ({
+    id,
+    organizationId,
+    purpose: "COHORT_CLASS",
+    status: "SCHEDULED",
+    scheduledEndAt: { gt: now },
+  }) as const;
+
+const CLASS_GONE = "Only a class that is scheduled and hasn't ended can be changed.";
+
+async function notifyCohort(
+  tx: Prisma.TransactionClient,
+  cohortId: string | null,
+  title: string,
+  body: string,
+) {
+  if (!cohortId) return;
+  const enrollments = await tx.enrollment.findMany({
+    where: { cohortId, ...accessGrantingEnrollmentWhere() },
+    select: { userId: true },
+  });
+  await tx.notification.createMany({
+    data: enrollments.map((e) => ({
+      userId: e.userId,
+      category: "LIVE" as const,
+      title,
+      body,
+      actionUrl: "/learn",
+    })),
+  });
+}
+
+/** Moves a class, keeping its length and link. */
+export const rescheduleLiveSession = studioActionClient(["OWNER", "ADMIN", "INSTRUCTOR"])
+  .inputSchema(
+    z.object({ tenantSlug: slugSchema, liveSessionId: z.uuid(), scheduledStartAt: z.coerce.date() }),
+  )
+  .action(async ({ parsedInput, ctx }) => {
+    const { liveSessionId, scheduledStartAt } = parsedInput;
+    const now = new Date();
+    if (scheduledStartAt <= now) throw new ActionError("Choose a time in the future.");
+
+    await db.$transaction(async (tx) => {
+      const where = upcomingClassWhere(liveSessionId, ctx.tenant.id, now);
+      const session = await tx.liveSession.findFirst({ where });
+      if (!session) throw new ActionError(CLASS_GONE);
+      // The room at the provider would keep the old time.
+      if (session.provider !== "EXTERNAL_LINK") {
+        throw new ActionError("This class can't be moved. Cancel it and schedule a new one.");
+      }
+      const moved = await tx.liveSession.updateMany({
+        where: { ...where, scheduledStartAt: session.scheduledStartAt },
+        data: {
+          scheduledStartAt,
+          scheduledEndAt: new Date(
+            scheduledStartAt.getTime() +
+              (session.scheduledEndAt.getTime() - session.scheduledStartAt.getTime()),
+          ),
+        },
+      });
+      if (moved.count !== 1) throw new ActionError("The class changed meanwhile. Reload and retry.");
+      await notifyCohort(
+        tx,
+        session.cohortId,
+        `Live class moved: ${session.title}`,
+        `Now ${formatIstDateTime(scheduledStartAt)}, not ${formatIstDateTime(session.scheduledStartAt)}. If you added it to your calendar, add it again.`,
+      );
+    });
+
+    revalidatePath(`/studio/${ctx.tenant.slug}/cohorts`);
+    return { ok: true };
+  });
+
+export const cancelLiveSession = studioActionClient(["OWNER", "ADMIN", "INSTRUCTOR"])
+  .inputSchema(z.object({ tenantSlug: slugSchema, liveSessionId: z.uuid() }))
+  .action(async ({ parsedInput, ctx }) => {
+    await db.$transaction(async (tx) => {
+      const where = upcomingClassWhere(parsedInput.liveSessionId, ctx.tenant.id, new Date());
+      const cancelled = await tx.liveSession.updateMany({ where, data: { status: "CANCELLED" } });
+      if (cancelled.count !== 1) throw new ActionError(CLASS_GONE);
+      const session = await tx.liveSession.findUniqueOrThrow({
+        where: { id: parsedInput.liveSessionId },
+      });
+      await notifyCohort(
+        tx,
+        session.cohortId,
+        `Live class cancelled: ${session.title}`,
+        `The class on ${formatIstDateTime(session.scheduledStartAt)} won't happen. If you added it to your calendar, remove it there.`,
+      );
+    });
+
+    revalidatePath(`/studio/${ctx.tenant.slug}/cohorts`);
+    return { ok: true };
   });

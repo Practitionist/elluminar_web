@@ -13,6 +13,7 @@ import { requireOrgTenant } from "@/lib/auth/session";
 import { LISTED_WHERE } from "@/lib/catalog-visibility";
 import { db } from "@/lib/db";
 import { licenseFundsMinor, poolBalanceMinor } from "@/lib/enterprise/credit-math";
+import { formatIstDate } from "@/lib/ist";
 import { formatMoney } from "@/lib/money";
 
 import { CreateLicenseDialog } from "./create-license-dialog";
@@ -106,8 +107,8 @@ export default async function OrgLicensesPage({
                       )}
                     </TableCell>
                     <TableCell className="text-sm text-muted-foreground">
-                      {l.startsAt.toLocaleDateString("en-IN", { dateStyle: "medium" })} →{" "}
-                      {l.endsAt.toLocaleDateString("en-IN", { dateStyle: "medium" })}
+                      {formatIstDate(l.startsAt)} →{" "}
+                      {formatIstDate(l.endsAt)}
                     </TableCell>
                     <TableCell className="text-sm">
                       {l.kind === "CREDIT_POOL"

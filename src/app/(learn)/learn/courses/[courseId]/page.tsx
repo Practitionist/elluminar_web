@@ -21,8 +21,10 @@ import { requireUser } from "@/lib/auth/session";
 import { resolveCourseAccess } from "@/lib/commerce/entitlements";
 import { db } from "@/lib/db";
 import { getVideoPlayback } from "@/lib/fermion/video";
+import { formatIstDate } from "@/lib/ist";
 import { isLessonUnlocked } from "@/lib/learning/lesson-access";
 import { getDueDate } from "@/lib/learning/deadline";
+import { finalizeExpiredQuizAttempts } from "@/lib/learning/quiz-attempts";
 import { getSignedReadUrl, isStorageConfigured } from "@/lib/storage";
 import { cn } from "@/lib/utils";
 import { parseUuidParam } from "@/lib/route-params";
@@ -55,6 +57,9 @@ export default async function CoursePlayerPage({
   const courseId = parseUuidParam(rawCourseId);
   const { lesson: lessonParam } = await searchParams;
   const session = await requireUser(`/learn/courses/${courseId}`);
+
+  // Graded before progress is read, so a quiz that timed out shows its result.
+  await finalizeExpiredQuizAttempts({ userId: session.user.id, quiz: { lesson: { courseId } } });
 
   const { access, enrollment } = await resolveCourseAccess(session.user.id, courseId);
   const course = await db.course.findUnique({
@@ -253,7 +258,7 @@ export default async function CoursePlayerPage({
               <p className="mt-3 text-sm text-muted-foreground">
                 This lesson unlocks
                 {unlocksAt
-                  ? ` on ${unlocksAt.toLocaleDateString("en-IN", { dateStyle: "medium" })}`
+                  ? ` on ${formatIstDate(unlocksAt)}`
                   : " later"}
                 .
               </p>

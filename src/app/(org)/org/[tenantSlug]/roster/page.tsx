@@ -12,6 +12,7 @@ import { TeamList } from "@/components/team/team-list";
 import { requireOrgTenant } from "@/lib/auth/session";
 import { db } from "@/lib/db";
 import { tenantLabels } from "@/lib/enterprise/labels";
+import { formatIstDate } from "@/lib/ist";
 
 import { RosterImportForm } from "./roster-import-form";
 import { SeatActionButtons } from "./seat-action-buttons";
@@ -129,9 +130,7 @@ export default async function RosterPage({ params }: { params: Promise<{ tenantS
                               </Pill>
                             </TableCell>
                             <TableCell className="text-muted-foreground text-sm">
-                              {(seat.activatedAt ?? seat.assignedAt).toLocaleDateString("en-IN", {
-                                dateStyle: "medium",
-                              })}
+                              {formatIstDate(seat.activatedAt ?? seat.assignedAt)}
                             </TableCell>
                             <TableCell className="text-right">
                               {seat.status !== "REVOKED" && (

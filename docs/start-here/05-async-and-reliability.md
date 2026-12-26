@@ -94,7 +94,8 @@ the year's sales near the GST registration limit (`src/lib/commerce/turnover.ts`
 without a mentor (`src/lib/learning/vacancy-reminders.ts`): staff get one in-app reminder a day, and a
 learner who paid is told once when the refund option opens after 7 days. It issues the credential of any
 project that passed without one (`src/lib/credentials/retry.ts`), and tells staff when one is still missing
-after a day. Last, it retries stuck report
+after a day. Before that it grades timed quiz attempts that ran out and were never opened again, on the
+answers saved (`src/lib/learning/quiz-attempts.ts`); opening the course or the quiz does the same at once. Last, it retries stuck report
 exports and re-grants subscription credits in batches of 200. Access with an end date needs no
 step, because readers compare the date. A failing step, licence or subscription is reported and the rest still run;
 the response is then 500 and names the steps. Expiring an order is bookkeeping only: a capture

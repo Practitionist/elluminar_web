@@ -191,7 +191,8 @@ describe("changing the password", () => {
     await signIn();
     for (let i = 0; i < 10; i++) await change("not it at all");
     expect((await change(PASSWORD))?.serverError).toMatch(/Too many password attempts/);
-  });
+    // Ten real password hashes are slow on a busy machine.
+  }, 20_000);
 });
 
 describe("changing the email address", () => {

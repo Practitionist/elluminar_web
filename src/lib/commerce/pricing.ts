@@ -15,6 +15,7 @@ import {
 } from "@/lib/commerce/project-price-floor";
 import { couponUsedByOrderWhere } from "@/lib/commerce/reservations";
 import { computeCartTotals, type CouponInput, type PricedLineInput } from "@/lib/commerce/totals";
+import { formatIstDate } from "@/lib/ist";
 import { taxFromInclusive } from "@/lib/money";
 import {
   learnerEntitlementsFromPlan,
@@ -203,7 +204,7 @@ export async function resolveCartPricing(
         itemType: "COHORT_SEAT",
         unitAmountMinor: price.amountMinor,
         title: `${item.cohort.course.title} — ${item.cohort.name}`,
-        detail: `Live cohort seat · starts ${item.cohort.startsAt.toLocaleDateString("en-IN", { dateStyle: "medium" })}`,
+        detail: `Live cohort seat · starts ${formatIstDate(item.cohort.startsAt)}`,
         sellerOrganizationId: item.cohort.course.organizationId,
         priceId: price.id,
         commissionBps: sellerCommissionBps(item.cohort.course.organization),

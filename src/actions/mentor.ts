@@ -3,10 +3,17 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
+import type { Prisma } from "@/generated/prisma/client";
 import { writeAudit } from "@/lib/audit";
 import { db } from "@/lib/db";
 import { lockLicenses } from "@/lib/enterprise/fanout";
 import { formatIstDate, formatIstDateTime } from "@/lib/ist";
+import {
+  KICKOFF_CANCELLED,
+  KICKOFF_RESCHEDULED,
+  newKickoffBlocker,
+  promisedKickoffAt,
+} from "@/lib/learning/kickoff";
 import {
   createPrimaryAssignment,
   dueDateAfterReplacement,
@@ -336,11 +343,17 @@ export const replaceMentor = adminActionClient
       }
 
       const since = vacantSince(run) ?? now;
-      const kickoffNotHeld = run.mentorKickoffAt !== null && since < run.mentorKickoffAt;
+      // A cancelled kickoff has no time, and was not held.
+      const kickoffNotHeld = run.mentorKickoffAt === null || since < run.mentorKickoffAt;
       if (!kickoffNotHeld && parsedInput.kickoffAt) {
         throw new ActionError("The kickoff has already been held, so it can't be rescheduled.");
       }
-      if (kickoffNotHeld && !parsedInput.kickoffAt && run.mentorKickoffAt! <= now) {
+      if (parsedInput.kickoffAt) {
+        const promised = await promisedKickoffAt(tx, run);
+        const tooEarly = newKickoffBlocker(parsedInput.kickoffAt, promised, now);
+        if (tooEarly) throw new ActionError(tooEarly);
+      }
+      if (run.mentorKickoffAt && kickoffNotHeld && !parsedInput.kickoffAt && run.mentorKickoffAt <= now) {
         throw new ActionError("The kickoff was missed. Choose a new kickoff time.");
       }
       const newKickoffAt = parsedInput.kickoffAt ?? null;
@@ -458,6 +471,170 @@ export const replaceMentor = adminActionClient
     }, MENTOR_TX_OPTIONS);
 
     revalidatePath("/admin/projects");
+    return { ok: true };
+  });
+
+/** What moving or cancelling a kickoff reads. Take the run's lock first. */
+async function runAwaitingKickoff(tx: Prisma.TransactionClient, projectInstanceId: string) {
+  await lockRun(tx, projectInstanceId);
+  const run = await tx.projectInstance.findUnique({
+    where: { id: projectInstanceId },
+    include: {
+      project: { select: { title: true, durationWeeksMax: true } },
+      orderItem: { select: { totalMinor: true } },
+      mentorAssignments: {
+        where: { role: "PRIMARY", unassignedAt: null },
+        select: { mentorProfile: { select: { userId: true } } },
+      },
+    },
+  });
+  if (!run || !isStartedRun(run.status)) {
+    throw new ActionError("Only a project in progress has a kickoff to change.");
+  }
+  if (run.mentorKickoffAt && run.mentorKickoffAt <= new Date()) {
+    throw new ActionError(
+      "The kickoff time has passed, so it can't be changed. If it was missed without a mentor, assign one with a new time.",
+    );
+  }
+  if (await hasOpenRefund(tx, run.orderItemId)) {
+    throw new ActionError("The learner has a refund open for this project. Decide it first.");
+  }
+  return {
+    run,
+    paid: (run.orderItem?.totalMinor ?? 0n) > 0n,
+    mentorUserId: run.mentorAssignments[0]?.mentorProfile.userId,
+  };
+}
+
+function kickoffNotices(
+  run: { id: string; userId: string },
+  mentorUserId: string | undefined,
+  title: string,
+  learnerBody: string,
+  mentorBody: string,
+) {
+  return [
+    {
+      userId: run.userId,
+      category: "PROJECT" as const,
+      title,
+      body: learnerBody,
+      actionUrl: `/learn/projects/${run.id}`,
+    },
+    ...(mentorUserId
+      ? [
+          {
+            userId: mentorUserId,
+            category: "MENTOR" as const,
+            title,
+            body: mentorBody,
+            actionUrl: `/mentor/instances/${run.id}`,
+          },
+        ]
+      : []),
+  ];
+}
+
+/** Staff move a kickoff that has not been held, or set one again after a cancellation. */
+export const rescheduleKickoff = adminActionClient
+  .inputSchema(z.object({ projectInstanceId: z.uuid(), kickoffAt: z.coerce.date() }))
+  .action(async ({ parsedInput, ctx }) => {
+    const { projectInstanceId, kickoffAt } = parsedInput;
+    await db.$transaction(async (tx) => {
+      const { run, paid, mentorUserId } = await runAwaitingKickoff(tx, projectInstanceId);
+      const promised = await promisedKickoffAt(tx, run);
+      const blocked = newKickoffBlocker(kickoffAt, promised, new Date());
+      if (blocked) throw new ActionError(blocked);
+      if (run.mentorKickoffAt?.getTime() === kickoffAt.getTime()) {
+        throw new ActionError("That is already the kickoff time.");
+      }
+      const dueAt = dueDateAfterReplacement({
+        dueAt: run.dueAt,
+        vacancyDays: 0,
+        newKickoffAt: kickoffAt,
+        durationWeeksMax: run.project.durationWeeksMax,
+      });
+      const moved = await tx.projectInstance.updateMany({
+        where: { id: run.id, status: run.status, mentorKickoffAt: run.mentorKickoffAt },
+        data: { mentorKickoffAt: kickoffAt, dueAt },
+      });
+      if (moved.count !== 1) {
+        throw new ActionError("The project changed meanwhile. Reload and retry.");
+      }
+      const news = `Kickoff for “${run.project.title}” is now ${formatIstDateTime(kickoffAt)}.`;
+      await tx.notification.createMany({
+        data: kickoffNotices(
+          run,
+          mentorUserId,
+          "Kickoff rescheduled",
+          `${news}${paid ? " You can ask for a full refund until then." : ""}`,
+          news,
+        ),
+      });
+      await writeAudit(tx, {
+        actorUserId: ctx.session.user.id,
+        actorKind: "ADMIN",
+        organizationId: run.organizationId,
+        action: KICKOFF_RESCHEDULED,
+        entityType: "ProjectInstance",
+        entityId: run.id,
+        changes: [
+          {
+            field: "mentorKickoffAt",
+            before: run.mentorKickoffAt?.toISOString() ?? null,
+            after: kickoffAt.toISOString(),
+          },
+        ],
+      });
+    }, MENTOR_TX_OPTIONS);
+    revalidatePath("/admin/projects");
+    revalidatePath(`/learn/projects/${projectInstanceId}`);
+    return { ok: true };
+  });
+
+/**
+ * Staff call off a kickoff that has not been held. Until a new time is set the project stays closed
+ * to work and the learner's refund stays open.
+ */
+export const cancelKickoff = adminActionClient
+  .inputSchema(z.object({ projectInstanceId: z.uuid() }))
+  .action(async ({ parsedInput, ctx }) => {
+    const { projectInstanceId } = parsedInput;
+    await db.$transaction(async (tx) => {
+      const { run, paid, mentorUserId } = await runAwaitingKickoff(tx, projectInstanceId);
+      const cancelledAt = run.mentorKickoffAt;
+      if (!cancelledAt) {
+        throw new ActionError("This project has no kickoff to cancel.");
+      }
+      const cancelled = await tx.projectInstance.updateMany({
+        where: { id: run.id, status: run.status, mentorKickoffAt: cancelledAt },
+        data: { mentorKickoffAt: null },
+      });
+      if (cancelled.count !== 1) {
+        throw new ActionError("The project changed meanwhile. Reload and retry.");
+      }
+      const news = `The kickoff for “${run.project.title}” on ${formatIstDateTime(cancelledAt)} is cancelled.`;
+      await tx.notification.createMany({
+        data: kickoffNotices(
+          run,
+          mentorUserId,
+          "Kickoff cancelled",
+          `${news} We'll send you a new time.${paid ? " You can ask for a full refund until the new kickoff." : ""}`,
+          news,
+        ),
+      });
+      await writeAudit(tx, {
+        actorUserId: ctx.session.user.id,
+        actorKind: "ADMIN",
+        organizationId: run.organizationId,
+        action: KICKOFF_CANCELLED,
+        entityType: "ProjectInstance",
+        entityId: run.id,
+        changes: [{ field: "mentorKickoffAt", before: cancelledAt.toISOString(), after: null }],
+      });
+    }, MENTOR_TX_OPTIONS);
+    revalidatePath("/admin/projects");
+    revalidatePath(`/learn/projects/${projectInstanceId}`);
     return { ok: true };
   });
 

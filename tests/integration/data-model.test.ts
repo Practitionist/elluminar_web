@@ -204,7 +204,8 @@ describe("live sessions", () => {
       });
     expect((await schedule(""))?.serverError).toContain("meeting link");
     expect((await schedule("javascript:alert(1)"))?.validationErrors).toBeTruthy();
-    expect((await schedule("https://meet.example.test/a"))?.serverError).toBeUndefined();
+    expect((await schedule("https://meet.google.com.evil.test/a"))?.validationErrors).toBeTruthy();
+    expect((await schedule("https://meet.google.com/abc-defg-hij"))?.serverError).toBeUndefined();
     await expect(
       db.liveSession.updateMany({ data: { scheduledEndAt: new Date(0) } }),
     ).rejects.toThrow(/ends_after_start/);

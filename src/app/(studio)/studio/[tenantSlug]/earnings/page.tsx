@@ -5,6 +5,7 @@ import { sellerCommissionBps } from "@/lib/commerce/commission";
 import { payoutPositions, SELLER_PAYOUT_WAIT_DAYS } from "@/lib/commerce/payout-eligibility";
 import { getPlatformSettings } from "@/lib/commerce/pricing";
 import { db } from "@/lib/db";
+import { formatIstDate } from "@/lib/ist";
 import { formatMoney } from "@/lib/money";
 
 export const metadata = { title: "Earnings" };
@@ -132,7 +133,7 @@ export default async function EarningsPage({
                     {formatMoney(e.amountMinor)}
                   </span>
                   <span className="text-xs font-semibold text-muted-foreground">
-                    {e.createdAt.toLocaleDateString("en-IN", { dateStyle: "medium" })}
+                    {formatIstDate(e.createdAt)}
                   </span>
                 </div>
               </div>
