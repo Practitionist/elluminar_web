@@ -242,7 +242,10 @@ export const transferSeat = orgAdminClient
           action: "seat.transferred",
           entityType: "LicenseSeat",
           entityId: seat.id,
-          changes: [{ field: "status", before: revoked.status, after: "REVOKED" }],
+          changes: [
+            { field: "status", before: revoked.status, after: "REVOKED" },
+            { field: "newHolderIs18OrOlder", after: "true" },
+          ],
         });
       })
       .catch((err: unknown) => {
