@@ -9,6 +9,7 @@ import { planSeed } from "./seeds/guard";
 import {
   daysAgo,
   daysFromNow,
+  ensureEnrollment,
   ensureMember,
   ensureOrg,
   ensureUser,
@@ -37,10 +38,10 @@ async function seedPlatformSettings(c: SeedCommercials) {
     gstRateBps: 1800,
     defaultCommissionBps: c.commissionBps,
     proCommissionBps: c.proCommissionBps,
-    defaultMentorPayoutBps: c.mentorPayoutBps,
     pricesIncludeTax: true,
     defaultRefundWindowDays: 14,
     refundConsumptionCapBps: 3000,
+    ...c.seller,
   };
   await db.platformSettings.upsert({ where: { id: 1 }, update: data, create: { id: 1, ...data } });
 
@@ -50,17 +51,21 @@ async function seedPlatformSettings(c: SeedCommercials) {
     { tier: "FLAGSHIP", reviewSlaHours: 48 },
   ] as const;
   for (const t of tiers) {
-    const row = {
-      mentorAttributableBps: c.mentorAttributableBps,
-      reviewSlaHours: t.reviewSlaHours,
-    };
+    const row = { reviewSlaHours: t.reviewSlaHours };
     await db.projectTierSetting.upsert({
       where: { tier: t.tier },
       update: row,
       create: { tier: t.tier, ...row },
     });
   }
-  console.log("✓ PlatformSettings + ProjectTierSetting (3)");
+  for (const { tier, reviewKind, amountMinor } of c.mentorFees) {
+    await db.mentorFeeRate.upsert({
+      where: { tier_reviewKind: { tier, reviewKind } },
+      update: { amountMinor },
+      create: { tier, reviewKind, amountMinor },
+    });
+  }
+  console.log(`✓ PlatformSettings + ProjectTierSetting (3) + MentorFeeRate (${c.mentorFees.length})`);
 }
 
 async function seedCategories() {
@@ -811,6 +816,8 @@ async function seedEnterpriseDemo() {
     seats: 25,
     ...window,
     contractValueMinor: paise(10000),
+    confirmedValueMinor: paise(10000),
+    activatedAt: daysAgo(30),
     status: "ACTIVE",
     scopeItems: { create: [apiCourse, fullstack].map((c) => ({ courseId: c.id })) },
   });
@@ -819,6 +826,8 @@ async function seedEnterpriseDemo() {
     seats: 0,
     ...window,
     contractValueMinor: paise(10000),
+    confirmedValueMinor: paise(10000),
+    activatedAt: daysAgo(30),
     status: "ACTIVE",
   });
   const nalandaLicense = await mkLicense("SEED-NALANDA-PROGRAM", nalanda.id, {
@@ -827,6 +836,8 @@ async function seedEnterpriseDemo() {
     seats: 60,
     ...window,
     contractValueMinor: paise(10000),
+    confirmedValueMinor: paise(10000),
+    activatedAt: daysAgo(30),
     status: "ACTIVE",
   });
   await mkLicense("SEED-ACME-STALE", acme.id, {
@@ -856,6 +867,8 @@ async function seedEnterpriseDemo() {
     });
   };
   await mkManualPayment("manual-acme-catalog", acmeCatalog.id, paise(10000));
+  // A pool spends only what was received for it.
+  await mkManualPayment("manual-acme-pool", acmePool.id, paise(10000));
   await mkManualPayment("manual-nalanda-program", nalandaLicense.id, paise(10000));
 
   const mkSeat = async (
@@ -915,21 +928,17 @@ async function seedEnterpriseDemo() {
     });
     for (const item of items) {
       if (item.itemType === "COURSE" && item.courseId) {
-        if (
-          !(await db.enrollment.findFirst({
-            where: { userId: student.id, courseId: item.courseId, cohortId: null },
-          }))
-        ) {
-          await db.enrollment.create({
-            data: {
-              organizationId: demo.id,
-              userId: student.id,
-              courseId: item.courseId,
-              source: "PROGRAM",
-              programEnrollmentId: pe.id,
-            },
-          });
-        }
+        await ensureEnrollment(db, {
+          organizationId: demo.id,
+          userId: student.id,
+          courseId: item.courseId,
+          grant: {
+            source: "PROGRAM",
+            programEnrollmentId: pe.id,
+            orgLicenseId: nalandaLicense.id,
+            expiresAt: nalandaLicense.endsAt,
+          },
+        });
       }
       if (item.itemType === "PROJECT" && item.projectId) {
         if (
@@ -944,6 +953,7 @@ async function seedEnterpriseDemo() {
               userId: student.id,
               source: "PROGRAM",
               programEnrollmentId: pe.id,
+              orgLicenseId: nalandaLicense.id,
             },
           });
         }
@@ -953,12 +963,18 @@ async function seedEnterpriseDemo() {
   }
 
   await db.enrollment.updateMany({
-    where: { userId: nalandaUsers.s1.id, programEnrollmentId: programEnrollments[0].id },
+    where: {
+      userId: nalandaUsers.s1.id,
+      grants: { some: { programEnrollmentId: programEnrollments[0].id } },
+    },
     data: { progressBps: 6000 },
   });
   await db.enrollment.updateMany({
-    where: { userId: nalandaUsers.s2.id, programEnrollmentId: programEnrollments[1].id },
-    data: { progressBps: 10000, status: "COMPLETED", completedAt: new Date() },
+    where: {
+      userId: nalandaUsers.s2.id,
+      grants: { some: { programEnrollmentId: programEnrollments[1].id } },
+    },
+    data: { progressBps: 10000, completedAt: new Date() },
   });
   await db.projectInstance.updateMany({
     where: { userId: nalandaUsers.s2.id, programEnrollmentId: programEnrollments[1].id },
@@ -979,7 +995,9 @@ async function seedEnterpriseDemo() {
         kind: "PROGRAM",
         programEnrollmentId: programEnrollments[1].id,
         templateId: nalandaTemplate.id,
+        holderName: nalandaUsers.s2.name,
         title: nalandaProgram.program.title,
+        issuerName: nalanda.displayName,
         verificationCode: "NX7K-4MPQ-W2TR",
         coBrandPartnerName: "Nalanda University",
       },
@@ -998,15 +1016,11 @@ async function seedEnterpriseDemo() {
       where: { licenseId: acmePool.id, userId: acmeUsers.m1.id, courseId: apiCourse.id },
     }))
   ) {
-    const enrollment = await db.enrollment.create({
-      data: {
-        organizationId: demo.id,
-        userId: acmeUsers.m1.id,
-        courseId: apiCourse.id,
-        source: "ORG_LICENSE",
-        orgLicenseId: acmePool.id,
-        expiresAt: acmePool.endsAt,
-      },
+    const enrollment = await ensureEnrollment(db, {
+      organizationId: demo.id,
+      userId: acmeUsers.m1.id,
+      courseId: apiCourse.id,
+      grant: { source: "ORG_LICENSE", orgLicenseId: acmePool.id, expiresAt: acmePool.endsAt },
     });
     await db.licenseConsumption.create({
       data: {
@@ -1031,6 +1045,7 @@ async function seedEnterpriseDemo() {
         projectId: capstone.id,
         userId: acmeUsers.m2.id,
         source: "ORG_LICENSE",
+        orgLicenseId: acmePool.id,
       },
     });
     await db.licenseConsumption.create({

@@ -10,6 +10,7 @@ import type { SeedCommercials } from "./commercial";
 import {
   daysAgo,
   daysFromNow,
+  ensureEnrollment,
   ensureLedgerAccount,
   ensureMember,
   ensureOrg,
@@ -22,6 +23,12 @@ import {
 } from "./helpers";
 
 const GST_BPS = 1800;
+/** An invented supplier for demo invoices. The real registration is set in PlatformSettings, never in git. */
+const DEMO_SUPPLIER = {
+  sellerLegalName: "Demo Supplier (not a real company)",
+  sellerGstin: "29AAAAA0000A1Z5",
+  sellerStateCode: "29",
+};
 const seedEmail = (local: string) => `${local}@${SEED_EMAIL_DOMAIN}`;
 
 async function nextInvoiceNumber(db: PrismaClient, series: "INV" | "CN") {
@@ -166,17 +173,16 @@ export async function seedComplexMockData(db: PrismaClient, commercials: SeedCom
     )
       continue;
     const progressBps = [0, 2500, 4000, 6000, 8000, 10000][i];
-    await db.enrollment.create({
-      data: {
-        organizationId: org.id,
-        userId: learner.id,
-        courseId: course.id,
-        source: "FREE",
+    await ensureEnrollment(db, {
+      organizationId: org.id,
+      userId: learner.id,
+      courseId: course.id,
+      progress: {
         progressBps,
-        status: progressBps === 10000 ? "COMPLETED" : "ACTIVE",
         completedAt: progressBps === 10000 ? daysAgo(3) : null,
         lastActivityAt: daysAgo(i),
       },
+      grant: { source: "FREE" },
     });
   }
 
@@ -249,19 +255,13 @@ export async function seedComplexMockData(db: PrismaClient, commercials: SeedCom
     where: { organizationId_slug: { organizationId: demo.id, slug: "fullstack-nextjs" } },
   });
   const learner = learners[1];
-  const demoEnrollment =
-    (await db.enrollment.findFirst({
-      where: { userId: learner.id, courseId: demoEnrollmentCourse.id, cohortId: null },
-    })) ??
-    (await db.enrollment.create({
-      data: {
-        organizationId: demo.id,
-        userId: learner.id,
-        courseId: demoEnrollmentCourse.id,
-        source: "ADMIN_GRANT",
-        progressBps: 5000,
-      },
-    }));
+  const demoEnrollment = await ensureEnrollment(db, {
+    organizationId: demo.id,
+    userId: learner.id,
+    courseId: demoEnrollmentCourse.id,
+    progress: { progressBps: 5000 },
+    grant: { source: "ADMIN_GRANT", grantedById: admin.id },
+  });
 
   const quiz = await db.quiz.findFirst({
     where: { organizationId: demo.id, lesson: { courseId: demoEnrollmentCourse.id } },
@@ -386,7 +386,7 @@ export async function seedComplexMockData(db: PrismaClient, commercials: SeedCom
       data: {
         userId: buyer.id,
         status,
-        subtotalMinor: base,
+        subtotalMinor: target.gross, // prices include tax
         taxMinor: tax,
         totalMinor: target.gross,
         billingName: buyer.name,
@@ -419,6 +419,7 @@ export async function seedComplexMockData(db: PrismaClient, commercials: SeedCom
       data: {
         orderId: order.id,
         provider: "RAZORPAY",
+        mode: "TEST",
         providerOrderRef: `seed_order_${ref}`,
         providerPaymentRef: status === "PENDING_PAYMENT" ? null : `seed_pay_${ref}`,
         method: "UPI",
@@ -431,14 +432,11 @@ export async function seedComplexMockData(db: PrismaClient, commercials: SeedCom
 
     // Fulfilment: access, tax invoice, sale transaction.
     if (target.kind === "COURSE") {
-      await db.enrollment.create({
-        data: {
-          organizationId: target.orgId,
-          userId: buyer.id,
-          courseId: target.id,
-          source: "PURCHASE",
-          orderItemId: item.id,
-        },
+      await ensureEnrollment(db, {
+        organizationId: target.orgId,
+        userId: buyer.id,
+        courseId: target.id,
+        grant: { source: "PURCHASE", orderItemId: item.id },
       });
     } else {
       await db.projectInstance.create({
@@ -459,7 +457,9 @@ export async function seedComplexMockData(db: PrismaClient, commercials: SeedCom
     await db.invoice.create({
       data: {
         kind: "TAX_INVOICE",
+        orderId: order.id,
         paymentId: payment.id,
+        ...DEMO_SUPPLIER,
         number: await nextInvoiceNumber(db, "INV"),
         series: "INV",
         buyerName: buyer.name,
@@ -522,7 +522,9 @@ export async function seedComplexMockData(db: PrismaClient, commercials: SeedCom
       await db.invoice.create({
         data: {
           kind: "CREDIT_NOTE",
+          orderId: order.id,
           paymentId: payment.id,
+          ...DEMO_SUPPLIER,
           refundId: refund.id,
           number: await nextInvoiceNumber(db, "CN"),
           series: "CN",
@@ -556,12 +558,11 @@ export async function seedComplexMockData(db: PrismaClient, commercials: SeedCom
         data: { fulfillmentStatus: "REFUNDED" },
       });
       await db.payment.update({ where: { id: payment.id }, data: { status: "REFUNDED" } });
-      await db.enrollment.updateMany({
-        where: { orderItemId: item.id },
-        data: { status: "REVOKED" },
+      await db.enrollmentGrant.updateMany({
+        where: { orderItemId: item.id, revokedAt: null },
+        data: { revokedAt: daysAgo(6), revokeReason: "REFUNDED" },
       });
     }
-    return { item, sellerEarnings, base };
   };
 
   const [sql, pg, pipes] = await Promise.all(courses.map(courseTarget));
@@ -569,7 +570,7 @@ export async function seedComplexMockData(db: PrismaClient, commercials: SeedCom
   await placeOrder("o2", learners[3], pg, "PAID");
   await placeOrder("o3", learners[4], pipes, "REFUNDED");
   await placeOrder("o4", learners[5], sql, "PENDING_PAYMENT");
-  const projectOrder = await placeOrder("o5", learners[0], projectTarget, "PAID");
+  await placeOrder("o5", learners[0], projectTarget, "PAID");
 
   // ── Mentor review and fee on the purchased project ──────────────────
   const instance = await db.projectInstance.findFirst({
@@ -579,47 +580,67 @@ export async function seedComplexMockData(db: PrismaClient, commercials: SeedCom
     instance &&
     !(await db.mentorAssignment.findFirst({ where: { projectInstanceId: instance.id } }))
   ) {
-    await db.mentorAssignment.create({
-      data: { projectInstanceId: instance.id, mentorProfileId: mentor.id, assignedById: admin.id },
-    });
-    const criteria = await db.rubricCriterion.findMany({ where: { rubricId: capstone.rubricId } });
-    await db.projectReview.create({
+    const feeOf = (reviewKind: "MENTOR_CHECKPOINT" | "MENTOR_FINAL" | "DEFENSE") =>
+      commercials.mentorFees.find((f) => f.tier === capstone.tier && f.reviewKind === reviewKind)!
+        .amountMinor;
+    const assignment = await db.mentorAssignment.create({
       data: {
         projectInstanceId: instance.id,
+        mentorProfileId: mentor.id,
+        assignedById: admin.id,
+        checkpointFeeMinor: feeOf("MENTOR_CHECKPOINT"),
+        finalFeeMinor: feeOf("MENTOR_FINAL"),
+        defenseFeeMinor: feeOf("DEFENSE"),
+      },
+    });
+    const criteria = await db.rubricCriterion.findMany({ where: { rubricId: capstone.rubricId } });
+    // The scores go in before the review completes: a completed review is final.
+    const review = await db.projectReview.create({
+      data: {
+        projectInstanceId: instance.id,
+        mentorAssignmentId: assignment.id,
         kind: "MENTOR_FINAL",
         reviewerId: mentorUser.id,
-        status: "COMPLETED",
-        decision: "PASS",
-        overallScoreBps: 8600,
-        summary: "Solid sync design; the offline queue needs more conflict tests.",
-        completedAt: daysAgo(1),
         rubricScores: {
           create: criteria.map((c) => ({ rubricCriterionId: c.id, scoreBps: 8600 })),
         },
       },
     });
-    if (projectOrder) {
-      const payoutBps = mentor.payoutBps ?? commercials.mentorPayoutBps;
-      const attributable =
-        (projectOrder.base * BigInt(commercials.mentorAttributableBps)) / 10_000n;
-      const fee = (attributable * BigInt(payoutBps)) / 10_000n;
-      const mentorAccount = await ensureLedgerAccount(db, "EARNINGS_PAYABLE", {
-        mentorProfileId: mentor.id,
-      });
-      await postLedger(
-        db,
+    await db.projectReview.update({
+      where: { id: review.id },
+      data: {
+        status: "COMPLETED",
+        decision: "PASS",
+        overallScoreBps: 8600,
+        minutesSpent: 45,
+        summary: "Solid sync design; the offline queue needs more conflict tests.",
+        completedAt: daysAgo(1),
+      },
+    });
+    const mentorAccount = await ensureLedgerAccount(db, "EARNINGS_PAYABLE", {
+      mentorProfileId: mentor.id,
+    });
+    await postLedger(
+      db,
+      {
+        kind: "MENTOR_FEE",
+        idempotencyKey: `mentor-fee:${review.id}`,
+        projectInstanceId: instance.id,
+        projectReviewId: review.id,
+      },
+      [
         {
-          kind: "MENTOR_FEE",
-          idempotencyKey: `mentor-fee:${instance.id}`,
-          projectInstanceId: instance.id,
-          orderItemId: projectOrder.item.id,
+          accountId: platformRevenue.id,
+          direction: "DEBIT",
+          amountMinor: assignment.finalFeeMinor,
         },
-        [
-          { accountId: platformRevenue.id, direction: "DEBIT", amountMinor: fee },
-          { accountId: mentorAccount.id, direction: "CREDIT", amountMinor: fee },
-        ],
-      );
-    }
+        {
+          accountId: mentorAccount.id,
+          direction: "CREDIT",
+          amountMinor: assignment.finalFeeMinor,
+        },
+      ],
+    );
   }
 
   // ── One paid-out payout for Northwind (earnings from the first sale) ─

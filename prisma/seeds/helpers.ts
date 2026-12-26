@@ -75,6 +75,39 @@ export async function ensureMember(
   });
 }
 
+/**
+ * An enrollment with one open grant from `grant`, as `src/lib/learning/access-grants.ts` writes them.
+ * An existing enrollment keeps its progress and only gains the grant it lacks.
+ */
+export async function ensureEnrollment(
+  db: Db,
+  input: {
+    organizationId: string;
+    userId: string;
+    courseId: string;
+    progress?: { progressBps: number; completedAt?: Date | null; lastActivityAt?: Date };
+    grant: Omit<Prisma.EnrollmentGrantUncheckedCreateInput, "enrollmentId">;
+  },
+) {
+  const { organizationId, userId, courseId, grant } = input;
+  const enrollment =
+    (await db.enrollment.findFirst({ where: { userId, courseId, cohortId: null } })) ??
+    (await db.enrollment.create({ data: { organizationId, userId, courseId, ...input.progress } }));
+  const { source, orderItemId, orgLicenseId, programEnrollmentId } = grant;
+  const open = await db.enrollmentGrant.findFirst({
+    where: {
+      enrollmentId: enrollment.id,
+      revokedAt: null,
+      source,
+      orderItemId: orderItemId ?? null,
+      orgLicenseId: orgLicenseId ?? null,
+      programEnrollmentId: programEnrollmentId ?? null,
+    },
+  });
+  if (!open) await db.enrollmentGrant.create({ data: { ...grant, enrollmentId: enrollment.id } });
+  return enrollment;
+}
+
 type Owner = { organizationId?: string; mentorProfileId?: string };
 
 /** One ledger account per (owner, kind, currency); created on first use. */
@@ -121,6 +154,7 @@ export async function postLedger(
     refundId?: string;
     payoutId?: string;
     projectInstanceId?: string;
+    projectReviewId?: string;
     memo?: string;
   },
   entries: Posting[],
