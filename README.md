@@ -160,7 +160,7 @@ Each environment gets its own database: the dev Supabase project now, and a sepa
 
 ### Video, live classes and labs (Fermion, parked)
 
-- **`FERMION_API_KEY`, `FERMION_WEBHOOK_SECRET` and `FERMION_API_BASE_URL`:** not required. Without a key, lessons play external video URLs and live sessions need an external meeting link. The webhook refuses every request when its secret is unset. See [decision 0011](docs/decisions/0011-fermion-parked.md).
+- **`FERMION_API_KEY`, `FERMION_WEBHOOK_SECRET` and `FERMION_API_BASE_URL`:** not required. Without a key, lessons play external video URLs. Live sessions always need an external meeting link. The webhook refuses every request when its secret is unset. See [decision 0011](docs/decisions/0011-fermion-parked.md).
 
 ### Observability (Sentry)
 

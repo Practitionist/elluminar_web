@@ -246,6 +246,57 @@ describe("the reviews a project includes", () => {
     expect(await feesPaid()).toBe(1);
   });
 
+  it("a full mentor's failed run opens only with a free place, or for another mentor", async () => {
+    const ctx = await running({ status: "FAILED", completedAt: new Date() });
+    const limit = (maxActiveInstances: number) =>
+      db.mentorProfile.update({ where: { id: ctx.profile.id }, data: { maxActiveInstances } });
+    await limit(0);
+    expect((await grant(ctx, 0))?.serverError).toContain("mentor is full (0 of 0 projects)");
+    expect(await reload(ctx)).toMatchObject({ status: "FAILED", extraReviews: 0 });
+
+    actAs(ctx.admin);
+    const opened = await grantReviewRound({
+      projectInstanceId: ctx.instance.id,
+      extraReviews: 0,
+      findNewMentor: true,
+    });
+    expect(opened?.serverError).toBeUndefined();
+    expect((await reload(ctx)).status).toBe("CHANGES_REQUESTED");
+    const user = await createUser();
+    const profile = await db.mentorProfile.create({
+      data: { userId: user.id, headline: "Mentor", status: "ACTIVE" },
+    });
+    actAs(ctx.admin);
+    const replaced = await replaceMentor({
+      projectInstanceId: ctx.instance.id,
+      mentorProfileId: profile.id,
+    });
+    expect(replaced?.serverError).toBeUndefined();
+
+    const other = await running({ status: "FAILED", completedAt: new Date() });
+    await db.mentorProfile.update({
+      where: { id: other.profile.id },
+      data: { maxActiveInstances: 1 },
+    });
+    expect((await grant(other, 0))?.serverError).toBeUndefined();
+  });
+
+  it("a self-check handed in as often as allowed does not promise more", async () => {
+    const ctx = await running();
+    await db.milestoneSubmission.create({
+      data: {
+        projectInstanceId: ctx.instance.id,
+        projectId: ctx.project.id,
+        milestoneId: ctx.own.id,
+        attemptNo: 20,
+        status: "SUBMITTED",
+      },
+    });
+    const refused = (await submit(ctx, ctx.own.id))?.serverError;
+    expect(refused).toContain("What you handed in last counts");
+    expect(refused).not.toContain("support");
+  });
+
   it("a review staff allow also gives more attempts at a step", async () => {
     const ctx = await running();
     await submit(ctx);
@@ -403,7 +454,7 @@ describe("editing a project", () => {
     const admin = await createUser({ role: "admin" });
     const page = async () => {
       const { stepsVersion, rubricId, includedReviews, updatedAt } = await author.current();
-      return { stepsVersion, rubricId, includedReviews, updatedAt };
+      return { stepsVersion, rubricId, includedReviews, updatedAt, licenceIds: [] as string[] };
     };
     const approve = async (seen?: Awaited<ReturnType<typeof page>>) => {
       seen ??= await page();
@@ -534,6 +585,21 @@ describe("editing a project", () => {
     expect(await facing(3, 2)).toEqual([license.id]);
     expect(await facing(2, 2)).toEqual([]);
     expect(await facing(3, null)).toEqual([]);
+
+    // A licence that appeared after the page was opened stops the approval until staff have seen it.
+    const { stepsVersion, rubricId, includedReviews, updatedAt } = await db.project.update({
+      where: { id: ctx.project.id },
+      data: { status: "IN_REVIEW", approvedReviews: 2, includedReviews: 3 },
+    });
+    const admin = await createUser({ role: "admin" });
+    const approve = (licenceIds: string[]) => {
+      actAs(admin);
+      const seen = { stepsVersion, rubricId, includedReviews, updatedAt, licenceIds };
+      return reviewProject({ projectId: ctx.project.id, decision: "PUBLISHED", seen });
+    };
+    expect((await approve([]))?.serverError).toContain("Another licence now includes");
+    expect((await approve([license.id]))?.serverError).toBeUndefined();
+
     await db.orgLicense.update({ where: { id: license.id }, data: { status: "CANCELLED" } });
     expect(await facing(3, 2)).toEqual([]);
   });

@@ -13,7 +13,7 @@ export interface CalendarEvent {
   startsAt: Date;
   endsAt: Date;
   description?: string;
-  /** The meeting link. */
+  /** Where to join. */
   url?: string | null;
 }
 
@@ -121,22 +121,25 @@ export const KICKOFF_MS = 60 * 60 * 1000;
 const sequenceOf = (row: { createdAt: Date; updatedAt: Date }) =>
   Math.max(0, Math.floor((row.updatedAt.getTime() - row.createdAt.getTime()) / 1000));
 
-export function liveClassEvent(session: {
-  id: string;
-  title: string;
-  scheduledStartAt: Date;
-  scheduledEndAt: Date;
-  joinUrl: string | null;
-  createdAt: Date;
-  updatedAt: Date;
-}): CalendarEvent {
+/** `joinUrl` is our join address (`classJoinUrl`), so a shared or old entry never holds the meeting link. */
+export function liveClassEvent(
+  session: {
+    id: string;
+    title: string;
+    scheduledStartAt: Date;
+    scheduledEndAt: Date;
+    createdAt: Date;
+    updatedAt: Date;
+  },
+  joinUrl: string,
+): CalendarEvent {
   return {
     uid: `class-${session.id}`,
     sequence: sequenceOf(session),
     title: session.title,
     startsAt: session.scheduledStartAt,
     endsAt: session.scheduledEndAt,
-    url: session.joinUrl,
+    url: joinUrl,
   };
 }
 

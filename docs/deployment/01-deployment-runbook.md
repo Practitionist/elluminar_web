@@ -45,8 +45,8 @@ data. At launch, repeat these steps for a separate production project.
    ```
 
    Migrations use the same role; one that needs longer starts with `set statement_timeout = 0;`.
-4. Apply the schema with `pnpm db:deploy` (`prisma migrate deploy`). The baseline needs no
-   extension. Never use `prisma migrate dev`, `prisma migrate reset` or `prisma db push`.
+4. Apply the schema with the "DB migrate" workflow (section 13), not from a laptop. The baseline needs
+   no extension. Never use `prisma migrate dev`, `prisma migrate reset` or `prisma db push`.
 5. Confirm the lock-down. The baseline enables row-level security on every `public` table with no
    policies, and revokes table, sequence and function privileges from `anon`, `authenticated` and
    `service_role` (and function execution from `PUBLIC`), so the Data API can read and write
@@ -131,7 +131,7 @@ If a payout was sent before the sale went on hold but is not recorded yet, recor
 ## 3. Fermion (parked)
 
 Not required. Without `FERMION_API_KEY` lessons play external video URLs and labs show a
-placeholder. A live session then needs a Google Meet, Zoom or Microsoft Teams link typed in when
+placeholder. A live session needs a Google Meet, Zoom or Microsoft Teams link typed in when
 it is scheduled (`src/lib/meeting-link.ts`); it cannot be scheduled without one. If the webhook is ever configured, set
 `FERMION_WEBHOOK_SECRET`; see [ADR 0011](../decisions/0011-fermion-parked.md).
 
@@ -193,6 +193,9 @@ message that should go out throws and is reported to Sentry; its body is never l
 7. Google sign-in does not work on a preview address, because Google accepts no wildcard redirect
    URI. Use email and password there.
 
+A build of `dev` or `prod` stops with "BUILD STOPPED" while its database is behind the code
+(section 13). The site that is already up stays up.
+
 Every push to a branch then builds a preview, and Vercel comments the link on the pull request
 (`src/lib/vercel-build-env.ts`). Previews apply the same authorisation as production, so review
 dashboards with seeded accounts, one per role.
@@ -208,7 +211,8 @@ shows 200 in the Vercel logs.
 ## 8. Launch
 
 1. Move the team to Pro and change the sweep to `*/10 * * * *`.
-2. Create the production Supabase project (section 1) and point Production at it.
+2. Create the production Supabase project (section 1), fill it with the workflow (section 13), and
+   point Production at it.
 3. Add the custom domain, set `NEXT_PUBLIC_APP_URL` to it and redeploy. The value is fixed at
    build time.
 4. Update the addresses registered elsewhere: the Razorpay webhook URL and the Google redirect
@@ -299,6 +303,111 @@ Check these before the repository becomes public, and again after any transfer o
   [`SECURITY.md`](../../SECURITY.md) sends people to; secret scanning and push protection on.
 - Actions in `.github/workflows/` are pinned to a full commit SHA with the version in a comment.
   Keep it so when updating one.
+
+## 13. Database changes
+
+A merge never changes a hosted database. It starts the "DB migrate" run
+(`.github/workflows/db-migrate.yml`), which waits for the owner. Why:
+[ADR 0020](../decisions/0020-merge-and-migration-rules.md).
+
+What happens after a merge that adds a migration:
+
+1. Vercel starts a build and stops it with "BUILD STOPPED. The database is waiting for…". This is
+   expected. The site that is already up stays up.
+2. GitHub emails the owner that "DB migrate" waits for a review. Open the run and read the summary: it
+   lists the migrations to be applied.
+3. Press **Review deployments**, tick the environment, press **Approve and deploy**. Press **Reject** if
+   anything looks wrong; nothing has changed.
+4. When the run is green, it asks Vercel to build again, and the new site goes live.
+
+One run per database goes at a time, and an unanswered one holds back the next. Reject it if it is
+out of date. A merge without a migration ends in seconds and asks nothing.
+
+### Connect a database
+
+Do this for practice now, with the first value of each pair, and again for production at launch.
+
+| | Practice | Production |
+|---|---|---|
+| Branch | `dev` | `prod` |
+| GitHub environment | `database-dev` | `database-prod` |
+| Repository variable | `DATABASE_PROJECT_REF_DEV` | `DATABASE_PROJECT_REF_PROD` |
+
+1. In Supabase, finish steps 1 to 3 of section 1, including the two `alter role` time limits.
+2. In Supabase, press **Connect** at the top and copy the **Session pooler** address: it has
+   `pooler.supabase.com` and port `5432`. The "Direct connection" address does not work, because GitHub's
+   machines have no IPv6. Put the database password in place of `[YOUR-PASSWORD]`. A password of only
+   letters and digits avoids encoding problems.
+3. In GitHub, Settings → Environments → **New environment**. Type the environment name from the table and
+   press **Configure environment**. Then:
+   - Tick **Required reviewers**, add yourself. Leave **Prevent self-review** off, or you cannot approve
+     a run you started. Untick **Allow administrators to bypass configured protection rules**. Press
+     **Save protection rules**.
+   - Under **Deployment branches and tags** choose **Selected branches and tags**, press **Add deployment
+     branch or tag rule**, type the branch from the table, press **Add rule**.
+   - Under **Environment secrets** add `DIRECT_URL`: the address from step 2.
+   - Once the Vercel project exists: in Vercel, Settings → Git → **Deploy Hooks**, create one for the same
+     branch. Add its address here as the environment secret `VERCEL_DEPLOY_HOOK_URL`. It works like a
+     password. Until then, redeploy in Vercel by hand after a run.
+4. Never add `DIRECT_URL` under Settings → Secrets and variables → Actions → **Repository secrets**.
+   GitHub would hand it to an environment that lacks its own. The run checks for this and refuses.
+5. Last, because it switches the workflow on: Settings → Secrets and variables → Actions →
+   **Variables** → **New repository variable**. Use the name from the table; the value is the project
+   reference, the 20 characters after `postgres.` in the address. It is not a secret.
+6. First run: Actions → **DB migrate** → **Run workflow** → choose the branch → **Run workflow**. The
+   summary lists every migration, `0_init` first. Approve it.
+7. When it is green, continue with step 5 of section 1.
+
+Start a run by hand the same way whenever a database was replaced by a new, empty one. If you reset the
+database password, change `DIRECT_URL` here and both addresses in Vercel.
+
+### When a migration fails
+
+The run is red at "Apply migrations". There is no hurry: Vercel does not put the new code live, and
+the current site keeps running on the old code. A red run at an earlier step changed nothing; its
+message says what to correct.
+
+A failed migration can be **half applied**. Postgres keeps the statements before the failing one unless
+the file is one transaction (`BEGIN;` … `COMMIT;`). Prisma records the failure and refuses every later run
+until a person has resolved it.
+
+1. Open the run and copy the error under "Apply migrations". The log is public. If the error shows
+   someone's data, delete the log (the run's **…** menu → **Delete all logs**) after copying it.
+2. In the Supabase SQL editor, run this. It only reads:
+
+   ```sql
+   select migration_name, started_at, finished_at, rolled_back_at, logs
+   from _prisma_migrations order by started_at desc limit 5;
+   ```
+
+   The failed one has no `finished_at` and no `rolled_back_at`.
+3. Give both to a developer or an agent session. They compare the migration file with the database and
+   propose one of these; you approve the exact SQL before anyone runs it:
+   - **Undo, then try again.** Undo by hand what was applied, then run
+     `pnpm exec prisma migrate resolve --rolled-back <name>`. If existing data caused the failure, correct
+     the data and leave the file alone. If only a change to the file can help, stop: a merged
+     migration is not edited ([ADR 0020](../decisions/0020-merge-and-migration-rules.md)), so an exception
+     is your decision, and never possible once another database has applied it.
+   - **Finish it.** Run the remaining statements by hand, then
+     `pnpm exec prisma migrate resolve --applied <name>`.
+4. Start "DB migrate" by hand and approve it.
+
+A practice database without anything worth keeping has a simpler way: create a new Supabase project and
+connect it as above.
+
+Never:
+
+- press **Re-run** hoping it passes, or **Cancel** a run that is applying migrations;
+- mark a migration as applied or rolled back without comparing it with the database first;
+- edit `_prisma_migrations` by hand;
+- run `prisma db push`, `prisma migrate reset` or `prisma migrate dev` on a hosted database;
+- edit or delete a migration that was applied;
+- remove the required reviewer or the build check to get a release out.
+
+Sources: [Prisma, failed migrations](https://www.prisma.io/docs/orm/v7/prisma-migrate/workflows/patching-and-hotfixing#failed-migration),
+[GitHub, environments](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments),
+[Vercel, deploy hooks](https://vercel.com/docs/deploy-hooks),
+[Supabase, connection addresses](https://supabase.com/docs/guides/database/connecting-to-postgres).
 
 ## Known boundaries
 

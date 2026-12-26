@@ -137,7 +137,9 @@ export const submitMilestone = authActionClient
       const attemptNo = (latest?.attemptNo ?? 0) + 1;
       if (attemptNo > attemptsAllowed(run)) {
         throw new ActionError(
-          "You've handed in this step as often as you can. Contact support: our team can allow one more review, and with it more attempts.",
+          selfCheck
+            ? "You've handed in this step as often as you can. What you handed in last counts."
+            : "You've handed in this step as often as you can. Contact support: our team can allow one more review, and with it more attempts.",
         );
       }
       const { steps, plan } = await loadRunProgress(tx, run);

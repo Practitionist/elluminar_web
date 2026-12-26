@@ -20,7 +20,7 @@ The existing project holds no customer data, and its schema is one that the rewr
 
 1. Create the Supabase project in `ap-south-1`. Confirm the Data API is switched off in its settings.
 2. Set `DATABASE_URL` (transaction pooler, port 6543) and `DIRECT_URL` (session pooler, port 5432) on the hosting provider.
-3. Run `pnpm db:deploy`, then the seed with `SEED_SCOPE=reference` and `SEED_ALLOW_REMOTE_TARGET=postgres.<project-ref>@<pooler host>:5432/postgres`. The commercial values come from the owner's Notion workspace (Elluminar / Business Model & Pricing). The full steps are in the [deployment runbook](../deployment/01-deployment-runbook.md).
+3. Apply the migrations with the "DB migrate" workflow ([0020](0020-merge-and-migration-rules.md)), then run the seed with `SEED_SCOPE=reference` and `SEED_ALLOW_REMOTE_TARGET=postgres.<project-ref>@<pooler host>:5432/postgres`. The commercial values come from the owner's Notion workspace (Elluminar / Business Model & Pricing). The full steps are in the [deployment runbook](../deployment/01-deployment-runbook.md).
 4. Add the `schema-approved` label to the pull request.
 
 ## Rejected

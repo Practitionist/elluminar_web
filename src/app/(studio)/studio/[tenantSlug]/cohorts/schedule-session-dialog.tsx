@@ -83,7 +83,7 @@ export function ScheduleSessionDialog({
           </div>
           <div className="space-y-2">
             <Label htmlFor="joinUrl">Meeting link</Label>
-            <Input id="joinUrl" name="joinUrl" type="url" placeholder="Google Meet, Zoom or Teams link" />
+            <Input id="joinUrl" name="joinUrl" type="url" required placeholder="Google Meet, Zoom or Teams link" />
             <p className="text-xs text-muted-foreground">{FREE_MEET_HINT}</p>
           </div>
           <Button type="submit" disabled={isPending} className="w-full rounded-full">

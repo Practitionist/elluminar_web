@@ -73,7 +73,7 @@ The word people read, and the name the code keeps. Roles are defined in
 |---|---|---|---|
 | LMS-01 | Entitlement is enforced on every course sub-route and action: quiz, assignment, resource, discussion | 1 | Built; the shared rule is `accessGrantingEnrollmentWhere` |
 | LMS-02 | A catalogue licence with an empty allow-list grants nothing | 1 | Met (`src/lib/commerce/entitlements.ts`) |
-| LMS-03 | Live sessions can use an external meeting link | 1 | Partly built: Google Meet, Zoom and Teams links, calendar entries, rescheduling and cancelling; the link still disappears from the learner home when the session starts (old#53) |
+| LMS-03 | Live sessions can use an external meeting link | 1 | Built: Google Meet, Zoom and Teams links, calendar entries, rescheduling and cancelling; joining goes through `/join/<id>`, which checks access, from 15 minutes before until the end. Reminder emails are sent; no attendance, and nothing records classes yet |
 | LMS-04 | Quizzes, assignments with file submissions, grading queue, completion gates before a credential | 1 | Built |
 
 ### Projects and mentoring

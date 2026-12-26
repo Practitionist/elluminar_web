@@ -8,6 +8,7 @@ const NAV: NavSection[] = [
   {
     items: [
       { href: "/learn", label: "Home", icon: "home", exact: true },
+      { href: "/learn/classes", label: "Live classes", icon: "cohorts" },
       { href: "/learn/projects", label: "My projects", icon: "projects" },
       { href: "/learn/programs", label: "My programs", icon: "programs" },
       { href: "/learn/community", label: "Community", icon: "community" },

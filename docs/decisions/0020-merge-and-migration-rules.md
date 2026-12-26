@@ -18,7 +18,12 @@ The owner asked for the rules already used in Familiarise, a sister product of t
   already on `dev` is never edited. The one exception, under the `schema-approved` label, is
   correcting `0_init` while no hosted database exists.
 - **Applying them:** merging changes no hosted database. A workflow applies pending migrations only
-  after the owner approves the run. That workflow is planned with the first hosted database.
+  after the owner approves the run: `.github/workflows/db-migrate.yml`, one GitHub environment per
+  database. It does nothing until a database is connected. The steps are in the
+  [deployment runbook](../deployment/01-deployment-runbook.md), section 13.
+- **The site waits for its database:** a Vercel build of `dev` or `prod` stops while its database lacks a
+  migration the code needs (`scripts/ci/database-ready.mts`), and a deploy hook builds it again after
+  the run. Pull request previews are not checked and never migrate.
 - **Releases:** `dev` to `prod` needs the owner's go-ahead each time.
 
 ## Alternatives
@@ -29,6 +34,8 @@ The owner asked for the rules already used in Familiarise, a sister product of t
 
 ## Consequences
 
+- A pull request preview that needs its own new migration builds, but its new screens fail until the
+  migration is merged and approved.
 - GitHub can require the checks only on a public repository or a paid plan. Until then the
   orchestrating session enforces them by hand.
 - A schema change without a migration fails the drift check in the `integration` job.

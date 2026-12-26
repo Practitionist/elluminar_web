@@ -1,3 +1,5 @@
+import Link from "next/link";
+
 import {
   KickoffActions,
   KickoffLinkDialog,
@@ -47,10 +49,18 @@ const STATUS_TONE: Record<string, PillTone> = {
 
 const HEAD = "text-xs font-bold uppercase text-muted-foreground";
 
-export default async function AdminProjectsPage() {
+const FAILED_PER_PAGE = 20;
+
+export default async function AdminProjectsPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ failedPage?: string | string[] }>;
+}) {
   await requirePlatformAdmin();
+  const asked = Number((await searchParams).failedPage);
+  const failedPage = Number.isInteger(asked) && asked > 1 && asked <= 10_000 ? asked : 1;
   const now = new Date();
-  const [runs, failedRuns, mentors] = await Promise.all([
+  const [runs, failedRows, mentors] = await Promise.all([
     db.projectInstance.findMany({
       where: { status: { in: UNFINISHED_RUN_STATUSES } },
       orderBy: { createdAt: "asc" },
@@ -87,8 +97,10 @@ export default async function AdminProjectsPage() {
     }),
     db.projectInstance.findMany({
       where: { status: "FAILED" },
-      orderBy: { completedAt: "desc" },
-      take: 20,
+      orderBy: [{ completedAt: "desc" }, { id: "desc" }],
+      skip: (failedPage - 1) * FAILED_PER_PAGE,
+      // One more than shown, to know whether there is an older page.
+      take: FAILED_PER_PAGE + 1,
       select: {
         id: true,
         completedAt: true,
@@ -107,6 +119,7 @@ export default async function AdminProjectsPage() {
     }),
   ]);
 
+  const failedRuns = failedRows.slice(0, FAILED_PER_PAGE);
   const rows = runs.map((run) => {
     // As `loadRunProgress`, from the one query above.
     const steps = run.project.milestones
@@ -306,11 +319,11 @@ export default async function AdminProjectsPage() {
           </Table>
         </div>
       )}
-      {failedRuns.length > 0 ? (
-        <section>
+      {failedRuns.length > 0 || failedPage > 1 ? (
+        <section id="failed">
           <h2 className="text-base font-extrabold">Did not pass</h2>
           <p className="text-muted-foreground mt-1 text-sm">
-            The latest 20. Allowing one more review opens the project again: the student fixes the
+            The latest first. Allowing one more review opens the project again: the student fixes the
             work and the mentor marks it once more.
           </p>
           <div className="mt-3 space-y-2">
@@ -329,10 +342,22 @@ export default async function AdminProjectsPage() {
                 <GrantReviewRoundButton
                   projectInstanceId={run.id}
                   extraReviews={run.extraReviews}
+                  failed
                 />
               </div>
             ))}
           </div>
+          <nav
+            aria-label="Pages of projects that did not pass"
+            className="mt-3 flex gap-4 text-sm font-semibold"
+          >
+            {failedPage > 1 ? (
+              <Link href={`/admin/projects?failedPage=${failedPage - 1}#failed`}>Newer</Link>
+            ) : null}
+            {failedRows.length > FAILED_PER_PAGE ? (
+              <Link href={`/admin/projects?failedPage=${failedPage + 1}#failed`}>Older</Link>
+            ) : null}
+          </nav>
         </section>
       ) : null}
     </div>
