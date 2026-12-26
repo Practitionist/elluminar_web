@@ -14,11 +14,8 @@ import {
   vacancyIsOverdue,
   vacantSince,
 } from "@/lib/learning/project-runs";
+import { notifyStaffDaily } from "@/lib/observability/staff-notice";
 import { createRunReporter } from "@/lib/observability/throttled-capture";
-
-const STAFF_TITLE = "Projects need a mentor";
-/** A little under a day, so a schedule that drifts still reminds daily and a repeated run does not. */
-const STAFF_REMINDER_GAP_MS = 20 * 3_600_000;
 
 /** The audit row that says the learner was told, which keeps it to once per vacancy. */
 const REFUND_OPENED = "project.mentor_vacancy.refund_opened";
@@ -55,31 +52,17 @@ export async function remindAboutVacancies(now = new Date()) {
 }
 
 async function remindStaff(waits: Array<{ since: Date }>, now: Date): Promise<number> {
-  const staff = await db.user.findMany({
-    where: {
-      role: "ADMIN",
-      erasedAt: null,
-      notifications: {
-        none: {
-          title: STAFF_TITLE,
-          createdAt: { gt: new Date(now.getTime() - STAFF_REMINDER_GAP_MS) },
-        },
-      },
-    },
-    select: { id: true },
-  });
   const longest = Math.max(...waits.map((w) => now.getTime() - w.since.getTime()));
   const days = Math.floor(longest / DAY_MS);
-  const { count } = await db.notification.createMany({
-    data: staff.map(({ id }) => ({
-      userId: id,
-      category: "MENTOR" as const,
-      title: STAFF_TITLE,
+  return notifyStaffDaily(
+    {
+      category: "MENTOR",
+      title: "Projects need a mentor",
       body: `In progress without a mentor: ${waits.length}. Longest wait: ${days} ${days === 1 ? "day" : "days"}. After ${MENTOR_VACANCY_REFUND_DAYS} days the learner may choose a full refund.`,
       actionUrl: "/admin/projects",
-    })),
-  });
-  return count;
+    },
+    now,
+  );
 }
 
 /** Everything is read again under the run's lock: a mentor may have been assigned meanwhile. */
