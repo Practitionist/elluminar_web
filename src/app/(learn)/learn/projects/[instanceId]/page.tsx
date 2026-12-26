@@ -23,6 +23,7 @@ import {
   vacantSince,
   workNotOpenReason,
 } from "@/lib/learning/project-runs";
+import { paymentEnded, paymentSelect } from "@/lib/learning/reopen";
 import { attemptsAllowed, isStepDone, loadRunProgress } from "@/lib/learning/review-rounds";
 import { isStorageConfigured } from "@/lib/storage";
 import { parseUuidParam } from "@/lib/route-params";
@@ -105,7 +106,8 @@ export default async function ProjectWorkspacePage({
           },
         },
       },
-      orderItem: { select: { id: true, totalMinor: true } },
+      ...paymentSelect,
+      orderItem: { select: { id: true, totalMinor: true, fulfillmentStatus: true } },
       mentorAssignments: {
         include: { mentorProfile: { include: { user: { select: { name: true } } } } },
       },
@@ -141,7 +143,9 @@ export default async function ProjectWorkspacePage({
   // The same rule `submitMilestone` applies: the work stays as it was while it is marked again.
   const markedAgain = appeal?.status === "ACCEPTED" && isStartedRun(instance.status);
   const appealUntil =
-    verdict?.completedAt && appealBlocker(instance, verdict, now) === null
+    verdict?.completedAt &&
+    appealBlocker(instance, verdict, now) === null &&
+    !paymentEnded(instance, now)
       ? appealDeadline(verdict.completedAt)
       : null;
   const credential = instance.credentials.find((c) => !c.revokedAt) ?? instance.credentials[0];
@@ -250,13 +254,18 @@ export default async function ProjectWorkspacePage({
               )}
             </>
           )}
-          {appealUntil ? (
+          {appealUntil && refundOpen ? (
+            <p className="text-muted-foreground mt-3 text-sm">
+              We decide your refund first. If it&apos;s declined, you can still appeal the final
+              marking until {formatIstDate(appealUntil)}.
+            </p>
+          ) : appealUntil ? (
             <AppealForm projectInstanceId={instance.id} until={formatIstDate(appealUntil)} />
           ) : null}
           {appeal?.status === "OPEN" ? (
             <p className="mt-3 text-sm">
               You appealed this final marking. Our team will decide, and you&apos;ll get a
-              notification.
+              notification.{refundOpen ? " We decide your refund first." : ""}
             </p>
           ) : null}
           {appeal?.status === "DECLINED" ? (

@@ -180,10 +180,28 @@ describe("the public page", () => {
     expect(await db.consentRecord.count({ where: { purpose: "MENTOR_NAME_PUBLIC" } })).toBe(2);
   });
 
-  it("a private project keeps its brief to itself", async () => {
+  it("shows the brief only while the project's own page is open to the public", async () => {
     const ctx = await passed();
-    await db.project.update({ where: { id: ctx.project.id }, data: { visibility: "PRIVATE" } });
-    expect((await ctx.view()).project!.brief).toBe("");
+    const brief = async () => (await ctx.view()).project!.brief;
+    const set = (data: Parameters<typeof db.project.update>[0]["data"]) =>
+      db.project.update({ where: { id: ctx.project.id }, data });
+    await set({ visibility: "TENANT_ONLY" });
+    expect(await brief()).toBe("The brief");
+    await set({ visibility: "PRIVATE" });
+    expect(await brief()).toBe("");
+    await set({ visibility: "MARKETPLACE", status: "DRAFT" });
+    expect(await brief()).toBe("");
+    await set({ status: "PUBLISHED" });
+    await db.organization.update({ where: { id: ctx.tenant.id }, data: { status: "SUSPENDED" } });
+    expect(await brief()).toBe("");
+  });
+
+  it("does not name a holder whose account was erased", async () => {
+    const ctx = await passed();
+    await db.user.update({ where: { id: ctx.learner.id }, data: { erasedAt: new Date() } });
+    const view = await ctx.view();
+    expect(view.holderName).toBe("Name removed");
+    expect(JSON.stringify(view)).not.toContain(ctx.learner.name);
   });
 
   it("a revoked credential says so without the reason or the scores; a refund is named", async () => {
@@ -352,6 +370,102 @@ describe("an appeal", () => {
     expect((await theAppeal()).status).toBe("OPEN");
   });
 
+  it("the person who gave the marking does not decide the appeal", async () => {
+    const ctx = await appealed();
+    const second = await anotherMentor();
+    // The same person is a mentor and staff: signed in as staff, with the mentor's own account.
+    const marker = await createUser({ role: "admin" });
+    const other = await ready();
+    await db.mentorProfile.update({ where: { id: other.profile.id }, data: { userId: marker.id } });
+    await mark(other, "FAIL", { by: marker });
+    await appeal(other);
+    const { id } = await db.verdictAppeal.findFirstOrThrow({
+      where: { projectReview: { projectInstanceId: other.instance.id } },
+    });
+    actAs(marker);
+    const note = "The tests were read and did not run.";
+    const results = [
+      await decideAppeal({ decision: "DECLINED", appealId: id, note }),
+      await decideAppeal({ decision: "ACCEPTED", appealId: id, mentorProfileId: second.profile.id }),
+    ];
+    for (const r of results) expect(r?.serverError).toContain("You gave this final marking");
+    expect(await db.verdictAppeal.count({ where: { status: "OPEN" } })).toBe(2);
+    const fine = await decideAppeal({ decision: "DECLINED", appealId: ctx.appealId, note });
+    expect(fine?.serverError).toBeUndefined();
+  });
+
+  it("work that was sent back can pass after an accepted appeal", async () => {
+    const ctx = await ready();
+    await db.milestoneSubmission.updateMany({ data: { status: "CHANGES_REQUESTED" } });
+    await db.projectInstance.update({
+      where: { id: ctx.instance.id },
+      data: { dueAt: new Date(Date.now() - DAY) },
+    });
+    await mark(ctx, "FAIL");
+    await appeal(ctx);
+    const second = await anotherMentor();
+    const accepted = await accept({ ...ctx, appealId: (await theAppeal()).id }, second.profile.id);
+    expect(accepted?.serverError).toBeUndefined();
+    expect((await mark(ctx, "PASS", { by: second.user }))?.serverError).toBeUndefined();
+    expect((await reload(ctx)).status).toBe("PASSED");
+  });
+
+  it("work never handed in is not marked again: staff decline and allow another review", async () => {
+    const ctx = await ready();
+    await db.milestoneSubmission.deleteMany();
+    await db.projectInstance.update({
+      where: { id: ctx.instance.id },
+      data: { dueAt: new Date(Date.now() - DAY) },
+    });
+    await mark(ctx, "FAIL");
+    await appeal(ctx);
+    const appealId = (await theAppeal()).id;
+    const second = await anotherMentor();
+    const refused = await accept({ ...ctx, appealId }, second.profile.id);
+    expect(refused?.serverError).toMatch(/never handed in.*M1.*Allow one more review/);
+    expect((await theAppeal()).status).toBe("OPEN");
+    expect((await reload(ctx)).status).toBe("FAILED");
+
+    const note = "Step M1 was never handed in. You get another review to finish it.";
+    const declined = await decideAppeal({ decision: "DECLINED", appealId, note });
+    expect(declined?.serverError).toBeUndefined();
+    const granted = await grantReviewRound({ projectInstanceId: ctx.instance.id, extraReviews: 0 });
+    expect(granted?.serverError).toBeUndefined();
+    actAs(ctx.learner);
+    const handedIn = await submitMilestone({
+      projectInstanceId: ctx.instance.id,
+      milestoneId: ctx.milestone.id,
+      notes: "Here it is.",
+    });
+    expect(handedIn?.serverError).toBeUndefined();
+  });
+
+  it("is not asked once the payment was taken back, or while a refund is open", async () => {
+    const ctx = await ready();
+    await mark(ctx, "FAIL");
+    const paid = (fulfillmentStatus: "REFUNDED" | "FULFILLED") =>
+      db.orderItem.update({ where: { id: ctx.item.id }, data: { fulfillmentStatus } });
+    await paid("REFUNDED");
+    expect((await appeal(ctx))?.serverError).toContain("refunded or has ended");
+    await paid("FULFILLED");
+    const payment = await db.payment.findFirstOrThrow({ where: { orderId: ctx.item.orderId } });
+    const refund = await db.refund.create({
+      data: {
+        paymentId: payment.id,
+        orderItemId: ctx.item.id,
+        kind: "ITEM",
+        amountMinor: ctx.item.totalMinor,
+        currency: "INR",
+        reason: "OTHER",
+        status: "REQUESTED",
+        requestedById: ctx.learner.id,
+      },
+    });
+    expect((await appeal(ctx))?.serverError).toContain("we decide that first");
+    await db.refund.update({ where: { id: refund.id }, data: { status: "REJECTED" } });
+    expect((await appeal(ctx))?.serverError).toBeUndefined();
+  });
+
   it("the database keeps a decision, and refuses an appeal of anything but a failed marking", async () => {
     const ctx = await appealed();
     actAs(ctx.admin);
@@ -365,6 +479,13 @@ describe("an appeal", () => {
     await expect(
       db.verdictAppeal.update({ where, data: { status: "ACCEPTED" } }),
     ).rejects.toSatisfy(refused(/final/));
+    await expect(
+      db.verdictAppeal.update({ where, data: { decisionNote: "Another reason." } }),
+    ).rejects.toSatisfy(refused(/final/));
+    // The student's own words can be blanked for an erasure request.
+    await expect(
+      db.verdictAppeal.update({ where, data: { reason: "" } }),
+    ).resolves.toMatchObject({ reason: "" });
     await expect(db.verdictAppeal.delete({ where })).rejects.toSatisfy(refused(/not allowed/));
 
     const pass = await ready();

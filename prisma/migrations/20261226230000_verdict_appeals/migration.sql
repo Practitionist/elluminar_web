@@ -57,8 +57,8 @@ BEGIN
     RAISE EXCEPTION 'DELETE on verdict_appeals is not allowed' USING ERRCODE = 'restrict_violation';
   END IF;
   IF TG_OP = 'UPDATE' AND (NEW."project_review_id" <> OLD."project_review_id" OR (OLD."status" <> 'OPEN' AND
-       (NEW."status", NEW."decided_at", NEW."decided_by_id") IS DISTINCT FROM
-       (OLD."status", OLD."decided_at", OLD."decided_by_id"))) THEN
+       (NEW."status", NEW."decided_at", NEW."decided_by_id", NEW."decision_note") IS DISTINCT FROM
+       (OLD."status", OLD."decided_at", OLD."decided_by_id", OLD."decision_note"))) THEN
     RAISE EXCEPTION 'a decided appeal is final' USING ERRCODE = 'restrict_violation';
   END IF;
   IF TG_OP = 'INSERT' AND NOT EXISTS (

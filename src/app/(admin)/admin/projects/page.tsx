@@ -59,7 +59,7 @@ export default async function AdminProjectsPage({
 }: {
   searchParams: Promise<{ failedPage?: string | string[] }>;
 }) {
-  await requirePlatformAdmin();
+  const { user: staff } = await requirePlatformAdmin();
   const asked = Number((await searchParams).failedPage);
   const failedPage = Number.isInteger(asked) && asked > 1 && asked <= 10_000 ? asked : 1;
   const now = new Date();
@@ -249,19 +249,28 @@ export default async function AdminProjectsPage({
                   </p>
                   <p className="text-muted-foreground whitespace-pre-line">{review.summary}</p>
                 </div>
-                <AppealDecision
-                  appealId={id}
-                  mentors={mentors.map((m) => ({
-                    id: m.id,
-                    label: mentorLabel(m),
-                    blocked: mentorBlocker({
-                      mentor: m,
-                      activeRuns: m._count.assignments,
-                      run: review.projectInstance,
-                      appealedReviewerId: review.reviewerId,
-                    }),
-                  }))}
-                />
+                {/* The same rule `decideAppeal` applies. */}
+                {[review.reviewerId, review.projectInstance.userId].includes(staff.id) ? (
+                  <p className="font-medium">
+                    {review.reviewerId === staff.id
+                      ? "You gave this final marking, so someone else on the team has to decide."
+                      : "This is your own appeal, so someone else on the team has to decide."}
+                  </p>
+                ) : (
+                  <AppealDecision
+                    appealId={id}
+                    mentors={mentors.map((m) => ({
+                      id: m.id,
+                      label: mentorLabel(m),
+                      blocked: mentorBlocker({
+                        mentor: m,
+                        activeRuns: m._count.assignments,
+                        run: review.projectInstance,
+                        appealedReviewerId: review.reviewerId,
+                      }),
+                    }))}
+                  />
+                )}
               </div>
             ))}
           </div>

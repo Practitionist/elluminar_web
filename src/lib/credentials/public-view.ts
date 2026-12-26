@@ -1,5 +1,6 @@
 import "server-only";
 
+import { isPublicItem } from "@/lib/catalog-visibility";
 import { hasConsent } from "@/lib/consent";
 import { issuerLine } from "@/lib/credentials/issuer-line";
 import { REFUND_REVOKE_REASON } from "@/lib/credentials/revoke";
@@ -38,6 +39,7 @@ export async function loadPublicCredential(code: string) {
       verificationCode: true,
       kind: true,
       holderName: true,
+      user: { select: { erasedAt: true } },
       title: true,
       issuerName: true,
       coBrandPartnerName: true,
@@ -50,7 +52,13 @@ export async function loadPublicCredential(code: string) {
         select: {
           brief: true,
           includedReviews: true,
-          project: { select: { visibility: true } },
+          project: {
+            select: {
+              status: true,
+              visibility: true,
+              organization: { select: { status: true } },
+            },
+          },
           projectReviews: {
             where: { decision: "PASS", ...currentVerdictWhere("MENTOR_FINAL") },
             take: 1,
@@ -84,7 +92,8 @@ export async function loadPublicCredential(code: string) {
   const base = {
     code: credential.verificationCode,
     kind: credential.kind,
-    holderName: credential.holderName,
+    // The copy made at issue outlives the account, so an erased holder is not named from it.
+    holderName: credential.user.erasedAt ? "Name removed" : credential.holderName,
     title: credential.title,
     issuerName: credential.issuerName,
     issuer: issuerLine(credential.issuerName, credential.coBrandPartnerName),
@@ -120,8 +129,11 @@ export async function loadPublicCredential(code: string) {
     revoked: null,
     grade: showScores ? overall : null,
     project: {
-      // Its own page shows the brief to anyone with the link, unless the project is private.
-      brief: run.project.visibility !== "PRIVATE" ? shortBrief(run.brief) : "",
+      // Only while the project's own page, which shows the brief, is open to anyone with its link.
+      brief:
+        run.project.status === "PUBLISHED" && isPublicItem(run.project)
+          ? shortBrief(run.brief)
+          : "",
       includedReviews: run.includedReviews,
       markedAt: verdict?.completedAt ?? null,
       mentorName: mayName ? (verdict?.reviewer?.name ?? null) : null,

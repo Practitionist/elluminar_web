@@ -10,11 +10,16 @@ import { lockRun } from "@/lib/learning/project-runs";
  * the same order (licence, order item, mentor, run) and refuse a run whose payment was taken back.
  */
 
-const include = {
-  project: { select: { title: true, tier: true, defenseRequired: true } },
+/** What `paymentEnded` reads of a run. */
+export const paymentSelect = {
   orderItem: { select: { fulfillmentStatus: true } },
   orgLicense: { select: { status: true, endsAt: true } },
   programEnrollment: { select: { status: true, licenseSeat: { select: { status: true } } } },
+} satisfies Prisma.ProjectInstanceSelect;
+
+const include = {
+  project: { select: { title: true, tier: true, defenseRequired: true } },
+  ...paymentSelect,
 } satisfies Prisma.ProjectInstanceInclude;
 
 type ReopenableRun = Prisma.ProjectInstanceGetPayload<{ include: typeof include }>;
