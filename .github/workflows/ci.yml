@@ -16,8 +16,9 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # Schema freeze (old#43): the schema is frozen from the first real customer data. Before and
-  # after that, a PR touching prisma/ fails unless it carries the `schema-approved` label.
+  # A migration already on the base branch is never edited: a database that has applied it would not
+  # notice. New folders pass; the integration job checks they produce exactly the schema. The
+  # `schema-approved` label allows correcting `0_init` while no hosted database exists.
   schema-freeze:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
@@ -28,16 +29,15 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Block unapproved schema changes
+      - name: Block edits to existing migrations
         env:
           HAS_APPROVAL: ${{ contains(github.event.pull_request.labels.*.name, 'schema-approved') }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
-          CHANGED=$(git diff --name-only "$BASE_SHA"...HEAD -- 'prisma/schema.prisma' 'prisma/migrations/**')
+          CHANGED=$(git diff --name-only --no-renames --diff-filter=a "$BASE_SHA"...HEAD -- 'prisma/migrations/**')
           if [ -n "$CHANGED" ] && [ "$HAS_APPROVAL" != "true" ]; then
-            echo "::error::Schema changes need approval (old#43). This PR touches:"
+            echo "::error::These migrations are already on the base branch. Add a new migration instead:"
             echo "$CHANGED"
-            echo "::error::Add the 'schema-approved' label to override (additive-only, founder sign-off)."
             exit 1
           fi
           echo "Schema freeze check passed."
