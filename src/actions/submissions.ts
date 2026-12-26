@@ -88,7 +88,8 @@ export const requestMilestoneUpload = authActionClient
     if (!instance || instance.userId !== ctx.session.user.id) {
       throw new ActionError("Project not found.");
     }
-    if (!["IN_PROGRESS", "CHANGES_REQUESTED"].includes(instance.status)) {
+    // Steps the student checks alone can be handed in while the mentor reviews another.
+    if (!["IN_PROGRESS", "IN_REVIEW", "CHANGES_REQUESTED"].includes(instance.status)) {
       throw new ActionError("This project isn't accepting submissions right now.");
     }
     if (!isStorageConfigured()) {

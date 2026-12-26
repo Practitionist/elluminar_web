@@ -1,6 +1,7 @@
 import { StatCard } from "@/components/dashboard/stat-card";
 import { Pill } from "@/components/shared";
 import { requireStudioTenant } from "@/lib/auth/session";
+import { sellerCommissionBps } from "@/lib/commerce/commission";
 import { payoutPositions, SELLER_PAYOUT_WAIT_DAYS } from "@/lib/commerce/payout-eligibility";
 import { getPlatformSettings } from "@/lib/commerce/pricing";
 import { db } from "@/lib/db";
@@ -47,7 +48,7 @@ export default async function EarningsPage({
   const position = account
     ? (await payoutPositions(db, [account.id], new Date())).get(account.id)
     : undefined;
-  const commissionBps = tenant.commissionBps ?? (await getPlatformSettings()).defaultCommissionBps;
+  const commissionBps = sellerCommissionBps(tenant) ?? (await getPlatformSettings()).defaultCommissionBps;
 
   const totals = await db.orderItem.aggregate({
     where: { sellerOrganizationId: tenant.id, fulfillmentStatus: "FULFILLED" },
@@ -85,6 +86,12 @@ export default async function EarningsPage({
 
       <div>
         <div className="text-base font-extrabold">Ledger</div>
+        {tenant.isPlatform ? (
+          <p className="mt-1 text-xs font-semibold text-foreground">
+            These are the platform&apos;s own sales. They count as platform revenue, so there is
+            nothing to pay out here.
+          </p>
+        ) : null}
         <p className="mt-1 text-xs font-semibold text-muted-foreground">
           Commission: {(commissionBps / 100).toFixed(0)}% ({tenant.creatorPlan
             .toLowerCase()

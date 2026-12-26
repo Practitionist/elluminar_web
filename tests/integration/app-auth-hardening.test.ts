@@ -221,7 +221,9 @@ describe("EMBED lessons", () => {
 describe("submitProjectForReview", () => {
   it("is compare-and-swap: a published project stays published", async () => {
     const { tenant, owner } = await createTenant();
-    const rubric = await db.rubric.create({ data: { name: "Rubric" } });
+    const rubric = await db.rubric.create({
+      data: { name: "Rubric", criteria: { create: { name: "Works", weightBps: 10_000 } } },
+    });
     const project = await db.project.create({
       data: {
         organizationId: tenant.id,
@@ -244,6 +246,7 @@ describe("submitProjectForReview", () => {
         title: "M1",
         description: "",
         position: 0,
+        isReviewCheckpoint: true,
       },
     });
     await db.price.create({

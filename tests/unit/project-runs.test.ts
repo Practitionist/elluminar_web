@@ -166,10 +166,13 @@ describe("when work can be handed in and judged", () => {
     expect(workNotOpenReason({ mentorKickoffAt: null }, NOW)).toContain("isn't scheduled");
   });
 
-  it("a FAIL needs something handed in, or a due date that passed", () => {
-    expect(failNotAllowedReason({ dueAt: kickoff, submissions: 0 }, before)).toContain("12 Jan 2027");
-    expect(failNotAllowedReason({ dueAt: null, submissions: 0 }, before)).toContain("Nothing");
-    expect(failNotAllowedReason({ dueAt: kickoff, submissions: 1 }, before)).toBeNull();
-    expect(failNotAllowedReason({ dueAt: kickoff, submissions: 0 }, kickoff)).toBeNull();
+  it("a FAIL needs every step done, or a due date that passed", () => {
+    const stepsLeft = ["Load test"];
+    expect(failNotAllowedReason({ dueAt: kickoff, stepsLeft }, before)).toMatch(
+      /Load test.*12 Jan 2027/,
+    );
+    expect(failNotAllowedReason({ dueAt: null, stepsLeft }, before)).toContain("Load test");
+    expect(failNotAllowedReason({ dueAt: kickoff, stepsLeft: [] }, before)).toBeNull();
+    expect(failNotAllowedReason({ dueAt: kickoff, stepsLeft }, kickoff)).toBeNull();
   });
 });

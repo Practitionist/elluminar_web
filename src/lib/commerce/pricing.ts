@@ -2,6 +2,7 @@ import "server-only";
 
 import type { MentorLevel } from "@/generated/prisma/enums";
 import { db } from "@/lib/db";
+import { sellerCommissionBps } from "@/lib/commerce/commission";
 import { effectiveGstRateBps } from "@/lib/commerce/gst";
 import {
   isProjectComingSoon,
@@ -118,7 +119,7 @@ export async function assertPurchasable(target: {
   } else if (target.projectId) {
     const project = await db.project.findUnique({
       where: { id: target.projectId },
-      select: { ...select, id: true, tier: true, defenseRequired: true },
+      select: { ...select, tier: true, defenseRequired: true, includedReviews: true },
     });
     if (!project || !isPurchasable(project)) return "That project isn't available.";
     if (isProjectComingSoon(project)) return PROJECT_COMING_SOON_MESSAGE;
@@ -135,7 +136,7 @@ type ResolvedLine = PricedLineInput & {
   detail: string | null;
   sellerOrganizationId: string | null;
   priceId: string | null;
-  /** The seller's override; null means the platform default. */
+  /** `sellerCommissionBps`; null means the platform default. */
   commissionBps: number | null;
   refundWindowDays: number;
   refundableUntilKickoff: boolean;
@@ -143,6 +144,8 @@ type ResolvedLine = PricedLineInput & {
   cohortId?: string;
   projectId?: string;
   mentorLevel?: MentorLevel | null;
+  /** What the project is sold with; the price is judged against the same number of reviews. */
+  projectTerms?: { includedReviews: number; stepsVersion: number; rubricId: string };
 };
 
 /** A cart line that can no longer be bought. Checkout refuses while the cart holds one. */
@@ -184,7 +187,7 @@ export async function resolveCartPricing(
         detail: `Self-paced course · ${item.course.organization.displayName}`,
         sellerOrganizationId: item.course.organizationId,
         priceId: price.id,
-        commissionBps: item.course.organization.commissionBps,
+        commissionBps: sellerCommissionBps(item.course.organization),
         refundWindowDays: item.course.refundWindowDays,
         refundableUntilKickoff: false,
         courseId: item.courseId!,
@@ -203,7 +206,7 @@ export async function resolveCartPricing(
         detail: `Live cohort seat · starts ${item.cohort.startsAt.toLocaleDateString("en-IN", { dateStyle: "medium" })}`,
         sellerOrganizationId: item.cohort.course.organizationId,
         priceId: price.id,
-        commissionBps: item.cohort.course.organization.commissionBps,
+        commissionBps: sellerCommissionBps(item.cohort.course.organization),
         refundWindowDays: item.cohort.course.refundWindowDays,
         refundableUntilKickoff: false,
         cohortId: item.cohortId!,
@@ -231,11 +234,16 @@ export async function resolveCartPricing(
         detail: `${item.project.tier.toLowerCase()} project · mentor-reviewed${mentorLevel ? ` · ${mentorLevel.toLowerCase()} mentor` : ""}`,
         sellerOrganizationId: item.project.organizationId,
         priceId: price.id,
-        commissionBps: item.project.organization.commissionBps,
+        commissionBps: sellerCommissionBps(item.project.organization),
         refundWindowDays: 0,
         refundableUntilKickoff: item.project.refundableUntilKickoff,
         projectId: item.projectId!,
         mentorLevel,
+        projectTerms: {
+          includedReviews: item.project.includedReviews,
+          stepsVersion: item.project.stepsVersion,
+          rubricId: item.project.rubricId,
+        },
       });
     }
     // PLAN items are activated via the pricing page subscribe flow, not cart checkout.

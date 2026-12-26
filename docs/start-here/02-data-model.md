@@ -159,6 +159,21 @@ him off that day and assign Tara on 4 March. Arjun's assignment ends on 1 March 
 fees unchanged, Tara's starts with the current fee rates, the review that was waiting becomes hers, and
 Meera's due date moves by three days.
 
+**Steps, marking guides and what a run keeps.** A step is a `Milestone`. With `isReviewCheckpoint` a mentor
+reviews it; otherwise the student ticks it off. Steps and guides (`Rubric`) are never edited: saving writes a
+new set of steps under the next `version`, or a new rubric, and `Project.stepsVersion` and
+`Project.rubricId` name the current ones. Read a project's steps with that version, never all its milestones.
+A run copies `stepsVersion`, `rubricId`, `includedReviews` and `brief` when it is created (`runTerms`), from
+the order item when it was bought, and `loadRunSteps` reads its steps
+([ADR 0021](../decisions/0021-project-reviews-and-frozen-runs.md)).
+
+A `MilestoneSubmission` is IN_REVIEW, APPROVED or CHANGES_REQUESTED when it has a review of its own.
+SUBMITTED means that it has none: a self-check that is done, or work that waits for the final marking.
+
+For example, Meera starts a project with steps A and B and 2 reviews. A week later its author adds step C,
+changes the weights and includes 3 reviews. Meera still has A and B, the old weights and 2 reviews. Someone who
+buys after staff approve the change gets A, B and C.
+
 ## Reviews and verdicts
 
 - A review has a decision exactly when it is COMPLETED, and only one its kind allows: APPROVED or
@@ -169,8 +184,8 @@ Meera's due date moves by three days.
   A completed defense also names the live session it was held in.
 - An appeal is a new review with `supersedesReviewId`, and each review can be superseded once. The
   current verdict is the one nothing supersedes (`currentVerdictWhere`). A second mark
-  (`secondMarkOfId`) is by someone else and is never the verdict itself. No screen writes either
-  yet.
+  (`secondMarkOfId`) is by someone else and is never the verdict itself. The one appeal the application
+  writes is a final marking that staff allowed after a FAIL; no screen writes a second mark yet.
 - The due date of a review is `turnaroundTargetAt`.
 
 ## Credentials
@@ -213,6 +228,9 @@ Unique and partial-unique indexes on plain columns are declared in `prisma/schem
 | An access grant names exactly what its source is, one open grant per source, and a revoked one is final | `enrollment_grants_reference_matches_source`, `enrollment_grants_window_and_end` (SQL), partial uniques `enrollment_grants_open_*_key` (schema), triggers `enrollment_grants_*` (SQL) |
 | One unrevoked credential per course (per user), per project run, per program enrollment | Partial uniques `credentials_one_per_*_key` (schema) |
 | One run per order item, and one unwithdrawn run per program enrollment and project | Partial uniques `project_instances_one_per_*_key` (schema) |
+| A run's steps version, marking guide, included reviews and brief never change | Trigger `project_instances_terms_immutable` (SQL) |
+| A project includes 2 to 10 reviews; an order item names all of what a project was sold with, or none | `projects_included_reviews_range`, `order_items_project_terms` (SQL) |
+| At most one organization is the platform's own, and it sells | Partial unique `organizations_one_platform_key` (schema), `organizations_platform_sells` (SQL) |
 | One active primary mentor per project run | Partial unique `mentor_assignments_one_active_primary_key` (schema) |
 | One original PASS or FAIL verdict per run for final review and for defense; each review superseded and second-marked at most once | Partial unique `project_reviews_one_original_verdict_key`, uniques `project_reviews_superseded_once_key` and `project_reviews_second_marked_once_key` (schema) |
 | A review's decision matches its kind and status; a completed one is final | `project_reviews_*` CHECKs, triggers `project_reviews_guard` and `rubric_scores_guard` (SQL) |

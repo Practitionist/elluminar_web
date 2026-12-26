@@ -113,15 +113,15 @@ export function workNotOpenReason(
 }
 
 /**
- * Why a FAIL cannot be given yet, or null. There has to be something to judge: work that was handed
- * in, or a due date that passed without any.
+ * Why a FAIL cannot be given yet, or null. The final marking comes after the student has fixed the work,
+ * so it waits until every step is done (`isStepDone`) or the due date has passed.
  */
 export function failNotAllowedReason(
-  run: { dueAt: Date | null; submissions: number },
+  run: { dueAt: Date | null; stepsLeft: string[] },
   now: Date,
 ): string | null {
-  if (run.submissions > 0 || (run.dueAt !== null && run.dueAt <= now)) return null;
-  return `Nothing has been handed in yet. You can record a FAIL once there is work to judge${run.dueAt ? `, or after the due date, ${formatIstDateTime(run.dueAt)}` : ""}.`;
+  if (run.stepsLeft.length === 0 || (run.dueAt !== null && run.dueAt <= now)) return null;
+  return `These steps are not finished yet: ${run.stepsLeft.join(", ")}. You can record a FAIL once every step is done${run.dueAt ? `, or after the due date, ${formatIstDateTime(run.dueAt)}` : ""}.`;
 }
 
 export type ProjectRefundOption = "PRE_KICKOFF" | "MENTOR_UNAVAILABLE";

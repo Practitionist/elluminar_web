@@ -9,6 +9,7 @@ import { recordLicensePayment } from "@/actions/license";
 import { bulkEnrollSeats } from "@/actions/program";
 import { reviewMilestoneSubmission } from "@/actions/project-work";
 import { db } from "@/lib/db";
+import { runTerms } from "@/lib/learning/review-rounds";
 
 import { createCourse, createTenant, createUser, enrol, TEST_FEES } from "./support/fixtures";
 import { actAs } from "./support/session";
@@ -179,6 +180,7 @@ describe("milestone reviews", () => {
         userId: learner.id,
         source: "ADMIN_GRANT",
         status: instanceStatus,
+        ...runTerms(project),
         mentorKickoffAt: new Date(Date.now() - 86_400_000),
       },
     });

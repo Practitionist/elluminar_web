@@ -4,6 +4,7 @@ import { isProjectComingSoon } from "@/lib/commerce/project-availability";
 import { db } from "@/lib/db";
 import { grantCourseAccess } from "@/lib/learning/access-grants";
 import { isUnfinishedRun, UNFINISHED_RUN_STATUSES } from "@/lib/learning/project-runs";
+import { runTerms, runTermsSelect } from "@/lib/learning/review-rounds";
 
 import type { Prisma } from "@/generated/prisma/client";
 
@@ -50,7 +51,7 @@ export type FanoutResult = {
  * Locks the licences, in id order. Everything that hands out what a licence paid for takes this lock
  * first, then program cohorts, then the program enrolment, then the seat.
  */
-async function lockLicenses(tx: Tx, licenseIds: string[]) {
+export async function lockLicenses(tx: Tx, licenseIds: string[]) {
   for (const id of [...new Set(licenseIds)].sort()) {
     await tx.$queryRaw`SELECT "id" FROM "org_licenses" WHERE "id" = ${id}::uuid FOR UPDATE`;
   }
@@ -330,6 +331,8 @@ async function syncInTx(
                       title: true,
                       tier: true,
                       defenseRequired: true,
+                      status: true,
+                      ...runTermsSelect,
                     },
                   },
                 },
@@ -402,7 +405,8 @@ async function syncInTx(
             data: { orgLicenseId },
           });
         }
-      } else if (isProjectComingSoon(item.project)) {
+      } else if (isProjectComingSoon(item.project) || item.project.status === "DRAFT") {
+        // In DRAFT its author is changing it and staff have not approved the change.
         comingSoon.push({ id: item.projectId, title: item.project.title });
       } else if (!(await runAvailable(item.projectId))) {
         runsUsedUp.push({ id: item.projectId, title: item.project.title });
@@ -416,6 +420,7 @@ async function syncInTx(
             programEnrollmentId: pe.id,
             orgLicenseId,
             requestedMentorLevel: null,
+            ...runTerms(item.project),
           },
         });
         created += 1;

@@ -1,4 +1,5 @@
 import { db } from "@/lib/db";
+import { runTerms } from "@/lib/learning/review-rounds";
 
 import type { Prisma } from "@/generated/prisma/client";
 import type { MemberRole, OrgStatus, OrgType, PlatformRole } from "@/generated/prisma/enums";
@@ -212,8 +213,9 @@ export async function enrol(
 }
 
 /**
- * A project with one milestone, a run of it, and a mentor assigned at the test fees. Unless it is still
- * waiting for its kickoff, the run was kicked off ten days ago and was due yesterday.
+ * A published project with one step that a mentor reviews and two included reviews, a run of it, and a
+ * mentor assigned at the test fees. Unless it is still waiting for its kickoff, the run was kicked off
+ * ten days ago and was due yesterday.
  */
 export async function createProjectRun(opts: {
   organizationId: string;
@@ -230,8 +232,9 @@ export async function createProjectRun(opts: {
       title: `Project ${t}`,
       slug: `project-${t}`,
       tier: opts.tier ?? "SPRINT",
+      status: "PUBLISHED",
       summary: "A project",
-      brief: "",
+      brief: "The brief",
       durationWeeksMin: 1,
       durationWeeksMax: 2,
       mentorMinutesBudget: 240,
@@ -246,6 +249,7 @@ export async function createProjectRun(opts: {
       title: "M1",
       description: "",
       position: 0,
+      isReviewCheckpoint: true,
     },
   });
   const mentor = await createUser();
@@ -261,6 +265,7 @@ export async function createProjectRun(opts: {
       userId: opts.learnerId,
       source: "ADMIN_GRANT",
       status,
+      ...runTerms(project),
       ...(status === "PENDING_KICKOFF"
         ? {}
         : {
@@ -275,6 +280,22 @@ export async function createProjectRun(opts: {
     data: { projectInstanceId: instance.id, mentorProfileId: profile.id, ...TEST_FEES },
   });
   return { rubric, project, milestone, mentor, profile, instance, assignment };
+}
+
+/** The work of a run's only step, handed in for the final marking without a review of its own. */
+export function handInForFinal(ctx: {
+  instance: { id: string };
+  project: { id: string };
+  milestone: { id: string };
+}) {
+  return db.milestoneSubmission.create({
+    data: {
+      projectInstanceId: ctx.instance.id,
+      projectId: ctx.project.id,
+      milestoneId: ctx.milestone.id,
+      status: "SUBMITTED",
+    },
+  });
 }
 
 /** Replaces the user's active cart with exactly these course ids. */

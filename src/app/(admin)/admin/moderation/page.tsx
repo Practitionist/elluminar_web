@@ -32,7 +32,7 @@ export default async function ModerationPage() {
       orderBy: { updatedAt: "asc" },
       include: {
         organization: { select: { displayName: true, slug: true } },
-        _count: { select: { milestones: true } },
+        milestones: { select: { version: true, isReviewCheckpoint: true } },
         prices: { where: { active: true, currency: "INR", mentorLevel: null } },
       },
     }),
@@ -114,7 +114,7 @@ export default async function ModerationPage() {
                     School
                   </TableHead>
                   <TableHead className="text-xs font-bold uppercase text-muted-foreground">
-                    Milestones
+                    Steps
                   </TableHead>
                   <TableHead className="text-xs font-bold uppercase text-muted-foreground">
                     Price
@@ -135,7 +135,13 @@ export default async function ModerationPage() {
                       <div>{p.organization.displayName}</div>
                       <div className="text-xs text-muted-foreground">/c/{p.organization.slug}</div>
                     </TableCell>
-                    <TableCell>{p._count.milestones}</TableCell>
+                    <TableCell>
+                      {(() => {
+                        const steps = p.milestones.filter((m) => m.version === p.stepsVersion);
+                        const reviewed = steps.filter((m) => m.isReviewCheckpoint).length;
+                        return `${steps.length}, a mentor reviews ${reviewed} · ${p.includedReviews} reviews included`;
+                      })()}
+                    </TableCell>
                     <TableCell>
                       {p.prices[0]
                         ? `₹${(Number(p.prices[0].amountMinor) / 100).toLocaleString("en-IN")}`

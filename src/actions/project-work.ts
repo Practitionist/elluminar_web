@@ -6,6 +6,7 @@ import { z } from "zod";
 
 import { db } from "@/lib/db";
 import { Prisma } from "@/generated/prisma/client";
+import type { ProjectInstanceStatus } from "@/generated/prisma/enums";
 import { postMentorFee } from "@/lib/commerce/mentor-fees";
 import { issueProjectCredential } from "@/lib/credentials/issue";
 import {
@@ -16,7 +17,12 @@ import {
   UNFINISHED_RUN_STATUSES,
   workNotOpenReason,
 } from "@/lib/learning/project-runs";
-import { grantedReviewRounds, reviewRounds } from "@/lib/learning/review-rounds";
+import {
+  isStepDone,
+  loadRunProgress,
+  MAX_ATTEMPTS_PER_STEP,
+  type RunStep,
+} from "@/lib/learning/review-rounds";
 import { currentVerdictWhere } from "@/lib/learning/verdict";
 import { MAX_SUBMISSION_FILES } from "@/lib/learning/uploads";
 import { STORAGE_BUCKETS } from "@/lib/storage";
@@ -32,7 +38,10 @@ function isUniqueViolation(err: unknown) {
   return err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002";
 }
 
-/** Learner submits work for a milestone. */
+/**
+ * A student hands in a step. One that a mentor reviews opens a paid review while the run has one to
+ * spend on it; after that the work waits for the final marking. Any other step is only ticked off.
+ */
 export const submitMilestone = authActionClient
   .inputSchema(
     z.object({
@@ -52,18 +61,34 @@ export const submitMilestone = authActionClient
     if (!instance || instance.userId !== ctx.session.user.id) {
       throw new ActionError("Project not found.");
     }
-    if (!["IN_PROGRESS", "CHANGES_REQUESTED"].includes(instance.status)) {
-      throw new ActionError("This project isn't accepting submissions right now.");
-    }
-    // The FK only proves the milestone exists; it has to be one of this project's.
+    const notAccepting = "This project isn't accepting submissions right now.";
+    // It has to be one of the steps this run started with, not one the author added since.
     const milestone = await db.milestone.findFirst({
-      where: { id: parsedInput.milestoneId, projectId: instance.projectId },
-      select: { id: true },
+      where: {
+        id: parsedInput.milestoneId,
+        projectId: instance.projectId,
+        version: instance.stepsVersion,
+      },
+      select: { id: true, isReviewCheckpoint: true },
     });
-    if (!milestone) throw new ActionError("Milestone not found.");
+    if (!milestone) throw new ActionError("Step not found.");
+    const selfCheck = !milestone.isReviewCheckpoint;
+    // A self-check waits for nobody, so a review of another step does not hold it up.
+    const open: ProjectInstanceStatus[] = [
+      "IN_PROGRESS",
+      "CHANGES_REQUESTED",
+      ...(selfCheck ? (["IN_REVIEW"] as const) : []),
+    ];
+    if (!open.includes(instance.status)) throw new ActionError(notAccepting);
     const mediaAssetIds = [...new Set(parsedInput.mediaAssetIds ?? [])];
     const hasFiles = mediaAssetIds.length > 0;
-    if (!parsedInput.notes && !parsedInput.repoUrl && !parsedInput.artifactUrl && !hasFiles) {
+    if (
+      !selfCheck &&
+      !parsedInput.notes &&
+      !parsedInput.repoUrl &&
+      !parsedInput.artifactUrl &&
+      !hasFiles
+    ) {
       throw new ActionError("Attach your work before submitting.");
     }
 
@@ -90,57 +115,74 @@ export const submitMilestone = authActionClient
     }
 
     const submission = await db.$transaction(async (tx) => {
-      // First, and compare-and-swap: it holds the run's row, so work submitted while the run is
-      // withdrawn or decided cannot reopen it, and attempts are numbered one at a time.
-      const moved = await tx.projectInstance.updateMany({
-        where: { id: instance.id, status: { in: ["IN_PROGRESS", "CHANGES_REQUESTED"] } },
-        data: { status: "IN_REVIEW" },
-      });
-      if (moved.count !== 1) {
-        throw new ActionError("This project isn't accepting submissions right now.");
-      }
+      // The run's lock comes first, so work submitted while the run is withdrawn or decided cannot
+      // reopen it, attempts are numbered one at a time, and no two of them spend the same review.
+      await lockRun(tx, instance.id);
+      const run = await tx.projectInstance.findUniqueOrThrow({ where: { id: instance.id } });
+      if (!open.includes(run.status)) throw new ActionError(notAccepting);
       if (await hasOpenRefund(tx, instance.orderItemId)) {
         throw new ActionError(
           "You have a refund open for this project. It must be decided before you hand in more work.",
         );
       }
       await requireOpenForWork(tx, instance.id);
-      const attempts = await tx.milestoneSubmission.findMany({
+      const latest = await tx.milestoneSubmission.findFirst({
         where: { projectInstanceId: instance.id, milestoneId: milestone.id },
         orderBy: { attemptNo: "desc" },
-        select: { id: true, attemptNo: true, status: true },
+        select: { attemptNo: true, status: true },
       });
-      const latest = attempts[0];
       if (latest?.status === "APPROVED") {
-        throw new ActionError("This milestone is already approved, so it can't be submitted again.");
+        throw new ActionError("This step is already approved, so it can't be submitted again.");
       }
-      const rounds = reviewRounds(
-        attempts,
-        await grantedReviewRounds(
-          tx,
-          attempts.map((a) => a.id),
-        ),
-      );
-      if (rounds.used >= rounds.allowed) {
-        throw new ActionError(
-          `You've used all ${rounds.allowed} attempts at this milestone. Contact support if you need one more.`,
-        );
+      const attemptNo = (latest?.attemptNo ?? 0) + 1;
+      if (attemptNo > MAX_ATTEMPTS_PER_STEP) {
+        throw new ActionError("You've handed in this step too many times. Contact support.");
       }
+      const { steps, plan } = await loadRunProgress(tx, run);
+      const forReview = !selfCheck && plan.canReview(milestone.id);
+      const status = forReview ? "IN_REVIEW" : selfCheck ? run.status : "IN_PROGRESS";
+      const moved = await tx.projectInstance.updateMany({
+        where: { id: run.id, status: run.status },
+        data: { status },
+      });
+      if (moved.count !== 1) throw new ActionError(notAccepting);
       const submission = await tx.milestoneSubmission.create({
         data: {
           projectInstanceId: instance.id,
           projectId: instance.projectId,
           milestoneId: milestone.id,
-          attemptNo: (latest?.attemptNo ?? 0) + 1,
+          attemptNo,
           notes: parsedInput.notes || undefined,
           repoUrl: parsedInput.repoUrl || null,
           artifactUrl: parsedInput.artifactUrl || null,
-          status: "IN_REVIEW",
+          status: forReview ? "IN_REVIEW" : "SUBMITTED",
           ...(hasFiles
             ? { files: { create: mediaAssetIds.map((mediaAssetId) => ({ mediaAssetId })) } }
             : {}),
         },
       });
+
+      const assignment = await tx.mentorAssignment.findFirst({
+        where: { projectInstanceId: instance.id, unassignedAt: null, role: "PRIMARY" },
+        include: { mentorProfile: true },
+      });
+      if (!forReview) {
+        // Nothing to review now. The mentor is told once, when the last open step is done.
+        const wasOpen = !isStepDone({ latest: steps.find((s) => s.id === milestone.id)!.latest });
+        const othersDone = steps.every((s) => s.id === milestone.id || isStepDone(s));
+        if (assignment && wasOpen && othersDone) {
+          await tx.notification.create({
+            data: {
+              userId: assignment.mentorProfile.userId,
+              category: "MENTOR",
+              title: "Ready for the final marking",
+              body: `Every step of “${instance.project.title}” is done.`,
+              actionUrl: `/mentor/instances/${instance.id}`,
+            },
+          });
+        }
+        return submission;
+      }
 
       // Open a mentor review with an SLA target from the tier's settings row.
       const tierSetting = await tx.projectTierSetting.findUnique({
@@ -148,10 +190,6 @@ export const submitMilestone = authActionClient
         select: { reviewSlaHours: true },
       });
       const slaHours = tierSetting?.reviewSlaHours ?? 72;
-      const assignment = await tx.mentorAssignment.findFirst({
-        where: { projectInstanceId: instance.id, unassignedAt: null, role: "PRIMARY" },
-        include: { mentorProfile: true },
-      });
       await tx.projectReview.create({
         data: {
           projectInstanceId: instance.id,
@@ -179,7 +217,7 @@ export const submitMilestone = authActionClient
     });
 
     revalidatePath(`/learn/projects/${instance.id}`);
-    return { submissionId: submission.id };
+    return { submissionId: submission.id, inReview: submission.status === "IN_REVIEW" };
   });
 
 /** Mentor time on a review, as they report it. */
@@ -215,11 +253,10 @@ async function requireMentorOfInstance(
 async function requireOpenForWork(tx: Prisma.TransactionClient, projectInstanceId: string) {
   const run = await tx.projectInstance.findUniqueOrThrow({
     where: { id: projectInstanceId },
-    select: { mentorKickoffAt: true, dueAt: true },
+    select: { mentorKickoffAt: true },
   });
   const closed = workNotOpenReason(run, new Date());
   if (closed) throw new ActionError(closed);
-  return run;
 }
 
 /** Mentor completes a checkpoint review: approve or request changes. Either way it earns its fee. */
@@ -263,13 +300,13 @@ export const reviewMilestoneSubmission = authActionClient
     if (!review) throw new ActionError(notFound);
 
     // Scores are stored against the criterion id as given, so every one has to
-    // be a criterion of this project's rubric — and the scale is the
+    // be a criterion of the marking guide this run started with — and the scale is the
     // criterion's (its weight), not whatever maximum the caller sends.
     const criterionIds = [...new Set(parsedInput.rubricScores.map((s) => s.rubricCriterionId))];
     const criteria =
       criterionIds.length > 0
         ? await db.rubricCriterion.findMany({
-            where: { id: { in: criterionIds }, rubricId: review.projectInstance.project.rubricId },
+            where: { id: { in: criterionIds }, rubricId: review.projectInstance.rubricId },
             select: { id: true, weightBps: true },
           })
         : [];
@@ -382,8 +419,8 @@ export const reviewMilestoneSubmission = authActionClient
           category: "PROJECT",
           title:
             parsedInput.decision === "APPROVED"
-              ? "Milestone approved ✓"
-              : "Changes requested on your milestone",
+              ? "Step approved ✓"
+              : "Changes requested on your step",
           body: parsedInput.summary.slice(0, 200),
           actionUrl: `/learn/projects/${review.projectInstanceId}`,
         },
@@ -397,27 +434,19 @@ export const reviewMilestoneSubmission = authActionClient
 /** Why this run cannot be passed now, or null. The caller holds the run's lock. */
 async function passBlocker(
   tx: Prisma.TransactionClient,
-  run: { id: string; projectId: string; project: { defenseRequired: boolean } },
+  run: { id: string; project: { defenseRequired: boolean } },
+  steps: RunStep[],
 ): Promise<string | null> {
   const waiting = await tx.projectReview.count({
     where: { projectInstanceId: run.id, status: { in: OPEN_REVIEW_STATUSES } },
   });
   if (waiting > 0) return "Finish the reviews that are still waiting before a PASS.";
 
-  // The latest attempt decides: an approval that a later attempt replaced no longer counts.
-  const checkpoints = await tx.milestone.findMany({
-    where: { projectId: run.projectId, isReviewCheckpoint: true },
-    select: {
-      submissions: {
-        where: { projectInstanceId: run.id },
-        orderBy: { attemptNo: "desc" },
-        take: 1,
-        select: { status: true },
-      },
-    },
-  });
-  if (checkpoints.some((c) => c.submissions[0]?.status !== "APPROVED")) {
-    return "The latest attempt of every mentor-checkpoint milestone must be approved before a PASS.";
+  // The latest attempt decides. Work handed in after the last step review is judged by this verdict.
+  // Self-checks are the student's own, so they never stand in the way of a PASS.
+  const missing = steps.filter((s) => s.isReviewCheckpoint && !isStepDone(s));
+  if (missing.length > 0) {
+    return `These steps are not approved or handed in for the final marking yet: ${missing.map((s) => s.title).join(", ")}.`;
   }
 
   // The credential says a live defense was passed, so one must have been: the current verdict of a
@@ -435,8 +464,9 @@ async function passBlocker(
 }
 
 /**
- * Mentor's final verdict. PASS issues the credential. The review earns its fixed
- * fee whichever way it goes, so a mentor is never paid for passing someone.
+ * Mentor's final marking. PASS issues the credential. The review earns its fixed
+ * fee whichever way it goes, so a mentor is never paid for passing someone. After a FAIL
+ * only staff can allow another (`grantReviewRound`), which replaces the first verdict.
  */
 export const finalizeProjectInstance = authActionClient
   .inputSchema(
@@ -486,15 +516,15 @@ export const finalizeProjectInstance = authActionClient
             "The learner has a refund open for this project. It must be decided before a final verdict.",
           );
         }
-        const { dueAt } = await requireOpenForWork(tx, instance.id);
+        await requireOpenForWork(tx, instance.id);
+        const run = await tx.projectInstance.findUniqueOrThrow({ where: { id: instance.id } });
+        const { steps, plan } = await loadRunProgress(tx, run);
         if (decision === "PASS") {
-          const blocked = await passBlocker(tx, instance);
+          const blocked = await passBlocker(tx, instance, steps);
           if (blocked) throw new ActionError(blocked);
         } else {
-          const submissions = await tx.milestoneSubmission.count({
-            where: { projectInstanceId: instance.id },
-          });
-          const tooEarly = failNotAllowedReason({ dueAt, submissions }, new Date());
+          const stepsLeft = steps.filter((s) => !isStepDone(s)).map((s) => s.title);
+          const tooEarly = failNotAllowedReason({ dueAt: run.dueAt, stepsLeft }, new Date());
           if (tooEarly) throw new ActionError(tooEarly);
           // Work still waiting for a review gets none: the run is over, and no fee is earned for it.
           await tx.projectReview.updateMany({
@@ -503,6 +533,13 @@ export const finalizeProjectInstance = authActionClient
           });
         }
 
+        // One is always kept for this, so it can only be missing if something above is wrong.
+        if (plan.left < 1) throw new ActionError("This project has no mentor review left.");
+        // A verdict that staff allowed after a FAIL supersedes it.
+        const failed = await tx.projectReview.findFirst({
+          where: { projectInstanceId: instance.id, ...currentVerdictWhere("MENTOR_FINAL") },
+          select: { id: true },
+        });
         // The partial unique on the original verdict of (instance, kind) rejects a second PASS/FAIL.
         const verdict = await tx.projectReview.create({
           data: {
@@ -512,6 +549,7 @@ export const finalizeProjectInstance = authActionClient
             mentorAssignmentId: assignment.id,
             status: "COMPLETED",
             decision,
+            supersedesReviewId: failed?.id,
             overallScoreBps: finalScoreBps,
             minutesSpent: parsedInput.minutesSpent,
             summary: parsedInput.summary,

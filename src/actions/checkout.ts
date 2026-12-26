@@ -216,6 +216,7 @@ export const createCheckout = authActionClient
             sellerEarningsMinor,
             refundWindowDays: line.refundWindowDays,
             mentorLevel: line.mentorLevel ?? null,
+            ...line.projectTerms,
           },
         });
       }

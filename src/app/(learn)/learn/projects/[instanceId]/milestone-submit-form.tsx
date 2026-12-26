@@ -22,10 +22,16 @@ export function MilestoneSubmitForm({
   projectInstanceId,
   milestoneId,
   storageReady,
+  mode,
+  done,
 }: {
   projectInstanceId: string;
   milestoneId: string;
   storageReady: boolean;
+  /** What handing in leads to: a review now, the final marking, or nothing (the student's own check). */
+  mode: "review" | "final" | "self-check";
+  /** Handed in or ticked off already; the student can still replace it. */
+  done: boolean;
 }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -34,7 +40,13 @@ export function MilestoneSubmitForm({
 
   const { execute, isPending } = useAction(submitMilestone, {
     onSuccess: () => {
-      toast.success("Submitted for mentor review");
+      toast.success(
+        mode === "self-check"
+          ? "Marked as done"
+          : mode === "review"
+            ? "Submitted for mentor review"
+            : "Handed in for the final marking",
+      );
       setOpen(false);
       setFiles([]);
       router.refresh();
@@ -95,9 +107,25 @@ export function MilestoneSubmitForm({
 
   if (!open) {
     return (
-      <Button variant="outline" size="sm" className="rounded-full" onClick={() => setOpen(true)}>
-        Submit this milestone
-      </Button>
+      <div className="flex flex-wrap gap-2">
+        {mode === "self-check" && !done ? (
+          <Button
+            size="sm"
+            className="rounded-full"
+            disabled={isPending}
+            onClick={() => execute({ projectInstanceId, milestoneId })}
+          >
+            {isPending ? "Saving…" : "Mark as done"}
+          </Button>
+        ) : null}
+        <Button variant="outline" size="sm" className="rounded-full" onClick={() => setOpen(true)}>
+          {mode === "self-check"
+            ? "Add a link or note"
+            : done
+              ? "Replace what you handed in"
+              : "Hand in this step"}
+        </Button>
+      </div>
     );
   }
 
@@ -173,7 +201,7 @@ export function MilestoneSubmitForm({
           className="rounded-full"
           disabled={isPending || uploading}
         >
-          {uploading ? "Uploading…" : isPending ? "Submitting…" : "Submit for review"}
+          {uploading ? "Uploading…" : isPending ? "Saving…" : mode === "review" ? "Submit for review" : mode === "final" ? "Hand in" : "Mark as done"}
         </Button>
         <Button type="button" size="sm" variant="ghost" onClick={() => setOpen(false)}>
           Cancel

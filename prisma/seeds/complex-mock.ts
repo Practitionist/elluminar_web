@@ -23,6 +23,7 @@ import {
   INR,
   paise,
   postLedger,
+  runTermsOf,
   SEED_EMAIL_DOMAIN,
   splitSale,
 } from "./helpers";
@@ -457,6 +458,7 @@ export async function seedComplexMockData(db: PrismaClient, commercials: SeedCom
           userId: buyer.id,
           source: "PURCHASE",
           orderItemId: item.id,
+          ...runTermsOf(sprint),
           status: "PASSED",
           mentorKickoffAt: daysAgo(8),
           startedAt: daysAgo(9),

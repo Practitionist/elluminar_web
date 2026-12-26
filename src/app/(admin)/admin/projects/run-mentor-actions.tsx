@@ -211,15 +211,14 @@ export function WithdrawButton({ projectInstanceId }: { projectInstanceId: strin
 
 export function GrantReviewRoundButton({
   projectInstanceId,
-  milestoneId,
-  milestoneTitle,
+  extraReviews,
 }: {
   projectInstanceId: string;
-  milestoneId: string;
-  milestoneTitle: string;
+  /** Allowed so far, so a click on an old page does not allow a second one. */
+  extraReviews: number;
 }) {
   const { execute, isPending } = useAction(grantReviewRound, {
-    onSuccess: () => toast.success("One more attempt allowed. The learner has been told."),
+    onSuccess: () => toast.success("One more review allowed. The student has been told."),
     onError: ({ error }) => toast.error(error.serverError ?? "Failed"),
   });
   return (
@@ -230,14 +229,14 @@ export function GrantReviewRoundButton({
       onClick={() => {
         if (
           window.confirm(
-            `Allow one more attempt at “${milestoneTitle}”? The mentor earns another review fee for it.`,
+            "Allow one more mentor review? The mentor earns another review fee for it.",
           )
         ) {
-          execute({ projectInstanceId, milestoneId });
+          execute({ projectInstanceId, extraReviews });
         }
       }}
     >
-      {isPending ? "Saving…" : "Allow one more attempt"}
+      {isPending ? "Saving…" : "Allow one more review"}
     </Button>
   );
 }

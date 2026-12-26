@@ -5,7 +5,6 @@ import { addToCart } from "@/actions/cart";
 import { createCheckout } from "@/actions/checkout";
 import {
   assignMentorToInstance,
-  grantReviewRound,
   markMentorUnavailable,
   replaceMentor,
   vetMentor,
@@ -273,8 +272,8 @@ describe("a mentor level without a price", () => {
 });
 
 describe("a price below what the project's reviews can cost", () => {
-  // One milestone, two attempts at it and the final verdict.
-  const BUDGET = TEST_FEES.checkpointFeeMinor * 2n + TEST_FEES.finalFeeMinor;
+  // Two reviews included: one of a step and the final marking.
+  const BUDGET = TEST_FEES.checkpointFeeMinor + TEST_FEES.finalFeeMinor;
   const gross = (net: bigint) => (net * BigInt(10_000 + TEST_SETTINGS.gstRateBps)) / 10_000n;
   const TOO_LOW = "can't be bought at this price";
 
@@ -411,7 +410,7 @@ describe("assigning a mentor", () => {
 describe("a mentor is lost", () => {
   /** One checkpoint reviewed and paid, a second attempt waiting. */
   async function midway() {
-    const ctx = await startedRun();
+    const ctx = await startedRun({ includedReviews: 3 });
     await submit(ctx);
     await review(ctx, "CHANGES_REQUESTED");
     expect((await submit(ctx))?.serverError).toBeUndefined();
@@ -707,9 +706,6 @@ describe("a run without an order", () => {
 });
 
 describe("milestones and the final verdict", () => {
-  const checkpoint = (ctx: Run) =>
-    db.milestone.update({ where: { id: ctx.milestone.id }, data: { isReviewCheckpoint: true } });
-
   it("an approved milestone cannot be submitted again", async () => {
     const ctx = await startedRun();
     await submit(ctx);
@@ -721,7 +717,6 @@ describe("milestones and the final verdict", () => {
 
   it("a PASS needs the latest attempt approved and nothing waiting", async () => {
     const ctx = await startedRun();
-    await checkpoint(ctx);
     const attempt = (attemptNo: number, status: "APPROVED" | "CHANGES_REQUESTED") =>
       db.milestoneSubmission.create({
         data: {
@@ -734,15 +729,8 @@ describe("milestones and the final verdict", () => {
       });
     await attempt(1, "APPROVED");
     await attempt(2, "CHANGES_REQUESTED");
-    expect((await verdict(ctx, "PASS"))?.serverError).toContain("latest attempt");
+    expect((await verdict(ctx, "PASS"))?.serverError).toContain("not approved or handed in");
 
-    // Both attempts are used, so staff allow one more.
-    actAs(ctx.admin);
-    const granted = await grantReviewRound({
-      projectInstanceId: ctx.instance.id,
-      milestoneId: ctx.milestone.id,
-    });
-    expect(granted?.serverError).toBeUndefined();
     expect((await submit(ctx))?.serverError).toBeUndefined();
     expect((await verdict(ctx, "PASS"))?.serverError).toContain("still waiting");
     await review(ctx, "APPROVED");
@@ -751,7 +739,7 @@ describe("milestones and the final verdict", () => {
   });
 
   it("a FAIL closes the reviews still waiting, and pays no fee for them", async () => {
-    const ctx = await startedRun();
+    const ctx = await startedRun({ dueAt: daysAgo(1) });
     await submit(ctx);
     expect((await verdict(ctx, "FAIL"))?.serverError).toBeUndefined();
     expect((await reload(ctx.instance.id)).status).toBe("FAILED");
@@ -793,68 +781,19 @@ describe("milestones and the final verdict", () => {
     expect((await reviewIt())?.serverError).toBeUndefined();
   });
 
-  it("a FAIL needs work to judge or a due date that passed", async () => {
+  it("a FAIL waits until every step is done or the due date has passed", async () => {
     const ctx = await startedRun();
-    expect((await verdict(ctx, "FAIL"))?.serverError).toContain("Nothing has been handed in yet");
-    expect((await reload(ctx.instance.id)).status).toBe("IN_PROGRESS");
+    expect((await verdict(ctx, "FAIL"))?.serverError).toContain("not finished yet: M1");
+    await submit(ctx);
+    await review(ctx, "CHANGES_REQUESTED");
+    // The student has not had the chance to fix it.
+    expect((await verdict(ctx, "FAIL"))?.serverError).toContain("not finished yet: M1");
+    expect((await reload(ctx.instance.id)).status).toBe("CHANGES_REQUESTED");
     await db.projectInstance.update({
       where: { id: ctx.instance.id },
       data: { dueAt: daysAgo(1) },
     });
     expect((await verdict(ctx, "FAIL"))?.serverError).toBeUndefined();
-  });
-
-  it("paid reviews stop after two attempts until staff allow one more, also with a new mentor", async () => {
-    const ctx = await startedRun();
-    await checkpoint(ctx);
-    const grant = () => {
-      actAs(ctx.admin);
-      return grantReviewRound({
-        projectInstanceId: ctx.instance.id,
-        milestoneId: ctx.milestone.id,
-      });
-    };
-    await submit(ctx);
-    await review(ctx, "CHANGES_REQUESTED");
-    expect((await grant())?.serverError).toContain("still has a review left");
-    await submit(ctx);
-
-    const next = await newMentor();
-    actAs(ctx.admin);
-    const replaced = await replaceMentor({
-      projectInstanceId: ctx.instance.id,
-      mentorProfileId: next.profile.id,
-      reason: "UNAVAILABLE",
-    });
-    expect(replaced?.serverError).toBeUndefined();
-    const second = { ...ctx, mentor: next.user };
-    await review(second, "CHANGES_REQUESTED");
-    expect((await submit(ctx))?.serverError).toContain("used all 2 attempts");
-
-    // Two admins at once allow one attempt, not two.
-    const grants = await Promise.all([grant(), grant()]);
-    expect(grants.filter((g) => g?.serverError)).toHaveLength(1);
-    const [entry, ...others] = await db.auditLog.findMany({
-      where: { action: "project.review_round.granted" },
-      include: { changes: true },
-    });
-    expect(others).toEqual([]);
-    expect(entry!.changes).toContainEqual(
-      expect.objectContaining({ field: "attemptsAllowed", before: "2", after: "3" }),
-    );
-    expect(
-      await db.notification.count({
-        where: { userId: ctx.learner.id, title: "You have one more attempt" },
-      }),
-    ).toBe(1);
-
-    expect((await submit(ctx))?.serverError).toBeUndefined();
-    await review(second, "CHANGES_REQUESTED");
-    expect((await submit(ctx))?.serverError).toContain("used all 3 attempts");
-    // The run is not stuck: the mentor can still decide it.
-    expect((await verdict(second, "PASS"))?.serverError).toContain("latest attempt");
-    expect((await verdict(second, "FAIL"))?.serverError).toBeUndefined();
-    expect(await db.ledgerTransaction.count({ where: { kind: "MENTOR_FEE" } })).toBe(4);
   });
 
   it("a PASS whose credential could not be issued gets it from the daily job, once", async () => {
@@ -900,7 +839,7 @@ describe("milestones and the final verdict", () => {
       const [submitted, decided] = await Promise.all([submitting, deciding]);
       const run = await reload(ctx.instance.id);
       if (decided?.serverError) {
-        // Only a PASS can lose: the submission came first and still needs its review.
+        // Only a PASS can lose: nothing was handed in yet, or it came first and still needs its review.
         expect(decision).toBe("PASS");
         expect(submitted?.serverError).toBeUndefined();
         expect(run.status).toBe("IN_REVIEW");

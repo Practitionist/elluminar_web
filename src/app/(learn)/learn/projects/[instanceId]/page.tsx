@@ -16,23 +16,26 @@ import {
   vacantSince,
   workNotOpenReason,
 } from "@/lib/learning/project-runs";
-import { grantedReviewRounds, reviewRounds } from "@/lib/learning/review-rounds";
+import { isStepDone, loadRunProgress } from "@/lib/learning/review-rounds";
 import { isStorageConfigured } from "@/lib/storage";
 import { parseUuidParam } from "@/lib/route-params";
 
 import { RequestRefundButton } from "../../orders/request-refund-button";
+import { MarkingGuide } from "@/components/shared/marking-guide";
+
 import { MilestoneSubmitForm } from "./milestone-submit-form";
 
 export const metadata = { title: "Project workspace" };
 
 const STATUS_HINT: Record<string, string> = {
   PENDING_KICKOFF: "We're matching you with a mentor — the kickoff call sets the schedule.",
-  IN_PROGRESS: "Build. Submit each milestone when it's ready for review.",
-  IN_REVIEW: "Your mentor is reviewing the latest submission.",
+  IN_PROGRESS: "Build, and hand in each step when it's ready.",
+  IN_REVIEW: "Your mentor is reviewing your latest work. You can still finish the steps you check yourself.",
   CHANGES_REQUESTED: "Your mentor requested changes — check the feedback and resubmit.",
   DEFENSE_PENDING: "The last step is a live defense call. It isn't available yet.",
   PASSED: "Mentor-verified. Your credential is live.",
-  FAILED: "Not passed this time — the feedback below explains why.",
+  FAILED:
+    "Not passed this time. The feedback below explains why. If you want to fix the work and be marked once more, contact support: our team can allow one more review.",
 };
 
 const PROJECT_STATUS_TONE: Record<string, PillTone> = {
@@ -47,8 +50,14 @@ const PROJECT_STATUS_TONE: Record<string, PillTone> = {
   REFUNDED: "neutral",
 };
 
+const REVIEW_KIND_LABEL: Record<string, string> = {
+  MENTOR_CHECKPOINT: "Step review",
+  MENTOR_FINAL: "Final marking",
+  DEFENSE: "Live defense",
+};
+
 const MILESTONE_STATUS_TONE: Record<string, PillTone> = {
-  SUBMITTED: "neutral",
+  SUBMITTED: "success",
   IN_REVIEW: "info",
   APPROVED: "success",
   CHANGES_REQUESTED: "distinction",
@@ -77,7 +86,14 @@ export default async function ProjectWorkspacePage({
       project: {
         include: {
           organization: { select: { displayName: true } },
-          milestones: { orderBy: { position: "asc" } },
+        },
+      },
+      rubric: {
+        include: {
+          criteria: {
+            orderBy: { position: "asc" },
+            include: { levels: { orderBy: { position: "asc" } } },
+          },
         },
       },
       orderItem: { select: { id: true, totalMinor: true } },
@@ -104,10 +120,15 @@ export default async function ProjectWorkspacePage({
   const refundOption = paidItem ? projectRefundOption(instance, now) : null;
   // The same rule `submitMilestone` applies.
   const notOpen = isStartedRun(instance.status) ? workNotOpenReason(instance, now) : null;
+  const { steps, plan } = await loadRunProgress(db, instance);
+  const allDone = steps.length > 0 && steps.every(isStepDone);
   const statusHint =
     since && instance.status === "IN_REVIEW"
       ? "Your latest submission is waiting for a new mentor."
-      : (notOpen ?? STATUS_HINT[instance.status]);
+      : (notOpen ??
+        (allDone && instance.status === "IN_PROGRESS"
+          ? "Every step is done. Your mentor gives the final marking next."
+          : STATUS_HINT[instance.status]));
   const refundOpen = paidItem ? await hasOpenRefund(db, paidItem.id) : false;
   const submissionsByMilestone = new Map<string, typeof instance.milestoneSubmissions>();
   for (const s of instance.milestoneSubmissions) {
@@ -115,12 +136,10 @@ export default async function ProjectWorkspacePage({
     list.push(s);
     submissionsByMilestone.set(s.milestoneId, list);
   }
-  const canSubmit =
-    ["IN_PROGRESS", "CHANGES_REQUESTED"].includes(instance.status) && !refundOpen && !notOpen;
-  const granted = await grantedReviewRounds(
-    db,
-    instance.milestoneSubmissions.map((s) => s.id),
-  );
+  // The same rules `submitMilestone` applies. A step the student checks alone never waits for a review.
+  const open = !refundOpen && !notOpen;
+  const canSubmit = open && ["IN_PROGRESS", "CHANGES_REQUESTED"].includes(instance.status);
+  const canSelfCheck = open && (canSubmit || instance.status === "IN_REVIEW");
 
   const storageReady = isStorageConfigured();
 
@@ -193,11 +212,42 @@ export default async function ProjectWorkspacePage({
           )}
         </div>
 
+        <div className="border-border bg-card rounded-2xl border p-5 text-sm">
+          <p className="font-extrabold">
+            Mentor reviews used: {plan.used} of {plan.allowed}
+          </p>
+          <p className="text-muted-foreground mt-1">
+            {plan.leftForSteps > 0
+              ? `Left: ${plan.leftForSteps} for the steps your mentor reviews, and 1 for the final marking.`
+              : plan.left > 0
+                ? "The one that is left is your final marking."
+                : "None are left."}{" "}
+            Steps you check yourself don&apos;t use a review.
+          </p>
+          <details className="mt-3">
+            <summary className="cursor-pointer font-semibold">The brief</summary>
+            <p className="mt-2 whitespace-pre-line">{instance.brief}</p>
+          </details>
+          <details className="mt-2">
+            <summary className="cursor-pointer font-semibold">How your work is marked</summary>
+            <div className="mt-2">
+              <MarkingGuide criteria={instance.rubric.criteria} />
+            </div>
+          </details>
+        </div>
+
         <div className="space-y-4">
-          {instance.project.milestones.map((m, i) => {
+          {steps.map((m, i) => {
             const subs = submissionsByMilestone.get(m.id) ?? [];
             const latest = subs[0];
-            const rounds = reviewRounds(subs, granted);
+            const selfCheck = !m.isReviewCheckpoint;
+            const statusLabel = (status: string) =>
+              status === "SUBMITTED"
+                ? selfCheck
+                  ? "done"
+                  : "handed in for the final marking"
+                : status.toLowerCase().replace(/_/g, " ");
+            const reviewNext = plan.canReview(m.id);
             return (
               <div key={m.id} className="border-border bg-card rounded-2xl border p-5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -205,10 +255,12 @@ export default async function ProjectWorkspacePage({
                     {i + 1}. {m.title}
                   </span>
                   <span className="flex gap-2">
-                    {m.isReviewCheckpoint && <Pill tone="info">mentor review</Pill>}
+                    <Pill tone={selfCheck ? "neutral" : "info"}>
+                      {selfCheck ? "you check this" : "mentor reviews this"}
+                    </Pill>
                     {latest && (
                       <Pill tone={MILESTONE_STATUS_TONE[latest.status] ?? "neutral"}>
-                        {latest.status.toLowerCase().replace(/_/g, " ")}
+                        {statusLabel(latest.status)}
                       </Pill>
                     )}
                   </span>
@@ -218,8 +270,8 @@ export default async function ProjectWorkspacePage({
                   <div className="text-muted-foreground mt-3 space-y-1 text-xs">
                     {subs.map((s) => (
                       <p key={s.id}>
-                        Attempt {s.attemptNo} of {rounds.allowed} · {formatIstDate(s.submittedAt)} ·{" "}
-                        {s.status.toLowerCase().replace(/_/g, " ")}
+                        {selfCheck ? "" : `Attempt ${s.attemptNo} · `}
+                        {formatIstDate(s.submittedAt)} · {statusLabel(s.status)}
                         {s.repoUrl ? (
                           <>
                             {" · "}
@@ -237,22 +289,21 @@ export default async function ProjectWorkspacePage({
                     ))}
                   </div>
                 )}
-                {rounds.exhausted && !refundOpen && isStartedRun(instance.status) && (
-                  <p className="mt-3 text-sm">
-                    You&apos;ve used all {rounds.allowed} attempts at this milestone, so it can&apos;t
-                    be handed in again. Your mentor gives the final verdict next. If you think you
-                    need one more attempt, contact support.
-                  </p>
-                )}
-                {canSubmit && latest?.status !== "APPROVED" && rounds.used < rounds.allowed && (
+                {(selfCheck ? canSelfCheck : canSubmit) && latest?.status !== "APPROVED" && (
                   <div className="mt-3 space-y-2">
                     <p className="text-muted-foreground text-xs">
-                      This will be attempt {rounds.used + 1} of {rounds.allowed}.
+                      {selfCheck
+                        ? "Check this step yourself and mark it as done. You can add a link or a note for your mentor to see in the final marking."
+                        : reviewNext
+                          ? `This will be review ${plan.used + 1} of ${plan.allowed}.`
+                          : `This step has no review of its own left. Hand in your ${latest ? "fixed " : ""}work here, and your mentor judges it in the final marking.`}
                     </p>
                     <MilestoneSubmitForm
                       projectInstanceId={instance.id}
                       milestoneId={m.id}
                       storageReady={storageReady}
+                      mode={selfCheck ? "self-check" : reviewNext ? "review" : "final"}
+                      done={latest?.status === "SUBMITTED"}
                     />
                   </div>
                 )}
@@ -268,7 +319,7 @@ export default async function ProjectWorkspacePage({
               <div key={r.id} className="border-border bg-card rounded-2xl border p-5">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-sm font-bold">
-                    {r.kind.toLowerCase().replace(/_/g, " ")}
+                    {REVIEW_KIND_LABEL[r.kind] ?? r.kind.toLowerCase().replace(/_/g, " ")}
                   </span>
                   <span className="flex items-center gap-2">
                     {r.overallScoreBps != null && (

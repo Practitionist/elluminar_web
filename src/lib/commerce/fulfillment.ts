@@ -10,6 +10,7 @@ import { reissueCourseCredentialAfterRepurchase } from "@/lib/credentials/issue"
 import { db } from "@/lib/db";
 import { sendEmail } from "@/lib/email";
 import { grantCourseAccess } from "@/lib/learning/access-grants";
+import { runTerms, runTermsSelect } from "@/lib/learning/review-rounds";
 import { formatMoney } from "@/lib/money";
 import { sanitizeName } from "@/lib/names";
 
@@ -365,7 +366,7 @@ async function fulfillTx(
       if (item.itemType === "PROJECT" && item.projectId) {
         const project = await tx.project.findUniqueOrThrow({
           where: { id: item.projectId },
-          select: { organizationId: true },
+          select: { organizationId: true, ...runTermsSelect },
         });
         await tx.projectInstance.create({
           data: {
@@ -375,6 +376,8 @@ async function fulfillTx(
             orderItemId: item.id,
             source: "PURCHASE",
             requestedMentorLevel: item.mentorLevel,
+            // As sold: the author may have edited the project since the checkout.
+            ...runTerms(project, item),
           },
         });
       }

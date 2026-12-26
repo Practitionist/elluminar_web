@@ -15,6 +15,7 @@ import {
   ensureUser,
   INR,
   paise,
+  runTermsOf,
   SEED_EMAIL_DOMAIN,
 } from "./seeds/helpers";
 
@@ -275,7 +276,7 @@ async function seedPlatformOrg() {
     displayName: "elluminar",
     type: "CREATOR",
     status: "APPROVED",
-    commissionBps: 0,
+    isPlatform: true,
   });
   console.log("✓ Platform organization");
 }
@@ -1010,8 +1011,10 @@ async function seedEnterpriseDemo() {
             where: { userId: student.id, projectId: item.projectId, programEnrollmentId: pe.id },
           }))
         ) {
+          const project = await db.project.findUniqueOrThrow({ where: { id: item.projectId } });
           await db.projectInstance.create({
             data: {
+              ...runTermsOf(project),
               organizationId: demo.id,
               projectId: item.projectId,
               userId: student.id,
@@ -1105,6 +1108,7 @@ async function seedEnterpriseDemo() {
   ) {
     const instance = await db.projectInstance.create({
       data: {
+        ...runTermsOf(sprint),
         organizationId: demo.id,
         projectId: sprint.id,
         userId: acmeUsers.m2.id,

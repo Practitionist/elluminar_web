@@ -1,50 +1,130 @@
 import { describe, expect, it } from "vitest";
 
-import { REVIEW_ATTEMPTS_PER_MILESTONE, reviewRounds } from "@/lib/learning/review-rounds";
+import {
+  isStepDone,
+  reviewPlan,
+  runTerms,
+  stepsOutOfReviews,
+  type RunStep,
+} from "@/lib/learning/review-rounds";
 
-const attempt = (attemptNo: number, status: "IN_REVIEW" | "APPROVED" | "CHANGES_REQUESTED") => ({
-  id: `s${attemptNo}`,
-  attemptNo,
-  status,
+const step = (
+  id: string,
+  isReviewCheckpoint: boolean,
+  status?: "SUBMITTED" | "IN_REVIEW" | "APPROVED" | "CHANGES_REQUESTED",
+): RunStep => ({
+  id,
+  title: id,
+  isReviewCheckpoint,
+  latest: status ? { id: `${id}-1`, status } : null,
 });
-const nobody = new Set<string>();
-const sentBack = Array.from({ length: REVIEW_ATTEMPTS_PER_MILESTONE }, (_, i) =>
-  attempt(i + 1, "CHANGES_REQUESTED"),
-);
+const checkpoint = (
+  stepId: string,
+  status: "PENDING" | "COMPLETED" | "CANCELLED" = "COMPLETED",
+) => ({
+  kind: "MENTOR_CHECKPOINT" as const,
+  status,
+  milestoneSubmission: { milestoneId: stepId },
+});
+const final = {
+  kind: "MENTOR_FINAL" as const,
+  status: "COMPLETED" as const,
+  milestoneSubmission: null,
+};
 
-describe("reviewRounds", () => {
-  it("starts with every attempt left", () => {
-    expect(reviewRounds([], nobody)).toEqual({
-      used: 0,
-      allowed: REVIEW_ATTEMPTS_PER_MILESTONE,
-      exhausted: false,
-    });
+const plan = (over: Partial<Parameters<typeof reviewPlan>[0]> = {}) =>
+  reviewPlan({
+    includedReviews: 2,
+    extraReviews: 0,
+    projectReviews: [],
+    steps: [step("a", true), step("own", false)],
+    ...over,
   });
 
-  it("is exhausted only once the last attempt was sent back", () => {
-    expect(reviewRounds(sentBack.slice(1), nobody).exhausted).toBe(true);
-    expect(reviewRounds(sentBack.slice(0, -1), nobody).exhausted).toBe(false);
-    const last = REVIEW_ATTEMPTS_PER_MILESTONE;
-    for (const status of ["IN_REVIEW", "APPROVED"] as const) {
-      expect(reviewRounds([...sentBack.slice(0, -1), attempt(last, status)], nobody)).toMatchObject(
-        {
-          used: last,
-          exhausted: false,
-        },
-      );
+describe("reviewPlan", () => {
+  it("spends one of two on the step and keeps the other for the final marking", () => {
+    expect(plan()).toMatchObject({ allowed: 2, used: 0, left: 2, leftForSteps: 1 });
+    expect(plan().canReview("a")).toBe(true);
+    const after = plan({ projectReviews: [checkpoint("a")] });
+    expect(after).toMatchObject({ used: 1, left: 1, leftForSteps: 0 });
+    expect(after.canReview("a")).toBe(false);
+  });
+
+  it("never reviews a self-check or a step the run does not have", () => {
+    expect(plan().canReview("own")).toBe(false);
+    expect(plan().canReview("other")).toBe(false);
+  });
+
+  it("counts a waiting review, not a cancelled one, and leaves the defense and AI passes out", () => {
+    expect(plan({ projectReviews: [checkpoint("a", "PENDING")] }).used).toBe(1);
+    expect(plan({ projectReviews: [checkpoint("a", "CANCELLED")] }).used).toBe(0);
+    const apart = [
+      { ...final, kind: "DEFENSE" as const },
+      { ...final, kind: "AI_FIRST_PASS" as const },
+    ];
+    expect(plan({ projectReviews: apart }).used).toBe(0);
+  });
+
+  it("keeps the first review of every step: a second look only takes a spare one", () => {
+    const steps = [step("a", true), step("b", true)];
+    const once = { steps, projectReviews: [checkpoint("a")] };
+    const exact = plan({ ...once, includedReviews: 3 });
+    expect([exact.canReview("a"), exact.canReview("b")]).toEqual([false, true]);
+    const spare = plan({ ...once, includedReviews: 4 });
+    expect([spare.canReview("a"), spare.canReview("b")]).toEqual([true, true]);
+  });
+
+  it("a review staff allow goes to a step before the verdict, and to the marking after a FAIL", () => {
+    const before = plan({ extraReviews: 1, projectReviews: [checkpoint("a")] });
+    expect([before.canReview("a"), before.left]).toEqual([true, 2]);
+    const failed = plan({ extraReviews: 1, projectReviews: [checkpoint("a"), final] });
+    expect([failed.canReview("a"), failed.left]).toEqual([false, 1]);
+  });
+
+  it("always has one left for the final marking, whatever is handed in and in any order", () => {
+    for (let included = 2; included <= 10; included++) {
+      for (const order of [["a", "b"], ["b", "a"], ["a", "a", "b"], ["b"]]) {
+        const steps = [step("a", true), step("b", true), step("own", false)];
+        const projectReviews: ReturnType<typeof checkpoint>[] = [];
+        for (let i = 0; i < 30; i++) {
+          const next = order[i % order.length]!;
+          if (plan({ includedReviews: included, steps, projectReviews }).canReview(next)) {
+            projectReviews.push(checkpoint(next));
+          }
+        }
+        expect(plan({ includedReviews: included, steps, projectReviews }).left).toBeGreaterThan(0);
+        expect(projectReviews.length).toBeLessThan(included);
+      }
     }
   });
+});
 
-  it("each grant adds one attempt, and only on the milestone it names", () => {
-    const last = sentBack[sentBack.length - 1]!;
-    expect(reviewRounds(sentBack, new Set(["another"])).exhausted).toBe(true);
-    const granted = new Set([last.id]);
-    expect(reviewRounds(sentBack, granted)).toEqual({
-      used: REVIEW_ATTEMPTS_PER_MILESTONE,
-      allowed: REVIEW_ATTEMPTS_PER_MILESTONE + 1,
-      exhausted: false,
-    });
-    const third = attempt(REVIEW_ATTEMPTS_PER_MILESTONE + 1, "CHANGES_REQUESTED");
-    expect(reviewRounds([third, ...sentBack], granted).exhausted).toBe(true);
+describe("the steps of a run", () => {
+  it("a step is done once approved, ticked off or handed in for the final marking", () => {
+    expect(isStepDone(step("a", true))).toBe(false);
+    expect(isStepDone(step("a", true, "IN_REVIEW"))).toBe(false);
+    expect(isStepDone(step("a", true, "CHANGES_REQUESTED"))).toBe(false);
+    expect(isStepDone(step("a", true, "SUBMITTED"))).toBe(true);
+    expect(isStepDone(step("a", true, "APPROVED"))).toBe(true);
+  });
+
+  it("staff can add a review only where one is missing", () => {
+    const out = (status: "APPROVED" | "SUBMITTED" | "CHANGES_REQUESTED", used = true) => {
+      const steps = [step("a", true, status), step("own", false, "SUBMITTED")];
+      const projectReviews = used ? [checkpoint("a")] : [];
+      return stepsOutOfReviews(steps, plan({ steps, projectReviews })).map((s) => s.id);
+    };
+    expect(out("CHANGES_REQUESTED")).toEqual(["a"]);
+    expect(out("SUBMITTED")).toEqual(["a"]);
+    expect(out("APPROVED")).toEqual([]);
+    expect(out("CHANGES_REQUESTED", false)).toEqual([]);
+  });
+
+  it("a run takes what was sold, not what the project became since", () => {
+    const now = { stepsVersion: 5, rubricId: "new", includedReviews: 9, brief: "b" };
+    const sold = { stepsVersion: 2, rubricId: "old", includedReviews: 2 };
+    expect(runTerms(now, sold)).toEqual({ ...sold, brief: "b" });
+    const none = { stepsVersion: null, rubricId: null, includedReviews: null };
+    expect(runTerms(now, none)).toEqual(now);
   });
 });

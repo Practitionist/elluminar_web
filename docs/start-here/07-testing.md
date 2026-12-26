@@ -132,6 +132,11 @@ on a local server.
   already sent when the dispute arrives; partial, unknown, subscription and licence payments; what staff can
   record about a closed dispute; a mandate cancelled after a failure; a sale paid out on its 45th day and not
   its 44th, and a transfer recorded after its sale went on hold or was lost.
+- **Project steps and reviews** (`project-steps.test.ts`): parallel hand-ins, a new mentor and extra reviews
+  never spend more than a run has, and one is always left for the final marking; a self-check opens no review
+  and pays no fee; a failed marking needs staff and new work before it is marked again; an edit takes the
+  project off sale and changes nothing for a student who started; weights must be exactly 100 percent; a sale
+  of the platform's own project, its refund and its lost dispute balance without a seller.
 - **Schema** (`schema.test.ts`): every `public` table has row-level security; one payment
   row per provider order; concurrent payouts cannot overdraw.
 

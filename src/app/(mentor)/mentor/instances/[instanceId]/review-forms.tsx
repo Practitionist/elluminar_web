@@ -80,7 +80,7 @@ export function ReviewForm({
           disabled={isPending}
           onClick={(e) => submit("APPROVED", e.currentTarget.form!)}
         >
-          Approve milestone
+          Approve step
         </Button>
         <Button
           type="button"
@@ -99,7 +99,7 @@ export function FinalizeForm({ projectInstanceId }: { projectInstanceId: string 
   const router = useRouter();
   const { execute, isPending } = useAction(finalizeProjectInstance, {
     onSuccess: () => {
-      toast.success("Final verdict recorded");
+      toast.success("Final marking recorded");
       router.refresh();
     },
     onError: ({ error }) => toast.error(error.serverError ?? "Failed"),

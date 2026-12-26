@@ -48,6 +48,7 @@ const INDEX_COLUMNS: Record<string, string[]> = {
     "milestone_id",
     "attempt_no",
   ],
+  organizations_one_platform_key: ["is_platform"],
   prices_one_active_key: [
     "course_id",
     "cohort_id",

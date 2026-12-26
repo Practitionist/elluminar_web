@@ -277,6 +277,8 @@ model Organization {
   /// Per-organization override; null means the platform default in PlatformSettings.
   commissionBps Int?        @map("commission_bps")
   creatorPlan   CreatorPlan @default(STANDARD) @map("creator_plan")
+  /// The platform's own organization, at most one: its sales are platform revenue, never money owed to a seller.
+  isPlatform    Boolean     @default(false) @map("is_platform")
   appliedAt     DateTime    @default(now()) @map("applied_at") @db.Timestamptz(3)
   approvedById  String?     @map("approved_by_id") @db.Uuid
   approvedBy    User?       @relation("OrganizationApprovedBy", fields: [approvedById], references: [id], onDelete: Restrict)
@@ -321,6 +323,7 @@ model Organization {
   videoAssets          VideoAsset[]
   auditLogs            AuditLog[]
 
+  @@unique([isPlatform], map: "organizations_one_platform_key", where: raw("is_platform"))
   @@index([type, status])
   @@index([logoAssetId])
   @@index([bannerAssetId])
@@ -1091,6 +1094,10 @@ model Project {
   rubricId               String               @map("rubric_id") @db.Uuid
   rubric                 Rubric               @relation(fields: [rubricId], references: [id], onDelete: Restrict)
   defenseRequired        Boolean              @default(false) @map("defense_required")
+  /// Paid mentor reviews in the price, for the whole project. The last one is always the final marking.
+  includedReviews        Int                  @default(2) @map("included_reviews")
+  /// The current set of steps: the milestones with this version. An edit writes a new set and raises it.
+  stepsVersion           Int                  @default(1) @map("steps_version")
   partnerCompanyName     String?              @map("partner_company_name")
   prerequisites          String[]             @default([])
   outcomes               String[]             @default([])
@@ -1120,6 +1127,8 @@ model Project {
   @@map("projects")
 }
 
+/// One step of a project. A step is never edited: an edit writes a whole new set under the next version, so runs
+/// already started keep theirs. isReviewCheckpoint: a mentor reviews it; otherwise the student ticks it off.
 model Milestone {
   id                 String       @id @default(uuid(7)) @db.Uuid
   organizationId     String       @map("organization_id") @db.Uuid
@@ -1129,6 +1138,7 @@ model Milestone {
   title              String
   description        String       @db.Text
   position           Int
+  version            Int          @default(1)
   expectedWeek       Int?         @map("expected_week")
   isReviewCheckpoint Boolean      @default(false) @map("is_review_checkpoint")
   weightBps          Int?         @map("weight_bps")
@@ -1176,6 +1186,14 @@ model ProjectInstance {
   programEnrollment    ProgramEnrollment?    @relation(fields: [programEnrollmentId], references: [id], onDelete: Restrict)
   status               ProjectInstanceStatus @default(PENDING_KICKOFF)
   requestedMentorLevel MentorLevel?          @map("requested_mentor_level")
+  /// The project as it was when the run was bought or granted. Later edits do not reach it — trigger.
+  stepsVersion         Int                   @map("steps_version")
+  rubricId             String                @map("rubric_id") @db.Uuid
+  rubric               Rubric                @relation(fields: [rubricId], references: [id], onDelete: Restrict)
+  includedReviews      Int                   @map("included_reviews")
+  brief                String                @db.Text
+  /// Reviews that staff allowed on top of includedReviews.
+  extraReviews         Int                   @default(0) @map("extra_reviews")
   mentorKickoffAt      DateTime?             @map("mentor_kickoff_at") @db.Timestamptz(3)
   startedAt            DateTime?             @map("started_at") @db.Timestamptz(3)
   dueAt                DateTime?             @map("due_at") @db.Timestamptz(3)
@@ -1299,7 +1317,7 @@ enum MilestoneSubmissionStatus {
   CHANGES_REQUESTED
 }
 
-/// Versioned rubric; a new version is a new row. Rows referenced by a review are not edited. A rubric without an
+/// Versioned marking guide; an edit writes a new row with its own criteria, and runs keep the one they started with. A rubric without an
 /// organization is the platform's and any project may use it; otherwise only its own organization's — trigger.
 model Rubric {
   id             String        @id @default(uuid(7)) @db.Uuid
@@ -1313,6 +1331,8 @@ model Rubric {
 
   criteria    RubricCriterion[]
   projects    Project[]
+  runs        ProjectInstance[]
+  orderItems  OrderItem[]
   assignments Assignment[]
 
   @@map("rubrics")
@@ -1735,6 +1755,11 @@ model OrderItem {
   priceId               String?           @map("price_id") @db.Uuid
   price                 Price?            @relation(fields: [priceId], references: [id], onDelete: Restrict)
   mentorLevel           MentorLevel?      @map("mentor_level")
+  /// What a project line was sold with, copied to the run it starts. All three or none — SQL CHECK.
+  includedReviews       Int?              @map("included_reviews")
+  stepsVersion          Int?              @map("steps_version")
+  rubricId              String?           @map("rubric_id") @db.Uuid
+  rubric                Rubric?           @relation(fields: [rubricId], references: [id], onDelete: Restrict)
   unitAmountMinor       BigInt            @map("unit_amount_minor")
   quantity              Int               @default(1)
   discountMinor         BigInt            @default(0) @map("discount_minor")
