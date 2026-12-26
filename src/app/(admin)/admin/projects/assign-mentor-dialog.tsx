@@ -15,20 +15,15 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+
+import { MentorSelect, type MentorOption } from "./mentor-select";
 
 export function AssignMentorDialog({
   projectInstanceId,
   mentors,
 }: {
   projectInstanceId: string;
-  mentors: Array<{ id: string; label: string; atCapacity: boolean }>;
+  mentors: MentorOption[];
 }) {
   const [open, setOpen] = useState(false);
   const [mentorId, setMentorId] = useState("");
@@ -63,24 +58,9 @@ export function AssignMentorDialog({
           }}
           className="space-y-4"
         >
+          <MentorSelect mentors={mentors} value={mentorId} onChange={setMentorId} />
           <div className="space-y-2">
-            <Label>Mentor</Label>
-            <Select value={mentorId} onValueChange={(v) => setMentorId(v ?? "")}>
-              <SelectTrigger>
-                <SelectValue placeholder="Pick a vetted mentor" />
-              </SelectTrigger>
-              <SelectContent>
-                {mentors.map((m) => (
-                  <SelectItem key={m.id} value={m.id} disabled={m.atCapacity}>
-                    {m.label}
-                    {m.atCapacity ? " (at capacity)" : ""}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor="kickoffAt">Kickoff (sets the refund cutoff)</Label>
+            <Label htmlFor="kickoffAt">Kickoff (refundable until this time)</Label>
             <Input id="kickoffAt" name="kickoffAt" type="datetime-local" required />
           </div>
           <Button type="submit" disabled={isPending} className="w-full">

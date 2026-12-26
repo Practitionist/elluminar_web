@@ -108,7 +108,12 @@ export function FinalizeForm({ projectInstanceId }: { projectInstanceId: string 
   function submit(decision: "PASS" | "FAIL", form: HTMLFormElement) {
     const data = new FormData(form);
     const summary = String(data.get("finalSummary") || "");
-    const finalScore = Number(data.get("finalScore") || 0);
+    const rawScore = String(data.get("finalScore") ?? "").trim();
+    const finalScore = Number(rawScore);
+    if (!rawScore || !(finalScore >= 0 && finalScore <= 100)) {
+      toast.error("Enter a final score from 0 to 100.");
+      return;
+    }
     if (summary.length < 20) {
       toast.error("The final summary needs at least a few sentences.");
       return;
@@ -130,7 +135,15 @@ export function FinalizeForm({ projectInstanceId }: { projectInstanceId: string 
         <Label htmlFor="finalScore" className="shrink-0">
           Final score (%)
         </Label>
-        <Input id="finalScore" name="finalScore" type="number" min={0} max={100} className="w-24" />
+        <Input
+          id="finalScore"
+          name="finalScore"
+          type="number"
+          min={0}
+          max={100}
+          required
+          className="w-24"
+        />
       </div>
       <Textarea
         name="finalSummary"

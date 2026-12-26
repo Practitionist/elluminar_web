@@ -55,7 +55,9 @@ export default async function MentorInstancePage({
   });
   if (!instance) notFound();
 
-  const pendingReviews = instance.projectReviews.filter((r) => r.status !== "COMPLETED");
+  const pendingReviews = instance.projectReviews.filter(
+    (r) => r.status === "PENDING" || r.status === "IN_PROGRESS",
+  );
   const milestoneById = new Map(instance.project.milestones.map((m) => [m.id, m]));
   const finalized = ["PASSED", "FAILED", "REFUNDED", "WITHDRAWN"].includes(instance.status);
 

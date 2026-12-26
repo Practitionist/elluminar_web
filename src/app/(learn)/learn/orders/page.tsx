@@ -1,6 +1,8 @@
 import { Pill, type PillTone } from "@/components/shared";
 import { requireUser } from "@/lib/auth/session";
+import { PROJECT_REFUND_SHORT } from "@/lib/commerce/refund-terms";
 import { db } from "@/lib/db";
+import { projectRefundOption, runStateSelect } from "@/lib/learning/project-runs";
 import { formatMoney } from "@/lib/money";
 
 import { RequestRefundButton } from "./request-refund-button";
@@ -36,7 +38,7 @@ export default async function OrdersPage() {
       items: {
         include: {
           refunds: { orderBy: { createdAt: "desc" } },
-          projectInstances: { select: { status: true, mentorKickoffAt: true } },
+          projectInstances: { select: runStateSelect },
         },
       },
     },
@@ -83,14 +85,14 @@ export default async function OrdersPage() {
                 ["REQUESTED", "APPROVED", "PROCESSING"].includes(r.status),
               );
               const processedRefund = item.refunds.find((r) => r.status === "PROCESSED");
-              const projectInstance = item.projectInstances[0];
+              const run = item.projectInstances[0];
+              const projectRefund = run ? projectRefundOption(run, now) : null;
               const refundableNow =
                 order.status !== "REFUNDED" &&
                 item.fulfillmentStatus === "FULFILLED" &&
                 !openRefund &&
                 (item.itemType === "PROJECT"
-                  ? projectInstance?.status === "PENDING_KICKOFF" &&
-                    !projectInstance?.mentorKickoffAt
+                  ? projectRefund !== null
                   : Boolean(item.refundableUntil && item.refundableUntil > now));
 
               return (
@@ -102,7 +104,9 @@ export default async function OrdersPage() {
                     <div className="font-bold">{item.titleSnapshot}</div>
                     <div className="text-xs text-muted-foreground">
                       {item.itemType === "PROJECT"
-                        ? "Refundable until mentor kickoff"
+                        ? projectRefund === "MENTOR_UNAVAILABLE"
+                          ? "Refundable: no mentor for 7 days or more"
+                          : PROJECT_REFUND_SHORT
                         : item.refundableUntil
                           ? `Refundable until ${item.refundableUntil.toLocaleDateString("en-IN", { dateStyle: "medium" })}`
                           : "Non-refundable"}
