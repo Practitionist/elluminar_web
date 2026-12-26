@@ -7,6 +7,10 @@ import type { Prisma } from "@/generated/prisma/client";
 import { writeAudit } from "@/lib/audit";
 import { isPlatformAdmin } from "@/lib/auth/roles";
 import { LISTED_WHERE } from "@/lib/catalog-visibility";
+import {
+  isProjectComingSoon,
+  PROJECT_COMING_SOON_MESSAGE,
+} from "@/lib/commerce/project-availability";
 import { db } from "@/lib/db";
 import { enrollSeatsInProgramCohort, ProgramCohortFullError } from "@/lib/enterprise/fanout";
 import { lockAndCheckProgramFrozen, PROGRAM_FROZEN_MESSAGE } from "@/lib/enterprise/program-freeze";
@@ -197,10 +201,11 @@ export const addProgramItem = orgAdminClient
       const project = parsedInput.projectId
         ? await db.project.findFirst({
             where: { id: parsedInput.projectId, ...attachable },
-            select: { id: true },
+            select: { tier: true, defenseRequired: true },
           })
         : null;
       if (!project) throw new ActionError("Pick a published project.");
+      if (isProjectComingSoon(project)) throw new ActionError(PROJECT_COMING_SOON_MESSAGE);
     }
 
     await editProgramItems(ctx, parsedInput.programId, async (tx) => {
@@ -290,7 +295,10 @@ export const setUnlockRule = orgAdminClient
     return { ok: true };
   });
 
-/** Bulk-enrolls activated seats into a program cohort (idempotent fan-out). */
+/**
+ * Bulk-enrolls activated seats into a program cohort (idempotent fan-out). `comingSoon` names the
+ * program's projects that are not available yet, which the learners did not get.
+ */
 export const bulkEnrollSeats = orgAdminClient
   .inputSchema(bulkEnrollSchema)
   .action(async ({ parsedInput, ctx }) => {
@@ -319,7 +327,7 @@ export const bulkEnrollSeats = orgAdminClient
     });
     if (seats.length === 0) throw new ActionError("No activated seats selected.");
 
-    const enrolled = await enrollSeatsInProgramCohort({
+    const { enrolled, comingSoon } = await enrollSeatsInProgramCohort({
       programCohortId: cohort.id,
       seats: seats.flatMap((s) => (s.userId ? [{ id: s.id, userId: s.userId }] : [])),
     }).catch((err) => {
@@ -335,12 +343,17 @@ export const bulkEnrollSeats = orgAdminClient
         action: "program.cohort.bulk_enrolled",
         entityType: "ProgramCohort",
         entityId: cohort.id,
-        changes: { create: [{ field: "enrolled", after: String(enrolled) }] },
+        changes: {
+          create: [
+            { field: "enrolled", after: String(enrolled) },
+            ...comingSoon.map((title) => ({ field: "projectNotAvailableYet", after: title })),
+          ],
+        },
       },
     });
 
     revalidatePath(`/org/${ctx.tenant.slug}/programs/${cohort.programId}`);
-    return { enrolled };
+    return { enrolled, comingSoon };
   });
 
 export const upsertProgramCohort = orgAdminClient

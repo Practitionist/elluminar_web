@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { getSession } from "@/lib/auth/session";
 import { db } from "@/lib/db";
 import { resolveCartPricing } from "@/lib/commerce/pricing";
+import { PROJECT_REFUND_TERMS } from "@/lib/commerce/refund-terms";
 import { formatMoney } from "@/lib/money";
 
 import { CartLines } from "./cart-lines";
@@ -21,7 +22,7 @@ export default async function CartPage() {
     ? await resolveCartPricing(cart.id, { userId: session?.user.id })
     : null;
 
-  if (!pricing || pricing.lines.length === 0) {
+  if (!pricing || (pricing.lines.length === 0 && pricing.unavailable.length === 0)) {
     return (
       <div className="mx-auto flex min-h-[50vh] w-full max-w-lg flex-col justify-center px-4 py-16 text-center">
         <div className="rounded-3xl border border-border bg-card p-8">
@@ -63,15 +64,25 @@ export default async function CartPage() {
       </h1>
       <div className="mt-8 grid gap-10 md:grid-cols-[1fr_320px]">
         <CartLines
-          lines={pricing.lines.map((l) => ({
-            cartItemId: l.cartItemId,
-            title: l.title,
-            kind: l.itemType,
-            detail: l.detail,
-            amount: formatMoney(l.unitAmountMinor),
-            discounted:
-              l.discountMinor > 0n ? formatMoney(l.unitAmountMinor - l.discountMinor) : null,
-          }))}
+          lines={[
+            ...pricing.lines.map((l) => ({
+              cartItemId: l.cartItemId,
+              title: l.title,
+              kind: l.itemType,
+              detail: l.detail,
+              amount: formatMoney(l.unitAmountMinor),
+              discounted:
+                l.discountMinor > 0n ? formatMoney(l.unitAmountMinor - l.discountMinor) : null,
+            })),
+            ...pricing.unavailable.map((l) => ({
+              cartItemId: l.cartItemId,
+              title: l.title,
+              kind: "PROJECT",
+              detail: `${l.reason} Remove it to check out.`,
+              amount: "Not available",
+              discounted: null,
+            })),
+          ]}
         />
         <aside>
           <div className="sticky top-20 rounded-2xl border border-border bg-card p-6">
@@ -110,7 +121,11 @@ export default async function CartPage() {
               </div>
             </div>
             <div className="mt-5">
-              {session ? (
+              {pricing.unavailable.length > 0 ? (
+                <Button disabled className="w-full rounded-full">
+                  Remove unavailable items first
+                </Button>
+              ) : session ? (
                 <CheckoutButton email={buyerEmail ?? ""} />
               ) : (
                 <Button
@@ -122,8 +137,7 @@ export default async function CartPage() {
               )}
             </div>
             <p className="mt-4 text-xs text-muted-foreground">
-              Courses have a refund window, shown on the course page. Projects are
-              refundable until your mentor kickoff is scheduled.
+              Courses have a refund window, shown on the course page. {PROJECT_REFUND_TERMS}
             </p>
           </div>
         </aside>

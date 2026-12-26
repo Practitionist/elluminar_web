@@ -1,5 +1,6 @@
 import "server-only";
 
+import { isProjectComingSoon } from "@/lib/commerce/project-availability";
 import { db } from "@/lib/db";
 import { grantCourseAccess } from "@/lib/learning/access-grants";
 
@@ -21,11 +22,13 @@ export class ProgramCohortFullError extends Error {
  * Enrols seated learners into a program cohort, then fans each out to its courses and projects. The
  * cohort's row lock covers the count and the inserts, so two bulk enrolments cannot both take the
  * last places. A learner whose seat was revoked no longer counts, which frees the place.
+ *
+ * `comingSoon` names the projects nobody could be given yet; running it again gives them later.
  */
 export async function enrollSeatsInProgramCohort(input: {
   programCohortId: string;
   seats: Array<{ id: string; userId: string }>;
-}): Promise<number> {
+}): Promise<{ enrolled: number; comingSoon: string[] }> {
   const enrollmentIds = await db.$transaction(async (tx) => {
     const [cohort] = await tx.$queryRaw<Array<{ organizationId: string; capacity: number | null }>>`
       SELECT "organization_id" AS "organizationId", "capacity"
@@ -62,8 +65,11 @@ export async function enrollSeatsInProgramCohort(input: {
     });
     return rows.map((r) => r.id);
   });
-  for (const id of enrollmentIds) await syncProgramFanout(id);
-  return enrollmentIds.length;
+  const comingSoon = new Set<string>();
+  for (const id of enrollmentIds) {
+    for (const title of (await syncProgramFanout(id)).comingSoon) comingSoon.add(title);
+  }
+  return { enrolled: enrollmentIds.length, comingSoon: [...comingSoon] };
 }
 
 /**
@@ -74,6 +80,9 @@ export async function enrollSeatsInProgramCohort(input: {
  * A program's grant stands beside any the learner already holds, so a purchase keeps its lifetime
  * access and the program's window ends only the program's own. Learners seated through a licence get
  * nothing once the seat or the licence has ended.
+ *
+ * A project that is not available yet is left out and named in the result, so the learner still gets
+ * everything else that was paid for.
  */
 export async function syncProgramFanout(programEnrollmentId: string) {
   return db.$transaction((tx) => syncInTx(tx, programEnrollmentId), {
@@ -101,7 +110,16 @@ async function syncInTx(tx: Tx, programEnrollmentId: string) {
             include: {
               items: {
                 orderBy: { position: "asc" },
-                include: { project: { select: { organizationId: true } } },
+                include: {
+                  project: {
+                    select: {
+                      organizationId: true,
+                      title: true,
+                      tier: true,
+                      defenseRequired: true,
+                    },
+                  },
+                },
               },
             },
           },
@@ -115,11 +133,14 @@ async function syncInTx(tx: Tx, programEnrollmentId: string) {
   const seat = pe.licenseSeat;
   const expiresAt = seat?.license.endsAt ?? pe.programCohort.endsAt ?? null;
   const paidFor = !seat || (seat.status === "ACTIVATED" && seat.license.status === "ACTIVE");
-  if (!paidFor || pe.status === "DROPPED" || (expiresAt && expiresAt <= now)) return { created: 0 };
+  if (!paidFor || pe.status === "DROPPED" || (expiresAt && expiresAt <= now)) {
+    return { created: 0, comingSoon: [] };
+  }
   // Names the licence paying for it, so ending the seat or the licence finds exactly these.
   const orgLicenseId = seat?.licenseId ?? null;
 
   let created = 0;
+  const comingSoon: string[] = [];
   for (const item of pe.programCohort.program.items) {
     if (item.itemType === "COURSE" && item.courseId) {
       const open = await tx.enrollmentGrant.count({
@@ -138,7 +159,7 @@ async function syncInTx(tx: Tx, programEnrollmentId: string) {
       if (open === 0) created += 1;
     }
 
-    if (item.itemType === "PROJECT" && item.projectId) {
+    if (item.itemType === "PROJECT" && item.projectId && item.project) {
       // A personal purchase of the same project stays separate — program capstones are reviewed
       // within the program. A withdrawn run is not picked up again: a new one starts.
       const existing = await tx.projectInstance.findFirst({
@@ -149,10 +170,12 @@ async function syncInTx(tx: Tx, programEnrollmentId: string) {
         },
         select: { id: true },
       });
-      if (!existing) {
+      if (!existing && isProjectComingSoon(item.project)) {
+        comingSoon.push(item.project.title);
+      } else if (!existing) {
         await tx.projectInstance.create({
           data: {
-            organizationId: item.project!.organizationId,
+            organizationId: item.project.organizationId,
             projectId: item.projectId,
             userId: pe.userId,
             source: "PROGRAM",
@@ -172,5 +195,5 @@ async function syncInTx(tx: Tx, programEnrollmentId: string) {
       data: { status: "IN_PROGRESS" },
     });
   }
-  return { created };
+  return { created, comingSoon };
 }

@@ -2,6 +2,7 @@ import { GradientThumb, SectionEyebrow, SectionHeading } from "@/components/shar
 import { Button } from "@/components/ui/button";
 import { getSession } from "@/lib/auth/session";
 import { getActiveSubscriptionWithPlan } from "@/lib/commerce/entitlements";
+import { PROJECT_REFUND_TERMS } from "@/lib/commerce/refund-terms";
 import { db } from "@/lib/db";
 import { planHighlights } from "@/lib/marketing/plan-highlights";
 import { formatMoney } from "@/lib/money";
@@ -61,7 +62,7 @@ const PRICING_FAQ = [
   },
   {
     q: "What's your refund policy?",
-    a: "Courses and cohort seats have a refund window that is shown on the order (14 days unless the course says otherwise). Projects are refundable until your mentor kickoff is scheduled. The refund policy has the full rules.",
+    a: `Courses and cohort seats have a refund window that is shown on the order (14 days unless the course says otherwise). ${PROJECT_REFUND_TERMS} The refund policy has the full rules.`,
   },
   {
     q: "Do credentials expire?",

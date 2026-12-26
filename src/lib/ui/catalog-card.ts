@@ -6,6 +6,8 @@
 
 import type { CourseCardData } from "@/components/shared/course-card";
 import type { ProjectCardData } from "@/components/shared/project-card";
+import type { ProjectTier } from "@/generated/prisma/enums";
+import { isProjectComingSoon } from "@/lib/commerce/project-availability";
 import { displayFromPrices, type PriceLike } from "@/lib/ui/price";
 
 type OrgRef = { slug: string; displayName: string };
@@ -23,7 +25,8 @@ type CourseInput = {
 type ProjectInput = {
   title: string;
   slug: string;
-  tier?: string | null;
+  tier: ProjectTier;
+  defenseRequired: boolean;
   durationWeeksMin?: number | null;
   durationWeeksMax?: number | null;
   partnerCompanyName?: string | null;
@@ -73,14 +76,13 @@ export function toProjectCardData(project: ProjectInput): ProjectCardData {
   return {
     title: project.title,
     href: `/projects/${project.organization.slug}/${project.slug}`,
-    tierLabel: project.tier
-      ? (TIER_LABEL[project.tier] ?? project.tier)
-      : "Project",
+    tierLabel: TIER_LABEL[project.tier] ?? project.tier,
     durationLabel,
     partnerLabel: project.partnerCompanyName ?? project.organization.displayName,
     rating: null,
     ratingCount: null,
     price: displayFromPrices(project.prices),
+    comingSoon: isProjectComingSoon(project),
     gradientKey: project.slug,
     variant: "dark",
   };

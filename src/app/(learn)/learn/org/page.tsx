@@ -4,6 +4,7 @@ import { Pill } from "@/components/shared";
 import { Button } from "@/components/ui/button";
 import { requireUser } from "@/lib/auth/session";
 import { LISTED_WHERE } from "@/lib/catalog-visibility";
+import { isProjectComingSoon } from "@/lib/commerce/project-availability";
 import { db } from "@/lib/db";
 import { takeUpWaitingSeats } from "@/lib/enterprise/roster";
 import { licenseFundsMinor, poolBalanceMinor } from "@/lib/enterprise/credit-math";
@@ -218,6 +219,8 @@ export default async function LearnOrgPage() {
                             >
                               Open workspace
                             </Button>
+                          ) : isProjectComingSoon(project) ? (
+                            <Pill tone="neutral">Coming soon</Pill>
                           ) : (
                             <RedeemButton
                               licenseId={license.id}

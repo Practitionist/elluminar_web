@@ -4,6 +4,10 @@ import { db } from "@/lib/db";
 import { postLedgerTransaction } from "@/lib/commerce/ledger";
 import { ledgerKeys, poolRedemptionRecipe } from "@/lib/commerce/ledger-recipes";
 import { getPlatformSettings } from "@/lib/commerce/pricing";
+import {
+  isProjectComingSoon,
+  PROJECT_COMING_SOON_MESSAGE,
+} from "@/lib/commerce/project-availability";
 import { canAfford, computeConsumptionEconomics, poolFundsMinor } from "@/lib/enterprise/credit-math";
 import { capturedLicensePaymentsMinor } from "@/lib/enterprise/license-funding";
 import { grantCourseAccess } from "@/lib/learning/access-grants";
@@ -78,6 +82,7 @@ export async function redeemFromCreditPool(input: {
         include: { organization: true },
       });
       if (!project) throw new RedemptionError("Project unavailable.");
+      if (isProjectComingSoon(project)) throw new RedemptionError(PROJECT_COMING_SOON_MESSAGE);
       const price = await tx.price.findFirst({
         where: {
           projectId: project.id,

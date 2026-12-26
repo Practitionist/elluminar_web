@@ -5,6 +5,7 @@ import { Pill, type PillTone } from "@/components/shared";
 import { isPlatformAdmin } from "@/lib/auth/roles";
 import { requireOrgTenant } from "@/lib/auth/session";
 import { LISTED_WHERE } from "@/lib/catalog-visibility";
+import { isProjectComingSoon } from "@/lib/commerce/project-availability";
 import { db } from "@/lib/db";
 import { freezingLicenseWhere, PROGRAM_FROZEN_MESSAGE } from "@/lib/enterprise/program-freeze";
 import { parseUuidParam } from "@/lib/route-params";
@@ -39,7 +40,7 @@ export default async function ProgramBuilderPage({
         orderBy: { position: "asc" },
         include: {
           course: { select: { title: true } },
-          project: { select: { title: true, tier: true } },
+          project: { select: { title: true, tier: true, defenseRequired: true } },
         },
       },
       cohorts: {
@@ -80,7 +81,7 @@ export default async function ProgramBuilderPage({
     }),
     db.project.findMany({
       where: attachable,
-      select: { id: true, title: true, tier: true },
+      select: { id: true, title: true, tier: true, defenseRequired: true },
       orderBy: { title: "asc" },
       take: 200,
     }),
@@ -155,12 +156,14 @@ export default async function ProgramBuilderPage({
                   ? (i.course?.title ?? "—")
                   : `${i.project?.title ?? "—"} (${i.project?.tier.toLowerCase()})`,
               required: i.required,
+              comingSoon: i.project ? isProjectComingSoon(i.project) : false,
               unlockAfterItemId: i.unlockAfterItemId,
             }))}
             courses={courses}
             projects={projects.map((p) => ({
               id: p.id,
               title: `${p.title} (${p.tier.toLowerCase()})`,
+              comingSoon: isProjectComingSoon(p),
             }))}
           />
         </div>

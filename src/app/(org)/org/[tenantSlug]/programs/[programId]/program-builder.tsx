@@ -22,6 +22,7 @@ type ItemRow = {
   itemType: string;
   title: string;
   required: boolean;
+  comingSoon: boolean;
   unlockAfterItemId: string | null;
 };
 
@@ -36,8 +37,8 @@ export function ProgramBuilder({
   tenantSlug: string;
   programId: string;
   items: ItemRow[];
-  courses: Array<{ id: string; title: string }>;
-  projects: Array<{ id: string; title: string }>;
+  courses: Array<{ id: string; title: string; comingSoon?: boolean }>;
+  projects: Array<{ id: string; title: string; comingSoon?: boolean }>;
   readOnly: boolean;
 }) {
   const [addType, setAddType] = useState<"COURSE" | "PROJECT">("COURSE");
@@ -87,6 +88,11 @@ export function ProgramBuilder({
                 {!item.required && (
                   <Pill tone="neutral" className="px-2 py-0.5 text-[10px]">
                     optional
+                  </Pill>
+                )}
+                {item.comingSoon && (
+                  <Pill tone="neutral" className="px-2 py-0.5 text-[10px]">
+                    coming soon
                   </Pill>
                 )}
               </div>
@@ -165,8 +171,9 @@ export function ProgramBuilder({
               </SelectTrigger>
               <SelectContent>
                 {(addType === "COURSE" ? courses : projects).map((c) => (
-                  <SelectItem key={c.id} value={c.id}>
+                  <SelectItem key={c.id} value={c.id} disabled={c.comingSoon}>
                     {c.title}
+                    {c.comingSoon ? " (coming soon)" : ""}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -196,7 +203,8 @@ export function ProgramBuilder({
       )}
       <p className="text-muted-foreground text-xs">
         Project items enroll learners without mentor-level selection; mentor matching for program
-        capstones is coordinated with the platform team.
+        capstones is coordinated with the platform team. A project marked coming soon is left out
+        when you enroll learners; enroll them again once it is available and they get it then.
       </p>
     </div>
   );

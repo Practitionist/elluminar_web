@@ -7,6 +7,8 @@ import { cache } from "react";
 import { AddToCartButton } from "@/components/catalog/add-to-cart-button";
 import { GradientThumb, Pill } from "@/components/shared";
 import { canOpenItem } from "@/lib/catalog-visibility";
+import { isProjectComingSoon } from "@/lib/commerce/project-availability";
+import { PROJECT_REFUND_TERMS } from "@/lib/commerce/refund-terms";
 import { db } from "@/lib/db";
 import { priceDisplay } from "@/lib/ui/price";
 import { cn } from "@/lib/utils";
@@ -52,10 +54,11 @@ export default async function ProjectDetailPage({
   const project = await loadProject(tenantSlug, projectSlug);
   if (!project) notFound();
 
+  const comingSoon = isProjectComingSoon(project);
   const basePrice = priceDisplay(
     project.prices.find((p) => p.mentorLevel === null) ?? null,
   );
-  const levelPrices = project.prices.filter((p) => p.mentorLevel !== null);
+  const levelPrices = comingSoon ? [] : project.prices.filter((p) => p.mentorLevel !== null);
   const brief = project.brief;
 
   return (
@@ -177,26 +180,29 @@ export default async function ProjectDetailPage({
                 <div
                   className={cn(
                     "text-3xl font-extrabold tracking-tight",
-                    basePrice.isFree && "text-success-subtle-foreground",
+                    !comingSoon && basePrice.isFree && "text-success-subtle-foreground",
                   )}
                 >
-                  {basePrice.label}
+                  {comingSoon ? "Coming soon" : basePrice.label}
                 </div>
                 <p className="mt-1 text-xs text-muted-foreground">
                   Includes mentor review at every checkpoint.
                 </p>
-                {project.defenseRequired ? (
+                {comingSoon ? (
                   <p className="mt-2 text-xs font-semibold text-foreground">
-                    This project ends with a live defense call. That step is
-                    planned, so its credential can&apos;t be issued yet.
+                    This project ends with a live defense call, which isn&apos;t
+                    available yet. You can read the brief now and buy it once
+                    defenses open.
                   </p>
                 ) : null}
               </div>
-              <AddToCartButton
-                itemType="PROJECT"
-                projectId={project.id}
-                label="Add to cart"
-              />
+              {comingSoon ? null : (
+                <AddToCartButton
+                  itemType="PROJECT"
+                  projectId={project.id}
+                  label="Add to cart"
+                />
+              )}
               {levelPrices.length > 0 ? (
                 <div className="space-y-2.5 border-t border-border pt-4">
                   <p className="text-xs font-bold text-muted-foreground">
@@ -227,9 +233,9 @@ export default async function ProjectDetailPage({
                   ))}
                 </div>
               ) : null}
-              <p className="text-xs text-muted-foreground">
-                Refundable until your mentor kickoff is scheduled.
-              </p>
+              {comingSoon ? null : (
+                <p className="text-xs text-muted-foreground">{PROJECT_REFUND_TERMS}</p>
+              )}
             </div>
           </div>
         </aside>
