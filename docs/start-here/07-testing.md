@@ -111,6 +111,9 @@ on a local server.
   non-mentor gets the not-found answer; licence payments and seat enrolment respect licence
   state and programme; removed posts and closed threads cannot take an accepted answer; a live
   course is not pulled back into review; quizzes and assignments attach to their own lesson type.
+- **Quiz attempts and progress** (`quiz-attempts.test.ts`): a timed attempt is graded once on the
+  answers saved, takes none after its time, and two tabs open only one; a rewatch or an added
+  lesson lowers no progress; an empty quiz cannot be submitted or published.
 - **Tenancy** (`tenancy.test.ts`): each course-authoring action refuses another tenant's child
   id and changes nothing; a non-member gets the same answer as a missing tenant; a suspended
   tenant can do nothing; an applicant may draft but not mint coupons; a tenant coupon never
