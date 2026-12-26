@@ -327,11 +327,11 @@ export async function seedComplexMockData(db: PrismaClient, commercials: SeedCom
   }
 
   // ── Orders: payment, invoice and ledger together ────────────────────
-  const capstone = await db.project.findUniqueOrThrow({
-    where: { organizationId_slug: { organizationId: demo.id, slug: "realtime-collab-editor" } },
+  const sprint = await db.project.findUniqueOrThrow({
+    where: { organizationId_slug: { organizationId: demo.id, slug: "rate-limited-api" } },
   });
-  const capstonePrice = await db.price.findFirstOrThrow({
-    where: { projectId: capstone.id, currency: INR, region: null, mentorLevel: null },
+  const sprintPrice = await db.price.findFirstOrThrow({
+    where: { projectId: sprint.id, currency: INR, region: null, mentorLevel: null },
   });
 
   type Target =
@@ -352,11 +352,11 @@ export async function seedComplexMockData(db: PrismaClient, commercials: SeedCom
   };
   const projectTarget: Target = {
     kind: "PROJECT",
-    id: capstone.id,
-    title: capstone.title,
+    id: sprint.id,
+    title: sprint.title,
     orgId: demo.id,
-    priceId: capstonePrice.id,
-    gross: capstonePrice.amountMinor,
+    priceId: sprintPrice.id,
+    gross: sprintPrice.amountMinor,
   };
 
   const platformClearing = await ensureLedgerAccount(db, "GATEWAY_CLEARING");
@@ -447,6 +447,7 @@ export async function seedComplexMockData(db: PrismaClient, commercials: SeedCom
           source: "PURCHASE",
           orderItemId: item.id,
           status: "PASSED",
+          mentorKickoffAt: daysAgo(8),
           startedAt: daysAgo(9),
           completedAt: daysAgo(1),
           finalScoreBps: 8600,
@@ -574,14 +575,14 @@ export async function seedComplexMockData(db: PrismaClient, commercials: SeedCom
 
   // ── Mentor review and fee on the purchased project ──────────────────
   const instance = await db.projectInstance.findFirst({
-    where: { userId: learners[0].id, projectId: capstone.id },
+    where: { userId: learners[0].id, projectId: sprint.id },
   });
   if (
     instance &&
     !(await db.mentorAssignment.findFirst({ where: { projectInstanceId: instance.id } }))
   ) {
-    const feeOf = (reviewKind: "MENTOR_CHECKPOINT" | "MENTOR_FINAL" | "DEFENSE") =>
-      commercials.mentorFees.find((f) => f.tier === capstone.tier && f.reviewKind === reviewKind)!
+    const feeOf = (reviewKind: "MENTOR_CHECKPOINT" | "MENTOR_FINAL") =>
+      commercials.mentorFees.find((f) => f.tier === sprint.tier && f.reviewKind === reviewKind)!
         .amountMinor;
     const assignment = await db.mentorAssignment.create({
       data: {
@@ -590,10 +591,11 @@ export async function seedComplexMockData(db: PrismaClient, commercials: SeedCom
         assignedById: admin.id,
         checkpointFeeMinor: feeOf("MENTOR_CHECKPOINT"),
         finalFeeMinor: feeOf("MENTOR_FINAL"),
-        defenseFeeMinor: feeOf("DEFENSE"),
+        // A Sprint has no defense, so no fee for one.
+        defenseFeeMinor: null,
       },
     });
-    const criteria = await db.rubricCriterion.findMany({ where: { rubricId: capstone.rubricId } });
+    const criteria = await db.rubricCriterion.findMany({ where: { rubricId: sprint.rubricId } });
     // The scores go in before the review completes: a completed review is final.
     const review = await db.projectReview.create({
       data: {

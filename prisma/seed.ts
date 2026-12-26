@@ -603,7 +603,69 @@ async function seedDemoContent() {
       ],
     });
   }
-  console.log("✓ Demo content (Demo Academy: course, cohort, capstone project)");
+
+  // The one demo project that can be bought: a Sprint needs no live defense. Everything the demo
+  // sells or licenses points at it; the capstone above shows as "Coming soon".
+  const sprint = await db.project.upsert({
+    where: { organizationId_slug: { organizationId: org.id, slug: "rate-limited-api" } },
+    update: {},
+    create: {
+      organizationId: org.id,
+      createdById: ownerUser.id,
+      title: "Rate-Limited Public API",
+      slug: "rate-limited-api",
+      tier: "SPRINT",
+      summary: "Build a small public API that stays up when one client sends far too many requests.",
+      brief:
+        "Design the endpoints, choose a rate-limiting approach and show with a load test that one noisy client cannot slow the others down.",
+      techStack: ["typescript", "postgres", "redis"],
+      categoryId: category.id,
+      durationWeeksMin: 1,
+      durationWeeksMax: 2,
+      mentorMinutesBudget: 60,
+      difficulty: "INTERMEDIATE",
+      status: "PUBLISHED",
+      rubricId: rubric.id,
+      defenseRequired: false,
+      publishedAt: new Date(),
+      milestones: {
+        create: [
+          {
+            title: "API and limits",
+            description: "Endpoints, storage and the rate limiter working together",
+            position: 0,
+            expectedWeek: 1,
+            isReviewCheckpoint: true,
+            deliverables: { create: [{ position: 0, label: "Working API" }] },
+          },
+          {
+            title: "Load test and write-up",
+            description: "Results under load and the trade-offs you made",
+            position: 1,
+            expectedWeek: 2,
+            deliverables: { create: [{ position: 0, label: "Load test report" }] },
+          },
+        ],
+      },
+    },
+  });
+  if (
+    !(await db.price.findFirst({ where: { projectId: sprint.id, currency: INR, region: null } }))
+  ) {
+    await db.price.createMany({
+      data: [
+        { itemType: "PROJECT", projectId: sprint.id, currency: INR, amountMinor: paise(100) },
+        {
+          itemType: "PROJECT",
+          projectId: sprint.id,
+          currency: INR,
+          amountMinor: paise(300),
+          mentorLevel: "SENIOR",
+        },
+      ],
+    });
+  }
+  console.log("✓ Demo content (Demo Academy: course, cohort, capstone and sprint projects)");
 }
 
 async function seedEnterpriseDemo() {
@@ -714,8 +776,8 @@ async function seedEnterpriseDemo() {
   const fullstack = await db.course.findUniqueOrThrow({
     where: { organizationId_slug: { organizationId: demo.id, slug: "fullstack-nextjs" } },
   });
-  const capstone = await db.project.findUniqueOrThrow({
-    where: { organizationId_slug: { organizationId: demo.id, slug: "realtime-collab-editor" } },
+  const sprint = await db.project.findUniqueOrThrow({
+    where: { organizationId_slug: { organizationId: demo.id, slug: "rate-limited-api" } },
   });
 
   type Item = {
@@ -788,7 +850,7 @@ async function seedEnterpriseDemo() {
   await mkProgram(acme.id, "backend-accelerator", "Backend Engineering Accelerator", null, [
     { itemType: "COURSE", courseId: apiCourse.id, required: true },
     { itemType: "COURSE", courseId: fullstack.id, required: true, unlockPrev: true },
-    { itemType: "PROJECT", projectId: capstone.id, required: false, unlockPrev: true },
+    { itemType: "PROJECT", projectId: sprint.id, required: false, unlockPrev: true },
   ]);
   const nalandaProgram = await mkProgram(
     nalanda.id,
@@ -797,7 +859,7 @@ async function seedEnterpriseDemo() {
     nalandaTemplate.id,
     [
       { itemType: "COURSE", courseId: apiCourse.id, required: true },
-      { itemType: "PROJECT", projectId: capstone.id, required: true, unlockPrev: true },
+      { itemType: "PROJECT", projectId: sprint.id, required: true, unlockPrev: true },
     ],
   );
 
@@ -1008,8 +1070,8 @@ async function seedEnterpriseDemo() {
   const apiPrice = await db.price.findFirstOrThrow({
     where: { courseId: apiCourse.id, currency: INR, region: null },
   });
-  const capstonePrice = await db.price.findFirstOrThrow({
-    where: { projectId: capstone.id, currency: INR, region: null, mentorLevel: null },
+  const sprintPrice = await db.price.findFirstOrThrow({
+    where: { projectId: sprint.id, currency: INR, region: null, mentorLevel: null },
   });
   if (
     !(await db.licenseConsumption.findFirst({
@@ -1036,13 +1098,13 @@ async function seedEnterpriseDemo() {
   }
   if (
     !(await db.licenseConsumption.findFirst({
-      where: { licenseId: acmePool.id, userId: acmeUsers.m2.id, projectId: capstone.id },
+      where: { licenseId: acmePool.id, userId: acmeUsers.m2.id, projectId: sprint.id },
     }))
   ) {
     const instance = await db.projectInstance.create({
       data: {
         organizationId: demo.id,
-        projectId: capstone.id,
+        projectId: sprint.id,
         userId: acmeUsers.m2.id,
         source: "ORG_LICENSE",
         orgLicenseId: acmePool.id,
@@ -1054,8 +1116,8 @@ async function seedEnterpriseDemo() {
         licenseId: acmePool.id,
         userId: acmeUsers.m2.id,
         itemType: "PROJECT",
-        projectId: capstone.id,
-        amountMinor: capstonePrice.amountMinor,
+        projectId: sprint.id,
+        amountMinor: sprintPrice.amountMinor,
         projectInstanceId: instance.id,
       },
     });
