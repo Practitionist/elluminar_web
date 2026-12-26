@@ -64,7 +64,7 @@ export const createLicense = orgAdminClient
         select: { id: true },
       });
       if (!program) {
-        throw new ActionError("Program not found in this organization.");
+        throw new ActionError("Program not found in this organisation.");
       }
     }
     // A seat on this license lazily enrolls into every course in scope, so the
@@ -215,7 +215,7 @@ export const recordLicensePayment = adminActionClient
         lines: platformChargeRecipe({ amountMinor, gstRateBps }),
         paymentId: payment.id,
         createdById: ctx.session.user.id,
-        memo: `Enterprise contract: ${license.organization.displayName} (${license.kind})`,
+        memo: `Organisation contract: ${license.organization.displayName} (${license.kind})`,
       });
       await issueInvoice(tx, {
         target: { orgLicenseId: license.id },
@@ -229,7 +229,7 @@ export const recordLicensePayment = adminActionClient
         },
         lines: [
           chargeLine(
-            `Enterprise licence (${license.kind.toLowerCase().replace("_", " ")})`,
+            `Organisation licence (${license.kind.toLowerCase().replace("_", " ")})`,
             amountMinor,
             gstRateBps,
           ),

@@ -35,7 +35,7 @@ export const scheduleLiveSession = studioActionClient(["OWNER", "ADMIN", "INSTRU
 
     const useFermion = isFermionConfigured() && !parsedInput.joinUrl;
     if (!useFermion && !parsedInput.joinUrl) {
-      throw new ActionError("Add the meeting link learners will join with.");
+      throw new ActionError("Add the meeting link students will join with.");
     }
     const session = await db.liveSession.create({
       data: {

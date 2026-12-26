@@ -41,7 +41,7 @@ export default async function MyProgramsPage() {
       </h1>
       {enrollments.length === 0 ? (
         <div className="rounded-2xl border border-border bg-card px-6 py-12 text-center text-sm text-muted-foreground">
-          No programs yet — programs are assigned by your company or university once
+          No programs yet — programs are assigned by your company or college once
           you&apos;re rostered.
         </div>
       ) : (

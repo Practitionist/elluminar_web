@@ -9,7 +9,7 @@ test("enterprise storefront shows a neutral badge and programs", async ({ page }
 
 test("university storefront shows its program", async ({ page }) => {
   await page.goto("/c/nalanda");
-  await expect(page.getByText("University", { exact: true })).toBeVisible();
+  await expect(page.getByText("College", { exact: true })).toBeVisible();
   await expect(page.getByText("Applied Software Engineering Certificate")).toBeVisible();
   await expect(page.getByText(/partner|co-certified/i)).toHaveCount(0);
 });

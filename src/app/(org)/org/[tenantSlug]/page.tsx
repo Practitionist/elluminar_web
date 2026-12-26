@@ -9,7 +9,7 @@ import { tenantLabels } from "@/lib/enterprise/labels";
 import { db } from "@/lib/db";
 import { formatMoney } from "@/lib/money";
 
-export const metadata = { title: "Organization overview" };
+export const metadata = { title: "Organisation overview" };
 
 export default async function OrgOverviewPage({
   params,

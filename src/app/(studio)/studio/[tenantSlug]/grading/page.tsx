@@ -103,7 +103,7 @@ export default async function GradingQueuePage({
         <h1 className="font-display text-2xl font-medium tracking-tight">Grading queue</h1>
         <p className="mt-1 text-sm text-muted-foreground">
           Submissions awaiting review, oldest first. Grading completes the lesson for the
-          learner and updates their course progress.
+          student and updates their course progress.
         </p>
       </div>
 

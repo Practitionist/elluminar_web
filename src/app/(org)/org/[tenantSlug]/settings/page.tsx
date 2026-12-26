@@ -1,6 +1,6 @@
 import { requireOrgTenant } from "@/lib/auth/session";
 
-export const metadata = { title: "Organization settings" };
+export const metadata = { title: "Organisation settings" };
 
 export default async function OrgSettingsPage({
   params,

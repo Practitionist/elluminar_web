@@ -8,6 +8,7 @@ import { revokeCourseAccess } from "@/lib/learning/access-grants";
 import { postLedgerTransaction } from "@/lib/commerce/ledger";
 import { ledgerKeys, platformChargeRecipe } from "@/lib/commerce/ledger-recipes";
 import { getGstRateBps } from "@/lib/commerce/pricing";
+import { planDisplayName } from "@/lib/marketing/plan-highlights";
 import { toPaymentMethod } from "@/lib/payments";
 import { cancelRazorpaySubscription } from "@/lib/payments/razorpay";
 import { isUniqueViolationOn } from "@/lib/prisma-error";
@@ -135,7 +136,7 @@ export async function handleRazorpaySubscriptionEvent(
               gstin: sub.billingGstin,
               stateCode: sub.billingStateCode,
             },
-            lines: [chargeLine(`${sub.plan.name} membership`, amountMinor, gstRateBps)],
+            lines: [chargeLine(`${planDisplayName(sub.plan.name)} membership`, amountMinor, gstRateBps)],
           });
         })
         .catch((err) => {

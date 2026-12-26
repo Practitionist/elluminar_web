@@ -11,6 +11,7 @@ import {
   moveToLiveStatus,
 } from "@/lib/commerce/subscriptions";
 import { razorpayPlanFor } from "@/lib/commerce/plan-refs";
+import { planDisplayName } from "@/lib/marketing/plan-highlights";
 import {
   cancelRazorpaySubscription,
   createRazorpaySubscription,
@@ -93,7 +94,7 @@ export const subscribeToPlan = authActionClient
     if (!mode) throw new ActionError("Payments aren't configured yet (unrecognised Razorpay key).");
     const razorpayPlanId = await razorpayPlanFor({
       planId: plan.id,
-      planName: plan.name,
+      planName: planDisplayName(plan.name),
       mode,
       interval: parsedInput.interval,
       amountMinor: price.amountMinor,

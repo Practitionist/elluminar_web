@@ -95,7 +95,7 @@ export function NewProjectForm({ tenantSlug }: { tenantSlug: string }) {
           <Textarea id="summary" name="summary" rows={2} required minLength={20} />
         </div>
         <div className="space-y-2">
-          <Label htmlFor="brief">The brief (learners see this after purchase)</Label>
+          <Label htmlFor="brief">The brief (students see this after purchase)</Label>
           <Textarea
             id="brief"
             name="brief"

@@ -54,7 +54,7 @@ export function MentorApplyForm() {
             <Input id="expertise" name="expertise" required placeholder="golang, postgres, system-design" />
           </div>
           <div className="space-y-2">
-            <Label htmlFor="bio">Why you&apos;d be a great reviewer</Label>
+            <Label htmlFor="bio">Why you&apos;d be a great mentor</Label>
             <Textarea id="bio" name="bio" rows={5} required minLength={30} />
           </div>
           <Button type="submit" disabled={isPending} className="w-full">

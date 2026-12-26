@@ -39,7 +39,7 @@ export function CoursePricingForm({
     <div className="max-w-lg rounded-2xl border border-border bg-card p-6">
       <div className="text-base font-extrabold">Self-paced price (INR)</div>
       <p className="mt-1 text-xs font-semibold text-muted-foreground">
-        This is what the learner pays. Live-cohort seats are priced per cohort in the Cohorts
+        This is what the student pays. Live-cohort seats are priced per cohort in the Cohorts
         tab. Multi-currency and regional pricing arrive post-MVP.
       </p>
       <form onSubmit={onSubmit} className="mt-5 space-y-4">

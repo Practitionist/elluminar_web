@@ -20,12 +20,29 @@ test. Horizon 1 rows are commitments; later rows are hypotheses (see
 | Actor | Identified by | Surface |
 |---|---|---|
 | Learner | Signed-in user | `/learn`, catalogue, cart, public portfolio `/p/[slug]` |
-| Creator owner or admin | Member `owner`/`admin` of a CREATOR tenant | `/studio/[tenantSlug]`, storefront `/c/[tenantSlug]` |
-| Creator instructor | Member `instructor` of a CREATOR tenant | Studio authoring and grading; no billing or payouts |
+| Studio owner or admin | Member `owner`/`admin` of a CREATOR tenant | `/studio/[tenantSlug]`, storefront `/c/[tenantSlug]` |
+| Studio instructor | Member `instructor` of a CREATOR tenant | Studio authoring and grading; no billing or payouts |
 | Mentor | User with an ACTIVE `MentorProfile` and an assignment | `/mentor` |
 | Organisation admin | Member `owner`/`admin` of an ENTERPRISE or UNIVERSITY tenant | `/org/[tenantSlug]` |
 | Organisation learner | Member `member` of such a tenant | `/learn/org` |
 | Platform admin | `User.role = admin` | `/admin` |
+
+## Glossary
+
+The word people read, and the name the code keeps. Roles are defined in
+[product direction](01-product-direction.md#roles).
+
+| On screen | In code and data |
+|---|---|
+| Student | learner, `Enrollment.userId`, `ProjectInstance.userId`, `OrgRole.MEMBER` in a company or college |
+| Instructor | `OrgRole.INSTRUCTOR` |
+| Author | No field of its own yet; written in the studio |
+| Mentor | `MentorProfile` |
+| Studio | An `Organization` of type `CREATOR`; "creator" in file, route and field names |
+| College | `OrgType.UNIVERSITY` |
+| Company | `OrgType.ENTERPRISE` |
+| Organisation | `Organization`, "tenant" |
+| Practice (plan) | Plan code `MENTOR` |
 
 ## Functional requirements
 

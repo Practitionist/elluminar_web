@@ -4,7 +4,7 @@ import { z } from "zod";
 export const MENTOR_CHANGE_REASONS = {
   UNAVAILABLE: "Unavailable or left",
   UNRESPONSIVE: "Not responding",
-  LEARNER_REQUEST: "Learner asked for a change",
+  LEARNER_REQUEST: "Student asked for a change",
   CONFLICT_OF_INTEREST: "Conflict of interest",
   OTHER: "Other",
 } as const;

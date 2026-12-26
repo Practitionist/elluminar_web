@@ -41,7 +41,7 @@ export default async function MentorDashboardPage() {
             Become a mentor
           </h1>
           <p className="mt-2 text-sm text-muted-foreground">
-            Review real projects, guide learners through checkpoints and get paid
+            Review real projects, guide students through checkpoints and get paid
             for the reviews you do.
           </p>
         </div>
@@ -181,7 +181,7 @@ export default async function MentorDashboardPage() {
                   {a.projectInstance.project.title}
                 </div>
                 <p className="mt-0.5 text-xs text-muted-foreground">
-                  Learner: {a.projectInstance.user.name}
+                  Student: {a.projectInstance.user.name}
                 </p>
               </Link>
             ))}

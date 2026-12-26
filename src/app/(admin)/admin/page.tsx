@@ -24,7 +24,7 @@ export default async function AdminDashboardPage() {
     tone: PillTone;
   }[] = [
     {
-      label: "Tenant applications",
+      label: "Organisation applications",
       value: pendingTenants,
       icon: "tenants",
       tone: "distinction",
@@ -51,7 +51,7 @@ export default async function AdminDashboardPage() {
           Platform overview
         </h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          Queues waiting on you across the marketplace.
+          Queues waiting on you across the site.
         </p>
       </div>
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">

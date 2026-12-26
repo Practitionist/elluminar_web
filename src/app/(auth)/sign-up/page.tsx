@@ -71,7 +71,7 @@ export default function SignUpPage() {
           Create your account
         </CardTitle>
         <CardDescription>
-          Learn from independent creators. Prove it with mentor-reviewed work.
+          Learn from technical courses. Prove it with mentor-reviewed work.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">

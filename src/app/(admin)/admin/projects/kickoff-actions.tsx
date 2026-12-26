@@ -28,13 +28,13 @@ export function KickoffActions({
   const [open, setOpen] = useState(false);
   const reschedule = useAction(rescheduleKickoff, {
     onSuccess: () => {
-      toast.success("Kickoff saved. The learner has been told.");
+      toast.success("Kickoff saved. The student has been told.");
       setOpen(false);
     },
     onError: ({ error }) => toast.error(error.serverError ?? "Failed"),
   });
   const cancel = useAction(cancelKickoff, {
-    onSuccess: () => toast.success("Kickoff cancelled. The learner has been told."),
+    onSuccess: () => toast.success("Kickoff cancelled. The student has been told."),
     onError: ({ error }) => toast.error(error.serverError ?? "Failed"),
   });
   const title = scheduled ? "Reschedule kickoff" : "Schedule kickoff";
@@ -70,7 +70,7 @@ export function KickoffActions({
                 required
               />
               <p className="text-muted-foreground text-xs">
-                It can&apos;t be earlier than the time the learner was given. They can ask for a
+                It can&apos;t be earlier than the time the student was given. They can ask for a
                 full refund until the new one.
               </p>
             </div>

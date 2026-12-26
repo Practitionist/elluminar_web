@@ -12,9 +12,9 @@ const steps = [
     icon: GraduationCap,
     tone: "primary" as const,
     gradient: "linear-gradient(135deg, #DCD2FB, #EFEBFF)",
-    title: "Learn from a creator",
+    title: "Learn from an instructor",
     description:
-      "Self-paced lessons, quizzes and assignments, and live cohort sessions where the creator runs them.",
+      "Self-paced lessons, quizzes and assignments, and live cohort sessions where the instructor runs them.",
   },
   {
     n: "2",

@@ -234,7 +234,7 @@ export const decideRefund = adminActionClient
     }
     if (typeof claimed === "object") {
       throw new ActionError(
-        `This refund didn't qualify when the learner asked: ${claimed.courseBlocked} Reject the request instead.`,
+        `This refund didn't qualify when the student asked: ${claimed.courseBlocked} Reject the request instead.`,
       );
     }
     if (claimed === "ineligible") {

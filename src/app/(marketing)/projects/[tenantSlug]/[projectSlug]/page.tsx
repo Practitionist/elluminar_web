@@ -206,7 +206,7 @@ export default async function ProjectDetailPage({
               {levelPrices.length > 0 ? (
                 <div className="space-y-2.5 border-t border-border pt-4">
                   <p className="text-xs font-bold text-muted-foreground">
-                    Choose a more senior reviewer:
+                    Choose a more senior mentor:
                   </p>
                   {levelPrices.map((p) => (
                     <div

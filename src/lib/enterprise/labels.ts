@@ -8,18 +8,18 @@ const LABELS: Record<
   OrgType,
   { member: string; members: string; instructor: string; org: string }
 > = {
-  CREATOR: { member: "Member", members: "Members", instructor: "Instructor", org: "School" },
+  CREATOR: { member: "Member", members: "Members", instructor: "Instructor", org: "Studio" },
   ENTERPRISE: {
-    member: "Employee",
-    members: "Employees",
-    instructor: "Facilitator",
+    member: "Student",
+    members: "Students",
+    instructor: "Instructor",
     org: "Company",
   },
   UNIVERSITY: {
     member: "Student",
     members: "Students",
-    instructor: "Faculty",
-    org: "University",
+    instructor: "Instructor",
+    org: "College",
   },
 };
 

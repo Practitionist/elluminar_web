@@ -6,6 +6,7 @@ import { requireUser } from "@/lib/auth/session";
 import { getActiveSubscriptionWithPlan } from "@/lib/commerce/entitlements";
 import { db } from "@/lib/db";
 import { formatIstDate } from "@/lib/ist";
+import { planDisplayName } from "@/lib/marketing/plan-highlights";
 import { formatMoney } from "@/lib/money";
 
 import { CancelSubscriptionButton } from "./cancel-subscription-button";
@@ -53,7 +54,7 @@ export default async function BillingPage() {
           {sub ? (
             <div className="space-y-3">
               <div className="flex flex-wrap items-center gap-3">
-                <span className="text-xl font-extrabold">{sub.plan.name}</span>
+                <span className="text-xl font-extrabold">{planDisplayName(sub.plan.name)}</span>
                 <Pill tone={SUBSCRIPTION_STATUS_TONE[sub.status] ?? "neutral"}>
                   {sub.status.toLowerCase().replace("_", " ")}
                 </Pill>
@@ -116,7 +117,7 @@ export default async function BillingPage() {
                     <div className="font-bold">
                       {p.order
                         ? `Order #${p.order.orderNo}`
-                        : `${p.subscription?.plan.name ?? "Membership"} renewal`}
+                        : `${planDisplayName(p.subscription?.plan.name ?? "Membership")} renewal`}
                     </div>
                     <div className="text-xs text-muted-foreground">
                       {p.capturedAt && formatIstDate(p.capturedAt)}

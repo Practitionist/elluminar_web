@@ -52,7 +52,7 @@ export async function redeemFromCreditPool(input: {
       where: { organizationId: license.organizationId, userId: input.userId, status: "ACTIVE" },
       select: { id: true },
     });
-    if (!membership) throw new RedemptionError("You're not a member of this organization.");
+    if (!membership) throw new RedemptionError("You're not a member of this organisation.");
 
     // Current catalog price + seller economics inputs.
     let grossMinor: bigint;

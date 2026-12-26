@@ -146,7 +146,7 @@ export const submitProjectForReview = editorClient
   .action(async ({ parsedInput, ctx }) => {
     const project = await assertProjectInTenant(parsedInput.projectId, ctx.tenant.id);
     if (ctx.tenant.status !== "APPROVED") {
-      throw new ActionError("Your school must be approved before publishing.");
+      throw new ActionError("Your studio must be approved before publishing.");
     }
     const [milestones, price] = await Promise.all([
       db.milestone.count({ where: { projectId: project.id } }),

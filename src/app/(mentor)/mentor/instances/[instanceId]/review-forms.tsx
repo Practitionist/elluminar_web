@@ -71,7 +71,7 @@ export function ReviewForm({
       <Textarea
         name="summary"
         rows={4}
-        placeholder="What's strong, what must change, and why — the learner sees this verbatim."
+        placeholder="What's strong, what must change, and why — the student sees this verbatim."
         required
       />
       <div className="flex gap-2">

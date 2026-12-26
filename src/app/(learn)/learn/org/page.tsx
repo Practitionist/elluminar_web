@@ -12,7 +12,7 @@ import { formatMoney } from "@/lib/money";
 
 import { RedeemButton } from "./redeem-button";
 
-export const metadata = { title: "My organization benefits" };
+export const metadata = { title: "My organisation benefits" };
 
 export default async function LearnOrgPage() {
   const session = await requireUser("/learn/org");
@@ -52,10 +52,10 @@ export default async function LearnOrgPage() {
       <div className="space-y-6">
         <div className="rounded-2xl border border-border bg-card px-6 py-16 text-center">
           <h1 className="font-display text-2xl font-medium tracking-tight sm:text-3xl">
-            Organization benefits
+            Organisation benefits
           </h1>
           <p className="mt-2 text-sm text-muted-foreground">
-            When your company or university licenses elluminar, your included
+            When your company or college licenses elluminar, your included
             catalog and credit benefits appear here.
           </p>
         </div>
@@ -84,7 +84,7 @@ export default async function LearnOrgPage() {
   return (
     <div className="space-y-10">
       <h1 className="font-display text-2xl font-medium tracking-tight sm:text-3xl">
-        Organization benefits
+        Organisation benefits
       </h1>
 
       {orgs.map((tenant) =>
@@ -155,7 +155,7 @@ export default async function LearnOrgPage() {
                   <Pill tone="primary">{formatMoney(balance)} available</Pill>
                 </div>
                 <p className="text-sm text-muted-foreground">
-                  Redeem any course or mentor-guided project — your organization
+                  Redeem any course or mentor-guided project — your organisation
                   pays from its prepaid pool.
                 </p>
                 <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">

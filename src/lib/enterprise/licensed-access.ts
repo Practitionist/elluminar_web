@@ -38,7 +38,7 @@ export async function endLicensedAccess(
         userId: run.userId,
         category: "PROJECT" as const,
         title: "Your project has been withdrawn",
-        body: "Your organization's licence no longer covers it. Finished projects and certificates are not affected.",
+        body: "Your organisation's licence no longer covers it. Finished projects and certificates are not affected.",
         actionUrl: `/learn/projects/${run.id}`,
       })),
     });

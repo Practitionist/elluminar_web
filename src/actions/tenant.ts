@@ -175,7 +175,7 @@ export const reviewTenant = adminActionClient
   .inputSchema(reviewTenantSchema)
   .action(async ({ parsedInput, ctx }) => {
     const tenant = await db.organization.findUnique({ where: { id: parsedInput.tenantId } });
-    if (!tenant) throw new ActionError("Tenant not found.");
+    if (!tenant) throw new ActionError("Organisation not found.");
 
     const approved = parsedInput.decision === "APPROVED";
     await db.$transaction(async (tx) => {
@@ -188,7 +188,7 @@ export const reviewTenant = adminActionClient
         },
       });
       if (changed.count !== 1) {
-        throw new ActionError("The tenant changed meanwhile. Reload and retry.");
+        throw new ActionError("The organisation changed meanwhile. Reload and retry.");
       }
       await writeAudit(tx, {
         actorUserId: ctx.session.user.id,

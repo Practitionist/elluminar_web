@@ -152,7 +152,7 @@ export function CreateLicenseDialog({
 
           {kind === "CATALOG" && (
             <div className="space-y-2">
-              <Label>Catalog scope (leave empty = full marketplace catalog)</Label>
+              <Label>Catalog scope (leave empty = full public catalog)</Label>
               <div className="max-h-40 space-y-1 overflow-y-auto rounded-xl border border-border p-2">
                 {courses.map((c) => (
                   <label key={c.id} className="flex items-center gap-2 text-sm">

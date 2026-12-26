@@ -17,9 +17,9 @@ import { FadeIn } from "@/components/ui/fade-in";
 const features = [
   {
     icon: BookOpen,
-    title: "Creator-Led Courses",
+    title: "Courses and Cohorts",
     description:
-      "Self-paced and live-cohort courses from independent technical creators, with quizzes and assignments.",
+      "Self-paced and live-cohort technical courses, with quizzes and assignments.",
   },
   {
     icon: CheckCircle,

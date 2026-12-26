@@ -14,7 +14,7 @@ import { db } from "@/lib/db";
 import { CreateEnterpriseDialog } from "./create-enterprise-dialog";
 import { TenantReviewButtons } from "./tenant-review-buttons";
 
-export const metadata = { title: "Tenant approvals" };
+export const metadata = { title: "Organisation approvals" };
 
 const TENANT_STATUS_TONE: Record<OrgStatus, PillTone> = {
   APPLIED: "distinction",
@@ -41,7 +41,7 @@ export default async function AdminTenantsPage() {
     <div className="space-y-6">
       <div className="flex items-center justify-between">
         <h1 className="font-display text-2xl font-medium tracking-tight sm:text-3xl">
-          Tenant approvals
+          Organisation approvals
         </h1>
         <CreateEnterpriseDialog />
       </div>
@@ -53,7 +53,7 @@ export default async function AdminTenantsPage() {
             <TableHeader>
               <TableRow>
                 <TableHead className="text-xs font-bold uppercase text-muted-foreground">
-                  School
+                  Organisation
                 </TableHead>
                 <TableHead className="text-xs font-bold uppercase text-muted-foreground">
                   Owner

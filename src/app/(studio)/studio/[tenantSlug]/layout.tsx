@@ -72,7 +72,7 @@ export default async function StudioTenantLayout({
     <DashboardShell
       brand={{
         label: tenant.displayName,
-        sublabel: "Creator studio",
+        sublabel: "Studio",
         href: base,
       }}
       nav={nav}
@@ -84,7 +84,7 @@ export default async function StudioTenantLayout({
           <Pill tone="distinction" className="px-2 py-0.5 text-[10px]">
             {tenant.status.toLowerCase()}
           </Pill>
-          Your school is under review — you can author content now; publishing
+          Your studio is under review — you can create content now; publishing
           unlocks on approval.
         </div>
       ) : null}
