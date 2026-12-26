@@ -32,6 +32,7 @@ const INDEX_COLUMNS: Record<string, string[]> = {
   enrollment_grants_open_subscription_key: ["enrollment_id", "subscription_id"],
   enrollment_grants_open_unreferenced_key: ["enrollment_id", "source"],
   invitations_pending_per_org_email_key: ["organization_id", "email"],
+  invoices_credit_per_dispute_key: ["dispute_id"],
   invoices_credit_per_refund_key: ["refund_id"],
   invoices_one_per_order_key: ["order_id"],
   invoices_one_per_payment_key: ["payment_id"],
