@@ -238,7 +238,7 @@ function AmountField({
 function ReasonField() {
   return (
     <div className="space-y-2">
-      <Label htmlFor="reason">Why (kept in the audit log)</Label>
+      <Label htmlFor="reason">Why (kept on the license)</Label>
       <Textarea id="reason" name="reason" minLength={10} maxLength={500} rows={3} required />
     </div>
   );
