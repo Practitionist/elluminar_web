@@ -10,8 +10,8 @@ const LABELS: Record<
 > = {
   CREATOR: { member: "Member", members: "Members", instructor: "Instructor", org: "Studio" },
   ENTERPRISE: {
-    member: "Student",
-    members: "Students",
+    member: "Employee",
+    members: "Employees",
     instructor: "Instructor",
     org: "Company",
   },
