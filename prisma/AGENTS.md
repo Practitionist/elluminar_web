@@ -51,8 +51,9 @@ push`, `prisma migrate dev` or `prisma migrate reset`: the database is shared by
    sets `search_path = public, pg_temp`. `tests/integration/schema.test.ts` fails if a `public`
    table lacks row-level security, an API role holds a privilege, or a function's `search_path` is
    not pinned. Never add `FORCE ROW LEVEL SECURITY` without policies.
-8. Ledger and audit rows are append-only; do not add an update or delete path
-   ([ADR 0016](../docs/decisions/0016-double-entry-ledger.md)).
+8. Ledger, audit, invoice and consent rows, completed reviews and revoked access grants are final.
+   Do not add an update or delete path ([ADR 0016](../docs/decisions/0016-double-entry-ledger.md));
+   a new table of this kind also gets a `BEFORE TRUNCATE` trigger.
 
 ## Seed
 
@@ -60,10 +61,11 @@ push`, `prisma migrate dev` or `prisma migrate reset`: the database is shared by
    `SEED_ALLOW_REMOTE_TARGET` names it exactly as `user@host:port/database`; only the owner sets
    that. `SEED_SCOPE=reference` loads reference data only, and is the default for a remote
    database; demo data there needs an explicit `SEED_SCOPE=demo`.
-10. The seed reads its commercial values from four environment variables: `SEED_COMMISSION_BPS`,
-    `SEED_PRO_COMMISSION_BPS`, `SEED_MENTOR_PAYOUT_BPS` and `SEED_MENTOR_ATTRIBUTABLE_BPS`. There
-    are no defaults in git; a missing value fails the seed with a pointer to Notion (Elluminar /
-    Business Model & Pricing).
+10. The seed reads its commercial values from the environment: `SEED_COMMISSION_BPS`,
+    `SEED_PRO_COMMISSION_BPS` and one `SEED_MENTOR_FEE_<TIER>_<REVIEW>_MINOR` per review a tier can
+    have (`prisma/seeds/commercial.ts` lists them). There are no defaults in git; a missing value
+    fails the seed with a pointer to Notion (Elluminar / Business Model & Pricing). The platform's
+    GST registration (`SEED_SELLER_LEGAL_NAME`, `SEED_SELLER_GSTIN`) is optional.
 
 ## Checks that need no database
 
