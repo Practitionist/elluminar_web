@@ -13,15 +13,25 @@ export const MAX_ORG_NAME = 80;
 // kept: Indic and Persian names are spelled with them.
 const HIDDEN = /(?![\u200C\u200D])[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Co}\p{Cs}]/gu;
 const ANGLE_BRACKETS = /[<>]/g;
-// What mail clients turn into a link. Bare domains are matched by common endings only,
-// so "A.P.J. Abdul Kalam" and "Dr.Rao" are names.
+// Words that people write a full stop straight after ("Dr.Rao", "St.John", "Pvt.Ltd").
+const ABBREVIATIONS =
+  "adv|assoc|asst|bro|capt|ch|cmdr|co|col|cpt|dr|er|fr|gen|hon|inc|jr|km|kum|lt|ltd|maj|md|messrs|mohd|mr|mrs|ms|mt|muhd|mx|pt|prof|pvt|rev|sgt|shri|smt|sr|sri|st|ven";
+// The other scripts' country endings that Indian registries and the largest others offer.
+const NATIVE_ENDINGS =
+  "भारत|भारतम्|भारोत|ভারত|ভাৰত|ଭାରତ|ਭਾਰਤ|ભારત|இந்தியா|భారత్|ಭಾರತ|ഭാരതം|بھارت|بارت|ڀارت|中国|中國|рф";
+// What mail clients turn into a link. There are over a thousand top-level domains and new ones every
+// year, so a bare domain is recognised by its shape: a word of two or more characters, a full stop
+// and a Latin word with no space between. Initials ("A.P.J.Abdul"), the abbreviations above and
+// software names ("Node.js") have that shape without being addresses. The endings listed one by one
+// are refused after an abbreviation too ("dr.com").
 const LINK = new RegExp(
   [
     String.raw`\p{L}+:\/\/\S*`,
-    String.raw`(?<![\p{L}\p{N}])www\.\S*`,
-    String.raw`(?<![\p{L}\p{N}])[\p{L}\p{N}-]+\.(?:com|net|org)(?![\p{L}\p{N}\p{M}])`,
-    String.raw`(?<![\p{L}\p{N}])[\p{L}\p{N}-]{2,}\.(?:in|co|io|ai|app|dev|info|biz|xyz|me|ly|gg|link|site|online|shop|store|club|top|live|page|tech|edu|gov|us|uk|ru|cn|eu)(?![\p{L}\p{N}\p{M}])`,
-    String.raw`[\p{L}\p{N}-]+\.\p{L}{2,}\/\S*`,
+    String.raw`(?<![\p{L}\p{N}\p{M}])www\.\S*`,
+    String.raw`(?<![\p{L}\p{N}\p{M}])[\p{L}\p{N}\p{M}-]+\.(?:com|net|org)(?![\p{L}\p{N}\p{M}])`,
+    String.raw`(?<![\p{L}\p{N}\p{M}])[\p{L}\p{N}\p{M}-]{2,}\.(?:in|co|io|ai|app|dev|info|biz|xyz|me|ly|gg|link|site|online|shop|store|club|top|live|page|tech|edu|gov|us|uk|ru|cn|eu)(?![\p{L}\p{N}\p{M}])`,
+    String.raw`(?<![\p{L}\p{N}\p{M}])(?!(?:${ABBREVIATIONS})\.)[\p{L}\p{N}\p{M}-]{2,}\.(?!js(?![a-z]))(?:[a-z]{2,24}|xn--[a-z0-9-]+|${NATIVE_ENDINGS})(?![\p{L}\p{N}\p{M}])`,
+    String.raw`[\p{L}\p{N}\p{M}-]+\.\p{L}{2,}\/\S*`,
   ].join("|"),
   "giu",
 );
@@ -41,7 +51,7 @@ export function nameProblem(raw: string, maxLength = MAX_PERSON_NAME): string | 
   if (has(HIDDEN, name)) return "The name contains hidden characters. Type it again without them.";
   if (has(ANGLE_BRACKETS, name)) return "Names can't contain < or >.";
   // NFKC folds look-alikes such as a full-width dot.
-  if (has(LINK, name.normalize("NFKC"))) return "Names can't contain web or email addresses.";
+  if (has(LINK, name.normalize("NFKC"))) return "Names can't contain web or email addresses. After a full stop, add a space.";
   return null;
 }
 
@@ -51,7 +61,9 @@ export function nameProblem(raw: string, maxLength = MAX_PERSON_NAME): string | 
  */
 export function sanitizeName(raw: string, fallback: string, maxLength = MAX_PERSON_NAME): string {
   let name = raw.replace(/[\r\n\t]+/g, " ").replace(HIDDEN, "").replace(ANGLE_BRACKETS, "");
-  if (has(LINK, name.normalize("NFKC"))) {
+  // Repeated, because in "login.bank.finance" the first match stops at "login.bank". Every round
+  // takes out a separator, so it ends.
+  while (has(LINK, name.normalize("NFKC"))) {
     name = name.normalize("NFKC").replace(LINK, (link) => link.replace(/[.:/]+/g, " "));
   }
   return [...tidy(name)].slice(0, maxLength).join("").trim() || fallback;
