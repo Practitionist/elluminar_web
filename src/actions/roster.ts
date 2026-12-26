@@ -145,6 +145,22 @@ export const importRoster = orgAdminClient
     }
     await assertInvitationQuota(ctx.tenant.id, ctx.session.user.id, rows.length);
 
+    // Written before the import, so no roster goes in without the admin's confirmation on record.
+    await db.$transaction((tx) =>
+      writeAudit(tx, {
+        actorUserId: ctx.session.user.id,
+        actorKind: "USER",
+        organizationId: ctx.tenant.id,
+        action: "roster.adults_confirmed",
+        entityType: "OrgLicense",
+        entityId: license.id,
+        changes: [
+          { field: "allListedAre18OrOlder", after: "true" },
+          { field: "rows", after: String(rows.length) },
+        ],
+      }),
+    );
+
     const result = await importRosterRows(ctx.tenant.id, parsedInput.licenseId, rows, {
       userId: ctx.session.user.id,
       parseRejects: rejects.length,

@@ -58,7 +58,10 @@ export function RosterImportForm({
             e.preventDefault();
             const form = new FormData(e.currentTarget);
             setRejected([]);
-            execute({ tenantSlug, licenseId, csv: String(form.get("csv")) });
+            if (!form.get("allAdults")) {
+              return void toast.error("Confirm that everyone listed is 18 or older.");
+            }
+            execute({ tenantSlug, licenseId, csv: String(form.get("csv")), allAdults: true });
           }}
           className="space-y-4"
         >
@@ -73,6 +76,15 @@ export function RosterImportForm({
               className="font-mono text-xs"
             />
           </div>
+          <Label className="flex items-start gap-2 font-normal">
+            <input
+              type="checkbox"
+              name="allAdults"
+              required
+              className="accent-primary mt-0.5 size-4"
+            />
+            <span>I confirm that everyone listed here is 18 or older.</span>
+          </Label>
           {rejected.length > 0 && (
             <div className="max-h-32 space-y-1 overflow-y-auto rounded-xl border border-destructive/20 bg-destructive-subtle p-3 text-xs text-destructive-subtle-foreground">
               {rejected.map((r, i) => (

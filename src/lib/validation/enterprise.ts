@@ -103,6 +103,7 @@ export const importRosterSchema = z.object({
   tenantSlug: slugSchema,
   licenseId: z.uuid(),
   csv: z.string().min(3).max(60_000),
+  allAdults: z.literal(true, { error: "Confirm that everyone listed is 18 or older." }),
 });
 
 export const seatActionSchema = z.object({
