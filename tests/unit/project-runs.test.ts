@@ -6,6 +6,8 @@ import {
   vacancyIsOverdue,
   vacantSince,
   type RunState,
+  failNotAllowedReason,
+  workNotOpenReason,
 } from "@/lib/learning/project-runs";
 import {
   dueDateAfterReplacement,
@@ -146,5 +148,28 @@ describe("what the learner is told while there is no mentor", () => {
     expect(text(daysAgo(2), false)).not.toContain("refund");
     expect(text(daysAgo(8), false)).not.toContain("refund");
     expect(text(daysAgo(8), false, true)).not.toContain("refund");
+  });
+});
+
+describe("when work can be handed in and judged", () => {
+  // 04:30 UTC is 10:00 in India, on every server.
+  const kickoff = new Date("2027-01-12T04:30:00Z");
+  const before = new Date("2027-01-05T04:30:00Z");
+
+  it("is from the kickoff time on, which it names in Indian time", () => {
+    const early = workNotOpenReason({ mentorKickoffAt: kickoff }, new Date(kickoff.getTime() - 1));
+    expect(early).toMatch(/12 Jan 2027.*10:00.*IST/);
+    expect(workNotOpenReason({ mentorKickoffAt: kickoff }, kickoff)).toBeNull();
+  });
+
+  it("is never while no kickoff is scheduled", () => {
+    expect(workNotOpenReason({ mentorKickoffAt: null }, NOW)).toContain("isn't scheduled");
+  });
+
+  it("a FAIL needs something handed in, or a due date that passed", () => {
+    expect(failNotAllowedReason({ dueAt: kickoff, submissions: 0 }, before)).toContain("12 Jan 2027");
+    expect(failNotAllowedReason({ dueAt: null, submissions: 0 }, before)).toContain("Nothing");
+    expect(failNotAllowedReason({ dueAt: kickoff, submissions: 1 }, before)).toBeNull();
+    expect(failNotAllowedReason({ dueAt: kickoff, submissions: 0 }, kickoff)).toBeNull();
   });
 });

@@ -1,5 +1,6 @@
 "use server";
 
+import * as Sentry from "@sentry/nextjs";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
@@ -8,11 +9,14 @@ import { Prisma } from "@/generated/prisma/client";
 import { postMentorFee } from "@/lib/commerce/mentor-fees";
 import { issueProjectCredential } from "@/lib/credentials/issue";
 import {
+  failNotAllowedReason,
   hasOpenRefund,
   lockRun,
   OPEN_REVIEW_STATUSES,
   UNFINISHED_RUN_STATUSES,
+  workNotOpenReason,
 } from "@/lib/learning/project-runs";
+import { grantedReviewRounds, reviewRounds } from "@/lib/learning/review-rounds";
 import { currentVerdictWhere } from "@/lib/learning/verdict";
 import { MAX_SUBMISSION_FILES } from "@/lib/learning/uploads";
 import { STORAGE_BUCKETS } from "@/lib/storage";
@@ -100,13 +104,27 @@ export const submitMilestone = authActionClient
           "You have a refund open for this project. It must be decided before you hand in more work.",
         );
       }
-      const latest = await tx.milestoneSubmission.findFirst({
+      await requireOpenForWork(tx, instance.id);
+      const attempts = await tx.milestoneSubmission.findMany({
         where: { projectInstanceId: instance.id, milestoneId: milestone.id },
         orderBy: { attemptNo: "desc" },
-        select: { attemptNo: true, status: true },
+        select: { id: true, attemptNo: true, status: true },
       });
+      const latest = attempts[0];
       if (latest?.status === "APPROVED") {
         throw new ActionError("This milestone is already approved, so it can't be submitted again.");
+      }
+      const rounds = reviewRounds(
+        attempts,
+        await grantedReviewRounds(
+          tx,
+          attempts.map((a) => a.id),
+        ),
+      );
+      if (rounds.used >= rounds.allowed) {
+        throw new ActionError(
+          `You've used all ${rounds.allowed} attempts at this milestone. Contact support if you need one more.`,
+        );
       }
       const submission = await tx.milestoneSubmission.create({
         data: {
@@ -193,6 +211,17 @@ async function requireMentorOfInstance(
   return assignment;
 }
 
+/** Refuses until the kickoff time. The caller holds the run's lock, so the time cannot move meanwhile. */
+async function requireOpenForWork(tx: Prisma.TransactionClient, projectInstanceId: string) {
+  const run = await tx.projectInstance.findUniqueOrThrow({
+    where: { id: projectInstanceId },
+    select: { mentorKickoffAt: true, dueAt: true },
+  });
+  const closed = workNotOpenReason(run, new Date());
+  if (closed) throw new ActionError(closed);
+  return run;
+}
+
 /** Mentor completes a checkpoint review: approve or request changes. Either way it earns its fee. */
 export const reviewMilestoneSubmission = authActionClient
   .inputSchema(
@@ -268,6 +297,7 @@ export const reviewMilestoneSubmission = authActionClient
           "The learner has a refund open for this project. It must be decided before you review more work.",
         );
       }
+      await requireOpenForWork(tx, review.projectInstanceId);
       // Compare-and-swap on kind and status, so a second submit (or a review
       // completed since the read) can't apply its side effects twice. The scores
       // go in before the review completes: a completed review is final.
@@ -456,10 +486,16 @@ export const finalizeProjectInstance = authActionClient
             "The learner has a refund open for this project. It must be decided before a final verdict.",
           );
         }
+        const { dueAt } = await requireOpenForWork(tx, instance.id);
         if (decision === "PASS") {
           const blocked = await passBlocker(tx, instance);
           if (blocked) throw new ActionError(blocked);
         } else {
+          const submissions = await tx.milestoneSubmission.count({
+            where: { projectInstanceId: instance.id },
+          });
+          const tooEarly = failNotAllowedReason({ dueAt, submissions }, new Date());
+          if (tooEarly) throw new ActionError(tooEarly);
           // Work still waiting for a review gets none: the run is over, and no fee is earned for it.
           await tx.projectReview.updateMany({
             where: { projectInstanceId: instance.id, status: { in: OPEN_REVIEW_STATUSES } },
@@ -496,7 +532,14 @@ export const finalizeProjectInstance = authActionClient
     }
 
     if (parsedInput.decision === "PASS") {
-      await issueProjectCredential(instance.id);
+      // The verdict is committed, so a failure here must not read as one to the mentor. The daily job
+      // issues what is missing (`issueMissingProjectCredentials`).
+      await issueProjectCredential(instance.id).catch((err) =>
+        Sentry.captureException(err, {
+          tags: { area: "credential" },
+          extra: { projectInstanceId: instance.id, note: "the daily job tries again" },
+        }),
+      );
       // Program rollup: a passed capstone may complete a program.
       const { rollupProjectCompletion } = await import(
         "@/lib/enterprise/program-progress"

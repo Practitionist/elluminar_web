@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
 import { db } from "@/lib/db";
+import { formatIstDateTime } from "@/lib/ist";
 import { isFermionConfigured } from "@/lib/fermion/client";
 import { provisionFermionLiveSession } from "@/lib/fermion/live";
 import { accessGrantingEnrollmentWhere } from "@/lib/learning/enrollment";
@@ -67,7 +68,7 @@ export const scheduleLiveSession = studioActionClient(["OWNER", "ADMIN", "INSTRU
           userId: e.userId,
           category: "LIVE",
           title: `Live class scheduled: ${parsedInput.title}`,
-          body: `${cohort.course.title} · ${parsedInput.scheduledStartAt.toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}`,
+          body: `${cohort.course.title} · ${formatIstDateTime(parsedInput.scheduledStartAt)}`,
           actionUrl: "/learn",
         })),
       });

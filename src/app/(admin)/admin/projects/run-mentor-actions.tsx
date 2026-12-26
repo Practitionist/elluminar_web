@@ -4,7 +4,12 @@ import { useAction } from "next-safe-action/hooks";
 import { useState } from "react";
 import { toast } from "sonner";
 
-import { markMentorUnavailable, replaceMentor, withdrawInstance } from "@/actions/mentor";
+import {
+  grantReviewRound,
+  markMentorUnavailable,
+  replaceMentor,
+  withdrawInstance,
+} from "@/actions/mentor";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -200,6 +205,39 @@ export function WithdrawButton({ projectInstanceId }: { projectInstanceId: strin
       }}
     >
       {isPending ? "Withdrawing…" : "Withdraw"}
+    </Button>
+  );
+}
+
+export function GrantReviewRoundButton({
+  projectInstanceId,
+  milestoneId,
+  milestoneTitle,
+}: {
+  projectInstanceId: string;
+  milestoneId: string;
+  milestoneTitle: string;
+}) {
+  const { execute, isPending } = useAction(grantReviewRound, {
+    onSuccess: () => toast.success("One more attempt allowed. The learner has been told."),
+    onError: ({ error }) => toast.error(error.serverError ?? "Failed"),
+  });
+  return (
+    <Button
+      size="sm"
+      variant="outline"
+      disabled={isPending}
+      onClick={() => {
+        if (
+          window.confirm(
+            `Allow one more attempt at “${milestoneTitle}”? The mentor earns another review fee for it.`,
+          )
+        ) {
+          execute({ projectInstanceId, milestoneId });
+        }
+      }}
+    >
+      {isPending ? "Saving…" : "Allow one more attempt"}
     </Button>
   );
 }

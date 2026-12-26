@@ -4,6 +4,7 @@ import type { Prisma } from "@/generated/prisma/client";
 import type { MentorLevel, MentorStatus, ProjectTier } from "@/generated/prisma/enums";
 import { writeAudit } from "@/lib/audit";
 import { loadMentorFeeSnapshot, MentorFeeRateMissingError } from "@/lib/commerce/mentor-fees";
+import { formatIstDate } from "@/lib/ist";
 import {
   DAY_MS,
   isBeforeKickoff,
@@ -120,9 +121,9 @@ export function vacancyOptionText(input: {
       ? "You can now ask for a full refund, or keep waiting for a new mentor."
       : "If you'd rather stop, contact support and we'll withdraw you from this project.";
   }
-  const opensOn = new Date(
-    input.since.getTime() + MENTOR_VACANCY_REFUND_DAYS * DAY_MS,
-  ).toLocaleDateString("en-IN", { dateStyle: "medium", timeZone: "Asia/Kolkata" });
+  const opensOn = formatIstDate(
+    new Date(input.since.getTime() + MENTOR_VACANCY_REFUND_DAYS * DAY_MS),
+  );
   return input.paid
     ? `If we don't find one by ${opensOn}, you can ask for a full refund.`
     : `If we don't find one by ${opensOn}, you can ask support to withdraw you from this project.`;
