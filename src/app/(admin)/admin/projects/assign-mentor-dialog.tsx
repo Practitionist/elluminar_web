@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { FREE_MEET_HINT, MEETING_LINK_MESSAGE } from "@/lib/meeting-link";
 import { parseIstDateTime } from "@/lib/ist";
 
 import { MentorSelect, type MentorOption } from "./mentor-select";
@@ -33,7 +34,8 @@ export function AssignMentorDialog({
       toast.success("Mentor assigned + kickoff scheduled");
       setOpen(false);
     },
-    onError: ({ error }) => toast.error(error.serverError ?? "Failed"),
+    onError: ({ error }) =>
+      toast.error(error.serverError ?? (error.validationErrors ? MEETING_LINK_MESSAGE : "Failed")),
   });
 
   return (
@@ -55,6 +57,7 @@ export function AssignMentorDialog({
               projectInstanceId,
               mentorProfileId: mentorId,
               kickoffAt: parseIstDateTime(String(form.get("kickoffAt"))),
+              joinUrl: String(form.get("joinUrl") ?? ""),
             });
           }}
           className="space-y-4"
@@ -63,6 +66,16 @@ export function AssignMentorDialog({
           <div className="space-y-2">
             <Label htmlFor="kickoffAt">Kickoff, Indian time (refundable until then)</Label>
             <Input id="kickoffAt" name="kickoffAt" type="datetime-local" required />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="joinUrl">Meeting link (or leave it to the mentor)</Label>
+            <Input
+              id="joinUrl"
+              name="joinUrl"
+              type="url"
+              placeholder="https://meet.google.com/…"
+            />
+            <p className="text-muted-foreground text-xs">{FREE_MEET_HINT}</p>
           </div>
           <Button type="submit" disabled={isPending} className="w-full">
             {isPending ? "Assigning…" : "Assign & schedule"}

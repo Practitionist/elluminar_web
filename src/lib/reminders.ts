@@ -78,7 +78,10 @@ const liveClass: FindReminders = async (now, only) => {
   });
 };
 
-/** A project's kickoff, to its learner and its mentor. Without a mentor there is no kickoff to hold. */
+/**
+ * A project's kickoff, to its learner and its mentor, who is also told when it has no meeting link.
+ * Without a mentor there is no kickoff to hold.
+ */
 const kickoff: FindReminders = async (now, only) => {
   const mentorOnDuty = {
     role: "PRIMARY",
@@ -100,6 +103,7 @@ const kickoff: FindReminders = async (now, only) => {
       mentorAssignments: {
         where: mentorOnDuty,
         select: {
+          kickoffUrl: true,
           mentorProfile: {
             select: { user: { select: { id: true, erasedAt: true, banned: true } } },
           },
@@ -111,15 +115,16 @@ const kickoff: FindReminders = async (now, only) => {
     const kickoffAt = run.mentorKickoffAt!;
     const starts = formatIstDateTime(kickoffAt);
     const people = [
-      { user: run.user, page: `/learn/projects/${run.id}` },
+      { user: run.user, page: `/learn/projects/${run.id}`, todo: [] },
       ...run.mentorAssignments.map((a) => ({
         user: a.mentorProfile.user,
         page: `/mentor/instances/${run.id}`,
+        todo: a.kickoffUrl ? [] : ["It has no meeting link yet, so nobody can join. Please add one.", ""],
       })),
     ];
     return people
       .filter(({ user }) => !user.erasedAt && !user.banned && (!only || user.id === only.userId))
-      .map(({ user, page }) => ({
+      .map(({ user, page, todo }) => ({
         aboutId: run.id,
         aboutAt: kickoffAt,
         userId: user.id,
@@ -129,7 +134,8 @@ const kickoff: FindReminders = async (now, only) => {
         text: [
           `The kickoff for “${run.project.title}” is at ${starts}.`,
           "",
-          `Open the project: ${env.NEXT_PUBLIC_APP_URL}${page}`,
+          ...todo,
+          `Open the project and join from there: ${env.NEXT_PUBLIC_APP_URL}${page}`,
         ].join("\n"),
       }));
   });
