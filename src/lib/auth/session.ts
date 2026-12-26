@@ -14,6 +14,7 @@ import {
   tenantHomePath,
   tenantStatusDenial,
 } from "@/lib/auth/tenant-access";
+import { confirmAgeHref, hasConfirmedAdulthood, NEXT_PATH_HEADER } from "@/lib/consent/gate";
 import { db } from "@/lib/db";
 
 /**
@@ -56,11 +57,19 @@ export const getSession = cache(async () => {
   return auth.api.getSession({ headers: await headers() });
 });
 
+/**
+ * A signed-in person who has confirmed being 18 or older. Without the confirmation they are sent to
+ * the one-time gate, which brings them back. Every page guard goes through here; only the gate
+ * itself and sign-out work from a bare session.
+ */
 export async function requireUser(redirectTo?: string) {
   const session = await getSession();
   if (!session) {
     const target = redirectTo ? `/sign-in?next=${encodeURIComponent(redirectTo)}` : "/sign-in";
     redirect(target);
+  }
+  if (!hasConfirmedAdulthood(session.user)) {
+    redirect(confirmAgeHref((await headers()).get(NEXT_PATH_HEADER) ?? redirectTo));
   }
   return session;
 }

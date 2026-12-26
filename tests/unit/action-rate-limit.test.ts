@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const checkRateLimit = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/rate-limit", () => ({ checkRateLimit }));
 vi.mock("@/lib/auth/session", () => ({
-  getSession: async () => ({ user: { id: "u1", role: "USER" } }),
+  getSession: async () => ({ user: { id: "u1", role: "USER", adultConfirmedAt: new Date() } }),
   resolveTenantAccess: async () => ({ ok: true, tenant: { id: "o1" }, membership: null }),
 }));
 vi.mock("next/headers", () => ({ headers: async () => new Headers() }));

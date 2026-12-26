@@ -1,3 +1,4 @@
+import * as Sentry from "@sentry/nextjs";
 import { betterAuth } from "better-auth";
 import { prismaAdapter } from "better-auth/adapters/prisma";
 import { APIError, createAuthMiddleware } from "better-auth/api";
@@ -6,6 +7,8 @@ import { admin, twoFactor } from "better-auth/plugins";
 
 import { env } from "@/env";
 import { platformRoles } from "@/lib/auth/admin-access";
+import { recordAdultAcceptance } from "@/lib/consent";
+import { ACCEPT_REQUIRED_MESSAGE, UNDER_AGE_MESSAGE } from "@/lib/consent/notices";
 import { db } from "@/lib/db";
 import { createAuthRateLimitStorage } from "@/lib/auth/rate-limit-storage";
 import { sendEmail } from "@/lib/email";
@@ -40,6 +43,8 @@ export const auth = betterAuth({
       timezone: { type: "string", required: false, defaultValue: "Asia/Kolkata" },
       locale: { type: "string", required: false, defaultValue: "en" },
       onboardedAt: { type: "date", required: false, input: false },
+      // Read by the guards (src/lib/auth/session.ts); written only by src/lib/consent.
+      adultConfirmedAt: { type: "date", required: false, input: false },
     },
   },
 
@@ -103,6 +108,15 @@ export const auth = betterAuth({
 
   hooks: {
     before: createAuthMiddleware(async (ctx) => {
+      // No yes, no account: refused before anything is looked up or stored.
+      if (ctx.path === "/sign-up/email") {
+        if (ctx.body?.isAdult !== true) {
+          throw new APIError("BAD_REQUEST", { message: UNDER_AGE_MESSAGE });
+        }
+        if (ctx.body?.acceptTerms !== true) {
+          throw new APIError("BAD_REQUEST", { message: ACCEPT_REQUIRED_MESSAGE });
+        }
+      }
       if (!NAME_ENDPOINTS.includes(ctx.path)) return;
       const name: unknown = ctx.body?.name;
       const problem = typeof name === "string" ? nameProblem(name) : null;
@@ -112,7 +126,20 @@ export const auth = betterAuth({
 
   databaseHooks: {
     user: {
-      create: { before: withSafeName },
+      create: {
+        before: withSafeName,
+        // Only an email sign-up has answered (the check above). Google and admin-made accounts
+        // meet the gate page instead, and so does anyone whose record could not be written here.
+        after: async (user, context) => {
+          if (context?.path !== "/sign-up/email") return;
+          try {
+            await recordAdultAcceptance(user.id);
+          } catch (err) {
+            console.error("[sign-up consent]", err);
+            Sentry.captureException(err);
+          }
+        },
+      },
       update: { before: withSafeName },
     },
     session: {

@@ -6,6 +6,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { z } from "zod";
 
+import { AgeAndTermsFields } from "@/components/auth/age-and-terms-fields";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -17,6 +18,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { authClient } from "@/lib/auth/client";
+import { ACCEPT_REQUIRED_MESSAGE, UNDER_AGE_MESSAGE } from "@/lib/consent/notices";
 
 const signUpSchema = z.object({
   name: z.string().min(2, "Tell us your name"),
@@ -27,10 +29,14 @@ const signUpSchema = z.object({
 export default function SignUpPage() {
   const router = useRouter();
   const [loading, setLoading] = useState(false);
+  const [underAge, setUnderAge] = useState(false);
 
   async function onSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const form = new FormData(e.currentTarget);
+    // A "no" stops here: nothing is sent, so nothing is stored.
+    if (form.get("isAdult") !== "yes") return setUnderAge(true);
+    if (!form.get("acceptTerms")) return void toast.error(ACCEPT_REQUIRED_MESSAGE);
     const parsed = signUpSchema.safeParse({
       name: form.get("name"),
       email: form.get("email"),
@@ -41,7 +47,9 @@ export default function SignUpPage() {
       return;
     }
     setLoading(true);
-    const { error } = await authClient.signUp.email(parsed.data);
+    // The server refuses the request without both answers (src/lib/auth/index.ts).
+    const body = { ...parsed.data, isAdult: true, acceptTerms: true };
+    const { error } = await authClient.signUp.email(body);
     setLoading(false);
     if (error) {
       toast.error(error.message ?? "Sign up failed");
@@ -82,9 +90,16 @@ export default function SignUpPage() {
               minLength={8}
             />
           </div>
-          <Button type="submit" className="w-full rounded-full" disabled={loading}>
-            {loading ? "Creating account…" : "Create account"}
-          </Button>
+          <AgeAndTermsFields onAnswer={(isAdult) => setUnderAge(!isAdult)} />
+          {underAge ? (
+            <p role="status" className="text-sm text-muted-foreground">
+              {UNDER_AGE_MESSAGE}
+            </p>
+          ) : (
+            <Button type="submit" className="w-full rounded-full" disabled={loading}>
+              {loading ? "Creating account…" : "Create account"}
+            </Button>
+          )}
         </form>
         <p className="text-center text-sm text-muted-foreground">
           Already have an account?{" "}
