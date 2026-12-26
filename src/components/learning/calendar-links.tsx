@@ -1,7 +1,7 @@
 import { googleCalendarUrl, type CalendarEvent } from "@/lib/calendar";
 import { cn } from "@/lib/utils";
 
-/** Show only to someone who may see the meeting link: the Google link carries it. */
+/** Show only to someone who has access to the event. */
 export function CalendarLinks({
   event,
   downloadHref,

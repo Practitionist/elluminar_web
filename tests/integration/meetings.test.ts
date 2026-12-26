@@ -89,8 +89,9 @@ describe("a live class", () => {
   it("goes into the calendar of its learners and the studio's team only", async () => {
     const ctx = await classWithLearner();
     const stranger = await createUser();
+    // Our join address, never the meeting link itself.
     expect(await findCalendarEvent("class", ctx.id, ctx.learner.id)).toMatchObject({
-      url: "https://meet.google.com/abc-defg-hij",
+      url: expect.stringContaining(`/join/${ctx.id}`),
     });
     expect(await findCalendarEvent("class", ctx.id, ctx.owner.id)).not.toBeNull();
     expect(await findCalendarEvent("class", ctx.id, stranger.id)).toBeNull();

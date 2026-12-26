@@ -1,15 +1,13 @@
 import "server-only";
 
-import { CONTENT_TEAM_ROLES } from "@/lib/auth/roles";
-import { STUDIO_TENANT_TYPES } from "@/lib/auth/tenant-access";
 import { kickoffEvent, liveClassEvent, type CalendarEvent } from "@/lib/calendar";
 import { db } from "@/lib/db";
-import { accessGrantingEnrollmentWhere } from "@/lib/learning/enrollment";
+import { classJoinUrl, studentClassWhere, teamClassWhere } from "@/lib/learning/live-access";
 import { STARTED_RUN_STATUSES } from "@/lib/learning/project-runs";
 
 /**
  * The event this person may put in their calendar, or null. The access rule is part of the read, so
- * a stranger's id reads nothing, and the join link never leaves for anyone else. Platform admins see
+ * a stranger's id reads nothing. A class entry carries our join address, never the meeting link. Platform admins see
  * every studio's classes on its page, so they can download them too.
  */
 export async function findCalendarEvent(
@@ -25,21 +23,12 @@ export async function findCalendarEvent(
         purpose: "COHORT_CLASS",
         status: { in: ["SCHEDULED", "LIVE"] },
         OR: [
-          ...(opts.isPlatformAdmin ? [{ id }] : []),
-          { cohort: { enrollments: { some: { userId, ...accessGrantingEnrollmentWhere() } } } },
-          {
-            organization: {
-              type: { in: [...STUDIO_TENANT_TYPES] },
-              status: { notIn: ["SUSPENDED", "CLOSED"] },
-              memberships: {
-                some: { userId, status: "ACTIVE", role: { in: [...CONTENT_TEAM_ROLES] } },
-              },
-            },
-          },
+          studentClassWhere(userId),
+          teamClassWhere(id, userId, opts.isPlatformAdmin),
         ],
       },
     });
-    return session ? liveClassEvent(session) : null;
+    return session ? liveClassEvent(session, classJoinUrl(session.id)) : null;
   }
   if (kind === "kickoff") {
     const run = await db.projectInstance.findFirst({
