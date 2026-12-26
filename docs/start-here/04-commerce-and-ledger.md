@@ -17,12 +17,13 @@ Every number in the worked example below is invented for illustration.
 
 | Piece | File |
 |---|---|
-| Cart and pricing (GST-inclusive, coupons, what may be sold) | `src/actions/cart.ts`, `src/lib/commerce/cart.ts`, `src/lib/commerce/pricing.ts`, `src/lib/commerce/totals.ts` |
+| Cart and pricing (tax inside the price, coupons, what may be sold) | `src/actions/cart.ts`, `src/lib/commerce/cart.ts`, `src/lib/commerce/pricing.ts`, `src/lib/commerce/totals.ts` |
 | Checkout and browser confirmation | `src/actions/checkout.ts` |
 | Fulfilment (enrolments, project instances, ledger, invoice) | `src/lib/commerce/fulfillment.ts` |
 | The ledger: posting, accounts, balances, invoice numbers | `src/lib/commerce/ledger.ts` |
 | The chart of accounts, posting recipes and idempotency keys | `src/lib/commerce/ledger-recipes.ts` |
-| Tax invoices and credit notes | `src/lib/commerce/invoices.ts`, `src/lib/commerce/gst.ts` |
+| Invoices and credit notes; their numbers; who may read them | `src/lib/commerce/invoices.ts`, `src/lib/commerce/gst.ts`, `src/lib/commerce/invoice-number.ts`, `src/lib/commerce/invoice-access.ts` |
+| Yearly sales against the GST registration limit | `src/lib/commerce/turnover.ts` |
 | Course access: who holds it, from what, until when | `src/lib/learning/access-grants.ts` |
 | Cohort seats and coupon uses under a lock | `src/lib/commerce/reservations.ts` |
 | Razorpay adapter behind `PaymentProvider` | `src/lib/payments/` |
@@ -48,7 +49,8 @@ Every number in the worked example below is invented for illustration.
   (`applyBps`, `minusBps`, `taxFromInclusive`). A rupee amount typed into a form crosses into
   paise in one place, `amountInputToMinor` (`src/lib/commerce/amounts.ts`), which rejects a
   third decimal instead of rounding it.
-- Prices are GST-inclusive. The rate is `PlatformSettings.gstRateBps`, read by
+- The price is what the buyer pays, with any GST inside it. The rate is `PlatformSettings.gstRateBps` when
+  `gstRegistered` is true and 0 when it is not, read by
   `getPlatformSettings` and `getGstRateBps` in `src/lib/commerce/pricing.ts`.
 - Each order item snapshots its price, tax, tax rate, commission rate, platform fee and seller
   earnings at checkout (`src/actions/checkout.ts`). Later price or commission changes never
@@ -61,10 +63,10 @@ values themselves are kept in Notion (Elluminar / Business Model & Pricing).
 
 - `PlatformSettings` is exactly one row (a `CHECK (id = 1)` in the migration). It holds the GST
   rate, the default commission, a Pro-plan commission, whether prices include tax, the default
-  refund window and a refund consumption cap, in basis points or days, and the platform's own GST
-  registration (legal name, GSTIN, state), which may be empty. `getPlatformSettings` throws if the
+  refund window and a refund consumption cap, in basis points or days, whether the platform is registered
+  for GST, its details as printed on invoices, which may be empty, and the GST turnover limit. `getPlatformSettings` throws if the
   row is missing, so a money path never guesses a rate. Today the code reads `gstRateBps`,
-  `defaultCommissionBps` and the registration; the Pro commission, the tax-inclusive flag, the
+  `defaultCommissionBps`, the GST switch and limit, and the supplier's details; the Pro commission, the tax-inclusive flag, the
   default refund window and the consumption cap are stored but no code reads them yet (the 30
   percent course consumption rule is written into `courseRefundBlocker`).
 - `ProjectTierSetting` is one row per project tier: the review SLA.
@@ -91,7 +93,7 @@ accounts (`LedgerAccountRef` in `src/lib/commerce/ledger-recipes.ts`):
 |---|---|---|---|
 | PLATFORM | GATEWAY_CLEARING | debit | Cash the gateway holds for us; falls when a payout or refund pays it out |
 | PLATFORM | PLATFORM_REVENUE | credit | What the platform has earned, GST excluded |
-| PLATFORM | TAX_PAYABLE | credit | GST collected and owed |
+| PLATFORM | TAX_PAYABLE | credit | GST collected and owed; unused while the platform is not registered |
 | PLATFORM | REFUNDS_PAYABLE | credit | In the enum and the CHECK; no recipe posts to it yet |
 | ORGANIZATION | EARNINGS_PAYABLE | credit | What the platform owes a seller organisation |
 | MENTOR | EARNINGS_PAYABLE | credit | What the platform owes a mentor |
@@ -153,7 +155,7 @@ enum; no code posts them yet.
 ### A worked example
 
 All figures are invented to show the arithmetic; they are not the platform's commission, GST
-share or mentor split. Assume an illustrative 18 percent GST (1800 basis points), an
+share or mentor split. The platform is taken to be registered for GST. Assume an illustrative 18 percent GST (1800 basis points), an
 illustrative seller commission of 11 percent (1100 basis points), and one course sold by a
 creator organisation for a tax-inclusive price of Rs 1,180.00.
 
@@ -185,23 +187,55 @@ creator organisation for a tax-inclusive price of Rs 1,180.00.
 
 ### Invoices and GST
 
-`nextInvoiceNumber` is the only source of tax-invoice (`INV`) and credit-note (`CN`) numbers: it
-increments the series row, taking its lock, and returns `INV-<year>-<six digits>`. The two
-`InvoiceSeries` rows are inserted by the migration, so a fresh database can issue invoices; a
-missing series throws rather than reuse a number.
+**One switch.** `PlatformSettings.gstRegistered` says whether the company is registered for GST. It is
+false until someone turns it on, because an unregistered supplier may not charge or show tax. While it is
+false `getPlatformSettings` returns a rate of 0 whatever rate is stored, so checkout, subscriptions,
+licence payments, credit pools and the project price floor compute no tax, no TAX_PAYABLE entry is posted,
+and no screen, email or document mentions any. A CHECK refuses to turn it on before the legal name,
+address, GSTIN, state and service code are on record.
 
-`issueTaxInvoice` (`src/lib/commerce/invoices.ts`) issues one for a paid order, a subscription charge
-or a licence payment, or for an order or contract before it is paid, in which case the later payment is
-attached to it. `src/lib/commerce/gst.ts` splits the tax: CGST and SGST when the buyer's state is the
-supplier's (odd paise to SGST), IGST when it is not.
+`issueInvoice` (`src/lib/commerce/invoices.ts`) issues one document for a paid order, a subscription charge
+or a licence payment, inside the transaction that records the payment, so exactly once. It can also run for
+an order or contract before it is paid; the later payment is then attached to it.
 
-**Nothing is guessed.** When the platform's registration or the buyer's state is not on record, no
-invoice is issued. The sale completes and the gap is reported to Sentry. Checkout and subscribe accept
-a state or a GSTIN, but no screen asks for them yet, so today no sale is invoiced. A credit note copies
-the parties and states of the invoice it corrects, and a sale that was never invoiced gets none.
+| | Not registered | Registered |
+|---|---|---|
+| Kind and title | `INVOICE`, "Invoice" | `TAX_INVOICE`, "Tax invoice" |
+| Supplier | Legal name, address, CIN, email, phone, website | The same, with GSTIN and service code (SAC) |
+| Buyer | Name, and address where known | The same, with GSTIN where known, and state |
+| Tax | None | CGST and SGST within one state (odd paise to SGST), IGST between two (`gst.ts`) |
 
-An issued invoice is final: a trigger lets it gain its payment and its PDF, once each, and refuses any
-other change.
+A CHECK on `invoices` enforces the two columns. The supplier's details are copied from `PlatformSettings`
+to each document. They are set through the seed (`SEED_SELLER_*`, listed in `.env.example`) and are never
+in git: values kept in Notion (Elluminar / Legal, Tax & Compliance).
+
+**Numbers.** `nextInvoiceNumber` is the only source: `INV-2627-000001` is the first invoice of April 2026 to
+March 2027, and credit notes count separately as `CN-2627-000001`. The financial year is taken in Indian
+time. The series row is created or incremented in one statement and stays locked until the transaction
+ends, so numbers have no gaps. A number over 16 characters is refused.
+
+**Nothing is guessed.** The sale completes, no invoice is issued and Sentry is told when a supplier detail
+is missing, when a registered supplier does not know the buyer's state, or when the order was priced before
+the switch changed (its lines and the supplier would disagree about tax). Nothing issues these later, so
+set the supplier's details before the first sale. Checkout and subscribe accept a state or a GSTIN, but no
+screen asks for them yet, so GST cannot be switched on in practice until one does (issue #24).
+
+**Credit notes.** A refund of an invoiced item issues one that copies the parties, states and tax of the
+invoice it corrects and points at it (`correctsInvoiceId`). A sale that was never invoiced gets none.
+
+**The document** is the page `/invoices/[invoiceId]`, which the reader prints or saves as a PDF. It renders
+only the stored row, which a trigger makes final, so there is no file to generate, store, retry or lose; the
+unused `pdfAssetId` slot stays for a stored PDF if one is ever needed. `findReadableInvoice` lets in the
+buyer, and the owners and admins of the organisation that bought. Orders, Billing and the licence page link to it.
+
+**The registration limit.** The daily job adds up the payments received since 1 April (live and manual,
+refunds not taken off) and tells staff, weekly, from 75 percent of `PlatformSettings.gstTurnoverLimitMinor`,
+which defaults to the public figure of Rs 20 lakh (`src/lib/commerce/turnover.ts`). The legal limit counts
+all of the company's sales, and this sees only the ones made here.
+
+**To be confirmed by the company's accountant:** the wording and fields of both documents, the service
+code, that the general limit applies to a site that also sells other creators' work, and whether money
+received before registration needs anything more.
 
 ## Payment state machine
 

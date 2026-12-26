@@ -148,3 +148,22 @@ describe("ledger posting recipes", () => {
     });
   });
 });
+
+describe("a sale without GST", () => {
+  it("posts no tax entry, in the sale, its refund or a platform charge", () => {
+    const item = {
+      totalMinor: 118_000n,
+      taxMinor: 0n,
+      sellerOrganizationId: "org",
+      sellerEarningsMinor: 100_000n,
+    };
+    for (const lines of [
+      saleRecipe(item),
+      refundRecipe(item),
+      platformChargeRecipe({ amountMinor: 118_000n, gstRateBps: 0 }),
+    ]) {
+      expectBalanced(lines);
+      expect(lines.map((l) => l.account.kind)).not.toContain("TAX_PAYABLE");
+    }
+  });
+});

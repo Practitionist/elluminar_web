@@ -2,6 +2,7 @@ import { GradientThumb, SectionEyebrow, SectionHeading } from "@/components/shar
 import { Button } from "@/components/ui/button";
 import { getSession } from "@/lib/auth/session";
 import { getActiveSubscriptionWithPlan } from "@/lib/commerce/entitlements";
+import { getGstRateBps } from "@/lib/commerce/pricing";
 import { PROJECT_REFUND_TERMS } from "@/lib/commerce/refund-terms";
 import { db } from "@/lib/db";
 import { planHighlights } from "@/lib/marketing/plan-highlights";
@@ -103,6 +104,9 @@ export default async function PricingPage() {
     };
   });
 
+  const onSale = planData.some((p) => p.monthly || p.annualTotal);
+  const taxNote = onSale && (await getGstRateBps()) > 0 ? "Prices include GST. " : "";
+
   return (
     <div className="mx-auto w-full max-w-6xl px-4 py-14">
       <div className="mx-auto flex max-w-2xl flex-col items-center space-y-4 text-center">
@@ -120,8 +124,8 @@ export default async function PricingPage() {
       <PricingPlans plans={planData} signedIn={Boolean(session)} />
 
       <p className="mt-6 text-center text-xs font-semibold text-muted-foreground">
-        {planData.some((p) => p.monthly || p.annualTotal)
-          ? "Prices include GST. A cancelled plan keeps access to the end of the paid period."
+        {onSale
+          ? `${taxNote}A cancelled plan keeps access to the end of the paid period.`
           : "Paid plans are not on sale yet. Pricing is announced at launch."}
       </p>
 

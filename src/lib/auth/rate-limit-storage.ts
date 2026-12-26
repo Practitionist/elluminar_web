@@ -5,7 +5,7 @@ import { env } from "@/env";
 import { captureExceptionThrottled } from "@/lib/observability/throttled-capture";
 
 type RateLimitStorage = NonNullable<NonNullable<BetterAuthOptions["rateLimit"]>["customStorage"]>;
-type Consume = NonNullable<RateLimitStorage["consume"]>;
+type Consume = RateLimitStorage["consume"];
 
 const KEY_PREFIX = "rl:auth:";
 /** The longest a slow Redis may hold up a sign-in. */
@@ -54,9 +54,6 @@ export function createAuthRateLimitStorage(): RateLimitStorage {
       : null;
 
   return {
-    // better-auth calls only `consume` when it is present; its type still asks for these.
-    get: async () => null,
-    set: async () => undefined,
     consume: async (key, rule) => {
       if (!redis) return countLocally(key, rule);
       try {

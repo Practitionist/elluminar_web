@@ -12,13 +12,31 @@ type FeeRate = {
   amountMinor: bigint;
 };
 
+type SellerDetails = {
+  sellerLegalName: string;
+  sellerAddress: string;
+  sellerCin: string;
+  sellerEmail: string;
+  sellerPhone: string;
+  sellerWebsite: string;
+};
+
+type GstRegistration = {
+  gstRegistered: true;
+  sellerGstin: string;
+  sellerStateCode: string;
+  sellerSacCode: string;
+};
+
 export type SeedCommercials = {
   commissionBps: number;
   proCommissionBps: number;
   /** What a mentor earns per completed review, in paise. */
   mentorFees: FeeRate[];
-  /** The platform's GST registration. Null leaves what the database has; without one no tax invoice is issued. */
-  seller: { sellerLegalName: string; sellerGstin: string; sellerStateCode: string } | null;
+  /** The platform as printed on invoices. Null leaves what the database has; without it no invoice is issued. */
+  seller: SellerDetails | null;
+  /** Its GST registration, which switches tax on. Null leaves what the database has: a seed never switches it off. */
+  gst: GstRegistration | null;
 };
 
 export type SeedCommercialsResult =
@@ -53,6 +71,15 @@ export const MENTOR_FEE_VARIABLES = [
   { name: "SEED_MENTOR_FEE_FLAGSHIP_DEFENSE_MINOR", tier: "FLAGSHIP", reviewKind: "DEFENSE" },
 ] as const;
 
+const SELLER_VARIABLES = {
+  sellerLegalName: "SEED_SELLER_LEGAL_NAME",
+  sellerAddress: "SEED_SELLER_ADDRESS",
+  sellerCin: "SEED_SELLER_CIN",
+  sellerEmail: "SEED_SELLER_EMAIL",
+  sellerPhone: "SEED_SELLER_PHONE",
+  sellerWebsite: "SEED_SELLER_WEBSITE",
+} as const;
+
 export function readSeedCommercials(
   env: Record<string, string | undefined>,
 ): SeedCommercialsResult {
@@ -85,22 +112,50 @@ export function readSeedCommercials(
       amountMinor: readPaise(name),
     })),
     seller: null,
+    gst: null,
   };
 
-  // Optional, because the platform may not be registered yet, but never half set.
-  const legalName = env.SEED_SELLER_LEGAL_NAME?.trim();
+  // Optional, so a database can be seeded before the details are agreed, but never half set.
+  const seller: SellerDetails = {
+    sellerLegalName: "",
+    sellerAddress: "",
+    sellerCin: "",
+    sellerEmail: "",
+    sellerPhone: "",
+    sellerWebsite: "",
+  };
+  const missing: string[] = [];
+  for (const key of Object.keys(SELLER_VARIABLES) as Array<keyof SellerDetails>) {
+    seller[key] = env[SELLER_VARIABLES[key]]?.trim() ?? "";
+    if (!seller[key]) missing.push(SELLER_VARIABLES[key]);
+  }
+  if (missing.length === 0) {
+    if (!/^[LU]\d{5}[A-Z]{2}\d{4}[A-Z]{3}\d{6}$/.test(seller.sellerCin)) {
+      problems.push("SEED_SELLER_CIN must be a 21-character CIN");
+    }
+    values.seller = seller;
+  } else if (missing.length < Object.keys(SELLER_VARIABLES).length) {
+    problems.push(`the SEED_SELLER_* details are set together; missing ${missing.join(", ")}`);
+  }
+
   const gstin = env.SEED_SELLER_GSTIN?.trim();
-  if (legalName || gstin) {
-    if (!legalName || !gstin) {
-      problems.push("SEED_SELLER_LEGAL_NAME and SEED_SELLER_GSTIN are set together or not at all");
+  const sacCode = env.SEED_SELLER_SAC_CODE?.trim();
+  if (gstin || sacCode) {
+    if (!gstin || !sacCode) {
+      problems.push("SEED_SELLER_GSTIN and SEED_SELLER_SAC_CODE are set together or not at all");
+    } else if (!values.seller) {
+      problems.push("SEED_SELLER_GSTIN needs the other SEED_SELLER_* details");
     } else if (!/^\d{2}[0-9A-Z]{13}$/.test(gstin)) {
       problems.push("SEED_SELLER_GSTIN must be a 15-character GSTIN");
+    } else if (!/^99\d{4}$/.test(sacCode)) {
+      problems.push("SEED_SELLER_SAC_CODE must be a six-digit service code starting with 99");
     } else {
-      // The first two digits of a GSTIN are its state.
-      values.seller = {
-        sellerLegalName: legalName,
+      values.gst = {
+        gstRegistered: true,
         sellerGstin: gstin,
+        // The first two digits of a GSTIN are its state.
         sellerStateCode: gstin.slice(0, 2),
+        sellerSacCode: sacCode,
       };
     }
   }

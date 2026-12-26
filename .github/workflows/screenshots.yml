@@ -117,6 +117,8 @@ jobs:
         if: always()
         run: |
           [ -f screenshots/results.json ] || exit 0
+          # The runner image has no ImageMagick.
+          sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends imagemagick webp
           mkdir -p screenshots-web
           cp screenshots/results.json screenshots-web/
           for f in screenshots/*.png; do

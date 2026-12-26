@@ -42,7 +42,7 @@ export const createCheckout = authActionClient
       couponCode: z.string().max(40).optional(),
       billingName: z.string().max(120).optional(),
       billingPhone: z.string().max(20).optional(),
-      /** The buyer's state is the GST place of supply; without it no tax invoice can be issued. */
+      /** The buyer's state is the GST place of supply. A tax invoice needs it; a plain one does not. */
       billingStateCode: gstStateCodeSchema.optional(),
       billingGstin: gstinSchema.optional(),
     }),
@@ -102,6 +102,8 @@ export const createCheckout = authActionClient
             expiresAt: { gt: new Date(Date.now() + REUSE_MIN_LEFT_MS) },
             couponId: pricing.coupon?.id ?? null,
             totalMinor: pricing.totalMinor,
+            // Tax is inside the total, so the total alone would hide a change of the GST setting.
+            taxMinor: pricing.taxMinor,
             payments: { some: { status: "CREATED", mode, providerOrderRef: { not: null } } },
           },
           orderBy: { createdAt: "desc" },

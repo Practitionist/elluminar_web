@@ -2045,13 +2045,15 @@ enum CreditType {
   FLAGSHIP_PROJECT
 }
 
-/// GST document for one order, subscription or licence (exactly one — SQL CHECK), issued on payment or before it.
-/// Issued only when the supplier's registration and the place of supply are both known; nothing is assumed. The tax
-/// split matches the two states (CHECK). Rows never change except that paymentId and pdfAssetId are filled in once
-/// (trigger). One TAX_INVOICE per payment and per order, and one CREDIT_NOTE per refund — partial uniques below.
+/// The document for one order, subscription or licence (exactly one — SQL CHECK), issued on payment or before it.
+/// INVOICE is a supplier that is not registered for GST: no GSTIN, no states, no tax. TAX_INVOICE is a registered one:
+/// GSTIN, service code and both states, with the tax split they give (CHECK). A CREDIT_NOTE mirrors the invoice it
+/// corrects. Everything printed is copied here when it is issued; nothing is assumed. Rows never change except that
+/// paymentId and pdfAssetId are filled in once (trigger). One invoice per payment and per order, and one credit note
+/// per refund — partial uniques below.
 model Invoice {
   id                     String        @id @default(uuid(7)) @db.Uuid
-  kind                   InvoiceKind   @default(TAX_INVOICE)
+  kind                   InvoiceKind
   orderId                String?       @map("order_id") @db.Uuid
   order                  Order?        @relation(fields: [orderId], references: [id], onDelete: Restrict)
   subscriptionId         String?       @map("subscription_id") @db.Uuid
@@ -2062,16 +2064,26 @@ model Invoice {
   payment                Payment?      @relation(fields: [paymentId], references: [id], onDelete: Restrict)
   refundId               String?       @map("refund_id") @db.Uuid
   refund                 Refund?       @relation(fields: [refundId], references: [id], onDelete: Restrict)
+  /// The invoice a credit note corrects.
+  correctsInvoiceId      String?       @map("corrects_invoice_id") @db.Uuid
+  correctsInvoice        Invoice?      @relation("InvoiceCorrections", fields: [correctsInvoiceId], references: [id], onDelete: Restrict)
   number                 String        @unique
   series                 String        @default("INV")
   issuedAt               DateTime      @default(now()) @map("issued_at") @db.Timestamptz(3)
   currency               String        @default("INR")
   sellerLegalName        String        @map("seller_legal_name")
-  sellerGstin            String        @map("seller_gstin")
-  sellerStateCode        String        @map("seller_state_code")
+  sellerAddress          String        @map("seller_address") @db.Text
+  sellerCin              String        @map("seller_cin")
+  sellerEmail            String        @map("seller_email")
+  sellerPhone            String        @map("seller_phone")
+  sellerWebsite          String        @map("seller_website")
+  /// Null when the supplier is not registered for GST.
+  sellerGstin            String?       @map("seller_gstin")
+  sellerStateCode        String?       @map("seller_state_code")
   buyerName              String        @map("buyer_name")
+  buyerAddress           String?       @map("buyer_address") @db.Text
   buyerGstin             String?       @map("buyer_gstin")
-  placeOfSupplyStateCode String        @map("place_of_supply_state_code")
+  placeOfSupplyStateCode String?       @map("place_of_supply_state_code")
   sacCode                String?       @map("sac_code")
   taxableMinor           BigInt        @map("taxable_minor")
   cgstMinor              BigInt        @default(0) @map("cgst_minor")
@@ -2082,20 +2094,23 @@ model Invoice {
   pdfAsset               MediaAsset?   @relation(fields: [pdfAssetId], references: [id], onDelete: Restrict)
   createdAt              DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
 
-  lines InvoiceLine[]
+  lines       InvoiceLine[]
+  creditNotes Invoice[]     @relation("InvoiceCorrections")
 
-  @@unique([paymentId], map: "invoices_tax_per_payment_key", where: raw("kind = 'TAX_INVOICE' AND payment_id IS NOT NULL"))
-  @@unique([orderId], map: "invoices_tax_per_order_key", where: raw("kind = 'TAX_INVOICE' AND order_id IS NOT NULL"))
+  @@unique([paymentId], map: "invoices_one_per_payment_key", where: raw("payment_id IS NOT NULL AND (kind = 'INVOICE' OR kind = 'TAX_INVOICE')"))
+  @@unique([orderId], map: "invoices_one_per_order_key", where: raw("order_id IS NOT NULL AND (kind = 'INVOICE' OR kind = 'TAX_INVOICE')"))
   @@unique([refundId], map: "invoices_credit_per_refund_key", where: raw("kind = 'CREDIT_NOTE'"))
   @@index([paymentId])
   @@index([orderId])
   @@index([subscriptionId])
   @@index([orgLicenseId])
   @@index([pdfAssetId])
+  @@index([correctsInvoiceId])
   @@map("invoices")
 }
 
 enum InvoiceKind {
+  INVOICE
   TAX_INVOICE
   CREDIT_NOTE
 }
@@ -2118,13 +2133,17 @@ model InvoiceLine {
   @@map("invoice_lines")
 }
 
-/// Gapless invoice numbering per series; rows INV and CN are inserted by 0_init.
+/// Gapless numbering, restarting each financial year (April to March, Indian time). The first document of a year
+/// creates its row (`nextInvoiceNumber`). Series are INV (invoices) and CN (credit notes).
 model InvoiceSeries {
-  id         String   @id @default(uuid(7)) @db.Uuid
-  series     String   @unique
-  nextNumber Int      @default(1) @map("next_number")
-  updatedAt  DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  id            String   @id @default(uuid(7)) @db.Uuid
+  series        String
+  /// The calendar year the financial year starts in.
+  financialYear Int      @map("financial_year")
+  nextNumber    Int      @default(1) @map("next_number")
+  updatedAt     DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
+  @@unique([series, financialYear])
   @@map("invoice_series")
 }
 
@@ -3126,10 +3145,22 @@ model PlatformSettings {
   pricesIncludeTax        Boolean  @default(true) @map("prices_include_tax")
   defaultRefundWindowDays Int      @map("default_refund_window_days")
   refundConsumptionCapBps Int      @map("refund_consumption_cap_bps")
-  /// The platform's own GST registration, printed as the supplier. No tax invoice is issued while any is null.
+  /// Whether the platform is registered for GST: the one switch for every tax rule. While false, no tax is computed,
+  /// posted or shown, whatever gstRateBps says. True needs the four GST fields below (SQL CHECK).
+  gstRegistered           Boolean  @default(false) @map("gst_registered")
+  /// The platform's own details, printed as the supplier. No invoice is issued while one of these six is null.
   sellerLegalName         String?  @map("seller_legal_name")
+  sellerAddress           String?  @map("seller_address") @db.Text
+  sellerCin               String?  @map("seller_cin")
+  sellerEmail             String?  @map("seller_email")
+  sellerPhone             String?  @map("seller_phone")
+  sellerWebsite           String?  @map("seller_website")
   sellerGstin             String?  @map("seller_gstin")
   sellerStateCode         String?  @map("seller_state_code")
+  /// Service accounting code printed on a tax invoice.
+  sellerSacCode           String?  @map("seller_sac_code")
+  /// Yearly turnover at which GST registration becomes due. The default is the public legal figure, Rs 20 lakh.
+  gstTurnoverLimitMinor   BigInt   @default(200000000) @map("gst_turnover_limit_minor")
   updatedAt               DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   @@map("platform_settings")

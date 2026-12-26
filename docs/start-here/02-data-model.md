@@ -223,8 +223,9 @@ Unique and partial-unique indexes on plain columns are declared in `prisma/schem
 | Gateway money says whether it is test or live | `*_mode_matches_provider` CHECKs (SQL) |
 | An order's total is its subtotal less discount, and an item's split adds up | `orders_total_adds_up`, `order_items_total_adds_up` (SQL) |
 | One payment row per provider order and per provider payment | Uniques on `(provider, providerOrderRef)` and `(provider, providerPaymentRef)` (schema) |
-| One tax invoice per payment and per order, one credit note per refund | Partial uniques `invoices_tax_per_payment_key`, `invoices_tax_per_order_key`, `invoices_credit_per_refund_key` (schema) |
-| An invoice is for exactly one order, subscription or licence and matches its payment; its tax split matches the two states; once issued it only gains its payment and its PDF | `invoices_*` CHECKs, trigger `invoices_guard` (SQL) |
+| One invoice per payment and per order, one credit note per refund | Partial uniques `invoices_one_per_payment_key`, `invoices_one_per_order_key`, `invoices_credit_per_refund_key` (schema) |
+| An invoice is for exactly one order, subscription or licence and matches its payment; without a supplier GSTIN it carries no tax, with one its split matches the two states; its number has at most 16 characters; once issued it only gains its payment and its PDF | `invoices_*` CHECKs, trigger `invoices_guard` (SQL) |
+| GST is on only when the supplier's registration is complete | `platform_settings_registered_is_complete` (SQL) |
 | One active cart per signed-in user | Partial unique `carts_one_active_per_user_key` (schema) |
 | One live (trialing, active, past-due or paused) subscription per user | Partial unique `subscriptions_one_live_per_user_key` (schema) |
 | One active price per target, currency, region, interval and mentor level, NULLs counted as values | `prices_one_active_key` (schema, recreated `NULLS NOT DISTINCT` in SQL) |

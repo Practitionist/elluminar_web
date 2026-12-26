@@ -1,6 +1,6 @@
 import Link from "next/link";
 
-import { Pill, type PillTone } from "@/components/shared";
+import { InvoiceLinks, Pill, type PillTone } from "@/components/shared";
 import { Button } from "@/components/ui/button";
 import { requireUser } from "@/lib/auth/session";
 import { getActiveSubscriptionWithPlan } from "@/lib/commerce/entitlements";
@@ -33,7 +33,11 @@ export default async function BillingPage() {
     },
     orderBy: { capturedAt: "desc" },
     take: 20,
-    include: { invoices: { where: { kind: "TAX_INVOICE" } }, order: true, subscription: { include: { plan: true } } },
+    include: {
+      invoices: { orderBy: { issuedAt: "asc" }, select: { id: true, number: true, kind: true } },
+      order: true,
+      subscription: { include: { plan: true } },
+    },
   });
 
   return (
@@ -116,7 +120,9 @@ export default async function BillingPage() {
                     </div>
                     <div className="text-xs text-muted-foreground">
                       {p.capturedAt && formatIstDate(p.capturedAt)}
-                      {p.invoices[0] ? ` · ${p.invoices[0].number}` : ""}
+                    </div>
+                    <div className="flex flex-wrap gap-x-4">
+                      <InvoiceLinks invoices={p.invoices} />
                     </div>
                   </div>
                   <span className="font-bold tabular-nums">{formatMoney(p.amountMinor)}</span>

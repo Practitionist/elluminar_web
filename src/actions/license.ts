@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import { writeAudit } from "@/lib/audit";
 import { LISTED_WHERE } from "@/lib/catalog-visibility";
 import { amountInputToMinor } from "@/lib/commerce/amounts";
-import { chargeLine, issueTaxInvoice } from "@/lib/commerce/invoices";
+import { chargeLine, issueInvoice } from "@/lib/commerce/invoices";
 import { db } from "@/lib/db";
 import { postLedgerTransaction } from "@/lib/commerce/ledger";
 import { ledgerKeys, platformChargeRecipe } from "@/lib/commerce/ledger-recipes";
@@ -207,7 +207,7 @@ export const recordLicensePayment = adminActionClient
           }
           throw err;
         });
-      // Contract money is platform revenue with GST inside it, as every price is.
+      // Contract money is platform revenue with any GST inside it, as every price is.
       await postLedgerTransaction(tx, {
         kind: "SALE",
         idempotencyKey: ledgerKeys.licensePayment(payment.id),
@@ -217,12 +217,13 @@ export const recordLicensePayment = adminActionClient
         createdById: ctx.session.user.id,
         memo: `Enterprise contract: ${license.organization.displayName} (${license.kind})`,
       });
-      await issueTaxInvoice(tx, {
+      await issueInvoice(tx, {
         target: { orgLicenseId: license.id },
         paymentId: payment.id,
         currency: license.currency,
         buyer: {
           name: license.organization.displayName,
+          address: null,
           gstin: license.organization.gstin,
           stateCode: license.organization.stateCode ?? license.organization.gstin?.slice(0, 2) ?? null,
         },

@@ -174,7 +174,7 @@ CREATE TYPE "SubscriptionStatus" AS ENUM ('TRIALING', 'ACTIVE', 'PAST_DUE', 'PAU
 CREATE TYPE "CreditType" AS ENUM ('SPRINT_PROJECT', 'FLAGSHIP_PROJECT');
 
 -- CreateEnum
-CREATE TYPE "InvoiceKind" AS ENUM ('TAX_INVOICE', 'CREDIT_NOTE');
+CREATE TYPE "InvoiceKind" AS ENUM ('INVOICE', 'TAX_INVOICE', 'CREDIT_NOTE');
 
 -- CreateEnum
 CREATE TYPE "LedgerOwnerKind" AS ENUM ('PLATFORM', 'ORGANIZATION', 'MENTOR', 'USER');
@@ -1294,22 +1294,29 @@ CREATE TABLE "subscription_credits" (
 -- CreateTable
 CREATE TABLE "invoices" (
     "id" UUID NOT NULL,
-    "kind" "InvoiceKind" NOT NULL DEFAULT 'TAX_INVOICE',
+    "kind" "InvoiceKind" NOT NULL,
     "order_id" UUID,
     "subscription_id" UUID,
     "org_license_id" UUID,
     "payment_id" UUID,
     "refund_id" UUID,
+    "corrects_invoice_id" UUID,
     "number" TEXT NOT NULL,
     "series" TEXT NOT NULL DEFAULT 'INV',
     "issued_at" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "currency" TEXT NOT NULL DEFAULT 'INR',
     "seller_legal_name" TEXT NOT NULL,
-    "seller_gstin" TEXT NOT NULL,
-    "seller_state_code" TEXT NOT NULL,
+    "seller_address" TEXT NOT NULL,
+    "seller_cin" TEXT NOT NULL,
+    "seller_email" TEXT NOT NULL,
+    "seller_phone" TEXT NOT NULL,
+    "seller_website" TEXT NOT NULL,
+    "seller_gstin" TEXT,
+    "seller_state_code" TEXT,
     "buyer_name" TEXT NOT NULL,
+    "buyer_address" TEXT,
     "buyer_gstin" TEXT,
-    "place_of_supply_state_code" TEXT NOT NULL,
+    "place_of_supply_state_code" TEXT,
     "sac_code" TEXT,
     "taxable_minor" BIGINT NOT NULL,
     "cgst_minor" BIGINT NOT NULL DEFAULT 0,
@@ -1342,6 +1349,7 @@ CREATE TABLE "invoice_lines" (
 CREATE TABLE "invoice_series" (
     "id" UUID NOT NULL,
     "series" TEXT NOT NULL,
+    "financial_year" INTEGER NOT NULL,
     "next_number" INTEGER NOT NULL DEFAULT 1,
     "updated_at" TIMESTAMPTZ(3) NOT NULL,
 
@@ -1844,9 +1852,17 @@ CREATE TABLE "platform_settings" (
     "prices_include_tax" BOOLEAN NOT NULL DEFAULT true,
     "default_refund_window_days" INTEGER NOT NULL,
     "refund_consumption_cap_bps" INTEGER NOT NULL,
+    "gst_registered" BOOLEAN NOT NULL DEFAULT false,
     "seller_legal_name" TEXT,
+    "seller_address" TEXT,
+    "seller_cin" TEXT,
+    "seller_email" TEXT,
+    "seller_phone" TEXT,
+    "seller_website" TEXT,
     "seller_gstin" TEXT,
     "seller_state_code" TEXT,
+    "seller_sac_code" TEXT,
+    "gst_turnover_limit_minor" BIGINT NOT NULL DEFAULT 200000000,
     "updated_at" TIMESTAMPTZ(3) NOT NULL,
 
     CONSTRAINT "platform_settings_pkey" PRIMARY KEY ("id")
@@ -2419,10 +2435,13 @@ CREATE INDEX "invoices_org_license_id_idx" ON "invoices"("org_license_id");
 CREATE INDEX "invoices_pdf_asset_id_idx" ON "invoices"("pdf_asset_id");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "invoices_tax_per_payment_key" ON "invoices"("payment_id") WHERE (kind = 'TAX_INVOICE' AND payment_id IS NOT NULL);
+CREATE INDEX "invoices_corrects_invoice_id_idx" ON "invoices"("corrects_invoice_id");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "invoices_tax_per_order_key" ON "invoices"("order_id") WHERE (kind = 'TAX_INVOICE' AND order_id IS NOT NULL);
+CREATE UNIQUE INDEX "invoices_one_per_payment_key" ON "invoices"("payment_id") WHERE (payment_id IS NOT NULL AND (kind = 'INVOICE' OR kind = 'TAX_INVOICE'));
+
+-- CreateIndex
+CREATE UNIQUE INDEX "invoices_one_per_order_key" ON "invoices"("order_id") WHERE (order_id IS NOT NULL AND (kind = 'INVOICE' OR kind = 'TAX_INVOICE'));
 
 -- CreateIndex
 CREATE UNIQUE INDEX "invoices_credit_per_refund_key" ON "invoices"("refund_id") WHERE (kind = 'CREDIT_NOTE');
@@ -2431,7 +2450,7 @@ CREATE UNIQUE INDEX "invoices_credit_per_refund_key" ON "invoices"("refund_id") 
 CREATE UNIQUE INDEX "invoice_lines_invoice_id_position_key" ON "invoice_lines"("invoice_id", "position");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "invoice_series_series_key" ON "invoice_series"("series");
+CREATE UNIQUE INDEX "invoice_series_series_financial_year_key" ON "invoice_series"("series", "financial_year");
 
 -- CreateIndex
 CREATE INDEX "ledger_accounts_owner_kind_kind_currency_idx" ON "ledger_accounts"("owner_kind", "kind", "currency");
@@ -3172,6 +3191,9 @@ ALTER TABLE "invoices" ADD CONSTRAINT "invoices_payment_id_fkey" FOREIGN KEY ("p
 ALTER TABLE "invoices" ADD CONSTRAINT "invoices_refund_id_fkey" FOREIGN KEY ("refund_id") REFERENCES "refunds"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
+ALTER TABLE "invoices" ADD CONSTRAINT "invoices_corrects_invoice_id_fkey" FOREIGN KEY ("corrects_invoice_id") REFERENCES "invoices"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
 ALTER TABLE "invoices" ADD CONSTRAINT "invoices_pdf_asset_id_fkey" FOREIGN KEY ("pdf_asset_id") REFERENCES "media_assets"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
@@ -3447,7 +3469,6 @@ ALTER TABLE "feature_flags" ADD CONSTRAINT "feature_flags_updated_by_id_fkey" FO
 -- AddForeignKey
 ALTER TABLE "mentor_fee_rates" ADD CONSTRAINT "mentor_fee_rates_tier_fkey" FOREIGN KEY ("tier") REFERENCES "project_tier_settings"("tier") ON DELETE RESTRICT ON UPDATE CASCADE;
 
-
 -- ═══════════════════════════════════════════════════════════════════════════════════════════════
 -- Hand-written invariants
 --
@@ -3633,7 +3654,8 @@ ALTER TABLE "webhook_events" ADD CONSTRAINT "webhook_events_mode_matches_provide
 ALTER TABLE "invoices" ADD CONSTRAINT "invoices_exactly_one_target"
   CHECK (num_nonnulls("order_id", "subscription_id", "org_license_id") = 1);
 ALTER TABLE "invoices" ADD CONSTRAINT "invoices_refund_matches_kind"
-  CHECK (("kind" = 'CREDIT_NOTE') = ("refund_id" IS NOT NULL));
+  CHECK (("kind" = 'CREDIT_NOTE') = ("refund_id" IS NOT NULL) AND
+         ("kind" = 'CREDIT_NOTE') = ("corrects_invoice_id" IS NOT NULL));
 
 -- A mentor fee pays for one review; no other posting names one.
 ALTER TABLE "ledger_transactions" ADD CONSTRAINT "ledger_transactions_mentor_fee_has_review"
@@ -3690,12 +3712,21 @@ ALTER TABLE "ledger_entries" ADD CONSTRAINT "ledger_entries_amount_positive" CHE
 ALTER TABLE "payouts" ADD CONSTRAINT "payouts_amount_positive" CHECK ("amount_minor" > 0);
 ALTER TABLE "invoices" ADD CONSTRAINT "invoices_amounts_nonnegative"
   CHECK ("taxable_minor" >= 0 AND "cgst_minor" >= 0 AND "sgst_minor" >= 0 AND "igst_minor" >= 0 AND "total_minor" >= 0);
--- CGST and SGST within one state, IGST between two.
-ALTER TABLE "invoices" ADD CONSTRAINT "invoices_tax_matches_states" CHECK (
+-- A supplier without a GSTIN charges no tax and issues no tax invoice. One with a GSTIN states its service code and
+-- both states: CGST and SGST within one state, IGST between two.
+ALTER TABLE "invoices" ADD CONSTRAINT "invoices_tax_matches_supplier" CHECK (
   "total_minor" = "taxable_minor" + "cgst_minor" + "sgst_minor" + "igst_minor" AND
-  (("seller_state_code" = "place_of_supply_state_code" AND "igst_minor" = 0) OR
-   ("seller_state_code" <> "place_of_supply_state_code" AND "cgst_minor" = 0 AND "sgst_minor" = 0))
+  CASE WHEN "seller_gstin" IS NULL THEN
+    "kind" <> 'TAX_INVOICE' AND "cgst_minor" = 0 AND "sgst_minor" = 0 AND "igst_minor" = 0
+  ELSE
+    "kind" <> 'INVOICE' AND
+    num_nulls("seller_state_code", "place_of_supply_state_code", "sac_code") = 0 AND
+    (("seller_state_code" = "place_of_supply_state_code" AND "igst_minor" = 0) OR
+     ("seller_state_code" <> "place_of_supply_state_code" AND "cgst_minor" = 0 AND "sgst_minor" = 0))
+  END
 );
+-- CGST Rule 46(b): at most 16 characters.
+ALTER TABLE "invoices" ADD CONSTRAINT "invoices_number_length" CHECK (char_length("number") BETWEEN 1 AND 16);
 ALTER TABLE "invoice_lines" ADD CONSTRAINT "invoice_lines_amounts_nonnegative"
   CHECK ("taxable_minor" >= 0 AND "tax_minor" >= 0 AND "total_minor" >= 0 AND "quantity" > 0);
 ALTER TABLE "cart_items" ADD CONSTRAINT "cart_items_quantity_positive" CHECK ("quantity" > 0);
@@ -3730,6 +3761,13 @@ ALTER TABLE "platform_settings" ADD CONSTRAINT "platform_settings_gst_format" CH
   ("seller_gstin" IS NULL OR "seller_gstin" ~ '^[0-9]{2}[0-9A-Z]{13}$') AND
   ("seller_gstin" IS NULL OR "seller_state_code" IS NULL OR left("seller_gstin", 2) = "seller_state_code")
 );
+-- Tax cannot be switched on before everything a tax invoice says about the supplier is on record.
+ALTER TABLE "platform_settings" ADD CONSTRAINT "platform_settings_registered_is_complete" CHECK (
+  NOT "gst_registered" OR
+  num_nulls("seller_legal_name", "seller_address", "seller_gstin", "seller_state_code", "seller_sac_code") = 0
+);
+ALTER TABLE "platform_settings" ADD CONSTRAINT "platform_settings_turnover_limit_positive"
+  CHECK ("gst_turnover_limit_minor" > 0);
 
 -- Basis points are 0..10000.
 ALTER TABLE "organizations" ADD CONSTRAINT "organizations_commission_bps_range"
@@ -4064,15 +4102,7 @@ CREATE TRIGGER "rubrics_owner_immutable"
   BEFORE UPDATE OF "organization_id" ON "rubrics"
   FOR EACH ROW EXECUTE FUNCTION reject_mutation();
 
--- ─── 8. Reference rows the money path cannot run without ─────────────────────────────────────────
-
--- Fulfilment throws after capture if the INV series is missing.
-INSERT INTO "invoice_series" ("id", "series", "next_number", "updated_at") VALUES
-  (gen_random_uuid(), 'INV', 1, CURRENT_TIMESTAMP),
-  (gen_random_uuid(), 'CN',  1, CURRENT_TIMESTAMP)
-ON CONFLICT ("series") DO NOTHING;
-
--- ─── 9. Close Supabase's Data API over this schema ───────────────────────────────────────────────
+-- ─── 8. Close Supabase's Data API over this schema ───────────────────────────────────────────────
 
 -- The application reads and writes through Prisma as the table owner, which row-level security does
 -- not restrict unless forced. Enabling RLS with NO policies denies the API roles everything.

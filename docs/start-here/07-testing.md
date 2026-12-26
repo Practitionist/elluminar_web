@@ -115,13 +115,20 @@ on a local server.
   id and changes nothing; a non-member gets the same answer as a missing tenant; a suspended
   tenant can do nothing; an applicant may draft but not mint coupons; a tenant coupon never
   discounts another tenant's line.
+- **Age and terms** (`age-confirmation.test.ts`): sign-up through the real better-auth configuration
+  records nothing until the emailed code is typed, then both acceptances; a no stores nothing; the
+  gate holds an account without a record.
 - **Files** (`uploads.test.ts`): a learner's submission, a course resource and a server-written
   report are accepted by the database and end linked and READY; a storage fault leaves no READY row.
   Only the calls to storage are faked. A row that the database refuses is invisible to a unit test
   with a mocked database, so every new writer to a table with a CHECK needs a case here.
-- **Schema** (`schema.test.ts`): every `public` table has row-level security; invoice series
-  exist without the seed; one payment row per provider order; concurrent payouts cannot
-  overdraw.
+- **Plain invoices** (`plain-invoices.test.ts`): while the supplier is not registered for GST, an order, a
+  subscription charge and a licence payment each get one invoice and no tax reaches the order, the ledger,
+  the invoice or the credit note; GST cannot be half switched on; an order priced before the switch is not
+  invoiced; numbers restart each financial year without gaps, also under concurrency; only the buyer, or the
+  buying organisation's owners and admins, can open one; staff are told near the registration limit.
+- **Schema** (`schema.test.ts`): every `public` table has row-level security; one payment
+  row per provider order; concurrent payouts cannot overdraw.
 
 Not yet covered: subscriptions, the full project and mentor flows (only the checkpoint review
 is), and email delivery as configured on a deploy (its rules are unit-tested).

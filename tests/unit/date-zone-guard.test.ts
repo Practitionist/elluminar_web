@@ -11,13 +11,10 @@ const SRC = join(process.cwd(), "src");
 
 /** Calls without a zone that are allowed, as the most one file may hold. */
 const ALLOWED: Record<string, number> = {
-  // Numbers, not dates.
+  // Rupee amounts, not dates.
   "app/(admin)/admin/moderation/page.tsx": 2,
   "app/(admin)/admin/payouts/record-payout-dialog.tsx": 1,
-  // Its rupee amount; the two dates are moved to `formatIstDate` by another change.
-  "app/(studio)/studio/[tenantSlug]/courses/[courseId]/cohorts-panel.tsx": 3,
-  // One date, moved to `formatIstDate` by another change.
-  "app/(org)/org/[tenantSlug]/programs/[programId]/program-cohorts-panel.tsx": 1,
+  "app/(studio)/studio/[tenantSlug]/courses/[courseId]/cohorts-panel.tsx": 1,
 };
 
 const CALL = /\.toLocale(?:Date|Time)?String\(([^()]*)\)/g;

@@ -33,7 +33,7 @@ test. Horizon 1 rows are commitments; later rows are hypotheses (see
 
 | Id | Requirement | Horizon | State |
 |---|---|---|---|
-| AUTH-01 | Email and password with verification, Google sign-in, two-factor | 1 | Built |
+| AUTH-01 | Email and password with a code to confirm the address, Google sign-in, two-factor | 1 | Built |
 | AUTH-02 | Organisation single sign-on with verified domains (OIDC first; SAML and SCIM on demand) | 1–2 | Not built: the earlier half was removed with the schema rewrite (old#97) |
 | AUTH-03 | Each surface enforces tenant type, tenant status and role, on pages and on actions | 1 | Built (pull request old#93) |
 | AUTH-04 | Every caller-supplied id is proven to belong to the caller's scope | 1 | Met for the audited actions (pull request old#93); held by a lint rule and tests |
@@ -95,7 +95,7 @@ test. Horizon 1 rows are commitments; later rows are hypotheses (see
 | COM-02 | Zero-price orders skip the payment provider | 1 | Not built (old#58) |
 | COM-03 | A tenant's coupon applies only to that tenant's items | 1 | Met (pull request old#93) |
 | COM-04 | Each sale posts ledger entries for every party to it; author, grading mentor and platform for projects | 1 | Built: seller and platform per sale; the mentor per completed review, paid by the platform ([ADR 0019](../decisions/0019-mentor-fee-per-review.md)) |
-| COM-05 | GST-compliant tax invoice for every sale, including manual licence payments and subscriptions | 1 | Partly: issued for all three when the platform's GST registration and the buyer's state are on record. No screen asks for the state yet, and there is no PDF (old#46) |
+| COM-05 | GST-compliant tax invoice for every sale, including manual licence payments and subscriptions | 1 | Partly: a plain invoice without tax is issued and can be downloaded for all three. After GST registration a tax invoice needs the buyer's state, which no screen asks for yet (#24) |
 | COM-06 | Refund within the policy window; a failed provider refund restores access and reverses ledger and credit note | 1 | Built: the reversal runs only after the provider confirms, so a refused refund changes nothing |
 | COM-07 | The pass unlocks only courses whose creator opted in | 2 | Not built |
 

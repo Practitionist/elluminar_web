@@ -35,6 +35,7 @@ const db = new PrismaClient({ adapter });
 
 async function seedPlatformSettings(c: SeedCommercials) {
   const data = {
+    // The public rate. It applies only once gstRegistered is true.
     gstRateBps: 1800,
     defaultCommissionBps: c.commissionBps,
     proCommissionBps: c.proCommissionBps,
@@ -42,6 +43,7 @@ async function seedPlatformSettings(c: SeedCommercials) {
     defaultRefundWindowDays: 14,
     refundConsumptionCapBps: 3000,
     ...c.seller,
+    ...c.gst,
   };
   await db.platformSettings.upsert({ where: { id: 1 }, update: data, create: { id: 1, ...data } });
 
@@ -1158,7 +1160,7 @@ async function main() {
   await seedCertificateTemplate();
   await seedPlatformOrg();
   if (seedPlan.scope === "reference") {
-    console.log("Done (reference data only). Invoice series are created by the migration.");
+    console.log("Done (reference data only).");
     return;
   }
 

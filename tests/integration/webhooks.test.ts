@@ -157,13 +157,9 @@ describe("webhook retry sweeper", () => {
   it("alerts once when an event uses its last attempt, and never retries it again", async () => {
     const { event } = await paidOrder();
     const row = await failedEvent(event, 11, minutesAgo(3 * 24 * 60));
-    // A retryable failure: the invoice series fulfilment numbers from is missing.
-    await db.$executeRaw`UPDATE "invoice_series" SET series = 'INV_HIDDEN' WHERE series = 'INV'`;
-    try {
-      expect(await retryFailedRazorpayEvents()).toEqual({ recovered: 0, stillFailing: 1 });
-    } finally {
-      await db.$executeRaw`UPDATE "invoice_series" SET series = 'INV' WHERE series = 'INV_HIDDEN'`;
-    }
+    // A retryable failure: the settings row that names the supplier on the invoice is missing.
+    await db.platformSettings.delete({ where: { id: 1 } });
+    expect(await retryFailedRazorpayEvents()).toEqual({ recovered: 0, stillFailing: 1 });
 
     const after = await db.webhookEvent.findUniqueOrThrow({ where: { id: row.id } });
     expect(after.status).toBe("FAILED");

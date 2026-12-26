@@ -35,12 +35,16 @@ const TOKEN_PATH =
   /((?:accept-invitation|reset-password)(?:\/|%(?:25)*2F))[A-Za-z0-9_.~-]{16,}/gi;
 const TOKEN_PARAM = /((?:^|[?&\s]|%(?:25)*3F|%(?:25)*26)[\w-]*token(?:=|%(?:25)*3D))[^&#\s"'<>%]+/gi;
 
+// The breached-password check sends five characters of a password's hash in the path.
+const HASH_PREFIX_PATH = /(\/range\/)[0-9A-F]{5}\b/g;
+
 /** Removes query strings and single-use tokens from any text that may hold a URL. */
 export function scrubText(text: string): string {
   return text
     .replace(URL_QUERY, "$1")
     .replace(TOKEN_PATH, `$1${FILTERED}`)
-    .replace(TOKEN_PARAM, `$1${FILTERED}`);
+    .replace(TOKEN_PARAM, `$1${FILTERED}`)
+    .replace(HASH_PREFIX_PATH, `$1${FILTERED}`);
 }
 
 /** True when the address itself is a credential (invitation, reset or verification link). */

@@ -81,7 +81,8 @@ One endpoint, wrapped in the Sentry cron monitor `daily-maintenance`, runs the s
 pending orders, end the access of subscriptions that lapsed past their paid period, and delete the
 addresses behind audit rows older than 90 days. Then it counts unrecovered webhook events and
 licence renewals into the audit log and expires each licence past its end in its own transaction,
-together with the access and unfinished project runs it paid for. It looks for projects in progress
+together with the access and unfinished project runs it paid for. It tells staff, weekly, when
+the year's sales near the GST registration limit (`src/lib/commerce/turnover.ts`). It looks for projects in progress
 without a mentor (`src/lib/learning/vacancy-reminders.ts`): staff get one in-app reminder a day, and a
 learner who paid is told once when the refund option opens after 7 days. It issues the credential of any
 project that passed without one (`src/lib/credentials/retry.ts`), and tells staff when one is still missing
@@ -124,7 +125,9 @@ Every message goes through `sendEmail` (`src/lib/email/index.ts`), which applies
 
 A message that should be sent and cannot be, because `RESEND_API_KEY` is unset on a deploy,
 throws `EmailNotConfiguredError` and is reported once per window; its body is never logged.
-Password-reset, verification and invitation mail therefore fail visibly to the user. The
+Invitation mail and a new email code asked for by hand therefore fail visibly to the user. The
+code sent at sign-up and password-reset mail do not: better-auth logs the failure and answers as
+usual, so the person has to ask again. The
 receipt after a purchase is sent after the fulfilment transaction commits, and a failure there
 is logged and swallowed: it never undoes the purchase.
 

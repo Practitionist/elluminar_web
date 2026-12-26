@@ -121,7 +121,6 @@ async function buildTargets() {
   pub("forgot-password", "/forgot-password");
   pub("reset-password", "/reset-password", "/reset-password?token=invalid-token");
   pub("two-factor", "/two-factor");
-  pub("verify-email", "/verify-email");
 
   addDynamic(
     await one(
@@ -242,6 +241,16 @@ async function buildTargets() {
     ),
     { area: "learner", name: "project-detail", route: "/learn/projects/[instanceId]" },
     (r) => `/learn/projects/${r.id}`,
+  );
+
+  addDynamic(
+    await one(
+      "invoice",
+      `select u.email, i.id from invoices i join orders o on o.id = i.order_id join users u on u.id = o.user_id
+       order by (i.kind = 'CREDIT_NOTE'), ${prefer} limit 1`,
+    ),
+    { area: "learner", name: "invoice", route: "/invoices/[invoiceId]", mobile: true },
+    (r) => `/invoices/${r.id}`,
   );
 
   // ── Studio ─────────────────────────────────────────────────────────

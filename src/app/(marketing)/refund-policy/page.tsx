@@ -22,7 +22,7 @@ export default function RefundPolicyPage() {
           different number. It closes early once you have used a meaningful part
           of what you bought. Projects are refundable until your mentor kickoff
           time. Refunds are for whole items only, never part of one; they go to
-          the original payment method and come with a GST credit note.
+          the original payment method and come with a credit note.
         </p>
       </LegalSection>
 
@@ -88,7 +88,7 @@ export default function RefundPolicyPage() {
           the rules above are checked when you ask, and then a person reviews the
           request. Approved refunds go back to your original payment method,
           typically within 5–7 business days depending on your bank, with a
-          credit note against the original tax invoice.
+          credit note against the original invoice.
         </p>
       </LegalSection>
 

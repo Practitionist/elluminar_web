@@ -59,7 +59,7 @@ export default function PrivacyPage() {
         <p>
           We process personal data to provide the service you signed up for
           (contract), with your consent for optional diagnostics (section 7),
-          and to meet legal obligations (tax invoices, accounting records). We
+          and to meet legal obligations (invoices, accounting records). We
           don&rsquo;t send marketing email, publish portfolios, or offer your profile
           to employers. We do not sell personal data.
         </p>
@@ -99,7 +99,7 @@ export default function PrivacyPage() {
           optional processing, and nominate a person to exercise these rights on
           your behalf. There is no self-service export or erasure tool yet: we
           handle each request by hand. Erasure removes or overwrites your
-          personal identifiers, while records we must retain (e.g., tax
+          personal identifiers, while records we must retain (e.g.,
           invoices) are kept as law requires. To exercise any right, write to{" "}
           <a
             href={`mailto:${BRAND.grievanceEmail}`}
