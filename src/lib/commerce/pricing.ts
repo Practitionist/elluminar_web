@@ -2,6 +2,7 @@ import "server-only";
 
 import type { MentorLevel } from "@/generated/prisma/enums";
 import { db } from "@/lib/db";
+import { effectiveGstRateBps } from "@/lib/commerce/gst";
 import {
   isProjectComingSoon,
   PROJECT_COMING_SOON_MESSAGE,
@@ -19,12 +20,15 @@ import {
   type LearnerEntitlements,
 } from "@/lib/validation/entitlements";
 
-/** The one settings row (id 1). Money paths refuse to guess its values when it is missing. */
+/**
+ * The one settings row (id 1). Money paths refuse to guess its values when it is missing.
+ * `gstRateBps` is the rate in force: 0 while the platform is not registered for GST.
+ */
 export async function getPlatformSettings() {
   const row = await db.platformSettings.findUnique({ where: { id: 1 } });
   if (!row)
     throw new Error("PlatformSettings row 1 is missing; run the seed before taking payments");
-  return row;
+  return { ...row, gstRateBps: effectiveGstRateBps(row) };
 }
 
 export async function getGstRateBps(): Promise<number> {

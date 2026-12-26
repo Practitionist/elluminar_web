@@ -84,8 +84,8 @@ export type SaleSnapshot = {
 };
 
 /**
- * One order item paid through the gateway: cash in, GST owed, the seller's earnings owed, and the
- * rest of the taxable amount (the platform fee, or all of it for a platform SKU) as revenue.
+ * One order item paid through the gateway: cash in, any GST owed (no entry when there is none), the
+ * seller's earnings owed, and the rest of the taxable amount (the platform fee, or all of it for a platform SKU) as revenue.
  */
 export function saleRecipe(item: SaleSnapshot): LedgerLine[] {
   const taxableMinor = item.totalMinor - item.taxMinor;

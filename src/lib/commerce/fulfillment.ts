@@ -2,7 +2,7 @@ import "server-only";
 
 import * as Sentry from "@sentry/nextjs";
 
-import { issueTaxInvoice } from "@/lib/commerce/invoices";
+import { issueInvoice } from "@/lib/commerce/invoices";
 import { postLedgerTransaction } from "@/lib/commerce/ledger";
 import { ledgerKeys, saleRecipe } from "@/lib/commerce/ledger-recipes";
 import { couponCapReached, lockCohortSeats, lockCouponUsage } from "@/lib/commerce/reservations";
@@ -79,7 +79,7 @@ const PAYABLE_ORDER_STATUSES = ["PENDING_PAYMENT", "FAILED", "EXPIRED"] as const
  * Idempotent order fulfillment — called from the payment webhook and from the
  * browser callback (a fast path so the buyer doesn't wait on webhook delivery).
  * Marks the order paid, grants course access and project runs, writes
- * seller/platform ledger entries, and issues the tax invoice.
+ * seller/platform ledger entries, and issues the invoice.
  *
  * `expectedUserId` is passed by the browser path: the order must belong to the
  * signed-in caller, and a mismatch reads exactly like an unknown order.
@@ -146,7 +146,7 @@ export async function fulfillCapturedPayment(
           "",
           ...order.items.map((i) => `• ${i.titleSnapshot} — ${formatMoney(i.totalMinor)}`),
           "",
-          `Total: ${formatMoney(order.totalMinor)} (includes ${formatMoney(order.taxMinor)} GST)`,
+          `Total: ${formatMoney(order.totalMinor)}${order.taxMinor > 0n ? ` (includes ${formatMoney(order.taxMinor)} GST)` : ""}`,
           "",
           "Start here: " + (process.env.NEXT_PUBLIC_APP_URL ?? "") + "/learn",
           "14-day refund window on courses; projects refundable until mentor kickoff.",
@@ -159,6 +159,18 @@ export async function fulfillCapturedPayment(
     }
   }
   return result;
+}
+
+/** The billing address on the order as printed lines, or null when none was given. */
+function billingAddress(order: {
+  billingAddressLine1: string | null;
+  billingAddressLine2: string | null;
+  billingCity: string | null;
+  billingPostalCode: string | null;
+}): string | null {
+  const city = [order.billingCity, order.billingPostalCode].filter(Boolean).join(" ");
+  const lines = [order.billingAddressLine1, order.billingAddressLine2, city].filter(Boolean);
+  return lines.length > 0 ? lines.join("\n") : null;
 }
 
 async function fulfillTx(
@@ -367,7 +379,7 @@ async function fulfillTx(
         });
       }
 
-      // Cash in, GST owed, seller earnings owed, platform fee earned — one balanced transaction.
+      // Cash in, any GST owed, seller earnings owed, platform fee earned — one balanced transaction.
       await postLedgerTransaction(tx, {
         kind: "SALE",
         idempotencyKey: ledgerKeys.sale(item.id),
@@ -379,12 +391,13 @@ async function fulfillTx(
       });
     }
 
-    await issueTaxInvoice(tx, {
+    await issueInvoice(tx, {
       target: { orderId: order.id },
       paymentId: payment.id,
       currency: order.currency,
       buyer: {
         name: order.billingName,
+        address: billingAddress(order),
         gstin: order.billingGstin,
         stateCode: order.placeOfSupplyStateCode,
       },

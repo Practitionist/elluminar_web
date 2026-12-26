@@ -20,10 +20,20 @@ export const TEST_SETTINGS = {
   defaultRefundWindowDays: 14,
   refundConsumptionCapBps: 3000,
   tierReviewSlaHours: 48,
-  /** An invented registration in state 29, so tax invoices can be issued. */
+  /**
+   * An invented company registered in state 29, so tax is charged and tax invoices are issued. The
+   * unregistered supplier is `unregisterSupplier`.
+   */
+  gstRegistered: true,
   sellerLegalName: "Test Supplier",
+  sellerAddress: "1 Test Street, Test City 000000",
+  sellerCin: "U00000XX0000XXX000000",
+  sellerEmail: "billing@supplier.test",
+  sellerPhone: "+91 00000 00000",
+  sellerWebsite: "supplier.test",
   sellerGstin: "29AAAAA0000A1Z5",
   sellerStateCode: "29",
+  sellerSacCode: "999293",
 } as const;
 
 /** What an assignment pays per completed review; the same figures are the seeded rates of every tier. */
@@ -44,9 +54,16 @@ export async function seedTestSettings() {
       pricesIncludeTax: TEST_SETTINGS.pricesIncludeTax,
       defaultRefundWindowDays: TEST_SETTINGS.defaultRefundWindowDays,
       refundConsumptionCapBps: TEST_SETTINGS.refundConsumptionCapBps,
+      gstRegistered: TEST_SETTINGS.gstRegistered,
       sellerLegalName: TEST_SETTINGS.sellerLegalName,
+      sellerAddress: TEST_SETTINGS.sellerAddress,
+      sellerCin: TEST_SETTINGS.sellerCin,
+      sellerEmail: TEST_SETTINGS.sellerEmail,
+      sellerPhone: TEST_SETTINGS.sellerPhone,
+      sellerWebsite: TEST_SETTINGS.sellerWebsite,
       sellerGstin: TEST_SETTINGS.sellerGstin,
       sellerStateCode: TEST_SETTINGS.sellerStateCode,
+      sellerSacCode: TEST_SETTINGS.sellerSacCode,
     },
   });
   await db.projectTierSetting.createMany({
@@ -61,6 +78,14 @@ export async function seedTestSettings() {
       { tier, reviewKind: "MENTOR_FINAL" as const, amountMinor: TEST_FEES.finalFeeMinor },
       { tier, reviewKind: "DEFENSE" as const, amountMinor: TEST_FEES.defenseFeeMinor },
     ]),
+  });
+}
+
+/** The platform as it is before GST registration. The stored rate stays, and must be ignored. */
+export async function unregisterSupplier() {
+  await db.platformSettings.update({
+    where: { id: 1 },
+    data: { gstRegistered: false, sellerGstin: null, sellerStateCode: null, sellerSacCode: null },
   });
 }
 
@@ -289,7 +314,7 @@ export async function payableBalance(accountId: string) {
 export async function fulfilmentFootprint(orderId: string) {
   const [payments, invoices, enrollments, ledgerTransactions, ledgerEntries] = await Promise.all([
     db.payment.count({ where: { orderId } }),
-    db.invoice.count({ where: { kind: "TAX_INVOICE", payment: { orderId } } }),
+    db.invoice.count({ where: { kind: { not: "CREDIT_NOTE" }, payment: { orderId } } }),
     db.enrollment.count({ where: { grants: { some: { orderItem: { orderId } } } } }),
     db.ledgerTransaction.count({ where: { orderItem: { orderId } } }),
     db.ledgerEntry.count({ where: { transaction: { orderItem: { orderId } } } }),

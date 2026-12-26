@@ -65,8 +65,9 @@ push`, `prisma migrate dev` or `prisma migrate reset`: the database is shared by
 10. The seed reads its commercial values from the environment: `SEED_COMMISSION_BPS`,
     `SEED_PRO_COMMISSION_BPS` and one `SEED_MENTOR_FEE_<TIER>_<REVIEW>_MINOR` per review a tier can
     have (`prisma/seeds/commercial.ts` lists them). There are no defaults in git; a missing value
-    fails the seed with a pointer to Notion (Elluminar / Business Model & Pricing). The platform's
-    GST registration (`SEED_SELLER_LEGAL_NAME`, `SEED_SELLER_GSTIN`) is optional.
+    fails the seed with a pointer to Notion (Elluminar / Business Model & Pricing). The company's
+    details for invoices (six `SEED_SELLER_*`) are optional but all or none; `SEED_SELLER_GSTIN` with
+    `SEED_SELLER_SAC_CODE` switches GST on, and a seed without them never switches it off.
 
 ## Checks that need no database
 

@@ -132,9 +132,9 @@ export function ProjectEditorForms({
       </div>
 
       <div className="rounded-2xl border border-border bg-card p-6">
-        <div className="text-base font-extrabold">Pricing (INR, tax-inclusive)</div>
+        <div className="text-base font-extrabold">Pricing (INR)</div>
         <p className="mt-1 text-sm text-muted-foreground">
-          Each price has to cover the mentor reviews that come with the project, after GST and any
+          Each price has to cover the mentor reviews that come with the project, after any tax and
           discount. A coupon that takes it lower can&apos;t be used on it.
         </p>
         {blockedPrices.length > 0 ? (

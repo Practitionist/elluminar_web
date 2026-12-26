@@ -42,15 +42,14 @@ export default function TermsPage() {
 
       <LegalSection heading="3. Purchases, pricing, and taxes">
         <p>
-          Prices are displayed in Indian Rupees (INR) and are inclusive of
-          applicable GST unless stated otherwise. Payments are processed by our
-          payment partners (currently Razorpay). Subscriptions renew
+          Prices are displayed in Indian Rupees (INR). The price shown is
+          the price you pay: if tax applies, it is already included. Payments
+          are processed by our payment partners (currently Razorpay). Subscriptions renew
           automatically at the stated interval until cancelled; you can cancel
           anytime from your billing settings, effective at the end of the
-          current billing period. A tax invoice is issued automatically for each
-          course, cohort and project order. Subscription charges and
-          organisation contracts don&rsquo;t get an automatic invoice yet; write to us
-          for one.
+          current billing period. An invoice is issued for each order,
+          subscription charge and organisation contract payment, and you can
+          download it from your account.
         </p>
       </LegalSection>
 

@@ -24,6 +24,7 @@ import {
   createTenant,
   createUser,
   setCartToCourses,
+  TEST_SETTINGS,
   type TestUser,
 } from "./support/fixtures";
 import { actAs } from "./support/session";
@@ -388,8 +389,8 @@ describe("test and live money", () => {
 });
 
 describe("tax invoices", () => {
-  it("is not issued while the supplier's registration is unknown; the sale still completes", async () => {
-    await db.platformSettings.update({ where: { id: 1 }, data: { sellerStateCode: null } });
+  it("is not issued while the supplier's details are unknown; the sale still completes", async () => {
+    await db.platformSettings.update({ where: { id: 1 }, data: { sellerCin: null } });
     const { tenant } = await createTenant();
     const { course } = await createCourse(tenant.id);
     const learner = await createUser();
@@ -424,6 +425,8 @@ describe("tax invoices", () => {
     expect(invoice).toMatchObject({
       orderId,
       paymentId: payment.id,
+      kind: "TAX_INVOICE",
+      sacCode: TEST_SETTINGS.sellerSacCode,
       buyerGstin: "27AAAAA0000A1Z5",
       placeOfSupplyStateCode: "27",
       cgstMinor: 0n,
