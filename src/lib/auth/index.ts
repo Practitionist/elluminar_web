@@ -16,6 +16,13 @@ import {
 } from "@/lib/auth/email-code";
 import { newPasswordProblem } from "@/lib/auth/password-policy";
 import { MIN_PASSWORD_LENGTH } from "@/lib/auth/password-rules";
+import {
+  checkTwoFactorRequest,
+  generateBackupCodes,
+  recordTwoFactorPass,
+  TWO_FACTOR_RATE_LIMITS,
+  UNUSED_TWO_FACTOR_ENDPOINTS,
+} from "@/lib/auth/two-factor";
 import { recordAdultAcceptance } from "@/lib/consent";
 import { ACCEPT_REQUIRED_MESSAGE, UNDER_AGE_MESSAGE } from "@/lib/consent/notices";
 import { db } from "@/lib/db";
@@ -107,7 +114,11 @@ export const auth = betterAuth({
   baseURL: env.NEXT_PUBLIC_APP_URL,
   trustedOrigins: vercelPreviewOrigins(process.env),
   secret: env.BETTER_AUTH_SECRET,
-  disabledPaths: [...ADMIN_PLUGIN_ENDPOINTS, ...UNUSED_EMAIL_ENDPOINTS],
+  disabledPaths: [
+    ...ADMIN_PLUGIN_ENDPOINTS,
+    ...UNUSED_EMAIL_ENDPOINTS,
+    ...UNUSED_TWO_FACTOR_ENDPOINTS,
+  ],
   database: prismaAdapter(db, { provider: "postgresql" }),
 
   // Ids are uuid columns. Better Auth sends none, so the Prisma client fills them
@@ -174,7 +185,7 @@ export const auth = betterAuth({
       "/sign-in/email": { window: 60, max: 5 },
       "/sign-up/email": { window: 60, max: 3 },
       "/request-password-reset": { window: 300, max: 3 },
-      "/two-factor/verify-totp": { window: 60, max: 5 },
+      ...TWO_FACTOR_RATE_LIMITS,
       [SEND_CODE_PATH]: { window: 300, max: 3 },
       [VERIFY_CODE_PATH]: { window: 60, max: 5 },
     },
@@ -182,6 +193,7 @@ export const auth = betterAuth({
 
   hooks: {
     before: createAuthMiddleware(async (ctx) => {
+      await checkTwoFactorRequest(ctx, rateLimitStorage.consume);
       // No yes, no account: refused before anything is looked up or stored.
       if (ctx.path === "/sign-up/email") {
         if (ctx.body?.isAdult !== true) {
@@ -223,6 +235,7 @@ export const auth = betterAuth({
     // because nothing is stored about them before. Everyone else (Google, a code typed after
     // signing in, a record that could not be written here) meets the gate page instead.
     after: createAuthMiddleware(async (ctx) => {
+      await recordTwoFactorPass(ctx);
       if (ctx.path !== VERIFY_CODE_PATH || !ctx.context.newSession) return;
       if (ctx.body?.isAdult !== true || ctx.body?.acceptTerms !== true) return;
       try {
@@ -271,6 +284,9 @@ export const auth = betterAuth({
     }),
     twoFactor({
       issuer: "elluminar",
+      // Staff who only use Google have no password. Anyone who has one must still type it.
+      allowPasswordless: true,
+      backupCodeOptions: { customBackupCodesGenerate: generateBackupCodes },
     }),
     // Only the code and its checks; `sendEmailCode` sends it.
     emailOTP({

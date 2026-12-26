@@ -63,6 +63,40 @@ person typed has a second, daily cap counted in the database, resends included
   so do a request for a code that is sent and one that is not. Sign-up answers the same for an
   address that is taken.
 
+## Two-factor for platform staff
+
+Staff can approve refunds and organisations, so a password or a Google account is not enough for them.
+Everyone with a platform role other than USER (`isStaffRole` in `src/lib/auth/admin-access.ts`)
+needs an authenticator app. Other people are not offered it, and the endpoint refuses them.
+
+- **Where it is enforced.** In `getSession` (`src/lib/auth/session.ts`), which every guard and every
+  action client reads. Until two-factor is set up and this session has passed it, `user.role` reads
+  USER there. Staff can use the rest of the site and sign out, but no check for staff succeeds.
+  Admin pages then lead to the set-up page or the code page. A unit test fails if anything else in
+  the application reads a session from better-auth.
+- **How a session is known to have passed.** When a code is accepted, `recordTwoFactorPass`
+  (`src/lib/auth/two-factor.ts`) writes a row to `verifications` that names the session by id and
+  the set-up it was made with. The server makes the id, no request can set it, and every sign-in,
+  password change or replaced session gets a new one, so a pass is never inherited. It lasts 7 days.
+- **Every way of signing in.** Better-auth asks for the code only after a password. A session made any
+  other way (Google, a trusted device, the code that confirms an address) has no pass, so the
+  staff pages ask for one.
+- **Setting it up** needs a sign-in in the last 15 minutes, and the password if the account has one.
+  It counts after one right code. The QR code is drawn in the browser. Backup codes are shown once.
+- **Turning it off, moving to a new phone and making new backup codes** need a code typed just then
+  or a backup code (`src/actions/two-factor.ts`), and leave an audit row in the same transaction.
+  Turning it off ends every session. Better-auth's own endpoints for these ask only for a password, so
+  they are switched off (`UNUSED_TWO_FACTOR_ENDPOINTS`).
+- **Limits.** 5 codes a minute per caller, and 10 codes in 15 minutes per account, right or wrong,
+  from any address (`checkTwoFactorRequest`).
+- **Recovery.** A backup code. There is no reset by email: whoever holds the mailbox could use it. If
+  both are lost, the owner resets the account by hand
+  ([Deployment runbook](../deployment/01-deployment-runbook.md), section 10).
+- **Known limit.** Better-auth accepts the same authenticator code again until it expires, up to
+  90 seconds, so a code read over someone's shoulder can be reused in that time.
+
+Held by `tests/unit/staff-two-factor.test.ts` and `tests/integration/staff-two-factor.test.ts`.
+
 ## What leaves the application
 
 - **Sentry** (`src/lib/sentry-privacy.ts`). No cookies, bodies, query strings, database values,
