@@ -19,11 +19,11 @@ import { Label } from "@/components/ui/label";
 export function RecordPayoutDialog({
   ledgerAccountId,
   ownerName,
-  balanceRupees,
+  eligibleRupees,
 }: {
   ledgerAccountId: string;
   ownerName: string;
-  balanceRupees: number;
+  eligibleRupees: number;
 }) {
   const [open, setOpen] = useState(false);
   const { execute, isPending } = useAction(recordPayout, {
@@ -54,15 +54,15 @@ export function RecordPayoutDialog({
           className="space-y-4"
         >
           <div className="space-y-2">
-            <Label htmlFor="amount">Amount (₹) — balance {balanceRupees.toLocaleString("en-IN")}</Label>
+            <Label htmlFor="amount">Amount (₹), up to {eligibleRupees.toLocaleString("en-IN")}</Label>
             <Input
               id="amount"
               name="amount"
               type="number"
               min={1}
-              max={balanceRupees}
+              max={eligibleRupees}
               step="0.01"
-              defaultValue={balanceRupees}
+              defaultValue={eligibleRupees}
               required
             />
           </div>

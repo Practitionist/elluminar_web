@@ -2,12 +2,15 @@ import "server-only";
 
 import * as Sentry from "@sentry/nextjs";
 
+import { lockPayment } from "@/lib/commerce/dispute-hold";
+import { recordDisputeEvent } from "@/lib/commerce/disputes";
 import { isExhausted, MAX_EVENT_ATTEMPTS, retryDueWhere } from "@/lib/commerce/event-retry";
 import {
   fulfillCapturedPayment,
   PaymentMismatchError,
   PaymentModeMismatchError,
 } from "@/lib/commerce/fulfillment";
+import { voidCreditNote } from "@/lib/commerce/invoices";
 import { postLedgerTransaction } from "@/lib/commerce/ledger";
 import { ledgerKeys, saleRecipe } from "@/lib/commerce/ledger-recipes";
 import { finalizeRefund } from "@/lib/commerce/refunds";
@@ -118,6 +121,13 @@ export async function processRazorpayEvent(
     });
   }
 
+  if (eventType.startsWith("payment.dispute.")) {
+    const recorded = await recordDisputeEvent(payload, mode);
+    // Kept as FAILED and reported: a dispute that cannot be read is still money at risk.
+    if (!recorded.ok) throw new PermanentEventError(recorded.reason);
+    return processed;
+  }
+
   if (eventType.startsWith("subscription.")) {
     const handled = await handleRazorpaySubscriptionEvent(eventType, payload, mode);
     return handled === "mode-mismatch"
@@ -176,8 +186,7 @@ async function handleRefundEvent(
 
   // Settlement failed after the refund was finalised: restore access and re-post the sale in the
   // same transaction that marks the refund FAILED, so the ledger matches what the learner holds and
-  // a later refund of the same item cannot reverse the sale twice. The credit note is not voided
-  // automatically (issue old#45); the Sentry error below flags it.
+  // a later refund of the same item cannot reverse the sale twice. The credit note is voided with it.
   const item = refund.orderItemId
     ? await db.orderItem.findUnique({
         where: { id: refund.orderItemId },
@@ -193,11 +202,14 @@ async function handleRefundEvent(
     : null;
   let restoredEnrollmentId: string | null = null;
   const restored = await db.$transaction(async (tx) => {
+    // A lost dispute reverses what is left of the payment, so the two take turns.
+    await lockPayment(tx, { id: refund.paymentId });
     const failed = await tx.refund.updateMany({
       where: { id: refund.id, status: "PROCESSED" },
       data: { status: "FAILED", providerRefundRef: entity.id },
     });
     if (failed.count === 0) return false;
+    await voidCreditNote(tx, refund.id);
     if (!item) return true;
     const reversal = await tx.ledgerTransaction.findUnique({
       where: { idempotencyKey: ledgerKeys.refund(refund.id) },
@@ -248,7 +260,7 @@ async function handleRefundEvent(
   }
   if (restored) {
     Sentry.captureMessage(
-      "razorpay refund failed — fulfillment and ledger restored; the credit note needs manual reconciliation",
+      "razorpay refund failed after it was finalised — the sale is restored and its credit note voided; the customer still has to be paid",
       {
         level: "error",
         tags: { webhook: "razorpay", eventType },

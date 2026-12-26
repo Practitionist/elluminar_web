@@ -93,6 +93,8 @@ export type LedgerPosting = {
   paymentId?: string;
   orderItemId?: string;
   refundId?: string;
+  /** The lost dispute a CHARGEBACK answers. */
+  disputeId?: string;
   payoutId?: string;
   projectInstanceId?: string;
   /** The completed review a MENTOR_FEE pays for. */
@@ -126,6 +128,7 @@ export async function postLedgerTransaction(
         paymentId: posting.paymentId,
         orderItemId: posting.orderItemId,
         refundId: posting.refundId,
+        disputeId: posting.disputeId,
         payoutId: posting.payoutId,
         projectInstanceId: posting.projectInstanceId,
         projectReviewId: posting.projectReviewId,

@@ -200,6 +200,10 @@ describe("refund approval", () => {
       await db.ledgerTransaction.count({ where: { refundId: refund.id, kind: "ADJUSTMENT" } }),
     ).toBe(1);
 
+    // The credit note keeps its row and number, and says that it counts for nothing.
+    const voided = await db.invoice.findFirstOrThrow({ where: { refundId: refund.id } });
+    expect(voided).toMatchObject({ kind: "CREDIT_NOTE", voidedAt: expect.any(Date) });
+
     // The item's ledger now equals the sale alone: cash, tax and earnings are owed again.
     const sumBy = async (where: object) => {
       const rows = await db.ledgerEntry.groupBy({
@@ -225,6 +229,8 @@ describe("refund approval", () => {
       where: { orderItemId: item.id, id: { not: refund.id } },
     });
     expect((await approve(admin, second.id))?.serverError).toBeUndefined();
+    const live = await db.invoice.findMany({ where: { kind: "CREDIT_NOTE", voidedAt: null } });
+    expect(live.map((note) => note.refundId)).toEqual([second.id]);
     const after = await sumBy({ transaction: { orderItemId: item.id } });
     expect([...after.values()].every((v) => v === 0n)).toBe(true);
   });
