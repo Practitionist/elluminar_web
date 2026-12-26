@@ -110,7 +110,6 @@ export default async function ProjectWorkspacePage({
   const instance = await db.projectInstance.findUnique({
     where: { id: instanceId },
     include: {
-      ...fundingSelect,
       project: {
         include: {
           organization: { select: { displayName: true } },
@@ -126,6 +125,18 @@ export default async function ProjectWorkspacePage({
       },
       ...paymentSelect,
       orderItem: { select: { id: true, totalMinor: true, fulfillmentStatus: true } },
+      // What `paymentEnded` and `capToFunding` read, together: a second spread would replace the first.
+      programEnrollment: {
+        select: {
+          ...paymentSelect.programEnrollment.select,
+          licenseSeat: {
+            select: {
+              ...paymentSelect.programEnrollment.select.licenseSeat.select,
+              ...fundingSelect.programEnrollment.select.licenseSeat.select,
+            },
+          },
+        },
+      },
       mentorAssignments: {
         include: { mentorProfile: { include: { user: { select: { name: true } } } } },
       },
