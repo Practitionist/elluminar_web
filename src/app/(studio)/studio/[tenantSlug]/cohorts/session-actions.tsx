@@ -4,7 +4,7 @@ import { useAction } from "next-safe-action/hooks";
 import { useState } from "react";
 import { toast } from "sonner";
 
-import { cancelLiveSession, rescheduleLiveSession } from "@/actions/live";
+import { cancelLiveSession, rescheduleLiveSession, setLiveSessionLink } from "@/actions/live";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -22,10 +22,12 @@ export function SessionActions({
   tenantSlug,
   liveSessionId,
   canMove,
+  hasLink,
 }: {
   tenantSlug: string;
   liveSessionId: string;
   canMove: boolean;
+  hasLink: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const reschedule = useAction(rescheduleLiveSession, {
@@ -35,13 +37,53 @@ export function SessionActions({
     },
     onError: ({ error }) => toast.error(error.serverError ?? "Failed"),
   });
+  const [linkOpen, setLinkOpen] = useState(false);
+  const setLink = useAction(setLiveSessionLink, {
+    onSuccess: () => {
+      toast.success("Link saved. Students have been told.");
+      setLinkOpen(false);
+    },
+    onError: ({ error }) =>
+      toast.error(error.serverError ?? error.validationErrors?.joinUrl?._errors?.[0] ?? "Failed"),
+  });
   const cancel = useAction(cancelLiveSession, {
     onSuccess: () => toast.success("Class cancelled. Students have been told."),
     onError: ({ error }) => toast.error(error.serverError ?? "Failed"),
   });
 
   return (
-    <span className="flex gap-2">
+    <span className="flex flex-wrap gap-2">
+      <Dialog open={linkOpen} onOpenChange={setLinkOpen}>
+        <DialogTrigger
+          render={
+            <Button variant={hasLink ? "ghost" : "default"} size="sm">
+              {hasLink ? "Change link" : "Add link"}
+            </Button>
+          }
+        />
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Meeting link</DialogTitle>
+          </DialogHeader>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const joinUrl = String(new FormData(e.currentTarget).get("joinUrl"));
+              setLink.execute({ tenantSlug, liveSessionId, joinUrl });
+            }}
+            className="space-y-4"
+          >
+            <div className="space-y-2">
+              <Label htmlFor={`link-${liveSessionId}`}>Google Meet, Zoom or Teams link</Label>
+              <Input id={`link-${liveSessionId}`} name="joinUrl" type="url" required />
+              <p className="text-muted-foreground text-xs">{FREE_MEET_HINT}</p>
+            </div>
+            <Button type="submit" disabled={setLink.isPending} className="w-full">
+              {setLink.isPending ? "Saving…" : "Save link"}
+            </Button>
+          </form>
+        </DialogContent>
+      </Dialog>
       {canMove ? (
         <Dialog open={open} onOpenChange={setOpen}>
           <DialogTrigger

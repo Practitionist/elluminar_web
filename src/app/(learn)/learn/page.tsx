@@ -1,15 +1,13 @@
 import { Award, ChevronRight, ScrollText } from "lucide-react";
 import Link from "next/link";
 
-import { CalendarLinks } from "@/components/learning/calendar-links";
+import { ClassList } from "@/components/learning/class-list";
 import { Pill } from "@/components/shared";
-import { Button } from "@/components/ui/button";
 import { requireUser } from "@/lib/auth/session";
-import { liveClassEvent } from "@/lib/calendar";
 import { db } from "@/lib/db";
 import { takeUpWaitingSeats } from "@/lib/enterprise/roster";
-import { formatIstDate, formatIstDateTime } from "@/lib/ist";
 import { accessGrantingEnrollmentWhere } from "@/lib/learning/enrollment";
+import { listStudentClasses } from "@/lib/learning/live-access";
 
 export const metadata = { title: "Dashboard" };
 
@@ -21,7 +19,7 @@ export default async function LearnDashboardPage() {
   const [
     enrollments,
     projectInstances,
-    upcomingSessions,
+    classes,
     credentials,
   ] = await Promise.all([
     db.enrollment.findMany({
@@ -39,19 +37,7 @@ export default async function LearnDashboardPage() {
       take: 4,
       include: { project: true },
     }),
-    db.liveSession.findMany({
-      where: {
-        status: "SCHEDULED",
-        scheduledStartAt: { gte: new Date() },
-        OR: [
-          { cohort: { enrollments: { some: { userId, ...accessGrantingEnrollmentWhere() } } } },
-          { projectInstance: { userId } },
-        ],
-      },
-      orderBy: { scheduledStartAt: "asc" },
-      take: 3,
-      include: { course: { select: { title: true } } },
-    }),
+    listStudentClasses(userId),
     db.credential.findMany({
       where: { userId, revokedAt: null },
       orderBy: { issuedAt: "desc" },
@@ -60,7 +46,6 @@ export default async function LearnDashboardPage() {
   ]);
 
   const firstName = session.user.name?.split(" ")[0] ?? "there";
-  const nextLive = upcomingSessions[0];
 
   return (
     <div className="space-y-6">
@@ -191,54 +176,20 @@ export default async function LearnDashboardPage() {
           ) : null}
         </div>
 
-        <div className="space-y-4">
-          {nextLive ? (
-            <div className="rounded-2xl bg-ink p-5 text-ink-foreground">
-              <div className="flex items-center justify-between">
-                <span className="text-[11px] font-extrabold tracking-wider text-primary uppercase">
-                  Next live
-                </span>
-                <Pill tone="distinction" className="px-2 py-0.5 text-[10px]">
-                  ● {formatIstDate(nextLive.scheduledStartAt, { weekday: "short" })}
-                </Pill>
-              </div>
-              <div className="mt-2 text-sm leading-snug font-extrabold">
-                {nextLive.title}
-              </div>
-              {nextLive.course ? (
-                <div className="mt-0.5 text-xs text-ink-muted">
-                  {nextLive.course.title}
-                </div>
-              ) : null}
-              <div className="mt-3 text-xs font-semibold text-ink-muted">
-                {formatIstDateTime(nextLive.scheduledStartAt)}
-              </div>
-              {nextLive.joinUrl ? (
-                <Button
-                  render={<a href={nextLive.joinUrl} target="_blank" rel="noreferrer" />}
-                  size="sm"
-                  className="mt-3 w-full rounded-full bg-white font-bold text-ink hover:bg-white/90"
-                >
-                  Join session
-                </Button>
-              ) : null}
-              {nextLive.purpose === "COHORT_CLASS" ? (
-                <CalendarLinks
-                  event={liveClassEvent(nextLive)}
-                  downloadHref={`/api/calendar/class/${nextLive.id}`}
-                  className="mt-3 text-ink-muted"
-                />
-              ) : null}
-            </div>
-          ) : (
+        {/* First on a phone: a class may be running now. */}
+        <section className="order-first lg:order-none">
+          <SectionRow title="Live classes" href="/learn/classes" />
+          {classes.length === 0 ? (
             <div className="rounded-2xl border border-border bg-card p-5">
-              <span className="text-sm font-extrabold">No live sessions</span>
+              <span className="text-sm font-extrabold">No upcoming classes</span>
               <p className="mt-1 text-xs text-muted-foreground">
-                Cohort sessions show up here when scheduled.
+                Classes show up here when scheduled.
               </p>
             </div>
+          ) : (
+            <ClassList classes={classes} />
           )}
-        </div>
+        </section>
       </div>
     </div>
   );

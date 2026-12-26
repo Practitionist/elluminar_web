@@ -1,5 +1,3 @@
-import Link from "next/link";
-
 import { CalendarLinks } from "@/components/learning/calendar-links";
 import { Pill, type PillTone } from "@/components/shared";
 import { CONTENT_TEAM_ROLES } from "@/lib/auth/roles";
@@ -8,6 +6,9 @@ import { liveClassEvent } from "@/lib/calendar";
 import { db } from "@/lib/db";
 import { formatIstDate, formatIstDateTime } from "@/lib/ist";
 import { accessGrantingEnrollmentWhere } from "@/lib/learning/enrollment";
+import { classJoinUrl } from "@/lib/learning/live-access";
+import { classState, joinPath } from "@/lib/learning/live-class";
+import { parseMeetingLink } from "@/lib/meeting-link";
 
 import { ScheduleSessionDialog } from "./schedule-session-dialog";
 import { SessionActions } from "./session-actions";
@@ -80,37 +81,54 @@ export default async function StudioCohortsPage({
                 {cohort.liveSessions.length === 0 ? (
                   <p className="text-sm text-muted-foreground">No upcoming sessions.</p>
                 ) : (
-                  cohort.liveSessions.map((s) => (
-                    <div
-                      key={s.id}
-                      className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border px-3 py-2.5 text-sm"
-                    >
-                      <span className="font-semibold">{s.title}</span>
-                      <span className="flex flex-wrap items-center gap-2 text-muted-foreground">
-                        {formatIstDateTime(s.scheduledStartAt)}
-                        {s.joinUrl && (
-                          <Link href={s.joinUrl} target="_blank" className="text-foreground underline">
-                            link
-                          </Link>
-                        )}
-                        <Pill tone="neutral">{s.provider.toLowerCase()}</Pill>
-                      </span>
-                      {s.status === "SCHEDULED" && s.scheduledEndAt > now ? (
-                        <span className="flex w-full flex-wrap items-center justify-between gap-2">
-                          <CalendarLinks
-                            event={liveClassEvent(s)}
-                            downloadHref={`/api/calendar/class/${s.id}`}
-                            className="text-muted-foreground"
-                          />
-                          <SessionActions
-                            tenantSlug={tenantSlug}
-                            liveSessionId={s.id}
-                            canMove={s.provider === "EXTERNAL_LINK"}
-                          />
+                  cohort.liveSessions.map((s) => {
+                    const state = classState(s, now);
+                    const hasLink = s.joinUrl !== null && parseMeetingLink(s.joinUrl) !== null;
+                    return (
+                      <div
+                        key={s.id}
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border px-3 py-2.5 text-sm"
+                      >
+                        <span className="min-w-0 font-semibold break-words">{s.title}</span>
+                        <span className="flex flex-wrap items-center gap-2 text-muted-foreground">
+                          {formatIstDateTime(s.scheduledStartAt)}
+                          {hasLink ? (
+                            <a
+                              href={joinPath(s.id)}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="text-foreground underline"
+                            >
+                              Open class
+                            </a>
+                          ) : null}
+                          <Pill tone={state === "open" ? "success" : "neutral"}>
+                            {state === "open" ? "open now" : state}
+                          </Pill>
                         </span>
-                      ) : null}
-                    </div>
-                  ))
+                        {!hasLink && state !== "ended" ? (
+                          <p className="w-full text-destructive">
+                            No usable meeting link: students can&apos;t join. Add one.
+                          </p>
+                        ) : null}
+                        {s.status === "SCHEDULED" && s.scheduledEndAt > now ? (
+                          <span className="flex w-full flex-wrap items-center justify-between gap-2">
+                            <CalendarLinks
+                              event={liveClassEvent(s, classJoinUrl(s.id))}
+                              downloadHref={`/api/calendar/class/${s.id}`}
+                              className="text-muted-foreground"
+                            />
+                            <SessionActions
+                              tenantSlug={tenantSlug}
+                              liveSessionId={s.id}
+                              canMove={s.provider === "EXTERNAL_LINK"}
+                              hasLink={hasLink}
+                            />
+                          </span>
+                        ) : null}
+                      </div>
+                    );
+                  })
                 )}
               </div>
             </div>
