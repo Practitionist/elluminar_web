@@ -1,19 +1,10 @@
 import "server-only";
 
 import type { Prisma } from "@/generated/prisma/client";
-import type { ProjectInstanceStatus } from "@/generated/prisma/enums";
 import { revokeCourseAccess } from "@/lib/learning/access-grants";
+import { endRunWork, UNFINISHED_RUN_STATUSES } from "@/lib/learning/project-runs";
 
 type Tx = Prisma.TransactionClient;
-
-/** Runs still in progress. PASSED and FAILED runs are finished work and are never withdrawn. */
-const UNFINISHED_RUN_STATUSES = [
-  "PENDING_KICKOFF",
-  "IN_PROGRESS",
-  "IN_REVIEW",
-  "CHANGES_REQUESTED",
-  "DEFENSE_PENDING",
-] satisfies ProjectInstanceStatus[];
 
 /**
  * Everything a licence stops paying for when it ends, or when one person's seat on it does: the
@@ -38,21 +29,10 @@ export async function endLicensedAccess(
     select: { id: true, userId: true },
   });
   if (withdrawn.length > 0) {
-    const ids = withdrawn.map((run) => run.id);
-    const now = new Date();
-    // The mentor's slot, open reviews and booked calls go with the run.
-    await tx.mentorAssignment.updateMany({
-      where: { projectInstanceId: { in: ids }, unassignedAt: null },
-      data: { unassignedAt: now },
-    });
-    await tx.projectReview.updateMany({
-      where: { projectInstanceId: { in: ids }, status: { in: ["PENDING", "IN_PROGRESS"] } },
-      data: { status: "CANCELLED" },
-    });
-    await tx.liveSession.updateMany({
-      where: { projectInstanceId: { in: ids }, status: "SCHEDULED" },
-      data: { status: "CANCELLED" },
-    });
+    await endRunWork(
+      tx,
+      withdrawn.map((run) => run.id),
+    );
     await tx.notification.createMany({
       data: withdrawn.map((run) => ({
         userId: run.userId,

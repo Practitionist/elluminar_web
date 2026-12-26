@@ -4,6 +4,7 @@ import { Pill } from "@/components/shared";
 import { requireUser } from "@/lib/auth/session";
 import { ledgerAccountBalances } from "@/lib/commerce/ledger";
 import { db } from "@/lib/db";
+import { isUnfinishedRun } from "@/lib/learning/project-runs";
 import { formatMoney } from "@/lib/money";
 
 import { MentorApplyForm } from "./mentor-apply-form";
@@ -99,7 +100,8 @@ export default async function MentorDashboardPage() {
           </h1>
           <p className="mt-1 text-sm text-muted-foreground">
             {profile.headline} · {profile.level.toLowerCase()} ·{" "}
-            {profile.assignments.length}/{profile.maxActiveInstances} active
+            {profile.assignments.filter((a) => isUnfinishedRun(a.projectInstance.status)).length}/
+            {profile.maxActiveInstances} active
           </p>
         </div>
         {balanceMinor !== undefined ? (

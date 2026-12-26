@@ -17,6 +17,8 @@ export type ProjectCardData = {
   rating?: number | null;
   ratingCount?: number | null;
   price: PriceDisplay;
+  /** Not on sale yet: the card says so in place of the price. */
+  comingSoon?: boolean;
   gradientKey?: string;
   variant?: "light" | "dark";
 };
@@ -68,7 +70,13 @@ export function ProjectCard({
           ) : (
             <span />
           )}
-          <PriceTag price={project.price} />
+          {project.comingSoon ? (
+            <Pill tone="neutral" className="shrink-0">
+              Coming soon
+            </Pill>
+          ) : (
+            <PriceTag price={project.price} />
+          )}
         </div>
       </div>
     </Link>

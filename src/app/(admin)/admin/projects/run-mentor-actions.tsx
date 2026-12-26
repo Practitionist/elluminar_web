@@ -1,0 +1,205 @@
+"use client";
+
+import { useAction } from "next-safe-action/hooks";
+import { useState } from "react";
+import { toast } from "sonner";
+
+import { markMentorUnavailable, replaceMentor, withdrawInstance } from "@/actions/mentor";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { MENTOR_CHANGE_REASONS, type MentorChangeReason } from "@/lib/validation/mentor";
+
+import { MentorSelect, type MentorOption } from "./mentor-select";
+
+function ReasonSelect({
+  value,
+  onChange,
+}: {
+  value: MentorChangeReason;
+  onChange: (reason: MentorChangeReason) => void;
+}) {
+  return (
+    <div className="space-y-2">
+      <Label>Why the current mentor leaves</Label>
+      <Select
+        value={value}
+        onValueChange={(v) => onChange((v as MentorChangeReason | null) ?? "UNAVAILABLE")}
+      >
+        <SelectTrigger>
+          <SelectValue>{(v: MentorChangeReason) => MENTOR_CHANGE_REASONS[v]}</SelectValue>
+        </SelectTrigger>
+        <SelectContent>
+          {Object.entries(MENTOR_CHANGE_REASONS).map(([reason, label]) => (
+            <SelectItem key={reason} value={reason}>
+              {label}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </div>
+  );
+}
+
+export function ReplaceMentorDialog({
+  projectInstanceId,
+  mentors,
+  vacant,
+  kickoff,
+}: {
+  projectInstanceId: string;
+  mentors: MentorOption[];
+  vacant: boolean;
+  /** Whether a new kickoff time can be given: not once it was held, needed once it was missed. */
+  kickoff: "held" | "ahead" | "missed";
+}) {
+  const [open, setOpen] = useState(false);
+  const [mentorId, setMentorId] = useState("");
+  const [reason, setReason] = useState<MentorChangeReason>("UNAVAILABLE");
+  const { execute, isPending } = useAction(replaceMentor, {
+    onSuccess: () => {
+      toast.success("New mentor assigned");
+      setOpen(false);
+    },
+    onError: ({ error }) => toast.error(error.serverError ?? "Failed"),
+  });
+
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger
+        render={
+          <Button size="sm" variant={vacant ? "default" : "outline"}>
+            {vacant ? "Assign new mentor" : "Replace mentor"}
+          </Button>
+        }
+      />
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>{vacant ? "Assign a new mentor" : "Replace the mentor"}</DialogTitle>
+        </DialogHeader>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!mentorId) {
+              toast.error("Pick a mentor");
+              return;
+            }
+            const kickoffAt = String(new FormData(e.currentTarget).get("kickoffAt") ?? "");
+            execute({
+              projectInstanceId,
+              mentorProfileId: mentorId,
+              reason: vacant ? undefined : reason,
+              kickoffAt: kickoffAt ? new Date(kickoffAt) : undefined,
+            });
+          }}
+          className="space-y-4"
+        >
+          <MentorSelect mentors={mentors} value={mentorId} onChange={setMentorId} />
+          {vacant ? null : <ReasonSelect value={reason} onChange={setReason} />}
+          {kickoff === "held" ? null : (
+            <div className="space-y-2">
+              <Label htmlFor={`kickoff-${projectInstanceId}`}>
+                {kickoff === "missed"
+                  ? "New kickoff (the old time passed without a mentor)"
+                  : "New kickoff (leave empty to keep the time)"}
+              </Label>
+              <Input
+                id={`kickoff-${projectInstanceId}`}
+                name="kickoffAt"
+                type="datetime-local"
+                required={kickoff === "missed"}
+              />
+            </div>
+          )}
+          <p className="text-muted-foreground text-xs">
+            Waiting reviews move to the new mentor with a fresh target, and the due date moves by
+            the days without a mentor. Completed reviews and their fees stay as they are.
+          </p>
+          <Button type="submit" disabled={isPending} className="w-full">
+            {isPending ? "Saving…" : "Assign"}
+          </Button>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+export function MarkUnavailableDialog({ projectInstanceId }: { projectInstanceId: string }) {
+  const [open, setOpen] = useState(false);
+  const [reason, setReason] = useState<MentorChangeReason>("UNAVAILABLE");
+  const { execute, isPending } = useAction(markMentorUnavailable, {
+    onSuccess: () => {
+      toast.success("Mentor taken off. The project now needs a new one.");
+      setOpen(false);
+    },
+    onError: ({ error }) => toast.error(error.serverError ?? "Failed"),
+  });
+
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger
+        render={
+          <Button size="sm" variant="ghost">
+            Mark unavailable
+          </Button>
+        }
+      />
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>Take the mentor off this project</DialogTitle>
+        </DialogHeader>
+        <div className="space-y-4">
+          <ReasonSelect value={reason} onChange={setReason} />
+          <p className="text-muted-foreground text-xs">
+            The learner is told now, and their wait counts from now. After 7 days without a new
+            mentor they may choose a full refund. This can&apos;t be undone; assign a mentor to end
+            it.
+          </p>
+          <Button
+            variant="destructive"
+            disabled={isPending}
+            className="w-full"
+            onClick={() => execute({ projectInstanceId, reason })}
+          >
+            {isPending ? "Saving…" : "Take off"}
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+export function WithdrawButton({ projectInstanceId }: { projectInstanceId: string }) {
+  const { execute, isPending } = useAction(withdrawInstance, {
+    onSuccess: () => toast.success("Project withdrawn"),
+    onError: ({ error }) => toast.error(error.serverError ?? "Failed"),
+  });
+  return (
+    <Button
+      size="sm"
+      variant="ghost"
+      disabled={isPending}
+      onClick={() => {
+        if (window.confirm("Withdraw this learner from the project? This can't be undone.")) {
+          execute({ projectInstanceId });
+        }
+      }}
+    >
+      {isPending ? "Withdrawing…" : "Withdraw"}
+    </Button>
+  );
+}

@@ -20,6 +20,7 @@ const db = vi.hoisted(() => {
     reportExport: table("reportExport"),
     subscription: table("subscription"),
     auditLog: table("auditLog"),
+    projectInstance: table("projectInstance"),
   };
   return {
     ...tables,

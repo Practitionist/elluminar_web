@@ -1,0 +1,147 @@
+import "server-only";
+
+import type { Prisma } from "@/generated/prisma/client";
+import type {
+  MentorAssignmentRole,
+  ProjectInstanceStatus,
+  ProjectReviewStatus,
+  RefundStatus,
+} from "@/generated/prisma/enums";
+
+/**
+ * The rules of a project run (`ProjectInstance`) that several writers share: which states are live,
+ * since when a run has had no mentor, when its price can be refunded, and what ends with it.
+ */
+
+type Tx = Prisma.TransactionClient;
+
+export const DAY_MS = 86_400_000;
+
+/** A mentor has been assigned, so the run needs one until its verdict. */
+export const STARTED_RUN_STATUSES = [
+  "IN_PROGRESS",
+  "IN_REVIEW",
+  "CHANGES_REQUESTED",
+  "DEFENSE_PENDING",
+] satisfies ProjectInstanceStatus[];
+
+/** Runs that can still change. PASSED, FAILED, WITHDRAWN and REFUNDED are final. */
+export const UNFINISHED_RUN_STATUSES = [
+  "PENDING_KICKOFF",
+  ...STARTED_RUN_STATUSES,
+] satisfies ProjectInstanceStatus[];
+
+export const OPEN_REVIEW_STATUSES = ["PENDING", "IN_PROGRESS"] satisfies ProjectReviewStatus[];
+
+const OPEN_REFUND_STATUSES = ["REQUESTED", "APPROVED", "PROCESSING"] satisfies RefundStatus[];
+
+/** How long a started run may go without a mentor before its learner may choose a full refund. */
+export const MENTOR_VACANCY_REFUND_DAYS = 7;
+
+const includesStatus = (list: readonly ProjectInstanceStatus[], status: ProjectInstanceStatus) =>
+  list.includes(status);
+
+export const isStartedRun = (status: ProjectInstanceStatus) =>
+  includesStatus(STARTED_RUN_STATUSES, status);
+
+export const isUnfinishedRun = (status: ProjectInstanceStatus) =>
+  includesStatus(UNFINISHED_RUN_STATUSES, status);
+
+/** The columns the rules below read. Select `mentorAssignments` unfiltered. */
+export const runStateSelect = {
+  status: true,
+  mentorKickoffAt: true,
+  startedAt: true,
+  mentorAssignments: { select: { role: true, unassignedAt: true } },
+} satisfies Prisma.ProjectInstanceSelect;
+
+export type RunState = {
+  status: ProjectInstanceStatus;
+  mentorKickoffAt: Date | null;
+  startedAt: Date | null;
+  mentorAssignments: Array<{ role: MentorAssignmentRole; unassignedAt: Date | null }>;
+};
+
+/** Started runs with no primary mentor. */
+export const VACANT_RUN_WHERE = {
+  status: { in: STARTED_RUN_STATUSES },
+  mentorAssignments: { none: { role: "PRIMARY", unassignedAt: null } },
+} satisfies Prisma.ProjectInstanceWhereInput;
+
+/**
+ * Since when a started run has had no primary mentor, or null while it has one. A mentor who leaves
+ * or is suspended has the assignment closed, so its end is the start of the vacancy.
+ */
+export function vacantSince(run: RunState): Date | null {
+  if (!isStartedRun(run.status)) return null;
+  const primary = run.mentorAssignments.filter((a) => a.role === "PRIMARY");
+  if (primary.some((a) => a.unassignedAt === null)) return null;
+  const last = Math.max(...primary.map((a) => a.unassignedAt!.getTime()));
+  return Number.isFinite(last) ? new Date(last) : run.startedAt;
+}
+
+/** Whole days without a mentor, rounded up, so the due date never moves by less than was lost. */
+export function vacancyDays(since: Date, now: Date): number {
+  return Math.max(0, Math.ceil((now.getTime() - since.getTime()) / DAY_MS));
+}
+
+/** Whether the vacancy is old enough for the learner to choose a refund, or to be withdrawn. */
+export function vacancyIsOverdue(since: Date | null, at: Date): boolean {
+  return since !== null && at.getTime() - since.getTime() >= MENTOR_VACANCY_REFUND_DAYS * DAY_MS;
+}
+
+/** The kickoff has not been held: it is still ahead, or its time came with no mentor to hold it. */
+export function isBeforeKickoff(run: RunState, at: Date): boolean {
+  if (run.status === "PENDING_KICKOFF") return true;
+  if (!run.mentorKickoffAt) return false;
+  const since = vacantSince(run);
+  return at < run.mentorKickoffAt || (since !== null && since < run.mentorKickoffAt);
+}
+
+export type ProjectRefundOption = "PRE_KICKOFF" | "MENTOR_UNAVAILABLE";
+
+/**
+ * Why a purchased run may be refunded in full when the learner asks at `at`, or null when it may
+ * not. Free until the kickoff; after it only while no mentor has replaced one lost for the days
+ * above. `PROJECT_REFUND_TERMS` says the same to learners.
+ */
+export function projectRefundOption(run: RunState, at: Date): ProjectRefundOption | null {
+  if (!isUnfinishedRun(run.status)) return null;
+  if (isBeforeKickoff(run, at)) return "PRE_KICKOFF";
+  return vacancyIsOverdue(vacantSince(run), at) ? "MENTOR_UNAVAILABLE" : null;
+}
+
+/**
+ * Takes the run's row lock. Every change of a run's status, mentor or reviews takes it first (after
+ * the mentor's lock, when both are needed), so what is read afterwards stays true until the commit.
+ */
+export async function lockRun(tx: Tx, projectInstanceId: string) {
+  await tx.$queryRaw`SELECT "id" FROM "project_instances" WHERE "id" = ${projectInstanceId}::uuid FOR UPDATE`;
+}
+
+/** Whether the learner has a refund open on the item that paid for the run. Read it under the lock. */
+export async function hasOpenRefund(tx: Tx, orderItemId: string | null): Promise<boolean> {
+  if (!orderItemId) return false;
+  const open = await tx.refund.count({
+    where: { orderItemId, status: { in: OPEN_REFUND_STATUSES } },
+  });
+  return open > 0;
+}
+
+/** Ends the work on runs that were withdrawn or refunded: the mentor's slot, open reviews, booked calls. */
+export async function endRunWork(tx: Tx, projectInstanceIds: string[], now = new Date()) {
+  if (projectInstanceIds.length === 0) return;
+  const run = { projectInstanceId: { in: projectInstanceIds } };
+  await tx.mentorAssignment.updateMany({
+    where: { ...run, unassignedAt: null },
+    data: { unassignedAt: now },
+  });
+  await tx.projectReview.updateMany({
+    where: { ...run, status: { in: OPEN_REVIEW_STATUSES } },
+    data: { status: "CANCELLED" },
+  });
+  await tx.liveSession.updateMany({
+    where: { ...run, status: "SCHEDULED" },
+    data: { status: "CANCELLED" },
+  });
+}

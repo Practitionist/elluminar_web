@@ -177,7 +177,7 @@ async function handleRefundEvent(
   // Settlement failed after the refund was finalised: restore access and re-post the sale in the
   // same transaction that marks the refund FAILED, so the ledger matches what the learner holds and
   // a later refund of the same item cannot reverse the sale twice. The credit note is not voided
-  // automatically (issue #45); the Sentry error below flags it.
+  // automatically (issue old#45); the Sentry error below flags it.
   const item = refund.orderItemId
     ? await db.orderItem.findUnique({
         where: { id: refund.orderItemId },
@@ -218,10 +218,19 @@ async function handleRefundEvent(
       data: { fulfillmentStatus: "FULFILLED" },
     });
     restoredEnrollmentId = await restorePurchaseAccess(tx, item.id);
-    await tx.projectInstance.updateMany({
-      where: { orderItemId: item.id, status: "REFUNDED" },
+    // A run that never had a mentor waits for one again. A started one comes back without a mentor,
+    // because the refund ended the assignment, so staff see it as a vacancy.
+    const refundedRun = { orderItemId: item.id, status: "REFUNDED" as const };
+    const waiting = await tx.projectInstance.updateMany({
+      where: { ...refundedRun, mentorKickoffAt: null },
       data: { status: "PENDING_KICKOFF" },
     });
+    if (waiting.count === 0) {
+      await tx.projectInstance.updateMany({
+        where: { ...refundedRun, mentorKickoffAt: { not: null } },
+        data: { status: "IN_PROGRESS" },
+      });
+    }
     const [remaining, total] = await Promise.all([
       tx.orderItem.count({ where: { orderId: item.orderId, fulfillmentStatus: "REFUNDED" } }),
       tx.orderItem.count({ where: { orderId: item.orderId } }),

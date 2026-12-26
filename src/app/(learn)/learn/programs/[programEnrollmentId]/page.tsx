@@ -5,6 +5,7 @@ import { notFound } from "next/navigation";
 import { Pill, type PillTone } from "@/components/shared";
 import { Button } from "@/components/ui/button";
 import { requireUser } from "@/lib/auth/session";
+import { isProjectComingSoon } from "@/lib/commerce/project-availability";
 import { db } from "@/lib/db";
 import { resolveUnlockedItems } from "@/lib/enterprise/unlock";
 import { cn } from "@/lib/utils";
@@ -40,7 +41,9 @@ export default async function LearnerProgramPage({
                 orderBy: { position: "asc" },
                 include: {
                   course: { select: { id: true, title: true } },
-                  project: { select: { id: true, title: true, tier: true } },
+                  project: {
+                    select: { id: true, title: true, tier: true, defenseRequired: true },
+                  },
                 },
               },
             },
@@ -165,7 +168,9 @@ export default async function LearnerProgramPage({
                         : "Not started"
                       : instance
                         ? instance.status.toLowerCase().replace(/_/g, " ")
-                        : "Not started"}
+                        : item.project && isProjectComingSoon(item.project)
+                          ? "Coming soon"
+                          : "Not started"}
                   </span>
                   {isUnlocked &&
                     (item.itemType === "COURSE" && item.course ? (

@@ -9,6 +9,7 @@ import { provisionFermionLiveSession } from "@/lib/fermion/live";
 import { accessGrantingEnrollmentWhere } from "@/lib/learning/enrollment";
 import { ActionError, studioActionClient } from "@/lib/safe-action";
 import { slugSchema } from "@/lib/validation/tenant";
+import { optionalHttpUrlSchema } from "@/lib/validation/url";
 
 export const scheduleLiveSession = studioActionClient(["OWNER", "ADMIN", "INSTRUCTOR"])
   .inputSchema(
@@ -18,10 +19,7 @@ export const scheduleLiveSession = studioActionClient(["OWNER", "ADMIN", "INSTRU
       title: z.string().min(2).max(160),
       scheduledStartAt: z.coerce.date(),
       durationMin: z.number().int().min(15).max(480).default(90),
-      joinUrl: z
-        .url({ protocol: /^https?$/, error: "Enter a link that starts with https://." })
-        .optional()
-        .or(z.literal("")),
+      joinUrl: optionalHttpUrlSchema,
     }),
   )
   .action(async ({ parsedInput, ctx }) => {
@@ -58,7 +56,7 @@ export const scheduleLiveSession = studioActionClient(["OWNER", "ADMIN", "INSTRU
       await provisionFermionLiveSession(session.id).catch(() => undefined);
     }
 
-    // Notify enrolled learners (in-app; email fan-out arrives with Novu, issue #10).
+    // Notify enrolled learners (in-app; email fan-out arrives with Novu, issue old#10).
     const enrollments = await db.enrollment.findMany({
       where: { cohortId: cohort.id, ...accessGrantingEnrollmentWhere() },
       select: { userId: true },

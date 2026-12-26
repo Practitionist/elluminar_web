@@ -35,7 +35,7 @@ A mentor earned a percentage of the sale, once, when a project passed. That had 
 
 - Each review costs the platform money before any margin, so many resubmissions on one project are visible as cost.
 - `mentorAttributableBps`, `defaultMentorPayoutBps` and the per-mentor and per-assignment payout shares are gone.
-- A refund cannot claw a fee back, and does not need to: a project is refundable only before kickoff, when no review exists.
+- A refund never claws a fee back. Since 2026-12-26 a project can also be refunded after its kickoff, once it has gone 7 days without a mentor; fees earned before that stay paid, at the platform's cost ([Commerce and ledger](../start-here/04-commerce-and-ledger.md)).
 
 ## Revisit when
 

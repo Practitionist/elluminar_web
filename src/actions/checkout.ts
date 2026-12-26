@@ -53,6 +53,10 @@ export const createCheckout = authActionClient
       userId: ctx.session.user.id,
       couponCode: parsedInput.couponCode,
     });
+    const [blocked] = pricing.unavailable;
+    if (blocked) {
+      throw new ActionError(`${blocked.title}: ${blocked.reason} Remove it from your cart to continue.`);
+    }
     if (pricing.lines.length === 0) throw new ActionError("Your cart is empty.");
     if (pricing.totalMinor <= 0n) throw new ActionError("Total must be greater than zero.");
     // Never charge the full price to someone who asked for a discount.

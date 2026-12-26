@@ -7,10 +7,17 @@ import { db } from "@/lib/db";
 import { Prisma } from "@/generated/prisma/client";
 import { postMentorFee } from "@/lib/commerce/mentor-fees";
 import { issueProjectCredential } from "@/lib/credentials/issue";
+import {
+  hasOpenRefund,
+  lockRun,
+  OPEN_REVIEW_STATUSES,
+  UNFINISHED_RUN_STATUSES,
+} from "@/lib/learning/project-runs";
 import { currentVerdictWhere } from "@/lib/learning/verdict";
 import { MAX_SUBMISSION_FILES } from "@/lib/learning/uploads";
 import { STORAGE_BUCKETS } from "@/lib/storage";
 import { ActionError, authActionClient } from "@/lib/safe-action";
+import { optionalHttpUrlSchema } from "@/lib/validation/url";
 
 const TERMINAL_VERDICT_CONFLICT = "A final verdict has already been recorded for this project.";
 
@@ -28,8 +35,8 @@ export const submitMilestone = authActionClient
       projectInstanceId: z.uuid(),
       milestoneId: z.uuid(),
       notes: z.string().max(10000).optional(),
-      repoUrl: z.url().optional().or(z.literal("")),
-      artifactUrl: z.url().optional().or(z.literal("")),
+      repoUrl: optionalHttpUrlSchema,
+      artifactUrl: optionalHttpUrlSchema,
       mediaAssetIds: z.array(z.uuid()).max(MAX_SUBMISSION_FILES).optional(),
     }),
   )
@@ -78,17 +85,35 @@ export const submitMilestone = authActionClient
       }
     }
 
-    const prior = await db.milestoneSubmission.count({
-      where: { projectInstanceId: instance.id, milestoneId: milestone.id },
-    });
-
     const submission = await db.$transaction(async (tx) => {
+      // First, and compare-and-swap: it holds the run's row, so work submitted while the run is
+      // withdrawn or decided cannot reopen it, and attempts are numbered one at a time.
+      const moved = await tx.projectInstance.updateMany({
+        where: { id: instance.id, status: { in: ["IN_PROGRESS", "CHANGES_REQUESTED"] } },
+        data: { status: "IN_REVIEW" },
+      });
+      if (moved.count !== 1) {
+        throw new ActionError("This project isn't accepting submissions right now.");
+      }
+      if (await hasOpenRefund(tx, instance.orderItemId)) {
+        throw new ActionError(
+          "You have a refund open for this project. It must be decided before you hand in more work.",
+        );
+      }
+      const latest = await tx.milestoneSubmission.findFirst({
+        where: { projectInstanceId: instance.id, milestoneId: milestone.id },
+        orderBy: { attemptNo: "desc" },
+        select: { attemptNo: true, status: true },
+      });
+      if (latest?.status === "APPROVED") {
+        throw new ActionError("This milestone is already approved, so it can't be submitted again.");
+      }
       const submission = await tx.milestoneSubmission.create({
         data: {
           projectInstanceId: instance.id,
           projectId: instance.projectId,
           milestoneId: milestone.id,
-          attemptNo: prior + 1,
+          attemptNo: (latest?.attemptNo ?? 0) + 1,
           notes: parsedInput.notes || undefined,
           repoUrl: parsedInput.repoUrl || null,
           artifactUrl: parsedInput.artifactUrl || null,
@@ -98,14 +123,6 @@ export const submitMilestone = authActionClient
             : {}),
         },
       });
-      // Compare-and-swap, so work submitted while the run is withdrawn or decided cannot reopen it.
-      const moved = await tx.projectInstance.updateMany({
-        where: { id: instance.id, status: { in: ["IN_PROGRESS", "CHANGES_REQUESTED"] } },
-        data: { status: "IN_REVIEW" },
-      });
-      if (moved.count !== 1) {
-        throw new ActionError("This project isn't accepting submissions right now.");
-      }
 
       // Open a mentor review with an SLA target from the tier's settings row.
       const tierSetting = await tx.projectTierSetting.findUnique({
@@ -125,7 +142,8 @@ export const submitMilestone = authActionClient
           reviewerId: assignment?.mentorProfile.userId ?? null,
           mentorAssignmentId: assignment?.id ?? null,
           status: "PENDING",
-          turnaroundTargetAt: new Date(Date.now() + slaHours * 3600_000),
+          // With no mentor the target starts when one takes over (`replaceMentor`).
+          turnaroundTargetAt: assignment ? new Date(Date.now() + slaHours * 3600_000) : null,
         },
       });
       if (assignment) {
@@ -157,8 +175,13 @@ const rubricScoreSchema = z.object({
   comment: z.string().max(2000).optional(),
 });
 
-async function requireMentorOfInstance(userId: string, projectInstanceId: string) {
-  const assignment = await db.mentorAssignment.findFirst({
+/** Read it under the run's lock: a mentor who was replaced meanwhile can no longer decide anything. */
+async function requireMentorOfInstance(
+  tx: Prisma.TransactionClient,
+  userId: string,
+  projectInstanceId: string,
+) {
+  const assignment = await tx.mentorAssignment.findFirst({
     where: {
       projectInstanceId,
       unassignedAt: null,
@@ -193,7 +216,7 @@ export const reviewMilestoneSubmission = authActionClient
       where: {
         id: parsedInput.projectReviewId,
         kind: "MENTOR_CHECKPOINT",
-        status: { in: ["PENDING", "IN_PROGRESS"] },
+        status: { in: OPEN_REVIEW_STATUSES },
         projectInstance: {
           mentorAssignments: {
             some: {
@@ -209,10 +232,6 @@ export const reviewMilestoneSubmission = authActionClient
       },
     });
     if (!review) throw new ActionError(notFound);
-    const assignment = await requireMentorOfInstance(
-      ctx.session.user.id,
-      review.projectInstanceId,
-    );
 
     // Scores are stored against the criterion id as given, so every one has to
     // be a criterion of this project's rubric — and the scale is the
@@ -238,7 +257,17 @@ export const reviewMilestoneSubmission = authActionClient
 
     await db.$transaction(async (tx) => {
       // The run is locked before the review, the order in which a withdrawal takes them.
-      await tx.$queryRaw`SELECT "id" FROM "project_instances" WHERE "id" = ${review.projectInstanceId}::uuid FOR UPDATE`;
+      await lockRun(tx, review.projectInstanceId);
+      const assignment = await requireMentorOfInstance(
+        tx,
+        ctx.session.user.id,
+        review.projectInstanceId,
+      );
+      if (await hasOpenRefund(tx, review.projectInstance.orderItemId)) {
+        throw new ActionError(
+          "The learner has a refund open for this project. It must be decided before you review more work.",
+        );
+      }
       // Compare-and-swap on kind and status, so a second submit (or a review
       // completed since the read) can't apply its side effects twice. The scores
       // go in before the review completes: a completed review is final.
@@ -246,7 +275,7 @@ export const reviewMilestoneSubmission = authActionClient
         where: {
           id: review.id,
           kind: "MENTOR_CHECKPOINT",
-          status: { in: ["PENDING", "IN_PROGRESS"] },
+          status: { in: OPEN_REVIEW_STATUSES },
         },
         data: { status: "IN_PROGRESS" },
       });
@@ -335,6 +364,46 @@ export const reviewMilestoneSubmission = authActionClient
     return { ok: true };
   });
 
+/** Why this run cannot be passed now, or null. The caller holds the run's lock. */
+async function passBlocker(
+  tx: Prisma.TransactionClient,
+  run: { id: string; projectId: string; project: { defenseRequired: boolean } },
+): Promise<string | null> {
+  const waiting = await tx.projectReview.count({
+    where: { projectInstanceId: run.id, status: { in: OPEN_REVIEW_STATUSES } },
+  });
+  if (waiting > 0) return "Finish the reviews that are still waiting before a PASS.";
+
+  // The latest attempt decides: an approval that a later attempt replaced no longer counts.
+  const checkpoints = await tx.milestone.findMany({
+    where: { projectId: run.projectId, isReviewCheckpoint: true },
+    select: {
+      submissions: {
+        where: { projectInstanceId: run.id },
+        orderBy: { attemptNo: "desc" },
+        take: 1,
+        select: { status: true },
+      },
+    },
+  });
+  if (checkpoints.some((c) => c.submissions[0]?.status !== "APPROVED")) {
+    return "The latest attempt of every mentor-checkpoint milestone must be approved before a PASS.";
+  }
+
+  // The credential says a live defense was passed, so one must have been: the current verdict of a
+  // DEFENSE review, after any appeal, is PASS.
+  if (run.project.defenseRequired) {
+    const defense = await tx.projectReview.findFirst({
+      where: { projectInstanceId: run.id, decision: "PASS", ...currentVerdictWhere("DEFENSE") },
+      select: { id: true },
+    });
+    if (!defense) {
+      return "This project requires a live defense. Record a passing defense review before issuing a PASS.";
+    }
+  }
+  return null;
+}
+
 /**
  * Mentor's final verdict. PASS issues the credential. The review earns its fixed
  * fee whichever way it goes, so a mentor is never paid for passing someone.
@@ -345,67 +414,60 @@ export const finalizeProjectInstance = authActionClient
       projectInstanceId: z.uuid(),
       decision: z.enum(["PASS", "FAIL"]),
       summary: z.string().min(20).max(10000),
+      /** Required: a missing score is an error, never a zero. */
       finalScore: z.number().min(0).max(100),
       minutesSpent: reviewMinutesSchema,
     }),
   )
   .action(async ({ parsedInput, ctx }) => {
-    const assignment = await requireMentorOfInstance(
-      ctx.session.user.id,
-      parsedInput.projectInstanceId,
-    );
-    const instance = await db.projectInstance.findUniqueOrThrow({
-      where: { id: parsedInput.projectInstanceId },
+    const { projectInstanceId, decision } = parsedInput;
+    const instance = await db.projectInstance.findFirst({
+      where: {
+        id: projectInstanceId,
+        mentorAssignments: {
+          some: {
+            unassignedAt: null,
+            mentorProfile: { userId: ctx.session.user.id, status: "ACTIVE" },
+          },
+        },
+      },
       include: { project: true },
     });
-    if (["PASSED", "FAILED", "REFUNDED", "WITHDRAWN"].includes(instance.status)) {
-      throw new ActionError("This project is already finalized.");
-    }
-
-    // All review-checkpoint milestones must have an approved submission.
-    if (parsedInput.decision === "PASS") {
-      const checkpoints = await db.milestone.findMany({
-        where: { projectId: instance.projectId, isReviewCheckpoint: true },
-        select: { id: true },
-      });
-      for (const cp of checkpoints) {
-        const approved = await db.milestoneSubmission.findFirst({
-          where: {
-            projectInstanceId: instance.id,
-            milestoneId: cp.id,
-            status: "APPROVED",
-          },
-        });
-        if (!approved) {
-          throw new ActionError(
-            "All mentor-checkpoint milestones must be approved before a PASS.",
-          );
-        }
-      }
-
-      // The credential says a live defense was passed, so one must have been: the
-      // current verdict of a DEFENSE review, after any appeal, is PASS.
-      if (instance.project.defenseRequired) {
-        const defense = await db.projectReview.findFirst({
-          where: {
-            projectInstanceId: instance.id,
-            decision: "PASS",
-            ...currentVerdictWhere("DEFENSE"),
-          },
-          select: { id: true },
-        });
-        if (!defense) {
-          throw new ActionError(
-            "This project requires a live defense. Record a passing defense review before issuing a PASS.",
-          );
-        }
-      }
-    }
+    if (!instance) throw new ActionError("You're not the mentor on this project.");
 
     try {
       await db.$transaction(async (tx) => {
-        // The partial unique on the original verdict of (instance, kind) rejects a second
-        // PASS/FAIL; the status swap below also refuses an already-finalised instance.
+        // Everything below is read under this lock, so work handed in, a mentor replaced or a refund
+        // requested at the same moment either came first and counts, or waits and is refused.
+        await lockRun(tx, instance.id);
+        const assignment = await requireMentorOfInstance(tx, ctx.session.user.id, instance.id);
+        const finalScoreBps = Math.round(parsedInput.finalScore * 100);
+        const moved = await tx.projectInstance.updateMany({
+          where: { id: instance.id, status: { in: UNFINISHED_RUN_STATUSES } },
+          data: {
+            status: decision === "PASS" ? "PASSED" : "FAILED",
+            completedAt: new Date(),
+            finalScoreBps,
+          },
+        });
+        if (moved.count !== 1) throw new ActionError("This project is already finalized.");
+        if (await hasOpenRefund(tx, instance.orderItemId)) {
+          throw new ActionError(
+            "The learner has a refund open for this project. It must be decided before a final verdict.",
+          );
+        }
+        if (decision === "PASS") {
+          const blocked = await passBlocker(tx, instance);
+          if (blocked) throw new ActionError(blocked);
+        } else {
+          // Work still waiting for a review gets none: the run is over, and no fee is earned for it.
+          await tx.projectReview.updateMany({
+            where: { projectInstanceId: instance.id, status: { in: OPEN_REVIEW_STATUSES } },
+            data: { status: "CANCELLED" },
+          });
+        }
+
+        // The partial unique on the original verdict of (instance, kind) rejects a second PASS/FAIL.
         const verdict = await tx.projectReview.create({
           data: {
             projectInstanceId: instance.id,
@@ -413,47 +475,14 @@ export const finalizeProjectInstance = authActionClient
             reviewerId: ctx.session.user.id,
             mentorAssignmentId: assignment.id,
             status: "COMPLETED",
-            decision: parsedInput.decision,
-            overallScoreBps: Math.round(parsedInput.finalScore * 100),
+            decision,
+            overallScoreBps: finalScoreBps,
             minutesSpent: parsedInput.minutesSpent,
             summary: parsedInput.summary,
             completedAt: new Date(),
           },
           select: { id: true },
         });
-        const moved = await tx.projectInstance.updateMany({
-          where: {
-            id: instance.id,
-            status: {
-              in: ["PENDING_KICKOFF", "IN_PROGRESS", "IN_REVIEW", "CHANGES_REQUESTED", "DEFENSE_PENDING"],
-            },
-          },
-          data: {
-            status: parsedInput.decision === "PASS" ? "PASSED" : "FAILED",
-            completedAt: new Date(),
-            finalScoreBps: Math.round(parsedInput.finalScore * 100),
-          },
-        });
-        if (moved.count !== 1) throw new ActionError("This project is already finalized.");
-
-        // Read after the swap above holds the instance row lock, which refund
-        // approval also takes: a refund the learner has open (or an admin is
-        // processing) must settle first, or a decided project would be refunded.
-        if (instance.orderItemId) {
-          const openRefund = await tx.refund.findFirst({
-            where: {
-              orderItemId: instance.orderItemId,
-              status: { in: ["REQUESTED", "APPROVED", "PROCESSING"] },
-            },
-            select: { id: true },
-          });
-          if (openRefund) {
-            throw new ActionError(
-              "The learner has a refund open for this project. It must be decided before a final verdict.",
-            );
-          }
-        }
-
         await postMentorFee(tx, {
           review: { id: verdict.id, kind: "MENTOR_FINAL", projectInstanceId: instance.id },
           assignment,

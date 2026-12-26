@@ -74,8 +74,8 @@ Goal: the existing product becomes production-safe and can take real payments.
 kept in Notion (Elluminar / Growth & Sales).
 
 Projects that require a defense (every size except Sprint) cannot currently be passed,
-because nothing in the application records a defense review. Capstone and Flagship cannot
-be sold until that flow exists.
+because nothing in the application records a defense review. Capstone and Flagship are
+listed as "Coming soon" and cannot be bought until that flow exists.
 
 ## Horizons 2 to 4 (hypotheses)
 

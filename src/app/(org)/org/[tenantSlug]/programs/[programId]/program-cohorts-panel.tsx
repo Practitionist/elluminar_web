@@ -178,6 +178,12 @@ function EnrollSeatsDialog({
   const { execute, isPending } = useAction(bulkEnrollSeats, {
     onSuccess({ data }) {
       toast.success(`Enrolled ${data?.enrolled ?? 0} learners — courses & capstones fanned out.`);
+      if (data?.comingSoon.length) {
+        toast.warning(
+          `Not included, because it isn't available yet: ${data.comingSoon.join(", ")}. Enroll the same learners again once it is.`,
+          { duration: 12_000 },
+        );
+      }
       setOpen(false);
       setSelected([]);
     },
