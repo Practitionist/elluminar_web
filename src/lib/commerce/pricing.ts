@@ -1,8 +1,10 @@
 import "server-only";
 
+import type { Prisma } from "@/generated/prisma/client";
 import type { MentorLevel } from "@/generated/prisma/enums";
 import { db } from "@/lib/db";
 import { sellerCommissionBps } from "@/lib/commerce/commission";
+import { COUPON_NOT_FOR_THIS_CART, couponProblem } from "@/lib/commerce/coupon-problem";
 import { effectiveGstRateBps } from "@/lib/commerce/gst";
 import {
   isProjectComingSoon,
@@ -90,6 +92,8 @@ function isPurchasable(item: {
 
 const NO_PROJECT_PRICE = "This project has no price at that mentor level, so it can't be bought.";
 
+const COHORT_ONLY = "That course is taught in cohorts only. Choose a cohort on its page.";
+
 /** The price of a project at exactly the mentor level chosen. A level without one is not for sale. */
 function findProjectPrice(projectId: string, mentorLevel: MentorLevel | null) {
   return db.price.findFirst({
@@ -116,8 +120,12 @@ export async function assertPurchasable(target: {
     });
     if (!cohort || !isPurchasable(cohort.course)) return "That cohort isn't available.";
   } else if (target.courseId) {
-    const course = await db.course.findUnique({ where: { id: target.courseId }, select });
+    const course = await db.course.findUnique({
+      where: { id: target.courseId },
+      select: { ...select, selfPacedEnabled: true },
+    });
     if (!course || !isPurchasable(course)) return "That course isn't available.";
+    if (!course.selfPacedEnabled) return COHORT_ONLY;
   } else if (target.projectId) {
     const project = await db.project.findUnique({
       where: { id: target.projectId },
@@ -161,31 +169,76 @@ export type UnavailableLine = {
 /** Taken off sale, sent back for approval, or without a price since it was put in the cart. */
 const NOT_FOR_SALE = "This isn't for sale at the moment.";
 
-/**
- * Loads cart items, resolves each to a Price row + display info + seller
- * economics snapshot inputs, and runs the pure totals math.
- */
-export async function resolveCartPricing(
-  cartId: string,
-  opts: { userId?: string; couponCode?: string },
-) {
+const PRICED_ITEM = {
+  course: { include: { organization: true } },
+  cohort: { include: { course: { include: { organization: true } } } },
+  project: { include: { organization: true } },
+} satisfies Prisma.CartItemInclude;
+
+type PricedItem = Pick<
+  Prisma.CartItemGetPayload<{ include: typeof PRICED_ITEM }>,
+  | "id"
+  | "itemType"
+  | "courseId"
+  | "course"
+  | "cohortId"
+  | "cohort"
+  | "projectId"
+  | "project"
+  | "mentorLevel"
+>;
+
+type PricingOptions = { userId?: string; couponCode?: string };
+
+/** Prices everything in a cart. */
+export async function resolveCartPricing(cartId: string, opts: PricingOptions) {
   const items = await db.cartItem.findMany({
     where: { cartId },
     orderBy: { addedAt: "asc" },
-    include: {
-      course: { include: { organization: true } },
-      cohort: { include: { course: { include: { organization: true } } } },
-      project: { include: { organization: true } },
-      plan: true,
-    },
+    include: PRICED_ITEM,
   });
+  return resolvePricing(items, opts);
+}
 
+/** A course or cohort bought by itself, with no cart: the "Enrol for free" button. */
+export type SingleItem = { courseId: string } | { cohortId: string };
+
+/** Prices one course or cohort by the same rules as a cart that holds only that. */
+export async function resolveItemPricing(target: SingleItem, opts: PricingOptions) {
+  const none = { projectId: null, project: null, mentorLevel: null };
+  const [courseId, cohortId] =
+    "courseId" in target ? [target.courseId, null] : [null, target.cohortId];
+  const item: PricedItem = {
+    ...none,
+    id: courseId ?? cohortId,
+    itemType: courseId ? "COURSE" : "COHORT_SEAT",
+    courseId,
+    course: courseId
+      ? await db.course.findUnique({ where: { id: courseId }, ...PRICED_ITEM.course })
+      : null,
+    cohortId,
+    cohort: cohortId
+      ? await db.cohort.findUnique({ where: { id: cohortId }, ...PRICED_ITEM.cohort })
+      : null,
+  };
+  return resolvePricing([item], opts);
+}
+
+/**
+ * Resolves each item to a Price row + display info + seller economics snapshot
+ * inputs, and runs the pure totals math.
+ */
+async function resolvePricing(items: PricedItem[], opts: PricingOptions) {
   const resolved: ResolvedLine[] = [];
   const unavailable: UnavailableLine[] = [];
   for (const item of items) {
     const refuse = (title: string, reason = NOT_FOR_SALE) =>
       unavailable.push({ cartItemId: item.id, itemType: item.itemType, title, reason });
     if (item.itemType === "COURSE" && item.course) {
+      if (!item.course.selfPacedEnabled) {
+        refuse(item.course.title, COHORT_ONLY);
+        continue;
+      }
       const price = isPurchasable(item.course)
         ? await db.price.findFirst({
             where: { courseId: item.courseId!, currency: "INR", region: null, active: true },
@@ -264,69 +317,8 @@ export async function resolveCartPricing(
     // PLAN items are activated via the pricing page subscribe flow, not cart checkout.
   }
 
-  let coupon: (CouponInput & { id: string; code: string }) | null = null;
-  if (opts.couponCode) {
-    const row = await db.coupon.findFirst({
-      where: { code: { equals: opts.couponCode, mode: "insensitive" }, active: true },
-      include: { scopeItems: true },
-    });
-    if (row) {
-      const now = new Date();
-      const inWindow = (!row.startsAt || row.startsAt <= now) && (!row.endsAt || row.endsAt >= now);
-      // A quote, not the decision: checkout counts again under the coupon's row lock. The caller's own
-      // unpaid order is left out, so the cart keeps showing the discount they are about to pay with.
-      const redemptions = await db.couponRedemption.count({
-        where: {
-          couponId: row.id,
-          order: couponUsedByOrderWhere(now),
-          ...(opts.userId
-            ? { NOT: { userId: opts.userId, order: { status: "PENDING_PAYMENT" } } }
-            : {}),
-        },
-      });
-      const underCap = row.maxRedemptions == null || redemptions < row.maxRedemptions;
-      const mine = opts.userId
-        ? await db.couponRedemption.count({
-            where: {
-              couponId: row.id,
-              userId: opts.userId,
-              order: { status: { in: ["PAID", "PARTIALLY_REFUNDED"] } },
-            },
-          })
-        : 0;
-      const underUserCap = mine < row.maxPerUser;
-      if (inWindow && underCap && underUserCap) {
-        const scope = row.scopeItems;
-        coupon = {
-          id: row.id,
-          code: row.code,
-          discountType: row.discountType,
-          percentBps: row.percentBps,
-          amountMinor: row.amountMinor,
-          itemTypes: scope.flatMap((s) =>
-            s.kind === "ITEM_TYPE" && s.itemType ? [s.itemType] : [],
-          ),
-          // `Coupon.organizationId` is the authority; ORGANIZATION scope items only narrow a
-          // platform coupon. An organization's coupon can never be widened by its scope.
-          sellerOrganizationIds: row.organizationId
-            ? [row.organizationId]
-            : scope.flatMap((s) =>
-                s.kind === "ORGANIZATION" && s.organizationId ? [s.organizationId] : [],
-              ),
-          targetIds: scope.flatMap((s) =>
-            s.kind === "COURSE" && s.courseId
-              ? [s.courseId]
-              : s.kind === "PROJECT" && s.projectId
-                ? [s.projectId]
-                : s.kind === "PLAN" && s.planId
-                  ? [s.planId]
-                  : [],
-          ),
-          minSubtotalMinor: row.minSubtotalMinor,
-        };
-      }
-    }
-  }
+  const found = opts.couponCode ? await loadCoupon(opts.couponCode, opts.userId) : null;
+  let coupon = found?.coupon ?? null;
 
   const entitlements = await getActiveLearnerEntitlements(opts.userId);
   const settings = await getPlatformSettings();
@@ -334,6 +326,26 @@ export async function resolveCartPricing(
   const quote = (lines: ResolvedLine[]) =>
     computeCartTotals({ lines, entitlements, coupon, gstRateBps });
   let totals = quote(resolved);
+
+  let couponRefusal: string | null = null;
+  if (opts.couponCode) {
+    couponRefusal = found
+      ? couponProblem(
+          found.row,
+          {
+            baseMinor: totals.couponBaseMinor,
+            discountMinor: totals.lines.reduce((sum, l) => sum + l.couponDiscountMinor, 0n),
+            usedByAll: found.usedByAll,
+            usedByUser: found.usedByUser,
+          },
+          new Date(),
+        )
+      : COUPON_NOT_FOR_THIS_CART;
+    if (couponRefusal && coupon) {
+      coupon = null;
+      totals = quote(resolved);
+    }
+  }
 
   // Judged on what is really paid, so a discount cannot take a project below its reviews' cost.
   const refused = new Set<string>();
@@ -362,6 +374,8 @@ export async function resolveCartPricing(
     gstRateBps,
     defaultCommissionBps: settings.defaultCommissionBps,
     coupon,
+    /** Why the code that was asked for gives nothing; null when it applies or none was given. */
+    couponRefusal,
     appliedEntitlement: Boolean(
       entitlements &&
       (entitlements.alaCarteDiscountBps > 0 || entitlements.capstoneDiscountBps > 0),
@@ -369,6 +383,66 @@ export async function resolveCartPricing(
     lines: totals.lines.map((l) => ({ ...l, ...lineMeta.get(l.cartItemId)! })),
     unavailable,
   };
+}
+
+/**
+ * The active coupon with this code and its uses so far, or null. The uses are a quote, not the
+ * decision: checkout counts again under the coupon's row lock.
+ */
+async function loadCoupon(code: string, userId: string | undefined) {
+  // Not Prisma's insensitive `equals`, which is an ILIKE: `%` in a code would match every coupon.
+  const [match] = await db.$queryRaw<Array<{ id: string }>>`
+    SELECT "id" FROM "coupons" WHERE lower("code") = lower(${code}) AND "active"`;
+  if (!match) return null;
+  const row = await db.coupon.findUniqueOrThrow({
+    where: { id: match.id },
+    include: { scopeItems: true },
+  });
+  // The caller's own unpaid order is left out, so the cart keeps showing the discount they are about
+  // to pay with.
+  const usedByAll = await db.couponRedemption.count({
+    where: {
+      couponId: row.id,
+      order: couponUsedByOrderWhere(),
+      ...(userId ? { NOT: { userId, order: { status: "PENDING_PAYMENT" } } } : {}),
+    },
+  });
+  const usedByUser = userId
+    ? await db.couponRedemption.count({
+        where: {
+          couponId: row.id,
+          userId,
+          order: { status: { in: ["PAID", "PARTIALLY_REFUNDED"] } },
+        },
+      })
+    : 0;
+  const scope = row.scopeItems;
+  const coupon: CouponInput & { id: string; code: string } = {
+    id: row.id,
+    code: row.code,
+    discountType: row.discountType,
+    percentBps: row.percentBps,
+    amountMinor: row.amountMinor,
+    itemTypes: scope.flatMap((s) => (s.kind === "ITEM_TYPE" && s.itemType ? [s.itemType] : [])),
+    // `Coupon.organizationId` is the authority; ORGANIZATION scope items only narrow a
+    // platform coupon. An organization's coupon can never be widened by its scope.
+    sellerOrganizationIds: row.organizationId
+      ? [row.organizationId]
+      : scope.flatMap((s) =>
+          s.kind === "ORGANIZATION" && s.organizationId ? [s.organizationId] : [],
+        ),
+    targetIds: scope.flatMap((s) =>
+      s.kind === "COURSE" && s.courseId
+        ? [s.courseId]
+        : s.kind === "PROJECT" && s.projectId
+          ? [s.projectId]
+          : s.kind === "PLAN" && s.planId
+            ? [s.planId]
+            : [],
+    ),
+    minSubtotalMinor: row.minSubtotalMinor,
+  };
+  return { row, coupon, usedByAll, usedByUser };
 }
 
 export type CartPricing = Awaited<ReturnType<typeof resolveCartPricing>>;

@@ -5,12 +5,13 @@ import { notFound } from "next/navigation";
 import { cache } from "react";
 
 import { AddToCartButton } from "@/components/catalog/add-to-cart-button";
+import { EnrolFreeButton } from "@/components/catalog/enrol-free-button";
 import { GradientThumb, Pill } from "@/components/shared";
 import { canOpenItem } from "@/lib/catalog-visibility";
 import { db } from "@/lib/db";
 import { formatIstDate } from "@/lib/ist";
 import { accessGrantingEnrollmentWhere } from "@/lib/learning/enrollment";
-import { priceDisplay } from "@/lib/ui/price";
+import { priceDisplay, type PriceDisplay } from "@/lib/ui/price";
 import { cn } from "@/lib/utils";
 
 /** The course, or null unless this visitor may open it. Shared by the page and its metadata. */
@@ -65,7 +66,10 @@ export default async function CourseDetailPage({
   const course = await loadCourse(tenantSlug, courseSlug);
   if (!course) notFound();
 
-  const price = priceDisplay(course.prices[0] ?? null);
+  // The course's own price buys self-paced access; without that, only the cohorts are for sale.
+  const price: PriceDisplay = course.selfPacedEnabled
+    ? priceDisplay(course.prices[0] ?? null)
+    : { label: "Taught in cohorts", isFree: false };
   const description = course.description;
   const lessonCount = course.sections.reduce((n, s) => n + s.lessons.length, 0);
 
@@ -195,15 +199,21 @@ export default async function CourseDetailPage({
                     </s>
                   ) : null}
                 </div>
-                {course.selfPacedEnabled ? (
-                  <AddToCartButton
-                    itemType="COURSE"
-                    courseId={course.id}
-                    label="Add to cart"
-                  />
+                {course.selfPacedEnabled && course.prices.length > 0 ? (
+                  price.isFree ? (
+                    <EnrolFreeButton item={{ courseId: course.id }} />
+                  ) : (
+                    <AddToCartButton
+                      itemType="COURSE"
+                      courseId={course.id}
+                      label="Add to cart"
+                    />
+                  )
                 ) : null}
                 <p className="text-xs text-muted-foreground">
-                  {course.refundWindowDays > 0
+                  {price.isFree
+                    ? "Nothing to pay, and no payment details needed."
+                    : course.refundWindowDays > 0
                     ? `Refundable for ${course.refundWindowDays} days after purchase, until you have completed more than 30% of the course.`
                     : "Not refundable."}
                   {course.certificateEnabled ? " Certificate on completion." : ""}{" "}
@@ -248,13 +258,17 @@ export default async function CourseDetailPage({
                               : "—"}
                           </span>
                         </div>
-                        <AddToCartButton
-                          itemType="COHORT_SEAT"
-                          cohortId={cohort.id}
-                          label="Reserve seat"
-                          variant="outline"
-                          size="sm"
-                        />
+                        {seatPrice && priceDisplay(seatPrice).isFree ? (
+                          <EnrolFreeButton item={{ cohortId: cohort.id }} size="sm" />
+                        ) : (
+                          <AddToCartButton
+                            itemType="COHORT_SEAT"
+                            cohortId={cohort.id}
+                            label="Reserve seat"
+                            variant="outline"
+                            size="sm"
+                          />
+                        )}
                       </div>
                     );
                   })}

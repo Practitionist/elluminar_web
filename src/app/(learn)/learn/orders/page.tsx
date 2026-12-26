@@ -77,7 +77,9 @@ export default async function OrdersPage() {
             </div>
             <div className="flex items-center gap-3">
               <Pill tone={ORDER_STATUS_TONE[order.status] ?? "neutral"}>
-                {order.status.toLowerCase().replace("_", " ")}
+                {order.status === "PAID" && order.totalMinor === 0n
+                  ? "free"
+                  : order.status.toLowerCase().replace("_", " ")}
               </Pill>
               <span className="text-sm font-extrabold tabular-nums">
                 {formatMoney(order.totalMinor)}
@@ -98,6 +100,7 @@ export default async function OrdersPage() {
               const run = item.projectInstances[0];
               const projectRefund = run ? projectRefundOption(run, now) : null;
               const refundableNow =
+                item.totalMinor > 0n &&
                 order.status !== "REFUNDED" &&
                 item.fulfillmentStatus === "FULFILLED" &&
                 !openRefund &&
@@ -113,7 +116,9 @@ export default async function OrdersPage() {
                   <div>
                     <div className="font-bold">{item.titleSnapshot}</div>
                     <div className="text-xs text-muted-foreground">
-                      {item.itemType === "PROJECT"
+                      {item.totalMinor === 0n
+                        ? "Free: nothing to refund"
+                        : item.itemType === "PROJECT"
                         ? projectRefund === "MENTOR_UNAVAILABLE"
                           ? "Refundable: no mentor for 7 days or more"
                           : PROJECT_REFUND_SHORT

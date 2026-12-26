@@ -26,6 +26,8 @@ export const ACTION_RATE_LIMITS = {
   "subscribe-confirm": { requests: 30, window: "10 m" },
   "refund-request": { requests: 10, window: "1 h" },
   "cart-add": { requests: 60, window: "1 m" },
+  // Low enough that codes cannot be guessed by trying them.
+  "coupon-preview": { requests: 15, window: "10 m" },
   "coupon-create": { requests: 30, window: "1 h" },
   "upload-presign": { requests: 60, window: "10 m" },
   "discussion-post": { requests: 20, window: "10 m" },

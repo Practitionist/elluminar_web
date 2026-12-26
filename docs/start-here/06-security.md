@@ -28,7 +28,7 @@ Authorisation on a page or layout does not protect the action behind it.
 
 `rateLimit(policy)` in `src/lib/safe-action.ts` is middleware on the action clients; each
 limited action names its policy (`src/lib/rate-limit.ts`, a sliding window in Upstash Redis).
-The policies cover checkout, subscriptions, refund requests, the cart, coupons, uploads, discussion
+The policies cover checkout, subscriptions, refund requests, the cart, creating and trying coupons, uploads, discussion
 posts, applications, roster imports and invitations. The limits are set to stop scripted abuse and should never be felt by a person. Mail to addresses that a
 person typed has a second, daily cap counted in the database, resends included
 ([Tenancy and authorisation](03-tenancy-and-authorisation.md)).

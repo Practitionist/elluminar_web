@@ -32,8 +32,13 @@ export type CapturedPayment = {
 };
 
 export type FulfillmentOutcome =
-  /** This call granted access. */
-  | { outcome: "fulfilled"; orderId: string; paymentId: string; courseEnrollmentIds: string[] }
+  /** This call granted access. `paymentId` is null for a free order. */
+  | {
+      outcome: "fulfilled";
+      orderId: string;
+      paymentId: string | null;
+      courseEnrollmentIds: string[];
+    }
   /** Another call (webhook or browser) already granted it for this payment. */
   | { outcome: "already-fulfilled"; orderId: string }
   /** No checkout of ours matches this provider order (e.g. a subscription charge). */
@@ -73,7 +78,7 @@ export class PaymentModeMismatchError extends Error {
 /** Dozens of round trips per order; Prisma's 5s default is too tight. */
 const FULFILLMENT_TX_OPTIONS = { timeout: 15_000, maxWait: 5_000 };
 
-/** Orders a late capture may still be applied to — see the CAS in `fulfillTx`. */
+/** Orders a late capture may still be applied to — see the CAS in `claimPaidOrder`. */
 const PAYABLE_ORDER_STATUSES = ["PENDING_PAYMENT", "FAILED", "EXPIRED"] as const;
 
 /**
@@ -89,7 +94,7 @@ export async function fulfillCapturedPayment(
   input: CapturedPayment,
   opts: { expectedUserId?: string } = {},
 ): Promise<FulfillmentOutcome> {
-  const result = await fulfillTx(input, opts);
+  const result = await fulfillTx((tx) => claimPaidOrder(tx, input, opts));
 
   if (result.outcome === "orphan") {
     Sentry.captureMessage(
@@ -120,46 +125,85 @@ export async function fulfillCapturedPayment(
     });
   }
 
-  if (result.outcome === "fulfilled") {
-    Sentry.logger.info("order fulfilled", {
-      orderId: result.orderId,
-      paymentId: result.paymentId,
-    });
-    // A learner who had finished the course before its refund gets a certificate again.
-    for (const enrollmentId of result.courseEnrollmentIds) {
-      await reissueCourseCredentialAfterRepurchase(enrollmentId).catch((err) =>
-        Sentry.captureException(err, { tags: { area: "credential" }, extra: { enrollmentId } }),
-      );
-    }
-    // Receipt email outside the transaction — a mail failure never rolls back money.
-    const order = await db.order.findUnique({
-      where: { id: result.orderId },
-      include: { user: true, items: true },
-    });
-    if (order) {
-      await sendEmail({
-        to: order.user.email,
-        subject: `Receipt — order #${order.orderNo}`,
-        text: [
-          `Hi ${sanitizeName(order.user.name, "there")},`,
-          "",
-          "Thanks for your purchase! You're in.",
-          "",
-          ...order.items.map((i) => `• ${i.titleSnapshot} — ${formatMoney(i.totalMinor)}`),
-          "",
-          `Total: ${formatMoney(order.totalMinor)}${order.taxMinor > 0n ? ` (includes ${formatMoney(order.taxMinor)} GST)` : ""}`,
-          "",
-          "Start here: " + (process.env.NEXT_PUBLIC_APP_URL ?? "") + "/learn",
-          "14-day refund window on courses; projects refundable until mentor kickoff.",
-        ].join("\n"),
-      }).catch((err) => {
-        // `sendEmail` has already reported it (throttled); one report per
-        // order here would spend the quota on a single missing key.
-        console.error("[receipt email]", { orderId: order.id }, err);
-      });
-    }
-  }
+  if (result.outcome === "fulfilled") await afterFulfilment(result);
   return result;
+}
+
+/**
+ * Completes an order that costs nothing, with no provider and no payment: a free course, or one a
+ * coupon takes to zero. `place` creates the order in this same transaction, or returns the order an
+ * earlier click or another tab already completed. The buyer's row is locked first, so `place` sees
+ * everything their other free checkouts have committed.
+ */
+export async function fulfillFreeOrder(
+  userId: string,
+  place: (
+    tx: Prisma.TransactionClient,
+  ) => Promise<{ placedOrderId: string } | { doneOrderId: string }>,
+): Promise<{ orderId: string }> {
+  const result = await fulfillTx(async (tx) => {
+    await tx.$queryRaw`SELECT "id" FROM "users" WHERE "id" = ${userId}::uuid FOR NO KEY UPDATE`;
+    const placed = await place(tx);
+    return "doneOrderId" in placed
+      ? { settled: { outcome: "already-fulfilled", orderId: placed.doneOrderId } }
+      : claimFreeOrder(tx, placed.placedOrderId, userId);
+  });
+  if (result.outcome === "fulfilled") {
+    // The student is enrolled by now, and no webhook would come back to say so after an error.
+    await afterFulfilment(result).catch((err) =>
+      Sentry.captureException(err, {
+        tags: { area: "fulfillment" },
+        extra: { orderId: result.orderId },
+      }),
+    );
+  }
+  if (!("orderId" in result)) throw new Error("a free order ended without an order");
+  return { orderId: result.orderId };
+}
+
+/** What follows the commit: a failure here never undoes the order. */
+async function afterFulfilment(result: Extract<FulfillmentOutcome, { outcome: "fulfilled" }>) {
+  Sentry.logger.info("order fulfilled", {
+    orderId: result.orderId,
+    paymentId: result.paymentId,
+  });
+  // A learner who had finished the course before its refund gets a certificate again.
+  for (const enrollmentId of result.courseEnrollmentIds) {
+    await reissueCourseCredentialAfterRepurchase(enrollmentId).catch((err) =>
+      Sentry.captureException(err, { tags: { area: "credential" }, extra: { enrollmentId } }),
+    );
+  }
+  // Receipt email outside the transaction — a mail failure never rolls back money.
+  const order = await db.order.findUnique({
+    where: { id: result.orderId },
+    include: { user: true, items: true },
+  });
+  if (order) {
+    await sendEmail({
+      to: order.user.email,
+      subject: result.paymentId
+        ? `Receipt — order #${order.orderNo}`
+        : `You're enrolled — order #${order.orderNo}`,
+      text: [
+        `Hi ${sanitizeName(order.user.name, "there")},`,
+        "",
+        result.paymentId ? "Thanks for your purchase! You're in." : "You're in. There was nothing to pay.",
+        "",
+        ...order.items.map((i) => `• ${i.titleSnapshot} — ${formatMoney(i.totalMinor)}`),
+        "",
+        `Total: ${formatMoney(order.totalMinor)}${order.taxMinor > 0n ? ` (includes ${formatMoney(order.taxMinor)} GST)` : ""}`,
+        "",
+        "Start here: " + (process.env.NEXT_PUBLIC_APP_URL ?? "") + "/learn",
+        ...(result.paymentId
+          ? ["14-day refund window on courses; projects refundable until mentor kickoff."]
+          : []),
+      ].join("\n"),
+    }).catch((err) => {
+      // `sendEmail` has already reported it (throttled); one report per
+      // order here would spend the quota on a single missing key.
+      console.error("[receipt email]", { orderId: order.id }, err);
+    });
+  }
 }
 
 /** The billing address on the order as printed lines, or null when none was given. */
@@ -174,107 +218,155 @@ function billingAddress(order: {
   return lines.length > 0 ? lines.join("\n") : null;
 }
 
-async function fulfillTx(
+const orderToFulfil = { include: { items: true, user: true } } as const;
+
+/** Either an order this transaction has just moved to PAID, or an answer that ends here. */
+type Claim =
+  | { settled: FulfillmentOutcome }
+  | {
+      order: Prisma.OrderGetPayload<typeof orderToFulfil>;
+      /** Null for an order whose total is zero: no money moved, so there is no payment. */
+      payment: { id: string; providerPaymentRef: string } | null;
+    };
+
+/** Finds the order a captured payment pays for, and moves it to PAID once. */
+async function claimPaidOrder(
+  tx: Prisma.TransactionClient,
   input: CapturedPayment,
   opts: { expectedUserId?: string },
+): Promise<Claim> {
+  const payment = await tx.payment.findUnique({
+    where: {
+      provider_providerOrderRef: {
+        provider: input.provider,
+        providerOrderRef: input.providerOrderRef,
+      },
+    },
+    include: { order: orderToFulfil },
+  });
+  const order = payment?.order;
+  if (!payment || !order) return { settled: { outcome: "unknown-order" } };
+  if (opts.expectedUserId && order.userId !== opts.expectedUserId) {
+    return { settled: { outcome: "unknown-order" } };
+  }
+
+  if (payment.mode !== input.mode) {
+    throw new PaymentModeMismatchError({
+      orderId: order.id,
+      providerOrderRef: input.providerOrderRef,
+      captured: input.mode,
+      expected: payment.mode ?? "no",
+    });
+  }
+  // The signature proves the references are Razorpay's; only the amount
+  // proves this capture pays for THIS order. Checked before any write.
+  if (
+    input.paidAmountMinor !== payment.amountMinor ||
+    payment.amountMinor !== order.totalMinor ||
+    input.currency !== order.currency
+  ) {
+    throw new PaymentMismatchError({
+      orderId: order.id,
+      providerOrderRef: input.providerOrderRef,
+      paidAmountMinor: input.paidAmountMinor.toString(),
+      expectedAmountMinor: order.totalMinor.toString(),
+      currency: input.currency,
+      expectedCurrency: order.currency,
+    });
+  }
+
+  // The order's lock comes first (the lock order is in this directory's AGENTS.md), so a capture that
+  // is held for a refund is held once, whichever of the webhook and the browser arrives first.
+  await tx.$queryRaw`SELECT "id" FROM "orders" WHERE "id" = ${order.id}::uuid FOR UPDATE`;
+  const held = await holdForRefund(tx, order.id, payment.id, input);
+  if (held) return { settled: { outcome: "held-for-refund", orderId: order.id, heldNow: held === "now" } };
+
+  // Compare-and-swap: the status decides between the webhook and the browser callback. The loser blocks
+  // here, re-evaluates the predicate once the winner commits, and matches
+  // nothing. FAILED and EXPIRED are payable because the provider can still
+  // capture on an order we gave up on — refusing would keep the money and
+  // grant nothing.
+  const claimed = await tx.order.updateMany({
+    where: { id: order.id, status: { in: [...PAYABLE_ORDER_STATUSES] } },
+    data: { status: "PAID", paidAt: new Date() },
+  });
+  if (claimed.count === 0) {
+    const applied = await tx.payment.findFirst({
+      where: {
+        orderId: order.id,
+        provider: input.provider,
+        providerPaymentRef: input.providerPaymentRef,
+      },
+      select: { id: true },
+    });
+    if (applied) return { settled: { outcome: "already-fulfilled", orderId: order.id } };
+    // A second, different capture on an order that is already settled.
+    await tx.auditLog.create({
+      data: {
+        actorKind: "SYSTEM",
+        action: "payment.orphan_capture",
+        entityType: "Order",
+        entityId: order.id,
+        changes: {
+          create: [
+            { field: "providerOrderRef", after: input.providerOrderRef },
+            { field: "providerPaymentRef", after: input.providerPaymentRef },
+            { field: "paidAmountMinor", after: input.paidAmountMinor.toString() },
+            { field: "orderStatus", after: order.status },
+          ],
+        },
+      },
+    });
+    return { settled: { outcome: "orphan", orderId: order.id } };
+  }
+
+  // The one Payment row for this provider order moves to CAPTURED; no second
+  // row is created, so "the payment for this order" is never ambiguous.
+  await tx.payment.update({
+    where: { id: payment.id },
+    data: {
+      status: "CAPTURED",
+      providerPaymentRef: input.providerPaymentRef,
+      capturedAt: new Date(),
+      method: input.method,
+    },
+  });
+  return { order, payment: { id: payment.id, providerPaymentRef: input.providerPaymentRef } };
+}
+
+/**
+ * Moves an order that costs nothing to PAID once. The conditions are read from the stored rows, so an
+ * order with anything to pay, or with a project in it, can never be completed without a payment.
+ */
+async function claimFreeOrder(
+  tx: Prisma.TransactionClient,
+  orderId: string,
+  userId: string,
+): Promise<Claim> {
+  const claimed = await tx.order.updateMany({
+    where: {
+      id: orderId,
+      userId,
+      status: "PENDING_PAYMENT",
+      totalMinor: 0n,
+      payments: { none: {} },
+      items: { some: {}, none: { OR: [{ totalMinor: { gt: 0n } }, { itemType: "PROJECT" }] } },
+    },
+    data: { status: "PAID", paidAt: new Date() },
+  });
+  if (claimed.count !== 1) throw new Error(`order ${orderId} cannot be completed without a payment`);
+  const order = await tx.order.findUniqueOrThrow({ where: { id: orderId }, ...orderToFulfil });
+  return { order, payment: null };
+}
+
+/** Gives what the claimed order bought, in the transaction that claimed it. */
+async function fulfillTx(
+  claim: (tx: Prisma.TransactionClient) => Promise<Claim>,
 ): Promise<FulfillmentOutcome> {
   return db.$transaction(async (tx) => {
-    const payment = await tx.payment.findUnique({
-      where: {
-        provider_providerOrderRef: {
-          provider: input.provider,
-          providerOrderRef: input.providerOrderRef,
-        },
-      },
-      include: { order: { include: { items: true, user: true } } },
-    });
-    const order = payment?.order;
-    if (!payment || !order) return { outcome: "unknown-order" };
-    if (opts.expectedUserId && order.userId !== opts.expectedUserId) {
-      return { outcome: "unknown-order" };
-    }
-
-    if (payment.mode !== input.mode) {
-      throw new PaymentModeMismatchError({
-        orderId: order.id,
-        providerOrderRef: input.providerOrderRef,
-        captured: input.mode,
-        expected: payment.mode ?? "no",
-      });
-    }
-    // The signature proves the references are Razorpay's; only the amount
-    // proves this capture pays for THIS order. Checked before any write.
-    if (
-      input.paidAmountMinor !== payment.amountMinor ||
-      payment.amountMinor !== order.totalMinor ||
-      input.currency !== order.currency
-    ) {
-      throw new PaymentMismatchError({
-        orderId: order.id,
-        providerOrderRef: input.providerOrderRef,
-        paidAmountMinor: input.paidAmountMinor.toString(),
-        expectedAmountMinor: order.totalMinor.toString(),
-        currency: input.currency,
-        expectedCurrency: order.currency,
-      });
-    }
-
-    // The order's lock comes first (the lock order is in this directory's AGENTS.md), so a capture that
-    // is held for a refund is held once, whichever of the webhook and the browser arrives first.
-    await tx.$queryRaw`SELECT "id" FROM "orders" WHERE "id" = ${order.id}::uuid FOR UPDATE`;
-    const held = await holdForRefund(tx, order.id, payment.id, input);
-    if (held) return { outcome: "held-for-refund", orderId: order.id, heldNow: held === "now" };
-
-    // Compare-and-swap: the status decides between the webhook and the browser callback. The loser blocks
-    // here, re-evaluates the predicate once the winner commits, and matches
-    // nothing. FAILED and EXPIRED are payable because the provider can still
-    // capture on an order we gave up on — refusing would keep the money and
-    // grant nothing.
-    const claimed = await tx.order.updateMany({
-      where: { id: order.id, status: { in: [...PAYABLE_ORDER_STATUSES] } },
-      data: { status: "PAID", paidAt: new Date() },
-    });
-    if (claimed.count === 0) {
-      const applied = await tx.payment.findFirst({
-        where: {
-          orderId: order.id,
-          provider: input.provider,
-          providerPaymentRef: input.providerPaymentRef,
-        },
-        select: { id: true },
-      });
-      if (applied) return { outcome: "already-fulfilled", orderId: order.id };
-      // A second, different capture on an order that is already settled.
-      await tx.auditLog.create({
-        data: {
-          actorKind: "SYSTEM",
-          action: "payment.orphan_capture",
-          entityType: "Order",
-          entityId: order.id,
-          changes: {
-            create: [
-              { field: "providerOrderRef", after: input.providerOrderRef },
-              { field: "providerPaymentRef", after: input.providerPaymentRef },
-              { field: "paidAmountMinor", after: input.paidAmountMinor.toString() },
-              { field: "orderStatus", after: order.status },
-            ],
-          },
-        },
-      });
-      return { outcome: "orphan", orderId: order.id };
-    }
-
-    // The one Payment row for this provider order moves to CAPTURED; no second
-    // row is created, so "the payment for this order" is never ambiguous.
-    await tx.payment.update({
-      where: { id: payment.id },
-      data: {
-        status: "CAPTURED",
-        providerPaymentRef: input.providerPaymentRef,
-        capturedAt: new Date(),
-        method: input.method,
-      },
-    });
+    const claimed = await claim(tx);
+    if ("settled" in claimed) return claimed.settled;
+    const { order, payment } = claimed;
 
     if (order.couponId) {
       // Caps are enforced at checkout, where an unpaid order holds its use until it expires. An order
@@ -290,7 +382,7 @@ async function fulfillTx(
             couponId: order.couponId,
             orderId: order.id,
             cap: reached,
-            providerPaymentRef: input.providerPaymentRef,
+            providerPaymentRef: payment?.providerPaymentRef,
           },
         });
       }
@@ -313,7 +405,7 @@ async function fulfillTx(
             capacity: seats.capacity,
             taken: seats.taken,
             orderId: order.id,
-            providerPaymentRef: input.providerPaymentRef,
+            providerPaymentRef: payment?.providerPaymentRef,
           },
         });
       }
@@ -328,7 +420,8 @@ async function fulfillTx(
         data: {
           fulfillmentStatus: "FULFILLED",
           refundableUntil:
-            item.refundWindowDays > 0
+            // Nothing was paid for a free item, so it has no refund window.
+            item.refundWindowDays > 0 && item.totalMinor > 0n
               ? new Date(Date.now() + item.refundWindowDays * 86400_000)
               : null,
         },
@@ -382,48 +475,52 @@ async function fulfillTx(
         });
       }
 
-      // Cash in, any GST owed, seller earnings owed, platform fee earned — one balanced transaction.
+      // Cash in, any GST owed, seller earnings owed, platform fee earned — one balanced transaction. A
+      // free item has no lines, so nothing is posted for it.
       await postLedgerTransaction(tx, {
         kind: "SALE",
         idempotencyKey: ledgerKeys.sale(item.id),
         currency: order.currency,
         lines: saleRecipe(item),
-        paymentId: payment.id,
+        paymentId: payment?.id,
         orderItemId: item.id,
         memo: item.titleSnapshot,
       });
     }
 
-    await issueInvoice(tx, {
-      target: { orderId: order.id },
-      paymentId: payment.id,
-      currency: order.currency,
-      buyer: {
-        name: order.billingName,
-        address: billingAddress(order),
-        gstin: order.billingGstin,
-        stateCode: order.placeOfSupplyStateCode,
-      },
-      lines: order.items.map((i) => ({
-        orderItemId: i.id,
-        description: i.titleSnapshot,
-        quantity: i.quantity,
-        totalMinor: i.totalMinor,
-        taxMinor: i.taxMinor,
-        taxRateBps: i.taxRateBps,
-      })),
-    });
+    // An invoice bills a sale; nothing was sold for zero. A free order's cart is closed by its checkout.
+    if (payment) {
+      await issueInvoice(tx, {
+        target: { orderId: order.id },
+        paymentId: payment.id,
+        currency: order.currency,
+        buyer: {
+          name: order.billingName,
+          address: billingAddress(order),
+          gstin: order.billingGstin,
+          stateCode: order.placeOfSupplyStateCode,
+        },
+        lines: order.items.map((i) => ({
+          orderItemId: i.id,
+          description: i.titleSnapshot,
+          quantity: i.quantity,
+          totalMinor: i.totalMinor,
+          taxMinor: i.taxMinor,
+          taxRateBps: i.taxRateBps,
+        })),
+      });
 
-    await tx.cart.updateMany({
-      where: { userId: order.userId, status: "ACTIVE" },
-      data: { status: "CONVERTED", convertedOrderId: order.id },
-    });
+      await tx.cart.updateMany({
+        where: { userId: order.userId, status: "ACTIVE" },
+        data: { status: "CONVERTED", convertedOrderId: order.id },
+      });
+    }
 
     await tx.notification.create({
       data: {
         userId: order.userId,
         category: "ORDER",
-        title: "Purchase confirmed",
+        title: payment ? "Purchase confirmed" : "You're enrolled",
         body: `Order #${order.orderNo} — you're in! Your items are ready in your dashboard.`,
         actionUrl: "/learn",
       },
@@ -432,7 +529,7 @@ async function fulfillTx(
     return {
       outcome: "fulfilled",
       orderId: order.id,
-      paymentId: payment.id,
+      paymentId: payment?.id ?? null,
       courseEnrollmentIds,
     };
   }, FULFILLMENT_TX_OPTIONS);

@@ -1,3 +1,5 @@
+import { AsyncLocalStorage } from "node:async_hooks";
+
 /** Who the next action call runs as. `null` = signed out. */
 type Actor = {
   id: string;
@@ -14,15 +16,23 @@ export function actAs(user: Actor | null) {
   actor = user;
 }
 
+const actorHere = new AsyncLocalStorage<Actor>();
+
+/** Runs one call as this person whatever else is running, so two people can act at the same moment. */
+export function runAs<T>(user: Actor, call: () => Promise<T>): Promise<T> {
+  return actorHere.run(user, call);
+}
+
 /** Shape `auth.api.getSession` returns; only the fields the guards read. */
 export function currentSession() {
-  if (!actor) return null;
+  const who = actorHere.getStore() ?? actor;
+  if (!who) return null;
   const now = new Date();
   return {
     session: {
-      id: `sess_${actor.id}`,
-      token: `tok_${actor.id}`,
-      userId: actor.id,
+      id: `sess_${who.id}`,
+      token: `tok_${who.id}`,
+      userId: who.id,
       expiresAt: new Date(now.getTime() + 3_600_000),
       createdAt: now,
       updatedAt: now,
@@ -30,9 +40,9 @@ export function currentSession() {
       userAgent: null,
     },
     user: {
-      ...actor,
-      role: actor.role ?? "USER",
-      adultConfirmedAt: actor.adultConfirmedAt === undefined ? now : actor.adultConfirmedAt,
+      ...who,
+      role: who.role ?? "USER",
+      adultConfirmedAt: who.adultConfirmedAt === undefined ? now : who.adultConfirmedAt,
     },
   };
 }

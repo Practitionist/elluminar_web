@@ -33,7 +33,7 @@ export function resolveActivePrice<T extends PriceLike>(
 }
 
 export type PriceDisplay = {
-  /** Formatted active price, or "Free". */
+  /** Formatted active price, "Free" for a price of zero, or "Not for sale yet" without a price. */
   label: string;
   /** Struck-through compare-at price, when higher than the active price. */
   compareLabel?: string;
@@ -41,7 +41,9 @@ export type PriceDisplay = {
 };
 
 export function priceDisplay(price: PriceLike | null): PriceDisplay {
-  if (!price || price.amountMinor <= 0n) {
+  // No price means not for sale, which is not the same as free.
+  if (!price) return { label: "Not for sale yet", isFree: false };
+  if (price.amountMinor <= 0n) {
     return { label: "Free", isFree: true };
   }
   const currency = price.currency ?? "INR";

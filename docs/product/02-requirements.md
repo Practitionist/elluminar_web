@@ -110,7 +110,7 @@ The word people read, and the name the code keeps. Roles are defined in
 | Id | Requirement | Horizon | State |
 |---|---|---|---|
 | COM-01 | A payment is bound to its order by a verified provider reference and the amount is confirmed | 1 | Met (pull request old#93) |
-| COM-02 | Zero-price orders skip the payment provider | 1 | Not built (old#58) |
+| COM-02 | Zero-price orders skip the payment provider | 1 | Built: `fulfillFreeOrder`, for free courses and carts a coupon takes to zero |
 | COM-03 | A tenant's coupon applies only to that tenant's items | 1 | Met (pull request old#93) |
 | COM-04 | Each sale posts ledger entries for every party to it; author, grading mentor and platform for projects | 1 | Built: seller and platform per sale; the mentor per completed review, paid by the platform ([ADR 0019](../decisions/0019-mentor-fee-per-review.md)) |
 | COM-05 | GST-compliant tax invoice for every sale, including manual licence payments and subscriptions | 1 | Partly: a plain invoice without tax is issued and can be downloaded for all three. After GST registration a tax invoice needs the buyer's state, which no screen asks for yet (#24) |

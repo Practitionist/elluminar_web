@@ -95,6 +95,10 @@ on a local server.
   event changes nothing; a capture on an expired order still fulfils; a second capture on a
   settled order is recorded as an orphan; a cohort seat can be bought; draft and
   suspended-seller items are dropped.
+- **Free orders and the coupon box** (`free-checkout.test.ts`): an order for zero calls no provider and writes
+  no payment, ledger entry or invoice; repeat clicks and two tabs enrol once; nothing with a price can be
+  completed that way; two people after the last seat or the last coupon use, one gets it; the preview matches
+  checkout, reserves nothing and does not reveal other codes.
 - **Refunds** (`refunds.test.ts`): two approvals reach the provider once; a provider timeout is
   finished by the sweeper; a refusal reverses nothing; the `refund.processed` webhook completes
   a half-done refund; an event for another payment settles nothing; one live refund per item;

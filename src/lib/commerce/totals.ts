@@ -124,5 +124,5 @@ export function computeCartTotals(input: {
   const taxMinor = lines.reduce((s, l) => s + l.taxMinor, 0n);
   const totalMinor = subtotalMinor - discountMinor;
 
-  return { lines, subtotalMinor, discountMinor, taxMinor, totalMinor };
+  return { lines, subtotalMinor, discountMinor, taxMinor, totalMinor, couponBaseMinor: couponBase };
 }

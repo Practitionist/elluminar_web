@@ -52,7 +52,12 @@ export default async function EarningsPage({
   const commissionBps = sellerCommissionBps(tenant) ?? (await getPlatformSettings()).defaultCommissionBps;
 
   const totals = await db.orderItem.aggregate({
-    where: { sellerOrganizationId: tenant.id, fulfillmentStatus: "FULFILLED" },
+    // A free enrolment is not a sale.
+    where: {
+      sellerOrganizationId: tenant.id,
+      fulfillmentStatus: "FULFILLED",
+      totalMinor: { gt: 0n },
+    },
     _sum: { totalMinor: true, sellerEarningsMinor: true },
     _count: { _all: true },
   });
