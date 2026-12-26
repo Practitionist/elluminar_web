@@ -19,9 +19,8 @@ import { submitAssignmentSchema } from "@/lib/validation/learning";
 /**
  * Recomputes cached progress (basis points); completes the course + issues the certificate at 100%.
  *
- * Only for an enrolment that grants access, checked again in the write itself: completing sets the
- * status to COMPLETED, which grants access, so without the condition a late grade would hand a
- * refunded or expired learner their course back. Such an enrolment is left exactly as it is.
+ * Only for an enrolment that grants access, checked again in the write itself: work graded after a
+ * refund or an expiry must not complete the course. Such an enrolment is left exactly as it is.
  */
 async function refreshCourseProgress(enrollmentId: string) {
   const enrollment = await db.enrollment.findFirst({
@@ -29,23 +28,25 @@ async function refreshCourseProgress(enrollmentId: string) {
   });
   if (!enrollment) return 0;
   const [totalLessons, completed] = await Promise.all([
-    db.lesson.count({ where: { courseId: enrollment.courseId } }),
+    db.lesson.count({ where: { courseId: enrollment.courseId, archivedAt: null } }),
     // Only this course's lessons count: a progress row for a lesson of another
     // course must not push the numerator to 100% and issue the certificate.
     db.lessonProgress.count({
-      where: { enrollmentId, status: "COMPLETED", lesson: { courseId: enrollment.courseId } },
+      where: {
+        enrollmentId,
+        status: "COMPLETED",
+        lesson: { courseId: enrollment.courseId, archivedAt: null },
+      },
     }),
   ]);
   const progressBps = totalLessons === 0 ? 0 : Math.round((completed * 10000) / totalLessons);
-  const isComplete = totalLessons > 0 && completed >= totalLessons;
-
-  const completes = isComplete && !enrollment.completedAt;
+  const completes = totalLessons > 0 && completed >= totalLessons && !enrollment.completedAt;
   const { count } = await db.enrollment.updateMany({
     where: { id: enrollmentId, ...accessGrantingEnrollmentWhere() },
     data: {
       progressBps,
       lastActivityAt: new Date(),
-      ...(completes ? { completedAt: new Date(), status: "COMPLETED" as const } : {}),
+      ...(completes ? { completedAt: new Date() } : {}),
     },
   });
   if (count !== 1) return enrollment.progressBps;
@@ -73,8 +74,8 @@ export const markLessonProgress = authActionClient
   )
   .action(async ({ parsedInput, ctx }) => {
     const enrollment = await requireActiveEnrollment(ctx.session.user.id, parsedInput.courseId);
-    const lesson = await db.lesson.findUnique({
-      where: { id: parsedInput.lessonId },
+    const lesson = await db.lesson.findFirst({
+      where: { id: parsedInput.lessonId, archivedAt: null },
       select: {
         type: true,
         courseId: true,
@@ -135,7 +136,7 @@ export const startQuizAttempt = authActionClient
     // otherwise any enrollment opens every quiz on the platform, and a pass
     // would complete a foreign lesson against this enrollment.
     const quiz = await db.quiz.findFirst({
-      where: { lessonId: parsedInput.lessonId, lesson: { courseId: parsedInput.courseId } },
+      where: { lessonId: parsedInput.lessonId, lesson: { courseId: parsedInput.courseId, archivedAt: null } },
       include: {
         questions: { orderBy: { position: "asc" } },
         lesson: { select: { releaseAt: true, releaseAfterDays: true, isFreePreview: true } },

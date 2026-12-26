@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { requireUser } from "@/lib/auth/session";
 import { db } from "@/lib/db";
 import { takeUpWaitingSeats } from "@/lib/enterprise/roster";
+import { accessGrantingEnrollmentWhere } from "@/lib/learning/enrollment";
 
 export const metadata = { title: "Dashboard" };
 
@@ -21,7 +22,7 @@ export default async function LearnDashboardPage() {
     credentials,
   ] = await Promise.all([
     db.enrollment.findMany({
-      where: { userId, status: { in: ["ACTIVE", "COMPLETED"] } },
+      where: { userId, ...accessGrantingEnrollmentWhere() },
       orderBy: { lastActivityAt: { sort: "desc", nulls: "last" } },
       take: 6,
       include: {
@@ -40,7 +41,7 @@ export default async function LearnDashboardPage() {
         status: "SCHEDULED",
         scheduledStartAt: { gte: new Date() },
         OR: [
-          { cohort: { enrollments: { some: { userId, status: "ACTIVE" } } } },
+          { cohort: { enrollments: { some: { userId, ...accessGrantingEnrollmentWhere() } } } },
           { projectInstance: { userId } },
         ],
       },
@@ -102,7 +103,7 @@ export default async function LearnDashboardPage() {
                       <Pill tone="primary" className="px-2 py-0.5 text-[10px]">
                         Course
                       </Pill>
-                      {e.status === "COMPLETED" ? (
+                      {e.completedAt ? (
                         <Pill tone="success" className="px-2 py-0.5 text-[10px]">
                           completed
                         </Pill>

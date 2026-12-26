@@ -2,12 +2,15 @@ import "server-only";
 
 import * as Sentry from "@sentry/nextjs";
 
+import { purgeAuditRequestContext } from "@/lib/audit";
 import { grantPeriodCredits } from "@/lib/commerce/subscriptions";
 import { db } from "@/lib/db";
+import { endLicensedAccess } from "@/lib/enterprise/licensed-access";
+import { revokeLapsedSubscriptionAccess } from "@/lib/learning/access-grants";
 import { createRunReporter } from "@/lib/observability/throttled-capture";
 
-/** Audit rows about a count rather than one row point at the nil UUID. */
-const AGGREGATE_ENTITY_ID = "00000000-0000-0000-0000-000000000000";
+/** Audit rows about a count rather than one row. */
+const AGGREGATE_ENTITY_ID = "daily-maintenance";
 
 const DAY = 86_400_000;
 const CREDIT_BATCH = 200;
@@ -33,6 +36,8 @@ async function auditCount(action: string, entityType: string, count: number) {
 /**
  * The daily jobs, cheapest first: one statement each, then the steps that work row by
  * row. A step that fails is reported and the others still run; all are safe to repeat.
+ *
+ * An access grant with an end date needs no step: readers compare the date.
  */
 const STEPS: Record<string, Step> = {
   async staleCarts(now) {
@@ -53,44 +58,14 @@ const STEPS: Record<string, Step> = {
     return { ordersExpired: count };
   },
 
-  async endedLicenses(now) {
-    const { count } = await db.orgLicense.updateMany({
-      where: { status: "ACTIVE", endsAt: { lt: now } },
-      data: { status: "EXPIRED" },
-    });
-    return { licensesExpired: count };
-  },
-
-  // Exactly the enrollments an expired licence granted (orgLicenseId attribution).
-  async licensedEnrollments(now) {
-    const { count } = await db.enrollment.updateMany({
-      where: { status: "ACTIVE", orgLicense: { status: "EXPIRED", endsAt: { lt: now } } },
-      data: { status: "EXPIRED", expiresAt: now },
-    });
-    return { licensedEnrollmentsExpired: count };
-  },
-
-  // A lapsed subscription keeps its enrollments until the paid period ends.
+  // A lapsed subscription keeps its access until the paid period ends.
   async lapsedSubscriptions(now) {
-    const { count } = await db.enrollment.updateMany({
-      where: {
-        status: "ACTIVE",
-        subscription: {
-          status: { in: ["PAST_DUE", "CANCELLED", "EXPIRED"] },
-          currentPeriodEnd: { lt: now },
-        },
-      },
-      data: { status: "EXPIRED", expiresAt: now },
-    });
-    return { enrollmentsExpired: count };
+    return { subscriptionGrantsRevoked: await revokeLapsedSubscriptionAccess(now) };
   },
 
-  async pastExpiryEnrollments(now) {
-    const { count } = await db.enrollment.updateMany({
-      where: { status: "ACTIVE", expiresAt: { lt: now } },
-      data: { status: "EXPIRED" },
-    });
-    return { expiredEnrollmentsSwept: count };
+  /** Addresses and user agents behind old audit rows. */
+  async auditContexts(now) {
+    return { auditContextsPurged: await purgeAuditRequestContext(now) };
   },
 
   /** Webhooks the sweeper could not recover: surfaced, not retried. */
@@ -108,6 +83,48 @@ const STEPS: Record<string, Step> = {
     });
     await auditCount("cron.licenses.renewals_due", "OrgLicense", due);
     return { renewalsDue: due };
+  },
+
+  // One transaction per licence: it expires, and the access and unfinished project runs it paid for
+  // end with it. One that fails stays ACTIVE and is picked up again tomorrow.
+  async endedLicenses(now) {
+    const ended = await db.orgLicense.findMany({
+      where: { status: "ACTIVE", endsAt: { lte: now } },
+      orderBy: { endsAt: "asc" },
+      select: { id: true },
+    });
+    const failures = createRunReporter("maintenance");
+    const results = {
+      licensesExpired: 0,
+      licensesFailed: 0,
+      licensedGrantsRevoked: 0,
+      licensedRunsWithdrawn: 0,
+    };
+    for (const { id } of ended) {
+      try {
+        const outcome = await db.$transaction(
+          async (tx) => {
+            const expired = await tx.orgLicense.updateMany({
+              where: { id, status: "ACTIVE", endsAt: { lte: now } },
+              data: { status: "EXPIRED" },
+            });
+            return expired.count === 1
+              ? endLicensedAccess(tx, { orgLicenseId: id }, "LICENSE_ENDED")
+              : null;
+          },
+          { timeout: 30_000, maxWait: 5_000 },
+        );
+        if (!outcome) continue;
+        results.licensesExpired += 1;
+        results.licensedGrantsRevoked += outcome.grantsRevoked;
+        results.licensedRunsWithdrawn += outcome.runsWithdrawn;
+      } catch (err) {
+        results.licensesFailed += 1;
+        failures.add("licence-expiry-failed", err, { licenseId: id });
+      }
+    }
+    failures.flush();
+    return results;
   },
 
   // Exports whose `after()` was cut short. Staleness is judged by last activity, so a
