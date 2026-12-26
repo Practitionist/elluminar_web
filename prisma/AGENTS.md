@@ -44,7 +44,9 @@ The schema, its migrations and the seed. The root `AGENTS.md` applies. Why it is
    "Hand-written invariants" section of the migration, never only in code. Generate the Prisma
    part with `prisma migrate diff --from-empty --to-schema prisma/schema.prisma --script` and
    carry the hand-written section over unchanged.
-6. Apply migrations with `pnpm db:deploy` (`prisma migrate deploy`) only. Never `prisma db
+6. Migrations are applied with `prisma migrate deploy` only: to a hosted database by
+   `.github/workflows/db-migrate.yml` after the owner's approval, to a local one with
+   `pnpm db:deploy`. Never `prisma db
 push`, `prisma migrate dev` or `prisma migrate reset`: the database is shared by production,
    previews and local runs until launch ([ADR 0017](../docs/decisions/0017-new-supabase-project.md)).
 7. **Row-level security and a revoke on every new table.** A table's migration enables row-level
