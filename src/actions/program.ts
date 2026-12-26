@@ -12,12 +12,19 @@ import {
   PROJECT_COMING_SOON_MESSAGE,
 } from "@/lib/commerce/project-availability";
 import { db } from "@/lib/db";
-import { enrollSeatsInProgramCohort, ProgramCohortFullError } from "@/lib/enterprise/fanout";
+import {
+  CohortMoveError,
+  enrollSeatsInProgramCohort,
+  moveSeatToProgramCohort,
+  ProgramCohortFullError,
+  SeatEnrolledElsewhereError,
+} from "@/lib/enterprise/fanout";
 import { lockAndCheckProgramFrozen, PROGRAM_FROZEN_MESSAGE } from "@/lib/enterprise/program-freeze";
 import { validateUnlockEdge } from "@/lib/enterprise/unlock";
 import { ActionError, orgActionClient } from "@/lib/safe-action";
 import {
   bulkEnrollSchema,
+  moveSeatSchema,
   programItemSchema,
   setUnlockRuleSchema,
   upsertProgramCohortSchema,
@@ -297,7 +304,8 @@ export const setUnlockRule = orgAdminClient
 
 /**
  * Bulk-enrolls activated seats into a program cohort (idempotent fan-out). `comingSoon` names the
- * program's projects that are not available yet, which the learners did not get.
+ * program's projects that are not available yet, and `runsUsedUp` those the licence has no mentored
+ * run left for: the learners did not get either.
  */
 export const bulkEnrollSeats = orgAdminClient
   .inputSchema(bulkEnrollSchema)
@@ -327,11 +335,13 @@ export const bulkEnrollSeats = orgAdminClient
     });
     if (seats.length === 0) throw new ActionError("No activated seats selected.");
 
-    const { enrolled, comingSoon } = await enrollSeatsInProgramCohort({
+    const { enrolled, comingSoon, runsUsedUp } = await enrollSeatsInProgramCohort({
       programCohortId: cohort.id,
       seats: seats.flatMap((s) => (s.userId ? [{ id: s.id, userId: s.userId }] : [])),
     }).catch((err) => {
-      if (err instanceof ProgramCohortFullError) throw new ActionError(err.message);
+      if (err instanceof ProgramCohortFullError || err instanceof SeatEnrolledElsewhereError) {
+        throw new ActionError(err.message);
+      }
       throw err;
     });
 
@@ -346,14 +356,49 @@ export const bulkEnrollSeats = orgAdminClient
         changes: {
           create: [
             { field: "enrolled", after: String(enrolled) },
-            ...comingSoon.map((title) => ({ field: "projectNotAvailableYet", after: title })),
+            // Ids: the log is permanent, and a title is free text.
+            ...comingSoon.map(({ id }) => ({ field: "projectNotAvailableYet", after: id })),
+            ...runsUsedUp.map(({ id }) => ({ field: "projectRunsUsedUp", after: id })),
           ],
         },
       },
     });
 
     revalidatePath(`/org/${ctx.tenant.slug}/programs/${cohort.programId}`);
-    return { enrolled, comingSoon };
+    return {
+      enrolled,
+      comingSoon: comingSoon.map((p) => p.title),
+      runsUsedUp: runsUsedUp.map((p) => p.title),
+    };
+  });
+
+/** Moves one seated learner to another cohort of the same program, with their projects and progress. */
+export const moveSeatToCohort = orgAdminClient
+  .inputSchema(moveSeatSchema)
+  .action(async ({ parsedInput, ctx }) => {
+    const { seatId, programCohortId } = parsedInput;
+    await moveSeatToProgramCohort({
+      organizationId: ctx.tenant.id,
+      seatId,
+      programCohortId,
+      audit: (tx, { programEnrollmentId, fromCohortId }) =>
+        writeAudit(tx, {
+          actorUserId: ctx.session.user.id,
+          actorKind: "USER",
+          organizationId: ctx.tenant.id,
+          action: "program.cohort.learner_moved",
+          entityType: "ProgramEnrollment",
+          entityId: programEnrollmentId,
+          changes: [{ field: "programCohortId", before: fromCohortId, after: programCohortId }],
+        }),
+    }).catch((err) => {
+      if (err instanceof ProgramCohortFullError || err instanceof CohortMoveError) {
+        throw new ActionError(err.message);
+      }
+      throw err;
+    });
+    revalidatePath(`/org/${ctx.tenant.slug}/programs`, "layout");
+    return { ok: true };
   });
 
 export const upsertProgramCohort = orgAdminClient

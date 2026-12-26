@@ -83,9 +83,20 @@ export async function grantCourseAccess(
 
   const open = await tx.enrollmentGrant.findFirst({
     where: { enrollmentId: enrollment.id, revokedAt: null, ...openGrantKey(input.grant) },
-    select: { id: true, expiresAt: true },
+    select: { id: true, expiresAt: true, orgLicenseId: true },
   });
-  if (!open) {
+  // What a grant is for never changes, so a programme now paid for by another licence gets a new one.
+  const replaced =
+    open !== null &&
+    input.grant.source === "PROGRAM" &&
+    open.orgLicenseId !== input.grant.orgLicenseId;
+  if (replaced) {
+    await tx.enrollmentGrant.updateMany({
+      where: { id: open.id, revokedAt: null },
+      data: { revokedAt: now, revokeReason: "LICENSE_ENDED" },
+    });
+  }
+  if (!open || replaced) {
     await tx.enrollmentGrant.create({
       data: { enrollmentId: enrollment.id, ...input.grant, expiresAt: input.expiresAt },
     });

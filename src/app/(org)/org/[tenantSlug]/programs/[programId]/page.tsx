@@ -52,7 +52,14 @@ export default async function ProgramBuilderPage({
         include: {
           seatsAssigned: {
             where: { status: "ACTIVATED" },
-            include: { user: { select: { name: true, email: true } } },
+            include: {
+              user: { select: { name: true, email: true } },
+              // A seat has one enrolment in the program (`enrollSeatsInProgramCohort`).
+              programEnrollments: {
+                where: { programCohort: { programId }, status: { not: "DROPPED" } },
+                select: { programCohortId: true },
+              },
+            },
           },
         },
       },
@@ -92,6 +99,7 @@ export default async function ProgramBuilderPage({
     l.seatsAssigned.map((s) => ({
       id: s.id,
       label: `${s.user?.name ?? s.inviteEmail} (${s.user?.email ?? "invited"})`,
+      cohortId: s.programEnrollments[0]?.programCohortId ?? null,
     })),
   );
 

@@ -4,7 +4,7 @@ import { useAction } from "next-safe-action/hooks";
 import { useState } from "react";
 import { toast } from "sonner";
 
-import { bulkEnrollSeats, upsertProgramCohort } from "@/actions/program";
+import { bulkEnrollSeats, moveSeatToCohort, upsertProgramCohort } from "@/actions/program";
 import { Pill, type PillTone } from "@/components/shared";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -28,6 +28,9 @@ type CohortRow = {
   enrolled: number;
 };
 
+/** `cohortId` is the cohort the seat is enrolled in, if any: a seat has one enrolment per program. */
+type Seat = { id: string; label: string; cohortId: string | null };
+
 const COHORT_STATUS_TONE: Record<string, PillTone> = {
   DRAFT: "neutral",
   OPEN: "info",
@@ -45,7 +48,7 @@ export function ProgramCohortsPanel({
   tenantSlug: string;
   programId: string;
   cohorts: CohortRow[];
-  activatedSeats: Array<{ id: string; label: string }>;
+  activatedSeats: Seat[];
 }) {
   return (
     <div className="rounded-2xl border border-border bg-card p-5">
@@ -79,10 +82,16 @@ export function ProgramCohortsPanel({
                 <Pill tone={COHORT_STATUS_TONE[c.status] ?? "neutral"}>
                   {c.status.toLowerCase()}
                 </Pill>
+                <MoveSeatDialog
+                  tenantSlug={tenantSlug}
+                  programCohortId={c.id}
+                  seats={activatedSeats.filter((s) => s.cohortId && s.cohortId !== c.id)}
+                  cohortNames={new Map(cohorts.map((x) => [x.id, x.name]))}
+                />
                 <EnrollSeatsDialog
                   tenantSlug={tenantSlug}
                   programCohortId={c.id}
-                  seats={activatedSeats}
+                  seats={activatedSeats.filter((s) => !s.cohortId || s.cohortId === c.id)}
                 />
               </div>
             </div>
@@ -171,7 +180,7 @@ function EnrollSeatsDialog({
 }: {
   tenantSlug: string;
   programCohortId: string;
-  seats: Array<{ id: string; label: string }>;
+  seats: Seat[];
 }) {
   const [open, setOpen] = useState(false);
   const [selected, setSelected] = useState<string[]>([]);
@@ -181,6 +190,12 @@ function EnrollSeatsDialog({
       if (data?.comingSoon.length) {
         toast.warning(
           `Not included, because it isn't available yet: ${data.comingSoon.join(", ")}. Enroll the same learners again once it is.`,
+          { duration: 12_000 },
+        );
+      }
+      if (data?.runsUsedUp.length) {
+        toast.warning(
+          `Not included for everyone, because your licence has already used its mentored projects: ${data.runsUsedUp.join(", ")}. Add seats to give more.`,
           { duration: 12_000 },
         );
       }
@@ -239,6 +254,70 @@ function EnrollSeatsDialog({
         <p className="text-xs text-muted-foreground">
           Idempotent: re-enrolling the same learners never duplicates their
           courses or capstones.
+        </p>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** Moves learners in from another cohort of the program. Hidden when nobody is in one. */
+function MoveSeatDialog({
+  tenantSlug,
+  programCohortId,
+  seats,
+  cohortNames,
+}: {
+  tenantSlug: string;
+  programCohortId: string;
+  seats: Seat[];
+  cohortNames: Map<string, string>;
+}) {
+  const [open, setOpen] = useState(false);
+  const { execute, isPending } = useAction(moveSeatToCohort, {
+    onSuccess: () => {
+      toast.success("Moved. Their projects and progress came along.");
+      setOpen(false);
+    },
+    onError: ({ error }) => toast.error(error.serverError ?? "Failed"),
+  });
+  if (seats.length === 0) return null;
+
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger
+        render={
+          <Button size="sm" variant="outline" className="rounded-full">
+            Move here
+          </Button>
+        }
+      />
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>Move a learner to this cohort</DialogTitle>
+        </DialogHeader>
+        <div className="max-h-64 space-y-1 overflow-y-auto rounded-xl border border-border p-2">
+          {seats.map((s) => (
+            <div key={s.id} className="flex items-center justify-between gap-2 text-sm">
+              <span>
+                {s.label}
+                <span className="text-muted-foreground">
+                  {" "}
+                  · in {(s.cohortId && cohortNames.get(s.cohortId)) ?? "another cohort"}
+                </span>
+              </span>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={isPending}
+                onClick={() => execute({ tenantSlug, programCohortId, seatId: s.id })}
+              >
+                Move
+              </Button>
+            </div>
+          ))}
+        </div>
+        <p className="text-xs text-muted-foreground">
+          The learner keeps their projects, course access and progress.
         </p>
       </DialogContent>
     </Dialog>
