@@ -7,11 +7,23 @@ import { z } from "zod";
 import { getOrCreateActiveCart } from "@/lib/commerce/cart";
 import { cohortSeatBlocker } from "@/lib/commerce/cohort-seats";
 import { db } from "@/lib/db";
-import { fulfillCapturedPayment, PaymentMismatchError } from "@/lib/commerce/fulfillment";
+import {
+  fulfillCapturedPayment,
+  PaymentMismatchError,
+  PaymentModeMismatchError,
+} from "@/lib/commerce/fulfillment";
 import { resolveCartPricing } from "@/lib/commerce/pricing";
+import { couponCapReached, lockCohortSeats, lockCouponUsage } from "@/lib/commerce/reservations";
+import { liveGrantWhere } from "@/lib/learning/enrollment";
 import { minusBps, applyBps } from "@/lib/money";
 import { getPaymentProvider } from "@/lib/payments";
 import { ActionError, authActionClient, rateLimit } from "@/lib/safe-action";
+import { billingState, gstinSchema, gstStateCodeSchema } from "@/lib/validation/gst";
+
+/** How long an unpaid order holds its cohort seats and coupon use. */
+const ORDER_HOLD_MS = 30 * 60_000;
+/** An unpaid order with less time than this left is not handed back to the buyer. */
+const REUSE_MIN_LEFT_MS = 5 * 60_000;
 
 /**
  * Creates a pending Order (full snapshot) from the active cart and returns the
@@ -24,11 +36,15 @@ export const createCheckout = authActionClient
       couponCode: z.string().max(40).optional(),
       billingName: z.string().max(120).optional(),
       billingPhone: z.string().max(20).optional(),
+      /** The buyer's state is the GST place of supply; without it no tax invoice can be issued. */
+      billingStateCode: gstStateCodeSchema.optional(),
+      billingGstin: gstinSchema.optional(),
     }),
   )
   .action(async ({ parsedInput, ctx }) => {
     const provider = getPaymentProvider();
-    if (!provider.isConfigured()) {
+    const mode = provider.mode();
+    if (!provider.isConfigured() || !mode) {
       throw new ActionError("Payments aren't configured yet (set Razorpay test keys in .env).");
     }
 
@@ -39,36 +55,15 @@ export const createCheckout = authActionClient
     });
     if (pricing.lines.length === 0) throw new ActionError("Your cart is empty.");
     if (pricing.totalMinor <= 0n) throw new ActionError("Total must be greater than zero.");
-
-    // Cohort seats are finite. Check BEFORE creating the payment order — the
-    // fulfillment path runs after money has moved, so refusing there would
-    // strand a paid learner. (Program seats already gate this way.)
-    for (const line of pricing.lines) {
-      if (line.itemType !== "COHORT_SEAT" || !line.cohortId) continue;
-      const cohort = await db.cohort.findUnique({
-        where: { id: line.cohortId },
-        include: { _count: { select: { enrollments: true } } },
-      });
-      if (!cohort) throw new ActionError("That cohort is no longer available.");
-      const blocked = cohortSeatBlocker({
-        status: cohort.status,
-        capacity: cohort.capacity,
-        taken: cohort._count.enrollments,
-        enrollmentClosesAt: cohort.enrollmentClosesAt,
-      });
-      if (blocked === "not-open") {
-        throw new ActionError(`Enrolment for ${cohort.name} isn't open.`);
-      }
-      if (blocked === "closed") {
-        throw new ActionError(`Enrolment for ${cohort.name} has closed.`);
-      }
-      if (blocked === "full") {
-        throw new ActionError(`${cohort.name} is full (${cohort.capacity} seats).`);
-      }
+    // Never charge the full price to someone who asked for a discount.
+    if (parsedInput.couponCode && !pricing.coupon) {
+      throw new ActionError(
+        "That coupon can't be used: it has expired or reached its limit. Remove it to continue.",
+      );
     }
 
-    // Buying a course twice would repoint the enrollment at the new order item
-    // and orphan the first purchase's refund trail — refuse before taking money.
+    // Buying what they already own would take money for nothing — refuse before taking it. A
+    // refunded purchase no longer opens the course, so it can be bought again.
     for (const line of pricing.lines) {
       if (!line.courseId || line.itemType === "PROJECT") continue;
       const owned = await db.enrollment.findFirst({
@@ -76,8 +71,7 @@ export const createCheckout = authActionClient
           userId: ctx.session.user.id,
           courseId: line.courseId,
           cohortId: line.itemType === "COHORT_SEAT" ? (line.cohortId ?? null) : null,
-          status: "ACTIVE",
-          source: "PURCHASE",
+          grants: { some: { source: "PURCHASE", ...liveGrantWhere() } },
         },
         select: { id: true },
       });
@@ -86,7 +80,68 @@ export const createCheckout = authActionClient
 
     const user = await db.user.findUniqueOrThrow({ where: { id: ctx.session.user.id } });
 
+    // Paying again after closing the payment window returns to the same order: a second one would be
+    // refused, because the first still holds the coupon.
+    const reusable = pricing.coupon
+      ? await db.order.findFirst({
+          where: {
+            userId: user.id,
+            status: "PENDING_PAYMENT",
+            expiresAt: { gt: new Date(Date.now() + REUSE_MIN_LEFT_MS) },
+            couponId: pricing.coupon.id,
+            totalMinor: pricing.totalMinor,
+            payments: { some: { status: "CREATED", mode, providerOrderRef: { not: null } } },
+          },
+          orderBy: { createdAt: "desc" },
+          include: { items: true, payments: { where: { status: "CREATED", mode } } },
+        })
+      : null;
+    if (reusable?.payments[0]?.providerOrderRef && sameLines(reusable.items, pricing.lines)) {
+      return {
+        orderId: reusable.id,
+        checkout: provider.checkoutPayload({
+          providerOrderRef: reusable.payments[0].providerOrderRef,
+          amountMinor: reusable.totalMinor,
+          currency: reusable.currency,
+          buyer: { email: user.email, name: user.name, phone: user.phone },
+        }),
+      };
+    }
+
+    const placeOfSupplyStateCode = billingState({
+      gstin: parsedInput.billingGstin,
+      stateCode: parsedInput.billingStateCode,
+    });
     const { order, paymentId } = await db.$transaction(async (tx) => {
+      if (pricing.coupon) {
+        const reached = couponCapReached(await lockCouponUsage(tx, pricing.coupon.id, user.id));
+        if (reached === "user") {
+          throw new ActionError(
+            "You've already used this coupon, or have another unpaid checkout that is using it. Finish that one, or try again in 30 minutes.",
+          );
+        }
+        if (reached) throw new ActionError("That coupon has reached its limit. Remove it to continue.");
+      }
+      // Cohort seats are finite, and refusing after payment would strand a paid learner. In id order,
+      // so two carts holding the same two cohorts cannot deadlock.
+      const cohortIds = pricing.lines
+        .flatMap((l) => (l.itemType === "COHORT_SEAT" && l.cohortId ? [l.cohortId] : []))
+        .sort();
+      for (const cohortId of cohortIds) {
+        const cohort = await lockCohortSeats(tx, cohortId, user.id);
+        if (!cohort) throw new ActionError("That cohort is no longer available.");
+        const blocked = cohortSeatBlocker(cohort);
+        if (blocked === "not-open") {
+          throw new ActionError(`Enrolment for ${cohort.name} isn't open.`);
+        }
+        if (blocked === "closed") {
+          throw new ActionError(`Enrolment for ${cohort.name} has closed.`);
+        }
+        if (blocked === "full") {
+          throw new ActionError(`${cohort.name} is full (${cohort.capacity} seats).`);
+        }
+      }
+
       const order = await tx.order.create({
         data: {
           userId: user.id,
@@ -100,8 +155,11 @@ export const createCheckout = authActionClient
           billingName: parsedInput.billingName ?? user.name,
           billingEmail: user.email,
           billingPhone: parsedInput.billingPhone ?? user.phone,
+          billingGstin: parsedInput.billingGstin,
+          billingStateCode: placeOfSupplyStateCode,
+          placeOfSupplyStateCode,
           placedAt: new Date(),
-          expiresAt: new Date(Date.now() + 30 * 60 * 1000),
+          expiresAt: new Date(Date.now() + ORDER_HOLD_MS),
         },
       });
 
@@ -160,6 +218,7 @@ export const createCheckout = authActionClient
         data: {
           orderId: order.id,
           provider: provider.kind,
+          mode,
           amountMinor: pricing.totalMinor,
           currency: "INR",
           status: "CREATED",
@@ -186,6 +245,27 @@ export const createCheckout = authActionClient
     return { orderId: order.id, checkout: checkout.clientPayload };
   });
 
+type LineKey = {
+  itemType: string;
+  courseId?: string | null;
+  cohortId?: string | null;
+  projectId?: string | null;
+  mentorLevel?: string | null;
+};
+
+/** Whether an unpaid order sells exactly what the cart now holds, at the same line prices. */
+function sameLines(
+  items: Array<LineKey & { totalMinor: bigint }>,
+  lines: Array<LineKey & { netMinor: bigint }>,
+) {
+  const key = (l: LineKey, amount: bigint) =>
+    // A cohort line in the cart also carries its course; the order item does not.
+    `${l.itemType}:${l.projectId ?? l.cohortId ?? l.courseId}:${l.mentorLevel ?? ""}:${amount}`;
+  const ordered = items.map((i) => key(i, i.totalMinor)).sort();
+  const wanted = lines.map((l) => key(l, l.netMinor)).sort();
+  return ordered.length === wanted.length && ordered.every((k, i) => k === wanted[i]);
+}
+
 /**
  * Fast-path confirmation from the browser checkout callback, so the buyer
  * doesn't wait on webhook delivery. The webhook remains the source of truth.
@@ -208,6 +288,8 @@ export const confirmCheckout = authActionClient
   )
   .action(async ({ parsedInput, ctx }) => {
     const provider = getPaymentProvider();
+    const mode = provider.mode();
+    if (!mode) throw new ActionError("Payment verification failed.");
     const valid = provider.verifyCheckoutSignature({
       providerOrderRef: parsedInput.providerOrderRef,
       providerPaymentRef: parsedInput.providerPaymentRef,
@@ -232,6 +314,7 @@ export const confirmCheckout = authActionClient
       result = await fulfillCapturedPayment(
         {
           provider: provider.kind,
+          mode,
           providerOrderRef: parsedInput.providerOrderRef,
           providerPaymentRef: captured.providerPaymentRef,
           paidAmountMinor: providerOrder.amountPaidMinor,
@@ -241,7 +324,7 @@ export const confirmCheckout = authActionClient
         { expectedUserId: ctx.session.user.id },
       );
     } catch (err) {
-      if (err instanceof PaymentMismatchError) {
+      if (err instanceof PaymentMismatchError || err instanceof PaymentModeMismatchError) {
         Sentry.captureException(err, { tags: { area: "checkout" }, extra: err.detail });
         throw new ActionError("Payment verification failed.");
       }

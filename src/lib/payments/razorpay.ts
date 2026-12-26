@@ -128,7 +128,11 @@ export const razorpayProvider: PaymentProvider = {
   kind: "RAZORPAY",
 
   isConfigured() {
-    return Boolean(env.RAZORPAY_KEY_ID && env.RAZORPAY_KEY_SECRET);
+    return Boolean(env.RAZORPAY_KEY_SECRET && razorpayMode(env.RAZORPAY_KEY_ID));
+  },
+
+  mode() {
+    return razorpayMode(env.RAZORPAY_KEY_ID);
   },
 
   async createCheckout(input: CreateCheckoutInput): Promise<CreateCheckoutResult> {
@@ -142,17 +146,21 @@ export const razorpayProvider: PaymentProvider = {
     );
     return {
       providerOrderRef: order.id,
-      clientPayload: {
-        provider: "RAZORPAY",
-        keyId: env.NEXT_PUBLIC_RAZORPAY_KEY_ID ?? env.RAZORPAY_KEY_ID,
-        razorpayOrderId: order.id,
-        amount: Number(input.amountMinor),
-        currency: input.currency,
-        prefill: {
-          email: input.buyer.email,
-          name: input.buyer.name ?? undefined,
-          contact: input.buyer.phone ?? undefined,
-        },
+      clientPayload: razorpayProvider.checkoutPayload({ ...input, providerOrderRef: order.id }),
+    };
+  },
+
+  checkoutPayload(input) {
+    return {
+      provider: "RAZORPAY",
+      keyId: env.NEXT_PUBLIC_RAZORPAY_KEY_ID ?? env.RAZORPAY_KEY_ID,
+      razorpayOrderId: input.providerOrderRef,
+      amount: Number(input.amountMinor),
+      currency: input.currency,
+      prefill: {
+        email: input.buyer.email,
+        name: input.buyer.name ?? undefined,
+        contact: input.buyer.phone ?? undefined,
       },
     };
   },
@@ -217,8 +225,8 @@ export const razorpayProvider: PaymentProvider = {
 // call sites when issue #1 lands.
 
 /**
- * Test and live mode have separate plan ids, and every environment shares one
- * database, so a cached plan id is stored per mode (`PlanProviderRef.mode`).
+ * Test and live mode have separate ids for everything, and every environment shares one
+ * database, so each stored provider reference carries its mode.
  * The mode comes from the key id's documented prefix; the key is never logged.
  */
 export function razorpayMode(keyId: string | undefined): "TEST" | "LIVE" | null {

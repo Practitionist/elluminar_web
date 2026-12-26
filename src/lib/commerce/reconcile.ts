@@ -43,7 +43,8 @@ const RUN_BUDGET_MS = 90_000;
 
 export async function reconcileUnpaidOrders(now = new Date()) {
   const provider = getPaymentProvider();
-  if (!provider.isConfigured()) return { checked: 0, recovered: 0 };
+  const mode = provider.mode();
+  if (!provider.isConfigured() || !mode) return { checked: 0, recovered: 0 };
 
   const ago = (ms: number) => new Date(now.getTime() - ms);
   const groups = await Promise.all(
@@ -51,6 +52,8 @@ export async function reconcileUnpaidOrders(now = new Date()) {
       db.payment.findMany({
         where: {
           provider: provider.kind,
+          // A database shared by test and live deployments holds both; each asks about its own.
+          mode,
           status: "CREATED",
           providerOrderRef: { not: null },
           OR: bands.map((band) => ({
@@ -93,6 +96,7 @@ export async function reconcileUnpaidOrders(now = new Date()) {
       if (!captured) continue;
       const result = await fulfillCapturedPayment({
         provider: provider.kind,
+        mode,
         providerOrderRef,
         providerPaymentRef: captured.providerPaymentRef,
         paidAmountMinor: order.amountPaidMinor,

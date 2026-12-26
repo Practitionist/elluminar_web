@@ -48,7 +48,7 @@ export function RecordPayoutDialog({
             execute({
               ledgerAccountId,
               amountRupees: Number(form.get("amount")),
-              reference: String(form.get("reference") || "") || undefined,
+              reference: String(form.get("reference") ?? ""),
             });
           }}
           className="space-y-4"
@@ -68,7 +68,14 @@ export function RecordPayoutDialog({
           </div>
           <div className="space-y-2">
             <Label htmlFor="reference">Bank/UPI reference</Label>
-            <Input id="reference" name="reference" placeholder="UTR / transaction id" />
+            <Input
+              id="reference"
+              name="reference"
+              placeholder="UTR / transaction id"
+              minLength={4}
+              maxLength={120}
+              required
+            />
           </div>
           <Button type="submit" disabled={isPending} className="w-full">
             {isPending ? "Recording…" : "Record as paid"}

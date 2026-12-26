@@ -2,7 +2,9 @@ import "server-only";
 
 import * as Sentry from "@sentry/nextjs";
 
+import { chargeLine, issueTaxInvoice } from "@/lib/commerce/invoices";
 import { db } from "@/lib/db";
+import { revokeCourseAccess } from "@/lib/learning/access-grants";
 import { postLedgerTransaction } from "@/lib/commerce/ledger";
 import { ledgerKeys, platformChargeRecipe } from "@/lib/commerce/ledger-recipes";
 import { getGstRateBps } from "@/lib/commerce/pricing";
@@ -11,15 +13,14 @@ import { cancelRazorpaySubscription } from "@/lib/payments/razorpay";
 import { isUniqueViolationOn } from "@/lib/prisma-error";
 
 import type { Prisma } from "@/generated/prisma/client";
-import type { SubscriptionStatus } from "@/generated/prisma/enums";
+import type { ProviderMode, SubscriptionStatus } from "@/generated/prisma/enums";
 
 /**
  * Subscription lifecycle (Razorpay Subscriptions). Our Subscription row is the
  * entitlement source of truth; Razorpay events reconcile it.
  *
- * Load-bearing rule: when a subscription lapses, exactly the enrollments with
- * Enrollment.subscriptionId = sub.id are expired (nothing purchased à la carte
- * is ever touched).
+ * Load-bearing rule: when a subscription lapses, exactly its own access grants
+ * end. A purchase, a licence or a programme that also opens a course keeps it open.
  */
 
 type RazorpaySubscriptionEntity = {
@@ -46,17 +47,25 @@ const STATUS_MAP: Record<string, "ACTIVE" | "PAST_DUE" | "PAUSED" | "CANCELLED" 
   expired: "EXPIRED",
 };
 
+/** `mode` is the provider account the event came from; a subscription of the other one is left alone. */
 export async function handleRazorpaySubscriptionEvent(
   eventType: string,
   payload: RazorpayWebhookPayload,
-) {
+  mode: ProviderMode,
+): Promise<"mode-mismatch" | void> {
   const entity = payload.payload?.subscription?.entity;
   if (!entity?.id) return;
 
   const sub = await db.subscription.findFirst({
     where: { provider: "RAZORPAY", providerSubRef: entity.id },
+    include: {
+      user: { select: { name: true } },
+      organization: { select: { displayName: true } },
+      plan: { select: { name: true } },
+    },
   });
   if (!sub) return;
+  if (sub.mode !== mode) return "mode-mismatch";
 
   const period = {
     currentPeriodStart: entity.current_start ? new Date(entity.current_start * 1000) : undefined,
@@ -99,6 +108,7 @@ export async function handleRazorpaySubscriptionEvent(
             data: {
               subscriptionId: sub.id,
               provider: "RAZORPAY",
+              mode,
               providerPaymentRef: paymentRef,
               method: toPaymentMethod(paymentEntity.method),
               amountMinor,
@@ -114,6 +124,17 @@ export async function handleRazorpaySubscriptionEvent(
             paymentId: payment.id,
             subscriptionId: sub.id,
             memo: "Subscription charge",
+          });
+          await issueTaxInvoice(tx, {
+            target: { subscriptionId: sub.id },
+            paymentId: payment.id,
+            currency: "INR",
+            buyer: {
+              name: sub.user?.name ?? sub.organization?.displayName ?? "",
+              gstin: sub.billingGstin,
+              stateCode: sub.billingStateCode,
+            },
+            lines: [chargeLine(`${sub.plan.name} membership`, amountMinor, gstRateBps)],
           });
         })
         .catch((err) => {
@@ -163,10 +184,9 @@ export async function handleRazorpaySubscriptionEvent(
   if (mapped === "CANCELLED" || mapped === "EXPIRED" || mapped === "PAST_DUE") {
     // PAST_DUE keeps access until period end; hard lapse expires it.
     if (mapped !== "PAST_DUE") {
-      await db.enrollment.updateMany({
-        where: { subscriptionId: sub.id, status: "ACTIVE" },
-        data: { status: "EXPIRED", expiresAt: new Date() },
-      });
+      await db.$transaction((tx) =>
+        revokeCourseAccess(tx, { subscriptionId: sub.id }, "SUBSCRIPTION_ENDED"),
+      );
     }
     if (sub.userId) {
       await db.notification

@@ -72,6 +72,21 @@ export const recordLicensePaymentSchema = z.object({
   reference: z.string().trim().min(1).max(120),
 });
 
+export const confirmLicenseValueSchema = z.object({
+  licenseId: z.uuid(),
+  valueRupees: z.number().min(0.01).max(100_000_000),
+});
+
+const staffReason = z.string().trim().min(10, "Say why, in a sentence.").max(500);
+
+export const setCreditAllowanceSchema = z.object({
+  licenseId: z.uuid(),
+  allowanceRupees: z.number().min(0).max(100_000_000),
+  reason: staffReason,
+});
+
+export const activateLicenseSchema = z.object({ licenseId: z.uuid(), reason: staffReason });
+
 export const licenseIdInput = z.object({
   tenantSlug: slugSchema,
   licenseId: z.uuid(),
