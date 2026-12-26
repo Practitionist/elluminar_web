@@ -594,7 +594,9 @@ or waits for the lock and is refused.
 projects page (`decideAppeal`). Accepting is the same grant as `grantReviewRound`, one more in
 `ProjectInstance.extraReviews`, so it adds no price, refund or fee rule: the platform pays the new mentor the
 usual fee of a final marking and the first one keeps theirs. Staff choose the new mentor in the same step,
-and the mentor who gave the FAIL is refused. The work is marked as it was handed in; nothing can be added
+and the mentor who gave the FAIL is refused. A member of staff who gave it can accept its appeal, but not
+decline it. Work with a reviewed step never handed in cannot be appealed: staff can allow another review
+instead. The work is marked as it was handed in; nothing can be added
 meanwhile. While an appeal is open, no other extra review can be allowed.
 
 **Recovery.** A sweeper (`/api/cron/sweep`) retries failed webhook events, finishes refunds left

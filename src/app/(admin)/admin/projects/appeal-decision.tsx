@@ -21,9 +21,12 @@ import { MentorSelect, type MentorOption } from "./mentor-select";
 export function AppealDecision({
   appealId,
   mentors,
+  gaveTheMarking,
 }: {
   appealId: string;
   mentors: MentorOption[];
+  /** This person gave the marking that is appealed, so they can only accept. */
+  gaveTheMarking: boolean;
 }) {
   const [open, setOpen] = useState<"accept" | "decline" | null>(null);
   const [mentorId, setMentorId] = useState("");
@@ -60,38 +63,46 @@ export function AppealDecision({
           </div>
         </DialogContent>
       </Dialog>
-      <Dialog open={open === "decline"} onOpenChange={(o) => setOpen(o ? "decline" : null)}>
-        <DialogTrigger
-          render={
-            <Button size="sm" variant="outline">
-              Decline
-            </Button>
-          }
-        />
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>Decline the appeal</DialogTitle>
-          </DialogHeader>
-          <form
-            className="space-y-4"
-            onSubmit={(e) => {
-              e.preventDefault();
-              const note = String(new FormData(e.currentTarget).get("note") ?? "").trim();
-              if (note.length < 20) {
-                toast.error("Explain the decision in a sentence or two.");
-                return;
-              }
-              execute({ decision: "DECLINED", appealId, note });
-            }}
-          >
-            <Label htmlFor={`note-${appealId}`}>Why the marking stands. The student reads this.</Label>
-            <Textarea id={`note-${appealId}`} name="note" rows={4} maxLength={3000} required />
-            <Button type="submit" className="w-full" disabled={isPending}>
-              {isPending ? "Saving…" : "Decline the appeal"}
-            </Button>
-          </form>
-        </DialogContent>
-      </Dialog>
+      {gaveTheMarking ? (
+        <p className="text-muted-foreground w-full text-xs">
+          You gave this final marking, so you can accept the appeal but not decline it.
+        </p>
+      ) : (
+        <Dialog open={open === "decline"} onOpenChange={(o) => setOpen(o ? "decline" : null)}>
+          <DialogTrigger
+            render={
+              <Button size="sm" variant="outline">
+                Decline
+              </Button>
+            }
+          />
+          <DialogContent className="sm:max-w-md">
+            <DialogHeader>
+              <DialogTitle>Decline the appeal</DialogTitle>
+            </DialogHeader>
+            <form
+              className="space-y-4"
+              onSubmit={(e) => {
+                e.preventDefault();
+                const note = String(new FormData(e.currentTarget).get("note") ?? "").trim();
+                if (note.length < 20) {
+                  toast.error("Explain the decision in a sentence or two.");
+                  return;
+                }
+                execute({ decision: "DECLINED", appealId, note });
+              }}
+            >
+              <Label htmlFor={`note-${appealId}`}>
+                Why the marking stands. The student reads this.
+              </Label>
+              <Textarea id={`note-${appealId}`} name="note" rows={4} maxLength={3000} required />
+              <Button type="submit" className="w-full" disabled={isPending}>
+                {isPending ? "Saving…" : "Decline the appeal"}
+              </Button>
+            </form>
+          </DialogContent>
+        </Dialog>
+      )}
     </div>
   );
 }
