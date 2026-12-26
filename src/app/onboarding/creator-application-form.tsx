@@ -28,7 +28,7 @@ export function CreatorApplicationForm() {
 
   const { execute, isPending } = useAction(applyAsCreator, {
     onSuccess({ data }) {
-      toast.success("Application submitted — your school is under review.");
+      toast.success("Application submitted — your studio is under review.");
       router.push(`/studio/${data?.tenantSlug}`);
     },
     onError({ error }) {
@@ -56,7 +56,7 @@ export function CreatorApplicationForm() {
       <CardContent>
         <form onSubmit={onSubmit} className="space-y-5">
           <div className="space-y-2">
-            <Label htmlFor="name">School / brand name</Label>
+            <Label htmlFor="name">Studio name</Label>
             <Input
               id="name"
               name="name"
@@ -103,7 +103,7 @@ export function CreatorApplicationForm() {
             {isPending ? "Submitting…" : "Submit application"}
           </Button>
           <p className="text-xs text-muted-foreground">
-            You can author content immediately; publishing to the marketplace
+            You can create content immediately; publishing to the catalogue
             unlocks once your application is approved.
           </p>
         </form>

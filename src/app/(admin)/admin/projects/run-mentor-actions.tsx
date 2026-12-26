@@ -171,7 +171,7 @@ export function MarkUnavailableDialog({ projectInstanceId }: { projectInstanceId
         <div className="space-y-4">
           <ReasonSelect value={reason} onChange={setReason} />
           <p className="text-muted-foreground text-xs">
-            The learner is told now, and their wait counts from now. After 7 days without a new
+            The student is told now, and their wait counts from now. After 7 days without a new
             mentor they may choose a full refund. This can&apos;t be undone; assign a mentor to end
             it.
           </p>
@@ -200,7 +200,7 @@ export function WithdrawButton({ projectInstanceId }: { projectInstanceId: strin
       variant="ghost"
       disabled={isPending}
       onClick={() => {
-        if (window.confirm("Withdraw this learner from the project? This can't be undone.")) {
+        if (window.confirm("Withdraw this student from the project? This can't be undone.")) {
           execute({ projectInstanceId });
         }
       }}

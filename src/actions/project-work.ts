@@ -331,7 +331,7 @@ export const reviewMilestoneSubmission = authActionClient
       );
       if (await hasOpenRefund(tx, review.projectInstance.orderItemId)) {
         throw new ActionError(
-          "The learner has a refund open for this project. It must be decided before you review more work.",
+          "The student has a refund open for this project. It must be decided before you review more work.",
         );
       }
       await requireOpenForWork(tx, review.projectInstanceId);
@@ -513,7 +513,7 @@ export const finalizeProjectInstance = authActionClient
         if (moved.count !== 1) throw new ActionError("This project is already finalized.");
         if (await hasOpenRefund(tx, instance.orderItemId)) {
           throw new ActionError(
-            "The learner has a refund open for this project. It must be decided before a final verdict.",
+            "The student has a refund open for this project. It must be decided before a final verdict.",
           );
         }
         await requireOpenForWork(tx, instance.id);

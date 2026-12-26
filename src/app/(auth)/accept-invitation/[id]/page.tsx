@@ -40,7 +40,7 @@ export default function AcceptInvitationPage() {
     <Card className="rounded-3xl border border-border ring-0 [--card-spacing:--spacing(6)]">
       <CardHeader>
         <CardTitle className="font-display text-2xl font-medium tracking-tight">
-          Join organization
+          Join organisation
         </CardTitle>
         <CardDescription>
           You&apos;ve been invited to collaborate. Accept to join the team.

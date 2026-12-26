@@ -157,7 +157,7 @@ export function CourseSettingsForm({
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="MARKETPLACE">Marketplace + storefront</SelectItem>
+              <SelectItem value="MARKETPLACE">Catalogue + storefront</SelectItem>
               <SelectItem value="TENANT_ONLY">Storefront only</SelectItem>
               <SelectItem value="PRIVATE">Private (link/roster only)</SelectItem>
             </SelectContent>

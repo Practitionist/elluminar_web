@@ -152,7 +152,7 @@ export default async function AdminProjectsPage() {
             <TableHeader>
               <TableRow>
                 <TableHead className={HEAD}>Project</TableHead>
-                <TableHead className={HEAD}>Learner</TableHead>
+                <TableHead className={HEAD}>Student</TableHead>
                 <TableHead className={HEAD}>Status</TableHead>
                 <TableHead className={HEAD}>Mentor</TableHead>
                 <TableHead className={HEAD}>Requested level</TableHead>

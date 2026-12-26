@@ -265,7 +265,7 @@ export const submitProjectForReview = editorClient
   .action(async ({ parsedInput, ctx }) => {
     const project = await assertProjectInTenant(parsedInput.projectId, ctx.tenant.id);
     if (ctx.tenant.status !== "APPROVED") {
-      throw new ActionError("Your school must be approved before publishing.");
+      throw new ActionError("Your studio must be approved before publishing.");
     }
     const [steps, criteria, prices] = await Promise.all([
       db.milestone.findMany({ where: { projectId: project.id, version: project.stepsVersion } }),

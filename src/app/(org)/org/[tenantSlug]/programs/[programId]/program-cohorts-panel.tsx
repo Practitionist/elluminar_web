@@ -187,10 +187,10 @@ function EnrollSeatsDialog({
   const [selected, setSelected] = useState<string[]>([]);
   const { execute, isPending } = useAction(bulkEnrollSeats, {
     onSuccess({ data }) {
-      toast.success(`Enrolled ${data?.enrolled ?? 0} learners — courses & capstones fanned out.`);
+      toast.success(`Enrolled ${data?.enrolled ?? 0} students — courses & capstones fanned out.`);
       if (data?.comingSoon.length) {
         toast.warning(
-          `Not included, because it isn't available yet: ${data.comingSoon.join(", ")}. Enroll the same learners again once it is.`,
+          `Not included, because it isn't available yet: ${data.comingSoon.join(", ")}. Enroll the same students again once it is.`,
           { duration: 12_000 },
         );
       }
@@ -253,7 +253,7 @@ function EnrollSeatsDialog({
           </Button>
         </div>
         <p className="text-xs text-muted-foreground">
-          Idempotent: re-enrolling the same learners never duplicates their
+          Idempotent: re-enrolling the same students never duplicates their
           courses or capstones.
         </p>
       </DialogContent>
@@ -294,7 +294,7 @@ function MoveSeatDialog({
       />
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>Move a learner to this cohort</DialogTitle>
+          <DialogTitle>Move a student to this cohort</DialogTitle>
         </DialogHeader>
         <div className="max-h-64 space-y-1 overflow-y-auto rounded-xl border border-border p-2">
           {seats.map((s) => (
@@ -318,7 +318,7 @@ function MoveSeatDialog({
           ))}
         </div>
         <p className="text-xs text-muted-foreground">
-          The learner keeps their projects, course access and progress.
+          The student keeps their projects, course access and progress.
         </p>
       </DialogContent>
     </Dialog>

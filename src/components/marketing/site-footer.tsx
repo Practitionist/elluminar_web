@@ -18,7 +18,7 @@ const COLUMNS: { title: string; links: [string, string][]; extra?: ReactNode }[]
   {
     title: "Company",
     links: [
-      ["Become a creator", "/onboarding"],
+      ["Become an instructor", "/onboarding"],
       ["Contact us", "/contact"],
       ["Sign in", "/sign-in"],
       ["Get started", "/sign-up"],

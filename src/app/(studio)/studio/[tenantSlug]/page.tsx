@@ -60,7 +60,7 @@ export default async function StudioOverviewPage({
   const steps = [
     "Create a course and add sections, lessons, and a quiz.",
     "Set a price (self-paced, and per-cohort if you run live).",
-    "Submit for review — approved schools appear in the marketplace.",
+    "Submit for review — once your studio is approved, published courses appear in the catalogue.",
     "Optionally author a mentor-guided project with a rubric.",
   ];
 

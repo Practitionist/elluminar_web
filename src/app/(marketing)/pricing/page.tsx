@@ -5,7 +5,7 @@ import { getActiveSubscriptionWithPlan } from "@/lib/commerce/entitlements";
 import { getGstRateBps } from "@/lib/commerce/pricing";
 import { PROJECT_REFUND_TERMS } from "@/lib/commerce/refund-terms";
 import { db } from "@/lib/db";
-import { planHighlights } from "@/lib/marketing/plan-highlights";
+import { planDisplayName, planHighlights } from "@/lib/marketing/plan-highlights";
 import { formatMoney } from "@/lib/money";
 import { learnerEntitlementsFromPlan } from "@/lib/validation/entitlements";
 import Link from "next/link";
@@ -90,7 +90,7 @@ export default async function PricingPage() {
     const ent = learnerEntitlementsFromPlan(plan);
     return {
       code: plan.code,
-      name: plan.name,
+      name: planDisplayName(plan.name),
       tagline: plan.tagline,
       monthly: monthly ? formatMoney(monthly.amountMinor) : null,
       annualTotal: annual ? formatMoney(annual.amountMinor) : null,

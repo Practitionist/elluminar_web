@@ -60,7 +60,7 @@ const PLANS: Plan[] = [
   },
   {
     code: "MENTOR",
-    name: "Mentor",
+    name: "Practice",
     icon: Sparkles,
     tagline: "Practice with feedback",
     price: "Launching soon",
@@ -86,7 +86,7 @@ const PLANS: Plan[] = [
     href: "/pricing",
     includesLabel: "For the long run",
     features: [
-      "Everything in Mentor",
+      "Everything in Practice",
       "Planned: courses and projects in sequence",
       "Planned: a portfolio page you can share",
     ],

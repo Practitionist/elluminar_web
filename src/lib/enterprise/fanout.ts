@@ -28,8 +28,8 @@ export class SeatEnrolledElsewhereError extends Error {
   constructor(readonly seatIds: string[]) {
     super(
       seatIds.length === 1
-        ? "One of these learners is already in another cohort of this program. Move them instead of enrolling them again."
-        : `${seatIds.length} of these learners are already in another cohort of this program. Move them instead of enrolling them again.`,
+        ? "One of these students is already in another cohort of this program. Move them instead of enrolling them again."
+        : `${seatIds.length} of these students are already in another cohort of this program. Move them instead of enrolling them again.`,
     );
     this.name = "SeatEnrolledElsewhereError";
   }
@@ -200,7 +200,7 @@ export async function moveSeatToProgramCohort(input: {
       where: { id: seatId, organizationId, status: "ACTIVATED", license: { status: "ACTIVE" } },
       select: { licenseId: true },
     });
-    if (!seat) throw new CohortMoveError("Pick a learner with an active seat.");
+    if (!seat) throw new CohortMoveError("Pick a student with an active seat.");
     await lockLicenses(tx, [seat.licenseId]);
     const target = await tx.programCohort.findFirst({
       where: { id: programCohortId, organizationId },
@@ -217,10 +217,10 @@ export async function moveSeatToProgramCohort(input: {
       select: { id: true, userId: true, programCohortId: true },
     });
     if (!enrollment) {
-      throw new CohortMoveError("This learner has no unfinished enrolment in this program to move.");
+      throw new CohortMoveError("This student has no unfinished enrolment in this program to move.");
     }
     if (enrollment.programCohortId === programCohortId) {
-      throw new CohortMoveError("This learner is already in that cohort.");
+      throw new CohortMoveError("This student is already in that cohort.");
     }
     // Only the cohort that gains a person is counted, so only it is locked.
     const { capacity } = await lockProgramCohort(tx, programCohortId);
@@ -228,7 +228,7 @@ export async function moveSeatToProgramCohort(input: {
     const taken = await tx.programEnrollment.count({
       where: { programCohortId, userId: enrollment.userId },
     });
-    if (taken > 0) throw new CohortMoveError("This learner already has a place in that cohort.");
+    if (taken > 0) throw new CohortMoveError("This student already has a place in that cohort.");
     const moved = await tx.programEnrollment.updateMany({
       where: {
         id: enrollment.id,

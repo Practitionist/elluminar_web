@@ -141,7 +141,7 @@ export function tenantActionClient(
 ) {
   return authActionClient.use(async ({ next, clientInput, ctx }) => {
     const tenantSlug = (clientInput as { tenantSlug?: string })?.tenantSlug;
-    if (!tenantSlug) throw new ActionError("Missing tenant.");
+    if (!tenantSlug) throw new ActionError("Missing organisation.");
     const access = await resolveTenantAccess(ctx.session, tenantSlug, {
       allowedRoles,
       allowedTypes,

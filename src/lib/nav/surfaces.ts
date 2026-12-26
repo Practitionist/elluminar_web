@@ -47,7 +47,7 @@ export const getAccessibleSurfaces = cache(
     });
 
     if (hasCreator) {
-      surfaces.push({ href: "/studio", label: "Creator studio", icon: "studio" });
+      surfaces.push({ href: "/studio", label: "Studio", icon: "studio" });
     } else if (isAdmin) {
       const t = await db.organization.findFirst({
         where: { type: "CREATOR", status: "APPROVED" },
@@ -55,7 +55,7 @@ export const getAccessibleSurfaces = cache(
       });
       surfaces.push({
         href: t ? `/studio/${t.slug}` : "/studio",
-        label: "Creator studio",
+        label: "Studio",
         icon: "studio",
       });
     }

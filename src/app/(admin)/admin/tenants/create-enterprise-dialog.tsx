@@ -33,7 +33,7 @@ export function CreateEnterpriseDialog() {
 
   const { execute, isPending } = useAction(adminCreateEnterpriseTenant, {
     onSuccess({ data }) {
-      toast.success(`Tenant created — owner invitation sent. Portal: /org/${data?.tenantSlug}`);
+      toast.success(`Organisation created — owner invitation sent. Portal: /org/${data?.tenantSlug}`);
       setOpen(false);
     },
     onError: ({ error }) =>
@@ -42,10 +42,10 @@ export function CreateEnterpriseDialog() {
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger render={<Button>+ New enterprise tenant</Button>} />
+      <DialogTrigger render={<Button>+ New organisation</Button>} />
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>Create enterprise/university tenant (sales-led)</DialogTitle>
+          <DialogTitle>Create a company or college (sales-led)</DialogTitle>
         </DialogHeader>
         <form
           onSubmit={(e) => {
@@ -62,7 +62,7 @@ export function CreateEnterpriseDialog() {
           className="space-y-4"
         >
           <div className="space-y-2">
-            <Label htmlFor="name">Organization name</Label>
+            <Label htmlFor="name">Organisation name</Label>
             <Input
               id="name"
               name="name"
@@ -83,7 +83,7 @@ export function CreateEnterpriseDialog() {
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="ENTERPRISE">Company</SelectItem>
-                  <SelectItem value="UNIVERSITY">University</SelectItem>
+                  <SelectItem value="UNIVERSITY">College</SelectItem>
                 </SelectContent>
               </Select>
             </div>

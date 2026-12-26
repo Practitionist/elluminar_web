@@ -57,7 +57,7 @@ export default async function ModerationPage() {
                     Course
                   </TableHead>
                   <TableHead className="text-xs font-bold uppercase text-muted-foreground">
-                    School
+                    Studio
                   </TableHead>
                   <TableHead className="text-xs font-bold uppercase text-muted-foreground">
                     Lessons
@@ -111,7 +111,7 @@ export default async function ModerationPage() {
                     Project
                   </TableHead>
                   <TableHead className="text-xs font-bold uppercase text-muted-foreground">
-                    School
+                    Studio
                   </TableHead>
                   <TableHead className="text-xs font-bold uppercase text-muted-foreground">
                     Steps

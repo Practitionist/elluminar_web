@@ -83,7 +83,7 @@ export async function generateReport(reportExportId: string) {
         },
       });
       csv = toCsv(
-        ["Learner", "Email", "Program", "Cohort", "Status", "Completed at", "Items detail"],
+        ["Student", "Email", "Program", "Cohort", "Status", "Completed at", "Items detail"],
         enrollments.map((pe) => [
           pe.user.name,
           pe.user.email,
@@ -118,7 +118,7 @@ export async function generateReport(reportExportId: string) {
         orderBy: { lastActivityAt: { sort: "desc", nulls: "last" } },
       });
       csv = toCsv(
-        ["Learner", "Email", "Course", "Source", "Progress %", "Last activity", "Status"],
+        ["Student", "Email", "Course", "Source", "Progress %", "Last activity", "Status"],
         enrollments.map((e) => [
           e.user.name,
           e.user.email,

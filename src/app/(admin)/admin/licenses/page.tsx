@@ -14,7 +14,7 @@ import { formatMoney } from "@/lib/money";
 
 import { LicenseAdminButtons } from "./license-admin-buttons";
 
-export const metadata = { title: "Enterprise licenses" };
+export const metadata = { title: "Organisation licenses" };
 
 const LICENSE_STATUS_TONE: Record<string, PillTone> = {
   DRAFT: "distinction",
@@ -41,7 +41,7 @@ export default async function AdminLicensesPage() {
     <div className="space-y-6">
       <div>
         <h1 className="font-display text-2xl font-medium tracking-tight sm:text-3xl">
-          Enterprise licenses
+          Organisation licenses
         </h1>
         <p className="mt-1 text-sm text-muted-foreground">
           Confirm what a contract is worth, then record its payments: a draft
@@ -54,7 +54,7 @@ export default async function AdminLicensesPage() {
           <TableHeader>
             <TableRow>
               <TableHead className="text-xs font-bold uppercase text-muted-foreground">
-                Organization
+                Organisation
               </TableHead>
               <TableHead className="text-xs font-bold uppercase text-muted-foreground">
                 Kind
