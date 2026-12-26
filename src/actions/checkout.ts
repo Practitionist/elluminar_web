@@ -272,17 +272,23 @@ type LineKey = {
   projectId?: string | null;
   mentorLevel?: string | null;
 };
+/** The review number changes only together with the steps version. */
+type ProjectTerms = {
+  stepsVersion?: number | null;
+  rubricId?: string | null;
+  brief?: string | null;
+};
 
-/** Whether an unpaid order sells exactly what the cart now holds, at the same line prices. */
+/** Whether an unpaid order sells exactly what the cart now holds, at the same line prices and terms. */
 function sameLines(
-  items: Array<LineKey & { totalMinor: bigint }>,
-  lines: Array<LineKey & { netMinor: bigint }>,
+  items: Array<LineKey & ProjectTerms & { totalMinor: bigint }>,
+  lines: Array<LineKey & { netMinor: bigint; projectTerms?: ProjectTerms }>,
 ) {
-  const key = (l: LineKey, amount: bigint) =>
+  const key = (l: LineKey, amount: bigint, terms?: ProjectTerms) =>
     // A cohort line in the cart also carries its course; the order item does not.
-    `${l.itemType}:${l.projectId ?? l.cohortId ?? l.courseId}:${l.mentorLevel ?? ""}:${amount}`;
-  const ordered = items.map((i) => key(i, i.totalMinor)).sort();
-  const wanted = lines.map((l) => key(l, l.netMinor)).sort();
+    `${l.itemType}:${l.projectId ?? l.cohortId ?? l.courseId}:${l.mentorLevel ?? ""}:${amount}:${terms?.stepsVersion ?? ""}:${terms?.rubricId ?? ""}:${terms?.brief ?? ""}`;
+  const ordered = items.map((i) => key(i, i.totalMinor, i)).sort();
+  const wanted = lines.map((l) => key(l, l.netMinor, l.projectTerms)).sort();
   return ordered.length === wanted.length && ordered.every((k, i) => k === wanted[i]);
 }
 

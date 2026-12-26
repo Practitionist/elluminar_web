@@ -119,6 +119,9 @@ export const updateProjectBasics = editorClient
     return { ok: true };
   });
 
+/** Saving a long project writes many rows, and the database is a network hop away. */
+const EDIT_TX_OPTIONS = { timeout: 15_000, maxWait: 5_000 };
+
 const EDITED_MEANWHILE = "This project was changed in another window. Reload the page and try again.";
 
 /**
@@ -183,7 +186,7 @@ export const saveProjectSteps = editorClient
         });
       }
       await backToDraft(tx, { id: projectId, organizationId }, ctx.session.user.id);
-    });
+    }, EDIT_TX_OPTIONS);
     revalidatePath(`/studio/${ctx.tenant.slug}/projects/${projectId}`);
     return { ok: true };
   });
@@ -229,7 +232,7 @@ export const saveMarkingGuide = editorClient
       });
       if (count !== 1) throw new ActionError(EDITED_MEANWHILE);
       await backToDraft(tx, { id: projectId, organizationId }, ctx.session.user.id);
-    });
+    }, EDIT_TX_OPTIONS);
     revalidatePath(`/studio/${ctx.tenant.slug}/projects/${projectId}`);
     return { ok: true };
   });
@@ -305,24 +308,36 @@ export const reviewProject = adminActionClient
     z.object({
       projectId: z.uuid(),
       decision: z.enum(["PUBLISHED", "DRAFT"]),
+      /** What staff were looking at. The decision is about exactly this, so any change since refuses it. */
+      seen: z.object({
+        stepsVersion: z.number().int(),
+        rubricId: z.uuid(),
+        includedReviews: z.number().int(),
+        /** Covers the project's own fields, the title and the brief among them. */
+        updatedAt: z.coerce.date(),
+      }),
     }),
   )
   .action(async ({ parsedInput, ctx }) => {
     const project = await db.project.findUnique({ where: { id: parsedInput.projectId } });
     if (!project) throw new ActionError("Project not found.");
-    // An author's edit takes the project back to DRAFT, so an old page cannot approve what nobody read.
     if (parsedInput.decision === "PUBLISHED" && project.status !== "IN_REVIEW") {
       throw new ActionError("This project isn't waiting for approval. Reload the page.");
     }
     await db.$transaction(async (tx) => {
       const { count } = await tx.project.updateMany({
-        where: { id: project.id, status: project.status },
+        where: { id: project.id, status: project.status, ...parsedInput.seen },
         data: {
           status: parsedInput.decision,
+          ...(parsedInput.decision === "PUBLISHED"
+            ? { approvedReviews: parsedInput.seen.includedReviews }
+            : {}),
           publishedAt: parsedInput.decision === "PUBLISHED" ? new Date() : project.publishedAt,
         },
       });
-      if (count !== 1) throw new ActionError("The project changed meanwhile. Reload and retry.");
+      if (count !== 1) throw new ActionError(
+          "The author changed this project after you opened the page. Reload it and read it again.",
+        );
       await writeAudit(tx, {
         actorUserId: ctx.session.user.id,
         actorKind: "ADMIN",

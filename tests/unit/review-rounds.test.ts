@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  attemptsAllowed,
   isStepDone,
   reviewPlan,
   runTerms,
@@ -100,6 +101,12 @@ describe("reviewPlan", () => {
 });
 
 describe("the steps of a run", () => {
+  it("every review staff allow gives more attempts too", () => {
+    expect([0, 1, 2].map((extraReviews) => attemptsAllowed({ extraReviews }))).toEqual([
+      20, 40, 60,
+    ]);
+  });
+
   it("a step is done once approved, ticked off or handed in for the final marking", () => {
     expect(isStepDone(step("a", true))).toBe(false);
     expect(isStepDone(step("a", true, "IN_REVIEW"))).toBe(false);
@@ -122,9 +129,9 @@ describe("the steps of a run", () => {
 
   it("a run takes what was sold, not what the project became since", () => {
     const now = { stepsVersion: 5, rubricId: "new", includedReviews: 9, brief: "b" };
-    const sold = { stepsVersion: 2, rubricId: "old", includedReviews: 2 };
-    expect(runTerms(now, sold)).toEqual({ ...sold, brief: "b" });
-    const none = { stepsVersion: null, rubricId: null, includedReviews: null };
+    const sold = { stepsVersion: 2, rubricId: "old", includedReviews: 2, brief: "as sold" };
+    expect(runTerms(now, sold)).toEqual(sold);
+    const none = { stepsVersion: null, rubricId: null, includedReviews: null, brief: null };
     expect(runTerms(now, none)).toEqual(now);
   });
 });

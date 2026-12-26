@@ -18,7 +18,7 @@ import {
   vacantSince,
   workNotOpenReason,
 } from "@/lib/learning/project-runs";
-import { isStepDone, loadRunProgress } from "@/lib/learning/review-rounds";
+import { attemptsAllowed, isStepDone, loadRunProgress } from "@/lib/learning/review-rounds";
 import { isStorageConfigured } from "@/lib/storage";
 import { parseUuidParam } from "@/lib/route-params";
 
@@ -257,6 +257,9 @@ export default async function ProjectWorkspacePage({
                   : "handed in for the final marking"
                 : status.toLowerCase().replace(/_/g, " ");
             const reviewNext = plan.canReview(m.id);
+            const canHandIn =
+              (selfCheck ? canSelfCheck : canSubmit) && latest?.status !== "APPROVED";
+            const outOfAttempts = (latest?.attemptNo ?? 0) >= attemptsAllowed(instance);
             return (
               <div key={m.id} className="border-border bg-card rounded-2xl border p-5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -298,7 +301,13 @@ export default async function ProjectWorkspacePage({
                     ))}
                   </div>
                 )}
-                {(selfCheck ? canSelfCheck : canSubmit) && latest?.status !== "APPROVED" && (
+                {canHandIn && outOfAttempts && (
+                  <p className="mt-3 text-sm">
+                    You&apos;ve handed in this step as often as you can. If you need to change it,
+                    contact support.
+                  </p>
+                )}
+                {canHandIn && !outOfAttempts && (
                   <div className="mt-3 space-y-2">
                     <p className="text-muted-foreground text-xs">
                       {selfCheck

@@ -25,6 +25,7 @@ import {
 } from "@/lib/learning/mentor-assignments";
 import {
   DAY_MS,
+  dueDateAfterReopening,
   endRunWork,
   hasOpenRefund,
   isStartedRun,
@@ -783,6 +784,7 @@ export const grantReviewRound = adminActionClient
         throw new ActionError("No step is waiting for another review.");
       }
 
+      const reopenedDueAt = dueDateAfterReopening(run, now);
       const allowed = await tx.projectInstance.updateMany({
         where: { id: run.id, status: run.status, extraReviews: run.extraReviews },
         data: {
@@ -792,13 +794,7 @@ export const grantReviewRound = adminActionClient
                 status: "CHANGES_REQUESTED",
                 completedAt: null,
                 finalScoreBps: null,
-                // The days since the verdict are not the student's.
-                dueAt:
-                  run.dueAt && run.completedAt
-                    ? new Date(
-                        run.dueAt.getTime() + vacancyDays(run.completedAt, now) * DAY_MS,
-                      )
-                    : run.dueAt,
+                dueAt: reopenedDueAt,
               }
             : {}),
         },
@@ -846,7 +842,7 @@ export const grantReviewRound = adminActionClient
           category: "PROJECT",
           title: "You have one more mentor review",
           body: failed
-            ? `“${run.project.title}” is open again. Fix the work, hand in the steps your mentor reviews, and your mentor will mark it once more.`
+            ? `“${run.project.title}” is open again. Fix the work, hand in the steps your mentor reviews, and your mentor will mark it once more. It is now due on ${formatIstDate(reopenedDueAt)}.`
             : `You can hand in a step of “${run.project.title}” for one more review.`,
           actionUrl: `/learn/projects/${projectInstanceId}`,
         },

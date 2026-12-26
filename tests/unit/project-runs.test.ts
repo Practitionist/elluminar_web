@@ -6,6 +6,7 @@ import {
   vacancyIsOverdue,
   vacantSince,
   type RunState,
+  dueDateAfterReopening,
   failNotAllowedReason,
   workNotOpenReason,
 } from "@/lib/learning/project-runs";
@@ -49,6 +50,22 @@ describe("vacantSince", () => {
     for (const status of ["PASSED", "FAILED", "WITHDRAWN", "REFUNDED"] as const) {
       expect(vacantSince(run({ status, mentorAssignments: [mentor(daysAgo(9))] }))).toBeNull();
     }
+  });
+});
+
+describe("dueDateAfterReopening", () => {
+  const inDays = (days: number) => daysAgo(-days);
+
+  it("gives at least 14 days, also to a run that was long overdue or had no due date", () => {
+    const completedAt = daysAgo(3);
+    expect(dueDateAfterReopening({ dueAt: daysAgo(30), completedAt }, NOW)).toEqual(inDays(14));
+    expect(dueDateAfterReopening({ dueAt: null, completedAt }, NOW)).toEqual(inDays(14));
+    expect(dueDateAfterReopening({ dueAt: inDays(13), completedAt: NOW }, NOW)).toEqual(inDays(14));
+  });
+
+  it("keeps a later date, moved by the days since the verdict", () => {
+    const run = { dueAt: inDays(20), completedAt: daysAgo(3) };
+    expect(dueDateAfterReopening(run, NOW)).toEqual(inDays(23));
   });
 });
 

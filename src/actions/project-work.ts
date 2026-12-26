@@ -18,9 +18,9 @@ import {
   workNotOpenReason,
 } from "@/lib/learning/project-runs";
 import {
+  attemptsAllowed,
   isStepDone,
   loadRunProgress,
-  MAX_ATTEMPTS_PER_STEP,
   type RunStep,
 } from "@/lib/learning/review-rounds";
 import { currentVerdictWhere } from "@/lib/learning/verdict";
@@ -135,8 +135,10 @@ export const submitMilestone = authActionClient
         throw new ActionError("This step is already approved, so it can't be submitted again.");
       }
       const attemptNo = (latest?.attemptNo ?? 0) + 1;
-      if (attemptNo > MAX_ATTEMPTS_PER_STEP) {
-        throw new ActionError("You've handed in this step too many times. Contact support.");
+      if (attemptNo > attemptsAllowed(run)) {
+        throw new ActionError(
+          "You've handed in this step as often as you can. Contact support: our team can allow one more review, and with it more attempts.",
+        );
       }
       const { steps, plan } = await loadRunProgress(tx, run);
       const forReview = !selfCheck && plan.canReview(milestone.id);
@@ -448,6 +450,21 @@ async function passBlocker(
   if (missing.length > 0) {
     return `These steps are not approved or handed in for the final marking yet: ${missing.map((s) => s.title).join(", ")}.`;
   }
+
+  // A run can have only self-checks, and those need no work attached.
+  const handedIn = await tx.milestoneSubmission.count({
+    where: {
+      projectInstanceId: run.id,
+      OR: [
+        { milestone: { isReviewCheckpoint: true } },
+        { notes: { not: null } },
+        { repoUrl: { not: null } },
+        { artifactUrl: { not: null } },
+        { files: { some: {} } },
+      ],
+    },
+  });
+  if (handedIn === 0) return "Nothing has been handed in yet, so there is nothing to pass.";
 
   // The credential says a live defense was passed, so one must have been: the current verdict of a
   // DEFENSE review, after any appeal, is PASS.

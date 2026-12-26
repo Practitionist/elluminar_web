@@ -12,10 +12,13 @@ import {
   saveMarkingGuide,
   saveProjectSteps,
   submitProjectForReview,
+  updateProjectBasics,
 } from "@/actions/projects";
+import { bulkEnrollSeats } from "@/actions/program";
 import { decideRefund, requestRefund } from "@/actions/refunds";
 import type { Prisma } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
+import { licencesFacingMoreReviews } from "@/lib/enterprise/project-licences";
 
 import { deliverWebhook } from "./support/checkout";
 import { fakeProvider } from "./support/fake-provider";
@@ -232,6 +235,50 @@ describe("the reviews a project includes", () => {
     expect(await feesPaid()).toBe(3);
   });
 
+  it("a run opened again long after its due date cannot be failed again at once", async () => {
+    const ctx = await running({ dueAt: new Date(Date.now() - 30 * DAY) });
+    await submit(ctx);
+    expect((await verdict(ctx, "FAIL"))?.serverError).toBeUndefined();
+    expect((await grant(ctx, 0))?.serverError).toBeUndefined();
+    const { dueAt } = await reload(ctx);
+    expect(dueAt!.getTime()).toBeGreaterThan(Date.now() + 13.9 * DAY);
+    expect((await verdict(ctx, "FAIL"))?.serverError).toContain("not finished yet");
+    expect(await feesPaid()).toBe(1);
+  });
+
+  it("a review staff allow also gives more attempts at a step", async () => {
+    const ctx = await running();
+    await submit(ctx);
+    await review(ctx, "CHANGES_REQUESTED");
+    await db.milestoneSubmission.create({
+      data: {
+        projectInstanceId: ctx.instance.id,
+        projectId: ctx.project.id,
+        milestoneId: ctx.milestone.id,
+        attemptNo: 20,
+        status: "SUBMITTED",
+      },
+    });
+    expect((await submit(ctx))?.serverError).toContain("as often as you can");
+    expect((await grant(ctx, 0))?.serverError).toBeUndefined();
+    expect((await submit(ctx))?.data?.inReview).toBe(true);
+  });
+
+  it("nobody passes with nothing handed in, also when every step is a self-check", async () => {
+    const ctx = await running();
+    expect((await verdict(ctx, "PASS"))?.serverError).toContain("not approved or handed in");
+    await db.milestone.update({
+      where: { id: ctx.milestone.id },
+      data: { isReviewCheckpoint: false },
+    });
+    actAs(ctx.learner);
+    await submitMilestone({ projectInstanceId: ctx.instance.id, milestoneId: ctx.own.id });
+    expect((await verdict(ctx, "PASS"))?.serverError).toContain("Nothing has been handed in");
+    expect((await reload(ctx)).status).toBe("IN_PROGRESS");
+    await submit(ctx);
+    expect((await verdict(ctx, "PASS"))?.serverError).toBeUndefined();
+  });
+
   it("a failed project whose sale was taken back is not opened again", async () => {
     const ctx = await running({ status: "FAILED", completedAt: new Date() });
     await db.orderItem.update({
@@ -354,15 +401,44 @@ describe("editing a project", () => {
 
     // Only the approval path puts it back on sale.
     const admin = await createUser({ role: "admin" });
-    const approve = () => {
+    const page = async () => {
+      const { stepsVersion, rubricId, includedReviews, updatedAt } = await author.current();
+      return { stepsVersion, rubricId, includedReviews, updatedAt };
+    };
+    const approve = async (seen?: Awaited<ReturnType<typeof page>>) => {
+      seen ??= await page();
       actAs(admin);
-      return reviewProject({ projectId: ctx.project.id, decision: "PUBLISHED" });
+      return reviewProject({ projectId: ctx.project.id, decision: "PUBLISHED", seen });
     };
     expect((await approve())?.serverError).toContain("isn't waiting for approval");
     actAs(ctx.owner);
     expect((await submitProjectForReview(author.ids))?.serverError).toBeUndefined();
+
+    // The author changes it and sends it again while staff read the old one.
+    const old = await page();
+    await author.saveSteps([oneStep("Newer")], 4);
+    actAs(ctx.owner);
+    expect((await submitProjectForReview(author.ids))?.serverError).toBeUndefined();
+    expect((await approve(old))?.serverError).toContain("after you opened the page");
+    // The brief needs no approval of its own, but a decision is about the one that was read.
+    const beforeBrief = await page();
+    actAs(ctx.owner);
+    const { title, summary, techStack, visibility } = await author.current();
+    const rewritten = await updateProjectBasics({
+      ...author.ids,
+      title,
+      summary: "A summary that is long enough to save.",
+      brief: "Another brief that is long enough to be saved by this action.",
+      techStack,
+      visibility,
+    });
+    expect(rewritten?.serverError).toBeUndefined();
+    expect(summary).not.toBe((await author.current()).summary);
+    expect((await approve(beforeBrief))?.serverError).toContain("after you opened the page");
+    expect((await author.current()).status).toBe("IN_REVIEW");
+
     expect((await approve())?.serverError).toBeUndefined();
-    expect((await author.current()).status).toBe("PUBLISHED");
+    expect(await author.current()).toMatchObject({ status: "PUBLISHED", approvedReviews: 4 });
   });
 
   it("is sent for approval only when the weights are exactly 100% and the price covers the reviews", async () => {
@@ -388,7 +464,81 @@ describe("editing a project", () => {
     expect((await author.current()).status).toBe("IN_REVIEW");
   });
 
-  it("two windows cannot overwrite each other, and another school cannot edit it", async () => {
+  it("the largest project an author can write is saved in one go", async () => {
+    const ctx = await owned();
+    const author = await authored(ctx);
+    const steps = Array.from({ length: 20 }, (_, i) => ({
+      ...oneStep(`Step ${i + 1}`, i < 9),
+      deliverables: Array.from({ length: 10 }, (_, d) => `file ${d}`),
+    }));
+    expect((await author.saveSteps(steps, 10))?.serverError).toBeUndefined();
+    expect(await db.milestone.count({ where: { version: 2 } })).toBe(20);
+    expect(await db.milestoneDeliverable.count()).toBe(200);
+  });
+
+  it("a programme gives it only while it is approved, and staff see which licences cost more", async () => {
+    const ctx = await owned();
+    const { tenant, owner } = await createTenant({ type: "ENTERPRISE" });
+    const organizationId = tenant.id;
+    const program = await db.program.create({
+      data: { organizationId, title: "Programme", slug: "programme" },
+    });
+    await db.programItem.create({
+      data: {
+        organizationId,
+        programId: program.id,
+        position: 0,
+        itemType: "PROJECT",
+        projectId: ctx.project.id,
+      },
+    });
+    const cohort = await db.programCohort.create({
+      data: { organizationId, programId: program.id, name: "C1", status: "OPEN" },
+    });
+    const license = await db.orgLicense.create({
+      data: {
+        organizationId,
+        kind: "PROGRAM",
+        programId: program.id,
+        seats: 5,
+        startsAt: new Date(Date.now() - DAY),
+        endsAt: new Date(Date.now() + 30 * DAY),
+        status: "ACTIVE",
+      },
+    });
+    const student = await createUser();
+    const seat = await db.licenseSeat.create({
+      data: { organizationId, licenseId: license.id, userId: student.id, status: "ACTIVATED" },
+    });
+    const enrolWhile = async (status: "DRAFT" | "IN_REVIEW" | "PUBLISHED") => {
+      await db.project.update({ where: { id: ctx.project.id }, data: { status } });
+      actAs(owner);
+      const result = await bulkEnrollSeats({
+        tenantSlug: tenant.slug,
+        programCohortId: cohort.id,
+        seatIds: [seat.id],
+      });
+      return {
+        leftOut: result?.data?.comingSoon,
+        runs: await db.projectInstance.count({ where: { userId: student.id } }),
+      };
+    };
+    expect(await enrolWhile("IN_REVIEW")).toEqual({ leftOut: [ctx.project.title], runs: 0 });
+    expect(await enrolWhile("DRAFT")).toEqual({ leftOut: [ctx.project.title], runs: 0 });
+    expect(await enrolWhile("PUBLISHED")).toEqual({ leftOut: [], runs: 1 });
+
+    const facing = async (includedReviews: number, approvedReviews: number | null) =>
+      (
+        await licencesFacingMoreReviews({ id: ctx.project.id, includedReviews, approvedReviews })
+      ).map((l) => l.id);
+    expect(await facing(3, 2)).toEqual([license.id]);
+    expect(await facing(2, 2)).toEqual([]);
+    expect(await facing(3, null)).toEqual([]);
+    await db.orgLicense.update({ where: { id: license.id }, data: { status: "CANCELLED" } });
+    expect(await facing(3, 2)).toEqual([]);
+  });
+
+  it("two windows cannot overwrite each other, and another studio cannot edit it", async () => {
     const ctx = await owned();
     const author = await authored(ctx);
     actAs(ctx.owner);
@@ -415,11 +565,11 @@ describe("a project of the platform's own organization", () => {
   const PRICE = 118_000n;
 
   /** Sold through the cart, edited by its author before the money arrives, then paid. */
-  async function sold() {
+  async function sold({ markedLater = false } = {}) {
     const { tenant, owner } = await createTenant();
     await db.organization.update({
       where: { id: tenant.id },
-      data: { isPlatform: true, commissionBps: 0 },
+      data: { isPlatform: !markedLater, commissionBps: 0 },
     });
     const { project } = await createProjectRun({
       organizationId: tenant.id,
@@ -440,12 +590,16 @@ describe("a project of the platform's own organization", () => {
 
     const author = await authored({ tenant, owner, project });
     await author.saveSteps([oneStep("Changed")], 10);
+    await db.project.update({ where: { id: project.id }, data: { brief: "Changed" } });
 
     const paid = fakeProvider.pay(payment.providerOrderRef!);
     actAs(buyer);
     expect((await confirmCheckout(paid))?.data?.status).toBe("confirmed");
     const item = await db.orderItem.findFirstOrThrow({ where: { orderId } });
     const run = await db.projectInstance.findFirstOrThrow({ where: { orderItemId: item.id } });
+    if (markedLater) {
+      await db.organization.update({ where: { id: tenant.id }, data: { isPlatform: true } });
+    }
     return { tenant, buyer, item, run, paymentRef: paid.providerPaymentRef };
   }
 
@@ -472,7 +626,7 @@ describe("a project of the platform's own organization", () => {
     expect(item).toMatchObject({ platformFeeMinor: 100_000n, sellerEarningsMinor: 0n });
     expect(await balances(item.id)).toEqual(SOLD);
     expect(await owedToSeller(tenant.id)).toBe(0);
-    expect(run).toMatchObject({ includedReviews: 2, stepsVersion: 1 });
+    expect(run).toMatchObject({ includedReviews: 2, stepsVersion: 1, brief: "The brief" });
     // What was sold covers what its two reviews can cost.
     const budget = TEST_FEES.checkpointFeeMinor + TEST_FEES.finalFeeMinor;
     expect(SOLD.PLATFORM_REVENUE).toBeGreaterThan(budget);
@@ -493,10 +647,9 @@ describe("a project of the platform's own organization", () => {
     );
   });
 
-  it("a lost dispute takes back exactly the sale", async () => {
-    const { tenant, item, paymentRef } = await sold();
+  const loseDispute = (paymentRef: string) => {
     const now = Math.floor(Date.now() / 1000);
-    const response = await deliverWebhook(
+    return deliverWebhook(
       {
         event: "payment.dispute.lost",
         created_at: now,
@@ -519,10 +672,53 @@ describe("a project of the platform's own organization", () => {
       },
       "evt_platform_dispute_lost",
     );
-    expect(response.status).toBe(200);
+  };
+
+  it("a lost dispute takes back exactly the sale", async () => {
+    const { tenant, item, paymentRef } = await sold();
+    expect((await loseDispute(paymentRef)).status).toBe(200);
     expect(await db.ledgerTransaction.count({ where: { kind: "CHARGEBACK" } })).toBe(1);
     expect(await balances(item.id)).toEqual(NOTHING);
     expect(await owedToSeller(tenant.id)).toBe(0);
+  });
+
+  it("a refund that fails at the bank books the same sale again", async () => {
+    const { tenant, buyer, item, paymentRef } = await sold();
+    actAs(buyer);
+    await requestRefund({ orderItemId: item.id });
+    const { id } = await db.refund.findFirstOrThrow({ where: { orderItemId: item.id } });
+    actAs(await createUser({ role: "admin" }));
+    await decideRefund({ refundId: id, decision: "APPROVED" });
+    expect(await balances(item.id)).toEqual(NOTHING);
+    const { providerRefundRef } = await db.refund.findUniqueOrThrow({ where: { id } });
+    const entity = {
+      id: providerRefundRef,
+      payment_id: paymentRef,
+      status: "failed",
+      notes: { refundId: id },
+    };
+    const response = await deliverWebhook(
+      { event: "refund.failed", payload: { refund: { entity } } },
+      "evt_platform_refund_failed",
+    );
+    expect(response.status).toBe(200);
+    expect(await balances(item.id)).toEqual(SOLD);
+    expect(await owedToSeller(tenant.id)).toBe(0);
+  });
+
+  it("a sale booked to the seller before the organization was marked is reversed as it was booked", async () => {
+    const { item, paymentRef } = await sold({ markedLater: true });
+    expect(await balances(item.id)).toEqual({
+      GATEWAY_CLEARING: -PRICE,
+      TAX_PAYABLE: 18_000n,
+      EARNINGS_PAYABLE: 100_000n,
+    });
+    expect((await loseDispute(paymentRef)).status).toBe(200);
+    expect(await balances(item.id)).toEqual({
+      GATEWAY_CLEARING: 0n,
+      TAX_PAYABLE: 0n,
+      EARNINGS_PAYABLE: 0n,
+    });
   });
 
   it("there is at most one such organization", async () => {

@@ -405,8 +405,8 @@ async function syncInTx(
             data: { orgLicenseId },
           });
         }
-      } else if (isProjectComingSoon(item.project) || item.project.status === "DRAFT") {
-        // In DRAFT its author is changing it and staff have not approved the change.
+      } else if (isProjectComingSoon(item.project) || item.project.status !== "PUBLISHED") {
+        // Staff have not approved what it holds now, or it was taken off the catalogue.
         comingSoon.push({ id: item.projectId, title: item.project.title });
       } else if (!(await runAvailable(item.projectId))) {
         runsUsedUp.push({ id: item.projectId, title: item.project.title });

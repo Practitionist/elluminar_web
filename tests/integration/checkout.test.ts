@@ -2,11 +2,18 @@ import { describe, expect, it } from "vitest";
 
 import { confirmCheckout, createCheckout } from "@/actions/checkout";
 import { fulfillCapturedPayment } from "@/lib/commerce/fulfillment";
+import { resolveCartPricing } from "@/lib/commerce/pricing";
 import { db } from "@/lib/db";
 
 import { buy, deliverWebhook, startCheckout } from "./support/checkout";
 import { fakeProvider } from "./support/fake-provider";
-import { createCourse, createTenant, createUser, fulfilmentFootprint } from "./support/fixtures";
+import {
+  createCourse,
+  createTenant,
+  createUser,
+  fulfilmentFootprint,
+  TEST_SETTINGS,
+} from "./support/fixtures";
 import { actAs } from "./support/session";
 
 describe("checkout confirmation", () => {
@@ -286,14 +293,15 @@ describe("what can be bought", () => {
     );
   });
 
-  it("drops a draft course and a suspended seller's course from checkout", async () => {
+  it("names a draft course and a suspended seller's course, and checks nothing out while they are in the cart", async () => {
     const live = await createTenant();
     const suspended = await createTenant({ status: "SUSPENDED" });
     const draft = await createCourse(live.tenant.id, { status: "DRAFT" });
     const orphaned = await createCourse(suspended.tenant.id);
+    const sellable = await createCourse(live.tenant.id);
     const learner = await createUser();
 
-    await db.cart.create({
+    const cart = await db.cart.create({
       data: {
         userId: learner.id,
         status: "ACTIVE",
@@ -301,13 +309,23 @@ describe("what can be bought", () => {
           create: [
             { itemType: "COURSE", courseId: draft.course.id },
             { itemType: "COURSE", courseId: orphaned.course.id },
+            { itemType: "COURSE", courseId: sellable.course.id },
           ],
         },
       },
     });
     actAs(learner);
-    const result = await createCheckout({});
-    expect(result?.serverError).toBe("Your cart is empty.");
+    const { lines, unavailable } = await resolveCartPricing(cart.id, { userId: learner.id });
+    expect(lines.map((l) => l.title)).toEqual([sellable.course.title]);
+    expect(unavailable.map((l) => l.title).sort()).toEqual(
+      [draft.course.title, orphaned.course.title].sort(),
+    );
+    const refused = await createCheckout({ billingStateCode: TEST_SETTINGS.sellerStateCode });
+    expect(refused?.serverError).toMatch(/isn't for sale at the moment.*Remove it from your cart/);
     expect(await db.order.count()).toBe(0);
+
+    await db.cartItem.deleteMany({ where: { courseId: { not: sellable.course.id } } });
+    const accepted = await createCheckout({ billingStateCode: TEST_SETTINGS.sellerStateCode });
+    expect(accepted?.serverError).toBeUndefined();
   });
 });

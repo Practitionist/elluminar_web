@@ -77,7 +77,7 @@ export default async function CartPage() {
             ...pricing.unavailable.map((l) => ({
               cartItemId: l.cartItemId,
               title: l.title,
-              kind: "PROJECT",
+              kind: l.itemType,
               detail: `${l.reason} Remove it to check out.`,
               amount: "Not available",
               discounted: null,

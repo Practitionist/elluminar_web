@@ -170,6 +170,9 @@ the order item when it was bought, and `loadRunSteps` reads its steps
 A `MilestoneSubmission` is IN_REVIEW, APPROVED or CHANGES_REQUESTED when it has a review of its own.
 SUBMITTED means that it has none: a self-check that is done, or work that waits for the final marking.
 
+No run from before these columns exists outside demo and test databases: there is no hosted database yet
+([ADR 0017](../decisions/0017-new-supabase-project.md)).
+
 For example, Meera starts a project with steps A and B and 2 reviews. A week later its author adds step C,
 changes the weights and includes 3 reviews. Meera still has A and B, the old weights and 2 reviews. Someone who
 buys after staff approve the change gets A, B and C.

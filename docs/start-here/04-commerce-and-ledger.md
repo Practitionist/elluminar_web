@@ -404,7 +404,8 @@ earn within the price: (included reviews - 1) x checkpoint fee, plus the final f
 fee if there is one. Self-checks cost nothing. `projectNetBlocker` decides when the seller sets a price,
 when the project is sent for approval, when it is added to the cart, at checkout and in the credit pool. The
 order item stores the number it was judged with, and the run it starts gets the same number, so an edit
-between checkout and payment cannot add reviews nobody paid for. So a free project and a coupon that takes a project to zero are refused;
+between checkout and payment cannot add reviews nobody paid for. Anything in the cart that is no longer for
+sale is named there and stops the checkout until the buyer removes it. So a free project and a coupon that takes a project to zero are refused;
 courses are not affected. A missing fee rate refuses the sale and is reported to Sentry. Neither the
 seller nor the buyer is told an amount.
 

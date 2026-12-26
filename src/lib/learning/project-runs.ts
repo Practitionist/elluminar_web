@@ -39,6 +39,26 @@ const OPEN_REFUND_STATUSES = ["REQUESTED", "APPROVED", "PROCESSING"] satisfies R
 /** How long a started run may go without a mentor before its learner may choose a full refund. */
 export const MENTOR_VACANCY_REFUND_DAYS = 7;
 
+/** A run opened again after a FAIL gives the student at least this long to fix the work. */
+export const REOPENED_RUN_MIN_DAYS = 14;
+
+/** The due date of a run opened again: later by the days since the verdict, and never sooner than above. */
+export function dueDateAfterReopening(
+  run: {
+    dueAt: Date | null;
+    completedAt: Date | null;
+  },
+  now: Date,
+): Date {
+  const since = run.completedAt ? vacancyDays(run.completedAt, now) : 0;
+  return new Date(
+    Math.max(
+      (run.dueAt?.getTime() ?? 0) + since * DAY_MS,
+      now.getTime() + REOPENED_RUN_MIN_DAYS * DAY_MS,
+    ),
+  );
+}
+
 const includesStatus = (list: readonly ProjectInstanceStatus[], status: ProjectInstanceStatus) =>
   list.includes(status);
 
@@ -106,10 +126,7 @@ export function isBeforeKickoff(run: RunState, at: Date): boolean {
  * Why work on the run cannot be handed in or judged yet, or null. The refund is open until the kickoff
  * time, so a review before it could be paid for and then refunded. Ask it under the run's lock.
  */
-export function workNotOpenReason(
-  run: { mentorKickoffAt: Date | null },
-  now: Date,
-): string | null {
+export function workNotOpenReason(run: { mentorKickoffAt: Date | null }, now: Date): string | null {
   if (!run.mentorKickoffAt) return "This project opens at the kickoff, which isn't scheduled yet.";
   if (run.mentorKickoffAt <= now) return null;
   return `This project opens at ${formatIstDateTime(run.mentorKickoffAt)}, the time of the kickoff.`;

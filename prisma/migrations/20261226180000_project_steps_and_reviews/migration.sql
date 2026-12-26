@@ -6,7 +6,8 @@
 ALTER TABLE "organizations" ADD COLUMN     "is_platform" BOOLEAN NOT NULL DEFAULT false;
 
 -- AlterTable
-ALTER TABLE "projects" ADD COLUMN     "included_reviews" INTEGER NOT NULL DEFAULT 2,
+ALTER TABLE "projects" ADD COLUMN     "approved_reviews" INTEGER,
+ADD COLUMN     "included_reviews" INTEGER NOT NULL DEFAULT 2,
 ADD COLUMN     "steps_version" INTEGER NOT NULL DEFAULT 1;
 
 -- AlterTable
@@ -20,12 +21,20 @@ ADD COLUMN     "rubric_id" UUID,
 ADD COLUMN     "steps_version" INTEGER;
 
 -- AlterTable
-ALTER TABLE "order_items" ADD COLUMN     "included_reviews" INTEGER,
+ALTER TABLE "order_items" ADD COLUMN     "brief" TEXT,
+ADD COLUMN     "included_reviews" INTEGER,
 ADD COLUMN     "rubric_id" UUID,
 ADD COLUMN     "steps_version" INTEGER;
 
--- Runs that already exist keep what they were promised: two attempts at every step and the final marking, and each
--- attempt that staff had allowed (the audit rows were the grants until now).
+-- A project keeps a review for each step that a mentor reviews, and the final marking. Two is the default for new ones.
+UPDATE "projects" p SET "included_reviews" = least(10, greatest(2, 1 + (
+  SELECT count(*)::int FROM "milestones" m WHERE m."project_id" = p."id" AND m."is_review_checkpoint"
+)));
+UPDATE "projects" SET "approved_reviews" = "included_reviews" WHERE "status" = 'PUBLISHED';
+
+-- There is no hosted database yet (ADR 0017), so no student has a run from before this migration: only demo and test
+-- databases do. They keep their number of reviews: two for every step, the final marking, and each one that staff had
+-- allowed (the audit rows were the grants until now). A step that was no checkpoint becomes a self-check for them too.
 UPDATE "project_instances" i SET
   "brief" = p."brief",
   "rubric_id" = p."rubric_id",
@@ -61,14 +70,15 @@ ALTER TABLE "order_items" ADD CONSTRAINT "order_items_rubric_id_fkey" FOREIGN KE
 
 -- A first review and the final marking at least. The maximum is `MAX_INCLUDED_REVIEWS`.
 ALTER TABLE "projects" ADD CONSTRAINT "projects_included_reviews_range"
-  CHECK ("included_reviews" BETWEEN 2 AND 10 AND "steps_version" > 0);
+  CHECK ("included_reviews" BETWEEN 2 AND 10 AND "steps_version" > 0
+         AND ("approved_reviews" IS NULL OR "approved_reviews" BETWEEN 2 AND 10));
 ALTER TABLE "milestones" ADD CONSTRAINT "milestones_version_positive" CHECK ("version" > 0);
 -- No maximum here: a run from before this migration can have more.
 ALTER TABLE "project_instances" ADD CONSTRAINT "project_instances_reviews_range"
   CHECK ("included_reviews" >= 2 AND "extra_reviews" >= 0 AND "steps_version" > 0);
 ALTER TABLE "order_items" ADD CONSTRAINT "order_items_project_terms" CHECK (
-  num_nonnulls("included_reviews", "steps_version", "rubric_id") = 0 OR
-  (num_nonnulls("included_reviews", "steps_version", "rubric_id") = 3
+  num_nonnulls("included_reviews", "steps_version", "rubric_id", "brief") = 0 OR
+  (num_nonnulls("included_reviews", "steps_version", "rubric_id", "brief") = 4
     AND "item_type" = 'PROJECT' AND "included_reviews" >= 2 AND "steps_version" > 0)
 );
 ALTER TABLE "organizations" ADD CONSTRAINT "organizations_platform_sells"

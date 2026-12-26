@@ -19,8 +19,14 @@ import type {
 /** The audit action by which staff allow one more review. `ProjectInstance.extraReviews` counts them. */
 export const REVIEW_ROUND_GRANTED = "project.review_round.granted";
 
-/** Handing in is free of charge, so this only stops a run from growing without end. */
-export const MAX_ATTEMPTS_PER_STEP = 20;
+const ATTEMPTS_PER_STEP = 20;
+
+/**
+ * How often one step can be handed in. Handing in is free of charge, so this only stops a run from
+ * growing without end; every review staff allow gives as many again, so nobody is stuck.
+ */
+export const attemptsAllowed = (run: { extraReviews: number }) =>
+  ATTEMPTS_PER_STEP * (1 + run.extraReviews);
 
 export type RunStep = {
   id: string;
@@ -107,13 +113,14 @@ export function runTerms(
     stepsVersion: number | null;
     rubricId: string | null;
     includedReviews: number | null;
+    brief: string | null;
   },
 ) {
   return {
     stepsVersion: sold?.stepsVersion ?? project.stepsVersion,
     rubricId: sold?.rubricId ?? project.rubricId,
     includedReviews: sold?.includedReviews ?? project.includedReviews,
-    brief: project.brief,
+    brief: sold?.brief ?? project.brief,
   };
 }
 
