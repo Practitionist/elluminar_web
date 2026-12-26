@@ -8,6 +8,7 @@ import { requireUser } from "@/lib/auth/session";
 import { recordAdultAcceptance } from "@/lib/consent";
 import { PRIVACY_NOTICE, TERMS_NOTICE } from "@/lib/consent/notices";
 import { db } from "@/lib/db";
+import { sendEmail } from "@/lib/email";
 
 import { startCheckout } from "./support/checkout";
 import { createCourse, createTenant, createUser } from "./support/fixtures";
@@ -23,27 +24,28 @@ vi.hoisted(() => {
 // The breached-password service: no password is listed.
 beforeEach(() => {
   vi.stubGlobal("fetch", async () => new Response(""));
+  vi.mocked(sendEmail).mockClear();
 });
 
-async function signUp(body: Record<string, unknown>, ip: string) {
+const NEW_ACCOUNT = { email: "asha@example.test", password: "correct horse battery" };
+
+async function post(path: string, body: Record<string, unknown>, ip: string) {
   const { auth } = await vi.importActual<typeof import("@/lib/auth")>("@/lib/auth");
   return auth.handler(
-    new Request("http://localhost:3000/api/auth/sign-up/email", {
+    new Request(`http://localhost:3000/api/auth${path}`, {
       method: "POST",
       headers: {
         "content-type": "application/json",
         origin: "http://localhost:3000",
         "x-forwarded-for": ip,
       },
-      body: JSON.stringify({
-        name: "Asha",
-        email: "asha@example.test",
-        password: "correct horse battery",
-        ...body,
-      }),
+      body: JSON.stringify(body),
     }),
   );
 }
+
+const signUp = (body: Record<string, unknown>, ip: string) =>
+  post("/sign-up/email", { name: "Asha", ...NEW_ACCOUNT, ...body }, ip);
 
 const records = (userId: string) =>
   db.consentRecord.findMany({
@@ -53,10 +55,26 @@ const records = (userId: string) =>
   });
 
 describe("sign-up", () => {
-  it("records the yes, both acceptances and the words shown", async () => {
-    const response = await signUp({ isAdult: true, acceptTerms: true }, "203.0.113.10");
+  it("records the yes, both acceptances and the words shown, once the code is typed", async () => {
+    const answers = { isAdult: true, acceptTerms: true };
+    const response = await signUp(answers, "203.0.113.10");
     expect(response.status).toBe(200);
-    const user = await db.user.findUniqueOrThrow({ where: { email: "asha@example.test" } });
+    expect(await db.user.findUnique({ where: { email: NEW_ACCOUNT.email } })).toMatchObject({
+      emailVerified: false,
+      adultConfirmedAt: null,
+    });
+    expect(await db.consentRecord.count()).toBe(0);
+
+    const otp = /\b\d{6}\b/.exec(vi.mocked(sendEmail).mock.calls.at(-1)![0].text!)![0];
+    const confirm = (code: string) =>
+      post("/email-otp/verify-email", { ...NEW_ACCOUNT, ...answers, otp: code }, "203.0.113.10");
+    expect((await confirm(otp === "000000" ? "000001" : "000000")).status).toBe(400);
+    expect((await confirm(otp)).status).toBe(200);
+    expect(await db.verification.count()).toBe(0);
+    expect(await db.session.count()).toBe(1);
+
+    const user = await db.user.findUniqueOrThrow({ where: { email: NEW_ACCOUNT.email } });
+    expect(user.emailVerified).toBe(true);
     expect(user.adultConfirmedAt).not.toBeNull();
     expect(
       (await records(user.id)).map((r) => [r.purpose, r.decision, r.noticeVersion.body]),

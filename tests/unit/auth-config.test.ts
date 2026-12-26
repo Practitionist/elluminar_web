@@ -12,7 +12,7 @@ const store = vi.hoisted(() => {
 });
 const redis = vi.hoisted(() => ({ down: false, counts: new Map<string, number>(), keys: [] as string[] }));
 const mail = vi.hoisted(() => 
-  vi.fn<(message: { to: string; text: string }) => Promise<{ id: string }>>(async () => ({ id: "1" })),
+  vi.fn<(message: { to: string; subject: string; text: string }) => Promise<{ id: string }>>(async () => ({ id: "1" })),
 );
 const accepted = vi.hoisted(() => vi.fn<(userId: string) => Promise<boolean>>(async () => true));
 /** The breached-password service. Empty: no password is listed. */
@@ -180,7 +180,9 @@ describe("better-auth's own admin endpoints", () => {
 
   it("are all listed as disabled, those of a newer version included", () => {
     expect(paths.length).toBeGreaterThan(10);
-    expect([...paths].sort()).toEqual([...(auth.options.disabledPaths ?? [])].sort());
+    expect([...paths].sort()).toEqual(
+      (auth.options.disabledPaths ?? []).filter((path) => path.startsWith("/admin/")).sort(),
+    );
   });
 
   it("answer 404 to a platform admin and change nothing", async () => {
@@ -219,12 +221,15 @@ describe("better-auth's own admin endpoints", () => {
 });
 
 describe("the verification email", () => {
-  it("tells someone who did not sign up to ignore it, and carries one link", async () => {
+  it("tells someone who did not sign up to ignore it, and carries one code and no link", async () => {
     await signedUp();
-    const { text } = mail.mock.calls[0]![0];
+    const { subject, text } = mail.mock.calls[0]![0];
     expect(text).toContain("If it was not you, ignore this email");
     expect(text).toContain("Nothing is active until the address is confirmed");
-    expect(text.match(/https?:\/\/\S+/g)).toHaveLength(1);
+    expect(text.match(/\b\d{6}\b/g)).toHaveLength(1);
+    expect(text).not.toMatch(/https?:/);
+    // Subjects are logged where mail is not delivered.
+    expect(subject).not.toMatch(/\d/);
   });
 
   it("is true: the account cannot be used before that", async () => {
@@ -291,12 +296,10 @@ describe("the age question at the sign-up endpoint", () => {
     expect(accepted).not.toHaveBeenCalled();
   });
 
-  it("records a yes for the account it created, and only that one", async () => {
+  it("records nothing yet for a yes, because the address is not proven", async () => {
     expect((await signUp(ADULT)).status).toBe(200);
-    expect(accepted.mock.calls).toEqual([[store.user[0]!.id]]);
-    // The same address again gets the generic answer and no record.
-    expect((await signUp(ADULT)).status).toBe(200);
-    expect(accepted).toHaveBeenCalledTimes(1);
+    expect(store.user).toHaveLength(1);
+    expect(accepted).not.toHaveBeenCalled();
   });
 
   it("cannot be skipped by setting the confirmation directly", async () => {
@@ -316,6 +319,148 @@ describe("the age question at the sign-up endpoint", () => {
       GOOGLE,
     );
     expect(accepted).not.toHaveBeenCalled();
+  });
+});
+
+describe("the code that confirms a new address", () => {
+  const EMAIL = "asha@example.test";
+  const join = (password = PASSWORD) =>
+    call("/sign-up/email", { name: "Asha", email: EMAIL, password, ...ADULT });
+  const newestCode = () => /\b\d{6}\b/.exec(mail.mock.calls.at(-1)![0].text)![0];
+  const wrongCode = () => (newestCode() === "000000" ? "000001" : "000000");
+  /** Each call from its own address, so only the limits that follow the account apply. */
+  const post = (path: string, body: Row) => {
+    caller += 1;
+    return call(path, body);
+  };
+  const confirm = (otp: string, extra: Row = {}) =>
+    post("/email-otp/verify-email", { email: EMAIL, otp, password: PASSWORD, ...extra });
+  const resend = (extra: Row = {}) =>
+    post("/send-verification-email", { email: EMAIL, password: PASSWORD, ...extra });
+
+  it("confirms, signs in, and only then records age and terms", async () => {
+    await join();
+    const response = await confirm(newestCode(), ADULT);
+    expect(response.status).toBe(200);
+    expect(store.user[0]!.emailVerified).toBe(true);
+    expect((await sessionUser(cookiesOf(response)))?.email).toBe(EMAIL);
+    expect(accepted.mock.calls).toEqual([[store.user[0]!.id]]);
+  });
+
+  it.each([
+    ["no answers", {}],
+    ["one answer", { isAdult: true }],
+    ["answers that are not booleans", { isAdult: "true", acceptTerms: "true" }],
+  ])("records nothing with %s, so the gate asks", async (_label, answers) => {
+    await join();
+    expect((await confirm(newestCode(), answers)).status).toBe(200);
+    expect(accepted).not.toHaveBeenCalled();
+  });
+
+  it("still signs in when the record cannot be written, and reports it", async () => {
+    await join();
+    accepted.mockRejectedValueOnce(new Error("database down"));
+    expect((await confirm(newestCode(), ADULT)).status).toBe(200);
+    expect(sentry.captureException).toHaveBeenCalled();
+  });
+
+  it("works once, is not stored readably, and stops after ten minutes", async () => {
+    await join();
+    const code = newestCode();
+    expect(JSON.stringify(store.verification)).not.toContain(code);
+    store.verification[0]!.expiresAt = new Date(Date.now() - 1);
+    expect((await confirm(code, ADULT)).status).toBe(400);
+    expect(store.session).toHaveLength(0);
+
+    await resend();
+    const fresh = store.verification.at(-1)!.expiresAt as Date;
+    expect(fresh.getTime() - Date.now()).toBeLessThanOrEqual(10 * 60_000);
+    expect((await confirm(newestCode())).status).toBe(200);
+    expect((await confirm(newestCode())).status).toBe(400);
+    expect(store.session).toHaveLength(1);
+  });
+
+  it("stops working after five wrong tries, the right code included", async () => {
+    await join();
+    for (let i = 0; i < 5; i++) expect((await confirm(wrongCode())).status).toBe(400);
+    expect((await confirm(newestCode(), ADULT)).status).toBe(403);
+    expect(store.user[0]!.emailVerified).toBe(false);
+    expect(accepted).not.toHaveBeenCalled();
+  });
+
+  it("replaces the earlier code when a new one is sent", async () => {
+    await join();
+    const first = newestCode();
+    expect((await resend()).status).toBe(200);
+    expect(mail).toHaveBeenCalledTimes(2);
+    if (first !== newestCode()) expect((await confirm(first)).status).toBe(400);
+    expect((await confirm(newestCode())).status).toBe(200);
+  });
+
+  it("is sent again five times a day at most, whatever the caller's address", async () => {
+    await join();
+    for (let i = 0; i < 5; i++) expect((await resend()).status).toBe(200);
+    expect((await resend()).status).toBe(429);
+    expect(mail).toHaveBeenCalledTimes(6);
+    expect(redis.keys.join()).not.toContain(EMAIL);
+  }, 15_000);
+
+  it("is limited per caller too", async () => {
+    await join();
+    const body = { email: EMAIL, otp: "x", password: "not the password" };
+    const statuses = [];
+    for (let i = 0; i < 6; i++) statuses.push((await call("/email-otp/verify-email", body)).status);
+    expect(statuses).toEqual([400, 400, 400, 400, 400, 429]);
+    caller += 1;
+    statuses.length = 0;
+    for (let i = 0; i < 4; i++) statuses.push((await call("/send-verification-email", body)).status);
+    expect(statuses).toEqual([200, 200, 200, 429]);
+  });
+
+  it("answers the same for an unknown address, a confirmed one and a wrong password", async () => {
+    const answers = async () => {
+      const verify = await confirm("123456", { password: "not the password" });
+      const send = await resend({ password: "not the password" });
+      return [verify.status, await verify.json(), send.status, await send.json()];
+    };
+    const unknown = await answers();
+    await join();
+    const waiting = await answers();
+    // A wrong code with the right password reads the same as well.
+    const wrong = await confirm(wrongCode());
+    expect([wrong.status, await wrong.json()]).toEqual(waiting.slice(0, 2));
+    store.user[0]!.emailVerified = true;
+    expect(waiting).toEqual(unknown);
+    expect(await answers()).toEqual(unknown);
+    expect(mail).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not let a stranger who signed up first keep a way in", async () => {
+    await join("the stranger's password");
+    // The owner signs up too: the same answer, no mail, and the stranger's password stays.
+    expect((await join()).status).toBe(200);
+    expect(store.user).toHaveLength(1);
+    // Even with the code from their inbox, the owner cannot confirm the stranger's account.
+    expect((await confirm(newestCode(), ADULT)).status).toBe(400);
+    expect(store.user[0]!.emailVerified).toBe(false);
+
+    await post("/request-password-reset", { email: EMAIL, redirectTo: "/reset-password" });
+    const token = /reset-password\/([^?\s]+)/.exec(mail.mock.calls.at(-1)![0].text)![1];
+    await post("/reset-password", { newPassword: PASSWORD, token });
+    await resend();
+    expect((await confirm(newestCode(), ADULT)).status).toBe(200);
+    expect((await signIn(EMAIL, "the stranger's password")).status).toBe(401);
+  });
+
+  it("is the only way: every other endpoint of the plugin and the emailed link are off", async () => {
+    const paths = Object.values(auth.api)
+      .map((endpoint) => (endpoint as { path?: string }).path)
+      .filter((path) => path?.includes("email-otp") && path !== "/email-otp/verify-email");
+    expect(paths.length).toBeGreaterThan(5);
+    for (const path of [...paths, "/verify-email"]) {
+      expect(auth.options.disabledPaths).toContain(path);
+    }
+    expect((await post("/sign-in/email-otp", { email: EMAIL, otp: "123456" })).status).toBe(404);
   });
 });
 
