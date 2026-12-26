@@ -14,7 +14,8 @@ import {
   setProgramStatus,
   upsertProgram,
 } from "@/actions/program";
-import { importRoster, revokeSeat } from "@/actions/roster";
+import { adminCreateEnterpriseTenant } from "@/actions/enterprise-tenant";
+import { importRoster, revokeSeat, transferSeat } from "@/actions/roster";
 import { acceptInvitation, inviteMember, reviewTenant } from "@/actions/tenant";
 import { getCourseCatalog } from "@/lib/catalog";
 import { INVITATIONS_PER_DAY } from "@/lib/auth/organizations";
@@ -236,6 +237,47 @@ describe("a seat needs the person's consent", () => {
   });
 });
 
+describe("transferring a seat", () => {
+  it("needs the confirmation that the new holder is an adult, and records it", async () => {
+    const { tenant, owner, slug } = await enterprise();
+    const l = await licence(tenant.id);
+    actAs(owner);
+    await importRoster({ tenantSlug: slug, licenseId: l.id, csv: "a@example.test", allAdults: true });
+    const seatId = (await seatOf(l.id, "a@example.test"))!.id;
+    const input = { tenantSlug: slug, seatId, newEmail: "b@example.test" };
+
+    // @ts-expect-error a caller that leaves the confirmation out
+    expect((await transferSeat(input))?.validationErrors?.isAdult).toBeTruthy();
+    expect(await seatOf(l.id, "b@example.test")).toBeNull();
+
+    expect((await transferSeat({ ...input, isAdult: true }))?.serverError).toBeUndefined();
+    expect(await seatOf(l.id, "b@example.test")).toMatchObject({ status: "INVITED" });
+    const audit = await db.auditLog.findFirstOrThrow({
+      where: { action: "seat.transferred" },
+      include: { changes: true },
+    });
+    expect(audit.changes).toContainEqual(
+      expect.objectContaining({ field: "newHolderIs18OrOlder", after: "true" }),
+    );
+  });
+});
+
+describe("the permanent audit log", () => {
+  it("does not hold the address of a new customer's first admin", async () => {
+    actAs(await createUser({ role: "admin" }));
+    const created = await adminCreateEnterpriseTenant({
+      name: "Acme Learning",
+      slug: "acme-learning",
+      type: "ENTERPRISE",
+      primaryAdminEmail: "first.admin@example.test",
+    });
+    expect(created?.serverError).toBeUndefined();
+    expect(await db.invitation.count({ where: { email: "first.admin@example.test" } })).toBe(1);
+    const changes = await db.auditLogChange.findMany();
+    expect(changes.map((c) => c.field)).toEqual(["type"]);
+  });
+});
+
 describe("roster limits", () => {
   it("refuses a draft licence, too many rows, and more than the seats bought", async () => {
     const { tenant, owner, slug } = await enterprise();
@@ -273,6 +315,50 @@ describe("roster limits", () => {
     const result = await importRoster({ tenantSlug: slug, licenseId: l.id, csv: "a@example.test", allAdults: true });
     expect(result?.serverError).toContain("in 24 hours");
     expect(await db.licenseSeat.count()).toBe(0);
+  });
+});
+
+describe("resending an invitation", () => {
+  it("counts toward the daily cap", async () => {
+    const { tenant, owner, slug } = await enterprise();
+    const invitation = await db.invitation.create({
+      data: {
+        organizationId: tenant.id,
+        email: "wait@example.test",
+        tokenHash: "hash",
+        expiresAt: new Date(Date.now() + DAY),
+        inviterId: owner.id,
+      },
+    });
+    const resends = (n: number) =>
+      db.auditLog.createMany({
+        data: Array.from({ length: n }, () => ({
+          organizationId: tenant.id,
+          actorUserId: owner.id,
+          action: "invitation.resent",
+          entityType: "Invitation",
+          entityId: invitation.id,
+        })),
+      });
+    const coolDown = () =>
+      db.$executeRaw`UPDATE invitations SET updated_at = now() - interval '1 day'`;
+    actAs(owner);
+    const input = { tenantSlug: slug, invitationId: invitation.id };
+
+    // The invitation itself is one, so this leaves room for exactly one more email.
+    await resends(INVITATIONS_PER_DAY - 2);
+    await coolDown();
+    expect((await resendInvitation(input))?.serverError).toBeUndefined();
+    await coolDown();
+    expect((await resendInvitation(input))?.serverError).toContain("in 24 hours");
+    const l = await licence(tenant.id);
+    const imported = await importRoster({
+      tenantSlug: slug,
+      licenseId: l.id,
+      csv: "a@example.test",
+      allAdults: true,
+    });
+    expect(imported?.serverError).toContain("in 24 hours");
   });
 });
 
@@ -421,6 +507,31 @@ describe("team management", () => {
     expect(await seatOf(l.id, t.other.email)).toMatchObject({ status: "ACTIVATED" });
     await removeMember({ tenantSlug: t.slug, membershipId: t.row.id });
     expect(await seatOf(l.id, t.other.email)).toMatchObject({ status: "REVOKED" });
+  });
+
+  it("removing a member cancels the invitations they sent, and no others", async () => {
+    const t = await team();
+    const elsewhere = await enterprise();
+    const invite = (organizationId: string, inviterId: string, email: string) =>
+      db.invitation.create({
+        data: {
+          organizationId,
+          inviterId,
+          email,
+          tokenHash: `hash-${email}`,
+          expiresAt: new Date(Date.now() + DAY),
+        },
+      });
+    await invite(t.tenant.id, t.other.id, "theirs@example.test");
+    await invite(t.tenant.id, t.owner.id, "owners@example.test");
+    await invite(elsewhere.tenant.id, t.other.id, "elsewhere@example.test");
+    actAs(t.owner);
+    await removeMember({ tenantSlug: t.slug, membershipId: t.row.id });
+    const status = async (email: string) =>
+      (await db.invitation.findFirstOrThrow({ where: { email } })).status;
+    expect(await status("theirs@example.test")).toBe("CANCELLED");
+    expect(await status("owners@example.test")).toBe("PENDING");
+    expect(await status("elsewhere@example.test")).toBe("PENDING");
   });
 
   it("resending replaces the link, and a cancelled invitation cannot be accepted", async () => {

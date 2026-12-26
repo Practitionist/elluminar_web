@@ -8,6 +8,18 @@ const REAL_NAMES = [
   "A.P.J. Abdul Kalam",
   "Dr.Rao",
   "J.R.R. Tolkien",
+  "J. R. Rao",
+  "St. John",
+  "St.John",
+  "A.P.J.Abdul Kalam",
+  "Rao K.S",
+  "Smt.Lakshmi Devi",
+  "Md.Ali",
+  "K.Sivan",
+  "Asha Rao, Ph.D.",
+  "Martin Luther King Jr.",
+  "के.पी.शर्मा",
+  "डॉ.राव",
   "O'Brien-Smith",
   "Ravi S/O Kumar",
   "Md. Inzamam",
@@ -34,6 +46,15 @@ describe("nameProblem", () => {
     ["help@bank.com", /web or email/],
     ["login.bank.in now", /web or email/],
     ["t.co/abc", /web or email/],
+    ["evil.travel", /web or email/],
+    ["claim at secure-bank.finance now", /web or email/],
+    ["prize.zip", /web or email/],
+    ["evil.xn--h2brj9c", /web or email/],
+    ["बैंक.भारत", /web or email/],
+    ["बैंक.com", /web or email/],
+    ["asha@bank.support", /web or email/],
+    ["dr.com", /web or email/],
+    ["Win.Prizes!", /After a full stop, add a space/],
     ["evil\uFF0Ecom", /web or email/],
     ["<b>Asha</b>", /< or >/],
     ["Asha\r\nBcc: x", /hidden/],
@@ -56,6 +77,8 @@ describe("sanitizeName", () => {
     "\u202Egpj",
     "x".repeat(500),
     "evil\uFF0Ecom",
+    "login.bank.finance",
+    "बैंक.भारत",
   ])("turns %j into a name that is accepted", (name) => {
     expect(nameProblem(sanitizeName(name, "Member"))).toBeNull();
   });
@@ -70,6 +93,10 @@ describe("organisation names", () => {
     expect(organizationNameSchema.parse("  Systems   Academy ")).toBe("Systems Academy");
     expect(organizationNameSchema.safeParse("A").success).toBe(false);
     expect(organizationNameSchema.safeParse("x".repeat(81)).success).toBe(false);
+  });
+
+  it.each(["Acme Pvt.Ltd", "Acme Pvt. Ltd.", "Node.js Academy", "Web 3.0 School"])("accept %s", (name) => {
+    expect(organizationNameSchema.parse(name)).toBe(name);
   });
 
   it("are checked by the application and the settings form", () => {

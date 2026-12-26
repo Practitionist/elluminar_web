@@ -15,7 +15,10 @@ export type AuditEntry = {
   action: string;
   entityType: string;
   entityId: string;
-  /** Never a name, an email address or a phone number: this row cannot be erased later. */
+  /**
+   * Never a name, an email address, a phone number or text somebody typed freely (which can hold
+   * any of them): this row cannot be erased later.
+   */
   changes?: Array<{ field: string; before?: string | null; after?: string | null }>;
 };
 

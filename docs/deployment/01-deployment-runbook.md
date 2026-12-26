@@ -152,8 +152,11 @@ message that should go out throws and is reported to Sentry; its body is never l
 
 4. Settings → Deployment Protection: keep Vercel Authentication on for previews. Reviewers need
    access to the team or a shareable link.
-5. On Pro, set a spend budget (Billing → Spend Management): each preview build is billed.
-6. Google sign-in does not work on a preview address, because Google accepts no wildcard redirect
+5. Settings → Security: **Git Fork Protection must stay on** (it is the default). Anyone can open a pull
+   request from a fork of a public repository, and a deployment of it would run their code with the preview's environment variables. **Never authorise a deployment of a fork**, not even to
+   look at it: read the diff, then push the change to a branch of this repository yourself.
+6. On Pro, set a spend budget (Billing → Spend Management): each preview build is billed.
+7. Google sign-in does not work on a preview address, because Google accepts no wildcard redirect
    URI. Use email and password there.
 
 Every push to a branch then builds a preview, and Vercel comments the link on the pull request
@@ -182,8 +185,9 @@ shows 200 in the Vercel logs.
 
 ## 9. Sentry
 
-`NEXT_PUBLIC_SENTRY_DSN` (public), `SENTRY_AUTH_TOKEN` (build-time source maps),
-`SENTRY_TRACES_SAMPLE_RATE`. Reporting is on only on a Vercel production or preview deployment
+`NEXT_PUBLIC_SENTRY_DSN` (public), `SENTRY_TRACES_SAMPLE_RATE`, and three build-time variables that
+upload source maps: `SENTRY_ORG`, `SENTRY_PROJECT` (the slugs) and `SENTRY_AUTH_TOKEN` (secret). If
+one of the three is missing the build still succeeds, without source maps. Reporting is on only on a Vercel production or preview deployment
 (`src/lib/sentry-env.ts`). Both scheduled
 jobs report to Sentry cron monitors, `daily-maintenance` and `money-sweep`; the free plan
 includes one, so enable the second in Sentry or the sweep's check-ins are dropped. When the sweep
@@ -212,6 +216,19 @@ moves to every 10 minutes, change `src/lib/observability/cron-monitor.ts` with `
 - On a preview, signing up with an address outside `EMAIL_ALLOWLIST` sends nothing (the log
   shows `[email:held]` with the domain only).
 - Refund: approving twice in two tabs refunds once.
+
+## 12. GitHub repository settings
+
+Check these before the repository becomes public, and again after any transfer or rename:
+
+- Settings → Actions → General → "Approval for running fork pull request workflows from
+  contributors": **Require approval for all external contributors** (all outside contributors, not
+  only first-time ones). Read a workflow change in the diff before approving a run.
+- Settings → Actions → General → Workflow permissions: read-only.
+- Settings → Advanced Security: private vulnerability reporting on, which is the button that
+  [`SECURITY.md`](../../SECURITY.md) sends people to; secret scanning and push protection on.
+- Actions in `.github/workflows/` are pinned to a full commit SHA with the version in a comment.
+  Keep it so when updating one.
 
 ## Known boundaries
 

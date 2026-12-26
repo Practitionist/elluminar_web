@@ -17,8 +17,9 @@ export const OWNED_ORGANIZATION_LIMIT = 3;
 export const INVITATION_TTL_MS = 72 * 60 * 60 * 1000;
 
 /**
- * Invitations one organization, and separately one inviter, may create in 24 hours. Counted from
- * the invitation rows, so it holds when Redis (the per-action rate limits) is off or down.
+ * Invitation emails one organization, and separately one person, may send in 24 hours. Counted from
+ * the invitation rows and the audit rows of resends, so it holds when Redis (the per-action rate
+ * limits) is off or down.
  */
 export const INVITATIONS_PER_DAY = 1000;
 
@@ -156,18 +157,26 @@ export async function createOrgInvitation(input: {
   }
 }
 
-/** Whether `count` more invitations fit under `INVITATIONS_PER_DAY` for this organization and inviter. */
+/** Audit action of a resend. The daily cap counts these rows, so every resend must write one. */
+export const INVITATION_RESENT_ACTION = "invitation.resent";
+
+/** Whether `count` more emails fit under `INVITATIONS_PER_DAY` for this organization and inviter. */
 export async function invitationQuotaAllows(input: {
   organizationId: string;
   inviterId: string;
   count: number;
 }): Promise<boolean> {
-  const since = { gt: new Date(Date.now() - 24 * 60 * 60 * 1000) };
-  const [byOrganization, byInviter] = await Promise.all([
-    db.invitation.count({ where: { organizationId: input.organizationId, createdAt: since } }),
-    db.invitation.count({ where: { inviterId: input.inviterId, createdAt: since } }),
+  const { organizationId, inviterId } = input;
+  const createdAt = { gt: new Date(Date.now() - 24 * 60 * 60 * 1000) };
+  const resent = { action: INVITATION_RESENT_ACTION, createdAt };
+  const [createdByOrg, resentByOrg, createdByInviter, resentByInviter] = await Promise.all([
+    db.invitation.count({ where: { organizationId, createdAt } }),
+    db.auditLog.count({ where: { organizationId, ...resent } }),
+    db.invitation.count({ where: { inviterId, createdAt } }),
+    db.auditLog.count({ where: { actorUserId: inviterId, ...resent } }),
   ]);
-  return Math.max(byOrganization, byInviter) + input.count <= INVITATIONS_PER_DAY;
+  const sent = Math.max(createdByOrg + resentByOrg, createdByInviter + resentByInviter);
+  return sent + input.count <= INVITATIONS_PER_DAY;
 }
 
 export async function sendInvitationEmail(input: {

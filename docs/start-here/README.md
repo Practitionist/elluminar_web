@@ -12,7 +12,7 @@ the code open. Each says which parts describe `dev` today and which are decided 
 | [03 Tenancy and authorisation](03-tenancy-and-authorisation.md) | Who may do what, and the ownership rule every write follows | [Decision 0004](../decisions/0004-tenant-isolation.md), [0005](../decisions/0005-authorisation-policy.md) |
 | [04 Commerce and ledger](04-commerce-and-ledger.md) | How money moves: checkout, fulfilment, refunds, subscriptions, ledger | [Decision 0006](../decisions/0006-payment-state-machine.md) |
 | [05 Async and reliability](05-async-and-reliability.md) | Webhooks, scheduled work, what recovers a failure | [Decision 0007](../decisions/0007-postgres-as-the-queue.md) |
-| [06 Security](06-security.md) | Trust boundaries, closed findings, the database lock-down | [Decision 0003](../decisions/0003-database-and-data-api.md) |
+| [06 Security](06-security.md) | Trust boundaries, closed findings, personal data, environments | [Decision 0003](../decisions/0003-database-and-data-api.md) |
 | [07 Testing](07-testing.md) | What is tested, how, and what CI runs | [Decision 0008](../decisions/0008-integration-tests-on-postgres.md) |
 
 ## Rules for these pages

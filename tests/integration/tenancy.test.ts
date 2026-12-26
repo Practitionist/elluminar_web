@@ -204,6 +204,26 @@ describe("tenant status", () => {
   });
 });
 
+describe("a coupon", () => {
+  it.each([
+    ["PERCENT", { percentBps: 1250, amountMinor: null, currency: null }],
+    ["FIXED_AMOUNT", { percentBps: null, amountMinor: 20_000n, currency: "INR" }],
+  ] as const)("of type %s ignores the other type's figure when the form sends both", async (discountType, stored) => {
+    const { tenant, owner } = await createTenant();
+    actAs(owner);
+    const created = await createTenantCoupon({
+      tenantSlug: tenant.slug,
+      code: "BOTH",
+      name: "Both filled in",
+      discountType,
+      percentOff: 12.5,
+      amountOffRupees: 200,
+    });
+    expect(created?.serverError).toBeUndefined();
+    expect(await db.coupon.findFirstOrThrow()).toMatchObject(stored);
+  });
+});
+
 describe("selling", () => {
   it("a draft or private course cannot be added to a cart by id", async () => {
     const { tenant } = await createTenant();

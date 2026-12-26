@@ -34,10 +34,7 @@ export const adminCreateEnterpriseTenant = adminActionClient
       audit: {
         action: "tenant.enterprise.created",
         actorKind: "ADMIN",
-        changes: [
-          { field: "type", after: parsedInput.type },
-          { field: "primaryAdminEmail", after: parsedInput.primaryAdminEmail },
-        ],
+        changes: [{ field: "type", after: parsedInput.type }],
       },
     });
     if (!created.ok) throw new ActionError("That slug is already taken.");

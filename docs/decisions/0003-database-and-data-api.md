@@ -1,17 +1,17 @@
 # ADR 0003: Supabase Postgres, Data API closed, separate production database
 
-- **Status**: Accepted on 2026-11-11 by the owner. The lock-down and its migration have landed (pull request old#93); the separate production database has not.
+- **Status**: Accepted on 2026-11-11 by the owner. The lock-down is in the baseline migration; the production project is created at launch.
 - **Date**: 2026-11-11
-- **Amended by**: [0017](0017-new-supabase-project.md) (a new Supabase project carries the lock-down in its baseline migration; the separate production database is still pending)
+- **Amended by**: [0017](0017-new-supabase-project.md) (a new Supabase project carries the lock-down in its baseline migration)
 - **Author**: Platform engineering
 - **Related**: [Security](../start-here/06-security.md), [Data model](../start-here/02-data-model.md)
 
 ## Context
 
-Supabase exposes the `public` schema through a generated Data API. Prisma created all tables
-there with row-level security off, and Supabase's default privileges granted the public API
-roles full rights. The application uses Prisma only. Production, staging and previews share
-one database. See the incident in `docs/start-here/06-security.md`.
+Supabase exposes the `public` schema through a generated Data API. Tables that Prisma creates
+there have row-level security off, and Supabase's default privileges grant the public API roles
+rights on them, so a project must be closed deliberately. The application uses Prisma only and
+needs nothing from that API. How the boundaries fit together: [Security](../start-here/06-security.md).
 
 ## Decision
 
@@ -20,7 +20,8 @@ one database. See the incident in `docs/start-here/06-security.md`.
   `anon` and `authenticated`, default privileges changed so new tables start closed. Shipped as
   a migration and checked by a test.
 - Switch the Data API off in project settings.
-- Create a separate production database before launch. Non-production never points at it.
+- Each environment has its own database. Production gets a separate project before launch, and
+  non-production never points at it.
 - Demo seed data never goes into production.
 
 ## Rejected
@@ -28,8 +29,8 @@ one database. See the incident in `docs/start-here/06-security.md`.
 - **Moving tables out of `public`.** A large migration for the same effect.
 - **Leaving row-level security off because the key "is not used".** The key is public by
   design.
-- **Supabase branching for previews.** Paid, and unnecessary until there is real data to
-  protect from previews.
+- **Supabase branching for previews.** Paid, and unnecessary while previews use a development
+  project that holds no real data.
 
 ## Consequences
 

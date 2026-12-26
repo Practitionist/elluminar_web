@@ -61,9 +61,11 @@ export default withSentryConfig(nextConfig, {
   // For all available options, see:
   // https://www.npmjs.com/package/@sentry/webpack-plugin#options
 
-  org: "practitionist",
+  // Build-time only: where source maps are uploaded. With either one unset the plugin warns and
+  // skips the upload, and the build goes on.
+  org: process.env.SENTRY_ORG,
 
-  project: "lms_web",
+  project: process.env.SENTRY_PROJECT,
 
   // Only print logs for uploading source maps in CI
   silent: !process.env.CI,

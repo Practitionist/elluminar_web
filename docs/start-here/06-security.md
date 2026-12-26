@@ -7,9 +7,9 @@ last-reviewed: 2026-12-26
 
 # Security
 
-**Status:** as of 2026-11-11, after pull request old#93 and the hardening follow-ups after it, plus
-the schema-rewrite pull request where marked. This page records trust boundaries, what is still
-open, and what was found and closed.
+How the application is protected: what each boundary trusts, what leaves the application, and the
+findings that were closed, with the test that holds each one. To report a vulnerability, see
+[`SECURITY.md`](../../SECURITY.md).
 
 ## Trust boundaries
 
@@ -28,24 +28,17 @@ Authorisation on a page or layout does not protect the action behind it.
 
 `rateLimit(policy)` in `src/lib/safe-action.ts` is middleware on the action clients; each
 limited action names its policy (`src/lib/rate-limit.ts`, a sliding window in Upstash Redis).
-Limited today: creating and confirming a checkout, starting and confirming a subscription,
-requesting a refund, adding to the cart, creating a coupon, presigning an upload, posting in a
-discussion, and applying as a creator or an organisation. The limits are set to stop scripted
-abuse and should never be felt by a person.
-
-Auth endpoints have their own limiter inside better-auth, configured in `src/lib/auth/index.ts`
-and counted in the same Redis (`src/lib/auth/rate-limit-storage.ts`).
+The policies cover checkout, subscriptions, refund requests, the cart, coupons, uploads, discussion
+posts, applications, roster imports and invitations. The limits are set to stop scripted abuse and should never be felt by a person. Mail to addresses that a
+person typed has a second, daily cap counted in the database, resends included
+([Tenancy and authorisation](03-tenancy-and-authorisation.md)).
 
 - **Who is counted.** A signed-in caller by user id. A signed-out caller by the client IP that
-  the host vouches for, never `x-forwarded-for` as the client sent it: on Vercel
-  `x-vercel-forwarded-for` (Vercel overwrites forwarding headers and says it does so to prevent
-  spoofing); on Netlify `x-nf-client-connection-ip`, the header Netlify staff describe as the
-  one they guarantee. Anywhere else there is no trusted IP. A signed-out caller with no trusted
-  IP is not limited, rather than sharing one bucket with every other such caller. Of the limited
-  actions only adding to the cart is open to signed-out callers.
-- **Failure.** Without Upstash (local development) nothing is limited. A Redis error, or a round
-  trip over 800 ms, lets the call through and is reported through the Sentry throttle. A rate
-  limit is abuse protection, not authorisation, so it fails open.
+  the host vouches for (`src/lib/request-ip.ts`), never `x-forwarded-for` as the client sent it:
+  on Vercel, `x-vercel-forwarded-for`, which Vercel sets itself to prevent spoofing.
+- **Failure.** A rate limit is abuse protection, not authorisation, so it fails open: a Redis
+  error, or a round trip over 800 ms, lets the call through and is reported through the Sentry
+  throttle. Every deployment needs the Upstash variables; local development runs without them.
 - **Failure on auth endpoints.** Neither open nor closed: when Redis is missing, over 800 ms or
   refusing commands, each server instance counts in its own memory with the same limits. Nobody
   is locked out, and guessing at a password or a two-factor code is never unlimited.
@@ -68,23 +61,30 @@ and counted in the same Redis (`src/lib/auth/rate-limit-storage.ts`).
 - **Files.** An upload becomes usable only after storage reports the announced size and type
   (`completeMediaUpload` in `src/lib/storage.ts`); a mismatch is deleted. PDFs and common images
   open in the browser, and every other type is sent as a download.
-- **Database.** Every connection that is not to this machine uses TLS. The server's certificate
-  is verified only when `DATABASE_CA_CERT` is set.
+- **Database.** Every connection that is not to this machine uses TLS. Set
+  `DATABASE_CA_CERT` on every deployment, so that the server's certificate is verified as well.
+
+## Administration
+
+Platform staff act through our own actions, where `writeAudit` (`src/lib/audit.ts`) records a change
+in the same transaction that makes it. Better-auth's own `/admin/*` endpoints (set a role, set a
+password, impersonate, ban, remove) keep no such record. Nothing uses them, so all of them are switched off (`disabledPaths` in `src/lib/auth/index.ts`), and a unit
+test fails if an upgrade adds one. The first administrator is made with SQL
+([Deployment runbook](../deployment/01-deployment-runbook.md), section 10).
 
 ## Closed after pull request old#93 (hardening follow-ups)
 
 | Finding | How it is held closed |
 |---|---|
 | `pnpm db:seed` would write demo data into whatever database `DIRECT_URL` named | `prisma/seeds/guard.ts` refuses a non-local database unless `SEED_ALLOW_REMOTE_TARGET` names its `user@host:port/database` exactly (Supabase projects share a pooler host and differ only in the `postgres.<project-ref>` user); a remote database gets `SEED_SCOPE=reference` unless `SEED_SCOPE=demo` is explicit, and `NODE_ENV=production` forces reference data; `tests/unit/seed-guard.test.ts` |
-| With `RESEND_API_KEY` unset, password-reset and verification links were written to the server log, and previews could mail any user in the shared database | `src/lib/email/delivery-guard.ts`: a deploy without a key throws and reports instead of logging; bodies are logged only under `next dev`; outside the production deploy mail goes only to `EMAIL_ALLOWLIST`; `tests/unit/email-delivery-guard.test.ts` |
+| With `RESEND_API_KEY` unset, password-reset and verification links were written to the server log, and previews could mail any address in their database | `src/lib/email/delivery-guard.ts`: a deploy without a key throws and reports instead of logging; bodies are logged only under `next dev`; outside the production deploy mail goes only to `EMAIL_ALLOWLIST`; `tests/unit/email-delivery-guard.test.ts` |
 | Server actions had no rate limit | Rate limits, above; `tests/unit/rate-limit.test.ts` |
 | The Razorpay webhook had no rotation window for its secret, and its payload was cast | `RAZORPAY_WEBHOOK_SECRET_PREVIOUS`; `razorpayEventSchema`; `tests/integration/webhooks.test.ts` |
 | Webhook bodies were read whole before the signature check | `readBodyCapped`, 256 KB, both webhook routes |
 | The cron bearer check was a plain string comparison | `bearerMatches` in `src/lib/http-guards.ts`, both cron routes |
 | A bad signature or a failing job sent one Sentry event each, so an anonymous caller could drain the quota | [Async and reliability](05-async-and-reliability.md), "Error reporting budget" |
 
-The seed never set passwords: it creates demo tenants and users (on reserved `.test`
-addresses) without credentials. An earlier version of this page said otherwise.
+The seed creates its demo tenants and users on reserved `.test` addresses, without credentials.
 
 ## Closed on 2026-11-11 (pull request old#93)
 
@@ -100,12 +100,11 @@ addresses) without credentials. An earlier version of this page said otherwise.
 | Webhook signature comparison could throw on a multibyte input | Byte lengths compared before `timingSafeEqual` (Razorpay and Fermion) |
 | Helpers exported from a `"use server"` file were callable endpoints | Moved to `src/lib/commerce/cart.ts`; `tests/unit/actions-are-actions.test.ts` |
 
-## Not security, but a legal exposure
+## Claims on public pages
 
-The landing page used to render invented testimonials, statistics, a mentor wall and success
-stories (named people, employers, salary jumps, review counts). None is rendered since pull
-request old#93, the component files have since been deleted, and none may return until bound to
-real, consented data (issue old#37).
+A public page may only describe what works. Testimonials, statistics, named people and success
+stories appear only when they are bound to real, consented data (issue old#37). Phrases for things
+that are not built are refused by `tests/unit/public-claims.test.ts`.
 
 ## Secrets
 
@@ -117,26 +116,34 @@ real, consented data (issue old#37).
 
 ## Personal data
 
-- The schema is built for anonymising a user rather than deleting them (`User.anonymizedAt` today; `User.erasedAt` and `pseudonymousId` in the schema-rewrite pull request), so
-  invoices and ledger entries survive for the statutory retention period. **Nothing implements
-  it yet:** no action or job sets that column. Until it exists, erasure and export requests are
-  handled by hand, as the privacy page says (issue old#24).
-- The audit log is permanent, so it holds no names, addresses or phone numbers. The IP address and
-  browser behind an audited request are in `AuditRequestContext`, which the daily job empties after
+- A user is anonymised rather than deleted (`User.erasedAt` and `pseudonymousId` in the schema), so
+  invoices and ledger entries survive for the statutory retention period. Erasure and export
+  requests are handled by hand, as the privacy page says; tooling is issue old#24.
+- The audit log is permanent, so it must hold no names, addresses, phone numbers or text
+  that somebody typed freely. The IP address and browser behind an audited request are in `AuditRequestContext`, which the daily job empties after
   90 days (`src/lib/audit.ts`).
 - Consent is recorded by `src/lib/consent`: the exact notice text per version (`NoticeVersion`) and
   each person's answers (`ConsentRecord`), neither of which can be changed. Consent to being
-  recorded is given per live session, and no screen asks for that yet. The 18+ confirmation and the
-  acceptance of the terms and privacy notice are recorded at sign-up or at the one-time gate
+  recorded is given per live session. The 18+ confirmation and the acceptance of the terms and privacy notice are recorded at sign-up or at the one-time gate
   ([Tenancy and authorisation](03-tenancy-and-authorisation.md)); the words shown are in
   `src/lib/consent/notices.ts`.
 - India's Digital Personal Data Protection Rules were notified in November 2025. The main
   obligations (notice, security safeguards, breach intimation, erasure, data-principal rights)
   apply from about 13 May 2027. Export and erasure tooling is issue old#24. The policy register
   is kept in Notion (Elluminar / Legal, Tax & Compliance).
+
 ## Environments
 
-Production, staging and previews share one database today. Before launch: a separate
-production database and environment variables scoped per environment
-([ADR 0003](../decisions/0003-database-and-data-api.md)). Production is seeded with
-`SEED_SCOPE=reference` only ([Deployment runbook](../deployment/01-deployment-runbook.md)).
+Each environment has its own database, and its own variables scoped to it on the host
+([ADR 0003](../decisions/0003-database-and-data-api.md),
+[ADR 0017](../decisions/0017-new-supabase-project.md)):
+
+- Production's credentials are set for production only. Previews, `dev` and local runs use the
+  development project and never point at production.
+- The development project never holds real personal data. Production never holds demo data: it is
+  seeded with `SEED_SCOPE=reference` only.
+- A preview is built only from a branch of this repository. A pull request from a fork gets no
+  deployment, because its code would run with the preview's variables.
+
+The settings that enforce this are in the
+[Deployment runbook](../deployment/01-deployment-runbook.md), sections 1, 6 and 12.

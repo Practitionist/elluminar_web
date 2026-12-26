@@ -113,6 +113,7 @@ export const seatActionSchema = z.object({
 
 export const transferSeatSchema = seatActionSchema.extend({
   newEmail: z.email(),
+  isAdult: z.literal(true, { error: "Confirm that this person is 18 or older." }),
 });
 
 // ── Programs ─────────────────────────────────────────────────────────

@@ -8,7 +8,10 @@ import { writeAudit } from "@/lib/audit";
 import {
   hashInvitationToken,
   INVITATION_RESEND_COOLDOWN_MS,
+  INVITATION_RESENT_ACTION,
   INVITATION_TTL_MS,
+  invitationQuotaAllows,
+  INVITATIONS_PER_DAY,
 } from "@/lib/auth/organizations";
 import { db } from "@/lib/db";
 import { revokeSeatCore } from "@/lib/enterprise/roster";
@@ -43,7 +46,8 @@ async function assertAnotherOwner(
 
 /**
  * Ends a membership. In an enterprise or university the person's licence seats go with it: a seat
- * grants course access on its own, without looking at membership.
+ * grants course access on its own, without looking at membership. Invitations they sent that are
+ * still pending are cancelled too, so nobody joins on the word of someone who was removed.
  */
 export async function removeMember(input: {
   organizationId: string;
@@ -80,6 +84,11 @@ export async function removeMember(input: {
     });
     for (const seat of seats) await revokeSeatCore(tx, organizationId, seat.id);
 
+    const invitations = await tx.invitation.updateMany({
+      where: { organizationId, inviterId: member.userId, status: "PENDING" },
+      data: { status: "CANCELLED" },
+    });
+
     await writeAudit(tx, {
       actorUserId: actor.userId,
       actorKind: actor.kind,
@@ -90,6 +99,7 @@ export async function removeMember(input: {
       changes: [
         { field: "role", before: member.role },
         { field: "seatsRevoked", after: String(seats.length) },
+        { field: "invitationsCancelled", after: String(invitations.count) },
       ],
     });
   });
@@ -156,7 +166,8 @@ export async function cancelInvitation(input: {
 
 /**
  * Gives a pending invitation (lapsed or not) a new link and a full lifetime, and returns the token
- * for the caller to mail. The old link stops working: only one hash is stored.
+ * for the caller to mail. The old link stops working: only one hash is stored. It is one more email
+ * to someone outside the organization, so it counts toward the daily cap like a new invitation.
  */
 export async function renewInvitation(input: {
   organizationId: string;
@@ -164,6 +175,11 @@ export async function renewInvitation(input: {
   actor: Actor;
 }): Promise<{ email: string; token: string }> {
   const { organizationId, invitationId, actor } = input;
+  if (!(await invitationQuotaAllows({ organizationId, inviterId: actor.userId, count: 1 }))) {
+    throw new MemberError(
+      `An organisation can send ${INVITATIONS_PER_DAY} invitations in 24 hours. Try again tomorrow.`,
+    );
+  }
   const token = randomBytes(32).toString("base64url");
   const now = Date.now();
   return db.$transaction(async (tx) => {
@@ -189,7 +205,7 @@ export async function renewInvitation(input: {
       actorUserId: actor.userId,
       actorKind: actor.kind,
       organizationId,
-      action: "invitation.resent",
+      action: INVITATION_RESENT_ACTION,
       entityType: "Invitation",
       entityId: invitationId,
     });

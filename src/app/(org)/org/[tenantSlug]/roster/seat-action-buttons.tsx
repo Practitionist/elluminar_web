@@ -31,7 +31,11 @@ export function SeatActionButtons({
         disabled={transfer.isPending}
         onClick={() => {
           const newEmail = window.prompt("Transfer this seat to (email):");
-          if (newEmail) transfer.execute({ tenantSlug, seatId, newEmail });
+          if (!newEmail) return;
+          if (!window.confirm(`I confirm that the person at ${newEmail} is 18 or older.`)) {
+            return void toast.error("Confirm that this person is 18 or older.");
+          }
+          transfer.execute({ tenantSlug, seatId, newEmail, isAdult: true });
         }}
       >
         Transfer

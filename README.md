@@ -166,6 +166,7 @@ Each environment gets its own database: the dev Supabase project now, and a sepa
 
 - **`NEXT_PUBLIC_SENTRY_DSN`:** from the Sentry project settings; public. Unset means nothing is reported. Reporting is on only on a Vercel production or preview deployment (`src/lib/sentry-env.ts`), so a DSN in a local `.env` is harmless.
 - **`SENTRY_TRACES_SAMPLE_RATE`:** optional; the fraction of requests traced.
+- **`SENTRY_ORG` and `SENTRY_PROJECT`:** build-time only; the slugs of the Sentry organization and project that source maps are uploaded to. Without them the build skips the upload.
 - **`SENTRY_AUTH_TOKEN`** (secret): build-time only, uploads source maps. It lives in the host's build environment or a gitignored `.env.sentry-build-plugin`, never in the runtime environment.
 - **`NEXT_PUBLIC_SENTRY_FORCE_ENABLE`:** development escape hatch to report from a laptop. Needs the DSN as well.
 

@@ -76,7 +76,9 @@ export function MemberControls({
         aria-label={`Remove ${name}`}
         disabled={remove.isPending}
         onClick={() => {
-          if (window.confirm(`Remove ${name}? Their access through this organisation ends now.`)) {
+          if (window.confirm(
+              `Remove ${name}? Their access through this organisation ends now, and invitations they sent that are still pending are cancelled.`,
+            )) {
             remove.execute({ tenantSlug, membershipId });
           }
         }}

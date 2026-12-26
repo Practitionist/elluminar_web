@@ -28,8 +28,8 @@ both amended by ADR 0015.
   (`MemberStatus`: ACTIVE, SUSPENDED, REMOVED). `(organizationId, userId)` is unique, so a
   person holds exactly one role per organisation. A role is one enum value, not a
   comma-separated string, so a typo cannot be stored.
-- A **platform role** is `User.role` (`PlatformRole` enum: USER, SUPPORT, ADMIN), read and
-  written by better-auth's admin plugin. Only ADMIN is checked anywhere. `isPlatformAdmin` in
+- A **platform role** is `User.role` (`PlatformRole` enum: USER, SUPPORT, ADMIN), read by
+  better-auth's admin plugin, whose own endpoints are switched off ([Security](06-security.md)). Only ADMIN is checked anywhere. `isPlatformAdmin` in
   `src/lib/auth/roles.ts` is the one predicate to use. SUPPORT exists in the enum and grants
   nothing yet.
 - A **mentor** is a user with a `MentorProfile`; access to a project instance comes from a
@@ -100,7 +100,8 @@ Every account must have `User.adultConfirmedAt` before it can use a signed-in su
 - `requireUser` (and so every page guard) redirects; `actionClient` (and so every action client)
   refuses. Only `unconfirmedActionClient`, used by the gate's own action, lets such a session act.
   A page that reads `getSession` directly is not gated: use `requireUser` for anything signed-in.
-- A roster import needs the admin's confirmation that everyone listed is 18 or older; it is audited.
+- A roster import needs the admin's confirmation that everyone listed is 18 or older, and a seat
+  transfer the same for its new holder. Both are audited.
 
 ## Creating organisations and inviting people
 
@@ -145,8 +146,9 @@ are offered only to ADMIN, INSTRUCTOR and MEMBER; nobody invites an OWNER throug
 `adminCreateEnterpriseTenant` (OWNER), and the roster actions in `src/actions/roster.ts` (MEMBER).
 
 **Limits.** Inviting and importing need an APPROVED organisation. They are rate limited per user
-and per organisation, and an organisation (and an inviter) may create at most `INVITATIONS_PER_DAY`
-invitations in 24 hours. That cap is counted from the invitation rows, so it holds without Redis.
+and per organisation, and an organisation (and an inviter) may send at most `INVITATIONS_PER_DAY`
+invitations in 24 hours, resends included. That cap is counted from the invitation rows and the
+audit rows of resends, so it holds without Redis.
 A roster import needs an ACTIVE licence, takes `ROSTER_MAX_ROWS` rows, never exceeds the licence's
 seats, and sends its mail after the response in small batches
 (`src/lib/enterprise/invitation-mail.ts`).
@@ -154,7 +156,9 @@ seats, and sends its mail after the response in small batches
 **Managing the team** is owner-only: `src/actions/members.ts` removes a member, changes a role, and
 cancels or resends an invitation, for studio and org alike. Every change that could remove an OWNER
 takes the organisation's row lock and is refused when no other active OWNER is left. Removing a
-member also revokes their licence seats. Resending replaces the token, so the old link stops working.
+member also revokes their licence seats and cancels the pending invitations they sent in that
+organisation. A seat reserved by a cancelled invitation stays reserved: revoke it and import the
+address again to send a new one. Resending replaces the token, so the old link stops working.
 
 ## Seats need consent
 

@@ -20,6 +20,31 @@ const NAME_ENDPOINTS = ["/sign-up/email", "/update-user"];
 
 const FALLBACK_NAME = "Member";
 
+/**
+ * Every endpoint of the admin plugin. Nothing in the app calls them, and a role change, a new
+ * password or an impersonation made there would leave no audit row, so they answer 404. The plugin
+ * stays for `User.role` and for refusing banned users at sign-in. A staff screen that needs one of
+ * these goes through our own action, which writes the audit row. A unit test fails when an upgrade
+ * adds an endpoint that is not listed.
+ */
+const ADMIN_PLUGIN_ENDPOINTS = [
+  "/admin/ban-user",
+  "/admin/create-user",
+  "/admin/get-user",
+  "/admin/has-permission",
+  "/admin/impersonate-user",
+  "/admin/list-user-sessions",
+  "/admin/list-users",
+  "/admin/remove-user",
+  "/admin/revoke-user-session",
+  "/admin/revoke-user-sessions",
+  "/admin/set-role",
+  "/admin/set-user-password",
+  "/admin/stop-impersonating",
+  "/admin/unban-user",
+  "/admin/update-user",
+];
+
 /** Names written by any other route (a Google profile, an admin) are cleaned, not refused. */
 async function withSafeName<T extends { name?: unknown }>(user: T) {
   if (typeof user.name !== "string") return;
@@ -31,6 +56,7 @@ export const auth = betterAuth({
   baseURL: env.NEXT_PUBLIC_APP_URL,
   trustedOrigins: vercelPreviewOrigins(process.env),
   secret: env.BETTER_AUTH_SECRET,
+  disabledPaths: ADMIN_PLUGIN_ENDPOINTS,
   database: prismaAdapter(db, { provider: "postgresql" }),
 
   // Ids are uuid columns. Better Auth sends none, so the Prisma client fills them
@@ -69,7 +95,14 @@ export const auth = betterAuth({
       await sendEmail({
         to: user.email,
         subject: "Verify your email",
-        text: `Hi ${sanitizeName(user.name, "there")},\n\nConfirm your email to activate your account: ${url}`,
+        // The address was typed by whoever signed up, who may not own it, so the mail must tell
+        // the owner what to do when it was not them.
+        text: [
+          `Hi ${sanitizeName(user.name, "there")},`,
+          "Someone used this email address to create an elluminar account.",
+          `If it was you, confirm your email to activate the account: ${url}`,
+          "If it was not you, ignore this email and do not open the link. Nothing is active until the address is confirmed.",
+        ].join("\n\n"),
       });
     },
   },
