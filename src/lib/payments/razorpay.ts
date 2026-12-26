@@ -255,6 +255,14 @@ export async function ensureRazorpayPlan(input: {
   return plan.id;
 }
 
+/** What a stored plan charges at Razorpay. A plan there never changes, so this is what a subscriber pays. */
+export async function fetchRazorpayPlanAmount(
+  razorpayPlanId: string,
+): Promise<{ amountMinor: bigint; currency: string }> {
+  const { item } = await bounded("plans.fetch", () => razorpay().plans.fetch(razorpayPlanId));
+  return { amountMinor: BigInt(item.amount), currency: item.currency };
+}
+
 export async function createRazorpaySubscription(input: {
   razorpayPlanId: string;
   interval: "MONTHLY" | "ANNUAL";

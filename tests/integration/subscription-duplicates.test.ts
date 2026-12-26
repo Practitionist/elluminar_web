@@ -22,6 +22,16 @@ const razorpay = vi.hoisted(() => ({
     currentPeriodEnd: new Date(Date.now() + 30 * 86_400_000),
   })),
   verifyRazorpaySubscriptionSignature: vi.fn(() => true),
+  createRazorpaySubscription: vi.fn(async ({ razorpayPlanId }: { razorpayPlanId: string }) => ({
+    providerSubRef: `sub_on_${razorpayPlanId}`,
+    clientPayload: {},
+  })),
+  ensureRazorpayPlan: vi.fn(async ({ amountMinor }: { amountMinor: bigint }) => `plan_${amountMinor}`),
+  // The fake plan's id carries what it charges.
+  fetchRazorpayPlanAmount: vi.fn(async (id: string) => ({
+    amountMinor: BigInt(id.replace("plan_", "")),
+    currency: "INR",
+  })),
 }));
 vi.mock("@/lib/payments/razorpay", () => ({
   ...razorpay,
@@ -136,5 +146,60 @@ describe("a second live subscription", () => {
     actAs(user);
     const result = await subscribeToPlan({ planCode: plan.code, interval: "MONTHLY" });
     expect(result?.serverError).toContain("already in progress");
+  });
+});
+
+describe("what a subscription charges and when it opens", () => {
+  it("a changed price gets its own Razorpay plan; an unchanged one is reused", async () => {
+    const plan = await db.subscriptionPlan.create({
+      data: {
+        code: "PLUS",
+        name: "Plus",
+        prices: {
+          create: { itemType: "PLAN", interval: "MONTHLY", amountMinor: 50_000n },
+        },
+      },
+    });
+    const subscribe = async () => {
+      actAs(await createUser());
+      const result = await subscribeToPlan({ planCode: plan.code, interval: "MONTHLY" });
+      expect(result?.serverError).toBeUndefined();
+      const calls = razorpay.createRazorpaySubscription.mock.calls;
+      return calls[calls.length - 1]![0].razorpayPlanId;
+    };
+    expect(await subscribe()).toBe("plan_50000");
+    expect(await subscribe()).toBe("plan_50000");
+    expect(razorpay.ensureRazorpayPlan).toHaveBeenCalledTimes(1);
+
+    await db.price.updateMany({ data: { amountMinor: 70_000n } });
+    expect(await subscribe()).toBe("plan_70000");
+    expect(await db.planProviderRef.findMany()).toEqual([
+      expect.objectContaining({ providerPlanRef: "plan_70000" }),
+    ]);
+  });
+
+  it("an authorised mandate opens nothing until the first charge", async () => {
+    const user = await createUser();
+    const { live, dup } = await twoMandates(user);
+    await db.subscription.delete({ where: { id: live.id } });
+    const confirm = () => {
+      actAs(user);
+      return confirmSubscription({
+        providerPaymentRef: "pay_x",
+        providerSubRef: dup.providerSubRef!,
+        signature: "sig",
+      });
+    };
+    const statusOf = async () =>
+      (await db.subscription.findUniqueOrThrow({ where: { id: dup.id } })).status;
+    razorpay.fetchRazorpaySubscription.mockResolvedValueOnce({
+      status: "authenticated",
+      currentPeriodStart: new Date(),
+      currentPeriodEnd: new Date(Date.now() + 30 * 86_400_000),
+    });
+    expect((await confirm())?.data?.status).toBe("pending");
+    expect(await statusOf()).toBe("INCOMPLETE");
+    expect((await confirm())?.data?.status).toBe("confirmed");
+    expect(await statusOf()).toBe("ACTIVE");
   });
 });
