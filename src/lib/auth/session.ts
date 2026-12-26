@@ -6,6 +6,7 @@ import { cache } from "react";
 
 import type { OrgType, PlatformRole } from "@/generated/prisma/enums";
 import { auth } from "@/lib/auth";
+import { isStaffRole } from "@/lib/auth/admin-access";
 import { hasOrgRole, type OrgRole, isPlatformAdmin as isAdminRole } from "@/lib/auth/roles";
 import {
   canAccessTenantType,
@@ -14,6 +15,7 @@ import {
   tenantHomePath,
   tenantStatusDenial,
 } from "@/lib/auth/tenant-access";
+import { TWO_FACTOR_PATH, TWO_FACTOR_SETUP_PATH, twoFactorStep } from "@/lib/auth/two-factor";
 import { confirmAgeHref, hasConfirmedAdulthood, NEXT_PATH_HEADER } from "@/lib/consent/gate";
 import { db } from "@/lib/db";
 
@@ -48,13 +50,29 @@ async function devBypassSession() {
   } as unknown as Awaited<ReturnType<typeof auth.api.getSession>>;
 }
 
-/** Request-scoped session lookup (deduped across a render pass). */
+/**
+ * Request-scoped session lookup (deduped across a render pass).
+ *
+ * Staff have their role here only when two-factor is set up and this session has passed it. Until
+ * then `user.role` reads USER, so every check of it, on a page or in an action, treats them as an
+ * ordinary person, and `staff` says who they are and what is missing. Read sessions through this
+ * function only: `auth.api.getSession` gives the role without that proof.
+ */
 export const getSession = cache(async () => {
   if (DEV_AUTH_BYPASS) {
     const dev = await devBypassSession();
-    if (dev) return dev;
+    if (dev) return { ...dev, staff: null };
   }
-  return auth.api.getSession({ headers: await headers() });
+  const session = await auth.api.getSession({ headers: await headers() });
+  if (!session) return null;
+  const role = session.user.role;
+  if (!isStaffRole(role)) return { ...session, staff: null };
+  const missing = await twoFactorStep(session.user.id, session.session.id);
+  return {
+    ...session,
+    user: missing ? { ...session.user, role: "USER" } : session.user,
+    staff: { role, missing },
+  };
 });
 
 /**
@@ -74,9 +92,15 @@ export async function requireUser(redirectTo?: string) {
   return session;
 }
 
-/** Platform staff gate (User.role via the admin plugin). */
+/** Platform staff gate (User.role via the admin plugin). Sends staff to finish two-factor first. */
 export async function requirePlatformRole(...roles: PlatformRole[]) {
   const session = await requireUser();
+  const { staff } = session;
+  if (staff?.missing && roles.includes(staff.role)) {
+    if (staff.missing === "setup") redirect(TWO_FACTOR_SETUP_PATH);
+    const next = (await headers()).get(NEXT_PATH_HEADER) ?? "/admin";
+    redirect(`${TWO_FACTOR_PATH}?next=${encodeURIComponent(next)}`);
+  }
   const role = session.user.role;
   if (!roles.some((r) => r === role)) redirect("/");
   return session;

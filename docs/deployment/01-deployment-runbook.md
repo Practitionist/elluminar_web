@@ -120,7 +120,8 @@ message that should go out throws and is reported to Sentry; its body is never l
 
 ## 5. better-auth
 
-- `BETTER_AUTH_SECRET`: `openssl rand -base64 32`
+- `BETTER_AUTH_SECRET`: `openssl rand -base64 32`. It also encrypts the authenticator secrets: after
+  changing it, reset two-factor for every staff account (section 10).
 - `NEXT_PUBLIC_APP_URL`: canonical site URL
 - Google sign-in (optional): `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`; redirect URI
   `https://<site>/api/auth/callback/google`
@@ -197,10 +198,46 @@ moves to every 10 minutes, change `src/lib/observability/cron-monitor.ts` with `
 
 ## 10. First run
 
-1. Sign up with the admin email, verify, then promote it:
-   `update users set role = 'ADMIN' where email = '<you>';`
-2. `/admin`: approve tenants, vet mentors, moderate the first courses and projects.
-3. `/admin/flags`: toggle launch gates.
+1. Sign up with the admin email, verify, then promote it with the SQL below. Use it for every new staff
+   account: it also ends the account's sessions and removes any earlier two-factor set-up, so
+   nobody who was already in the account becomes staff with it.
+
+   ```sql
+   begin;
+   update users set role = 'ADMIN', two_factor_enabled = false where email = '<you>';
+   delete from two_factors where user_id = (select id from users where email = '<you>');
+   delete from sessions where user_id = (select id from users where email = '<you>');
+   commit;
+   ```
+
+2. Sign in and open `/admin`. It asks you to set two-factor up: scan the code with an authenticator
+   app, type one code, and keep the backup codes away from the phone. Promote a second admin
+   too, so that one lost phone does not close the staff pages.
+3. `/admin`: approve tenants, vet mentors, moderate the first courses and projects.
+4. `/admin/flags`: toggle launch gates.
+
+### A staff member lost the phone and the backup codes
+
+Only the owner does this, in the database, also when the only admin is the owner. There is no
+other way in, on purpose.
+
+1. Be sure who is asking: see them or call a number you already have. An email or a chat message
+   is not enough, because this is what someone who took over the account would send.
+2. Run this. It leaves an audit row, ends every session and removes the old authenticator:
+
+   ```sql
+   begin;
+   insert into audit_logs (id, actor_kind, action, entity_type, entity_id)
+     select gen_random_uuid(), 'SYSTEM', 'user.two_factor.reset_by_owner', 'User', id
+     from users where email = '<them>';
+   delete from two_factors where user_id = (select id from users where email = '<them>');
+   update users set two_factor_enabled = false where email = '<them>';
+   delete from sessions where user_id = (select id from users where email = '<them>');
+   commit;
+   ```
+
+3. They sign in and set two-factor up again at once. Until they do, the password or the Google account
+   alone is enough to set it up, so stay with them until it is done.
 
 ## 11. Verification
 

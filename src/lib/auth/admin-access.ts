@@ -17,3 +17,8 @@ export const platformRoles = {
   SUPPORT: userAc,
   USER: userAc,
 } satisfies Record<PlatformRole, unknown>;
+
+/** Everyone who works for the platform. These accounts need two-factor (`getSession`). */
+export function isStaffRole(role: string | null | undefined): role is Exclude<PlatformRole, "USER"> {
+  return role === "ADMIN" || role === "SUPPORT";
+}

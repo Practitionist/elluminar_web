@@ -32,7 +32,7 @@ function SignInForm() {
     const form = new FormData(e.currentTarget);
     setLoading(true);
     const account = { email: String(form.get("email")), password: String(form.get("password")) };
-    const { error } = await authClient.signIn.email({ ...account, callbackURL: next });
+    const { data, error } = await authClient.signIn.email({ ...account, callbackURL: next });
     setLoading(false);
     if (error) {
       if (error.code === "EMAIL_NOT_VERIFIED") {
@@ -42,6 +42,8 @@ function SignInForm() {
       }
       return;
     }
+    // Not signed in yet: the auth client is already opening the code page.
+    if (data && "twoFactorRedirect" in data) return;
     router.push(next);
     router.refresh();
   }
