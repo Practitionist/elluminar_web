@@ -25,11 +25,14 @@ export function ProjectEditorForms({
   tenantSlug,
   projectId,
   status,
+  blockedPrices,
   defaults,
 }: {
   tenantSlug: string;
   projectId: string;
   status: string;
+  /** Saved prices nobody can buy at, by the name of their field. */
+  blockedPrices: string[];
   defaults: {
     title: string;
     summary: string;
@@ -130,6 +133,21 @@ export function ProjectEditorForms({
 
       <div className="rounded-2xl border border-border bg-card p-6">
         <div className="text-base font-extrabold">Pricing (INR, tax-inclusive)</div>
+        <p className="mt-1 text-sm text-muted-foreground">
+          Each price has to cover the mentor reviews that come with the project, after GST and any
+          discount. A coupon that takes it lower can&apos;t be used on it.
+        </p>
+        {blockedPrices.length > 0 ? (
+          <p className="mt-2 text-sm font-semibold text-destructive">
+            Nobody can buy at these prices at the moment: {blockedPrices.join(", ")}. Set a higher
+            price.
+          </p>
+        ) : null}
+        {price.result.serverError ? (
+          <p role="alert" className="mt-2 text-sm font-semibold text-destructive">
+            {price.result.serverError}
+          </p>
+        ) : null}
         <form
           onSubmit={(e) => {
             e.preventDefault();

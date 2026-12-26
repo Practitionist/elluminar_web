@@ -2,7 +2,10 @@ import { notFound } from "next/navigation";
 
 import { Pill, type PillTone } from "@/components/shared";
 import { requireStudioTenant } from "@/lib/auth/session";
+import { getGstRateBps } from "@/lib/commerce/pricing";
+import { projectNetBlocker } from "@/lib/commerce/project-price-floor";
 import { db } from "@/lib/db";
+import { taxFromInclusive } from "@/lib/money";
 import { parseUuidParam } from "@/lib/route-params";
 
 import { ProjectEditorForms } from "./project-editor-forms";
@@ -40,6 +43,19 @@ export default async function ProjectEditorPage({
   const seniorPrice = project.prices.find((p) => p.mentorLevel === "SENIOR");
   const principalPrice = project.prices.find((p) => p.mentorLevel === "PRINCIPAL");
 
+  // A price saved earlier can fall below the floor when a mentor fee or GST changes.
+  const gstRateBps = await getGstRateBps();
+  const blockedPrices: string[] = [];
+  for (const [label, price] of [
+    ["Base", basePrice],
+    ["Senior mentor", seniorPrice],
+    ["Principal mentor", principalPrice],
+  ] as const) {
+    if (!price) continue;
+    const { taxableMinor } = taxFromInclusive(price.amountMinor, gstRateBps);
+    if (await projectNetBlocker(db, project, taxableMinor)) blockedPrices.push(label);
+  }
+
   return (
     <div className="max-w-3xl space-y-6">
       <div className="flex flex-wrap items-center gap-2.5">
@@ -56,6 +72,7 @@ export default async function ProjectEditorPage({
         tenantSlug={tenantSlug}
         projectId={project.id}
         status={project.status}
+        blockedPrices={blockedPrices}
         defaults={{
           title: project.title,
           summary: project.summary,

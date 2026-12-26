@@ -273,6 +273,32 @@ describe("seats, membership and credit pools", () => {
     ).toMatchObject({ enrollmentId: old.id, source: "ORG_LICENSE", expiresAt: pool.endsAt });
   });
 
+  it("an item with no price is refused by the pool with a message, and nothing is granted", async () => {
+    const { tenant: seller } = await createTenant();
+    const { course } = await createCourse(seller.id, { priceMinor: 0n });
+    const { tenant } = await enterprise();
+    const learner = await createUser();
+    await db.membership.create({
+      data: { organizationId: tenant.id, userId: learner.id, role: "MEMBER" },
+    });
+    const pool = await licence(tenant.id, {
+      kind: "CREDIT_POOL",
+      scopeAll: false,
+      seats: 0,
+      creditAllowanceMinor: 1_000n,
+    });
+    await expect(
+      redeemFromCreditPool({
+        licenseId: pool.id,
+        userId: learner.id,
+        itemType: "COURSE",
+        courseId: course.id,
+      }),
+    ).rejects.toThrow("has no price");
+    expect(await db.licenseConsumption.count()).toBe(0);
+    expect(await db.enrollment.count({ where: { userId: learner.id } })).toBe(0);
+  });
+
   it("a seat never brings a removed member back, and leaves an admin's role alone", async () => {
     const { tenant } = await enterprise();
     const l = await licence(tenant.id);

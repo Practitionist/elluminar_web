@@ -6,7 +6,10 @@ import { z } from "zod";
 import { writeAudit } from "@/lib/audit";
 import { amountInputToMinor } from "@/lib/commerce/amounts";
 import { saveListPrice } from "@/lib/commerce/list-price";
+import { getGstRateBps } from "@/lib/commerce/pricing";
+import { PRICE_FLOOR_SELLER_MESSAGE, projectNetBlocker } from "@/lib/commerce/project-price-floor";
 import { db } from "@/lib/db";
+import { taxFromInclusive } from "@/lib/money";
 import { ActionError, adminActionClient, studioActionClient } from "@/lib/safe-action";
 import { slugSchema } from "@/lib/validation/tenant";
 
@@ -122,12 +125,17 @@ export const setProjectPrice = editorClient
     }),
   )
   .action(async ({ parsedInput, ctx }) => {
-    await assertProjectInTenant(parsedInput.projectId, ctx.tenant.id);
+    const project = await assertProjectInTenant(parsedInput.projectId, ctx.tenant.id);
     const mentorLevel = parsedInput.mentorLevel ?? null;
+    const amountMinor = amountInputToMinor(parsedInput.amountRupees);
+    // Checkout asks again: discounts, GST and mentor fees can all change after the price is set.
+    const { taxableMinor } = taxFromInclusive(amountMinor, await getGstRateBps());
+    const blocked = await projectNetBlocker(db, project, taxableMinor);
+    if (blocked) throw new ActionError(PRICE_FLOOR_SELLER_MESSAGE[blocked]);
     await saveListPrice(
       { projectId: parsedInput.projectId, mentorLevel },
       { itemType: "PROJECT", projectId: parsedInput.projectId, mentorLevel },
-      { amountMinor: amountInputToMinor(parsedInput.amountRupees) },
+      { amountMinor },
     );
     revalidatePath(`/studio/${ctx.tenant.slug}/projects/${parsedInput.projectId}`);
     return { ok: true };
