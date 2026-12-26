@@ -126,6 +126,19 @@ const pay = (admin: TestUser, ledgerAccountId: string, amountMinor: bigint, refe
   return recordPayout({ ledgerAccountId, amountRupees: Number(amountMinor) / 100, reference });
 };
 
+/**
+ * Moves the clock for staff who sign in on that day and give their two-factor code then. The pass that
+ * `createUser` sets up lasts an hour, so without a new one the guard rightly refuses them.
+ */
+async function staffOn(day: Date, staff: TestUser) {
+  await db.verification.updateMany({
+    where: { identifier: `two-factor-passed:sess_${staff.id}` },
+    data: { expiresAt: new Date(day.getTime() + 3_600_000) },
+  });
+  if (vi.isFakeTimers()) vi.setSystemTime(day);
+  else vi.useFakeTimers({ toFake: ["Date"], now: day });
+}
+
 const askRefund = (learner: TestUser, orderItemId: string) => {
   actAs(learner);
   return requestRefund({ orderItemId });
@@ -398,7 +411,7 @@ describe("a lost dispute", () => {
   it("after the payout leaves the seller owing it, taken from later sales", async () => {
     const { tenant, course, admin, item, account, paymentRef } = await soldCourse();
     const earned = item.sellerEarningsMinor!;
-    vi.useFakeTimers({ toFake: ["Date"], now: inDays(46) });
+    await staffOn(inDays(46), admin);
     expect((await pay(admin, account.id, earned, "utr-first"))?.serverError).toBeUndefined();
     vi.useRealTimers();
 
@@ -738,9 +751,9 @@ describe("what can be paid out", () => {
     });
 
     // The action applies the same rule.
-    vi.useFakeTimers({ toFake: ["Date"], now: after(44) });
+    await staffOn(after(44), admin);
     expect((await pay(admin, account.id, earned, "utr-early"))?.serverError).toContain("45 days");
-    vi.setSystemTime(after(45));
+    await staffOn(after(45), admin);
     expect((await pay(admin, account.id, earned, "utr-ready"))?.serverError).toBeUndefined();
     expect((await pay(admin, account.id, earned, "utr-again"))?.serverError).toContain("exceeds");
     expect(await db.payout.count()).toBe(1);
