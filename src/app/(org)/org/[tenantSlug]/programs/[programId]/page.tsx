@@ -2,8 +2,11 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { Pill, type PillTone } from "@/components/shared";
+import { isPlatformAdmin } from "@/lib/auth/roles";
 import { requireOrgTenant } from "@/lib/auth/session";
+import { LISTED_WHERE } from "@/lib/catalog-visibility";
 import { db } from "@/lib/db";
+import { freezingLicenseWhere, PROGRAM_FROZEN_MESSAGE } from "@/lib/enterprise/program-freeze";
 import { parseUuidParam } from "@/lib/route-params";
 
 import { ProgramBuilder } from "./program-builder";
@@ -26,7 +29,7 @@ export default async function ProgramBuilderPage({
 }) {
   const { tenantSlug, programId: rawProgramId } = await params;
   const programId = parseUuidParam(rawProgramId);
-  const { tenant } = await requireOrgTenant(tenantSlug, ["OWNER", "ADMIN"]);
+  const { session, tenant } = await requireOrgTenant(tenantSlug, ["OWNER", "ADMIN"]);
 
   const program = await db.program.findFirst({
     where: { id: programId, organizationId: tenant.id },
@@ -55,12 +58,18 @@ export default async function ProgramBuilderPage({
     },
   });
   if (!program) notFound();
+  const frozen =
+    (await db.orgLicense.count({
+      where: { programId: program.id, organizationId: tenant.id, ...freezingLicenseWhere },
+    })) > 0;
+  // Platform staff may still change them; the action writes that to the audit log.
+  const readOnly = frozen && !isPlatformAdmin(session.user.role);
 
   // Same set `addProgramItem` accepts: the org's own titles plus the marketplace.
   // PUBLISHED alone would list every tenant's private and storefront-only titles.
   const attachable = {
     status: "PUBLISHED" as const,
-    OR: [{ organizationId: tenant.id }, { visibility: "MARKETPLACE" as const }],
+    OR: [{ organizationId: tenant.id }, LISTED_WHERE],
   };
   const [courses, projects] = await Promise.all([
     db.course.findMany({
@@ -91,7 +100,7 @@ export default async function ProgramBuilderPage({
         <div>
           <Link
             href={`/org/${tenantSlug}/programs`}
-            className="text-sm text-muted-foreground hover:text-foreground"
+            className="text-muted-foreground hover:text-foreground text-sm"
           >
             ← Programs
           </Link>
@@ -104,7 +113,7 @@ export default async function ProgramBuilderPage({
             </Pill>
           </div>
           {coBrandPartnerName && (
-            <p className="mt-1 text-sm text-muted-foreground">
+            <p className="text-muted-foreground mt-1 text-sm">
               Certificate co-branded with {coBrandPartnerName}
             </p>
           )}
@@ -128,10 +137,14 @@ export default async function ProgramBuilderPage({
         </div>
       </div>
 
-      <div className="rounded-2xl border border-border bg-card p-5">
+      <div className="border-border bg-card rounded-2xl border p-5">
         <div className="text-base font-extrabold">Sequence</div>
+        {frozen ? (
+          <p className="text-muted-foreground mt-1 text-sm">{PROGRAM_FROZEN_MESSAGE}</p>
+        ) : null}
         <div className="mt-4">
           <ProgramBuilder
+            readOnly={readOnly}
             tenantSlug={tenantSlug}
             programId={program.id}
             items={program.items.map((i) => ({

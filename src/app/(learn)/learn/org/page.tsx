@@ -3,7 +3,9 @@ import Link from "next/link";
 import { Pill } from "@/components/shared";
 import { Button } from "@/components/ui/button";
 import { requireUser } from "@/lib/auth/session";
+import { LISTED_WHERE } from "@/lib/catalog-visibility";
 import { db } from "@/lib/db";
+import { takeUpWaitingSeats } from "@/lib/enterprise/roster";
 import { poolBalanceMinor } from "@/lib/enterprise/credit-math";
 import { formatMoney } from "@/lib/money";
 
@@ -13,6 +15,7 @@ export const metadata = { title: "My organization benefits" };
 
 export default async function LearnOrgPage() {
   const session = await requireUser("/learn/org");
+  await takeUpWaitingSeats(session.user);
   const now = new Date();
 
   // Orgs the learner belongs to, with their active licenses.
@@ -61,13 +64,13 @@ export default async function LearnOrgPage() {
   // Catalog data for redemption listings.
   const [courses, projects] = await Promise.all([
     db.course.findMany({
-      where: { status: "PUBLISHED", visibility: "MARKETPLACE" },
+      where: LISTED_WHERE,
       include: { prices: { where: { active: true, currency: "INR", region: null } } },
       orderBy: { enrollments: { _count: "desc" } },
       take: 100,
     }),
     db.project.findMany({
-      where: { status: "PUBLISHED", visibility: "MARKETPLACE" },
+      where: LISTED_WHERE,
       include: {
         prices: { where: { active: true, currency: "INR", region: null, mentorLevel: null } },
       },

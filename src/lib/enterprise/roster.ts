@@ -1,10 +1,15 @@
 import "server-only";
 
+import { writeAudit } from "@/lib/audit";
 import { db } from "@/lib/db";
+import { isUniqueViolationOn } from "@/lib/prisma-error";
 
 import type { Prisma } from "@/generated/prisma/client";
 
-/** Parses `email[,name]` CSV (header row optional). Returns valid rows + rejects. */
+/**
+ * Parses `email[,name]` CSV (header row optional). Returns valid rows + rejects. Lines may end in
+ * LF, CRLF or a lone CR (old Excel for Mac): without the last, such a file is one long line.
+ */
 export function parseRosterCsv(csv: string): {
   rows: Array<{ email: string; name?: string }>;
   rejects: Array<{ line: number; value: string; reason: string }>;
@@ -14,7 +19,7 @@ export function parseRosterCsv(csv: string): {
   const seen = new Set<string>();
   const emailRe = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
-  const lines = csv.split(/\r?\n/);
+  const lines = csv.split(/\r\n|\n|\r/);
   lines.forEach((raw, i) => {
     const line = raw.trim();
     if (!line) return;
@@ -35,19 +40,29 @@ export function parseRosterCsv(csv: string): {
   return { rows, rejects };
 }
 
+/** A refusal whose message is meant for the person importing. */
+export class RosterError extends Error {}
+
 export type ImportResult = {
+  /** Addresses given a seat (or, for a pool, to be invited), whether or not an account exists. */
   invited: string[];
   alreadySeated: string[];
   rejected: Array<{ email: string; reason: string }>;
 };
 
-export type SeatClaimOutcome = "activated" | "invited" | "already-seated";
+export type SeatClaimOutcome = "invited" | "already-seated";
 
 /**
- * Seats one email on a license inside an open transaction (the caller holds
- * the license row lock). Reuses a REVOKED seat row when this identity held
- * one before — `@@unique([licenseId, userId])` and the partial unique on
- * (licenseId, lower(inviteEmail)) make a blind create crash on re-invites.
+ * Reserves a seat for one email inside an open transaction (the caller holds
+ * the license row lock). The seat is always INVITED: typing an address never
+ * activates anybody's account. `activateSeatsForUser` does that once the person
+ * is a member of the organization, which takes accepting its invitation.
+ *
+ * Reuses a REVOKED seat row when this identity held one before —
+ * `@@unique([licenseId, userId])` and the partial unique on
+ * (licenseId, lower(inviteEmail)) make a blind create crash on re-invites. A
+ * reused row keeps its `userId` for the same reason, so a reader must check
+ * `status`, never `userId`, to know whether a seat has been taken up.
  */
 export async function claimSeatForEmail(
   tx: Prisma.TransactionClient,
@@ -58,41 +73,30 @@ export async function claimSeatForEmail(
   const normalized = email.toLowerCase();
   const user = await tx.user.findUnique({
     where: { email: normalized },
-    select: { id: true, emailVerified: true },
+    select: { id: true },
   });
 
-  const seat =
-    (user
-      ? await tx.licenseSeat.findFirst({
-          where: { organizationId, licenseId, userId: user.id },
-        })
-      : null) ??
-    (await tx.licenseSeat.findFirst({
-      where: {
-        organizationId,
-        licenseId,
-        userId: null,
-        inviteEmail: { equals: normalized, mode: "insensitive" },
-      },
-    }));
+  const held = await tx.licenseSeat.findMany({
+    where: {
+      organizationId,
+      licenseId,
+      OR: [
+        ...(user ? [{ userId: user.id }] : []),
+        { userId: null, inviteEmail: { equals: normalized, mode: "insensitive" as const } },
+      ],
+    },
+    select: { id: true, userId: true, status: true },
+  });
+  if (held.some((s) => s.status !== "REVOKED")) return "already-seated";
+  const seat = held.find((s) => s.userId) ?? held[0];
 
-  if (seat && seat.status !== "REVOKED") return "already-seated";
-
-  const data = user?.emailVerified
-    ? {
-        userId: user.id,
-        inviteEmail: normalized,
-        status: "ACTIVATED" as const,
-        activatedAt: new Date(),
-        revokedAt: null,
-      }
-    : {
-        userId: null,
-        inviteEmail: normalized,
-        status: "INVITED" as const,
-        activatedAt: null,
-        revokedAt: null,
-      };
+  const data = {
+    inviteEmail: normalized,
+    status: "INVITED" as const,
+    assignedAt: new Date(),
+    activatedAt: null,
+    revokedAt: null,
+  };
 
   if (seat) {
     const reused = await tx.licenseSeat.updateMany({
@@ -103,32 +107,7 @@ export async function claimSeatForEmail(
   } else {
     await tx.licenseSeat.create({ data: { organizationId, licenseId, ...data } });
   }
-  if (data.status !== "ACTIVATED") return "invited";
-  await ensureSeatMembership(tx, organizationId, data.userId);
-  return "activated";
-}
-
-/**
- * An ACTIVATED seat makes its holder a member of the organization, in the
- * transaction that activates it: membership is what the credit pool and the
- * `/learn/org` benefits page check. A new membership is MEMBER and a REMOVED
- * one is restored as MEMBER; an existing ACTIVE role is never downgraded and a
- * SUSPENDED membership stays suspended. `skipDuplicates` (ON CONFLICT DO
- * NOTHING) keeps a concurrent insert from aborting the transaction.
- */
-export async function ensureSeatMembership(
-  tx: Prisma.TransactionClient,
-  organizationId: string,
-  userId: string,
-) {
-  await tx.membership.createMany({
-    data: [{ organizationId, userId, role: "MEMBER", status: "ACTIVE" }],
-    skipDuplicates: true,
-  });
-  await tx.membership.updateMany({
-    where: { organizationId, userId, status: "REMOVED" },
-    data: { status: "ACTIVE", role: "MEMBER" },
-  });
+  return "invited";
 }
 
 /** Locks one of the organization's license rows for the rest of the transaction. */
@@ -141,7 +120,7 @@ export async function lockOrgLicense(
     SELECT id FROM org_licenses
     WHERE id = ${licenseId}::uuid AND organization_id = ${organizationId}::uuid
     FOR UPDATE`;
-  if (rows.length !== 1) throw new Error("License not found.");
+  if (rows.length !== 1) throw new RosterError("License not found.");
 }
 
 /**
@@ -154,64 +133,87 @@ export async function importRosterRows(
   organizationId: string,
   licenseId: string,
   rows: Array<{ email: string; name?: string }>,
+  audit?: { userId: string; parseRejects: number },
 ): Promise<ImportResult> {
-  return db.$transaction(async (tx) => {
-    await lockOrgLicense(tx, organizationId, licenseId);
+  return db.$transaction(
+    async (tx) => {
+      await lockOrgLicense(tx, organizationId, licenseId);
+      const recordImport = async (r: ImportResult) => {
+        if (!audit) return;
+        await writeAudit(tx, {
+          actorUserId: audit.userId,
+          actorKind: "USER",
+          organizationId,
+          action: "roster.imported",
+          entityType: "OrgLicense",
+          entityId: licenseId,
+          changes: [
+            { field: "invited", after: String(r.invited.length) },
+            { field: "alreadySeated", after: String(r.alreadySeated.length) },
+            { field: "rejected", after: String(r.rejected.length) },
+            { field: "parseRejects", after: String(audit.parseRejects) },
+          ],
+        });
+      };
 
-    const license = await tx.orgLicense.findFirstOrThrow({
-      where: { id: licenseId, organizationId },
-      include: {
-        seatsAssigned: {
-          where: { status: { in: ["INVITED", "ACTIVATED"] } },
-          include: { user: { select: { email: true } } },
+      const license = await tx.orgLicense.findFirstOrThrow({
+        where: { id: licenseId, organizationId },
+        include: {
+          seatsAssigned: {
+            where: { status: { in: ["INVITED", "ACTIVATED"] } },
+            include: { user: { select: { email: true } } },
+          },
         },
-      },
-    });
-    if (license.status !== "ACTIVE" && license.status !== "DRAFT") {
-      throw new Error("License is not active.");
-    }
-    if (license.kind === "CREDIT_POOL") {
-      // Pools have no seats: members redeem directly, so importing a pool's
-      // roster only invites the addresses to the organization (the caller sends
-      // MEMBER invitations; accepting one creates the membership).
-      return { invited: rows.map((r) => r.email), alreadySeated: [], rejected: [] };
-    }
+      });
+      if (license.status !== "ACTIVE") {
+        throw new RosterError("This license isn't active yet. Import the roster once it is.");
+      }
+      if (license.kind === "CREDIT_POOL") {
+        // Pools have no seats: members redeem directly, so importing a pool's
+        // roster only invites the addresses to the organization (the caller sends
+        // MEMBER invitations; accepting one creates the membership).
+        const result = { invited: rows.map((r) => r.email), alreadySeated: [], rejected: [] };
+        await recordImport(result);
+        return result;
+      }
 
-    const occupiedEmails = new Set(
-      license.seatsAssigned.map((s) =>
-        (s.user?.email ?? s.inviteEmail ?? "").toLowerCase(),
-      ),
-    );
-    let used = license.seatsAssigned.length;
+      const occupiedEmails = new Set(
+        license.seatsAssigned.map((s) => (s.user?.email ?? s.inviteEmail ?? "").toLowerCase()),
+      );
+      let used = license.seatsAssigned.length;
 
-    const result: ImportResult = { invited: [], alreadySeated: [], rejected: [] };
-    for (const row of rows) {
-      if (occupiedEmails.has(row.email)) {
-        result.alreadySeated.push(row.email);
-        continue;
+      const result: ImportResult = { invited: [], alreadySeated: [], rejected: [] };
+      for (const row of rows) {
+        if (occupiedEmails.has(row.email)) {
+          result.alreadySeated.push(row.email);
+          continue;
+        }
+        if (used >= license.seats) {
+          result.rejected.push({ email: row.email, reason: "Seat capacity reached" });
+          continue;
+        }
+        const outcome = await claimSeatForEmail(tx, { organizationId, licenseId }, row.email);
+        if (outcome === "already-seated") {
+          result.alreadySeated.push(row.email);
+          continue;
+        }
+        result.invited.push(row.email);
+        occupiedEmails.add(row.email);
+        used += 1;
       }
-      if (used >= license.seats) {
-        result.rejected.push({ email: row.email, reason: "Seat capacity reached" });
-        continue;
-      }
-      // Seats verified users directly; reuses a REVOKED row for re-invites.
-      const outcome = await claimSeatForEmail(tx, { organizationId, licenseId }, row.email);
-      if (outcome === "already-seated") {
-        result.alreadySeated.push(row.email);
-        continue;
-      }
-      if (outcome === "invited") result.invited.push(row.email);
-      occupiedEmails.add(row.email);
-      used += 1;
-    }
-    return result;
-  });
+      await recordImport(result);
+      return result;
+    },
+    { timeout: 30_000 },
+  );
 }
 
 /**
- * Single auto-match entry point: claims any INVITED seats matching this
- * verified email across active licenses. Idempotent; safe to call from
- * sign-in hooks, invitation acceptance, and layout lazy checks.
+ * Takes up the INVITED seats waiting for this user's verified email. Two things must hold: the
+ * licence is active and in its window, and the user is an ACTIVE member of the organization, which
+ * only accepting an invitation (or owning it) gives. So a seat waits for whichever comes last, and
+ * this is called after each: invitation acceptance, licence payment or activation, sign-in, and
+ * `/learn`. Idempotent.
  */
 export async function activateSeatsForUser(userId: string, email: string) {
   const user = await db.user.findUnique({
@@ -224,24 +226,72 @@ export async function activateSeatsForUser(userId: string, email: string) {
   const now = new Date();
   const seats = await db.licenseSeat.findMany({
     where: {
-      userId: null,
       status: "INVITED",
-      inviteEmail: { equals: email, mode: "insensitive" },
-      license: { status: "ACTIVE", startsAt: { lte: now }, endsAt: { gte: now } },
+      // A reused seat keeps its former holder; anybody else's is found by the invited address.
+      OR: [{ userId }, { userId: null, inviteEmail: { equals: email, mode: "insensitive" } }],
+      ...takeUpAllowed(userId, now),
     },
+    select: { id: true },
   });
   let activated = 0;
   for (const seat of seats) {
-    await db.$transaction(async (tx) => {
-      const updated = await tx.licenseSeat.updateMany({
-        where: { id: seat.id, userId: null, status: "INVITED" }, // guard against a concurrent claim
+    try {
+      const { count } = await db.licenseSeat.updateMany({
+        // The conditions again: another request may have claimed or revoked it since the read.
+        where: {
+          id: seat.id,
+          status: "INVITED",
+          OR: [{ userId }, { userId: null }],
+          ...takeUpAllowed(userId, now),
+        },
         data: { userId, status: "ACTIVATED", activatedAt: now },
       });
-      if (updated.count !== 1) return;
-      await ensureSeatMembership(tx, seat.organizationId, userId);
-      activated += 1;
-    });
+      activated += count;
+    } catch (err) {
+      // The user already has a seat row on this licence under a former email address.
+      if (!isUniqueViolationOn(err, "licenseId", "userId")) throw err;
+    }
   }
+  return activated;
+}
+
+/** `activateSeatsForUser` for pages: a failure must never take the learner's home page down. */
+export async function takeUpWaitingSeats(user: { id: string; email: string }) {
+  await activateSeatsForUser(user.id, user.email).catch((err: unknown) =>
+    console.error("[seat activation on /learn]", err),
+  );
+}
+
+function takeUpAllowed(userId: string, now: Date) {
+  return {
+    license: { status: "ACTIVE" as const, startsAt: { lte: now }, endsAt: { gte: now } },
+    organization: {
+      status: "APPROVED" as const,
+      memberships: { some: { userId, status: "ACTIVE" as const } },
+    },
+  };
+}
+
+/**
+ * Takes up the seats of one licence whose invited people are already members: for the moment the
+ * licence becomes active, and for a roster that names existing members.
+ */
+export async function activateSeatsOnLicense(licenseId: string) {
+  const seats = await db.licenseSeat.findMany({
+    where: { licenseId, status: "INVITED", inviteEmail: { not: null } },
+    select: { organizationId: true, inviteEmail: true },
+  });
+  if (seats.length === 0) return 0;
+  const members = await db.user.findMany({
+    where: {
+      email: { in: seats.map((s) => s.inviteEmail!.toLowerCase()) },
+      emailVerified: true,
+      memberships: { some: { organizationId: seats[0]!.organizationId, status: "ACTIVE" } },
+    },
+    select: { id: true, email: true },
+  });
+  let activated = 0;
+  for (const member of members) activated += await activateSeatsForUser(member.id, member.email);
   return activated;
 }
 
@@ -252,19 +302,19 @@ export async function revokeSeatCore(
   seatId: string,
 ) {
   const seat = await tx.licenseSeat.findFirst({ where: { id: seatId, organizationId } });
-  if (!seat) throw new Error("Seat not found.");
+  if (!seat) throw new RosterError("Seat not found.");
   const revoked = await tx.licenseSeat.updateMany({
     where: { id: seatId, organizationId, status: { in: ["INVITED", "ACTIVATED"] } },
     data: { status: "REVOKED", revokedAt: new Date() },
   });
-  if (revoked.count !== 1) throw new Error("Seat is already revoked.");
+  if (revoked.count !== 1) throw new RosterError("Seat is already revoked.");
   if (seat.userId) {
     await tx.enrollment.updateMany({
       where: { userId: seat.userId, orgLicenseId: seat.licenseId, status: "ACTIVE" },
       data: { status: "EXPIRED", expiresAt: new Date() },
     });
-    // The seat made its holder a MEMBER (ensureSeatMembership); without another
-    // activated seat in this organization that access goes with it, or a revoked
+    // A plain MEMBER is a learner here because of the seat; without another
+    // activated seat in this organization the membership goes with it, or a revoked
     // employee could keep drawing on the credit pool. Higher roles are untouched.
     const otherSeats = await tx.licenseSeat.count({
       where: { organizationId, userId: seat.userId, status: "ACTIVATED", id: { not: seat.id } },

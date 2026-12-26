@@ -8,7 +8,7 @@ last-reviewed: 2026-12-26
 # Product direction
 
 **Status:** direction of record as confirmed by the founder on 2026-11-11. It adopts the
-"dual engine" strategy drafted in October 2026 and supersedes the B2B-only rule of issue #83.
+"dual engine" strategy drafted in October 2026 and supersedes the B2B-only rule of issue old#83.
 Prices, revenue splits, unit economics, competitor analysis and named leads are in the
 Notion (Elluminar / Business Model & Pricing, Strategy & Competition, Growth & Sales).
 
@@ -34,7 +34,7 @@ projects, fellowships, credentials. The rules that keep them apart:
 - If learners must submit graded work to earn a credential, it is an Elluminar course or
   workshop. If the value is the live room, it is a Familiarise class.
 - Familiarise issues attendance receipts. Only Elluminar issues skill credentials.
-- Consequently Elluminar does not build mentor booking or webinars (issue #19 is closed by
+- Consequently Elluminar does not build mentor booking or webinars (issue old#19 is closed by
   this boundary).
 
 ## Who pays: two engines
@@ -66,9 +66,9 @@ Goal: the existing product becomes production-safe and can take real payments.
 
 - Close the trust-boundary and money-path defects (see `docs/start-here/06-security.md`).
 - Legal and brand: real entity details in `src/lib/brand.ts`, invented testimonials and
-  statistics removed, policies in place (issues #36, #37).
-- GST-compliant tax invoices for institutional sales (issue #46).
-- Live payments (issue #38), a separate production database and backups (issues #35, #39).
+  statistics removed, policies in place (issues old#36, old#37).
+- GST-compliant tax invoices for institutional sales (issue old#46).
+- Live payments (issue old#38), a separate production database and backups (issues old#35, old#39).
 
 **Exit gate:** every launch blocker closed. The commercial target, supply and demand plan are
 kept in Notion (Elluminar / Growth & Sales).
@@ -92,11 +92,11 @@ Each needs its own decision when its gate is met.
 
 - School and entrance-exam content.
 - Mentor booking and webinars (Familiarise).
-- Income-share or success-fee financing (issue #25).
-- Low-priced digital downloads (issue #26) and scholarship-quiz discounting (issue #27).
-- A native mobile app (issue #29).
-- Embedded community chat (issue #61); discussions exist and cohorts use external chat.
-- A free multi-stage acquisition funnel that needs an operations team (issue #7).
+- Income-share or success-fee financing (issue old#25).
+- Low-priced digital downloads (issue old#26) and scholarship-quiz discounting (issue old#27).
+- A native mobile app (issue old#29).
+- Embedded community chat (issue old#61); discussions exist and cohorts use external chat.
+- A free multi-stage acquisition funnel that needs an operations team (issue old#7).
 
 ## Dates that constrain the plan
 
@@ -109,5 +109,5 @@ Each needs its own decision when its gate is met.
 
 - Business decisions: Notion (Elluminar / Decision Log).
 - Technical decisions: `docs/decisions/`.
-- The backlog and its triage: GitHub issues. Issue #83 remains as history; its B2B-only clause
+- The backlog and its triage: GitHub issues. Issue old#83 remains as history; its B2B-only clause
   is superseded by this page.

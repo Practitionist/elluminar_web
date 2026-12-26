@@ -209,7 +209,7 @@ describe("a purchase over a granted row is lifetime access", () => {
 });
 
 describe("seats, membership and credit pools", () => {
-  it("an activated seat makes the holder a member, who can then redeem from the pool", async () => {
+  it("a member with a seat can redeem from the pool", async () => {
     const { tenant: seller } = await createTenant();
     const { course } = await createCourse(seller.id, { priceMinor: 50_000n });
     const { tenant } = await enterprise();
@@ -222,13 +222,11 @@ describe("seats, membership and credit pools", () => {
       contractValueMinor: 1_000_000n,
     });
 
-    const result = await importRosterRows(tenant.id, seats.id, [{ email: learner.email }]);
-    expect(result.invited).toEqual([]); // verified: seated directly
-    expect(
-      await db.membership.findUniqueOrThrow({
-        where: { organizationId_userId: { organizationId: tenant.id, userId: learner.id } },
-      }),
-    ).toMatchObject({ role: "MEMBER", status: "ACTIVE" });
+    await db.membership.create({
+      data: { organizationId: tenant.id, userId: learner.id, role: "MEMBER" },
+    });
+    await importRosterRows(tenant.id, seats.id, [{ email: learner.email }]);
+    expect(await activateSeatsForUser(learner.id, learner.email)).toBe(1);
 
     // An expired self-paced row is what the pool pays to bring back.
     const old = await enrol(learner, course.id, {
@@ -251,7 +249,7 @@ describe("seats, membership and credit pools", () => {
     expect((await resolveCourseAccess(learner.id, course.id)).access).toBe(true);
   });
 
-  it("the sign-in hook restores a removed member as MEMBER and never downgrades an admin", async () => {
+  it("a seat never brings a removed member back, and leaves an admin's role alone", async () => {
     const { tenant } = await enterprise();
     const l = await licence(tenant.id);
     const removed = await createUser();
@@ -271,29 +269,29 @@ describe("seats, membership and credit pools", () => {
       })),
     });
 
-    expect(await activateSeatsForUser(removed.id, removed.email)).toBe(1);
+    expect(await activateSeatsForUser(removed.id, removed.email)).toBe(0);
     expect(await activateSeatsForUser(admin.id, admin.email)).toBe(1);
     const roles = await db.membership.findMany({
       where: { organizationId: tenant.id, userId: { in: [removed.id, admin.id] } },
       select: { userId: true, role: true, status: true },
     });
-    expect(roles.find((m) => m.userId === removed.id)).toMatchObject({
-      role: "MEMBER",
-      status: "ACTIVE",
-    });
+    expect(roles.find((m) => m.userId === removed.id)).toMatchObject({ status: "REMOVED" });
     expect(roles.find((m) => m.userId === admin.id)).toMatchObject({
       role: "ADMIN",
       status: "ACTIVE",
     });
   });
 
-  it("revoking the last seat removes the MEMBER it created, but not a higher role", async () => {
+  it("revoking the last seat ends a plain membership, but not a higher role", async () => {
     const { tenant } = await enterprise();
     const l = await licence(tenant.id);
     const member = await createUser();
     const admin = await createUser();
-    await db.membership.create({
-      data: { organizationId: tenant.id, userId: admin.id, role: "ADMIN", status: "ACTIVE" },
+    await db.membership.createMany({
+      data: [
+        { organizationId: tenant.id, userId: member.id, role: "MEMBER", status: "ACTIVE" },
+        { organizationId: tenant.id, userId: admin.id, role: "ADMIN", status: "ACTIVE" },
+      ],
     });
     await db.licenseSeat.createMany({
       data: [member, admin].map((u) => ({

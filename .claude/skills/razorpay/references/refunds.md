@@ -37,7 +37,7 @@ Sources: [refunds API](https://razorpay.com/docs/payments/refunds/apis/),
   action, the `refund.processed` webhook and the sweeper; only the first caller does the work.
 - A refund accepted as `pending` is finalised at once. If Razorpay later sends `refund.failed`,
   access is restored automatically but the ledger reversal and credit note need manual
-  reconciliation (issue #45).
+  reconciliation (issue old#45).
 - Refund events are matched to our row by `providerRefundRef` or `notes.refundId`, and must name
   the same payment. A dashboard refund has no row of ours: it is skipped and reported to Sentry.
 - A partial unique index allows one open refund per order item.

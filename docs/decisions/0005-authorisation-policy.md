@@ -1,10 +1,10 @@
 # ADR 0005: One authorisation policy; tenant status as a capability; no preview bypass
 
-- **Status**: Accepted on 2026-11-11 by the owner. Landed in pull request #93.
+- **Status**: Accepted on 2026-11-11 by the owner. Landed in pull request old#93.
 - **Date**: 2026-11-11
 - **Amended by**: [0015](0015-organization-and-typed-membership.md) (roles are a typed `Membership`; Better Auth's organization plugin is dropped)
 - **Author**: Platform engineering
-- **Related**: [Tenancy and authorisation](../start-here/03-tenancy-and-authorisation.md), issue #89
+- **Related**: [Tenancy and authorisation](../start-here/03-tenancy-and-authorisation.md), issue old#89
 
 ## Context
 

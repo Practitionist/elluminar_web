@@ -1,10 +1,10 @@
 # ADR 0004: Tenant isolation by ownership predicate, not per-request row-level security
 
-- **Status**: Accepted on 2026-11-11 by the owner. Landed in pull request #93.
+- **Status**: Accepted on 2026-11-11 by the owner. Landed in pull request old#93.
 - **Date**: 2026-11-11
 - **Amended by**: [0015](0015-organization-and-typed-membership.md) (tenant-owned children now reference their parent through composite foreign keys that include the organisation)
 - **Author**: Platform engineering
-- **Related**: [Tenancy and authorisation](../start-here/03-tenancy-and-authorisation.md), issue #89
+- **Related**: [Tenancy and authorisation](../start-here/03-tenancy-and-authorisation.md), issue old#89
 
 ## Context
 

@@ -50,8 +50,8 @@ export function SiteFooter() {
               Ready to prove it?
             </h2>
             <p className="mt-2 text-white/85">
-              Your first course is free. Your first credential is closer than
-              you think.
+              An account is free. You pay only for the courses and projects you
+              choose.
             </p>
           </div>
           <div className="flex flex-col gap-3 sm:flex-row">
@@ -60,7 +60,7 @@ export function SiteFooter() {
               size="lg"
               className="rounded-full bg-white px-7 font-bold text-primary hover:bg-white/90"
             >
-              Start learning free
+              Create an account
             </Button>
             <Button
               render={<Link href="/verify" />}
@@ -80,8 +80,7 @@ export function SiteFooter() {
               {BRAND.name}
             </div>
             <p className="max-w-xs text-sm text-white/80">
-              Proof over promise. Learn, build, and earn credentials the world
-              can verify.
+              Learn, build, and earn credentials anyone can check.
             </p>
           </div>
           {COLUMNS.map((col) => (

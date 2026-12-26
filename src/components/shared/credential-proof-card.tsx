@@ -1,4 +1,4 @@
-import { BadgeCheck, Play } from "lucide-react";
+import { BadgeCheck } from "lucide-react";
 
 import { cn } from "@/lib/utils";
 
@@ -14,7 +14,6 @@ export type CredentialProofData = {
   meta?: string;
   gradeLabel?: string;
   rubric?: Rubric[];
-  reviewerQuote?: string;
   reviewerName?: string;
   reviewerInitials?: string;
 };
@@ -29,16 +28,14 @@ const SAMPLE: Required<Omit<CredentialProofData, "holderInitials" | "reviewerIni
   code: "EL-SAMPLE",
   holderName: "Sample learner",
   holderInitials: "SL",
-  title: "Payments API — Build, Scale, Defend",
-  meta: "6-week mentored capstone",
+  title: "Payments API",
+  meta: "Sample sprint project",
   gradeLabel: "★ Distinction · 8.7 / 10",
   rubric: [
     { label: "Architecture", score: 9.0 },
     { label: "Code quality", score: 8.0 },
     { label: "Ops readiness", score: 8.5 },
-    { label: "Live defense", score: 9.0 },
   ],
-  reviewerQuote: "Reads like a 3-year engineer's system.",
   reviewerName: "Sample reviewer",
   reviewerInitials: "SR",
 };
@@ -122,11 +119,7 @@ export function CredentialProofCard({
             {c.reviewerInitials}
           </span>
           <span className="flex-1 text-xs font-semibold text-muted-foreground">
-            &ldquo;{c.reviewerQuote}&rdquo; — {c.reviewerName}
-          </span>
-          <span className="inline-flex items-center gap-1 text-xs font-extrabold text-primary">
-            <Play className="size-3 fill-current" />
-            Defense
+            Reviewed by {c.reviewerName}
           </span>
         </div>
       </div>

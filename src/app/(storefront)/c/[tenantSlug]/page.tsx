@@ -21,7 +21,10 @@ export async function generateMetadata({
   params: Promise<{ tenantSlug: string }>;
 }): Promise<Metadata> {
   const { tenantSlug } = await params;
-  const tenant = await db.organization.findUnique({ where: { slug: tenantSlug } });
+  const tenant = await db.organization.findUnique({
+    where: { slug: tenantSlug, status: "APPROVED" },
+    select: { displayName: true, about: true },
+  });
   if (!tenant) return {};
   return {
     title: tenant.displayName,
@@ -36,7 +39,8 @@ export default async function StorefrontPage({
 }) {
   const { tenantSlug } = await params;
   const tenant = await db.organization.findUnique({
-    where: { slug: tenantSlug },
+    // The page speaks for the organization in public, so only an approved one has it.
+    where: { slug: tenantSlug, status: "APPROVED" },
     include: {
       courses: {
         where: { status: "PUBLISHED", visibility: { in: ["MARKETPLACE", "TENANT_ONLY"] } },
@@ -54,7 +58,7 @@ export default async function StorefrontPage({
       },
     },
   });
-  if (!tenant || tenant.status === "CLOSED" || tenant.status === "SUSPENDED") notFound();
+  if (!tenant) notFound();
 
   const about = tenant.about;
   const isOrg = tenant.type === "ENTERPRISE" || tenant.type === "UNIVERSITY";
@@ -62,7 +66,6 @@ export default async function StorefrontPage({
     ? await db.program.findMany({
         where: { organizationId: tenant.id, status: "ACTIVE" },
         include: {
-          certificateTemplate: { select: { coBrandPartnerName: true } },
           _count: { select: { items: true, cohorts: true } },
         },
         orderBy: { updatedAt: "desc" },
@@ -71,8 +74,8 @@ export default async function StorefrontPage({
 
   return (
     <div className="mx-auto w-full max-w-6xl px-4 py-12">
-      <header className="flex flex-col items-center gap-5 border-b border-border pb-10 text-center sm:flex-row sm:items-start sm:text-left">
-        <span className="inline-flex size-16 shrink-0 items-center justify-center rounded-2xl bg-primary-subtle text-xl font-extrabold text-primary-subtle-foreground">
+      <header className="border-border flex flex-col items-center gap-5 border-b pb-10 text-center sm:flex-row sm:items-start sm:text-left">
+        <span className="bg-primary-subtle text-primary-subtle-foreground inline-flex size-16 shrink-0 items-center justify-center rounded-2xl text-xl font-extrabold">
           {initialsOf(tenant.displayName)}
         </span>
         <div>
@@ -81,12 +84,10 @@ export default async function StorefrontPage({
               {tenant.displayName}
             </h1>
             {isOrg && (
-              <Pill tone="info">
-                {tenant.type === "UNIVERSITY" ? "University partner" : "Enterprise partner"}
-              </Pill>
+              <Pill tone="neutral">{tenant.type === "UNIVERSITY" ? "University" : "Company"}</Pill>
             )}
           </div>
-          {about && <p className="mt-3 max-w-2xl text-muted-foreground">{about}</p>}
+          {about && <p className="text-muted-foreground mt-3 max-w-2xl">{about}</p>}
         </div>
       </header>
 
@@ -94,36 +95,30 @@ export default async function StorefrontPage({
         <section className="mt-12">
           <h2 className="font-display text-2xl font-medium tracking-tight">Programs</h2>
           {programs.length === 0 ? (
-            <p className="mt-3 text-sm text-muted-foreground">
+            <p className="text-muted-foreground mt-3 text-sm">
               Program details are shared with enrolled cohorts.
             </p>
           ) : (
             <div className="mt-5 grid gap-5 sm:grid-cols-2">
-              {programs.map((program) => {
-                const coBrandPartnerName = program.certificateTemplate?.coBrandPartnerName;
-                return (
-                  <div
-                    key={program.id}
-                    className="overflow-hidden rounded-2xl border border-border bg-card"
-                  >
-                    <GradientThumb keyer={program.id} className="h-20" />
-                    <div className="p-5">
-                      <h3 className="line-clamp-2 text-[0.95rem] leading-snug font-extrabold text-foreground">
-                        {program.title}
-                      </h3>
-                      <p className="mt-1.5 text-sm text-muted-foreground">
-                        {program._count.items} items · {program._count.cohorts} cohorts
-                        {coBrandPartnerName
-                          ? ` · co-certified with ${coBrandPartnerName}`
-                          : ""}
-                      </p>
-                      <p className="mt-3 text-xs font-semibold text-muted-foreground">
-                        Cohort-based · co-branded certificate on completion
-                      </p>
-                    </div>
+              {programs.map((program) => (
+                <div
+                  key={program.id}
+                  className="border-border bg-card overflow-hidden rounded-2xl border"
+                >
+                  <GradientThumb keyer={program.id} className="h-20" />
+                  <div className="p-5">
+                    <h3 className="text-foreground line-clamp-2 text-[0.95rem] leading-snug font-extrabold">
+                      {program.title}
+                    </h3>
+                    <p className="text-muted-foreground mt-1.5 text-sm">
+                      {program._count.items} items · {program._count.cohorts} cohorts
+                    </p>
+                    <p className="text-muted-foreground mt-3 text-xs font-semibold">
+                      Cohort-based · certificate on completion
+                    </p>
                   </div>
-                );
-              })}
+                </div>
+              ))}
             </div>
           )}
         </section>
@@ -132,22 +127,23 @@ export default async function StorefrontPage({
       <section className="mt-12">
         <h2 className="font-display text-2xl font-medium tracking-tight">Courses</h2>
         {tenant.courses.length === 0 ? (
-          <p className="mt-3 text-sm text-muted-foreground">No published courses yet.</p>
+          <p className="text-muted-foreground mt-3 text-sm">No published courses yet.</p>
         ) : (
           <div className="mt-5 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
             {tenant.courses.map((course) => (
-              <CourseCard key={course.id} course={toCourseCardData({ ...course, organization: tenant })} />
+              <CourseCard
+                key={course.id}
+                course={toCourseCardData({ ...course, organization: tenant })}
+              />
             ))}
           </div>
         )}
       </section>
 
       <section className="mt-12">
-        <h2 className="font-display text-2xl font-medium tracking-tight">
-          Mentor-guided projects
-        </h2>
+        <h2 className="font-display text-2xl font-medium tracking-tight">Mentor-guided projects</h2>
         {tenant.projects.length === 0 ? (
-          <p className="mt-3 text-sm text-muted-foreground">No published projects yet.</p>
+          <p className="text-muted-foreground mt-3 text-sm">No published projects yet.</p>
         ) : (
           <div className="mt-5 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
             {tenant.projects.map((project) => (

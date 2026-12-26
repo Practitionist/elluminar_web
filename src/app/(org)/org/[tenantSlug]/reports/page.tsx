@@ -48,10 +48,14 @@ export default async function OrgReportsPage({
             },
           },
         },
+        // The live view is about people learning now: a revoked seat drops out (exports keep it).
         enrollments: {
+          where: { licenseSeat: { organizationId: tenant.id, status: "ACTIVATED" } },
           include: {
             user: { select: { name: true } },
-            enrollments: { select: { courseId: true, completedAt: true, progressBps: true } },
+            enrollments: {
+              select: { courseId: true, completedAt: true, progressBps: true, source: true },
+            },
             projectInstances: { select: { projectId: true, status: true } },
           },
         },
@@ -131,7 +135,11 @@ export default async function OrgReportsPage({
                             !done &&
                             (item.itemType === "COURSE"
                               ? pe.enrollments.some(
-                                  (e) => e.courseId === item.courseId && e.progressBps > 0,
+                                  (e) =>
+                                    e.courseId === item.courseId &&
+                                    e.progressBps > 0 &&
+                                    // A course they bought themselves shows only once complete.
+                                    (e.source === "PROGRAM" || e.source === "ORG_LICENSE"),
                                 )
                               : pe.projectInstances.some(
                                   (x) => x.projectId === item.projectId,

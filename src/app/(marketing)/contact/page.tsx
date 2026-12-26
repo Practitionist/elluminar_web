@@ -8,7 +8,7 @@ export const metadata = {
 
 export default function ContactPage() {
   return (
-    <LegalShell title="Contact Us" effectiveDate="17 July 2026">
+    <LegalShell title="Contact Us" effectiveDate="26 December 2026">
       <LegalSection heading="Support">
         <p>
           For help with your account, purchases, courses, or projects, email{" "}
@@ -18,14 +18,14 @@ export default function ContactPage() {
           >
             {BRAND.supportEmail}
           </a>
-          . We respond within 1 business day.
+          .
         </p>
       </LegalSection>
 
       <LegalSection heading="Refunds and billing">
         <p>
           Refund requests are made from <strong>Orders → Request refund</strong>{" "}
-          in your dashboard (see the refund policy for eligibility). For billing
+          in your dashboard (see the refund policy for what qualifies). For billing
           questions or invoice corrections, email{" "}
           <a
             href={`mailto:${BRAND.supportEmail}`}
@@ -61,10 +61,10 @@ export default function ContactPage() {
         </p>
       </LegalSection>
 
-      <LegalSection heading="Creators, mentors, and partnerships">
+      <LegalSection heading="Creators, mentors, and organisations">
         <p>
-          Want to publish courses, mentor projects, or hire from our verified
-          talent pool? Email{" "}
+          Want to publish courses, mentor projects, or train a team or a
+          university class? Email{" "}
           <a
             href={`mailto:${BRAND.supportEmail}`}
             className="underline underline-offset-4"
@@ -72,7 +72,7 @@ export default function ContactPage() {
             {BRAND.supportEmail}
           </a>{" "}
           with the subject &ldquo;Creator&rdquo;, &ldquo;Mentor&rdquo;, or
-          &ldquo;Hiring partner&rdquo;.
+          &ldquo;Organisation&rdquo;.
         </p>
       </LegalSection>
     </LegalShell>

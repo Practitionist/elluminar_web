@@ -13,11 +13,11 @@ import { MilestoneSubmitForm } from "./milestone-submit-form";
 export const metadata = { title: "Project workspace" };
 
 const STATUS_HINT: Record<string, string> = {
-  PENDING_KICKOFF: "We're matching you with a mentor — your kickoff call sets the schedule. Fully refundable until kickoff.",
+  PENDING_KICKOFF: "We're matching you with a mentor — the kickoff call sets the schedule. Refundable until that call is scheduled.",
   IN_PROGRESS: "Build. Submit each milestone when it's ready for review.",
   IN_REVIEW: "Your mentor is reviewing the latest submission.",
   CHANGES_REQUESTED: "Your mentor requested changes — check the feedback and resubmit.",
-  DEFENSE_PENDING: "Final step: your live defense.",
+  DEFENSE_PENDING: "The last step is a live defense call. It isn't available yet.",
   PASSED: "Mentor-verified. Your credential is live.",
   FAILED: "Not passed this time — the feedback below explains why.",
 };

@@ -10,7 +10,7 @@ export const metadata = {
 
 export default function PrivacyPage() {
   return (
-    <LegalShell title="Privacy Policy" effectiveDate="17 July 2026">
+    <LegalShell title="Privacy Policy" effectiveDate="26 December 2026">
       <LegalSection heading="1. Scope">
         <p>
           This policy explains how {BRAND.legalEntity} (&ldquo;{BRAND.name}
@@ -24,8 +24,8 @@ export default function PrivacyPage() {
       <LegalSection heading="2. What we collect">
         <ul>
           <li>
-            <strong>Account data</strong> — name, email, phone (optional),
-            password hash, profile details, timezone.
+            <strong>Account data</strong> — name, email, password hash,
+            timezone, and a phone number or profile details if you give them.
           </li>
           <li>
             <strong>Learning data</strong> — enrollments, lesson progress, quiz
@@ -37,8 +37,13 @@ export default function PrivacyPage() {
             our payment partner (Razorpay) and never stored by us.
           </li>
           <li>
-            <strong>Technical data</strong> — device and log information,
-            cookies (see section 7), and error diagnostics.
+            <strong>Organisation data</strong> — if your employer or university
+            invites you, the email address it typed, whether you accepted, and
+            your progress in what it pays for.
+          </li>
+          <li>
+            <strong>Technical data</strong> — IP address, device and log
+            information, cookies (see section 7), and error diagnostics.
           </li>
         </ul>
       </LegalSection>
@@ -46,10 +51,10 @@ export default function PrivacyPage() {
       <LegalSection heading="3. Why we process it">
         <p>
           We process personal data to provide the service you signed up for
-          (contract), with your consent where required (e.g., marketing
-          communications, public portfolios, talent-pool visibility), and to
-          meet legal obligations (tax invoices, accounting records). We do not
-          sell personal data.
+          (contract), with your consent for optional diagnostics (section 7),
+          and to meet legal obligations (tax invoices, accounting records). We
+          don&rsquo;t send marketing email, publish portfolios, or offer your profile
+          to employers. We do not sell personal data.
         </p>
       </LegalSection>
 
@@ -57,14 +62,21 @@ export default function PrivacyPage() {
         <ul>
           <li>
             <strong>Processors</strong> — Supabase (database and storage),
-            Razorpay (payments), Fermion (video, live classes, code labs),
-            Resend (transactional email), Sentry (error monitoring), Netlify
-            (hosting). Each processes data under contract, only on our
-            instructions.
+            Vercel (hosting), Razorpay (payments), Resend (transactional
+            email), Sentry (error monitoring), Upstash (rate limiting), and
+            Fermion (video and live classes, where a course uses them). If you
+            sign in with Google, Google tells us your name and email.
           </li>
           <li>
             <strong>Creators and mentors</strong> — see your progress and
             submissions for content you enrolled in with them.
+          </li>
+          <li>
+            <strong>Your employer or university</strong> — if you accepted its
+            invitation, its administrators see your name, email and progress
+            in what it pays for. They don&rsquo;t see what you bought yourself,
+            except that a course you already own counts as done in their
+            program once you complete it.
           </li>
           <li>
             <strong>Public pages</strong> — a credential verification page can be
@@ -95,28 +107,39 @@ export default function PrivacyPage() {
 
       <LegalSection heading="6. Retention">
         <p>
-          Account and learning data is retained while your account is active
-          and for up to 90 days after a deletion request completes processing.
-          Financial records (orders, invoices, ledgers) are retained for 8
-          years as required by Indian tax and company law, dissociated from
-          your identity after anonymization.
+          Account and learning data is kept while your account exists. Nothing
+          is deleted on a timer yet: we remove it by hand when you ask
+          (section 5). Financial records (orders, invoices, ledgers) are kept
+          for the period Indian tax and company law requires, even after an
+          erasure request.
         </p>
       </LegalSection>
 
       <LegalSection heading="7. Cookies">
         <p>
-          We use strictly necessary cookies for sign-in sessions and cart
-          state. Optional analytics cookies are set only after you consent via
-          the cookie banner, and you can change your choice anytime from the
-          banner settings. We do not use third-party advertising cookies.
+          We use strictly necessary cookies for sign-in sessions, your cart and
+          your cookie choice. We have no analytics or advertising cookies.
+        </p>
+        <p>
+          We record sessions only if you choose to accept all cookies in the
+          banner. A recording shows how a page behaved in your browser, so that we
+          can fix faults; the text and everything you type are masked. It goes to
+          Sentry, our error monitor. Recording stops when you withdraw your
+          consent, which you can do anytime from{" "}
+          <strong>Cookie settings</strong> in the footer.
+        </p>
+        <p>
+          Error reports are sent whatever you choose, because we need them to
+          keep the site working. They leave out passwords, cookies and the
+          contents of what you submit.
         </p>
       </LegalSection>
 
       <LegalSection heading="8. Security">
         <p>
-          Data is encrypted in transit, access is role-restricted, payments are
-          handled by PCI-DSS-compliant partners, and we maintain audit logs on
-          administrative actions. No system is perfectly secure; we notify
+          Data is encrypted in transit, access depends on your role, card
+          details are handled by Razorpay, and most administrative actions are
+          written to an audit log. No system is perfectly secure; we notify
           affected users and the Data Protection Board of breaches as the DPDP
           Act requires.
         </p>
@@ -124,9 +147,9 @@ export default function PrivacyPage() {
 
       <LegalSection heading="9. Children">
         <p>
-          The platform is not directed at children under 18. Where a minor uses
-          the platform, verifiable parental consent is required and we do not
-          serve behavioral advertising to minors.
+          The platform is for people aged 18 and over. We have no way to record
+          a parent&rsquo;s consent yet. If you believe someone younger has an
+          account, tell us and we will remove it.
         </p>
       </LegalSection>
 

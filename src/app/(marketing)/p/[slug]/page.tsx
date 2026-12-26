@@ -66,9 +66,6 @@ export default async function PortfolioPage({
             <span className="inline-flex size-20 items-center justify-center rounded-2xl border-4 border-card bg-primary-subtle text-2xl font-extrabold text-primary-subtle-foreground">
               {initialsOf(profile.user.name ?? "•")}
             </span>
-            <Pill tone="success" className="mb-2">
-              <BadgeCheck className="size-3.5" /> Verified portfolio
-            </Pill>
           </div>
           <h1 className="mt-4 font-display text-3xl font-medium tracking-tight">
             {profile.user.name}
@@ -118,8 +115,8 @@ export default async function PortfolioPage({
       )}
 
       <p className="mt-10 text-center text-xs font-semibold text-muted-foreground">
-        Every credential here is independently verifiable — click any to check
-        it against the registry.
+        Open any credential to check it on its own page. Everything else on this
+        page was written by its owner.
       </p>
     </div>
   );

@@ -96,7 +96,7 @@ export default async function VerifyCodePage({
 
   const kindLabel =
     credential.kind === "PROJECT"
-      ? "Verified project credential"
+      ? "Project credential"
       : credential.kind === "PROGRAM"
         ? "Program certificate"
         : "Certificate of completion";
@@ -132,7 +132,7 @@ export default async function VerifyCodePage({
               {credential.revokeReason
                 ? `Reason: ${credential.revokeReason}. `
                 : ""}
-              Revocations are permanent and public.
+              It no longer certifies anything.
             </div>
           </div>
           <span className="hidden rounded-lg border border-destructive/20 bg-card px-3 py-1.5 font-mono text-sm font-semibold text-destructive-subtle-foreground sm:inline">
@@ -149,8 +149,7 @@ export default async function VerifyCodePage({
               Valid credential
             </div>
             <div className="text-xs font-semibold text-success-subtle-foreground/80">
-              Issued {issuedLong} · never revoked · checked against the registry
-              in real time
+              Issued {issuedLong} · not revoked · checked just now
             </div>
           </div>
           <span className="hidden rounded-lg border border-success/20 bg-card px-3 py-1.5 font-mono text-sm font-semibold text-success-subtle-foreground sm:inline">
@@ -223,11 +222,7 @@ export default async function VerifyCodePage({
           </div>
         ) : credential.kind === "PROJECT" ? (
           <p className="mt-6 border-t border-border pt-6 text-sm text-muted-foreground">
-            Reviewed against a rubric by a vetted mentor
-            {credential.projectInstance?.project.defenseRequired
-              ? " and defended live"
-              : ""}
-            .
+            Reviewed by a mentor. No rubric scores were stored for this review.
           </p>
         ) : null}
 
@@ -245,8 +240,8 @@ export default async function VerifyCodePage({
       </div>
 
       <p className="mt-4 text-center text-xs font-semibold text-muted-foreground">
-        This page is the source of truth — no account needed. Verified against
-        the {BRAND.name} credential registry in real time.
+        This page shows what {BRAND.name} has on record for this code right now.
+        A copy or a screenshot can be out of date.
       </p>
     </div>
   );

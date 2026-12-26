@@ -28,7 +28,7 @@ coding exercises is in-browser runtimes, which need no vendor.
 ## Consequences
 
 - No DRM. Acceptable until a recorded catalogue is worth protecting.
-- Live sessions depend on an external link fallback (issue #53).
+- Live sessions depend on an external link fallback (issue old#53).
 
 ## Revisit when
 

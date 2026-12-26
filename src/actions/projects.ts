@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
+import { writeAudit } from "@/lib/audit";
 import { amountInputToMinor } from "@/lib/commerce/amounts";
 import { saveListPrice } from "@/lib/commerce/list-price";
 import { db } from "@/lib/db";
@@ -46,7 +47,7 @@ export const createProject = editorClient
         name: `${parsedInput.title} rubric`,
         criteria: {
           create: [
-            { name: "Correctness", description: "Works against the held-out evaluation", weightBps: 4000, position: 0 },
+            { name: "Correctness", description: "Does what the brief asks, including the edge cases", weightBps: 4000, position: 0 },
             { name: "Code quality", description: "Structure, tests, readability", weightBps: 3000, position: 1 },
             { name: "Design judgment", description: "Tradeoffs made and justified", weightBps: 3000, position: 2 },
           ],
@@ -170,22 +171,24 @@ export const reviewProject = adminActionClient
   .action(async ({ parsedInput, ctx }) => {
     const project = await db.project.findUnique({ where: { id: parsedInput.projectId } });
     if (!project) throw new ActionError("Project not found.");
-    await db.project.update({
-      where: { id: project.id },
-      data: {
-        status: parsedInput.decision,
-        publishedAt: parsedInput.decision === "PUBLISHED" ? new Date() : project.publishedAt,
-      },
-    });
-    await db.auditLog.create({
-      data: {
+    await db.$transaction(async (tx) => {
+      const { count } = await tx.project.updateMany({
+        where: { id: project.id, status: project.status },
+        data: {
+          status: parsedInput.decision,
+          publishedAt: parsedInput.decision === "PUBLISHED" ? new Date() : project.publishedAt,
+        },
+      });
+      if (count !== 1) throw new ActionError("The project changed meanwhile. Reload and retry.");
+      await writeAudit(tx, {
         actorUserId: ctx.session.user.id,
         actorKind: "ADMIN",
         organizationId: project.organizationId,
         action: `project.review.${parsedInput.decision.toLowerCase()}`,
         entityType: "Project",
         entityId: project.id,
-      },
+        changes: [{ field: "status", before: project.status, after: parsedInput.decision }],
+      });
     });
     revalidatePath("/admin/moderation");
     return { ok: true };

@@ -65,8 +65,8 @@ and why. Business decisions are kept in Notion (Elluminar / Decision Log).
 
 ## Elsewhere
 
-- **GitHub issues** hold the backlog and planned work. Two audits drive current work: #90
-  (concurrency and state machines) and #89 (dashboards and roles).
+- **GitHub issues** hold the backlog and planned work. `old#N` is issue or pull
+  request N of the previous, retired repository; a plain `#N` is one of this repository.
 - **Notion ("Elluminar")** holds: Executive Brief, Operating Plan & Scorecard, Access & Accounts
   Register, Decision Log, Assumptions & Experiments, Business Model & Pricing, Strategy &
   Competition, Growth & Sales, Infrastructure & Vendors, Legal, Tax & Compliance, Archive.

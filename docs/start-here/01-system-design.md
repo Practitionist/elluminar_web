@@ -1,15 +1,14 @@
 ---
 title: System design
 type: explanation
-status: partial
-last-reviewed: 2026-11-12
+status: live
+last-reviewed: 2026-12-26
 ---
 
 # System design
 
-**Status:** describes `dev` after pull request #93 (2026-11-11), plus the schema-rewrite pull
-request where marked. Decisions that have not landed are marked *Decided, not yet landed* and
-link to their record.
+**Status:** describes the code on `dev`, the schema rewrite included. Decisions that have not
+landed are marked *Decided, not yet landed* and link to their record.
 
 ## Shape
 
@@ -39,7 +38,7 @@ flowchart LR
 | Framework | Next.js 16 App Router, React 19, server actions through `next-safe-action` | `src/app`, `src/actions`, `src/lib/safe-action.ts` |
 | Database | Supabase Postgres 17, region `ap-south-1` | `src/lib/db.ts` |
 | ORM | Prisma 7 with `@prisma/adapter-pg`, one schema file (85 models) and one baseline migration, client generated under `src/generated/` (gitignored) | `prisma/schema.prisma`, `prisma/migrations/0_init/migration.sql` |
-| Auth | better-auth 1.6: email and password, Google, admin, two-factor. The schema-rewrite pull request drops the organization and SSO plugins; organisations and memberships are our own tables ([ADR 0015](../decisions/0015-organization-and-typed-membership.md)) | `src/lib/auth/` |
+| Auth | better-auth 1.6: email and password, Google, admin, two-factor. No organization or SSO plugin; organisations and memberships are our own tables ([ADR 0015](../decisions/0015-organization-and-typed-membership.md)) | `src/lib/auth/` |
 | Payments | Razorpay behind a `PaymentProvider` interface | `src/lib/payments/` |
 | Email | Resend, plain text | `src/lib/email/` |
 | Files | Supabase Storage with the service-role key and presigned uploads | `src/lib/storage.ts` |
@@ -53,7 +52,7 @@ flowchart LR
 
 | Route group | Who | Guard |
 |---|---|---|
-| `(marketing)`, `(storefront)` | Public | none |
+| `(marketing)`, `(storefront)` | Public | none, but only approved organisations are shown; a private item needs membership or access (`src/lib/catalog-visibility.ts`) |
 | `(auth)`, `onboarding` | Signing in or up | none / `requireUser` |
 | `(learn)` | Learners | `requireUser` plus course entitlement |
 | `(studio)/studio/[tenantSlug]` | Creator tenants | `requireStudioTenant` (membership, tenant type, status, role) |
@@ -94,12 +93,11 @@ Moving queries does not make them safe. The rule that matters is the ownership p
 Each environment gets its own database: the dev Supabase project in `ap-south-1` now, built from
 the single baseline migration `prisma/migrations/0_init/migration.sql`
 ([ADR 0017](../decisions/0017-new-supabase-project.md)), and a separate production project at
-launch ([ADR 0003](../decisions/0003-database-and-data-api.md), issue #107).
+launch ([ADR 0003](../decisions/0003-database-and-data-api.md), old#107).
 
 Compute runs in Mumbai (`bom1`), next to the database.
 
 ## Dependencies installed but not imported
 
-`@tanstack/react-table`, `@dnd-kit/*`, `date-fns`, `@react-email/components`. The schema-rewrite
-pull request removed `@tiptap/*`. Remove the rest when the features that would use them land or
+`@tanstack/react-table`, `@dnd-kit/*`, `date-fns`, `@react-email/components`. Remove them when the features that would use them land or
 are dropped.

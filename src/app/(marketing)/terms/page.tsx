@@ -10,7 +10,7 @@ export const metadata = {
 
 export default function TermsPage() {
   return (
-    <LegalShell title="Terms of Service" effectiveDate="17 July 2026">
+    <LegalShell title="Terms of Service" effectiveDate="26 December 2026">
       <LegalSection heading="1. Who we are">
         <p>
           {BRAND.legalEntity} (&ldquo;{BRAND.name}&rdquo;, &ldquo;we&rdquo;,
@@ -26,8 +26,8 @@ export default function TermsPage() {
         <p>
           You must provide accurate information when registering and keep your
           credentials secure. You are responsible for activity under your
-          account. You must be at least 18, or use the platform under the
-          supervision of a parent or guardian who accepts these Terms. We may
+          account. You must be at least 18: we have no way to record a parent&rsquo;s
+          consent yet, so please don&rsquo;t open an account if you are younger. We may
           suspend accounts that violate these Terms, our policies, or
           applicable law.
         </p>
@@ -40,7 +40,10 @@ export default function TermsPage() {
           payment partners (currently Razorpay). Subscriptions renew
           automatically at the stated interval until cancelled; you can cancel
           anytime from your billing settings, effective at the end of the
-          current billing period. A tax invoice is issued for every order.
+          current billing period. A tax invoice is issued automatically for each
+          course, cohort and project order. Subscription charges and
+          organisation contracts don&rsquo;t get an automatic invoice yet; write to us
+          for one.
         </p>
       </LegalSection>
 
@@ -50,8 +53,7 @@ export default function TermsPage() {
           <Link href="/refund-policy" className="underline underline-offset-4">
             Refund Policy
           </Link>
-          , which offers a 14-day guarded refund window on most purchases. The
-          Refund Policy is part of these Terms.
+          . It is part of these Terms.
         </p>
       </LegalSection>
 
@@ -62,20 +64,21 @@ export default function TermsPage() {
           non-transferable, non-exclusive license to access the content for
           your own learning. You may not record, re-distribute, resell, or
           publicly share paid content. Work you produce in projects
-          (repositories, submissions, portfolio artifacts) remains yours; you
-          grant us a license to host, display, and — where you opt in — publish
-          it on your public portfolio and share it with hiring partners.
+          (repositories, submissions, files) remains yours; you grant us a
+          license to host it and to show it to the creator, the mentor and the
+          staff who review it. We don&rsquo;t publish it or share it with employers.
         </p>
       </LegalSection>
 
       <LegalSection heading="6. Credentials and integrity">
         <p>
-          Credentials we issue reflect verified completion, including mentor
-          review and, where applicable, a live project defense. We may withhold
-          or revoke a credential where we find plagiarism, impersonation,
-          undisclosed AI-generated submissions presented as your own work, or
-          other integrity violations. Revoked credentials are reflected on the
-          public verification page.
+          A course certificate means every lesson was completed. A project
+          credential means a mentor reviewed the work and passed it. We
+          don&rsquo;t run automatic plagiarism or AI detection: a person decides. We
+          may withhold or revoke a credential for plagiarism, impersonation,
+          AI-generated work presented as your own without saying so, or
+          another integrity violation. The public verification page then shows
+          the credential as revoked.
         </p>
       </LegalSection>
 

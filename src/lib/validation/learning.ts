@@ -4,13 +4,14 @@ import {
   MAX_UPLOAD_BYTES,
   SUBMISSION_MIME_ALLOWLIST,
 } from "@/lib/learning/uploads";
+import { optionalHttpUrlSchema } from "@/lib/validation/url";
 
 export const submitAssignmentSchema = z.object({
   courseId: z.uuid(),
   lessonId: z.uuid(),
   text: z.string().max(20000).optional(),
-  repoUrl: z.url().optional().or(z.literal("")),
-  url: z.url().optional().or(z.literal("")),
+  repoUrl: optionalHttpUrlSchema,
+  url: optionalHttpUrlSchema,
   mediaAssetIds: z.array(z.uuid()).max(5).optional(),
 });
 

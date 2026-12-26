@@ -32,18 +32,29 @@ export const actionClient = createSafeActionClient({
  * the host vouches for (`src/lib/request-ip.ts`). Placed after the auth
  * middleware it reuses the session already in ctx; on `actionClient` it looks
  * the session up itself (deduped per request).
+ *
+ * `perOrganization` adds a second count shared by everyone in the organization, so
+ * several members can't multiply the limit. It needs a tenant client before it.
  */
-export function rateLimit(policy: RateLimitPolicy) {
+export function rateLimit(policy: RateLimitPolicy, opts: { perOrganization?: boolean } = {}) {
   return createMiddleware<{ serverError: string }>().define(async ({ next, ctx }) => {
     const inCtx = (ctx as { session?: { user: { id: string } } }).session;
     const userId = inCtx?.user.id ?? (await getSession())?.user.id;
     const ip = userId ? null : clientIp(await headers());
     const identity = userId ? `user:${userId}` : ip ? `ip:${ip}` : null;
-    const verdict = await checkRateLimit(policy, identity);
-    if (!verdict.ok) {
-      throw new ActionError(
-        `Too many attempts. Please wait ${verdict.retryAfterSeconds} seconds and try again.`,
-      );
+    const identities = [identity];
+    if (opts.perOrganization) {
+      const tenant = (ctx as { tenant?: { id: string } }).tenant;
+      if (!tenant) throw new Error(`rateLimit("${policy}"): perOrganization needs a tenant client`);
+      identities.push(`org:${tenant.id}`);
+    }
+    for (const id of identities) {
+      const verdict = await checkRateLimit(policy, id);
+      if (!verdict.ok) {
+        throw new ActionError(
+          `Too many attempts. Please wait ${verdict.retryAfterSeconds} seconds and try again.`,
+        );
+      }
     }
     return next();
   });

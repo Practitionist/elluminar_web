@@ -122,8 +122,8 @@ export default async function CartPage() {
               )}
             </div>
             <p className="mt-4 text-xs text-muted-foreground">
-              14-day refund window on courses. Projects refundable until
-              mentor kickoff.
+              Courses have a refund window, shown on the course page. Projects are
+              refundable until your mentor kickoff is scheduled.
             </p>
           </div>
         </aside>

@@ -89,14 +89,14 @@ data. At launch, repeat these steps for a separate production project.
 3. Subscriptions must be enabled on the account. Plan ids are created on first subscribe and
    stored as `PlanProviderRef` rows, one per plan, provider and mode (TEST or LIVE read from the key id
    prefix), so switching to live keys provisions fresh live-mode plans.
-4. Live keys need the legal entity details in `src/lib/brand.ts` to be real (issue #37).
+4. Live keys need the legal entity details in `src/lib/brand.ts` to be real (issue old#37).
 
 ## 3. Fermion (parked)
 
 Not required. Without `FERMION_API_KEY` lessons play external video URLs and labs show a
 placeholder. A live session then needs an external meeting link typed in when it is scheduled:
 if that field is left blank the session is created with no way to join, and the learner sees no
-join button (issue #53). If the webhook is ever configured, set
+join button (issue old#53). If the webhook is ever configured, set
 `FERMION_WEBHOOK_SECRET`; see [ADR 0011](../decisions/0011-fermion-parked.md).
 
 ## 4. Resend (email)
@@ -212,7 +212,7 @@ moves to every 10 minutes, change `src/lib/observability/cron-monitor.ts` with `
 
 ## Known boundaries
 
-- Payouts are recorded by hand (issue #14).
-- No invoice PDFs; invoices lack GST fields (issue #46).
-- No certificate PDFs; the `/verify` page is the credential (issue #6).
-- No data export or erasure tooling (issue #24).
+- Payouts are recorded by hand (issue old#14).
+- No invoice PDFs; invoices lack GST fields (issue old#46).
+- No certificate PDFs; the `/verify` page is the credential (issue old#6).
+- No data export or erasure tooling (issue old#24).

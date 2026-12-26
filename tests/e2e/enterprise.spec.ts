@@ -1,17 +1,17 @@
 import { expect, test } from "@playwright/test";
 
-test("enterprise storefront shows partner badge and programs", async ({ page }) => {
+test("enterprise storefront shows a neutral badge and programs", async ({ page }) => {
   await page.goto("/c/acme");
   await expect(page.getByText("Acme Corp").first()).toBeVisible();
-  await expect(page.getByText(/enterprise partner/i)).toBeVisible();
+  await expect(page.getByText("Company", { exact: true })).toBeVisible();
   await expect(page.getByText("Backend Engineering Accelerator")).toBeVisible();
 });
 
-test("university storefront shows co-branded program", async ({ page }) => {
+test("university storefront shows its program", async ({ page }) => {
   await page.goto("/c/nalanda");
-  await expect(page.getByText(/university partner/i)).toBeVisible();
+  await expect(page.getByText("University", { exact: true })).toBeVisible();
   await expect(page.getByText("Applied Software Engineering Certificate")).toBeVisible();
-  await expect(page.getByText(/co-certified with Nalanda University/i)).toBeVisible();
+  await expect(page.getByText(/partner|co-certified/i)).toHaveCount(0);
 });
 
 test("org portal is auth-gated", async ({ page }) => {

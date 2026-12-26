@@ -3,7 +3,12 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
+import type { Prisma } from "@/generated/prisma/client";
+import { writeAudit } from "@/lib/audit";
+import { isPlatformAdmin } from "@/lib/auth/roles";
+import { LISTED_WHERE } from "@/lib/catalog-visibility";
 import { db } from "@/lib/db";
+import { lockAndCheckProgramFrozen, PROGRAM_FROZEN_MESSAGE } from "@/lib/enterprise/program-freeze";
 import { validateUnlockEdge } from "@/lib/enterprise/unlock";
 import { ActionError, orgActionClient } from "@/lib/safe-action";
 import {
@@ -15,7 +20,7 @@ import {
 } from "@/lib/validation/enterprise";
 import { slugSchema } from "@/lib/validation/tenant";
 
-const orgAdminClient = orgActionClient(["OWNER", "ADMIN"]);
+const orgAdminClient = orgActionClient(["OWNER", "ADMIN"], { requireApproved: true });
 
 async function assertProgramInTenant(programId: string, organizationId: string) {
   const program = await db.program.findFirst({ where: { id: programId, organizationId } });
@@ -23,6 +28,39 @@ async function assertProgramInTenant(programId: string, organizationId: string) 
     throw new ActionError("Program not found.");
   }
   return program;
+}
+
+/**
+ * Runs one change to a programme's items. Refused while the items are frozen by a licence
+ * (`program-freeze.ts`), except for platform staff, whose change is then written to the audit log.
+ */
+async function editProgramItems(
+  ctx: {
+    tenant: { id: string };
+    session: { user: { id: string; role?: string | null } };
+  },
+  programId: string,
+  edit: (
+    tx: Prisma.TransactionClient,
+  ) => Promise<{ field: string; before?: string | null; after?: string | null }>,
+) {
+  await db.$transaction(async (tx) => {
+    const frozen = await lockAndCheckProgramFrozen(tx, ctx.tenant.id, programId);
+    if (frozen && !isPlatformAdmin(ctx.session.user.role)) {
+      throw new ActionError(PROGRAM_FROZEN_MESSAGE);
+    }
+    const change = await edit(tx);
+    if (!frozen) return;
+    await writeAudit(tx, {
+      actorUserId: ctx.session.user.id,
+      actorKind: "ADMIN",
+      organizationId: ctx.tenant.id,
+      action: "program.items.changed_while_licensed",
+      entityType: "Program",
+      entityId: programId,
+      changes: [change],
+    });
+  });
 }
 
 export const upsertProgram = orgAdminClient
@@ -36,7 +74,10 @@ export const upsertProgram = orgAdminClient
     let ownsTemplate = false;
     if (templateId) {
       const template = await db.certificateTemplate.findFirst({
-        where: { id: templateId, OR: [{ organizationId: ctx.tenant.id }, { organizationId: null }] },
+        where: {
+          id: templateId,
+          OR: [{ organizationId: ctx.tenant.id }, { organizationId: null }],
+        },
         select: { organizationId: true },
       });
       if (!template) throw new ActionError("Certificate template not found.");
@@ -72,9 +113,8 @@ export const upsertProgram = orgAdminClient
 
     let programId = parsedInput.programId;
     if (programId) {
-      await assertProgramInTenant(programId, ctx.tenant.id);
-      await db.program.update({
-        where: { id: programId },
+      const { count } = await db.program.updateMany({
+        where: { id: programId, organizationId: ctx.tenant.id },
         data: {
           title: parsedInput.title,
           slug: parsedInput.slug,
@@ -82,6 +122,7 @@ export const upsertProgram = orgAdminClient
           certificateTemplateId: templateId,
         },
       });
+      if (count !== 1) throw new ActionError("Program not found.");
     } else {
       const dup = await db.program.findUnique({
         where: {
@@ -114,16 +155,20 @@ export const setProgramStatus = orgAdminClient
     }),
   )
   .action(async ({ parsedInput, ctx }) => {
-    const program = await assertProgramInTenant(parsedInput.programId, ctx.tenant.id);
-    if (parsedInput.status === "ACTIVE") {
-      const items = await db.programItem.count({ where: { programId: program.id } });
-      if (items === 0) throw new ActionError("Add at least one item before activating.");
-    }
-    await db.program.update({
-      where: { id: program.id },
-      data: { status: parsedInput.status },
+    const { programId, status } = parsedInput;
+    const { count } = await db.program.updateMany({
+      where: {
+        id: programId,
+        organizationId: ctx.tenant.id,
+        ...(status === "ACTIVE" ? { items: { some: {} } } : {}),
+      },
+      data: { status },
     });
-    revalidatePath(`/org/${ctx.tenant.slug}/programs/${program.id}`);
+    if (count !== 1) {
+      await assertProgramInTenant(programId, ctx.tenant.id);
+      throw new ActionError("Add at least one item before activating.");
+    }
+    revalidatePath(`/org/${ctx.tenant.slug}/programs/${programId}`);
     return { ok: true };
   });
 
@@ -137,7 +182,7 @@ export const addProgramItem = orgAdminClient
     // the same set the program builder page offers.
     const attachable = {
       status: "PUBLISHED" as const,
-      OR: [{ organizationId: ctx.tenant.id }, { visibility: "MARKETPLACE" as const }],
+      OR: [{ organizationId: ctx.tenant.id }, LISTED_WHERE],
     };
     if (parsedInput.itemType === "COURSE") {
       const course = parsedInput.courseId
@@ -157,20 +202,26 @@ export const addProgramItem = orgAdminClient
       if (!project) throw new ActionError("Pick a published project.");
     }
 
-    const last = await db.programItem.findFirst({
-      where: { programId: parsedInput.programId },
-      orderBy: { position: "desc" },
-    });
-    await db.programItem.create({
-      data: {
-        organizationId: ctx.tenant.id,
-        programId: parsedInput.programId,
-        position: (last?.position ?? -1) + 1,
-        itemType: parsedInput.itemType,
-        courseId: parsedInput.itemType === "COURSE" ? parsedInput.courseId : null,
-        projectId: parsedInput.itemType === "PROJECT" ? parsedInput.projectId : null,
-        required: parsedInput.required,
-      },
+    await editProgramItems(ctx, parsedInput.programId, async (tx) => {
+      const last = await tx.programItem.findFirst({
+        where: { programId: parsedInput.programId, organizationId: ctx.tenant.id },
+        orderBy: { position: "desc" },
+      });
+      const item = await tx.programItem.create({
+        data: {
+          organizationId: ctx.tenant.id,
+          programId: parsedInput.programId,
+          position: (last?.position ?? -1) + 1,
+          itemType: parsedInput.itemType,
+          courseId: parsedInput.itemType === "COURSE" ? parsedInput.courseId : null,
+          projectId: parsedInput.itemType === "PROJECT" ? parsedInput.projectId : null,
+          required: parsedInput.required,
+        },
+      });
+      return {
+        field: "item",
+        after: `${item.itemType}:${item.courseId ?? item.projectId}`,
+      };
     });
     revalidatePath(`/org/${ctx.tenant.slug}/programs/${parsedInput.programId}`);
     return { ok: true };
@@ -186,17 +237,23 @@ export const removeProgramItem = orgAdminClient
   )
   .action(async ({ parsedInput, ctx }) => {
     await assertProgramInTenant(parsedInput.programId, ctx.tenant.id);
-    await db.$transaction([
+    const inProgram = { programId: parsedInput.programId, organizationId: ctx.tenant.id };
+    await editProgramItems(ctx, parsedInput.programId, async (tx) => {
+      const item = await tx.programItem.findFirst({
+        where: { id: parsedInput.itemId, ...inProgram },
+        select: { itemType: true, courseId: true, projectId: true },
+      });
       // Clear unlock rules pointing at the removed item (never brick).
-      db.programItem.updateMany({
-        where: { programId: parsedInput.programId, unlockAfterItemId: parsedInput.itemId },
+      await tx.programItem.updateMany({
+        where: { ...inProgram, unlockAfterItemId: parsedInput.itemId },
         data: { unlockAfterItemId: null },
-      }),
-      // Scoped to the asserted program — a bare id would delete across programs.
-      db.programItem.deleteMany({
-        where: { id: parsedInput.itemId, programId: parsedInput.programId },
-      }),
-    ]);
+      });
+      const { count } = await tx.programItem.deleteMany({
+        where: { id: parsedInput.itemId, ...inProgram },
+      });
+      if (!item || count !== 1) throw new ActionError("Program item not found.");
+      return { field: "item", before: `${item.itemType}:${item.courseId ?? item.projectId}` };
+    });
     revalidatePath(`/org/${ctx.tenant.slug}/programs/${parsedInput.programId}`);
     return { ok: true };
   });
@@ -213,11 +270,21 @@ export const setUnlockRule = orgAdminClient
     if (error) throw new ActionError(error);
     // `validateUnlockEdge` returns early when the rule is being cleared, so it
     // never proves `itemId` is one of this program's items — the write must.
-    const updated = await db.programItem.updateMany({
-      where: { id: parsedInput.itemId, programId: parsedInput.programId },
-      data: { unlockAfterItemId: parsedInput.unlockAfterItemId },
+    await editProgramItems(ctx, parsedInput.programId, async (tx) => {
+      const updated = await tx.programItem.updateMany({
+        where: {
+          id: parsedInput.itemId,
+          programId: parsedInput.programId,
+          organizationId: ctx.tenant.id,
+        },
+        data: { unlockAfterItemId: parsedInput.unlockAfterItemId },
+      });
+      if (updated.count !== 1) throw new ActionError("Program item not found.");
+      return {
+        field: `unlockAfter:${parsedInput.itemId}`,
+        after: parsedInput.unlockAfterItemId,
+      };
     });
-    if (updated.count !== 1) throw new ActionError("Program item not found.");
     revalidatePath(`/org/${ctx.tenant.slug}/programs/${parsedInput.programId}`);
     return { ok: true };
   });

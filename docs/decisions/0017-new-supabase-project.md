@@ -1,9 +1,9 @@
 # ADR 0017: A new Supabase project in Mumbai, with one squashed baseline migration
 
-- **Status**: Accepted on 2026-11-11 by the owner. Not yet landed; the owner creates the project when the schema-rewrite pull request merges. Amends [0003](0003-database-and-data-api.md).
+- **Status**: Accepted on 2026-11-11 by the owner. The baseline migration has landed; the owner creates the project. Amends [0003](0003-database-and-data-api.md).
 - **Date**: 2026-11-11
 - **Author**: Platform engineering
-- **Related**: [Data model](../start-here/02-data-model.md), [Security](../start-here/06-security.md), [0014](0014-single-file-schema-rewrite.md), issue #107
+- **Related**: [Data model](../start-here/02-data-model.md), [Security](../start-here/06-security.md), [0014](0014-single-file-schema-rewrite.md), issue old#107
 
 ## Context
 
@@ -27,11 +27,11 @@ The existing project holds seed data only (82 user rows, 81 of them seed) under 
 
 - **Migrate the old database in place.** The rewrite changes every table; data is seed only.
 - **Reset the old project.** The same result with the project's history of an open Data API still attached; a clean project also tests the baseline from nothing.
-- **Split production from previews now.** Needed before launch, but not before the first real user. Tracked as part of the launch-day checklist, issue #107.
+- **Split production from previews now.** Needed before launch, but not before the first real user. Tracked as part of the launch-day checklist, issue old#107.
 
 ## Consequences
 
-- **Amends 0003.** The decision to stay on Supabase Postgres in Mumbai, row-level security with no policies, grants revoked and the Data API off is unchanged, and now lives in the baseline migration. The requirement for a separate production database before launch is unchanged and still open (issue #107). The old project's migration history is not carried over.
+- **Amends 0003.** The decision to stay on Supabase Postgres in Mumbai, row-level security with no policies, grants revoked and the Data API off is unchanged, and now lives in the baseline migration. The requirement for a separate production database before launch is unchanged and still open (issue old#107). The old project's migration history is not carried over.
 - A preview can still modify the shared database. Do not put real data in it.
 - If the baseline changes before launch, the new project is reset and redeployed; after launch, changes are additive migrations.
 

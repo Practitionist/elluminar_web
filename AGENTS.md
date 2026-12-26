@@ -12,9 +12,10 @@ researched, built and recorded. Update the board when you finish.
 1. **Branches.** There is no `main`. Pull requests target `dev`; releases merge `dev` → `prod`.
    One pull request per concern, branched from a fresh `dev`. Do not stack pull requests.
 2. **Schema freeze.** Any change under `prisma/` fails CI unless the pull request carries the
-   `schema-approved` label (issue #43). Additive only after the `0_init` baseline
-   ([ADR 0014](docs/decisions/0014-single-file-schema-rewrite.md)): new constraints, columns or
-   tables, each in a new migration. Never restructure or drop a core table.
+   `schema-approved` label (old#43). The schema is frozen from the first real customer data
+   ([ADR 0014](docs/decisions/0014-single-file-schema-rewrite.md)): from then on additive only,
+   meaning new constraints, columns or tables, each in a new migration, and never a restructured
+   or dropped core table. Before that, `0_init` may still be corrected in place.
 3. **No heavy local processes.** An agent never starts `pnpm build`, `pnpm dev` or Playwright:
    they exhaust the owner's machine. An agent runs only `pnpm typecheck && pnpm lint && pnpm test`;
    CI runs the build and the integration tests. If a check needs a running app, ask the person
@@ -41,7 +42,7 @@ and [`docs/start-here/04-commerce-and-ledger.md`](docs/start-here/04-commerce-an
 
 - **Every id that arrives from a caller must be proven to belong to the caller's scope in the
   same statement that uses it.** Put the ownership predicate in the `where`, for example
-  `where: { id: sectionId, course: { tenantId } }`, and check that exactly one row changed.
+  `where: { id: sectionId, organizationId }`, and check that exactly one row changed.
   Checking the parent and then writing the child by bare `id` is not enough.
 - **Never fulfil from a caller-supplied order or subscription id.** Resolve the order from the
   payment row matched by a provider reference whose signature you verified, and confirm the

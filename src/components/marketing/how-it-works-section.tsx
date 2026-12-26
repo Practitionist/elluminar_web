@@ -12,9 +12,9 @@ const steps = [
     icon: GraduationCap,
     tone: "primary" as const,
     gradient: "linear-gradient(135deg, #DCD2FB, #EFEBFF)",
-    title: "Learn from people who ship",
+    title: "Learn from a creator",
     description:
-      "Video, in-browser labs, quizzes and live cohort sessions — built by working engineers, not career instructors.",
+      "Self-paced lessons, quizzes and assignments, and live cohort sessions where the creator runs them.",
   },
   {
     n: "2",
@@ -23,16 +23,16 @@ const steps = [
     gradient: "linear-gradient(135deg, #FFE7C4, #FFF4E3)",
     title: "Build a project that's judged",
     description:
-      "An ambiguous, real-world brief with milestones — reviewed line-by-line by a senior mentor against a public rubric.",
+      "An open-ended brief split into milestones. A mentor reviews each checkpoint against a rubric you can read before you start.",
   },
   {
     n: "3",
     icon: ShieldCheck,
     tone: "success" as const,
     gradient: "linear-gradient(135deg, #BFE8D2, #E9F8EF)",
-    title: "Defend it, get verified",
+    title: "Pass it, get verified",
     description:
-      "Clear a live defense call and earn a credential with public rubric scores any recruiter can check — forever.",
+      "Pass the final review and get a credential with a public page that shows your rubric scores. A live defense call is planned.",
   },
 ];
 

@@ -3,11 +3,11 @@ import type { NextConfig } from "next";
 
 import { noindexRules, vercelBuildEnv } from "./src/lib/vercel-build-env";
 
-// Content-Security-Policy (issue #35). External origins with a reason to exist:
+// Content-Security-Policy (issue old#35). External origins with a reason to exist:
 // Razorpay (checkout.js script + payment iframe + telemetry), Supabase (storage,
 // signed URLs), Fermion/codedamn (video CDN, future embedded rooms/labs), Sentry
 // (error ingest). `'unsafe-inline'` in script-src is required by Next.js without
-// nonce middleware — nonce hardening is a follow-up under #35.
+// nonce middleware — nonce hardening is a follow-up under old#35.
 const csp = [
   "default-src 'self'",
   `script-src 'self' 'unsafe-inline' https://checkout.razorpay.com${

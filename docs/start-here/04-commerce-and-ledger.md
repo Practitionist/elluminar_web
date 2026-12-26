@@ -284,7 +284,7 @@ programme grant) pays no fee.
 in PROCESSING, and asks Razorpay about orders about to expire
 ([Async and reliability](05-async-and-reliability.md)).
 
-## Closed after pull request #93 (hardening follow-ups)
+## Closed after pull request old#93 (hardening follow-ups)
 
 - Razorpay SDK calls had no timeout. Each is now bounded (`withProviderTimeout` in
   `src/lib/payments/provider.ts`); a timeout is a `ProviderTimeoutError`, which every caller
@@ -296,7 +296,7 @@ in PROCESSING, and asks Razorpay about orders about to expire
   any licence of the organisation could be enrolled into a programme cohort (Payouts, credit
   pools and licences, above).
 
-## Defects closed on 2026-11-11 (pull request #93)
+## Defects closed on 2026-11-11 (pull request old#93)
 
 Kept so that a remnant of the old behaviour is recognised.
 

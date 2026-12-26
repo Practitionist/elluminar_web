@@ -137,7 +137,7 @@ export const removeLessonResource = editorClient
       },
     });
     // Detaching was the last thing holding this file — don't leave the row and
-    // the stored object behind (the orphan class tracked in #68).
+    // the stored object behind (the orphan class tracked in old#68).
     await deleteMediaAssetIfUnreferenced(resource.mediaAssetId);
     revalidatePath(`/studio/${ctx.tenant.slug}/courses/${parsedInput.courseId}`);
     return { ok: true };

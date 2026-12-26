@@ -62,16 +62,16 @@ const PLANS: Plan[] = [
     code: "MENTOR",
     name: "Mentor",
     icon: Sparkles,
-    tagline: "Guided practice with real mentors",
+    tagline: "Practice with feedback",
     price: "Launching soon",
     note: "Pricing announced at launch",
     cta: "About plans",
     href: "/pricing",
     includesLabel: "For practising with feedback",
     features: [
-      "Live cohorts",
-      "Mentor-reviewed projects",
-      "Verifiable proof-of-work portfolio",
+      "Everything in Learn",
+      "Mentor-reviewed projects, bought one at a time",
+      "Credentials for the projects you pass",
     ],
     popular: true,
   },
@@ -79,16 +79,16 @@ const PLANS: Plan[] = [
     code: "CAREER",
     name: "Career",
     icon: Rocket,
-    tagline: "For working towards a new role",
+    tagline: "A longer plan of study",
     price: "Launching soon",
     note: "Pricing announced at launch",
     cta: "About plans",
     href: "/pricing",
-    includesLabel: "For a role change",
+    includesLabel: "For the long run",
     features: [
-      "Courses and projects in sequence",
-      "Credentials for passed projects",
-      "A portfolio you can share",
+      "Everything in Mentor",
+      "Planned: courses and projects in sequence",
+      "Planned: a portfolio page you can share",
     ],
     dark: true,
   },
@@ -106,8 +106,8 @@ export function PricingSection() {
               not the promise
             </SectionHeading>
             <p className="text-muted-foreground">
-              Every tier keeps à la carte open — memberships add breadth and
-              guided support, they never gate a single purchase.
+              Every published course and project can be bought on its own.
+              Memberships are optional and not on sale yet.
             </p>
           </div>
         </FadeIn>

@@ -86,7 +86,7 @@ const LESSON_TYPES = [
   { value: "ARTICLE", label: "Article" },
   { value: "QUIZ", label: "Quiz" },
   { value: "ASSIGNMENT", label: "Assignment" },
-  { value: "CODE_LAB", label: "Code lab" },
+  { value: "CODE_LAB", label: "Code lab (planned, learners can't open it yet)" },
   { value: "RESOURCE", label: "Resource" },
   { value: "EMBED", label: "Embed" },
 ];

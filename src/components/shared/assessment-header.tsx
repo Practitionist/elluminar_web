@@ -49,7 +49,7 @@ const KIND: Record<AssessmentKind, { label: string; tone: PillTone; stakes: stri
   FLAGSHIP: {
     label: "Flagship project",
     tone: "distinction",
-    stakes: "Mentor-reviewed, with a live defense. Issues a verifiable credential.",
+    stakes: "Mentor-reviewed. The live defense that ends this tier is planned, not available yet.",
   },
 };
 

@@ -1,17 +1,16 @@
 ---
 title: Data model
 type: reference
-status: draft
+status: live
 last-reviewed: 2026-11-12
 ---
 
 # Data model
 
-**Status: decided, not yet landed.** This page describes the single-file schema proposed for the
-schema-rewrite pull request: `prisma/schema.prisma` plus the baseline migration
-`prisma/migrations/0_init/migration.sql`. Application code under `src/` still targets the old
-multi-file schema until the second step of that pull request migrates it. The old layout
-(`prisma/models/`, 111 models, five migrations) is in git history on `dev`.
+**Status: landed.** This page describes `prisma/schema.prisma` and the baseline migration
+`prisma/migrations/0_init/migration.sql`, which the code under `src/` uses. The schema is frozen
+from the first real customer data; until then the baseline may still be corrected in place
+([ADR 0014](../decisions/0014-single-file-schema-rewrite.md)).
 
 The schema has 85 models and 88 enums in one file. It is applied to a new, empty Supabase project;
 no data is carried over from the old database, which held seed data only.
@@ -190,7 +189,7 @@ request that first uses it.
 | PaymentAgreement | Income-share agreements closed | Not planned |
 | ProjectInstanceCollaborator, Waitlist | The free funnel was closed | Not planned |
 | Pod, PodMember, Announcement, PostVote, CatalogReview | Never used | Horizon 2 to 3 if the community bet is taken |
-| XpEvent, UserStreak, Badge, UserBadge | Read but never written; gamification is P2 | [Issue #102](https://github.com/Practitionist/elluminar_web/issues/102) (gamification, P2) |
+| XpEvent, UserStreak, Badge, UserBadge | Read but never written; gamification is P2 | old#102 (gamification, P2) |
 | DeviceToken, NotificationPreference | No native app; preferences unused | Notification preferences return with the consent work |
 | AiWallet, AiCreditPack, AiUsageEvent, AiConversation, AiMessage | Horizon 2 hypothesis | Horizon 2 |
 | SandboxSession, UserProviderIdentity | Written only by the parked Fermion integration ([decision 0011](../decisions/0011-fermion-parked.md)) | If Fermion is resumed |
@@ -200,7 +199,7 @@ request that first uses it.
 | ReferralCode, Referral | Never used | Growth work, if taken |
 | IdempotencyKey | Misleading: idempotency is the ledger key and provider keys | Not needed |
 | Team, TeamMember, OrganizationRole, Member, Better Auth `organization` and `invitation`, Tenant | Better Auth's organization plugin is removed; Organization, Membership and Invitation replace them | Replaced |
-| SsoProvider | The half-built SSO registration is removed | [Issue #97](https://github.com/Practitionist/elluminar_web/issues/97) (enterprise SSO, OIDC) |
+| SsoProvider | The half-built SSO registration is removed | old#97 (enterprise SSO, OIDC) |
 | PayoutAccount (was `Tenant.payoutDetails` JSON), MentorAvailabilityWindow (was `MentorProfile.availability` JSON) | No writer yet; a table is added in the pull request that first writes it | First-payout KYC work; mentor onboarding |
 | PlatformConfig | Untyped key-value JSON | Replaced by `PlatformSettings` and `ProjectTierSetting` |
 

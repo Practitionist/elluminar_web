@@ -5,10 +5,13 @@ import { revalidatePath } from "next/cache";
 import type { SocialLinkKind } from "@/generated/prisma/enums";
 import {
   acceptOrgInvitation,
+  invitationQuotaAllows,
+  INVITATIONS_PER_DAY,
   createOrganizationWithOwner,
   createOrgInvitation,
   sendInvitationEmail,
 } from "@/lib/auth/organizations";
+import { writeAudit } from "@/lib/audit";
 import { isPlatformAdmin } from "@/lib/auth/roles";
 import { db } from "@/lib/db";
 import {
@@ -42,6 +45,7 @@ export const applyAsCreator = authActionClient
       status: "APPLIED",
       about: parsedInput.about,
       supportEmail: parsedInput.supportEmail,
+      audit: { action: "tenant.applied", actorKind: "USER" },
     });
     if (!created.ok) {
       throw new ActionError(
@@ -49,17 +53,6 @@ export const applyAsCreator = authActionClient
       );
     }
     const tenant = created.organization;
-
-    await db.auditLog.create({
-      data: {
-        actorUserId: ctx.session.user.id,
-        actorKind: "USER",
-        organizationId: tenant.id,
-        action: "tenant.applied",
-        entityType: "Organization",
-        entityId: tenant.id,
-      },
-    });
 
     revalidatePath("/studio");
     return { tenantSlug: tenant.slug };
@@ -103,9 +96,20 @@ export const updateTenantSettings = studioActionClient(["OWNER", "ADMIN"])
   });
 
 /** Studio team invitation; owners and admins invite, nobody invites an owner. */
-export const inviteMember = studioActionClient(["OWNER", "ADMIN"])
+export const inviteMember = studioActionClient(["OWNER", "ADMIN"], { requireApproved: true })
+  .use(rateLimit("member-invite", { perOrganization: true }))
   .inputSchema(inviteMemberSchema)
   .action(async ({ parsedInput, ctx }) => {
+    const withinQuota = await invitationQuotaAllows({
+      organizationId: ctx.tenant.id,
+      inviterId: ctx.session.user.id,
+      count: 1,
+    });
+    if (!withinQuota) {
+      throw new ActionError(
+        `An organisation can send ${INVITATIONS_PER_DAY} invitations in 24 hours. Try again tomorrow.`,
+      );
+    }
     const invited = await createOrgInvitation({
       organizationId: ctx.tenant.id,
       email: parsedInput.email,
@@ -174,31 +178,31 @@ export const reviewTenant = adminActionClient
     if (!tenant) throw new ActionError("Tenant not found.");
 
     const approved = parsedInput.decision === "APPROVED";
-    const changed = await db.organization.updateMany({
-      where: { id: tenant.id, status: tenant.status },
-      data: {
-        status: parsedInput.decision,
-        approvedById: approved ? ctx.session.user.id : null,
-        approvedAt: approved ? new Date() : null,
-      },
-    });
-    if (changed.count !== 1) throw new ActionError("The tenant changed meanwhile. Reload and retry.");
-
-    await db.auditLog.create({
-      data: {
+    await db.$transaction(async (tx) => {
+      const changed = await tx.organization.updateMany({
+        where: { id: tenant.id, status: tenant.status },
+        data: {
+          status: parsedInput.decision,
+          approvedById: approved ? ctx.session.user.id : null,
+          approvedAt: approved ? new Date() : null,
+        },
+      });
+      if (changed.count !== 1) {
+        throw new ActionError("The tenant changed meanwhile. Reload and retry.");
+      }
+      await writeAudit(tx, {
         actorUserId: ctx.session.user.id,
         actorKind: "ADMIN",
         organizationId: tenant.id,
         action: `tenant.${parsedInput.decision.toLowerCase()}`,
         entityType: "Organization",
         entityId: tenant.id,
-        changes: {
-          create: [{ field: "status", before: tenant.status, after: parsedInput.decision }],
-        },
-      },
+        changes: [{ field: "status", before: tenant.status, after: parsedInput.decision }],
+      });
     });
 
     revalidatePath("/admin/tenants");
     revalidatePath(`/studio/${tenant.slug}`);
+    revalidatePath(`/c/${tenant.slug}`);
     return { ok: true };
   });

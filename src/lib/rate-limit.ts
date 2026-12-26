@@ -10,7 +10,7 @@ import {
 } from "@/lib/observability/throttled-capture";
 
 /**
- * Per-action rate limits for server actions (issue #65), applied by the
+ * Per-action rate limits for server actions (issue old#65), applied by the
  * `rateLimit(policy)` middleware in `src/lib/safe-action.ts`. Auth endpoints
  * have their own limiter in better-auth (`src/lib/auth/index.ts`); both use
  * the same Upstash Redis.
@@ -30,6 +30,10 @@ export const ACTION_RATE_LIMITS = {
   "upload-presign": { requests: 60, window: "10 m" },
   "discussion-post": { requests: 20, window: "10 m" },
   "tenant-application": { requests: 5, window: "1 h" },
+  // These send mail to addresses the caller typed, so they also count per organization
+  // (`perOrganization`). `INVITATIONS_PER_DAY` is the cap that holds without Redis.
+  "roster-import": { requests: 10, window: "1 h" },
+  "member-invite": { requests: 30, window: "1 h" },
 } as const satisfies Record<string, { requests: number; window: Duration }>;
 
 export type RateLimitPolicy = keyof typeof ACTION_RATE_LIMITS;
@@ -73,7 +77,7 @@ export function retryAfterSeconds(resetAtMs: number, nowMs = Date.now()) {
 }
 
 /**
- * One check against `policy` for `identity` (`user:<id>` or `ip:<address>`).
+ * One check against `policy` for `identity` (`user:<id>`, `org:<id>` or `ip:<address>`).
  *
  * Fails open. A rate limit is abuse protection, not authorisation: refusing
  * every checkout because Redis is slow or down would be a self-inflicted

@@ -21,9 +21,9 @@ export function CredentialCenterpieceSection() {
                 you did.
               </h2>
               <p className="text-lg leading-relaxed text-muted-foreground">
-                Finish a mentor-reviewed project, defend it live, and earn a
-                credential anyone can verify in ten seconds — rubric scores,
-                reviewer seniority, and the defense recording, all in one link.
+                Pass a mentor-reviewed project and you get a credential with its
+                own link. Anyone can open it, without an account, and see the
+                rubric scores and who reviewed the work.
               </p>
             </div>
           </FadeIn>

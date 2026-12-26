@@ -5,11 +5,13 @@ import { Pill } from "@/components/shared";
 import { Button } from "@/components/ui/button";
 import { requireUser } from "@/lib/auth/session";
 import { db } from "@/lib/db";
+import { takeUpWaitingSeats } from "@/lib/enterprise/roster";
 
 export const metadata = { title: "Dashboard" };
 
 export default async function LearnDashboardPage() {
   const session = await requireUser("/learn");
+  await takeUpWaitingSeats(session.user);
   const userId = session.user.id;
 
   const [

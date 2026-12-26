@@ -18,7 +18,6 @@ const course = (over: Partial<HeroCourseRow> = {}): HeroCourseRow => ({
   liveEnabled: false,
   selfPacedEnabled: true,
   hasOpenCohort: false,
-  hasCodeLab: false,
   ...over,
 });
 
@@ -50,8 +49,8 @@ describe("courseHeroCard", () => {
   });
 
   it("mentions code labs when the course has CODE_LAB lessons", () => {
-    expect(courseHeroCard(course({ hasOpenCohort: true, hasCodeLab: true })).subtitle).toBe(
-      "Course • Live cohort · Code labs",
+    expect(courseHeroCard(course({ hasOpenCohort: true })).subtitle).toBe(
+      "Course • Live cohort",
     );
   });
 

@@ -209,9 +209,9 @@ export async function HeroSection() {
               </h1>
 
               <p className="text-muted-foreground mx-auto max-w-2xl text-lg leading-relaxed md:text-xl">
-                A marketplace where technical creators teach, real mentors review your projects, and
-                your portfolio carries proof — not just certificates. Buy exactly what you need, à
-                la carte.
+                A marketplace for technical courses and projects. A mentor reviews your project
+                against a rubric, and passing it earns a credential anyone can check. Buy one
+                course or one project at a time.
               </p>
             </div>
 

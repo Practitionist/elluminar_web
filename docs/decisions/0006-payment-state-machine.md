@@ -1,10 +1,10 @@
 # ADR 0006: Payments are bound to orders by the provider reference; transitions are compare-and-swap
 
-- **Status**: Accepted on 2026-11-11 by the owner. Landed in pull request #93.
+- **Status**: Accepted on 2026-11-11 by the owner. Landed in pull request old#93.
 - **Date**: 2026-11-11
 - **Amended by**: [0016](0016-double-entry-ledger.md) (fulfilment, refunds and payouts post balanced double-entry ledger transactions)
 - **Author**: Platform engineering
-- **Related**: [Commerce and ledger](../start-here/04-commerce-and-ledger.md), issue #90
+- **Related**: [Commerce and ledger](../start-here/04-commerce-and-ledger.md), issue old#90
 
 ## Context
 
@@ -12,7 +12,7 @@ The browser confirmation verified a signature that did not cover the order id an
 fulfilled whatever order id the caller sent, without checking the amount. The webhook found
 orders through `notes`. Fulfilment set orders paid from any status and wrote a second payment
 row. Refund approval had no compare-and-swap, no idempotency key and no failure path. Issue
-#90 lists the related state-machine gaps.
+old#90 lists the related state-machine gaps.
 
 ## Decision
 
@@ -33,7 +33,7 @@ The full sequence is in `docs/start-here/04-commerce-and-ledger.md`.
 
 ## Rejected
 
-- **A strict transition from PENDING_PAYMENT only** (as issue #90 first proposed). Razorpay
+- **A strict transition from PENDING_PAYMENT only** (as issue old#90 first proposed). Razorpay
   can capture on an order we marked failed or expired; refusing would take money and grant
   nothing.
 - **Acknowledging webhooks before processing.** Gives up Razorpay's retries.
@@ -51,4 +51,4 @@ The full sequence is in `docs/start-here/04-commerce-and-ledger.md`.
 
 ## Revisit when
 
-A second payment provider is added (Dodo, issue #1) or payouts are automated (issue #14).
+A second payment provider is added (Dodo, issue old#1) or payouts are automated (issue old#14).

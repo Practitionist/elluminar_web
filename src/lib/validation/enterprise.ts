@@ -23,6 +23,12 @@ export const applyAsOrganizationSchema = z.object({
   supportEmail: z.email().optional().or(z.literal("")),
 });
 
+/** Most addresses one roster import takes; larger rosters go in several files. */
+export const ROSTER_MAX_ROWS = 200;
+
+/** Most seats an organization can put on one licence by itself. */
+export const LICENSE_MAX_SEATS = 10_000;
+
 // ── Licenses ─────────────────────────────────────────────────────────
 
 const licenseBase = {
@@ -38,14 +44,14 @@ export const createLicenseSchema = z
     z.object({
       ...licenseBase,
       kind: z.literal("CATALOG"),
-      seats: z.number().int().min(1).max(100000),
+      seats: z.number().int().min(1).max(LICENSE_MAX_SEATS),
       contractValueRupees: z.number().nonnegative().optional(),
       catalogCourseIds: z.array(z.uuid()).max(500).default([]),
     }),
     z.object({
       ...licenseBase,
       kind: z.literal("PROGRAM"),
-      seats: z.number().int().min(1).max(100000),
+      seats: z.number().int().min(1).max(LICENSE_MAX_SEATS),
       programId: z.uuid(),
       contractValueRupees: z.number().nonnegative().optional(),
     }),
@@ -81,7 +87,7 @@ export const rosterRowSchema = z.object({
 export const importRosterSchema = z.object({
   tenantSlug: slugSchema,
   licenseId: z.uuid(),
-  csv: z.string().min(3).max(500_000),
+  csv: z.string().min(3).max(60_000),
 });
 
 export const seatActionSchema = z.object({
@@ -102,7 +108,7 @@ export const upsertProgramSchema = z.object({
   slug: slugSchema,
   description: z.string().max(5000).optional(),
   certificateTemplateId: z.uuid().optional().nullable(),
-  coBrandPartnerName: z.string().max(120).optional(),
+  coBrandPartnerName: organizationNameSchema.optional(),
 });
 
 export const programItemSchema = z.object({

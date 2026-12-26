@@ -25,7 +25,7 @@ repository and are cited to Razorpay's pages; re-check a page before relying on 
 | Subscriptions | Plans created on first subscribe; subscription signature `payment_id|subscription_id` | `src/lib/payments/razorpay.ts`, `src/actions/subscribe.ts`, `src/lib/commerce/subscriptions.ts` |
 | Recovery | Sweeper and provider polling | `src/lib/commerce/reconcile.ts`, `retryFailedRazorpayEvents`, `sweepStuckRefunds`, `src/app/api/cron/sweep/route.ts` |
 
-Not used: RazorpayX (payouts are recorded by hand, issue #14), Customers and saved cards,
+Not used: RazorpayX (payouts are recorded by hand, issue old#14), Customers and saved cards,
 Razorpay Invoices (invoices are issued in-house by `nextInvoiceNumber` in
 `src/lib/commerce/fulfillment.ts`), Route, the Disputes API. Dispute webhooks are not handled.
 

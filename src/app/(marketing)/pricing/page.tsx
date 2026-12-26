@@ -3,48 +3,14 @@ import { Button } from "@/components/ui/button";
 import { getSession } from "@/lib/auth/session";
 import { getActiveSubscriptionWithPlan } from "@/lib/commerce/entitlements";
 import { db } from "@/lib/db";
+import { planHighlights } from "@/lib/marketing/plan-highlights";
 import { formatMoney } from "@/lib/money";
-import {
-  learnerEntitlementsFromPlan,
-  type LearnerEntitlements,
-} from "@/lib/validation/entitlements";
+import { learnerEntitlementsFromPlan } from "@/lib/validation/entitlements";
 import Link from "next/link";
 
 import { PricingPlans, type PricingPlanData } from "./pricing-plans";
 
 export const metadata = { title: "Pricing" };
-
-function tierHighlights(
-  code: string,
-  ent: LearnerEntitlements,
-) {
-  if (code === "FREE") {
-    return [
-      "Browse the full marketplace",
-      "Buy any course or project à la carte",
-      "Free preview lessons",
-      "14-day refund window",
-    ];
-  }
-  const items: string[] = [];
-  if (ent.libraryAccess) items.push("Full self-paced library");
-  if (ent.cohortAccess === "REPLAY") items.push("Cohort replay access");
-  if (ent.cohortAccess === "INCLUDED") items.push("Live cohorts included");
-  if (ent.cohortAccess === "PRIORITY")
-    items.push("Live cohorts included, priority seats");
-  if (ent.sprintCreditsPerMonth > 0)
-    items.push(`${ent.sprintCreditsPerMonth} Sprint project credit/mo`);
-  if (ent.capstoneDiscountBps > 0)
-    items.push(`${ent.capstoneDiscountBps / 100}% off Capstone projects`);
-  if (ent.alaCarteDiscountBps > 0)
-    items.push(`${ent.alaCarteDiscountBps / 100}% off à la carte`);
-  if (ent.priorityMentorMatching) items.push("Priority mentor matching");
-  // hiringVisibility and placementSupport are not listed: no hiring partner or
-  // placement service exists yet, so advertising them would mislead (issue #37).
-  if (ent.portfolioTier === "VERIFIED")
-    items.push("Verified proof-of-work portfolio");
-  return items;
-}
 
 // What can be bought one at a time. No prices here: each published course and
 // project shows its own price from the database.
@@ -65,8 +31,7 @@ const ALACARTE = [
     desc: "A real brief, rubric-based review by a mentor, and a credential anyone can verify.",
     features: [
       "Milestones with mentor checkpoints",
-      "Verifiable credential",
-      "Public portfolio entry",
+      "A credential with a public page, once you pass",
     ],
     cta: "Browse projects",
     href: "/projects",
@@ -74,13 +39,10 @@ const ALACARTE = [
     featured: true,
   },
   {
-    badge: "Career path",
+    badge: "Planned",
     title: "Follow a role path",
-    desc: "Courses and projects for one role, taken in order.",
-    features: [
-      "Sequenced courses and projects",
-      "Credentials for the projects you pass",
-    ],
+    desc: "Courses and projects for one role, taken in order. This isn't available yet.",
+    features: ["Sequenced courses and projects"],
     cta: "Browse projects",
     href: "/projects",
     dark: true,
@@ -99,11 +61,11 @@ const PRICING_FAQ = [
   },
   {
     q: "What's your refund policy?",
-    a: "Most purchases have a 14-day refund window, and projects are refundable only before your mentor kickoff. The refund policy has the full rules.",
+    a: "Courses and cohort seats have a refund window that is shown on the order (14 days unless the course says otherwise). Projects are refundable until your mentor kickoff is scheduled. The refund policy has the full rules.",
   },
   {
     q: "Do credentials expire?",
-    a: "Credentials stay publicly verifiable even if you stop subscribing. They can be revoked for confirmed integrity violations.",
+    a: "No. A credential keeps its public page if you stop subscribing. It can be revoked for a confirmed integrity violation.",
   },
 ];
 
@@ -131,7 +93,7 @@ export default async function PricingPage() {
       monthly: monthly ? formatMoney(monthly.amountMinor) : null,
       annualTotal: annual ? formatMoney(annual.amountMinor) : null,
       annualPerMonth: annual ? formatMoney(annual.amountMinor / 12n) : null,
-      highlights: tierHighlights(plan.code, ent),
+      highlights: planHighlights(plan.code, ent),
       isCurrent: currentSub?.plan.code === plan.code,
       hasAnnual: Boolean(annual),
       disabled: Boolean(currentSub) && currentSub?.plan.code !== plan.code,
@@ -149,8 +111,8 @@ export default async function PricingPage() {
           promise
         </SectionHeading>
         <p className="text-muted-foreground">
-          A subscription for the learning. Pay-as-you-go for the projects and
-          credentials that get verified. Refund rules in writing.
+          Buy one course or project at a time. Memberships are optional. Refund
+          rules in writing.
         </p>
       </div>
 
@@ -172,9 +134,8 @@ export default async function PricingPage() {
             Courses &amp; projects, one at a time
           </SectionHeading>
           <p className="mt-3 text-muted-foreground">
-            A subscription covers the learning. Mentor-reviewed projects — the
-            ones that end in a verifiable credential — are bought when you&apos;re
-            ready.
+            Mentor-reviewed projects, the ones that end in a verifiable
+            credential, are bought on their own when you&apos;re ready.
           </p>
         </div>
 

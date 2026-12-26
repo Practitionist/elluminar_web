@@ -5,8 +5,10 @@ import { createHash, randomBytes } from "node:crypto";
 import { Prisma } from "@/generated/prisma/client";
 import type { MemberRole, OrgStatus, OrgType } from "@/generated/prisma/enums";
 import { env } from "@/env";
+import { type AuditEntry, writeAudit } from "@/lib/audit";
 import { db } from "@/lib/db";
 import { sendEmail } from "@/lib/email";
+import { activateSeatsForUser } from "@/lib/enterprise/roster";
 import { MAX_ORG_NAME, sanitizeName } from "@/lib/names";
 
 /** Organizations a non-staff user may own at once. */
@@ -14,12 +16,21 @@ export const OWNED_ORGANIZATION_LIMIT = 3;
 
 export const INVITATION_TTL_MS = 72 * 60 * 60 * 1000;
 
+/**
+ * Invitations one organization, and separately one inviter, may create in 24 hours. Counted from
+ * the invitation rows, so it holds when Redis (the per-action rate limits) is off or down.
+ */
+export const INVITATIONS_PER_DAY = 1000;
+
+/** An invitation is not mailed again within this time of being created or resent. */
+export const INVITATION_RESEND_COOLDOWN_MS = 5 * 60 * 1000;
+
 export type CreateOrganizationResult =
   | { ok: true; organization: { id: string; slug: string } }
   | { ok: false; reason: "slug-taken" | "limit" };
 
 /**
- * Creates an Organization and the creator's OWNER membership in one transaction.
+ * Creates an Organization, the creator's OWNER membership and the audit row in one transaction.
  * Non-staff creators are capped at `OWNED_ORGANIZATION_LIMIT` owned organizations.
  */
 export async function createOrganizationWithOwner(input: {
@@ -32,6 +43,7 @@ export async function createOrganizationWithOwner(input: {
   about?: string | null;
   supportEmail?: string | null;
   approvedById?: string | null;
+  audit: Pick<AuditEntry, "action" | "actorKind" | "changes">;
 }): Promise<CreateOrganizationResult> {
   if (!input.ownerIsPlatformAdmin) {
     const owned = await db.membership.count({
@@ -41,19 +53,29 @@ export async function createOrganizationWithOwner(input: {
   }
   const approved = input.status === "APPROVED";
   try {
-    const organization = await db.organization.create({
-      data: {
-        slug: input.slug,
-        displayName: input.displayName,
-        type: input.type,
-        status: input.status,
-        about: input.about || null,
-        supportEmail: input.supportEmail || null,
-        approvedById: approved ? (input.approvedById ?? null) : null,
-        approvedAt: approved ? new Date() : null,
-        memberships: { create: { userId: input.ownerId, role: "OWNER" } },
-      },
-      select: { id: true, slug: true },
+    const organization = await db.$transaction(async (tx) => {
+      const created = await tx.organization.create({
+        data: {
+          slug: input.slug,
+          displayName: input.displayName,
+          type: input.type,
+          status: input.status,
+          about: input.about || null,
+          supportEmail: input.supportEmail || null,
+          approvedById: approved ? (input.approvedById ?? null) : null,
+          approvedAt: approved ? new Date() : null,
+          memberships: { create: { userId: input.ownerId, role: "OWNER" } },
+        },
+        select: { id: true, slug: true },
+      });
+      await writeAudit(tx, {
+        ...input.audit,
+        actorUserId: input.ownerId,
+        organizationId: created.id,
+        entityType: "Organization",
+        entityId: created.id,
+      });
+      return created;
     });
     return { ok: true, organization };
   } catch (err) {
@@ -134,6 +156,20 @@ export async function createOrgInvitation(input: {
   }
 }
 
+/** Whether `count` more invitations fit under `INVITATIONS_PER_DAY` for this organization and inviter. */
+export async function invitationQuotaAllows(input: {
+  organizationId: string;
+  inviterId: string;
+  count: number;
+}): Promise<boolean> {
+  const since = { gt: new Date(Date.now() - 24 * 60 * 60 * 1000) };
+  const [byOrganization, byInviter] = await Promise.all([
+    db.invitation.count({ where: { organizationId: input.organizationId, createdAt: since } }),
+    db.invitation.count({ where: { inviterId: input.inviterId, createdAt: since } }),
+  ]);
+  return Math.max(byOrganization, byInviter) + input.count <= INVITATIONS_PER_DAY;
+}
+
 export async function sendInvitationEmail(input: {
   to: string;
   token: string;
@@ -199,7 +235,7 @@ export async function acceptOrgInvitation(input: {
     return { ok: false, reason: "org-unavailable" };
   }
 
-  return db.$transaction(async (tx): Promise<AcceptInvitationResult> => {
+  const result = await db.$transaction(async (tx): Promise<AcceptInvitationResult> => {
     const claimed = await tx.invitation.updateMany({
       where: {
         id: invitation.id,
@@ -246,6 +282,13 @@ export async function acceptOrgInvitation(input: {
     if (err instanceof AlreadyMemberError) return { ok: false as const, reason: "already-member" as const };
     throw err;
   });
+  // Accepting is the consent a waiting seat needs. Best effort: `/learn` tries again.
+  if (result.ok) {
+    await activateSeatsForUser(input.userId, input.userEmail).catch((err: unknown) =>
+      console.error("[seat activation after acceptance]", err),
+    );
+  }
+  return result;
 }
 
 class AlreadyMemberError extends Error {}

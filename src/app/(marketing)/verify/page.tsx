@@ -30,8 +30,8 @@ export default function VerifyIndexPage() {
           Verify a credential
         </h1>
         <p className="mx-auto mt-2 max-w-sm text-muted-foreground">
-          Every {BRAND.name} credential carries a unique code. Enter it to
-          confirm authenticity — no account needed.
+          Every {BRAND.name} credential has its own code. Enter it to see what we
+          have on record. You don&apos;t need an account.
         </p>
         <form action={verifyAction} className="mt-6 flex gap-2">
           <Input

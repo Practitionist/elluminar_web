@@ -69,7 +69,7 @@ export default async function AdminPayoutsPage() {
         </h1>
         <p className="mt-1 text-sm text-muted-foreground">
           Balances owed to creators and mentors. Manual payouts at MVP —
-          RazorpayX automation is issue #14.
+          RazorpayX automation is issue old#14.
         </p>
       </div>
 
