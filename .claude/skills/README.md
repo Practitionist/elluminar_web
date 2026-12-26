@@ -7,6 +7,7 @@ demand and are not commands.
 
 | Skill | Command | Covers | Use it when |
 |---|---|---|---|
+| [elluminar-workflow](elluminar-workflow/SKILL.md) | `/elluminar-workflow` | Resuming from the message board, issue levels, priorities and sizes, the research rule, briefing and design check, which model does what, finishing an item | Starting a session, picking or finishing an issue, asking where things stand, or before any design or product decision |
 | [documentation](documentation/SKILL.md) | `/documentation` | Doc layers and readers, one type per page, front matter, today versus decided, no line numbers, stable numbering, repo versus Notion, the drift check | Writing or editing anything under `docs/`, `.claude/skills/` or `AGENTS.md` |
 | [pr-comment-triage](pr-comment-triage/SKILL.md) | `/pr-comment-triage` | Classifying review comments against current code, fixing, validating without the shared database, pausing for the owner, resolving bot threads; the CodeRabbit CLI and its rate limit; merge order | Triaging review comments, running a CodeRabbit review, landing related pull requests |
 | [razorpay](razorpay/SKILL.md) | `/razorpay` | Razorpay as used here: orders and checkout, signatures, webhooks, refunds, subscriptions, API quirks, go-live, debugging, the opt-in Razorpay MCP | Working on `src/lib/payments/`, the webhook, checkout, refunds or subscriptions, or before live keys |
