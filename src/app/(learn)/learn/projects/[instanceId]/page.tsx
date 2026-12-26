@@ -2,8 +2,10 @@ import { Award, ChevronLeft } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
+import { CalendarLinks } from "@/components/learning/calendar-links";
 import { Pill, type PillTone } from "@/components/shared";
 import { requireUser } from "@/lib/auth/session";
+import { kickoffEvent } from "@/lib/calendar";
 import { PROJECT_REFUND_SHORT } from "@/lib/commerce/refund-terms";
 import { db } from "@/lib/db";
 import { formatIstDate, formatIstDateTime } from "@/lib/ist";
@@ -152,6 +154,13 @@ export default async function ProjectWorkspacePage({
               : ""}
           </p>
           {statusHint ? <p className="mt-3 text-sm font-semibold">{statusHint}</p> : null}
+          {isStartedRun(instance.status) && instance.mentorKickoffAt && instance.mentorKickoffAt > now ? (
+            <CalendarLinks
+              event={kickoffEvent({ ...instance, mentorKickoffAt: instance.mentorKickoffAt })}
+              downloadHref={`/api/calendar/kickoff/${instance.id}`}
+              className="text-muted-foreground mt-2"
+            />
+          ) : null}
           {since && !refundOpen ? (
             <div className="border-border bg-muted/30 mt-3 rounded-2xl border p-4 text-sm">
               <p className="font-bold">Your mentor is no longer available</p>

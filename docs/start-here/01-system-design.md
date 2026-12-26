@@ -59,6 +59,7 @@ flowchart LR
 | `(org)/org/[tenantSlug]` | Enterprise and university tenants | `requireOrgTenant` |
 | `(mentor)` | Vetted mentors | `requireUser` plus mentor assignment |
 | `(admin)` | Platform staff | `requirePlatformAdmin` |
+| `api/calendar/[kind]/[id]` | Calendar file for a class or kickoff | signed in, and the access rule is part of the read (`src/lib/learning/calendar-access.ts`) |
 | `api/health` | Uptime checks | none; answers 200 or 503 without details |
 | `api/webhooks/*`, `api/cron/*` | Vendors, scheduler | signature or bearer secret; every route fails closed when its secret is unset |
 

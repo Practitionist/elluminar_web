@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { parseIstDateTime } from "@/lib/ist";
 
 import { MentorSelect, type MentorOption } from "./mentor-select";
 
@@ -53,14 +54,14 @@ export function AssignMentorDialog({
             execute({
               projectInstanceId,
               mentorProfileId: mentorId,
-              kickoffAt: new Date(String(form.get("kickoffAt"))),
+              kickoffAt: parseIstDateTime(String(form.get("kickoffAt"))),
             });
           }}
           className="space-y-4"
         >
           <MentorSelect mentors={mentors} value={mentorId} onChange={setMentorId} />
           <div className="space-y-2">
-            <Label htmlFor="kickoffAt">Kickoff (refundable until this time)</Label>
+            <Label htmlFor="kickoffAt">Kickoff, Indian time (refundable until then)</Label>
             <Input id="kickoffAt" name="kickoffAt" type="datetime-local" required />
           </div>
           <Button type="submit" disabled={isPending} className="w-full">

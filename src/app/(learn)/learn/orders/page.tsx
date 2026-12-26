@@ -2,6 +2,7 @@ import { InvoiceLinks, Pill, type PillTone } from "@/components/shared";
 import { requireUser } from "@/lib/auth/session";
 import { PROJECT_REFUND_SHORT } from "@/lib/commerce/refund-terms";
 import { db } from "@/lib/db";
+import { formatIstDate } from "@/lib/ist";
 import { projectRefundOption, runStateSelect } from "@/lib/learning/project-runs";
 import { formatMoney } from "@/lib/money";
 
@@ -71,7 +72,7 @@ export default async function OrdersPage() {
             <div>
               <span className="text-base font-extrabold">Order #{order.orderNo}</span>
               <span className="ml-2 text-sm font-semibold text-muted-foreground">
-                {order.createdAt.toLocaleDateString("en-IN", { dateStyle: "medium" })}
+                {formatIstDate(order.createdAt)}
               </span>
             </div>
             <div className="flex items-center gap-3">
@@ -117,7 +118,7 @@ export default async function OrdersPage() {
                           ? "Refundable: no mentor for 7 days or more"
                           : PROJECT_REFUND_SHORT
                         : item.refundableUntil
-                          ? `Refundable until ${item.refundableUntil.toLocaleDateString("en-IN", { dateStyle: "medium" })}`
+                          ? `Refundable until ${formatIstDate(item.refundableUntil)}`
                           : "Non-refundable"}
                     </div>
                   </div>

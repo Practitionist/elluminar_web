@@ -9,6 +9,7 @@ import {
 } from "@/components/ui/table";
 import { requirePlatformAdmin } from "@/lib/auth/session";
 import { db } from "@/lib/db";
+import { formatIstDate } from "@/lib/ist";
 import { formatMoney } from "@/lib/money";
 
 import { RefundDecisionButtons } from "./refund-decision-buttons";
@@ -64,7 +65,7 @@ export default async function AdminRefundsPage() {
                     </div>
                     <div className="text-xs text-muted-foreground">
                       Order #{r.payment.order?.orderNo} ·{" "}
-                      {r.createdAt.toLocaleDateString("en-IN", { dateStyle: "medium" })}
+                      {formatIstDate(r.createdAt)}
                     </div>
                     {r.note && <p className="mt-1 text-xs text-muted-foreground">“{r.note}”</p>}
                   </TableCell>

@@ -1,11 +1,14 @@
 import { Award, ChevronRight, ScrollText } from "lucide-react";
 import Link from "next/link";
 
+import { CalendarLinks } from "@/components/learning/calendar-links";
 import { Pill } from "@/components/shared";
 import { Button } from "@/components/ui/button";
 import { requireUser } from "@/lib/auth/session";
+import { liveClassEvent } from "@/lib/calendar";
 import { db } from "@/lib/db";
 import { takeUpWaitingSeats } from "@/lib/enterprise/roster";
+import { formatIstDate, formatIstDateTime } from "@/lib/ist";
 import { accessGrantingEnrollmentWhere } from "@/lib/learning/enrollment";
 
 export const metadata = { title: "Dashboard" };
@@ -196,7 +199,7 @@ export default async function LearnDashboardPage() {
                   Next live
                 </span>
                 <Pill tone="distinction" className="px-2 py-0.5 text-[10px]">
-                  ● {nextLive.scheduledStartAt.toLocaleDateString("en-IN", { weekday: "short" })}
+                  ● {formatIstDate(nextLive.scheduledStartAt, { weekday: "short" })}
                 </Pill>
               </div>
               <div className="mt-2 text-sm leading-snug font-extrabold">
@@ -208,10 +211,7 @@ export default async function LearnDashboardPage() {
                 </div>
               ) : null}
               <div className="mt-3 text-xs font-semibold text-ink-muted">
-                {nextLive.scheduledStartAt.toLocaleString("en-IN", {
-                  dateStyle: "medium",
-                  timeStyle: "short",
-                })}
+                {formatIstDateTime(nextLive.scheduledStartAt)}
               </div>
               {nextLive.joinUrl ? (
                 <Button
@@ -221,6 +221,13 @@ export default async function LearnDashboardPage() {
                 >
                   Join session
                 </Button>
+              ) : null}
+              {nextLive.purpose === "COHORT_CLASS" ? (
+                <CalendarLinks
+                  event={liveClassEvent(nextLive)}
+                  downloadHref={`/api/calendar/class/${nextLive.id}`}
+                  className="mt-3 text-ink-muted"
+                />
               ) : null}
             </div>
           ) : (
