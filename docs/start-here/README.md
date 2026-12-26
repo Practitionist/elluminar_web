@@ -8,7 +8,7 @@ the code open. Each says which parts describe `dev` today and which are decided 
 | # | Read it to learn | Then go to |
 |---|---|---|
 | [01 System design](01-system-design.md) | What runs where, how a request flows, which vendors are involved | [Decision 0001](../decisions/0001-modular-monolith.md), [0002](../decisions/0002-host-on-vercel-mumbai.md) |
-| [02 Data model](02-data-model.md) | The 85 models by domain, the conventions, the invariants | [Decision 0014](../decisions/0014-single-file-schema-rewrite.md) |
+| [02 Data model](02-data-model.md) | The 86 models by domain, the conventions, the invariants | [Decision 0014](../decisions/0014-single-file-schema-rewrite.md) |
 | [03 Tenancy and authorisation](03-tenancy-and-authorisation.md) | Who may do what, and the ownership rule every write follows | [Decision 0004](../decisions/0004-tenant-isolation.md), [0005](../decisions/0005-authorisation-policy.md) |
 | [04 Commerce and ledger](04-commerce-and-ledger.md) | How money moves: checkout, fulfilment, refunds, subscriptions, ledger | [Decision 0006](../decisions/0006-payment-state-machine.md) |
 | [05 Async and reliability](05-async-and-reliability.md) | Webhooks, scheduled work, what recovers a failure | [Decision 0007](../decisions/0007-postgres-as-the-queue.md) |

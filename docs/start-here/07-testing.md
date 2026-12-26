@@ -105,6 +105,10 @@ pull request's deploy preview (the `qa-preview` agent in `.claude/agents/`), not
   the invoice or the credit note; GST cannot be half switched on; an order priced before the switch is not
   invoiced; numbers restart each financial year without gaps, also under concurrency; only the buyer, or the
   buying organisation's owners and admins, can open one; staff are told near the registration limit.
+- **Disputes and payouts** (`disputes.test.ts`): events that repeat, come late or come first; the hold on
+  refunds and payouts; a loss reversed once, also after the seller was paid; a refund asked for, unsent or
+  already sent when the dispute arrives; partial, unknown, subscription and licence payments; a sale paid
+  out on its 45th day and not its 44th.
 - **Schema** (`schema.test.ts`): every `public` table has row-level security; one payment
   row per provider order; concurrent payouts cannot overdraw.
 

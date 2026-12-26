@@ -90,12 +90,34 @@ data. At launch, repeat these steps for a separate production project.
    `payment.failed`, `refund.processed`,
    `refund.failed`, `subscription.activated`, `subscription.charged`, `subscription.halted`,
    `subscription.paused`, `subscription.resumed`, `subscription.cancelled`,
-   `subscription.completed`.
+   `subscription.completed`, `payment.dispute.created`, `payment.dispute.under_review`,
+   `payment.dispute.action_required`, `payment.dispute.won`, `payment.dispute.lost`,
+   `payment.dispute.closed`.
 3. Subscriptions must be enabled on the account. Plan ids are created on first subscribe and
    stored as `PlanProviderRef` rows, one per plan, provider and mode (TEST or LIVE read from the key id
    prefix), so switching to live keys provisions fresh live-mode plans. A changed price gets a new plan
    by itself.
 4. Live keys need the legal entity details in `src/lib/brand.ts` to be real (issue old#37).
+
+### When a payment is disputed
+
+Staff get a notification at once, with the amount, the reason and the date to reply by, and a daily
+reminder in the last three days. Disputes are listed at `/admin/disputes`. Refunds of that payment and the
+seller's payout for it are held by themselves.
+
+1. **Decide before the date.** Without a reply the bank decides without our side.
+2. **To contest it**, open the dispute in the Razorpay dashboard and send evidence there: the invoice, the
+   learner's progress or reviews, the refund policy and any messages. The status becomes "with the bank".
+3. **To accept it**, accept it in the Razorpay dashboard. Do not also refund it, or the customer may be paid
+   twice. The exception is a dispute in the `fraud` phase, where Razorpay asks the merchant to make the
+   refund. The app cannot refund a disputed payment, and a refund made in the dashboard does not reach
+   our books, so tell a developer.
+4. **Won or closed**: nothing to do; the holds end.
+5. **Lost**: nothing to do; the sale is reversed, access ends, the credit note is issued and the seller's
+   share comes out of later payouts.
+6. **"A dispute needs a person"**: the page says why. Compare the payment, its refunds and the dispute in the
+   Razorpay dashboard. Nothing was reversed and the hold stays. There is no screen to record the outcome
+   yet, so take it to a developer; never edit the ledger by hand.
 
 ## 3. Fermion (parked)
 

@@ -21,6 +21,7 @@ rules; a change here needs one that fails without it.
    document needs is unknown. Never fill one in with a guess. While `gstRegistered` is false there is
    no tax anywhere: read the rate only through `getPlatformSettings` or `getGstRateBps`, never from the
    table, and show a tax line only when there is tax.
+   A credit note is never edited or deleted; `voidCreditNote` marks one whose refund failed.
 8. Course access is granted and revoked only through `src/lib/learning/access-grants.ts`
    ([ADR 0018](../../../docs/decisions/0018-access-grants.md)).
 9. Cohort seats and coupon uses are counted under a row lock in the transaction that takes one
@@ -30,6 +31,11 @@ rules; a change here needs one that fails without it.
 11. A project is sold only for at least what its mentor reviews can cost
     (`projectNetBlocker` in `project-price-floor.ts`), judged on the net after every discount and
     without GST, both when the price is set and at checkout.
+12. While a dispute holds (`dispute-hold.ts`) no refund starts on its payment and the seller's share is not
+    paid out. Take the payment's lock (`lockPayment`) before asking. A loss is reversed only when it took
+    exactly what was left of the payment; everything else goes to staff, never guessed.
+13. A seller is paid only what `payoutPositions` says can be paid now. Mentor fees have no wait, and no
+    dispute or refund takes them back.
 
 ## Lock order
 
@@ -39,4 +45,5 @@ in id order. Skipping some is fine; going back up is a deadlock.
 1. Order, then coupon, then cohorts (checkout and fulfilment).
 2. Licence, then program cohort, program enrolment and seat (`src/lib/enterprise/fanout.ts`).
 3. Mentor, then project run, then its reviews and assignments (`src/lib/learning/project-runs.ts`).
-4. Course enrolment (`grantCourseAccess`), then ledger account, then invoice series.
+4. Refund or dispute: payment, then dispute, project run, ledger account, order, invoice series.
+5. Course enrolment (`grantCourseAccess`), then ledger account, then invoice series.
