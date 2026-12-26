@@ -14,3 +14,16 @@ export type MentorChangeReason = keyof typeof MENTOR_CHANGE_REASONS;
 export const mentorChangeReasonSchema = z.enum(
   Object.keys(MENTOR_CHANGE_REASONS) as [MentorChangeReason, ...MentorChangeReason[]],
 );
+
+/** What can be reported about a kickoff whose time has come. */
+export const KICKOFF_OUTCOMES = {
+  HELD: "The kickoff was held",
+  STUDENT_ABSENT: "The student did not come",
+  MENTOR_ABSENT: "The mentor did not come",
+} as const;
+
+export type KickoffOutcome = keyof typeof KICKOFF_OUTCOMES;
+
+export const kickoffOutcomeSchema = z.enum(
+  Object.keys(KICKOFF_OUTCOMES) as [KickoffOutcome, ...KickoffOutcome[]],
+);

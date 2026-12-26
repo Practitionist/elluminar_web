@@ -260,6 +260,7 @@ Unique and partial-unique indexes on plain columns are declared in `prisma/schem
 | Exactly one parent or owner: submission files, payments, subscriptions, featured portfolio items | `*_exactly_one_*` CHECKs (SQL) |
 | A project run names exactly what its source is | `project_instances_reference_matches_source` (SQL) |
 | A live session has the target its purpose needs, ends after it starts, and has a web link when it is external | `live_sessions_*` CHECKs (SQL) |
+| A kickoff link is an https address, and only a kickoff with a time has an outcome | `mentor_assignments_kickoff_link`, `project_instances_kickoff_outcome_has_time` (SQL) |
 | A lesson with learner history cannot be deleted; the studio archives it (`archivedAt`) | `RESTRICT` from `lesson_progress`, quiz attempts and submissions (schema) |
 | Notices and consent answers are never changed; recording consent is per session | Triggers `notice_versions_immutable`, `consent_records_immutable`, `consent_records_session_matches_purpose` (SQL) |
 | A ledger account's owner matches its kind | `ledger_accounts_owner_matches_kind` (SQL) |

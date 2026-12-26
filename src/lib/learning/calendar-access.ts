@@ -2,6 +2,7 @@ import "server-only";
 
 import { kickoffEvent, liveClassEvent, type CalendarEvent } from "@/lib/calendar";
 import { db } from "@/lib/db";
+import { kickoffJoinUrl } from "@/lib/learning/kickoff-call";
 import { classJoinUrl, studentClassWhere, teamClassWhere } from "@/lib/learning/live-access";
 import { STARTED_RUN_STATUSES } from "@/lib/learning/project-runs";
 
@@ -48,7 +49,7 @@ export async function findCalendarEvent(
       include: { project: { select: { title: true } } },
     });
     return run?.mentorKickoffAt
-      ? kickoffEvent({ ...run, mentorKickoffAt: run.mentorKickoffAt })
+      ? kickoffEvent({ ...run, mentorKickoffAt: run.mentorKickoffAt }, kickoffJoinUrl(run.id))
       : null;
   }
   return null;

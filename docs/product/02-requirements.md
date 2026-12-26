@@ -81,7 +81,7 @@ The word people read, and the name the code keeps. Roles are defined in
 | Id | Requirement | Horizon | State |
 |---|---|---|---|
 | PRJ-01 | Projects in three sizes, each offered at up to three mentoring levels | 1 (configuration) | Sizes built; levels not |
-| PRJ-02 | Admin assigns a creator's assistant or a pooled mentor, with a turnaround target, and replaces one who is lost | 1 | Assignment, replacement and vacancy reminders built; turnaround tracking not |
+| PRJ-02 | Admin assigns a creator's assistant or a pooled mentor, with a turnaround target, and replaces one who is lost | 1 | Assignment, replacement, the kickoff call and vacancy reminders built; turnaround tracking not |
 | PRJ-03 | A mentor records a defense verdict so Capstone and Flagship projects can be passed | 1 | **Not built: these projects cannot pass today, so they show as "Coming soon" and cannot be bought** |
 | PRJ-04 | Passing issues a verifiable credential and updates the public portfolio | 1 | Credential built; nothing creates a portfolio yet |
 | PRJ-05 | Recorded mentor walkthrough over the learner's work | 2 | Not built |

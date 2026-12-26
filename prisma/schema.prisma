@@ -1197,6 +1197,8 @@ model ProjectInstance {
   /// Reviews that staff allowed on top of includedReviews.
   extraReviews         Int                   @default(0) @map("extra_reviews")
   mentorKickoffAt      DateTime?             @map("mentor_kickoff_at") @db.Timestamptz(3)
+  /// What was reported about the kickoff once its time had come. It changes no refund and no fee.
+  kickoffOutcome       KickoffOutcome?       @map("kickoff_outcome")
   startedAt            DateTime?             @map("started_at") @db.Timestamptz(3)
   dueAt                DateTime?             @map("due_at") @db.Timestamptz(3)
   completedAt          DateTime?             @map("completed_at") @db.Timestamptz(3)
@@ -1240,6 +1242,12 @@ enum ProjectInstanceStatus {
   REFUNDED
 }
 
+enum KickoffOutcome {
+  HELD
+  STUDENT_ABSENT
+  MENTOR_ABSENT
+}
+
 enum ProjectInstanceSource {
   PURCHASE
   SUBSCRIPTION_CREDIT
@@ -1267,6 +1275,8 @@ model MentorAssignment {
   /// Null when the project has no defense.
   defenseFeeMinor    BigInt?              @map("defense_fee_minor")
   feeCurrency        String               @default("INR") @map("fee_currency")
+  /// This mentor's meeting link for the kickoff, so it ends with the assignment. Pages show `/join/kickoff/<run>`.
+  kickoffUrl         String?              @map("kickoff_url")
   createdAt          DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt          DateTime             @updatedAt @map("updated_at") @db.Timestamptz(3)
 

@@ -185,6 +185,20 @@ describe("a kickoff reminder", () => {
     const textFor = (email: string) => mail.mock.calls.find(([m]) => m.to === email)![0].text;
     expect(textFor(learner.email)).toContain(`/learn/projects/${instance.id}`);
     expect(textFor(mentor.email)).toContain(`/mentor/instances/${instance.id}`);
+    // Only the mentor is asked for the missing link.
+    expect(textFor(mentor.email)).toContain("no meeting link yet");
+    expect(textFor(learner.email)).not.toContain("no meeting link yet");
+  });
+
+  it("never carries the meeting link", async () => {
+    const { assignment } = await run(23 * HOUR);
+    await db.mentorAssignment.update({ where: { id: assignment.id }, data: { kickoffUrl: MEETING } });
+    await sweepReminders();
+    expect(mail).toHaveBeenCalledTimes(2);
+    for (const [message] of mail.mock.calls) {
+      expect(message.text).not.toContain(MEETING);
+      expect(message.text).not.toContain("no meeting link yet");
+    }
   });
 
   it("is not sent while the project has no mentor, or once it is withdrawn", async () => {

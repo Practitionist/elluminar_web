@@ -457,12 +457,24 @@ earned stay paid, at the platform's cost. The run becomes REFUNDED and its open 
 cancelled. A run with nothing paid for it (a licence, a programme, a staff grant) has no refund: staff
 withdraw it after the same 7 days (`withdrawInstance`).
 
-**Changing a kickoff.** Staff only (`rescheduleKickoff`, `cancelKickoff`), for a kickoff whose time has
-not passed, and not while a refund is open. A new time is never earlier than the one the learner was last
+**Changing a kickoff.** Staff or the assigned mentor move it (`rescheduleKickoff`; a mentor at most 30 days
+ahead), and only staff cancel it (`cancelKickoff`), while its time has not passed and no refund is open. A new time is never earlier than the one the learner was last
 given, including a cancelled one, which is read from the audit log (`promisedKickoffAt`); `replaceMentor`
 applies the same rule. So the learner's refund right can only get longer. A later kickoff also moves the
 due date so the full duration still follows it. A cancelled kickoff leaves no time: work stays closed and
 the refund open until a new one is set.
+
+**The kickoff call.** Staff or the assigned mentor save its meeting link (`setKickoffLink`) on the mentor's
+assignment, so it ends when that mentor leaves and the next one adds their own. Pages, emails and calendar
+entries carry `/join/kickoff/<run id>` instead, which checks on each visit that the person is the student or
+the mentor, that no refund is open, and that it is between 15 minutes before the start and an hour after it
+(`resolveKickoffJoin`). It is not a `LiveSession`: that table needs a link from the start and has its own
+time, and the refund rules must read one time only, `mentorKickoffAt`.
+
+**Whether it was held.** After the kickoff time the mentor reports that it was held, or who did not come, and
+staff can correct it (`recordKickoffOutcome`). A mentor waits 15 minutes before reporting the student absent.
+The student and, for a missed one, staff are told. It is a record only: refund, fees and due date do not
+change, and there is no fee for a kickoff.
 
 **When a course can be refunded.** `courseRefundBlocker` decides, when the learner asks and again at
 approval as of the moment they asked: inside the window, at most 30 percent of the lessons completed, the

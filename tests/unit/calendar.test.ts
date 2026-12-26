@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { buildIcs, googleCalendarUrl, liveClassEvent } from "@/lib/calendar";
+import { buildIcs, googleCalendarUrl, kickoffEvent, liveClassEvent } from "@/lib/calendar";
 
 const JOIN = "https://app.test/join/s1";
 
@@ -52,5 +52,16 @@ describe("the Google Calendar link", () => {
     expect(url.origin).toBe("https://calendar.google.com");
     expect(url.searchParams.get("dates")).toBe("20270112T043000Z/20270112T060000Z");
     expect(url.searchParams.get("location")).toBe(JOIN);
+  });
+});
+
+describe("a kickoff entry", () => {
+  it("lasts an hour and carries the join address it is given", () => {
+    const join = "https://app.test/join/kickoff/r1";
+    const at = new Date("2027-01-12T04:30:00Z");
+    const run = { id: "r1", mentorKickoffAt: at, createdAt: at, updatedAt: at, project: { title: "P" } };
+    const ics = lines(buildIcs(kickoffEvent(run, join)));
+    expect(ics).toContain("DTEND:20270112T053000Z");
+    expect(ics).toContain(`URL:${join}`);
   });
 });

@@ -5,7 +5,8 @@ import { requireUser } from "@/lib/auth/session";
 import { ledgerAccountBalances } from "@/lib/commerce/ledger";
 import { db } from "@/lib/db";
 import { formatIstDateTime } from "@/lib/ist";
-import { isUnfinishedRun } from "@/lib/learning/project-runs";
+import { kickoffState } from "@/lib/learning/kickoff-call";
+import { isStartedRun, isUnfinishedRun } from "@/lib/learning/project-runs";
 import { formatMoney } from "@/lib/money";
 
 import { MentorApplyForm } from "./mentor-apply-form";
@@ -176,6 +177,13 @@ export default async function MentorDashboardPage() {
                   <Pill tone="neutral" className="px-2 py-0.5 text-[10px]">
                     {a.projectInstance.status.toLowerCase().replace(/_/g, " ")}
                   </Pill>
+                  {!a.kickoffUrl &&
+                  isStartedRun(a.projectInstance.status) &&
+                  ["upcoming", "open"].includes(kickoffState(a.projectInstance, new Date())) ? (
+                    <Pill tone="destructive" className="px-2 py-0.5 text-[10px]">
+                      add a meeting link
+                    </Pill>
+                  ) : null}
                 </div>
                 <div className="mt-2 text-sm font-extrabold">
                   {a.projectInstance.project.title}

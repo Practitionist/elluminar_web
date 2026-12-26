@@ -272,6 +272,15 @@ async function buildTargets() {
     { area: "learner", name: "project-detail", route: "/learn/projects/[instanceId]" },
     (r) => `/learn/projects/${r.id}`,
   );
+  addDynamic(
+    await one(
+      "kickoff",
+      `select u.email, i.id from project_instances i join users u on u.id = i.user_id
+       order by (i.mentor_kickoff_at > now()) desc nulls last, ${prefer} limit 1`,
+    ),
+    { area: "learner", name: "join-kickoff", route: "/join/kickoff/[id]", mobile: true },
+    (r) => `/join/kickoff/${r.id}`,
+  );
 
   addDynamic(
     await one(

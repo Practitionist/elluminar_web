@@ -1,5 +1,10 @@
 import Link from "next/link";
 
+import {
+  KickoffActions,
+  KickoffLinkDialog,
+  KickoffOutcomeButtons,
+} from "@/components/learning/kickoff-actions";
 import { Pill, type PillTone } from "@/components/shared";
 import {
   Table,
@@ -12,6 +17,7 @@ import {
 import { requirePlatformAdmin } from "@/lib/auth/session";
 import { db } from "@/lib/db";
 import { formatIstDate, formatIstDateTime } from "@/lib/ist";
+import { kickoffState } from "@/lib/learning/kickoff-call";
 import { ACTIVE_ASSIGNMENT_WHERE, mentorBlocker } from "@/lib/learning/mentor-assignments";
 import {
   DAY_MS,
@@ -21,9 +27,9 @@ import {
   vacantSince,
 } from "@/lib/learning/project-runs";
 import { reviewPlan, runReviewSelect, stepsOutOfReviews } from "@/lib/learning/review-rounds";
+import { KICKOFF_OUTCOMES } from "@/lib/validation/mentor";
 
 import { AssignMentorDialog } from "./assign-mentor-dialog";
-import { KickoffActions } from "./kickoff-actions";
 import {
   GrantReviewRoundButton,
   MarkUnavailableDialog,
@@ -83,6 +89,7 @@ export default async function AdminProjectsPage({
             role: true,
             unassignedAt: true,
             mentorProfileId: true,
+            kickoffUrl: true,
             mentorProfile: { select: { user: { select: { name: true } } } },
           },
         },
@@ -127,6 +134,10 @@ export default async function AdminProjectsPage({
       run,
       since,
       current,
+      hasLink: Boolean(current?.kickoffUrl),
+      // With a mentor, and not over yet. Without a time it can already have its link.
+      kickoffAhead: current !== undefined && kickoffState(run, now) !== "over",
+      kickoffPassed: run.status !== "PENDING_KICKOFF" && !isBeforeKickoff(run, now),
       paid: (run.orderItem?.totalMinor ?? 0n) > 0n,
       outOfReviews: stepsOutOfReviews(steps, reviewPlan({ ...run, steps })),
       // Longest without a mentor first, then the ones waiting for a first mentor, then the rest.
@@ -174,7 +185,7 @@ export default async function AdminProjectsPage({
               </TableRow>
             </TableHeader>
             <TableBody>
-              {rows.map(({ run, since, current, paid, outOfReviews, mentorOptions }) => (
+              {rows.map(({ run, since, current, hasLink, kickoffAhead, kickoffPassed, paid, outOfReviews, mentorOptions }) => (
                 <TableRow key={run.id} className="border-border border-t">
                   <TableCell>
                     <div className="font-medium">{run.project.title}</div>
@@ -200,7 +211,14 @@ export default async function AdminProjectsPage({
                         {run.mentorKickoffAt
                           ? `Kickoff ${formatIstDateTime(run.mentorKickoffAt)}`
                           : "Kickoff not scheduled"}
+                        {run.kickoffOutcome ? ` · ${KICKOFF_OUTCOMES[run.kickoffOutcome]}` : null}
                       </div>
+                    ) : null}
+                    {run.mentorKickoffAt && kickoffAhead && !hasLink ? (
+                      <Pill tone="destructive">needs a meeting link</Pill>
+                    ) : null}
+                    {kickoffPassed && !run.kickoffOutcome ? (
+                      <Pill tone="distinction">kickoff not confirmed</Pill>
                     ) : null}
                     {outOfReviews.map((m) => (
                       <div key={m.id} className="text-muted-foreground mt-1 text-xs">
@@ -269,7 +287,24 @@ export default async function AdminProjectsPage({
                           <KickoffActions
                             projectInstanceId={run.id}
                             scheduled={run.mentorKickoffAt !== null}
+                            canCancel
                           />
+                        ) : null}
+                        {kickoffAhead ? (
+                          <KickoffLinkDialog projectInstanceId={run.id} hasLink={hasLink} />
+                        ) : null}
+                        {kickoffPassed ? (
+                          <details className="text-left">
+                            <summary className="cursor-pointer text-sm font-semibold">
+                              {run.kickoffOutcome ? "Correct the kickoff report" : "Report the kickoff"}
+                            </summary>
+                            <div className="mt-2">
+                              <KickoffOutcomeButtons
+                                projectInstanceId={run.id}
+                                recorded={run.kickoffOutcome}
+                              />
+                            </div>
+                          </details>
                         ) : null}
                         {current ? <MarkUnavailableDialog projectInstanceId={run.id} /> : null}
                         {!paid && vacancyIsOverdue(since, now) ? (

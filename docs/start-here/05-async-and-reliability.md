@@ -144,7 +144,8 @@ is logged and swallowed: it never undoes the purchase.
 
 Two reminders exist: a live class, 45 to 75 minutes before it starts, to every learner with live access
 to the cohort; and a project kickoff, a day before, to the learner and the mentor. They link to our own
-page, which checks access, never to the meeting.
+page, which checks access, never to the meeting. The mentor's says when the kickoff has no meeting link, and
+the daily maintenance run tells staff about such kickoffs in the next 2 days.
 
 Each run of the sweep first asks `src/lib/reminders.ts` which reminders should be out now and stores the
 missing ones, with their finished text, in `OutboxEmail`. A row's key is what it is about, the time it
