@@ -47,6 +47,7 @@ export const KEPT_LISTS = {
   subscriptions: true,
   refundsRequested: true,
   refundsDecided: true,
+  externalRefunds: true,
   ledgerAccounts: true,
   ledgerTransactions: true,
   payoutsInitiated: true,

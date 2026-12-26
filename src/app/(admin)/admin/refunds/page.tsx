@@ -15,7 +15,11 @@ import { OWED_REFUND_WHERE } from "@/lib/learning/project-runs";
 import { formatMoney } from "@/lib/money";
 import { KICKOFF_OUTCOMES } from "@/lib/validation/mentor";
 
-import { FailedRefundButtons, RefundDecisionButtons } from "./refund-decision-buttons";
+import {
+  DashboardRefundForm,
+  FailedRefundButtons,
+  RefundDecisionButtons,
+} from "./refund-decision-buttons";
 
 export const metadata = { title: "Refund requests" };
 
@@ -86,6 +90,7 @@ export default async function AdminRefundsPage() {
                 refundId={r.id}
                 canClose={r.orderItem?.fulfillmentStatus === "FULFILLED"}
               />
+              {r.payment.providerPaymentRef ? <DashboardRefundForm refundId={r.id} /> : null}
             </div>
           ))}
         </section>

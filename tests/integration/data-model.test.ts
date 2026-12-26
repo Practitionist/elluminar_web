@@ -418,7 +418,7 @@ describe("audit log", () => {
   });
 
   it("append-only tables refuse TRUNCATE", async () => {
-    for (const table of ["audit_logs", "ledger_entries", "invoices", "consent_records"]) {
+    for (const table of ["audit_logs", "ledger_entries", "invoices", "consent_records", "external_refunds"]) {
       await expect(db.$executeRawUnsafe(`TRUNCATE "${table}" CASCADE`), table).rejects.toSatisfy(
         refusedWith(/TRUNCATE on/),
       );

@@ -14,7 +14,12 @@ import {
   refundStateSelect,
   type ProjectRefund,
 } from "@/lib/commerce/project-refund";
-import { closeFailedRefund, executeRefund, retryFailedRefund } from "@/lib/commerce/refunds";
+import {
+  closeFailedRefund,
+  executeRefund,
+  retryFailedRefund,
+  settleByProviderRefund,
+} from "@/lib/commerce/refunds";
 import { db } from "@/lib/db";
 import {
   hasOpenRefund,
@@ -341,4 +346,23 @@ export const settleFailedRefund = adminActionClient
       ok: true,
       status: result.status === "pending" ? ("pending" as const) : ("processed" as const),
     };
+  });
+
+/** Staff name a dashboard refund that paid a failed refund back, or that was for something else. */
+export const nameProviderRefund = adminActionClient
+  .inputSchema(
+    z.object({
+      refundId: z.uuid(),
+      providerRefundRef: z.string().trim().regex(/^rfnd_[A-Za-z0-9]{1,40}$/),
+      as: z.enum(["OWED", "OTHER"]),
+    }),
+  )
+  .action(async ({ parsedInput, ctx }) => {
+    const blocked = await settleByProviderRefund({
+      ...parsedInput,
+      staffUserId: ctx.session.user.id,
+    });
+    revalidatePath("/admin/refunds");
+    if (blocked) throw new ActionError(blocked);
+    return { ok: true };
   });

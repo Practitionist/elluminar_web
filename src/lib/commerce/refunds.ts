@@ -106,7 +106,7 @@ export async function executeRefund(
           });
           if (!providerRefund) {
             const reason =
-              "Not sent: Razorpay shows more refunded on this payment than our books. Check it in the Razorpay dashboard before you try again.";
+              "Not sent: Razorpay shows more refunded on this payment than our books. Look at the payment's refunds in the Razorpay dashboard. If one of them paid this back, or is for something else, enter its id here.";
             await failRefund(refund.id, reason);
             Sentry.captureMessage("refund stopped: the provider has refunded more than our books", {
               level: "error",
@@ -181,23 +181,40 @@ function reportModeMismatch(refundId: string, onUnknownOutcome?: (err: unknown) 
 }
 
 /**
- * Whether the provider has refunded more on the payment than our finished refunds, and others of ours that are on
- * their way, add up to. The provider is asked first, so a refund that finishes meanwhile only adds to our side.
+ * Whether the provider has refunded more on the payment than we can explain: our finished refunds, others of ours
+ * that it holds already, and dashboard refunds that staff recorded. The provider is asked first, so a refund that finishes meanwhile only adds to our side.
  */
 async function providerRefundedMore(
   refund: { id: string; paymentId: string },
   providerPaymentRef: string,
 ): Promise<boolean> {
-  const theirs = await getPaymentProvider().fetchRefundedMinor({ providerPaymentRef });
-  const ours = await db.refund.aggregate({
-    where: {
-      paymentId: refund.paymentId,
-      id: { not: refund.id },
-      status: { in: ["PROCESSED", "PROCESSING"] },
-    },
-    _sum: { amountMinor: true },
-  });
-  return theirs > (ours._sum.amountMinor ?? 0n);
+  const provider = getPaymentProvider();
+  const theirs = await provider.fetchRefundedMinor({ providerPaymentRef });
+  if (theirs === 0n) return false;
+  const [others, external] = await Promise.all([
+    db.refund.findMany({
+      where: {
+        paymentId: refund.paymentId,
+        id: { not: refund.id },
+        status: { in: ["PROCESSED", "PROCESSING"] },
+      },
+      select: { id: true, status: true, amountMinor: true },
+    }),
+    db.externalRefund.aggregate({
+      where: { paymentId: refund.paymentId },
+      _sum: { amountMinor: true },
+    }),
+  ]);
+  let known = external._sum.amountMinor ?? 0n;
+  for (const other of others) {
+    // One that has not been sent explains nothing, and would hide a dashboard refund.
+    const sent =
+      other.status === "PROCESSED"
+        ? other
+        : await provider.findRefund({ providerPaymentRef, refundId: other.id });
+    if (sent && sent.status !== "failed") known += other.amountMinor;
+  }
+  return theirs > known;
 }
 
 /**
@@ -299,11 +316,12 @@ async function nextAttempt(
 /**
  * Finishes a refund that we had marked FAILED and that the provider did send. When something else has taken its
  * place, a newer refund or a lost dispute, nothing is posted and staff are told, because the customer may have been
- * paid twice.
+ * paid twice. `staffUserId`: staff found the money themselves (`settleByProviderRefund`), so it must still be owed.
  */
 export async function adoptSentRefund(
   refundId: string,
   providerRefundRef: string,
+  staffUserId?: string,
 ): Promise<"processed" | "conflict" | "noop"> {
   const result = await db.$transaction(async (tx) => {
     const named = await tx.refund.findUniqueOrThrow({
@@ -311,8 +329,13 @@ export async function adoptSentRefund(
       select: { paymentId: true },
     });
     await lockPayment(tx, { id: named.paymentId });
-    const failed = await tx.refund.findFirst({ where: { id: refundId, status: "FAILED" } });
+    const failed = await tx.refund.findFirst({
+      where: { id: refundId, ...(staffUserId ? OWED_REFUND_WHERE : { status: "FAILED" as const }) },
+    });
     if (!failed) return "noop" as const;
+    if (staffUserId && (await tx.externalRefund.count({ where: { providerRefundRef } })) > 0) {
+      return "noop" as const;
+    }
     const [live, item, repostedHere] = await Promise.all([
       tx.refund.count({
         where: { ...sameTarget(failed), status: { notIn: ["FAILED", "REJECTED"] } },
@@ -325,7 +348,11 @@ export async function adoptSentRefund(
         : null,
       tx.ledgerTransaction.count({ where: { idempotencyKey: ledgerKeys.refundFailed(failed.id) } }),
     ]);
-    const saleStands = !item || item.fulfillmentStatus === "FULFILLED" || repostedHere > 0;
+    // Closed means that something else has settled what this one had put back, a lost dispute for example.
+    const saleStands =
+      !item ||
+      item.fulfillmentStatus === "FULFILLED" ||
+      (repostedHere > 0 && failed.failureClosedAt === null);
     if (live > 0 || !saleStands) {
       await notifyStaff(tx, {
         category: "REFUND",
@@ -337,10 +364,23 @@ export async function adoptSentRefund(
     }
     // The reference names one row, and the failed one may have a reversal of its own already.
     await tx.refund.updateMany({
-      where: { id: failed.id, status: "FAILED" },
+      where: { ...sameTarget(failed), status: "FAILED", providerRefundRef },
       data: { providerRefundRef: null },
     });
-    const id = await nextAttempt(tx, failed, failed.decidedById);
+    const id = await nextAttempt(tx, failed, staffUserId ?? failed.decidedById);
+    if (staffUserId) {
+      await writeAudit(tx, {
+        actorUserId: staffUserId,
+        actorKind: "ADMIN",
+        action: "refund.already_paid_back",
+        entityType: "Refund",
+        entityId: refundId,
+        changes: [
+          { field: "settledBy", after: id },
+          { field: "providerRefundRef", after: providerRefundRef },
+        ],
+      });
+    }
     return { id, ...(await finalizeInTx(tx, id, { providerRefundRef })) };
   }, FINALIZE_TX_OPTIONS);
   if (typeof result === "string") {
@@ -424,6 +464,93 @@ export async function retryFailedRefund(refundId: string, staffUserId: string): 
 }
 
 /**
+ * Staff name a refund that someone made in the Razorpay dashboard. `OWED`: it paid this failed refund back, so ours
+ * is finished with it. `OTHER`: it was for something else, so it is recorded and explains Razorpay's total. Either
+ * way Razorpay is asked first, and nothing is taken on trust. Returns why not, or null.
+ */
+export async function settleByProviderRefund(input: {
+  refundId: string;
+  providerRefundRef: string;
+  as: "OWED" | "OTHER";
+  staffUserId: string;
+}): Promise<string | null> {
+  const { refundId, providerRefundRef, staffUserId } = input;
+  const gone = "Refund not found or already settled.";
+  const failed = await db.refund.findFirst({
+    where: { id: refundId, ...OWED_REFUND_WHERE },
+    include: { payment: true },
+  });
+  if (!failed) return gone;
+  const { providerPaymentRef, mode } = failed.payment;
+  const provider = getPaymentProvider();
+  if (!providerPaymentRef || provider.mode() !== mode) {
+    return "This payment was not taken with the Razorpay account that is connected here.";
+  }
+  const found = await provider
+    .fetchRefund({ providerPaymentRef, providerRefundRef })
+    .catch((err: unknown) => {
+      Sentry.captureException(err, { tags: { area: "refund" }, extra: { refundId } });
+      return "unknown" as const;
+    });
+  if (found === "unknown") return "Razorpay could not be asked. Try again in a few minutes.";
+  if (!found) return "Razorpay has no refund with this id on this payment.";
+  if (found.status !== "processed") {
+    return `Razorpay says that this refund is ${found.status}, not processed.`;
+  }
+
+  // One of ours: a row that holds the reference, or the row named in what we sent.
+  const used = "This refund is already in our books.";
+  const ours = await db.refund.findMany({
+    where: { OR: [{ providerRefundRef }, ...(found.refundId ? [{ id: found.refundId }] : [])] },
+    select: { status: true, paymentId: true, orderItemId: true },
+  });
+  const earlierAttempt = (r: (typeof ours)[number]) =>
+    input.as === "OWED" &&
+    r.status === "FAILED" &&
+    r.paymentId === failed.paymentId &&
+    r.orderItemId === failed.orderItemId;
+  if (!ours.every(earlierAttempt)) return used;
+
+  if (input.as === "OWED") {
+    if (found.amountMinor !== failed.amountMinor || found.currency !== failed.currency) {
+      return `This refund is for ${formatMoney(found.amountMinor, found.currency || failed.currency)}, and ${formatMoney(failed.amountMinor, failed.currency)} is owed.`;
+    }
+    if ((await db.externalRefund.count({ where: { providerRefundRef } })) > 0) return used;
+    const adopted = await adoptSentRefund(refundId, providerRefundRef, staffUserId);
+    if (adopted === "conflict") return "Something else has settled this already. See the notice.";
+    return adopted === "processed" ? null : gone;
+  }
+
+  return db.$transaction(async (tx) => {
+    await lockPayment(tx, { id: failed.paymentId });
+    if ((await tx.refund.count({ where: { providerRefundRef } })) > 0) return used;
+    const recorded = await tx.externalRefund.createMany({
+      data: {
+        paymentId: failed.paymentId,
+        providerRefundRef,
+        amountMinor: found.amountMinor,
+        currency: found.currency,
+        recordedById: staffUserId,
+      },
+      skipDuplicates: true,
+    });
+    if (recorded.count !== 1) return used;
+    await writeAudit(tx, {
+      actorUserId: staffUserId,
+      actorKind: "ADMIN",
+      action: "refund.external_recorded",
+      entityType: "Payment",
+      entityId: failed.paymentId,
+      changes: [
+        { field: "providerRefundRef", after: providerRefundRef },
+        { field: "amountMinor", after: found.amountMinor.toString() },
+      ],
+    });
+    return null;
+  });
+}
+
+/**
  * Staff close a failed refund because the student keeps what they bought. Not for one paid another way: the books
  * would still show the sale. Returns why it cannot be closed, or null.
  */
@@ -455,7 +582,12 @@ export async function closeFailedRefund(
       data: { failureClosedAt: now },
     });
     if (closed.count !== 1) return gone;
-    if (runId && refund.processedAt) {
+    // When the first attempt at this request took the mentor off. A later attempt may not have got that far.
+    const { _min: first } = await tx.refund.aggregate({
+      where: { ...sameTarget(refund), status: "FAILED", createdAt: refund.createdAt },
+      _min: { processedAt: true },
+    });
+    if (runId && first.processedAt) {
       const run = await tx.projectInstance.findUniqueOrThrow({
         where: { id: runId },
         select: runStateSelect,
@@ -464,7 +596,7 @@ export async function closeFailedRefund(
       // Before the start they decide nothing, and moving them could make the kickoff look held.
       if (!isBeforeKickoff(run, now)) {
         await tx.mentorAssignment.updateMany({
-          where: { projectInstanceId: runId, unassignedAt: { gte: refund.processedAt } },
+          where: { projectInstanceId: runId, unassignedAt: { gte: first.processedAt } },
           data: { unassignedAt: now },
         });
       }

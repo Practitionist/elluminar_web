@@ -161,6 +161,7 @@ model User {
   subscriptions      Subscription[]
   refundsRequested   Refund[]            @relation("RefundRequestedBy")
   refundsDecided     Refund[]            @relation("RefundDecidedBy")
+  externalRefunds    ExternalRefund[]
   ledgerAccounts     LedgerAccount[]
   ledgerTransactions LedgerTransaction[] @relation("LedgerTransactionCreatedBy")
   payoutsInitiated   Payout[]            @relation("PayoutInitiatedBy")
@@ -1870,6 +1871,7 @@ model Payment {
   updatedAt          DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   refunds            Refund[]
+  externalRefunds    ExternalRefund[]
   disputes           PaymentDispute[]
   invoices           Invoice[]
   ledgerTransactions LedgerTransaction[]
@@ -1937,6 +1939,25 @@ model Refund {
   @@index([orderItemId])
   @@index([status, createdAt])
   @@map("refunds")
+}
+
+/// A refund that someone made in the provider's dashboard for something else than an owed refund of ours, as the
+/// provider reported it when staff recorded it. It only explains the provider's refunded total: it reverses no
+/// sale. Final once recorded — trigger.
+model ExternalRefund {
+  id                String   @id @default(uuid(7)) @db.Uuid
+  paymentId         String   @map("payment_id") @db.Uuid
+  payment           Payment  @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  providerRefundRef String   @unique @map("provider_refund_ref")
+  amountMinor       BigInt   @map("amount_minor")
+  currency          String
+  recordedById      String   @map("recorded_by_id") @db.Uuid
+  recordedBy        User     @relation(fields: [recordedById], references: [id], onDelete: Restrict)
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([paymentId])
+  @@index([recordedById])
+  @@map("external_refunds")
 }
 
 enum RefundKind {

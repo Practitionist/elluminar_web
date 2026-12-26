@@ -56,6 +56,16 @@ export type ProviderRefund = {
   raw: unknown;
 };
 
+/** One refund as the provider lists it under a payment, whoever made it. */
+export type ProviderPaymentRefund = {
+  providerRefundRef: string;
+  /** Our Refund.id, when we sent it. */
+  refundId: string | null;
+  status: ProviderRefund["status"];
+  amountMinor: bigint;
+  currency: string;
+};
+
 /** The provider's own record of an order — the only trusted source for "was it paid, and how much". */
 export type ProviderOrder = {
   providerOrderRef: string;
@@ -152,7 +162,15 @@ export interface PaymentProvider {
     providerPaymentRef: string;
     refundId: string;
   }): Promise<ProviderRefund | null>;
-  /** What the provider has refunded on a payment in all, by us or in its dashboard. */
+  /** One refund of this payment by the provider's reference, or null when the payment has none like it. */
+  fetchRefund(input: {
+    providerPaymentRef: string;
+    providerRefundRef: string;
+  }): Promise<ProviderPaymentRefund | null>;
+  /**
+   * What the provider has refunded on a payment in all, by us or in its dashboard: every refund it lists that
+   * did not fail, also one that is still pending.
+   */
   fetchRefundedMinor(input: { providerPaymentRef: string }): Promise<bigint>;
   /** What the provider says about a dispute and its payment today, for staff to read before they decide. */
   fetchDisputeFacts(input: {

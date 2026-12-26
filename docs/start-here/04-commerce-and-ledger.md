@@ -521,10 +521,16 @@ reason and moment of asking. Or they close it because the student keeps what the
 A course can also be asked for again, which replaces the failed request. One that failed because the bank had
 already paid the customer is closed at once.
 
-**Never paid twice.** Before a refund is sent, Razorpay's refunded total of the payment is compared with ours. If
-it is higher and none of it is this refund, nothing is sent and it is marked FAILED for staff. If Razorpay did
+**Never paid twice.** Before a refund is sent, the refunds Razorpay lists for the payment, failed ones aside, are
+added up and compared with ours. If they are higher and none of it is this refund, nothing is sent and it is marked FAILED for staff. If Razorpay did
 send a refund that we had marked FAILED, the `refund.processed` event or the retry finishes it
 (`adoptSentRefund`); if a newer refund or a lost dispute took its place, nothing is posted and staff are told.
+
+**Refunds made in the Razorpay dashboard.** On a failed refund staff can enter the id of one
+(`settleByProviderRefund`). Razorpay must list it for that payment as processed, and no row of ours may hold it.
+"Already paid back" needs exactly the owed amount and finishes our refund with it. One for something else is
+recorded in `external_refunds`, which only explains Razorpay's total: it reverses no sale, so a developer still
+has to correct the books for it.
 
 **Subscriptions.** Confirmation looks the row up by provider subscription reference, checks the
 user, and moves `INCOMPLETE -> ACTIVE` using the period Razorpay reports, once Razorpay says `active`. An

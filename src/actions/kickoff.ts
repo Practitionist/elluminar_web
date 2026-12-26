@@ -9,9 +9,11 @@ import { db } from "@/lib/db";
 import { formatIstDate, formatIstDateTime } from "@/lib/ist";
 import {
   earlierCorrection,
+  heldKickoffSelect,
   kickoffManagerWhere,
   kickoffMentorWhere,
   promisedKickoffAt,
+  refundHeldKickoff,
 } from "@/lib/learning/kickoff";
 import { kickoffState, outcomeBlocker } from "@/lib/learning/kickoff-call";
 import {
@@ -134,7 +136,7 @@ export const recordKickoffOutcome = authActionClient
           organizationId: true,
           dueAt: true,
           orderItemId: true,
-          orderItem: { select: { totalMinor: true } },
+          ...heldKickoffSelect,
           project: { select: { title: true } },
         },
       });
@@ -179,6 +181,15 @@ export const recordKickoffOutcome = authActionClient
         });
         if (onDuty === 0) {
           throw new ActionError("You became the mentor after the kickoff. Our team reports on it.");
+        }
+        // The student could not join, so it would cost them their free call for nothing.
+        if (
+          outcome === "STUDENT_ABSENT" &&
+          refundHeldKickoff(run, run.orderItem?.refunds ?? [], run.projectReviews)
+        ) {
+          throw new ActionError(
+            "Nobody could join this kickoff, because a refund was being decided. Our team sets a new time.",
+          );
         }
         // It opens the full refund, so after a paid review a mentor cannot do that alone.
         if (outcome === "MENTOR_ABSENT") {

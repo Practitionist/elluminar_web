@@ -64,7 +64,6 @@ class FakeProvider implements PaymentProvider {
     this.refundCalls = 0;
     this.refundLookupMisses = 0;
     this.disputeFacts = null;
-    this.dashboardRefundedMinor = 0n;
     this.accountMode = "TEST";
   }
 
@@ -154,13 +153,45 @@ class FakeProvider implements PaymentProvider {
     return this.refunds.get(refundId) ?? null;
   }
 
-  /** Refunded in the provider's dashboard, on top of what we sent. */
-  dashboardRefundedMinor = 0n;
+  /** A refund someone made in the provider's dashboard. */
+  refundInDashboard(
+    providerPaymentRef: string,
+    amountMinor: bigint,
+    status: ProviderRefund["status"] = "processed",
+  ) {
+    const providerRefundRef = `rfnd_dash${++this.seq}`;
+    this.refunds.set(providerRefundRef, {
+      providerRefundRef,
+      status,
+      raw: {},
+      paymentRef: providerPaymentRef,
+      amountMinor,
+    });
+    return providerRefundRef;
+  }
+
+  async fetchRefund(input: { providerPaymentRef: string; providerRefundRef: string }) {
+    for (const [key, r] of this.refunds) {
+      if (
+        r.providerRefundRef === input.providerRefundRef &&
+        r.paymentRef === input.providerPaymentRef
+      ) {
+        return {
+          providerRefundRef: r.providerRefundRef,
+          refundId: key === r.providerRefundRef ? null : key,
+          status: r.status,
+          amountMinor: r.amountMinor,
+          currency: "INR",
+        };
+      }
+    }
+    return null;
+  }
 
   async fetchRefundedMinor({ providerPaymentRef }: { providerPaymentRef: string }) {
     return [...this.refunds.values()]
       .filter((r) => r.paymentRef === providerPaymentRef && r.status !== "failed")
-      .reduce((sum, r) => sum + r.amountMinor, this.dashboardRefundedMinor);
+      .reduce((sum, r) => sum + r.amountMinor, 0n);
   }
 
   /** What the provider says about any dispute; null makes the call fail. */

@@ -1,9 +1,14 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { recordKickoffOutcome } from "@/actions/kickoff";
 import { cancelKickoff, replaceMentor, rescheduleKickoff } from "@/actions/mentor";
 import { reviewMilestoneSubmission, submitMilestone } from "@/actions/project-work";
-import { decideRefund, requestRefund, settleFailedRefund } from "@/actions/refunds";
+import {
+  decideRefund,
+  nameProviderRefund,
+  requestRefund,
+  settleFailedRefund,
+} from "@/actions/refunds";
 import { issueInvoice } from "@/lib/commerce/invoices";
 import { postLedgerTransaction } from "@/lib/commerce/ledger";
 import { ledgerKeys, saleRecipe } from "@/lib/commerce/ledger-recipes";
@@ -18,6 +23,8 @@ import { boughtProject, createUser, TEST_SETTINGS } from "./support/fixtures";
 import { actAs } from "./support/session";
 
 /** A project stopped by the student: all, half or nothing back, and what a missed kickoff does to it. */
+
+afterEach(() => vi.restoreAllMocks());
 
 const DAY = 86_400_000;
 const PAID = 118_000n;
@@ -99,6 +106,19 @@ const settle = (ctx: Sold, refundId: string, step: "RETRY" | "CLOSE") => {
   actAs(ctx.admin);
   return settleFailedRefund({ refundId, step });
 };
+const nameRefund = (ctx: Sold, refundId: string, providerRefundRef: string, as: "OWED" | "OTHER") => {
+  actAs(ctx.admin);
+  return nameProviderRefund({ refundId, providerRefundRef, as });
+};
+/** A half that was approved while Razorpay already showed a dashboard refund of `amountMinor`. */
+async function stoppedBy(amountMinor: bigint) {
+  const ctx = await sold();
+  await ask(ctx);
+  const { id } = await latestRefund(ctx);
+  const ref = fakeProvider.refundInDashboard(`pay_${ctx.item.id}`, amountMinor);
+  expect((await approve(ctx, id))?.serverError).toContain("more refunded");
+  return { ctx, id, ref };
+}
 const told = (userId: string, title: string) => db.notification.count({ where: { userId, title } });
 const approve = (ctx: Sold, refundId: string) => {
   actAs(ctx.admin);
@@ -381,6 +401,34 @@ describe("a half refund that goes wrong", () => {
     expect((await settle(ctx, refund.id, "RETRY"))?.serverError).toContain("already settled");
   });
 
+  it("counts the days without a mentor from the closing also after a refused retry", async () => {
+    const ctx = await sold();
+    const refund = await refunded(ctx);
+    await deliverWebhook(refundEvent(ctx, "failed", refund), "evt_half_failed_twice");
+    await db.refund.update({ where: { id: refund.id }, data: { processedAt: inDays(-9) } });
+    await db.mentorAssignment.update({
+      where: { id: ctx.assignment.id },
+      data: { unassignedAt: inDays(-8) },
+    });
+    fakeProvider.refundBehaviour = "reject";
+    expect((await settle(ctx, refund.id, "RETRY"))?.serverError).toContain("did not go out");
+    expect((await settle(ctx, (await latestRefund(ctx)).id, "CLOSE"))?.serverError).toBeUndefined();
+    expect(await share(ctx)).toBe("HALF");
+  });
+
+  it("is not reversed a second time when it is paid after the bank took the sale back", async () => {
+    const ctx = await sold();
+    const refund = await refunded(ctx);
+    await deliverWebhook(refundEvent(ctx, "failed", refund), "evt_half_failed_then_lost");
+    await deliverWebhook(lostDispute(ctx, PAID), "evt_lost_after_failed");
+    expect(await books(ctx)).toEqual(NOTHING);
+    const late = { id: refund.id, providerRefundRef: "rfnd_late" };
+    vi.spyOn(fakeProvider, "findRefund").mockResolvedValueOnce(null);
+    await deliverWebhook(refundEvent(ctx, "processed", late), "evt_late_after_loss");
+    expect(await books(ctx)).toEqual(NOTHING);
+    expect(await told(ctx.admin.id, "A customer may have been refunded twice")).toBe(1);
+  });
+
   it("is finished, not sent again, when the money went out after we marked it failed", async () => {
     for (const how of ["webhook", "retry"] as const) {
       const ctx = await sold();
@@ -428,7 +476,7 @@ describe("a half refund that goes wrong", () => {
   it("is not sent while Razorpay shows more refunded than our books", async () => {
     const ctx = await sold();
     await ask(ctx);
-    fakeProvider.dashboardRefundedMinor = 100n;
+    fakeProvider.refundInDashboard(`pay_${ctx.item.id}`, 100n);
     const { id } = await latestRefund(ctx);
     expect((await approve(ctx, id))?.serverError).toContain("more refunded");
     expect(fakeProvider.refundCalls).toBe(0);
@@ -671,6 +719,67 @@ describe("a kickoff the student missed", () => {
   });
 });
 
+describe("a refund that staff made in the Razorpay dashboard", () => {
+  it("settles the one that is owed, once, when Razorpay confirms the exact amount", async () => {
+    const { ctx, id, ref } = await stoppedBy(HALF);
+    expect((await settle(ctx, id, "RETRY"))?.serverError).toContain("more refunded");
+    const owed = await latestRefund(ctx);
+    const paid = await Promise.all([
+      nameRefund(ctx, owed.id, ref, "OWED"),
+      nameRefund(ctx, owed.id, ref, "OWED"),
+    ]);
+    expect(paid.filter((r) => r?.serverError)).toHaveLength(1);
+    expect(await latestRefund(ctx)).toMatchObject({ status: "PROCESSED", providerRefundRef: ref });
+    expect(await books(ctx)).toEqual(HALF_SALE);
+    expect(fakeProvider.refundCalls).toBe(0);
+    expect(await db.auditLog.count({ where: { action: "refund.already_paid_back" } })).toBe(1);
+  });
+
+  it("is refused when it is unknown, of another payment, unfinished, another amount or used", async () => {
+    const { ctx, id, ref } = await stoppedBy(100n);
+    const other = await stoppedBy(HALF);
+    const pending = fakeProvider.refundInDashboard(`pay_${ctx.item.id}`, HALF, "pending");
+    const refusals = [
+      ["rfnd_nothing", "no refund with this id"],
+      [other.ref, "no refund with this id"],
+      [pending, "not processed"],
+      [ref, "is owed"],
+    ] as const;
+    for (const [named, why] of refusals) {
+      expect((await nameRefund(ctx, id, named, "OWED"))?.serverError).toContain(why);
+    }
+    expect((await nameRefund(ctx, id, ref, "OTHER"))?.serverError).toBeUndefined();
+    for (const as of ["OWED", "OTHER"] as const) {
+      expect((await nameRefund(ctx, id, ref, as))?.serverError).toBeDefined();
+    }
+    expect(await books(ctx)).toEqual(WHOLE_SALE);
+    actAs(ctx.learner);
+    const student = await nameProviderRefund({ refundId: id, providerRefundRef: ref, as: "OWED" });
+    expect(student?.serverError).toContain("Admin access");
+  });
+
+  it("for something else is recorded for good, and what is owed then goes out", async () => {
+    const { ctx, id, ref } = await stoppedBy(100n);
+    expect((await nameRefund(ctx, id, ref, "OTHER"))?.serverError).toBeUndefined();
+    expect((await settle(ctx, id, "RETRY"))?.serverError).toBeUndefined();
+    expect(await latestRefund(ctx)).toMatchObject({ status: "PROCESSED", amountMinor: HALF });
+    expect(await books(ctx)).toEqual(HALF_SALE);
+    await expect(db.externalRefund.deleteMany()).rejects.toThrow();
+  });
+
+  it("is not hidden by another refund of the payment that has not been sent", async () => {
+    const ctx = await sold();
+    await ask(ctx);
+    const { id, paymentId } = await latestRefund(ctx);
+    await db.refund.create({
+      data: { paymentId, kind: "ORDER", amountMinor: HALF, reason: "OTHER", status: "PROCESSING", decidedAt: new Date() },
+    });
+    fakeProvider.refundInDashboard(`pay_${ctx.item.id}`, HALF);
+    expect((await approve(ctx, id))?.serverError).toContain("more refunded");
+    expect(fakeProvider.refundCalls).toBe(0);
+  });
+});
+
 describe("a kickoff that a refund request kept from taking place", () => {
   it("gets a new time from staff once the request is rejected, and the full refund with it", async () => {
     const ctx = await sold(1);
@@ -681,6 +790,8 @@ describe("a kickoff that a refund request kept from taking place", () => {
     actAs(ctx.admin);
     await decideRefund({ refundId: id, decision: "REJECTED" });
     expect((await newTime(ctx, "mentor", 3))?.serverError).toContain("Report what happened first");
+    // The student could not join, so it is not their absence.
+    expect((await report(ctx, "mentor", "STUDENT_ABSENT"))?.serverError).toContain("Nobody could join");
     expect((await newTime(ctx, "admin", 3))?.serverError).toBeUndefined();
     expect(await share(ctx)).toBe("FULL");
     expect((await run(ctx)).dueAt!.getTime()).toBeGreaterThan(inDays(16).getTime());

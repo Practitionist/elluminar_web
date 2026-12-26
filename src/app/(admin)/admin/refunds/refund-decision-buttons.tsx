@@ -1,10 +1,12 @@
 "use client";
 
 import { useAction } from "next-safe-action/hooks";
+import { useState } from "react";
 import { toast } from "sonner";
 
-import { decideRefund, settleFailedRefund } from "@/actions/refunds";
+import { decideRefund, nameProviderRefund, settleFailedRefund } from "@/actions/refunds";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 
 export function RefundDecisionButtons({
   refundId,
@@ -87,5 +89,58 @@ export function FailedRefundButtons({
         </Button>
       ) : null}
     </div>
+  );
+}
+
+/** For a failed refund whose payment was refunded in the Razorpay dashboard. */
+export function DashboardRefundForm({ refundId }: { refundId: string }) {
+  const [providerRefundRef, setRef] = useState("");
+  const { execute, isPending } = useAction(nameProviderRefund, {
+    onSuccess: ({ input }) => {
+      toast.success(input.as === "OWED" ? "Settled" : "Recorded. You can try again now.");
+      setRef("");
+    },
+    onError: ({ error }) =>
+      toast.error(
+        error.serverError ?? (error.validationErrors ? "A refund id looks like rfnd_…" : "Failed"),
+      ),
+  });
+  const send = (as: "OWED" | "OTHER", question: string) => {
+    if (window.confirm(question)) execute({ refundId, providerRefundRef, as });
+  };
+  return (
+    <details className="w-full">
+      <summary className="cursor-pointer text-xs font-semibold">
+        Refunded in the Razorpay dashboard?
+      </summary>
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        <Input
+          aria-label="Razorpay refund id"
+          placeholder="rfnd_…"
+          value={providerRefundRef}
+          onChange={(e) => setRef(e.target.value)}
+          className="w-56"
+        />
+        <Button
+          size="sm"
+          disabled={isPending || !providerRefundRef}
+          onClick={() =>
+            send("OWED", "Did this Razorpay refund pay back exactly what is owed here? The refund is then finished.")
+          }
+        >
+          Already paid back
+        </Button>
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={isPending || !providerRefundRef}
+          onClick={() =>
+            send("OTHER", "Was this Razorpay refund for something else? This can't be undone, and what is owed here can then be sent as well. The books are not changed for it.")
+          }
+        >
+          It was for something else
+        </Button>
+      </div>
+    </details>
   );
 }
