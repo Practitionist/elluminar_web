@@ -28,8 +28,7 @@ SAML and SCIM until a customer needs them.
 
 - better-auth's own organisation endpoints remain a second write path for members and
   organisations; see `docs/start-here/03-tenancy-and-authorisation.md`.
-- The session cookie cache is off, so a role change applies on the next request. It was on when
-  this was decided, which delayed one by up to five minutes.
+- A role change takes up to five minutes to apply because of the session cookie cache.
 
 ## Revisit when
 

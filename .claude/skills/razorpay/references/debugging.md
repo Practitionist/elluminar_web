@@ -14,8 +14,8 @@ the owner. Prisma model names are the table names here (`"WebhookEvent"`, `"Paym
 3. Events that fail verification are not stored, so the sweeper cannot recover them. Look in the
    dashboard's webhook log and Sentry (`razorpay webhook signature verification failed`).
 4. If Razorpay disabled the endpoint after 24 hours of failures, re-enable it in the dashboard.
-   Missed captures are found by `reconcileUnpaidOrders` only for orders that expired in the last
-   24 hours; older ones need a manual check.
+   Missed captures are found by `reconcileUnpaidOrders` only for orders near their expiry; older
+   ones need a manual check.
 
 ## 2. Paid, but no enrolment
 

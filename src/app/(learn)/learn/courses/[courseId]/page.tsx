@@ -62,8 +62,9 @@ export default async function CoursePlayerPage({
     include: {
       organization: { select: { slug: true, displayName: true } },
       sections: {
+        where: { archivedAt: null },
         orderBy: { position: "asc" },
-        include: { lessons: { orderBy: { position: "asc" } } },
+        include: { lessons: { where: { archivedAt: null }, orderBy: { position: "asc" } } },
       },
     },
   });

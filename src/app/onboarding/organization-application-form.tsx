@@ -47,10 +47,7 @@ export function OrganizationApplicationForm() {
         data?.type === "CREATOR" ? `/studio/${data?.tenantSlug}` : `/org/${data?.tenantSlug}`,
       );
     },
-    onError: ({ error }) =>
-      toast.error(
-        error.serverError ?? error.validationErrors?.name?._errors?.[0] ?? "Could not submit",
-      ),
+    onError: ({ error }) => toast.error(error.serverError ?? "Could not submit"),
   });
 
   return (

@@ -61,29 +61,18 @@ one step failing does not skip the others:
    Permanent failures are never retried.
 2. **Refunds** stuck in `PROCESSING` for more than 10 minutes are finished or failed
    (`sweepStuckRefunds`): the provider is asked whether it already holds a refund for that id
-   before a new one is requested. Twenty are tried per run, the one tried longest ago first, so
-   refunds that stay open cannot hold back the rest.
-3. **Orders that expired in the last 24 hours** are checked with the provider and fulfilled if
-   they were paid (`reconcileUnpaidOrders`), which covers a webhook that never landed and a
-   browser that loaded an older build mid-payment. An order is asked about at most every 10
-   minutes in its first hour, every 2 hours until the sixth and every 6 hours after that, about
-   ten times in all. A run asks about at most 25 just-expired and 15 older orders, the one asked
-   about longest ago first. `Payment.updatedAt` records the last check, so a late or missed run
-   delays a check but does not lose it. An order paid later than that needs a manual check.
-
-The sweep reports to the Sentry cron monitor `money-sweep`; a step that fails makes the check-in
-an error.
+   before a new one is requested.
+3. **Orders about to expire** are checked with the provider and fulfilled if they were paid
+   (`reconcileUnpaidOrders`), which covers a webhook that never landed and a browser that loaded
+   an older build mid-payment.
 
 ## Daily maintenance
 
-One endpoint, wrapped in the Sentry cron monitor `daily-maintenance`, runs the steps in
-`src/lib/maintenance.ts`, cheapest first. The single-statement updates abandon stale carts,
-expire pending orders, expire licences and the enrolments they granted, and expire enrolments
-that are past their date or whose subscription lapsed. Then it counts unrecovered webhook events
-and licence renewals into the audit log, retries stuck report exports, and re-grants subscription
-credits in batches of 200. A failing step or subscription is reported and the rest still run;
-the response is then 500 and names the steps. Expiring an order is bookkeeping only: a capture
-that arrives later is still fulfilled.
+One endpoint, wrapped in a Sentry cron monitor, runs these steps in sequence: expire lapsed
+subscription enrolments, re-grant subscription credits, abandon stale carts and expire pending
+orders, count webhook events the sweeper could not recover into the audit log, expire licences,
+sweep expired enrolments, retry stuck report exports, count licence renewals due. Expiring an
+order is bookkeeping only: a capture that arrives later is still fulfilled.
 
 Both cron routes accept `GET` only, and compare the bearer secret in constant time,
 byte lengths first (`bearerMatches` in `src/lib/http-guards.ts`).
@@ -135,7 +124,5 @@ pre-grader planned for Horizon 2 needs durable multi-step runs.
 - Network calls happen before or after a transaction, never inside one.
 - The fulfilment transaction makes many round trips; its timeout is 15 seconds.
 - The runtime pool has five connections through Supabase's transaction-mode pooler
-  (`src/lib/db.ts`). A caller waits at most 10 seconds for a connection and 40 for a statement
-  (`src/lib/db-pool-config.ts`); the server's own limits are set on the database role
-  ([Deployment runbook](../deployment/01-deployment-runbook.md), section 1). Session-level features such as advisory locks held across statements and
+  (`src/lib/db.ts`). Session-level features such as advisory locks held across statements and
   `SET` outside a transaction do not work through that pooler.

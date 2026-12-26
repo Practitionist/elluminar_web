@@ -21,7 +21,6 @@ export default async function CertificatePage({
   const credential = await db.credential.findUnique({
     where: { verificationCode: decodeURIComponent(code).toUpperCase() },
     include: {
-      user: { select: { name: true } },
       course: { include: { organization: { select: { displayName: true } } } },
       projectInstance: {
         include: { project: { include: { organization: { select: { displayName: true } } } } },
@@ -51,11 +50,6 @@ export default async function CertificatePage({
     );
   }
 
-  const issuer =
-    credential.course?.organization.displayName ??
-    credential.projectInstance?.project.organization.displayName ??
-    credential.programEnrollment?.programCohort.program.organization.displayName ??
-    BRAND.name;
   const kindLabel =
     credential.kind === "PROJECT"
       ? "mentor-reviewed project"
@@ -95,7 +89,7 @@ export default async function CertificatePage({
           This certifies that
         </div>
         <h1 className="mt-2 font-display text-4xl font-medium tracking-tight sm:text-5xl">
-          {credential.user.name}
+          {credential.holderName}
         </h1>
         <div className="mt-6 text-sm font-semibold text-muted-foreground">
           has successfully completed the {kindLabel}
@@ -112,7 +106,7 @@ export default async function CertificatePage({
 
         <div className="mt-10 flex flex-col items-center justify-between gap-4 border-t border-border pt-6 text-left sm:flex-row">
           <div className="text-xs font-semibold text-muted-foreground">
-            <div className="font-extrabold text-foreground">Issued by {issuer}</div>
+            <div className="font-extrabold text-foreground">Issued by {credential.issuerName}</div>
             <div>
               {credential.issuedAt.toLocaleDateString("en-IN", { dateStyle: "long" })}
             </div>

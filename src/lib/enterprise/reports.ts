@@ -1,6 +1,7 @@
 import "server-only";
 
 import { db } from "@/lib/db";
+import { isGrantLive } from "@/lib/learning/enrollment";
 import { isStorageConfigured, STORAGE_BUCKETS, uploadBufferAsAsset } from "@/lib/storage";
 
 /** Minimal CSV escaping (quotes + commas + newlines). */
@@ -17,6 +18,14 @@ function csvEscape(value: unknown): string {
 function toCsv(headers: string[], rows: Array<Array<unknown>>): string {
   return [headers, ...rows].map((r) => r.map(csvEscape).join(",")).join("\n");
 }
+
+/** Grants an organization paid for, through a licence or one of its programs. */
+const grantedByOrganization = (organizationId: string) => ({
+  OR: [
+    { orgLicense: { organizationId } },
+    { programEnrollment: { programCohort: { program: { organizationId } } } },
+  ],
+});
 
 /**
  * Async report generation (COMPLETION/ENGAGEMENT now; COMPLIANCE/SKILL_GAP
@@ -48,8 +57,9 @@ export async function generateReport(reportExportId: string) {
         include: {
           user: { select: { name: true, email: true } },
           programCohort: { include: { program: { select: { title: true } } } },
-          enrollments: {
-            include: { course: { select: { title: true } } },
+          enrollmentGrants: {
+            distinct: ["enrollmentId"],
+            include: { enrollment: { include: { course: { select: { title: true } } } } },
           },
           projectInstances: {
             include: { project: { select: { title: true } } },
@@ -66,8 +76,8 @@ export async function generateReport(reportExportId: string) {
           pe.status,
           pe.completedAt?.toISOString() ?? "",
           [
-            ...pe.enrollments.map(
-              (e) =>
+            ...pe.enrollmentGrants.map(
+              ({ enrollment: e }) =>
                 `${e.course.title}: ${e.completedAt ? "completed" : `${Math.round(e.progressBps / 100)}%`}`,
             ),
             ...pe.projectInstances.map(
@@ -79,17 +89,13 @@ export async function generateReport(reportExportId: string) {
     } else {
       // ENGAGEMENT / SKILL_GAP (v1: activity roll; skill-gap aggregates post-pilot)
       const enrollments = await db.enrollment.findMany({
-        where: {
-          OR: [
-            { orgLicense: { organizationId: report.organizationId } },
-            {
-              programEnrollment: {
-                programCohort: { program: { organizationId: report.organizationId } },
-              },
-            },
-          ],
-        },
+        where: { grants: { some: grantedByOrganization(report.organizationId) } },
         include: {
+          // Only the organization's own grants: how else a learner has the course is not its business.
+          grants: {
+            where: grantedByOrganization(report.organizationId),
+            orderBy: { createdAt: "desc" },
+          },
           user: { select: { name: true, email: true } },
           course: { select: { title: true } },
         },
@@ -101,10 +107,14 @@ export async function generateReport(reportExportId: string) {
           e.user.name,
           e.user.email,
           e.course.title,
-          e.source,
+          e.grants[0]?.source ?? "",
           Math.round(e.progressBps / 100),
           e.lastActivityAt?.toISOString() ?? "",
-          e.status,
+          e.completedAt
+            ? "COMPLETED"
+            : e.grants.some((g) => isGrantLive(g))
+              ? "ACTIVE"
+              : "ENDED",
         ]),
       );
     }

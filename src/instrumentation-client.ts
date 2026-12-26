@@ -4,12 +4,7 @@
 
 import * as Sentry from "@sentry/nextjs";
 
-import {
-  initConsentedReplay,
-  stopReplayBeforeTokenPage,
-} from "@/lib/observability/consented-replay";
 import { sentryEnabled, sentryEnvironment } from "@/lib/sentry-env";
-import { sentryPrivacyOptions } from "@/lib/sentry-privacy";
 
 const tracesSampleRate = process.env.SENTRY_TRACES_SAMPLE_RATE
   ? Number(process.env.SENTRY_TRACES_SAMPLE_RATE)
@@ -33,6 +28,7 @@ Sentry.init({
 
   // Add optional integrations for additional features
   integrations: [
+    Sentry.replayIntegration(),
     // Surface console.error calls (e.g. React/Base UI warnings) as Sentry events.
     Sentry.captureConsoleIntegration({ levels: ["error"] }),
   ],
@@ -42,7 +38,6 @@ Sentry.init({
   // Enable logs to be sent to Sentry
   enableLogs: true,
 
-  // Applied once replay is allowed to start: lib/observability/consented-replay.ts.
   // Define how likely Replay events are sampled.
   // This sets the sample rate to be 10%. You may want this to be 100% while
   // in development and sample at a lower rate in production
@@ -51,15 +46,12 @@ Sentry.init({
   // Define how likely Replay events are sampled when an error occurs.
   replaysOnErrorSampleRate: 1.0,
 
-  // What may be collected, and the removal of tokens from URLs: lib/sentry-privacy.ts.
-  ...sentryPrivacyOptions,
+  dataCollection: {
+    // To disable sending user data and HTTP bodies, uncomment the lines below. For more info visit:
+    // https://docs.sentry.io/platforms/javascript/guides/nextjs/configuration/options/#dataCollection
+    // userInfo: false,
+    // httpBodies: [],
+  },
 });
 
-if (sentryEnabled() && process.env.NEXT_PUBLIC_SENTRY_DSN) initConsentedReplay();
-
-export function onRouterTransitionStart(
-  ...args: Parameters<typeof Sentry.captureRouterTransitionStart>
-) {
-  stopReplayBeforeTokenPage(args[0]);
-  Sentry.captureRouterTransitionStart(...args);
-}
+export const onRouterTransitionStart = Sentry.captureRouterTransitionStart;

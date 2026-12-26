@@ -126,12 +126,7 @@ export function AssignmentPanel({
           toast.error(presign?.serverError ?? `Couldn't start upload for ${file.name}.`);
           continue;
         }
-        const put = await fetch(presign.data.uploadUrl, {
-          method: "PUT",
-          // The stored type must equal the one just announced, also when the browser has none.
-          headers: { "Content-Type": mime },
-          body: file,
-        });
+        const put = await fetch(presign.data.uploadUrl, { method: "PUT", body: file });
         if (!put.ok) {
           toast.error(`Upload failed for ${file.name}.`);
           continue;

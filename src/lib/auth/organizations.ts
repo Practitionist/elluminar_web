@@ -7,7 +7,6 @@ import type { MemberRole, OrgStatus, OrgType } from "@/generated/prisma/enums";
 import { env } from "@/env";
 import { db } from "@/lib/db";
 import { sendEmail } from "@/lib/email";
-import { MAX_ORG_NAME, sanitizeName } from "@/lib/names";
 
 /** Organizations a non-staff user may own at once. */
 export const OWNED_ORGANIZATION_LIMIT = 3;
@@ -141,13 +140,10 @@ export async function sendInvitationEmail(input: {
   inviterName: string;
 }) {
   const inviteUrl = `${env.NEXT_PUBLIC_APP_URL}/accept-invitation/${input.token}`;
-  // Both names are chosen by the sender and reach someone who does not know them.
-  const organizationName = sanitizeName(input.organizationName, "an organisation", MAX_ORG_NAME);
-  const inviterName = sanitizeName(input.inviterName, "Someone");
   await sendEmail({
     to: input.to,
-    subject: `You're invited to join ${organizationName}`,
-    text: `${inviterName} invited you to join ${organizationName}.\n\nAccept: ${inviteUrl}`,
+    subject: `You're invited to join ${input.organizationName}`,
+    text: `${input.inviterName} invited you to join ${input.organizationName}.\n\nAccept: ${inviteUrl}`,
   });
 }
 

@@ -12,12 +12,12 @@ import {
 import { finalizeUploadSchema } from "@/lib/validation/learning";
 import { mediaKindForMime } from "@/lib/learning/uploads";
 import {
-  completeMediaUpload,
   createMediaUpload,
   deleteMediaAssetIfUnreferenced,
+  finalizeMediaUpload,
   isStorageConfigured,
+  objectExists,
   STORAGE_BUCKETS,
-  UPLOAD_PROBLEM,
 } from "@/lib/storage";
 
 const editorClient = studioActionClient(["OWNER", "ADMIN", "INSTRUCTOR"]);
@@ -29,7 +29,7 @@ async function assertCourseInTenant(courseId: string, organizationId: string) {
 }
 
 async function assertLessonInCourse(lessonId: string, courseId: string, organizationId: string) {
-  const lesson = await db.lesson.findFirst({ where: { id: lessonId, courseId, organizationId } });
+  const lesson = await db.lesson.findFirst({ where: { id: lessonId, courseId, organizationId, archivedAt: null } });
   if (!lesson) throw new ActionError("Lesson not found.");
   return lesson;
 }
@@ -68,12 +68,23 @@ export const requestResourceUpload = editorClient
 export const finalizeResourceUpload = editorClient
   .inputSchema(finalizeUploadSchema)
   .action(async ({ parsedInput, ctx }) => {
-    const outcome = await completeMediaUpload({
-      assetId: parsedInput.assetId,
-      uploadedById: ctx.session.user.id,
-      bucket: STORAGE_BUCKETS.uploads,
+    const asset = await db.mediaAsset.findUnique({
+      where: { id: parsedInput.assetId },
+      select: { uploadedById: true, bucket: true, path: true, status: true },
     });
-    if (outcome !== "ready") throw new ActionError(UPLOAD_PROBLEM[outcome]);
+    if (
+      !asset ||
+      asset.uploadedById !== ctx.session.user.id ||
+      asset.bucket !== STORAGE_BUCKETS.uploads
+    ) {
+      throw new ActionError("Upload not found.");
+    }
+    if (asset.status !== "READY") {
+      if (!asset.path || !(await objectExists(asset.bucket, asset.path))) {
+        throw new ActionError("Upload didn't complete — try attaching the file again.");
+      }
+      await finalizeMediaUpload(parsedInput.assetId);
+    }
     return { ok: true };
   });
 

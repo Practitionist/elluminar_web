@@ -33,9 +33,6 @@ requesting a refund, adding to the cart, creating a coupon, presigning an upload
 discussion, and applying as a creator or an organisation. The limits are set to stop scripted
 abuse and should never be felt by a person.
 
-Auth endpoints have their own limiter inside better-auth, configured in `src/lib/auth/index.ts`
-and counted in the same Redis (`src/lib/auth/rate-limit-storage.ts`).
-
 - **Who is counted.** A signed-in caller by user id. A signed-out caller by the client IP that
   the host vouches for, never `x-forwarded-for` as the client sent it: on Vercel
   `x-vercel-forwarded-for` (Vercel overwrites forwarding headers and says it does so to prevent
@@ -46,30 +43,6 @@ and counted in the same Redis (`src/lib/auth/rate-limit-storage.ts`).
 - **Failure.** Without Upstash (local development) nothing is limited. A Redis error, or a round
   trip over 800 ms, lets the call through and is reported through the Sentry throttle. A rate
   limit is abuse protection, not authorisation, so it fails open.
-- **Failure on auth endpoints.** Neither open nor closed: when Redis is missing, over 800 ms or
-  refusing commands, each server instance counts in its own memory with the same limits. Nobody
-  is locked out, and guessing at a password or a two-factor code is never unlimited.
-
-## What leaves the application
-
-- **Sentry** (`src/lib/sentry-privacy.ts`). No cookies, bodies, query strings, database values,
-  local variables or inferred user details are collected, and only three harmless request
-  headers. The SDK treats an unset option as "collect", so all are stated. Invitation, reset and
-  verification tokens are removed from the URLs in every event, span and log. We attach the user
-  id ourselves.
-- **Session replay** starts only once the visitor chooses "Accept all", with text and inputs
-  masked and media blocked. Withdrawing the choice stops it and drops the part not yet sent. It
-  never records a page whose address is a credential
-  (`src/lib/observability/consented-replay.ts`).
-- **Email.** Plain text is escaped in the HTML part and subjects are single-line
-  (`src/lib/email/index.ts`). Names of people and organisations may not contain links, angle
-  brackets or hidden characters (`src/lib/names.ts`), because they reach people who do not know
-  the sender.
-- **Files.** An upload becomes usable only after storage reports the announced size and type
-  (`completeMediaUpload` in `src/lib/storage.ts`); a mismatch is deleted. PDFs and common images
-  open in the browser, and every other type is sent as a download.
-- **Database.** Every connection that is not to this machine uses TLS. The server's certificate
-  is verified only when `DATABASE_CA_CERT` is set.
 
 ## Closed after pull request #93 (hardening follow-ups)
 

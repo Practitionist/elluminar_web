@@ -32,11 +32,7 @@ export function CreatorApplicationForm() {
       router.push(`/studio/${data?.tenantSlug}`);
     },
     onError({ error }) {
-      toast.error(
-        error.serverError ??
-          error.validationErrors?.name?._errors?.[0] ??
-          "Could not submit application",
-      );
+      toast.error(error.serverError ?? "Could not submit application");
     },
   });
 

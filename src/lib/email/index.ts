@@ -23,23 +23,6 @@ export class EmailNotConfiguredError extends Error {
   }
 }
 
-const HTML_ENTITIES: Record<string, string> = {
-  "&": "&amp;",
-  "<": "&lt;",
-  ">": "&gt;",
-  '"': "&quot;",
-  "'": "&#39;",
-};
-
-function escapeHtml(text: string) {
-  return text.replace(/[&<>"']/g, (char) => HTML_ENTITIES[char]!);
-}
-
-/** A line break in a subject would start a new mail header. */
-function singleLine(subject: string) {
-  return subject.replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, " ").trim();
-}
-
 const resend = env.RESEND_API_KEY ? new Resend(env.RESEND_API_KEY) : null;
 
 function deliveryMode() {
@@ -62,7 +45,6 @@ function deliveryMode() {
  * carry on: a mail failure never rolls back money or access.
  */
 export async function sendEmail(input: SendEmailInput) {
-  const subject = singleLine(input.subject);
   const plan = planDelivery({
     mode: deliveryMode(),
     to: input.to,
@@ -74,13 +56,13 @@ export async function sendEmail(input: SendEmailInput) {
   switch (plan.action) {
     case "hold":
       // The address is personal data; the domain is enough to see what happened.
-      console.info(`[email:held] to=*@${plan.recipientDomain} subject="${subject}"`);
+      console.info(`[email:held] to=*@${plan.recipientDomain} subject="${input.subject}"`);
       return { id: "held" };
     case "log":
       // Bodies carry password-reset and verification links: only a developer's
       // own machine may print them.
       console.info(
-        `[email:log] to=${input.to} subject="${subject}"` +
+        `[email:log] to=${input.to} subject="${input.subject}"` +
           (plan.includeBody ? `\n${input.text ?? input.html ?? ""}` : ""),
       );
       return { id: "logged" };
@@ -99,9 +81,8 @@ export async function sendEmail(input: SendEmailInput) {
   const { data, error } = await resend!.emails.send({
     from: env.EMAIL_FROM,
     to: input.to,
-    subject,
-    // `text` holds names and titles people typed, so it is text in the HTML part too.
-    html: input.html ?? `<pre>${escapeHtml(input.text ?? "")}</pre>`,
+    subject: input.subject,
+    html: input.html ?? `<pre>${input.text ?? ""}</pre>`,
     text: input.text,
   });
   if (error) {

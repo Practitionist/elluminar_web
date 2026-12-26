@@ -256,15 +256,10 @@ Kept so that anyone who finds a remnant of the old behaviour recognises it.
 
 Describes `src/lib/auth/index.ts` today.
 
-- Sessions and verification values (email verification, password reset) are stored in Postgres
-  and nowhere else. There is no cookie cache and no `secondaryStorage`, so a role change, a ban
-  or a revoked session applies on the next request. The cost is two indexed lookups, session
-  then user, each time a session is read; within one page render the read is shared.
-- A password reset ends every session of that user (`revokeSessionsOnPasswordReset`).
-- Upstash Redis holds only the rate-limit counters (`src/lib/auth/rate-limit-storage.ts`), so an
-  outage there cannot stop a sign-in or log anyone out.
-- A name typed at sign-up or in the account is checked on the server (`src/lib/names.ts`); a name
-  from a Google profile is cleaned instead of refused.
+- Sessions are stored in Postgres (`storeSessionInDatabase: true`) with a five-minute cookie
+  cache (`session.cookieCache.maxAge`), so a role change or ban can take up to five minutes to
+  apply. Verification values (email verification, password reset) are also stored in Postgres.
+  Upstash Redis is used only as the rate-limit store, so an outage there cannot log anyone out.
 - The configured plugins are `admin` (default role USER, admin role ADMIN), `twoFactor` and
   `nextCookies`. There is no organisation or SSO plugin; `src/lib/auth/client.ts` mirrors this.
 - Every sign-in runs the seat auto-match (`activateSeatsForUser`) for verified emails; a failure

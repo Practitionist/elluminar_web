@@ -50,9 +50,11 @@ async function assertVideoAssetInTenant(videoAssetId: string, organizationId: st
 }
 
 /** Where-fragment pinning a lesson to a course this organization owns. */
+/** A lesson the studio may still edit: in this course and organization, and not archived. */
 const lessonInCourse = (courseId: string, organizationId: string) => ({
   courseId,
   organizationId,
+  archivedAt: null,
 });
 
 
@@ -199,12 +201,13 @@ export const upsertLesson = editorClient
           id: parsedInput.sectionId,
           courseId: parsedInput.courseId,
           organizationId: ctx.tenant.id,
+          archivedAt: null,
         },
         select: { id: true },
       });
       if (!section) throw new ActionError("Section not found.");
       const last = await db.lesson.findFirst({
-        where: { sectionId: section.id },
+        where: { sectionId: section.id, archivedAt: null },
         orderBy: { position: "desc" },
       });
       const lesson = await db.lesson.create({
@@ -253,6 +256,7 @@ export const reorderEntity = editorClient
       const neighbor = await db.courseSection.findFirst({
         where: {
           courseId: section.courseId,
+          archivedAt: null,
           position:
             parsedInput.direction === "UP"
               ? { lt: section.position }
@@ -280,6 +284,7 @@ export const reorderEntity = editorClient
       const neighbor = await db.lesson.findFirst({
         where: {
           sectionId: lesson.sectionId,
+          archivedAt: null,
           position:
             parsedInput.direction === "UP"
               ? { lt: lesson.position }
@@ -304,23 +309,59 @@ export const reorderEntity = editorClient
     return { ok: true };
   });
 
+/**
+ * Deletes course content nobody has used. Once a learner has progress, attempts or submissions on it
+ * the database refuses the delete, and it is archived instead: hidden everywhere, history kept.
+ */
+async function deleteOrArchive(
+  remove: () => Promise<{ count: number }>,
+  archive: () => Promise<{ count: number }>,
+): Promise<number> {
+  try {
+    return (await remove()).count;
+  } catch (err) {
+    if (!isForeignKeyViolation(err)) throw err;
+    return (await archive()).count;
+  }
+}
+
 export const deleteEntity = editorClient
   .inputSchema(deleteEntitySchema)
   .action(async ({ parsedInput, ctx }) => {
     await assertCourseInTenant(parsedInput.courseId, ctx.tenant.id);
     if (parsedInput.kind === "SECTION") {
-      const { count } = await db.courseSection.deleteMany({
-        where: {
-          id: parsedInput.id,
-          courseId: parsedInput.courseId,
-          organizationId: ctx.tenant.id,
-        },
-      });
+      const where = {
+        id: parsedInput.id,
+        courseId: parsedInput.courseId,
+        organizationId: ctx.tenant.id,
+        archivedAt: null,
+      };
+      const count = await deleteOrArchive(
+        () => db.courseSection.deleteMany({ where }),
+        () =>
+          db.$transaction(async (tx) => {
+            const archivedAt = new Date();
+            const section = await tx.courseSection.updateMany({ where, data: { archivedAt } });
+            await tx.lesson.updateMany({
+              where: {
+                sectionId: parsedInput.id,
+                ...lessonInCourse(parsedInput.courseId, ctx.tenant.id),
+              },
+              data: { archivedAt },
+            });
+            return section;
+          }),
+      );
       if (count !== 1) throw new ActionError("Section not found.");
     } else {
-      const { count } = await db.lesson.deleteMany({
-        where: { id: parsedInput.id, ...lessonInCourse(parsedInput.courseId, ctx.tenant.id) },
-      });
+      const where = {
+        id: parsedInput.id,
+        ...lessonInCourse(parsedInput.courseId, ctx.tenant.id),
+      };
+      const count = await deleteOrArchive(
+        () => db.lesson.deleteMany({ where }),
+        () => db.lesson.updateMany({ where, data: { archivedAt: new Date() } }),
+      );
       if (count !== 1) throw new ActionError("Lesson not found.");
     }
     revalidatePath(`/studio/${ctx.tenant.slug}/courses/${parsedInput.courseId}`);
@@ -393,7 +434,7 @@ export const submitCourseForReview = editorClient
       throw new ActionError("Your school must be approved before publishing.");
     }
     const [lessonCount, price] = await Promise.all([
-      db.lesson.count({ where: { courseId: course.id } }),
+      db.lesson.count({ where: { courseId: course.id, archivedAt: null } }),
       db.price.findFirst({ where: { courseId: course.id, active: true } }),
     ]);
     if (lessonCount === 0) throw new ActionError("Add at least one lesson first.");

@@ -6,7 +6,6 @@
 import * as Sentry from "@sentry/nextjs";
 
 import { sentryEnabled, sentryEnvironment } from "./src/lib/sentry-env";
-import { sentryPrivacyOptions } from "./src/lib/sentry-privacy";
 
 const tracesSampleRate = process.env.SENTRY_TRACES_SAMPLE_RATE
   ? Number(process.env.SENTRY_TRACES_SAMPLE_RATE)
@@ -34,6 +33,10 @@ Sentry.init({
   // Enable logs to be sent to Sentry
   enableLogs: true,
 
-  // What may be collected, and the removal of tokens from URLs: lib/sentry-privacy.ts.
-  ...sentryPrivacyOptions,
+  dataCollection: {
+    // To disable sending user data and HTTP bodies, uncomment the lines below. For more info visit:
+    // https://docs.sentry.io/platforms/javascript/guides/nextjs/configuration/options/#dataCollection
+    // userInfo: false,
+    // httpBodies: [],
+  },
 });

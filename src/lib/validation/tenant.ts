@@ -1,7 +1,5 @@
 import { z } from "zod";
 
-import { organizationNameSchema } from "@/lib/names";
-
 export const slugSchema = z
   .string()
   .min(3, "At least 3 characters")
@@ -9,7 +7,7 @@ export const slugSchema = z
   .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, "Lowercase letters, numbers and hyphens only");
 
 export const createCreatorApplicationSchema = z.object({
-  name: organizationNameSchema,
+  name: z.string().min(2, "Give your school a name").max(80),
   slug: slugSchema,
   about: z.string().max(2000).optional(),
   supportEmail: z.email().optional().or(z.literal("")),
@@ -17,7 +15,7 @@ export const createCreatorApplicationSchema = z.object({
 
 export const updateTenantSettingsSchema = z.object({
   tenantSlug: slugSchema,
-  displayName: organizationNameSchema,
+  displayName: z.string().min(2).max(80),
   about: z.string().max(5000).optional(),
   supportEmail: z.email().optional().or(z.literal("")),
   socials: z

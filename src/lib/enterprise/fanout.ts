@@ -1,57 +1,98 @@
 import "server-only";
 
 import { db } from "@/lib/db";
+import { grantCourseAccess } from "@/lib/learning/access-grants";
 
-/**
- * Program fan-out: a ProgramEnrollment materializes into course Enrollments
- * and ProjectInstances per ProgramItem. Idempotent and re-runnable — adding
- * items to a program later and resyncing creates only the delta.
- *
- * ADOPT-DON'T-DUPLICATE (top flagged risk): if the learner already has a
- * usable enrollment for an item (ACTIVE, expiry covers the program window,
- * not claimed by another program), we link it via programEnrollmentId ONLY —
- * never touching its source, expiry, or progress. A lifetime purchase must
- * never gain an expiresAt from a program. Rows that can't serve the window
- * (expired trials, short subscriptions) cannot coexist with a second row —
- * (user, course, cohort) is unique with NULLS NOT DISTINCT — so a row that no
- * longer grants access becomes the program's row, and a live one is left alone.
- */
-export async function enrollUserInProgramCohort(input: {
-  programCohortId: string;
-  userId: string;
-  licenseSeatId?: string;
-}) {
-  const cohort = await db.programCohort.findUniqueOrThrow({
-    where: { id: input.programCohortId },
-    select: { organizationId: true },
-  });
+import type { Prisma } from "@/generated/prisma/client";
 
-  const existing = await db.programEnrollment.findUnique({
-    where: {
-      programCohortId_userId: {
-        programCohortId: input.programCohortId,
-        userId: input.userId,
-      },
-    },
-  });
-  const programEnrollment =
-    existing ??
-    (await db.programEnrollment.create({
-      data: {
-        organizationId: cohort.organizationId,
-        programCohortId: input.programCohortId,
-        userId: input.userId,
-        licenseSeatId: input.licenseSeatId,
-        status: "ENROLLED",
-      },
-    }));
+type Tx = Prisma.TransactionClient;
 
-  await syncProgramFanout(programEnrollment.id);
-  return programEnrollment;
+export class ProgramCohortFullError extends Error {
+  constructor(
+    readonly enrolled: number,
+    readonly capacity: number,
+  ) {
+    super(`Capacity exceeded: ${enrolled} enrolled, ${capacity} capacity.`);
+    this.name = "ProgramCohortFullError";
+  }
 }
 
+/**
+ * Enrols seated learners into a program cohort, then fans each out to its courses and projects. The
+ * cohort's row lock covers the count and the inserts, so two bulk enrolments cannot both take the
+ * last places. A learner whose seat was revoked no longer counts, which frees the place.
+ */
+export async function enrollSeatsInProgramCohort(input: {
+  programCohortId: string;
+  seats: Array<{ id: string; userId: string }>;
+}): Promise<number> {
+  const enrollmentIds = await db.$transaction(async (tx) => {
+    const [cohort] = await tx.$queryRaw<Array<{ organizationId: string; capacity: number | null }>>`
+      SELECT "organization_id" AS "organizationId", "capacity"
+      FROM "program_cohorts" WHERE "id" = ${input.programCohortId}::uuid FOR UPDATE`;
+    if (!cohort) throw new Error("Program cohort not found.");
+
+    const userIds = input.seats.map((s) => s.userId);
+    if (cohort.capacity != null) {
+      const others = await tx.programEnrollment.count({
+        where: {
+          programCohortId: input.programCohortId,
+          userId: { notIn: userIds },
+          status: { not: "DROPPED" },
+          OR: [{ licenseSeatId: null }, { licenseSeat: { status: { not: "REVOKED" } } }],
+        },
+      });
+      if (others + new Set(userIds).size > cohort.capacity) {
+        throw new ProgramCohortFullError(others, cohort.capacity);
+      }
+    }
+    await tx.programEnrollment.createMany({
+      data: input.seats.map((seat) => ({
+        organizationId: cohort.organizationId,
+        programCohortId: input.programCohortId,
+        userId: seat.userId,
+        licenseSeatId: seat.id,
+        status: "ENROLLED" as const,
+      })),
+      skipDuplicates: true,
+    });
+    const rows = await tx.programEnrollment.findMany({
+      where: { programCohortId: input.programCohortId, userId: { in: userIds } },
+      select: { id: true },
+    });
+    return rows.map((r) => r.id);
+  });
+  for (const id of enrollmentIds) await syncProgramFanout(id);
+  return enrollmentIds.length;
+}
+
+/**
+ * Materializes a program enrollment into a course grant and a project run per item. Idempotent and
+ * re-runnable: items added to the program later, or access lost with a revoked seat that was given
+ * back, are filled in by running it again.
+ *
+ * A program's grant stands beside any the learner already holds, so a purchase keeps its lifetime
+ * access and the program's window ends only the program's own. Learners seated through a licence get
+ * nothing once the seat or the licence has ended.
+ */
 export async function syncProgramFanout(programEnrollmentId: string) {
-  const pe = await db.programEnrollment.findUniqueOrThrow({
+  return db.$transaction((tx) => syncInTx(tx, programEnrollmentId), {
+    timeout: 15_000,
+    maxWait: 5_000,
+  });
+}
+
+async function syncInTx(tx: Tx, programEnrollmentId: string) {
+  // Serialises two syncs of one learner, and share-locks what pays for them so a revoke or a
+  // cancellation in progress is seen rather than raced.
+  await tx.$queryRaw`SELECT "id" FROM "program_enrollments" WHERE "id" = ${programEnrollmentId}::uuid FOR UPDATE`;
+  await tx.$queryRaw`
+    SELECT s."id" FROM "program_enrollments" pe
+    JOIN "license_seats" s ON s."id" = pe."license_seat_id"
+    JOIN "org_licenses" l ON l."id" = s."license_id"
+    WHERE pe."id" = ${programEnrollmentId}::uuid FOR SHARE OF s, l`;
+
+  const pe = await tx.programEnrollment.findUniqueOrThrow({
     where: { id: programEnrollmentId },
     include: {
       programCohort: {
@@ -60,10 +101,7 @@ export async function syncProgramFanout(programEnrollmentId: string) {
             include: {
               items: {
                 orderBy: { position: "asc" },
-                include: {
-                  course: { select: { organizationId: true } },
-                  project: { select: { organizationId: true } },
-                },
+                include: { project: { select: { organizationId: true } } },
               },
             },
           },
@@ -73,98 +111,53 @@ export async function syncProgramFanout(programEnrollmentId: string) {
     },
   });
 
-  const expiresAt =
-    pe.licenseSeat?.license.endsAt ?? pe.programCohort.endsAt ?? null;
-  // Tie created rows to the granting license so seat revocation, early
-  // license cancellation, and the expiry cron find exactly these rows.
-  const orgLicenseId = pe.licenseSeat?.licenseId ?? null;
+  const now = new Date();
+  const seat = pe.licenseSeat;
+  const expiresAt = seat?.license.endsAt ?? pe.programCohort.endsAt ?? null;
+  const paidFor = !seat || (seat.status === "ACTIVATED" && seat.license.status === "ACTIVE");
+  if (!paidFor || pe.status === "DROPPED" || (expiresAt && expiresAt <= now)) return { created: 0 };
+  // Names the licence paying for it, so ending the seat or the licence finds exactly these.
+  const orgLicenseId = seat?.licenseId ?? null;
 
   let created = 0;
   for (const item of pe.programCohort.program.items) {
     if (item.itemType === "COURSE" && item.courseId) {
-      // Already attributed to this program enrollment → done. (Also means a
-      // row the license-expiry cron expired is never resurrected by a resync.)
-      const attributed = await db.enrollment.findFirst({
+      const open = await tx.enrollmentGrant.count({
         where: {
-          userId: pe.userId,
-          courseId: item.courseId,
-          cohortId: null,
           programEnrollmentId: pe.id,
+          enrollment: { courseId: item.courseId },
+          revokedAt: null,
         },
       });
-      if (attributed) continue;
-
-      // Adopt: attribute a personal enrollment WITHOUT touching its
-      // source/expiry — but only if it can serve the whole program window
-      // and no other program has claimed it.
-      const adoptable = await db.enrollment.findFirst({
-        where: {
-          userId: pe.userId,
-          courseId: item.courseId,
-          cohortId: null,
-          programEnrollmentId: null,
-          status: "ACTIVE",
-          ...(expiresAt
-            ? { OR: [{ expiresAt: null }, { expiresAt: { gte: expiresAt } }] }
-            : { expiresAt: null }),
-        },
-        orderBy: { createdAt: "asc" },
+      await grantCourseAccess(tx, {
+        userId: pe.userId,
+        courseId: item.courseId,
+        grant: { source: "PROGRAM", programEnrollmentId: pe.id, orgLicenseId },
+        expiresAt,
       });
-      if (adoptable) {
-        await db.enrollment.update({
-          where: { id: adoptable.id },
-          data: { programEnrollmentId: pe.id },
-        });
-      } else {
-        const programGrant = {
-          source: "PROGRAM" as const,
-          programEnrollmentId: pe.id,
-          orgLicenseId,
-          expiresAt,
-          status: "ACTIVE" as const,
-        };
-        const occupied = await db.enrollment.findFirst({
-          where: { userId: pe.userId, courseId: item.courseId, cohortId: null },
-          select: { id: true, status: true },
-        });
-        if (!occupied) {
-          await db.enrollment.create({
-            data: {
-              organizationId: item.course!.organizationId,
-              userId: pe.userId,
-              courseId: item.courseId,
-              ...programGrant,
-            },
-          });
-          created += 1;
-        } else if (occupied.status !== "ACTIVE") {
-          await db.enrollment.updateMany({
-            where: { id: occupied.id, status: occupied.status },
-            data: programGrant,
-          });
-          created += 1;
-        }
-      }
+      if (open === 0) created += 1;
     }
 
     if (item.itemType === "PROJECT" && item.projectId) {
-      const existing = await db.projectInstance.findFirst({
+      // A personal purchase of the same project stays separate — program capstones are reviewed
+      // within the program. A withdrawn run is not picked up again: a new one starts.
+      const existing = await tx.projectInstance.findFirst({
         where: {
-          userId: pe.userId,
-          projectId: item.projectId,
           programEnrollmentId: pe.id,
+          projectId: item.projectId,
+          status: { not: "WITHDRAWN" },
         },
+        select: { id: true },
       });
       if (!existing) {
-        // A personal purchase of the same project stays separate — program
-        // capstones are reviewed within the program context.
-        await db.projectInstance.create({
+        await tx.projectInstance.create({
           data: {
             organizationId: item.project!.organizationId,
             projectId: item.projectId,
             userId: pe.userId,
             source: "PROGRAM",
             programEnrollmentId: pe.id,
+            orgLicenseId,
             requestedMentorLevel: null,
           },
         });
@@ -173,9 +166,9 @@ export async function syncProgramFanout(programEnrollmentId: string) {
     }
   }
 
-  if (pe.status === "ENROLLED" && created > 0) {
-    await db.programEnrollment.update({
-      where: { id: pe.id },
+  if (created > 0) {
+    await tx.programEnrollment.updateMany({
+      where: { id: pe.id, status: "ENROLLED" },
       data: { status: "IN_PROGRESS" },
     });
   }

@@ -90,6 +90,8 @@ export type LedgerPosting = {
   refundId?: string;
   payoutId?: string;
   projectInstanceId?: string;
+  /** The completed review a MENTOR_FEE pays for. */
+  projectReviewId?: string;
   subscriptionId?: string;
   createdById?: string;
 };
@@ -121,6 +123,7 @@ export async function postLedgerTransaction(
         refundId: posting.refundId,
         payoutId: posting.payoutId,
         projectInstanceId: posting.projectInstanceId,
+        projectReviewId: posting.projectReviewId,
         subscriptionId: posting.subscriptionId,
         createdById: posting.createdById,
       },

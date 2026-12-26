@@ -334,8 +334,6 @@ function LessonDialog({
             }
             const put = await fetch(presign.data.uploadUrl, {
               method: "PUT",
-              // The stored type must equal the one just announced, also when the browser has none.
-              headers: { "Content-Type": mime },
               body: pf.file,
             });
             if (!put.ok) throw new Error(`Upload failed for ${pf.file.name}.`);

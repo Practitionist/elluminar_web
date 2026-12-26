@@ -1,27 +1,14 @@
 import { betterAuth } from "better-auth";
 import { prismaAdapter } from "better-auth/adapters/prisma";
-import { APIError, createAuthMiddleware } from "better-auth/api";
 import { nextCookies } from "better-auth/next-js";
 import { admin, twoFactor } from "better-auth/plugins";
 
 import { env } from "@/env";
 import { platformRoles } from "@/lib/auth/admin-access";
 import { db } from "@/lib/db";
-import { createAuthRateLimitStorage } from "@/lib/auth/rate-limit-storage";
+import { createAuthSecondaryStorage } from "@/lib/auth/secondary-storage";
 import { sendEmail } from "@/lib/email";
-import { nameProblem, sanitizeName } from "@/lib/names";
 import { vercelPreviewOrigins } from "@/lib/vercel-build-env";
-
-/** Endpoints where a person types their own name, so a bad one can be refused with a reason. */
-const NAME_ENDPOINTS = ["/sign-up/email", "/update-user"];
-
-const FALLBACK_NAME = "Member";
-
-/** Names written by any other route (a Google profile, an admin) are cleaned, not refused. */
-async function withSafeName<T extends { name?: unknown }>(user: T) {
-  if (typeof user.name !== "string") return;
-  return { data: { ...user, name: sanitizeName(user.name, FALLBACK_NAME) } };
-}
 
 export const auth = betterAuth({
   appName: "elluminar",
@@ -46,13 +33,11 @@ export const auth = betterAuth({
   emailAndPassword: {
     enabled: true,
     requireEmailVerification: true,
-    // A reset is often the answer to a stolen account: it signs out every device.
-    revokeSessionsOnPasswordReset: true,
     sendResetPassword: async ({ user, url }) => {
       await sendEmail({
         to: user.email,
         subject: "Reset your password",
-        text: `Hi ${sanitizeName(user.name, "there")},\n\nReset your password: ${url}\n\nIf you didn't request this, ignore this email.`,
+        text: `Hi ${user.name},\n\nReset your password: ${url}\n\nIf you didn't request this, ignore this email.`,
       });
     },
   },
@@ -64,7 +49,7 @@ export const auth = betterAuth({
       await sendEmail({
         to: user.email,
         subject: "Verify your email",
-        text: `Hi ${sanitizeName(user.name, "there")},\n\nConfirm your email to activate your account: ${url}`,
+        text: `Hi ${user.name},\n\nConfirm your email to activate your account: ${url}`,
       });
     },
   },
@@ -80,17 +65,33 @@ export const auth = betterAuth({
       : {}),
   },
 
-  // Sessions and verification tokens live in Postgres only. There is no `secondaryStorage`:
-  // better-auth would read sessions from it first, and a copy held there or in a cookie
-  // cache keeps working after a ban, a role change or a revoked session. The price is two
-  // indexed lookups (session, then user) per session read.
-  session: { cookieCache: { enabled: false } },
+  session: {
+    cookieCache: {
+      enabled: true,
+      maxAge: 5 * 60,
+    },
+    // With secondaryStorage configured, better-auth defaults to storing session
+    // records in it. We only want Redis for rate limiting — sessions stay in
+    // Postgres so an Upstash outage/eviction can never log users out.
+    storeSessionInDatabase: true,
+  },
 
-  // Brute-force protection on auth endpoints. Behaviour without Redis:
-  // `createAuthRateLimitStorage`.
+  // Same for verification values (email verification, password-reset tokens):
+  // durable in Postgres, not subject to Redis TTL/eviction.
+  verification: {
+    storeInDatabase: true,
+  },
+
+  // Shared store for rate limiting (issue #35): Upstash Redis via
+  // secondaryStorage when configured — limits hold across serverless instances.
+  // Falls back to per-instance memory in local dev / pre-provisioning; escalate
+  // only if credential-stuffing still shows up in Sentry.
+  secondaryStorage: createAuthSecondaryStorage() ?? undefined,
+
+  // Brute-force protection on auth endpoints (issue #35). Storage is shared
+  // (secondaryStorage) when Upstash is configured; otherwise memory.
   rateLimit: {
     enabled: true,
-    customStorage: createAuthRateLimitStorage(),
     window: 60,
     max: 60,
     customRules: {
@@ -101,20 +102,7 @@ export const auth = betterAuth({
     },
   },
 
-  hooks: {
-    before: createAuthMiddleware(async (ctx) => {
-      if (!NAME_ENDPOINTS.includes(ctx.path)) return;
-      const name: unknown = ctx.body?.name;
-      const problem = typeof name === "string" ? nameProblem(name) : null;
-      if (problem) throw new APIError("BAD_REQUEST", { message: problem });
-    }),
-  },
-
   databaseHooks: {
-    user: {
-      create: { before: withSafeName },
-      update: { before: withSafeName },
-    },
     session: {
       create: {
         // Seat auto-match on every sign-in (email/password, OAuth):

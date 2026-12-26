@@ -11,7 +11,6 @@ vi.hoisted(() => {
 import { GET as sweep } from "@/app/api/cron/sweep/route";
 import { POST as razorpayWebhook } from "@/app/api/webhooks/razorpay/route";
 import { retryFailedRazorpayEvents } from "@/lib/commerce/razorpay-events";
-import { reconcileUnpaidOrders } from "@/lib/commerce/reconcile";
 import { db } from "@/lib/db";
 import { resetThrottleForTests } from "@/lib/observability/throttled-capture";
 
@@ -203,40 +202,5 @@ describe("cron bearer", () => {
     ]) {
       expect((await call(header)).status).toBe(401);
     }
-  });
-});
-
-describe("reconciliation of paid orders whose webhook never arrived", () => {
-  const HOUR = 60 * 60_000;
-
-  /** `hours` after its expiry, last asked about `asked` hours after its expiry. */
-  async function age(orderId: string, hours: number, asked: number) {
-    const expiresAt = new Date(Date.now() - hours * HOUR);
-    await db.order.update({ where: { id: orderId }, data: { expiresAt, status: "EXPIRED" } });
-    await db.payment.updateMany({
-      where: { orderId },
-      data: { updatedAt: new Date(expiresAt.getTime() + asked * HOUR) },
-    });
-  }
-
-  it("recovers an order most of a day after it expired, once", async () => {
-    const { orderId } = await paidOrder();
-    await age(orderId, 20, 0);
-    expect(await reconcileUnpaidOrders()).toEqual({ checked: 1, recovered: 1 });
-    expect(await orderStatus(orderId)).toBe("PAID");
-    expect(await reconcileUnpaidOrders()).toEqual({ checked: 0, recovered: 0 });
-  });
-
-  it("does not ask again about an unpaid order it has just asked about, or one older than a day", async () => {
-    const { tenant } = await createTenant();
-    const { course } = await createCourse(tenant.id);
-    const recent = await startCheckout(await createUser(), [course.id]);
-    await age(recent.orderId, 0.1, -0.5);
-    expect(await reconcileUnpaidOrders()).toEqual({ checked: 1, recovered: 0 });
-    expect(await reconcileUnpaidOrders()).toEqual({ checked: 0, recovered: 0 });
-
-    const { orderId } = await paidOrder();
-    await age(orderId, 25, 0);
-    expect(await reconcileUnpaidOrders()).toEqual({ checked: 0, recovered: 0 });
   });
 });

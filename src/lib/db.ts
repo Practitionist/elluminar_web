@@ -7,7 +7,6 @@ import { Pool } from "pg";
 
 import { env } from "@/env";
 import { PrismaClient } from "@/generated/prisma/client";
-import { databasePoolConfig } from "@/lib/db-pool-config";
 
 /**
  * Prisma client singleton.
@@ -15,7 +14,11 @@ import { databasePoolConfig } from "@/lib/db-pool-config";
  * pooler on Supabase); Prisma CLI/migrations use DIRECT_URL via prisma.config.ts.
  */
 const createPrismaClient = () => {
-  const pool = new Pool(databasePoolConfig(env.DATABASE_URL, env.DATABASE_CA_CERT));
+  const pool = new Pool({
+    connectionString: env.DATABASE_URL,
+    // Transaction poolers multiplex connections; keep the local pool small.
+    max: 5,
+  });
   // On Vercel, keeps an instance awake just long enough to close idle connections before it
   // is suspended, so they do not leak from the pooler. Does nothing on any other host.
   attachDatabasePool(pool);

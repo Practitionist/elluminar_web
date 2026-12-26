@@ -1,6 +1,6 @@
 import "server-only";
 
-import type { PaymentMethod } from "@/generated/prisma/enums";
+import type { PaymentMethod, ProviderMode } from "@/generated/prisma/enums";
 
 /**
  * Payment provider abstraction (Razorpay). No provider types leak past this
@@ -120,7 +120,18 @@ export async function withProviderTimeout<T>(
 export interface PaymentProvider {
   readonly kind: "RAZORPAY";
   isConfigured(): boolean;
+  /**
+   * Which of the provider's accounts our keys belong to: test money or live money. Stored on every
+   * payment, subscription and event, so one is never settled with the other. Null when unconfigured.
+   */
+  mode(): ProviderMode | null;
   createCheckout(input: CreateCheckoutInput): Promise<CreateCheckoutResult>;
+  /** What the browser needs to open the checkout of an order that already exists at the provider. */
+  checkoutPayload(
+    input: Pick<CreateCheckoutInput, "amountMinor" | "currency" | "buyer"> & {
+      providerOrderRef: string;
+    },
+  ): CreateCheckoutResult["clientPayload"];
   fetchOrder(providerOrderRef: string): Promise<ProviderOrder>;
   /** The captured payment on an order, if any — for reconciling an order whose webhook never landed. */
   findCapturedPayment(

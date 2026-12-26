@@ -31,20 +31,7 @@ data. At launch, repeat these steps for a separate production project.
      is needed: `src/lib/db.ts` connects through `@prisma/adapter-pg`, which sends unnamed prepared
      statements that a transaction pooler accepts.
    - `DIRECT_URL`: Supavisor **session** pooler, port **5432** (Prisma CLI, migrations and the seed).
-   - `DATABASE_CA_CERT`: the certificate from Project Settings → Database → SSL Configuration, as
-     PEM text. Without it runtime connections are encrypted but the server is not verified.
    - `NEXT_PUBLIC_SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` (Storage only).
-
-   Then set the server-side time limits on the role, in the SQL editor. The transaction pooler
-   does not pass on limits that the application asks for, and
-   [Supabase sets them per role](https://supabase.com/docs/guides/database/postgres/timeouts):
-
-   ```sql
-   alter role postgres set statement_timeout = '30s';
-   alter role postgres set idle_in_transaction_session_timeout = '30s';
-   ```
-
-   Migrations use the same role; one that needs longer starts with `set statement_timeout = 0;`.
 4. Apply the schema with `pnpm db:deploy` (`prisma migrate deploy`). The baseline needs no
    extension. Never use `prisma migrate dev`, `prisma migrate reset` or `prisma db push`.
 5. Confirm the lock-down. The baseline enables row-level security on every `public` table with no
@@ -181,10 +168,7 @@ shows 200 in the Vercel logs.
 
 `NEXT_PUBLIC_SENTRY_DSN` (public), `SENTRY_AUTH_TOKEN` (build-time source maps),
 `SENTRY_TRACES_SAMPLE_RATE`. Reporting is on only on a Vercel production or preview deployment
-(`src/lib/sentry-env.ts`). Both scheduled
-jobs report to Sentry cron monitors, `daily-maintenance` and `money-sweep`; the free plan
-includes one, so enable the second in Sentry or the sweep's check-ins are dropped. When the sweep
-moves to every 10 minutes, change `src/lib/observability/cron-monitor.ts` with `vercel.ts`.
+(`src/lib/sentry-env.ts`). The daily job reports to a Sentry cron monitor.
 
 ## 10. First run
 
@@ -195,7 +179,6 @@ moves to every 10 minutes, change `src/lib/observability/cron-monitor.ts` with `
 
 ## 11. Verification
 
-- `/api/health` answers 200 (point an uptime check at it; 503 means the database did not answer).
 - CI green on the commit being released (typecheck, lint, tests, build).
 - Razorpay **test mode** golden path: cart → checkout → test card → enrolment in `/learn`,
   ledger rows in `/studio/<slug>/earnings`, invoice number on `/billing`.

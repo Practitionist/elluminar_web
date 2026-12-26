@@ -51,7 +51,12 @@ export default async function OrgReportsPage({
         enrollments: {
           include: {
             user: { select: { name: true } },
-            enrollments: { select: { courseId: true, completedAt: true, progressBps: true } },
+            enrollmentGrants: {
+              distinct: ["enrollmentId"],
+              select: {
+                enrollment: { select: { courseId: true, completedAt: true, progressBps: true } },
+              },
+            },
             projectInstances: { select: { projectId: true, status: true } },
           },
         },
@@ -121,8 +126,8 @@ export default async function OrgReportsPage({
                         {cohort.program.items.map((item) => {
                           const done =
                             item.itemType === "COURSE"
-                              ? pe.enrollments.some(
-                                  (e) => e.courseId === item.courseId && e.completedAt,
+                              ? pe.enrollmentGrants.some(
+                                  ({ enrollment: e }) => e.courseId === item.courseId && e.completedAt,
                                 )
                               : pe.projectInstances.some(
                                   (x) => x.projectId === item.projectId && x.status === "PASSED",
@@ -130,8 +135,8 @@ export default async function OrgReportsPage({
                           const inProgress =
                             !done &&
                             (item.itemType === "COURSE"
-                              ? pe.enrollments.some(
-                                  (e) => e.courseId === item.courseId && e.progressBps > 0,
+                              ? pe.enrollmentGrants.some(
+                                  ({ enrollment: e }) => e.courseId === item.courseId && e.progressBps > 0,
                                 )
                               : pe.projectInstances.some(
                                   (x) => x.projectId === item.projectId,

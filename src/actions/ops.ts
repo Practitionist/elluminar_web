@@ -3,10 +3,12 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
+import { recordAudit } from "@/lib/audit";
 import { amountInputToMinor } from "@/lib/commerce/amounts";
 import { db } from "@/lib/db";
 import { ledgerAccountBalance, postLedgerTransaction } from "@/lib/commerce/ledger";
 import { ledgerKeys, payoutRecipe } from "@/lib/commerce/ledger-recipes";
+import { isUniqueViolationOn } from "@/lib/prisma-error";
 import { ActionError, adminActionClient, studioActionClient, rateLimit } from "@/lib/safe-action";
 import { slugSchema } from "@/lib/validation/tenant";
 
@@ -16,7 +18,8 @@ export const recordPayout = adminActionClient
     z.object({
       ledgerAccountId: z.uuid(),
       amountRupees: z.number().positive(),
-      reference: z.string().max(120).optional(),
+      /** The bank or UPI reference; it is what makes recording the same transfer twice impossible. */
+      reference: z.string().trim().min(4, "Enter the bank or UPI reference.").max(120).toUpperCase(),
     }),
   )
   .action(async ({ parsedInput, ctx }) => {
@@ -46,19 +49,26 @@ export const recordPayout = adminActionClient
         throw new ActionError("Amount exceeds the account balance.");
       }
 
-      const payout = await tx.payout.create({
-        data: {
-          accountId: account.id,
-          amountMinor,
-          currency: account.currency,
-          status: "PAID",
-          method: "MANUAL",
-          providerRef: parsedInput.reference,
-          initiatedById: ctx.session.user.id,
-          approvedById: ctx.session.user.id,
-          processedAt: new Date(),
-        },
-      });
+      const payout = await tx.payout
+        .create({
+          data: {
+            accountId: account.id,
+            amountMinor,
+            currency: account.currency,
+            status: "PAID",
+            method: "MANUAL",
+            providerRef: parsedInput.reference,
+            initiatedById: ctx.session.user.id,
+            approvedById: ctx.session.user.id,
+            processedAt: new Date(),
+          },
+        })
+        .catch((err) => {
+          if (isUniqueViolationOn(err, "accountId", "providerRef")) {
+            throw new ActionError("A payout with this reference is already recorded for this account.");
+          }
+          throw err;
+        });
       await postLedgerTransaction(tx, {
         kind: "PAYOUT",
         idempotencyKey: ledgerKeys.payout(payout.id),
@@ -66,7 +76,16 @@ export const recordPayout = adminActionClient
         lines: payoutRecipe({ account: owner, amountMinor }),
         payoutId: payout.id,
         createdById: ctx.session.user.id,
-        memo: parsedInput.reference ?? "Manual payout",
+        memo: "Manual payout",
+      });
+      await recordAudit(tx, {
+        actorUserId: ctx.session.user.id,
+        actorKind: "ADMIN",
+        action: "payout.recorded",
+        entityType: "Payout",
+        entityId: payout.id,
+        organizationId: account.organizationId ?? undefined,
+        changes: [{ field: "amountMinor", after: amountMinor.toString() }],
       });
     });
 

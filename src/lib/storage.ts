@@ -5,12 +5,6 @@ import { createClient } from "@supabase/supabase-js";
 
 import { env } from "@/env";
 import { db } from "@/lib/db";
-import {
-  displayFilename,
-  isInlineSafe,
-  objectNameFor,
-  sameMediaType,
-} from "@/lib/learning/uploads";
 import { isForeignKeyViolation } from "@/lib/prisma-error";
 
 /**
@@ -57,14 +51,14 @@ export async function createMediaUpload(input: {
       uploadedById: input.uploadedById,
       storage: "SUPABASE",
       bucket: input.bucket,
-      filename: displayFilename(input.filename),
+      filename: input.filename,
       mime: input.mime,
       sizeBytes: BigInt(input.sizeBytes),
       kind: input.kind,
       status: "UPLOADING",
     },
   });
-  const path = `${input.organizationId ?? "user"}/${asset.id}/${objectNameFor(input.filename)}`;
+  const path = `${input.organizationId ?? "user"}/${asset.id}/${input.filename}`;
 
   const { data, error } = await storageClient()
     .storage.from(input.bucket)
@@ -78,70 +72,29 @@ export async function createMediaUpload(input: {
   return { assetId: asset.id, path, uploadUrl: data.signedUrl, token: data.token };
 }
 
-export type UploadCompletion =
-  | "ready"
-  /** No such upload, or not this caller's. */
-  | "not-found"
-  /** Nothing usable has been stored yet; the browser may still be sending it. */
-  | "missing"
-  /** What was stored is not what was announced. It has been discarded. */
-  | "rejected";
-
-/** What the uploader is told when an upload cannot be completed. */
-export const UPLOAD_PROBLEM: Record<Exclude<UploadCompletion, "ready">, string> = {
-  "not-found": "Upload not found.",
-  missing: "Upload didn't complete — try attaching the file again.",
-  rejected: "The uploaded file doesn't match the one you chose — try attaching it again.",
-};
+export async function finalizeMediaUpload(assetId: string) {
+  return db.mediaAsset.update({
+    where: { id: assetId },
+    data: { status: "READY" },
+  });
+}
 
 /**
- * UPLOADING → READY, once storage confirms what the browser sent. The size and type were
- * checked against the limits when the upload was requested, but only as claims; the
- * stored object must match them, or the asset becomes FAILED and the object is deleted.
+ * Confirms the object actually landed in storage before an asset is marked
+ * READY — a client that skips the PUT must not produce a gradeable asset.
  */
-export async function completeMediaUpload(input: {
-  assetId: string;
-  uploadedById: string;
-  bucket: string;
-}): Promise<UploadCompletion> {
-  const owned = { id: input.assetId, uploadedById: input.uploadedById, bucket: input.bucket };
-  const asset = await db.mediaAsset.findFirst({
-    where: owned,
-    select: { path: true, status: true, mime: true, sizeBytes: true },
-  });
-  if (!asset) return "not-found";
-  if (asset.status === "READY") return "ready";
-  if (asset.status !== "UPLOADING" || !asset.path) return "missing";
-
-  const files = storageClient().storage.from(input.bucket);
-  const { data: stored, error } = await files.info(asset.path);
-  if (error || !stored) {
-    // Storage answers 400 or 404 for an object that never arrived; anything else is a fault.
-    if (error?.status !== 400 && error?.status !== 404) {
-      Sentry.captureException(error, { tags: { vendor: "supabase-storage" } });
-    }
-    return "missing";
+export async function objectExists(bucket: string, path: string): Promise<boolean> {
+  const slash = path.lastIndexOf("/");
+  const folder = slash > 0 ? path.slice(0, slash) : "";
+  const filename = slash > 0 ? path.slice(slash + 1) : path;
+  const { data, error } = await storageClient()
+    .storage.from(bucket)
+    .list(folder, { search: filename, limit: 1 });
+  if (error) {
+    Sentry.captureException(error, { tags: { vendor: "supabase-storage" } });
+    return false;
   }
-
-  const matches =
-    stored.size !== undefined &&
-    BigInt(stored.size) === asset.sizeBytes &&
-    sameMediaType(stored.contentType ?? "", asset.mime);
-  const moved = await db.mediaAsset.updateMany({
-    where: { ...owned, status: "UPLOADING" },
-    data: { status: matches ? "READY" : "FAILED" },
-  });
-  if (matches) {
-    if (moved.count === 1) return "ready";
-    // A second click finished first, or the asset was discarded meanwhile.
-    const current = await db.mediaAsset.findFirst({ where: owned, select: { status: true } });
-    return current?.status === "READY" ? "ready" : "missing";
-  }
-  const { error: removeError } = await files.remove([asset.path]);
-  if (removeError) {
-    Sentry.captureException(removeError, { tags: { vendor: "supabase-storage" } });
-  }
-  return "rejected";
+  return data.some((o) => o.name === filename);
 }
 
 /**
@@ -200,22 +153,18 @@ export async function deleteMediaAssetIfUnreferenced(assetId: string): Promise<b
   return true;
 }
 
-/**
- * Read URL: signed for private buckets (submissions, certificates). Only PDFs and images
- * open in the browser; any other file, HTML and SVG included, is sent as a download.
- */
+/** Signed read URL for private buckets (submissions, certificates). */
 export async function getSignedReadUrl(assetId: string, expiresInSeconds = 60 * 10) {
   const asset = await db.mediaAsset.findUniqueOrThrow({ where: { id: assetId } });
   if (!asset.bucket || !asset.path) throw new Error("Asset has no storage path");
-  const options = isInlineSafe(asset.mime) ? undefined : { download: displayFilename(asset.filename) };
 
   if (asset.bucket === STORAGE_BUCKETS.publicAssets) {
-    const { data } = storageClient().storage.from(asset.bucket).getPublicUrl(asset.path, options);
+    const { data } = storageClient().storage.from(asset.bucket).getPublicUrl(asset.path);
     return data.publicUrl;
   }
   const { data, error } = await storageClient()
     .storage.from(asset.bucket)
-    .createSignedUrl(asset.path, expiresInSeconds, options);
+    .createSignedUrl(asset.path, expiresInSeconds);
   if (error) {
     Sentry.captureException(error, { tags: { vendor: "supabase-storage" } });
     throw new Error(`Signed URL failed: ${error.message}`);
@@ -237,14 +186,14 @@ export async function uploadBufferAsAsset(input: {
       organizationId: input.organizationId,
       storage: "SUPABASE",
       bucket: input.bucket,
-      filename: displayFilename(input.filename),
+      filename: input.filename,
       mime: input.mime,
       sizeBytes: BigInt(input.buffer.byteLength),
       kind: input.kind,
       status: "UPLOADING",
     },
   });
-  const path = `${input.organizationId ?? "platform"}/${asset.id}/${objectNameFor(input.filename)}`;
+  const path = `${input.organizationId ?? "platform"}/${asset.id}/${input.filename}`;
   const { error } = await storageClient()
     .storage.from(input.bucket)
     .upload(path, input.buffer, { contentType: input.mime, upsert: true });

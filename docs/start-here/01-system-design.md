@@ -29,7 +29,7 @@ flowchart LR
     L --> DB[(Supabase Postgres<br/>Mumbai)]
     L --> ST[Supabase Storage]
     L --> EXT[Razorpay · Resend · Fermion]
-    A --> RD[(Upstash Redis<br/>rate limits)]
+    A --> RD[(Upstash Redis<br/>auth rate limits)]
 ```
 
 ## Stack
@@ -44,8 +44,8 @@ flowchart LR
 | Email | Resend, plain text | `src/lib/email/` |
 | Files | Supabase Storage with the service-role key and presigned uploads | `src/lib/storage.ts` |
 | Video, live, labs | Fermion, parked ([ADR 0011](../decisions/0011-fermion-parked.md)) | `src/lib/fermion/` |
-| Rate limiting | Counters in Upstash Redis, for auth endpoints and for server actions; nothing else is kept there | `src/lib/auth/rate-limit-storage.ts`, `src/lib/rate-limit.ts` |
-| Observability | Sentry: errors, logs, traces, replay with consent, cron monitors | `sentry.*.config.ts`, `src/lib/sentry-env.ts`, `src/lib/sentry-privacy.ts` |
+| Rate limiting | Upstash Redis as better-auth's store; auth endpoints only | `src/lib/auth/secondary-storage.ts` |
+| Observability | Sentry: errors, logs, traces, replay, cron monitor | `sentry.*.config.ts`, `src/lib/sentry-env.ts` |
 | Validation | Zod 4; environment through `@t3-oss/env-nextjs` | `src/env.ts`, `src/lib/validation/` |
 | Hosting | Vercel, functions in Mumbai (`bom1`) ([ADR 0002](../decisions/0002-host-on-vercel-mumbai.md)) | `vercel.ts`, `next.config.ts` |
 
@@ -60,7 +60,6 @@ flowchart LR
 | `(org)/org/[tenantSlug]` | Enterprise and university tenants | `requireOrgTenant` |
 | `(mentor)` | Vetted mentors | `requireUser` plus mentor assignment |
 | `(admin)` | Platform staff | `requirePlatformAdmin` |
-| `api/health` | Uptime checks | none; answers 200 or 503 without details |
 | `api/webhooks/*`, `api/cron/*` | Vendors, scheduler | signature or bearer secret; every route fails closed when its secret is unset |
 
 Guards and their gaps are described in

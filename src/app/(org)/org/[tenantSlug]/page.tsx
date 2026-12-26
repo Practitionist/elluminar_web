@@ -1,7 +1,7 @@
 import { StatCard } from "@/components/dashboard/stat-card";
 import type { PillTone } from "@/components/shared";
 import { requireOrgTenant } from "@/lib/auth/session";
-import { poolBalanceMinor } from "@/lib/enterprise/credit-math";
+import { licenseFundsMinor, poolBalanceMinor } from "@/lib/enterprise/credit-math";
 import { tenantLabels } from "@/lib/enterprise/labels";
 import { db } from "@/lib/db";
 import { formatMoney } from "@/lib/money";
@@ -26,6 +26,7 @@ export default async function OrgOverviewPage({
             where: { status: { in: ["INVITED", "ACTIVATED"] } },
           },
           consumptions: { select: { amountMinor: true } },
+          payments: { where: { status: "CAPTURED" }, select: { amountMinor: true } },
         },
       }),
       db.membership.count({ where: { organizationId: tenant.id, status: "ACTIVE" } }),
@@ -46,7 +47,7 @@ export default async function OrgOverviewPage({
     (s, l) =>
       s +
       poolBalanceMinor(
-        l.contractValueMinor ?? 0n,
+        licenseFundsMinor(l),
         l.consumptions.reduce((c, r) => c + r.amountMinor, 0n),
       ),
     0n,

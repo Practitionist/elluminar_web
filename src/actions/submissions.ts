@@ -5,11 +5,11 @@ import { revalidatePath } from "next/cache";
 import { db } from "@/lib/db";
 import { ActionError, authActionClient, rateLimit } from "@/lib/safe-action";
 import {
-  completeMediaUpload,
   createMediaUpload,
+  finalizeMediaUpload,
   isStorageConfigured,
+  objectExists,
   STORAGE_BUCKETS,
-  UPLOAD_PROBLEM,
 } from "@/lib/storage";
 import { requireActiveEnrollment } from "@/lib/learning/enrollment";
 import { mediaKindForMime } from "@/lib/learning/uploads";
@@ -60,12 +60,25 @@ export const requestSubmissionUpload = authActionClient
 export const finalizeSubmissionUpload = authActionClient
   .inputSchema(finalizeSubmissionUploadSchema)
   .action(async ({ parsedInput, ctx }) => {
-    const outcome = await completeMediaUpload({
-      assetId: parsedInput.assetId,
-      uploadedById: ctx.session.user.id,
-      bucket: STORAGE_BUCKETS.submissions,
+    const asset = await db.mediaAsset.findUnique({
+      where: { id: parsedInput.assetId },
+      select: { uploadedById: true, bucket: true, path: true, status: true },
     });
-    if (outcome !== "ready") throw new ActionError(UPLOAD_PROBLEM[outcome]);
+    if (
+      !asset ||
+      asset.uploadedById !== ctx.session.user.id ||
+      asset.bucket !== STORAGE_BUCKETS.submissions
+    ) {
+      throw new ActionError("Upload not found.");
+    }
+    // The PUT must have actually landed — READY without an object would let a
+    // submission through whose download later 404s.
+    if (asset.status !== "READY") {
+      if (!asset.path || !(await objectExists(asset.bucket, asset.path))) {
+        throw new ActionError("Upload didn't complete — try attaching the file again.");
+      }
+      await finalizeMediaUpload(parsedInput.assetId);
+    }
     revalidatePath("/learn");
     return { ok: true };
   });

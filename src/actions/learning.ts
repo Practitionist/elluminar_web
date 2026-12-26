@@ -9,7 +9,11 @@ import { issueCourseCredentialIfEarned } from "@/lib/credentials/issue";
 import { isAttemptExpired } from "@/lib/learning/attempt";
 import { drawQuizQuestions } from "@/lib/learning/quiz";
 import { evaluateDeadline } from "@/lib/learning/deadline";
-import { accessGrantingEnrollmentWhere, requireActiveEnrollment } from "@/lib/learning/enrollment";
+import {
+  accessGrantingEnrollmentWhere,
+  liveGrantWhere,
+  requireActiveEnrollment,
+} from "@/lib/learning/enrollment";
 import { isLessonUnlocked } from "@/lib/learning/lesson-access";
 import { isUniqueViolationOn } from "@/lib/prisma-error";
 import { STORAGE_BUCKETS } from "@/lib/storage";
@@ -20,30 +24,38 @@ import { submitAssignmentSchema } from "@/lib/validation/learning";
 async function refreshCourseProgress(enrollmentId: string) {
   const enrollment = await db.enrollment.findUniqueOrThrow({
     where: { id: enrollmentId },
+    include: { grants: { where: liveGrantWhere(), select: { id: true }, take: 1 } },
   });
   const [totalLessons, completed] = await Promise.all([
-    db.lesson.count({ where: { courseId: enrollment.courseId } }),
+    db.lesson.count({ where: { courseId: enrollment.courseId, archivedAt: null } }),
     // Only this course's lessons count: a progress row for a lesson of another
     // course must not push the numerator to 100% and issue the certificate.
     db.lessonProgress.count({
-      where: { enrollmentId, status: "COMPLETED", lesson: { courseId: enrollment.courseId } },
+      where: {
+        enrollmentId,
+        status: "COMPLETED",
+        lesson: { courseId: enrollment.courseId, archivedAt: null },
+      },
     }),
   ]);
   const progressBps = totalLessons === 0 ? 0 : Math.round((completed * 10000) / totalLessons);
-  const isComplete = totalLessons > 0 && completed >= totalLessons;
+  // Work graded after access ended (a refund) moves the progress bar but completes nothing.
+  const completesNow =
+    totalLessons > 0 &&
+    completed >= totalLessons &&
+    !enrollment.completedAt &&
+    enrollment.grants.length > 0;
 
   await db.enrollment.update({
     where: { id: enrollmentId },
     data: {
       progressBps,
       lastActivityAt: new Date(),
-      ...(isComplete && !enrollment.completedAt
-        ? { completedAt: new Date(), status: "COMPLETED" }
-        : {}),
+      ...(completesNow ? { completedAt: new Date() } : {}),
     },
   });
 
-  if (isComplete && !enrollment.completedAt) {
+  if (completesNow) {
     await issueCourseCredentialIfEarned(enrollmentId);
     // Program rollup: a completed course may complete a program.
     const { rollupCourseCompletion } = await import(
@@ -66,8 +78,8 @@ export const markLessonProgress = authActionClient
   )
   .action(async ({ parsedInput, ctx }) => {
     const enrollment = await requireActiveEnrollment(ctx.session.user.id, parsedInput.courseId);
-    const lesson = await db.lesson.findUnique({
-      where: { id: parsedInput.lessonId },
+    const lesson = await db.lesson.findFirst({
+      where: { id: parsedInput.lessonId, archivedAt: null },
       select: {
         type: true,
         courseId: true,
@@ -128,7 +140,7 @@ export const startQuizAttempt = authActionClient
     // otherwise any enrollment opens every quiz on the platform, and a pass
     // would complete a foreign lesson against this enrollment.
     const quiz = await db.quiz.findFirst({
-      where: { lessonId: parsedInput.lessonId, lesson: { courseId: parsedInput.courseId } },
+      where: { lessonId: parsedInput.lessonId, lesson: { courseId: parsedInput.courseId, archivedAt: null } },
       include: {
         questions: { orderBy: { position: "asc" } },
         lesson: { select: { releaseAt: true, releaseAfterDays: true, isFreePreview: true } },

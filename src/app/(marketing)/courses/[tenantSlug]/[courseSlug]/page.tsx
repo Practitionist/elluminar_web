@@ -6,6 +6,7 @@ import { notFound } from "next/navigation";
 import { AddToCartButton } from "@/components/catalog/add-to-cart-button";
 import { GradientThumb, Pill } from "@/components/shared";
 import { db } from "@/lib/db";
+import { accessGrantingEnrollmentWhere } from "@/lib/learning/enrollment";
 import { priceDisplay } from "@/lib/ui/price";
 import { cn } from "@/lib/utils";
 
@@ -18,15 +19,17 @@ async function loadCourse(tenantSlug: string, courseSlug: string) {
       organization: { select: { slug: true, displayName: true } },
       category: true,
       sections: {
+        where: { archivedAt: null },
         orderBy: { position: "asc" },
-        include: { lessons: { orderBy: { position: "asc" } } },
+        include: { lessons: { where: { archivedAt: null }, orderBy: { position: "asc" } } },
       },
       cohorts: {
         where: { status: "OPEN" },
         orderBy: { startsAt: "asc" },
         include: {
           prices: { where: { active: true, currency: "INR", region: null } },
-          _count: { select: { enrollments: true } },
+          // People with a seat now: a refunded seat is on sale again.
+          _count: { select: { enrollments: { where: accessGrantingEnrollmentWhere() } } },
         },
       },
       prices: {

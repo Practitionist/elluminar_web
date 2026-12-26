@@ -20,16 +20,15 @@ threshold and is enabled per project.
 
 ## Exposure here
 
-- `src/instrumentation-client.ts` sets the session replay rates (`replaysSessionSampleRate` 0.1,
-  `replaysOnErrorSampleRate` 1.0), applied only to visitors who accept all cookies, and `captureConsoleIntegration` for `error`, so every browser
+- `src/instrumentation-client.ts` turns on session replay (`replaysSessionSampleRate` 0.1,
+  `replaysOnErrorSampleRate` 1.0) and `captureConsoleIntegration` for `error`, so every browser
   `console.error` becomes an event. On a plan with 50 replays a month, replay is the first meter
   to run out.
 - `tracesSampleRate` is 0.1 in production builds unless `SENTRY_TRACES_SAMPLE_RATE` overrides it
   (client, `sentry.server.config.ts`, `sentry.edge.config.ts`). `enableLogs` is on.
 - Reporting is on only in hosted deploy contexts (`src/lib/sentry-env.ts`), tagged `production`,
   `preview` or `development`.
-- The daily maintenance job and the money sweep each report to a cron monitor; the free plan
-  includes one.
+- The daily maintenance job reports to a cron monitor.
 
 ## Guardrails
 

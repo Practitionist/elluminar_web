@@ -24,10 +24,7 @@ export function TenantSettingsForm({
 }) {
   const { execute, isPending } = useAction(updateTenantSettings, {
     onSuccess: () => toast.success("Settings saved"),
-    onError: ({ error }) =>
-      toast.error(
-        error.serverError ?? error.validationErrors?.displayName?._errors?.[0] ?? "Save failed",
-      ),
+    onError: ({ error }) => toast.error(error.serverError ?? "Save failed"),
   });
 
   function onSubmit(e: React.FormEvent<HTMLFormElement>) {

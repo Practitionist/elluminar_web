@@ -77,8 +77,8 @@ export function ScheduleSessionDialog({
             </div>
           </div>
           <div className="space-y-2">
-            <Label htmlFor="joinUrl">External link (optional)</Label>
-            <Input id="joinUrl" name="joinUrl" type="url" placeholder="Zoom/Meet link — leave empty to use Fermion" />
+            <Label htmlFor="joinUrl">Meeting link</Label>
+            <Input id="joinUrl" name="joinUrl" type="url" placeholder="https:// link learners will join with" />
           </div>
           <Button type="submit" disabled={isPending} className="w-full rounded-full">
             {isPending ? "Scheduling…" : "Schedule"}

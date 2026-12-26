@@ -36,8 +36,7 @@ export function CreateEnterpriseDialog() {
       toast.success(`Tenant created — owner invitation sent. Portal: /org/${data?.tenantSlug}`);
       setOpen(false);
     },
-    onError: ({ error }) =>
-      toast.error(error.serverError ?? error.validationErrors?.name?._errors?.[0] ?? "Failed"),
+    onError: ({ error }) => toast.error(error.serverError ?? "Failed"),
   });
 
   return (

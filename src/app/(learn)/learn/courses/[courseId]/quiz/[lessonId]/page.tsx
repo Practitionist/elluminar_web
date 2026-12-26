@@ -20,7 +20,7 @@ import { StartQuizButton } from "./start-quiz-button";
  */
 async function loadContext(courseId: string, lessonId: string) {
   const lesson = await db.lesson.findFirst({
-    where: { id: lessonId, courseId },
+    where: { id: lessonId, courseId, archivedAt: null },
     select: {
       title: true,
       position: true,
@@ -35,10 +35,11 @@ async function loadContext(courseId: string, lessonId: string) {
   });
   if (!lesson) return null;
   const [total, before] = await Promise.all([
-    db.lesson.count({ where: { courseId: lesson.course.id } }),
+    db.lesson.count({ where: { courseId: lesson.course.id, archivedAt: null } }),
     db.lesson.count({
       where: {
         courseId: lesson.course.id,
+        archivedAt: null,
         OR: [
           { section: { position: { lt: lesson.section?.position ?? 0 } } },
           {

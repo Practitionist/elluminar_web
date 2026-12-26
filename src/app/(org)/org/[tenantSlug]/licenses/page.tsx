@@ -11,7 +11,7 @@ import {
 } from "@/components/ui/table";
 import { requireOrgTenant } from "@/lib/auth/session";
 import { db } from "@/lib/db";
-import { poolBalanceMinor } from "@/lib/enterprise/credit-math";
+import { licenseFundsMinor, poolBalanceMinor } from "@/lib/enterprise/credit-math";
 import { formatMoney } from "@/lib/money";
 
 import { CreateLicenseDialog } from "./create-license-dialog";
@@ -41,6 +41,7 @@ export default async function OrgLicensesPage({
         program: { select: { title: true } },
         seatsAssigned: { where: { status: { in: ["INVITED", "ACTIVATED"] } } },
         consumptions: { select: { amountMinor: true } },
+        payments: { where: { status: "CAPTURED" }, select: { amountMinor: true } },
       },
     }),
     db.program.findMany({
@@ -69,8 +70,8 @@ export default async function OrgLicensesPage({
       </div>
       {licenses.length === 0 ? (
         <div className="rounded-2xl border border-border bg-card px-6 py-8 text-center text-sm text-muted-foreground">
-          No licenses yet. Create one — it activates once the platform records
-          your contract payment.
+          No licenses yet. Create one — it activates once we have confirmed its value
+          and received your payment.
         </div>
       ) : (
         <div className="rounded-2xl border border-border bg-card p-5">
@@ -109,7 +110,7 @@ export default async function OrgLicensesPage({
                     </TableCell>
                     <TableCell className="text-sm">
                       {l.kind === "CREDIT_POOL"
-                        ? `${formatMoney(poolBalanceMinor(l.contractValueMinor ?? 0n, consumed))} left of ${formatMoney(l.contractValueMinor ?? 0n)}`
+                        ? `${formatMoney(poolBalanceMinor(licenseFundsMinor(l), consumed))} left of ${formatMoney(licenseFundsMinor(l))} received`
                         : `${l.seatsAssigned.length} / ${l.seats} seats`}
                     </TableCell>
                     <TableCell>

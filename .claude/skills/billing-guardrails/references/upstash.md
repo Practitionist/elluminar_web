@@ -16,12 +16,14 @@ command refused with `ERR max requests limit exceeded` on 2026-09-21.
 
 ## Exposure here
 
-- Redis holds rate-limit counters only: better-auth's (`src/lib/auth/rate-limit-storage.ts`, two
-  commands per request to an auth endpoint) and the server actions' (`src/lib/rate-limit.ts`).
-- Sessions and verification tokens are kept in Postgres, so a refused Redis does not sign anyone
-  out.
-- When Redis is unset, slow or refusing commands, auth endpoints are counted in per-instance
-  memory and server actions are let through. Both are reported to Sentry, throttled.
+- The only Redis user is better-auth's shared rate-limit store
+  (`src/lib/auth/secondary-storage.ts`, wired as `secondaryStorage` in `src/lib/auth/index.ts`).
+  Each request to an auth endpoint spends commands on the limiter.
+- Sessions and verification tokens are kept in Postgres (`storeSessionInDatabase`,
+  `verification.storeInDatabase`), so a refused Redis does not sign anyone out.
+- Without `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` the limiter falls back to
+  per-instance memory.
+- What better-auth does when the store refuses a command (fail open or error) is not verified.
 
 ## Guardrails
 

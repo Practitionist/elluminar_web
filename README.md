@@ -106,7 +106,7 @@ Runbook: [`docs/deployment/01-deployment-runbook.md`](docs/deployment/01-deploym
 - **Zod 4** everywhere (env, actions, forms, entitlements)
 - **Razorpay** (orders + subscriptions + refunds) behind a provider interface; Dodo Payments post-MVP
 - **Fermion** for video/DRM, live classes and code labs is parked behind `src/lib/fermion` ([ADR 0011](docs/decisions/0011-fermion-parked.md)); lessons use external video URLs meanwhile
-- **Sentry** (@sentry/nextjs) — error capture, structured logs, traces, session replay (with consent), cron check-ins
+- **Sentry** (@sentry/nextjs) — error capture, structured logs, traces, session replay, cron check-ins
 - Tailwind v4 + shadcn/ui, Resend (plain-text email)
 
 ## Development
@@ -137,7 +137,6 @@ Each environment gets its own database: the dev Supabase project now, and a sepa
 ### Database and Supabase
 
 - **`DATABASE_URL` and `DIRECT_URL`** (secret, required): both from the Supabase dashboard's connection settings. `DATABASE_URL` is the Supavisor transaction pooler on port 6543, used by the app at runtime. `DIRECT_URL` is the session connection on port 5432, used by the Prisma CLI and migrations; `prisma migrate deploy` needs a session, so it must never point at 6543.
-- **`DATABASE_CA_CERT`:** optional; the certificate authority of the database, as PEM text. Remote connections always use TLS; with this set the server is verified as well (`src/lib/db-pool-config.ts`).
 - **`NEXT_PUBLIC_SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`:** the project URL is public. The service-role key is a server-only secret that bypasses row-level security and is used for Storage only; it must never get a `NEXT_PUBLIC_` prefix.
 - **`NEXT_PUBLIC_SUPABASE_ANON_KEY`:** declared but not needed. The application does not use Supabase's Data API, and that API is closed (see [Security](docs/start-here/06-security.md)). Leave it unset.
 

@@ -6,6 +6,7 @@ import { z } from "zod";
 
 import { executeRefund } from "@/lib/commerce/refunds";
 import { db } from "@/lib/db";
+import { getPaymentProvider } from "@/lib/payments";
 import { isUniqueViolationOn } from "@/lib/prisma-error";
 import { ActionError, adminActionClient, authActionClient, rateLimit } from "@/lib/safe-action";
 
@@ -29,7 +30,18 @@ export const requestRefund = authActionClient
       where: { id: parsedInput.orderItemId },
       include: {
         order: true,
-        enrollments: { include: { lessonProgress: true, course: { include: { lessons: true } } } },
+        enrollmentGrants: {
+          orderBy: { createdAt: "desc" },
+          take: 1,
+          include: {
+            enrollment: {
+              include: {
+                lessonProgress: { where: { lesson: { archivedAt: null } } },
+                course: { include: { lessons: { where: { archivedAt: null } } } },
+              },
+            },
+          },
+        },
         projectInstances: true,
         refunds: true,
       },
@@ -64,7 +76,7 @@ export const requestRefund = authActionClient
       if (!item.refundableUntil || item.refundableUntil < new Date()) {
         throw new ActionError("The refund window for this item has closed.");
       }
-      const enrollment = item.enrollments[0];
+      const enrollment = item.enrollmentGrants[0]?.enrollment;
       if (enrollment) {
         const totalLessons = enrollment.course.lessons.length;
         const completed = enrollment.lessonProgress.filter((p) => p.status === "COMPLETED").length;
@@ -156,9 +168,19 @@ export const decideRefund = adminActionClient
     const claimed = await db.$transaction(async (tx) => {
       const refund = await tx.refund.findFirst({
         where: { id: parsedInput.refundId, status: "REQUESTED" },
-        select: { orderItem: { select: { id: true, itemType: true } } },
+        select: {
+          orderItem: { select: { id: true, itemType: true } },
+          payment: { select: { provider: true, mode: true } },
+        },
       });
       if (!refund) return "not-found" as const;
+      // Approving here would strand it: these keys cannot refund the other account's payment.
+      if (
+        refund.payment.provider === "RAZORPAY" &&
+        refund.payment.mode !== getPaymentProvider().mode()
+      ) {
+        return "wrong-mode" as const;
+      }
       if (refund.orderItem?.itemType === "PROJECT") {
         const instances = await tx.$queryRaw<
           Array<{ status: string; mentor_kickoff_at: Date | null }>
@@ -178,6 +200,11 @@ export const decideRefund = adminActionClient
       return moved.count === 1 ? ("claimed" as const) : ("not-found" as const);
     });
     if (claimed === "not-found") throw new ActionError("Refund not found or already decided.");
+    if (claimed === "wrong-mode") {
+      throw new ActionError(
+        "This payment was taken with the other Razorpay account (test or live), so it can't be refunded here.",
+      );
+    }
     if (claimed === "ineligible") {
       throw new ActionError(
         "This project has been kicked off or finalised since the refund was requested; reject the request instead.",

@@ -20,17 +20,32 @@ export function computeConsumptionEconomics(input: {
   return { taxableMinor, taxMinor, platformFeeMinor, sellerEarningsMinor };
 }
 
+/**
+ * What a pool may spend in total: the payments captured for it, plus an allowance staff set on
+ * purpose. The contract value is only a promise and never spendable.
+ */
+export function poolFundsMinor(capturedMinor: bigint, allowanceMinor: bigint): bigint {
+  return capturedMinor + allowanceMinor;
+}
+
+/** `poolFundsMinor` for a licence loaded with its captured payments. */
+export function licenseFundsMinor(license: {
+  creditAllowanceMinor: bigint;
+  payments: Array<{ amountMinor: bigint }>;
+}): bigint {
+  return poolFundsMinor(
+    license.payments.reduce((sum, p) => sum + p.amountMinor, 0n),
+    license.creditAllowanceMinor,
+  );
+}
+
 /** Remaining pool balance; never below zero for display purposes. */
-export function poolBalanceMinor(contractValueMinor: bigint, consumedMinor: bigint): bigint {
-  const balance = contractValueMinor - consumedMinor;
+export function poolBalanceMinor(fundsMinor: bigint, consumedMinor: bigint): bigint {
+  const balance = fundsMinor - consumedMinor;
   return balance > 0n ? balance : 0n;
 }
 
 /** A redemption is affordable only if it fits entirely in the remaining pool. */
-export function canAfford(
-  contractValueMinor: bigint,
-  consumedMinor: bigint,
-  grossMinor: bigint,
-): boolean {
-  return contractValueMinor - consumedMinor >= grossMinor;
+export function canAfford(fundsMinor: bigint, consumedMinor: bigint, grossMinor: bigint): boolean {
+  return fundsMinor - consumedMinor >= grossMinor;
 }

@@ -51,12 +51,7 @@ export const adminCreateEnterpriseTenant = adminActionClient
         action: "tenant.enterprise.created",
         entityType: "Organization",
         entityId: tenant.id,
-        changes: {
-          create: [
-            { field: "type", after: parsedInput.type },
-            { field: "primaryAdminEmail", after: parsedInput.primaryAdminEmail },
-          ],
-        },
+        changes: { create: [{ field: "type", after: parsedInput.type }] },
       },
     });
 

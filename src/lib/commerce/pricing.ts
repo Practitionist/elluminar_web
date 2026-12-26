@@ -1,6 +1,7 @@
 import "server-only";
 
 import { db } from "@/lib/db";
+import { couponUsedByOrderWhere } from "@/lib/commerce/reservations";
 import { computeCartTotals, type CouponInput, type PricedLineInput } from "@/lib/commerce/totals";
 import {
   learnerEntitlementsFromPlan,
@@ -24,7 +25,7 @@ export async function getGstRateBps(): Promise<number> {
  * extends the period shortly after; the grace keeps a paying member from
  * flickering out of access in between.
  */
-const SUBSCRIPTION_GRACE_MS = 3 * 86400_000;
+export const SUBSCRIPTION_GRACE_MS = 3 * 86400_000;
 
 /**
  * A subscription that currently entitles its owner. Status alone is not
@@ -95,9 +96,6 @@ export async function assertPurchasable(target: {
   }
   return null;
 }
-
-/** Orders that actually consumed a coupon. Abandoned checkouts must not burn its caps. */
-const REDEEMED_ORDER_STATUSES = ["PAID", "PARTIALLY_REFUNDED"] as const;
 
 type ResolvedLine = PricedLineInput & {
   title: string;
@@ -227,14 +225,25 @@ export async function resolveCartPricing(
     if (row) {
       const now = new Date();
       const inWindow = (!row.startsAt || row.startsAt <= now) && (!row.endsAt || row.endsAt >= now);
-      const redeemed = { order: { status: { in: [...REDEEMED_ORDER_STATUSES] } } };
+      // A quote, not the decision: checkout counts again under the coupon's row lock. The caller's own
+      // unpaid order is left out, so the cart keeps showing the discount they are about to pay with.
       const redemptions = await db.couponRedemption.count({
-        where: { couponId: row.id, ...redeemed },
+        where: {
+          couponId: row.id,
+          order: couponUsedByOrderWhere(now),
+          ...(opts.userId
+            ? { NOT: { userId: opts.userId, order: { status: "PENDING_PAYMENT" } } }
+            : {}),
+        },
       });
       const underCap = row.maxRedemptions == null || redemptions < row.maxRedemptions;
       const mine = opts.userId
         ? await db.couponRedemption.count({
-            where: { couponId: row.id, userId: opts.userId, ...redeemed },
+            where: {
+              couponId: row.id,
+              userId: opts.userId,
+              order: { status: { in: ["PAID", "PARTIALLY_REFUNDED"] } },
+            },
           })
         : 0;
       const underUserCap = mine < row.maxPerUser;

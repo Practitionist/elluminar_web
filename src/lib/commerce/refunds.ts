@@ -2,11 +2,12 @@ import "server-only";
 
 import * as Sentry from "@sentry/nextjs";
 
-import { PLATFORM_GST } from "@/lib/commerce/fulfillment";
-import { invoiceAmounts } from "@/lib/commerce/gst";
-import { nextInvoiceNumber, postLedgerTransaction } from "@/lib/commerce/ledger";
+import { issueCreditNote } from "@/lib/commerce/invoices";
+import { postLedgerTransaction } from "@/lib/commerce/ledger";
 import { ledgerKeys, refundRecipe } from "@/lib/commerce/ledger-recipes";
+import { revokeCredentialsEarnedThrough } from "@/lib/credentials/revoke";
 import { db } from "@/lib/db";
+import { revokeCourseAccess } from "@/lib/learning/access-grants";
 import { createRunReporter } from "@/lib/observability/throttled-capture";
 import { getPaymentProvider } from "@/lib/payments";
 import { ProviderRejectedError, type ProviderRefund } from "@/lib/payments/provider";
@@ -59,6 +60,12 @@ export async function executeRefund(
   if (refund.payment.provider === "RAZORPAY" && refund.payment.providerPaymentRef) {
     const provider = getPaymentProvider();
     const ref = refund.payment.providerPaymentRef;
+    if (refund.payment.mode !== provider.mode()) {
+      // These keys belong to the other provider account, so asking would be refused and the refund
+      // wrongly marked failed. The deployment that holds the right keys finishes it.
+      reportModeMismatch(refund.id, opts.onUnknownOutcome);
+      return { status: "pending" };
+    }
     try {
       providerRefund =
         (await provider.findRefund({ providerPaymentRef: ref, refundId: refund.id })) ??
@@ -119,6 +126,12 @@ export async function executeRefund(
   return { status: finalized ? "processed" : "noop" };
 }
 
+function reportModeMismatch(refundId: string, onUnknownOutcome?: (err: unknown) => void) {
+  const err = new Error("refund is for a payment taken in the other provider mode (test or live)");
+  if (onUnknownOutcome) onUnknownOutcome(err);
+  else Sentry.captureException(err, { tags: { area: "refund" }, extra: { refundId } });
+}
+
 /** PROCESSING → FAILED. Nothing was reversed while PROCESSING, so nothing is restored. */
 async function markRefundFailed(refundId: string, failureReason: string) {
   await db.refund.updateMany({
@@ -163,11 +176,10 @@ export async function finalizeRefund(
       where: { id: item.id },
       data: { fulfillmentStatus: "REFUNDED" },
     });
-    // Revoke access
-    await tx.enrollment.updateMany({
-      where: { orderItemId: item.id },
-      data: { status: "REVOKED" },
-    });
+    // Only this purchase's grant ends: a licence, subscription or programme that also opens the
+    // course keeps it open. A certificate earned only through the purchase goes with it.
+    await revokeCourseAccess(tx, { orderItemId: item.id }, "REFUNDED");
+    await revokeCredentialsEarnedThrough(tx, item.id);
     // Only a project that has not started is refunded: approval checked this
     // under the instance's row lock and a mentor cannot finalise while the refund
     // is open. A PASSED instance must never be overwritten (its credential stands).
@@ -203,42 +215,19 @@ export async function finalizeRefund(
       data: { status: remaining === 0 ? "REFUNDED" : "PARTIALLY_REFUNDED" },
     });
 
-    // GST credit note for the refunded item.
-    const order = item.order;
-    const amounts = invoiceAmounts(
-      [
-        {
-          orderItemId: item.id,
-          description: item.titleSnapshot,
-          quantity: item.quantity,
-          totalMinor: item.totalMinor,
-          taxMinor: item.taxMinor,
-          taxRateBps: item.taxRateBps,
-        },
-      ],
-      {
-        supplierStateCode: PLATFORM_GST.supplierStateCode,
-        placeOfSupplyStateCode: order.placeOfSupplyStateCode,
-      },
-    );
-    await tx.invoice.create({
-      data: {
-        kind: "CREDIT_NOTE",
-        paymentId: refund.paymentId,
-        refundId: refund.id,
-        number: await nextInvoiceNumber(tx, "CN"),
-        series: "CN",
-        currency: refund.currency,
-        sellerGstin: PLATFORM_GST.sellerGstin,
-        buyerName: order.billingName,
-        buyerGstin: order.billingGstin,
-        placeOfSupplyStateCode: order.placeOfSupplyStateCode,
-        taxableMinor: amounts.taxableMinor,
-        cgstMinor: amounts.cgstMinor,
-        sgstMinor: amounts.sgstMinor,
-        igstMinor: amounts.igstMinor,
-        totalMinor: amounts.totalMinor,
-        lines: { create: amounts.lines },
+    // GST credit note for the refunded item, against the invoice it was sold on.
+    await issueCreditNote(tx, {
+      orderId: item.orderId,
+      paymentId: refund.paymentId,
+      refundId: refund.id,
+      currency: refund.currency,
+      line: {
+        orderItemId: item.id,
+        description: item.titleSnapshot,
+        quantity: item.quantity,
+        totalMinor: item.totalMinor,
+        taxMinor: item.taxMinor,
+        taxRateBps: item.taxRateBps,
       },
     });
 
@@ -271,29 +260,26 @@ export async function finalizeRefund(
  * timed out between the approval and the commit. `decidedAt` is when it entered
  * PROCESSING; the grace period keeps the sweeper off a refund an admin action
  * is still working on.
- *
- * `updatedAt` of a PROCESSING refund is when it was last tried. The one tried longest
- * ago goes first, so refunds the provider keeps leaving open cannot hold back the rest.
  */
 export async function sweepStuckRefunds(now = new Date()) {
+  // A database shared by test and live deployments holds both kinds; each sweeps its own.
+  const mode = getPaymentProvider().mode();
   const stuck = await db.refund.findMany({
-    where: { status: "PROCESSING", decidedAt: { lt: new Date(now.getTime() - 10 * 60_000) } },
-    orderBy: [{ updatedAt: "asc" }, { id: "asc" }],
+    where: {
+      OR: [{ payment: { provider: { not: "RAZORPAY" } } }, ...(mode ? [{ payment: { mode } }] : [])],
+      status: "PROCESSING",
+      decidedAt: { lt: new Date(now.getTime() - 10 * 60_000) },
+    },
+    orderBy: { decidedAt: "asc" },
     take: 20,
-    select: { id: true, updatedAt: true },
+    select: { id: true },
   });
   const tally = { processed: 0, failed: 0, pending: 0 };
   // One report per run: a provider outage leaves every stuck refund pending
   // for the same reason.
   const failures = createRunReporter("refund-sweep");
-  for (const { id, updatedAt } of stuck) {
+  for (const { id } of stuck) {
     try {
-      // Recorded before trying, so a refund that always fails still moves to the back.
-      const claimed = await db.refund.updateMany({
-        where: { id, status: "PROCESSING", updatedAt },
-        data: { updatedAt: now },
-      });
-      if (claimed.count !== 1) continue;
       const result = await executeRefund(id, {
         onUnknownOutcome: (err) =>
           failures.add("provider-outcome-unknown", err, { refundId: id }, "warning"),

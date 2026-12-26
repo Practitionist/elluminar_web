@@ -13,9 +13,6 @@ export const env = createEnv({
     // DIRECT_URL:   session connection (:5432) — Prisma CLI / migrations
     DATABASE_URL: z.url(),
     DIRECT_URL: z.url(),
-    // The database's certificate authority (PEM). Remote connections always use TLS; with
-    // this set the server's certificate is also verified (src/lib/db-pool-config.ts).
-    DATABASE_CA_CERT: z.string().includes("-----BEGIN CERTIFICATE-----").optional(),
 
     // Auth
     BETTER_AUTH_SECRET: z.string().min(32),
@@ -70,7 +67,6 @@ export const env = createEnv({
   runtimeEnv: {
     DATABASE_URL: process.env.DATABASE_URL,
     DIRECT_URL: process.env.DIRECT_URL,
-    DATABASE_CA_CERT: process.env.DATABASE_CA_CERT,
     BETTER_AUTH_SECRET: process.env.BETTER_AUTH_SECRET,
     GOOGLE_CLIENT_ID: process.env.GOOGLE_CLIENT_ID,
     GOOGLE_CLIENT_SECRET: process.env.GOOGLE_CLIENT_SECRET,

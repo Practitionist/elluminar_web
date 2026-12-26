@@ -39,7 +39,7 @@ Sources: [setup](https://razorpay.com/docs/webhooks/setup-edit-payments/),
   `refund.processed` and `refund.failed`, and `subscription.*`.
 - After Razorpay stops retrying: `retryFailedRazorpayEvents` (run by the sweeper) re-runs FAILED
   non-permanent and stuck PROCESSING events older than 10 minutes, up to 12 attempts, 20 a run;
-  `reconcileUnpaidOrders` asks Razorpay about orders for 24 hours after their expiry.
+  `reconcileUnpaidOrders` asks Razorpay about orders around their expiry.
 - The events the dashboard must send are listed in
   [the deployment runbook](../../../../docs/deployment/01-deployment-runbook.md), section 2.
 

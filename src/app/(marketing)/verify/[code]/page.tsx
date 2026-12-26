@@ -32,7 +32,6 @@ export default async function VerifyCodePage({
   const credential = await db.credential.findUnique({
     where: { verificationCode: decodeURIComponent(code).toUpperCase() },
     include: {
-      user: { select: { name: true } },
       course: { include: { organization: { select: { displayName: true, slug: true } } } },
       projectInstance: {
         include: {
@@ -87,12 +86,7 @@ export default async function VerifyCodePage({
   }
 
   const revoked = Boolean(credential.revokedAt);
-    const issuer =
-    credential.course?.organization.displayName ??
-    credential.projectInstance?.project.organization.displayName ??
-    credential.programEnrollment?.programCohort.program.organization.displayName ??
-    BRAND.name;
-  const issuerText = issuerLine(issuer, credential.coBrandPartnerName);
+  const issuerText = issuerLine(credential.issuerName, credential.coBrandPartnerName);
 
   const kindLabel =
     credential.kind === "PROJECT"
@@ -166,11 +160,11 @@ export default async function VerifyCodePage({
         </div>
         <div className="mt-4 flex items-center gap-4">
           <span className="inline-flex size-14 shrink-0 items-center justify-center rounded-full bg-primary-subtle text-lg font-extrabold text-primary-subtle-foreground">
-            {initialsOf(credential.user.name ?? "•")}
+            {initialsOf(credential.holderName)}
           </span>
           <div>
             <div className="font-display text-2xl font-medium tracking-tight sm:text-3xl">
-              {credential.user.name}
+              {credential.holderName}
             </div>
             <div className="text-sm font-semibold text-muted-foreground">
               {credential.title}

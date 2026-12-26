@@ -4,6 +4,7 @@ import { Pill, type PillTone } from "@/components/shared";
 import { CONTENT_TEAM_ROLES } from "@/lib/auth/roles";
 import { requireStudioTenant } from "@/lib/auth/session";
 import { db } from "@/lib/db";
+import { accessGrantingEnrollmentWhere } from "@/lib/learning/enrollment";
 
 import { ScheduleSessionDialog } from "./schedule-session-dialog";
 
@@ -30,7 +31,7 @@ export default async function StudioCohortsPage({
     orderBy: { startsAt: "desc" },
     include: {
       course: { select: { id: true, title: true } },
-      _count: { select: { enrollments: true } },
+      _count: { select: { enrollments: { where: accessGrantingEnrollmentWhere() } } },
       liveSessions: {
         orderBy: { scheduledStartAt: "asc" },
         where: { status: { in: ["SCHEDULED", "LIVE"] } },

@@ -1,6 +1,5 @@
 import { z } from "zod";
 
-import { organizationNameSchema } from "@/lib/names";
 import { slugSchema } from "@/lib/validation/tenant";
 
 // ── Tenant creation ──────────────────────────────────────────────────
@@ -8,7 +7,7 @@ import { slugSchema } from "@/lib/validation/tenant";
 export const enterpriseTenantTypeSchema = z.enum(["ENTERPRISE", "UNIVERSITY"]);
 
 export const adminCreateEnterpriseTenantSchema = z.object({
-  name: organizationNameSchema,
+  name: z.string().min(2).max(80),
   slug: slugSchema,
   type: enterpriseTenantTypeSchema,
   primaryAdminEmail: z.email(),
@@ -16,7 +15,7 @@ export const adminCreateEnterpriseTenantSchema = z.object({
 });
 
 export const applyAsOrganizationSchema = z.object({
-  name: organizationNameSchema,
+  name: z.string().min(2).max(80),
   slug: slugSchema,
   type: z.enum(["CREATOR", "ENTERPRISE", "UNIVERSITY"]),
   about: z.string().max(2000).optional(),
@@ -65,6 +64,21 @@ export const recordLicensePaymentSchema = z.object({
   // Required: it is the idempotency key for the payment (unique per provider).
   reference: z.string().trim().min(1).max(120),
 });
+
+export const confirmLicenseValueSchema = z.object({
+  licenseId: z.uuid(),
+  valueRupees: z.number().min(0.01).max(100_000_000),
+});
+
+const staffReason = z.string().trim().min(10, "Say why, in a sentence.").max(500);
+
+export const setCreditAllowanceSchema = z.object({
+  licenseId: z.uuid(),
+  allowanceRupees: z.number().min(0).max(100_000_000),
+  reason: staffReason,
+});
+
+export const activateLicenseSchema = z.object({ licenseId: z.uuid(), reason: staffReason });
 
 export const licenseIdInput = z.object({
   tenantSlug: slugSchema,

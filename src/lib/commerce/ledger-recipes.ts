@@ -27,7 +27,7 @@ export const ledgerKeys = {
   sale: (orderItemId: string) => `sale:${orderItemId}`,
   refund: (refundId: string) => `refund:${refundId}`,
   refundFailed: (refundId: string) => `refund-failed:${refundId}`,
-  mentorFee: (projectInstanceId: string) => `mentor-fee:${projectInstanceId}`,
+  mentorFee: (projectReviewId: string) => `mentor-fee:${projectReviewId}`,
   payout: (payoutId: string) => `payout:${payoutId}`,
   subscriptionSale: (paymentId: string) => `subscription-sale:${paymentId}`,
   licensePayment: (paymentId: string) => `license-payment:${paymentId}`,
@@ -129,20 +129,19 @@ export function platformChargeRecipe(input: {
 }
 
 /**
- * The mentor's share of a passed project moves out of the seller's earnings (or out of platform
- * revenue when the platform sold it) into the mentor's earnings.
+ * One completed review's fee: the platform pays it out of its own revenue into the mentor's
+ * earnings. The seller's earnings are never touched.
  */
 export function mentorFeeRecipe(input: {
   amountMinor: bigint;
   mentorProfileId: string;
-  sellerOrganizationId: string | null;
 }): LedgerLine[] {
+  if (input.amountMinor <= 0n) {
+    throw new UnbalancedPostingError("a mentor fee must be a positive amount");
+  }
   return finalizeLines([
     {
-      account:
-        input.sellerOrganizationId != null
-          ? earnings({ organizationId: input.sellerOrganizationId })
-          : platform("PLATFORM_REVENUE"),
+      account: platform("PLATFORM_REVENUE"),
       direction: "DEBIT",
       amountMinor: input.amountMinor,
     },

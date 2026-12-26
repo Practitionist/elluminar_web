@@ -30,7 +30,7 @@ export default async function MyProgramsPage() {
           },
         },
       },
-      credentials: { select: { verificationCode: true } },
+      credentials: { where: { revokedAt: null }, select: { verificationCode: true } },
     },
   });
 

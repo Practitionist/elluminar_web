@@ -41,7 +41,7 @@ async function queryHeroShowcase(): Promise<HeroCard[]> {
           take: 1,
         },
         lessons: {
-          where: { type: "CODE_LAB" },
+          where: { type: "CODE_LAB", archivedAt: null },
           select: { id: true },
           take: 1,
         },
