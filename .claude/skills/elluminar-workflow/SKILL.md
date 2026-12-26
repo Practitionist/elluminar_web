@@ -29,8 +29,7 @@ GitHub issues are the memory of this project. A chat can be compacted or lost; t
 
 - **Order comes from dependencies, not from the list.** Parts that several areas share go first:
   sign-in, invoices, reminders, meeting links.
-- **Start only what the owner has released.** All of P0 is released. Each P1, P2 and P3 item
-  waits for the owner to say so.
+- **Start only what the owner has released.** The board says what that is.
 - Old issue numbers are written `old#N`; they belong to a private archive.
 - Issues and pull requests are public. Prices, splits, mentor rates, names and leads go to
   Notion. An unfixed security hole is told to the owner directly, never written in an issue.
@@ -57,7 +56,7 @@ Skip the research for a choice that is easily reversed and invisible to users.
 2. **Design check:** compare the design documents with the code. High-level design says how the
    parts fit; low-level design says tables, states and rules. Conclude *keep*, *patch* or
    *rewrite*. The owner approves before code is written.
-3. **Build:** one agent, one worktree, one branch from a fresh `dev`. At most two builders at
+3. **Build:** one agent, one worktree, one branch from a fresh `dev`. At most three builders at
    once, on files that do not overlap.
 4. **Review:** an agent that did not write the change checks the code. The orchestrating session
    traces every serious finding itself before accepting it.
@@ -76,8 +75,32 @@ Role agents are listed in [`.claude/agents/README.md`](../../agents/README.md).
 
 1. The pull request says `Closes #N`, what changed, how to try it and what could go wrong.
    Money, auth and `prisma/` changes open with a plain-English walkthrough.
-2. The owner merges. Agents never merge, never push to `dev` or `prod`, and never add
-   `schema-approved`.
+2. The orchestrating session squash-merges into `dev` (never the agent that built it) when all
+   of these hold on the live head. A red check is never merged past.
+   - It has read the diff and checked the claims against the code, not against the report.
+   - `verify`, `integration`, `secret-scan` and `schema-freeze` are green.
+   - No review thread is open, and the review summaries have been read.
+   - The screenshot comment has been looked at, when a screen changed.
+   - Nothing in it decides a price, refund rule, access rule or legal wording that the owner has
+     not decided. If it does, ask first, in plain words.
+
+   A finding blocks the merge if it could lose money, lose or expose data, or let the wrong
+   person in. Anything else becomes an issue.
 3. Update the area tracker and issue #1: status, next item, new decisions, anything waiting for
    the owner. Leave enough for a session that knows nothing to continue.
 4. Show the owner the checklist by area when a stage ends.
+
+**Stacked pull requests.** Open the child against `dev` and start it with "Merge #N first". After
+the parent is squashed, merge `dev` into the child using the parent's last head as the common
+ancestor. The chain stops at the first failure; never run the rest by hand:
+
+```bash
+git fetch origin dev &&
+  git merge-base --is-ancestor "$PARENT_HEAD" HEAD &&
+  TREE=$(git merge-tree --write-tree --merge-base="$PARENT_HEAD" HEAD origin/dev) &&
+  COMMIT=$(git commit-tree "$TREE" -p HEAD -p origin/dev -m "chore: bring in dev after the parent was squashed") &&
+  git merge --ff-only "$COMMIT"
+```
+
+**Releases** (`dev` to `prod`) start when `dev` is green with no open P0. The pull request names
+every migration it carries. The owner gives the go-ahead for that release alone.
