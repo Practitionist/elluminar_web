@@ -43,12 +43,32 @@ person typed has a second, daily cap counted in the database, resends included
   refusing commands, each server instance counts in its own memory with the same limits. Nobody
   is locked out, and guessing at a password or a two-factor code is never unlimited.
 
+## Passwords and new addresses
+
+- **Choosing a password** (sign-up, reset, change): at least 10 characters, and not one listed by
+  Have I Been Pwned (`src/lib/auth/password-policy.ts`). Only the first five characters of the
+  password's SHA-1 hash are sent. If the service fails or takes over 2 seconds the password is
+  let through and the failure reported. Sign-in checks neither rule, so older passwords still work.
+- **Confirming an address.** Sign-up mails a 6-digit code, which the person types on the same page.
+  It works for 10 minutes and once, stops after 5 wrong tries, is stored encrypted, and is replaced
+  when a new one is sent. There is no confirmation link: that endpoint is switched off, and so are
+  the code plugin's other endpoints (sign-in, reset and email change by code).
+- **The code needs the account's password too** (`carriesAccountPassword` in
+  `src/lib/auth/email-code.ts`). Otherwise a stranger could sign up with someone's address, wait for
+  the owner to confirm it, and get in with the password the stranger chose. The owner gets the
+  account back with a password reset.
+- **Limits.** 5 checks a minute and 3 new codes in 5 minutes per caller, and 5 new codes a day per
+  address, counted in Redis under a hash of the address.
+- **No account is revealed.** A wrong password, an unknown address and a wrong code get one answer;
+  so do a request for a code that is sent and one that is not. Sign-up answers the same for an
+  address that is taken.
+
 ## What leaves the application
 
 - **Sentry** (`src/lib/sentry-privacy.ts`). No cookies, bodies, query strings, database values,
   local variables or inferred user details are collected, and only three harmless request
-  headers. The SDK treats an unset option as "collect", so all are stated. Invitation, reset and
-  verification tokens are removed from the URLs in every event, span and log. We attach the user
+  headers. The SDK treats an unset option as "collect", so all are stated. Invitation and reset
+  tokens, and the hash prefix sent to the breached-password service, are removed from the URLs in every event, span and log. We attach the user
   id ourselves.
 - **Session replay** starts only once the visitor chooses "Accept all", with text and inputs
   masked and media blocked. Withdrawing the choice stops it and drops the part not yet sent. It
@@ -58,6 +78,8 @@ person typed has a second, daily cap counted in the database, resends included
   (`src/lib/email/index.ts`). Names of people and organisations may not contain links, angle
   brackets or hidden characters (`src/lib/names.ts`), because they reach people who do not know
   the sender.
+- **Breached-password check.** Five characters of a hash, sent from the server without the person's
+  address or IP (above).
 - **Files.** An upload becomes usable only after storage reports the announced size and type
   (`completeMediaUpload` in `src/lib/storage.ts`); a mismatch is deleted. PDFs and common images
   open in the browser, and every other type is sent as a download.
@@ -124,7 +146,7 @@ that are not built are refused by `tests/unit/public-claims.test.ts`.
   90 days (`src/lib/audit.ts`).
 - Consent is recorded by `src/lib/consent`: the exact notice text per version (`NoticeVersion`) and
   each person's answers (`ConsentRecord`), neither of which can be changed. Consent to being
-  recorded is given per live session. The 18+ confirmation and the acceptance of the terms and privacy notice are recorded at sign-up or at the one-time gate
+  recorded is given per live session. The 18+ confirmation and the acceptance of the terms and privacy notice are recorded once a new address is confirmed, or at the one-time gate
   ([Tenancy and authorisation](03-tenancy-and-authorisation.md)); the words shown are in
   `src/lib/consent/notices.ts`.
 - India's Digital Personal Data Protection Rules were notified in November 2025. The main

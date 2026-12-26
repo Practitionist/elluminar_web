@@ -14,7 +14,7 @@ would make us revisit it. Business decisions are kept in Notion (Elluminar / Dec
 | [0007](0007-postgres-as-the-queue.md) | Postgres is the queue; webhooks process inline | Yes (pull request old#93) |
 | [0008](0008-integration-tests-on-postgres.md) | Integration tests on real Postgres in CI | Yes (pull request old#93) |
 | [0009](0009-schema-freeze-stays.md) | Schema freeze stays; no table drops. Superseded by 0014 | Superseded |
-| [0010](0010-stay-on-better-auth.md) | Stay on better-auth 1.6 | Yes |
+| [0010](0010-stay-on-better-auth.md) | Stay on better-auth, now on 1.7 | Yes |
 | [0011](0011-fermion-parked.md) | Fermion stays parked | Yes |
 | [0012](0012-credentials-verify-page-first.md) | Credentials: hosted verification page first | Yes |
 | [0013](0013-docs-in-repo-confidential-in-notion.md) | Design in the repository; confidential material in Notion | Yes |
