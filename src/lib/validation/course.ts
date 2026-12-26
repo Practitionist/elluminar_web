@@ -5,6 +5,7 @@ import {
   RESOURCE_MIME_ALLOWLIST,
 } from "@/lib/learning/uploads";
 import { slugSchema } from "@/lib/validation/tenant";
+import { optionalHttpUrlSchema } from "@/lib/validation/url";
 
 export const lessonTypeSchema = z.enum([
   "VIDEO",
@@ -76,7 +77,7 @@ export const upsertLessonSchema = z.object({
   durationSec: z.number().int().min(0).optional().nullable(),
   body: z.string().max(50000).optional(),
   videoAssetId: z.uuid().optional().nullable(),
-  externalVideoUrl: z.url().optional().or(z.literal("")),
+  externalVideoUrl: optionalHttpUrlSchema,
   labRef: z.string().max(200).optional().nullable(),
 }).superRefine((lesson, ctx) => {
   if (lesson.type !== "EMBED") return;

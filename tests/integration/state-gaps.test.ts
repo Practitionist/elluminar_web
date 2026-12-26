@@ -14,7 +14,7 @@ import { createCourse, createTenant, createUser, type TestUser } from "./support
 import { actAs } from "./support/session";
 
 /**
- * The smaller authorisation and state gaps closed after pull request #93.
+ * The smaller authorisation and state gaps closed after pull request old#93.
  * Each test fails on the code before the fix.
  */
 

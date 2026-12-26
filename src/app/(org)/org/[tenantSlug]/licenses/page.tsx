@@ -10,6 +10,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { requireOrgTenant } from "@/lib/auth/session";
+import { LISTED_WHERE } from "@/lib/catalog-visibility";
 import { db } from "@/lib/db";
 import { poolBalanceMinor } from "@/lib/enterprise/credit-math";
 import { formatMoney } from "@/lib/money";
@@ -48,7 +49,7 @@ export default async function OrgLicensesPage({
       select: { id: true, title: true },
     }),
     db.course.findMany({
-      where: { status: "PUBLISHED", visibility: "MARKETPLACE" },
+      where: LISTED_WHERE,
       select: { id: true, title: true },
       orderBy: { enrollments: { _count: "desc" } },
       take: 200,

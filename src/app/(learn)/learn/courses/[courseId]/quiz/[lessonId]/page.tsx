@@ -1,9 +1,10 @@
 import { ChevronLeft } from "lucide-react";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
+import { cache } from "react";
 
 import { AssessmentHeader, Pill } from "@/components/shared";
-import { requireUser } from "@/lib/auth/session";
+import { getSession, requireUser } from "@/lib/auth/session";
 import { resolveCourseAccess } from "@/lib/commerce/entitlements";
 import { db } from "@/lib/db";
 import { isLessonUnlocked } from "@/lib/learning/lesson-access";
@@ -13,12 +14,15 @@ import { parseUuidParam } from "@/lib/route-params";
 import { QuizRunner } from "./quiz-runner";
 import { StartQuizButton } from "./start-quiz-button";
 
+/** One access resolution per request, shared by the page and its metadata. */
+const courseAccess = cache(resolveCourseAccess);
+
 /**
  * Course + section + position, so the page can say where the learner is.
  * Scoped to the course in the URL: the lesson id alone would resolve a quiz
  * from any course on the platform.
  */
-async function loadContext(courseId: string, lessonId: string) {
+const loadContext = cache(async (courseId: string, lessonId: string) => {
   const lesson = await db.lesson.findFirst({
     where: { id: lessonId, courseId },
     select: {
@@ -50,7 +54,7 @@ async function loadContext(courseId: string, lessonId: string) {
     }),
   ]);
   return { lesson, position: `Lesson ${before + 1} of ${total}` };
-}
+});
 
 export async function generateMetadata({
   params,
@@ -60,6 +64,9 @@ export async function generateMetadata({
   const { courseId: rawCourseId, lessonId: rawLessonId } = await params;
   const courseId = parseUuidParam(rawCourseId);
   const lessonId = parseUuidParam(rawLessonId);
+  // Metadata is rendered on its own, so it needs the page's guard: titles are course content.
+  const session = await getSession();
+  if (!session || !(await courseAccess(session.user.id, courseId)).access) return { title: "Quiz" };
   const ctx = await loadContext(courseId, lessonId);
   if (!ctx) return { title: "Quiz" };
   return { title: `${ctx.lesson.title} · ${ctx.lesson.course.title}` };
@@ -78,7 +85,7 @@ export default async function QuizAttemptPage({
   const ctx = await loadContext(courseId, lessonId);
   if (!ctx) notFound();
   // Same access resolution as the course player — signed-in is not enrolled.
-  const { access, enrollment } = await resolveCourseAccess(session.user.id, courseId);
+  const { access, enrollment } = await courseAccess(session.user.id, courseId);
   if (!access) {
     redirect(`/courses/${ctx.lesson.course.organization.slug}/${ctx.lesson.course.slug}`);
   }

@@ -2,6 +2,7 @@ import "server-only";
 
 import { unstable_cache } from "next/cache";
 
+import { LISTED_WHERE } from "@/lib/catalog-visibility";
 import { db } from "@/lib/db";
 import {
   arrangeHeroCards,
@@ -24,7 +25,7 @@ const REVALIDATE_SECONDS = 300;
 async function queryHeroShowcase(): Promise<HeroCard[]> {
   const [courses, projects] = await Promise.all([
     db.course.findMany({
-      where: { status: "PUBLISHED", visibility: "MARKETPLACE", kind: "COURSE" },
+      where: { ...LISTED_WHERE, kind: "COURSE" },
       orderBy: [{ enrollments: { _count: "desc" } }, { id: "asc" }],
       take: 3,
       select: {
@@ -40,15 +41,10 @@ async function queryHeroShowcase(): Promise<HeroCard[]> {
           select: { id: true },
           take: 1,
         },
-        lessons: {
-          where: { type: "CODE_LAB" },
-          select: { id: true },
-          take: 1,
-        },
       },
     }),
     db.project.findMany({
-      where: { status: "PUBLISHED", visibility: "MARKETPLACE" },
+      where: LISTED_WHERE,
       orderBy: [{ instances: { _count: "desc" } }, { id: "asc" }],
       take: 2,
       select: {
@@ -75,7 +71,6 @@ async function queryHeroShowcase(): Promise<HeroCard[]> {
         liveEnabled: course.liveEnabled,
         selfPacedEnabled: course.selfPacedEnabled,
         hasOpenCohort: course.cohorts.length > 0,
-        hasCodeLab: course.lessons.length > 0,
       }),
     ),
     projects.map((project) =>
@@ -93,7 +88,7 @@ async function queryHeroShowcase(): Promise<HeroCard[]> {
   );
 }
 
-const cachedHeroShowcase = unstable_cache(queryHeroShowcase, ["marketing", "hero-showcase", "v1"], {
+const cachedHeroShowcase = unstable_cache(queryHeroShowcase, ["marketing", "hero-showcase", "v2"], {
   revalidate: REVALIDATE_SECONDS,
   tags: [HERO_SHOWCASE_TAG],
 });

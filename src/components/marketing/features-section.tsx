@@ -19,37 +19,37 @@ const features = [
     icon: BookOpen,
     title: "Creator-Led Courses",
     description:
-      "Recorded and live-cohort courses from independent technical creators — with embedded code labs, quizzes, and real assignments.",
+      "Self-paced and live-cohort courses from independent technical creators, with quizzes and assignments.",
   },
   {
     icon: CheckCircle,
     title: "Rubric-Graded Projects",
     description:
-      "Every project ships with clear milestones and rubric-graded checkpoints, so you build skills systematically and know where you stand.",
+      "Every project has milestones and rubric-graded checkpoints, so you know where you stand.",
   },
   {
     icon: Trophy,
     title: "Verifiable Credentials",
     description:
-      "Finish a mentor-reviewed project and earn a credential anyone can verify — proof of work, not just a certificate of attendance.",
+      "Pass a mentor-reviewed project and get a credential with a public page anyone can check.",
   },
   {
     icon: Users,
     title: "Real Mentorship",
     description:
-      "Experienced engineers review your submissions, run revision loops, and help you get unstuck without giving away the answers.",
+      "A mentor approved by us reviews your submissions, asks for changes where they are needed, and gives the final verdict.",
   },
   {
     icon: Code,
-    title: "Embedded Code Labs",
+    title: "Code Labs (planned)",
     description:
-      "Practice inside the course with hands-on labs and assignments that mirror the tools and workflows used in real teams.",
+      "Hands-on labs inside the browser are planned. Until they exist, you practise in your own editor and hand in a repository link.",
   },
   {
     icon: Cpu,
     title: "À La Carte, Always",
     description:
-      "No forced bundles. Buy a single course or a single project — one cart for exactly what you need, with a 14-day refund window.",
+      "Buy a single course or a single project. Refund rules are written down, and shown before you buy.",
   },
 ];
 
@@ -73,8 +73,7 @@ export function FeaturesSection() {
                 for Your <span className="text-gradient">Portfolio</span>
               </h2>
               <p className="max-w-[700px] text-white/60 text-lg md:text-xl mx-auto">
-                Everything you need to learn by building — and prove it with
-                mentor-verified work
+                Learn by building, and show it with work a mentor has reviewed
               </p>
             </div>
           </div>

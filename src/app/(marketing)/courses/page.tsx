@@ -7,6 +7,7 @@ import {
   SectionEyebrow,
   SectionHeading,
 } from "@/components/shared";
+import { NothingPublished } from "@/components/catalog/nothing-published";
 import { Input } from "@/components/ui/input";
 import { getCatalogCategories, getCourseCatalog } from "@/lib/catalog";
 import { cn } from "@/lib/utils";
@@ -44,7 +45,7 @@ export default async function CoursesCatalogPage({
           <SectionEyebrow>Learn</SectionEyebrow>
           <SectionHeading as="h1">Courses that go deep</SectionHeading>
           <p className="max-w-xl text-muted-foreground">
-            From independent technical creators. À la carte, always.
+            From independent technical creators. Buy one at a time.
           </p>
         </div>
         <form className="w-full max-w-sm" action="/courses">
@@ -73,9 +74,16 @@ export default async function CoursesCatalogPage({
       </div>
 
       {courses.length === 0 ? (
-        <p className="mt-12 text-muted-foreground">
-          No courses match — try another search.
-        </p>
+        filtered ? (
+          <p className="mt-12 text-muted-foreground">
+            No courses match — try another search.
+          </p>
+        ) : (
+          <NothingPublished
+            title="Nothing published yet"
+            body="No course is on sale at the moment. New courses appear here as soon as a creator publishes one."
+          />
+        )
       ) : filtered ? (
         <div className="mt-8 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
           {courses.map((course) => (
@@ -84,7 +92,7 @@ export default async function CoursesCatalogPage({
         </div>
       ) : (
         <div className="mt-10 space-y-10">
-          <CarouselRow title="Popular right now">
+          <CarouselRow title="Courses">
             {courses.slice(0, 12).map((course) => (
               <CarouselItem key={course.card.href}>
                 <CourseCard course={course.card} />

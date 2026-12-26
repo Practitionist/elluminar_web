@@ -16,7 +16,7 @@ export type HeroCard = {
   title: string;
   /** Real catalog detail-page href. */
   href: string;
-  /** e.g. `Course • Live cohort · Code labs` — each clause from a real field. */
+  /** e.g. `Course • Live cohort` — each clause from a real field. */
   subtitle: string;
   /** Factual catalog attribute (course level, project duration) or null. */
   badge: string | null;
@@ -32,8 +32,6 @@ export type HeroCourseRow = {
   selfPacedEnabled: boolean;
   /** A cohort that is OPEN or RUNNING exists. */
   hasOpenCohort: boolean;
-  /** At least one CODE_LAB lesson exists. */
-  hasCodeLab: boolean;
 };
 
 export type HeroProjectRow = {
@@ -80,7 +78,6 @@ export function courseHeroCard(course: HeroCourseRow): HeroCard {
   } else if (course.selfPacedEnabled) {
     facts.push("Self-paced");
   }
-  if (course.hasCodeLab) facts.push("Code labs");
 
   return {
     key: `course:${course.id}`,

@@ -3,11 +3,14 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
+import { writeAudit } from "@/lib/audit";
 import { amountInputToMinor } from "@/lib/commerce/amounts";
+import { LISTED_WHERE } from "@/lib/catalog-visibility";
 import { db } from "@/lib/db";
 import { postLedgerTransaction } from "@/lib/commerce/ledger";
 import { ledgerKeys, platformChargeRecipe } from "@/lib/commerce/ledger-recipes";
 import { getGstRateBps } from "@/lib/commerce/pricing";
+import { activateSeatsOnLicense } from "@/lib/enterprise/roster";
 import { isUniqueViolationOn } from "@/lib/prisma-error";
 import { ActionError, adminActionClient, orgActionClient } from "@/lib/safe-action";
 import {
@@ -16,7 +19,17 @@ import {
   recordLicensePaymentSchema,
 } from "@/lib/validation/enterprise";
 
-const orgAdminClient = orgActionClient(["OWNER", "ADMIN"]);
+const orgAdminClient = orgActionClient(["OWNER", "ADMIN"], { requireApproved: true });
+
+/** Only an approved organization's licence can become active, whoever activates it. */
+const APPROVED_ORG = { organization: { status: "APPROVED" as const } };
+
+/** People who accepted before the licence was active get their seats now. Best effort: `/learn` retries. */
+async function activateWaitingSeats(licenseId: string) {
+  await activateSeatsOnLicense(licenseId).catch((err: unknown) =>
+    console.error("[license] seat activation", err),
+  );
+}
 
 /**
  * Creates a license as DRAFT. Activation happens when the platform records
@@ -40,56 +53,54 @@ export const createLicense = orgAdminClient
     if (parsedInput.kind === "CATALOG" && parsedInput.catalogCourseIds.length > 0) {
       const courseIds = [...new Set(parsedInput.catalogCourseIds)];
       const listed = await db.course.count({
-        where: { id: { in: courseIds }, status: "PUBLISHED", visibility: "MARKETPLACE" },
+        where: { id: { in: courseIds }, ...LISTED_WHERE },
       });
       if (listed !== courseIds.length) {
         throw new ActionError("One of the selected courses isn't available.");
       }
     }
 
-    const license = await db.orgLicense.create({
-      data: {
-        organizationId: ctx.tenant.id,
-        kind: parsedInput.kind,
-        programId: parsedInput.kind === "PROGRAM" ? parsedInput.programId : null,
-        seats: parsedInput.kind === "CREDIT_POOL" ? 0 : parsedInput.seats,
-        startsAt: parsedInput.startsAt,
-        endsAt: parsedInput.endsAt,
-        contractRef: parsedInput.contractRef,
-        contractValueMinor:
-          parsedInput.contractValueRupees != null
-            ? amountInputToMinor(parsedInput.contractValueRupees)
-            : null,
-        // No courses chosen means the whole public catalog.
-        scopeAll: parsedInput.kind === "CATALOG" && parsedInput.catalogCourseIds.length === 0,
-        scopeItems:
-          parsedInput.kind === "CATALOG" && parsedInput.catalogCourseIds.length > 0
-            ? {
-                create: [...new Set(parsedInput.catalogCourseIds)].map((courseId) => ({
-                  organizationId: ctx.tenant.id,
-                  courseId,
-                })),
-              }
-            : undefined,
-        notes: parsedInput.notes,
-      },
-    });
-
-    await db.auditLog.create({
-      data: {
+    const license = await db.$transaction(async (tx) => {
+      const created = await tx.orgLicense.create({
+        data: {
+          organizationId: ctx.tenant.id,
+          kind: parsedInput.kind,
+          programId: parsedInput.kind === "PROGRAM" ? parsedInput.programId : null,
+          seats: parsedInput.kind === "CREDIT_POOL" ? 0 : parsedInput.seats,
+          startsAt: parsedInput.startsAt,
+          endsAt: parsedInput.endsAt,
+          contractRef: parsedInput.contractRef,
+          contractValueMinor:
+            parsedInput.contractValueRupees != null
+              ? amountInputToMinor(parsedInput.contractValueRupees)
+              : null,
+          // No courses chosen means the whole public catalog.
+          scopeAll: parsedInput.kind === "CATALOG" && parsedInput.catalogCourseIds.length === 0,
+          scopeItems:
+            parsedInput.kind === "CATALOG" && parsedInput.catalogCourseIds.length > 0
+              ? {
+                  create: [...new Set(parsedInput.catalogCourseIds)].map((courseId) => ({
+                    organizationId: ctx.tenant.id,
+                    courseId,
+                  })),
+                }
+              : undefined,
+          notes: parsedInput.notes,
+        },
+      });
+      await writeAudit(tx, {
         actorUserId: ctx.session.user.id,
         actorKind: "USER",
         organizationId: ctx.tenant.id,
         action: "license.created",
         entityType: "OrgLicense",
-        entityId: license.id,
-        changes: {
-          create: [
-            { field: "kind", after: license.kind },
-            { field: "seats", after: String(license.seats) },
-          ],
-        },
-      },
+        entityId: created.id,
+        changes: [
+          { field: "kind", after: created.kind },
+          { field: "seats", after: String(created.seats) },
+        ],
+      });
+      return created;
     });
 
     revalidatePath(`/org/${ctx.tenant.slug}/licenses`);
@@ -101,10 +112,25 @@ export const cancelLicense = orgAdminClient
   .action(async ({ parsedInput, ctx }) => {
     await db.$transaction(async (tx) => {
       const cancelled = await tx.orgLicense.updateMany({
-        where: { id: parsedInput.licenseId, organizationId: ctx.tenant.id },
+        where: {
+          id: parsedInput.licenseId,
+          organizationId: ctx.tenant.id,
+          status: { in: ["DRAFT", "ACTIVE"] },
+        },
         data: { status: "CANCELLED" },
       });
-      if (cancelled.count !== 1) throw new ActionError("License not found.");
+      if (cancelled.count !== 1) {
+        throw new ActionError("License not found, or already cancelled or expired.");
+      }
+      await writeAudit(tx, {
+        actorUserId: ctx.session.user.id,
+        actorKind: "USER",
+        organizationId: ctx.tenant.id,
+        action: "license.cancelled",
+        entityType: "OrgLicense",
+        entityId: parsedInput.licenseId,
+        changes: [{ field: "status", after: "CANCELLED" }],
+      });
       await tx.enrollment.updateMany({
         where: { orgLicenseId: parsedInput.licenseId, status: "ACTIVE" },
         data: { status: "EXPIRED", expiresAt: new Date() },
@@ -137,11 +163,15 @@ export const recordLicensePayment = adminActionClient
       // cancelled or expired takes no money. DRAFT activates; ACTIVE (a later
       // instalment) stays ACTIVE.
       const open = await tx.orgLicense.updateMany({
-        where: { id: license.id, status: { in: ["DRAFT", "ACTIVE"] } },
+        where: { id: license.id, status: { in: ["DRAFT", "ACTIVE"] }, ...APPROVED_ORG },
         data: { status: "ACTIVE" },
       });
       if (open.count !== 1) {
-        throw new ActionError("This license is cancelled or expired; it can't take a payment.");
+        throw new ActionError(
+          license.organization.status === "APPROVED"
+            ? "This license is cancelled or expired; it can't take a payment."
+            : "Approve the organisation first; its license can't take a payment.",
+        );
       }
       const payment = await tx.payment
         .create({
@@ -171,24 +201,21 @@ export const recordLicensePayment = adminActionClient
         createdById: ctx.session.user.id,
         memo: `Enterprise contract: ${license.organization.displayName} (${license.kind})`,
       });
-    });
-
-    await db.auditLog.create({
-      data: {
+      await writeAudit(tx, {
         actorUserId: ctx.session.user.id,
         actorKind: "ADMIN",
         organizationId: license.organizationId,
         action: "license.payment.recorded",
         entityType: "OrgLicense",
         entityId: license.id,
-        changes: {
-          create: [
-            { field: "amountMinor", after: amountMinor.toString() },
-            { field: "reference", after: ref },
-          ],
-        },
-      },
+        changes: [
+          { field: "amountMinor", after: amountMinor.toString() },
+          { field: "reference", after: ref },
+          { field: "status", before: license.status, after: "ACTIVE" },
+        ],
+      });
     });
+    await activateWaitingSeats(license.id);
 
     revalidatePath("/admin/licenses");
     return { ok: true };
@@ -197,14 +224,34 @@ export const recordLicensePayment = adminActionClient
 /** Platform admin: activate without payment (e.g. pilot/POC). */
 export const activateLicense = adminActionClient
   .inputSchema(z.object({ licenseId: z.uuid() }))
-  .action(async ({ parsedInput }) => {
-    // DRAFT is the only state a pilot activation starts from. An unconditional
-    // write would also revive a CANCELLED or EXPIRED license.
-    const { count } = await db.orgLicense.updateMany({
-      where: { id: parsedInput.licenseId, status: "DRAFT" },
-      data: { status: "ACTIVE" },
+  .action(async ({ parsedInput, ctx }) => {
+    await db.$transaction(async (tx) => {
+      // DRAFT is the only state a pilot activation starts from. An unconditional
+      // write would also revive a CANCELLED or EXPIRED license.
+      const { count } = await tx.orgLicense.updateMany({
+        where: { id: parsedInput.licenseId, status: "DRAFT", ...APPROVED_ORG },
+        data: { status: "ACTIVE" },
+      });
+      if (count !== 1) {
+        throw new ActionError(
+          "License not found, no longer a draft, or its organisation isn't approved.",
+        );
+      }
+      const { organizationId } = await tx.orgLicense.findUniqueOrThrow({
+        where: { id: parsedInput.licenseId },
+        select: { organizationId: true },
+      });
+      await writeAudit(tx, {
+        actorUserId: ctx.session.user.id,
+        actorKind: "ADMIN",
+        organizationId,
+        action: "license.activated_without_payment",
+        entityType: "OrgLicense",
+        entityId: parsedInput.licenseId,
+        changes: [{ field: "status", before: "DRAFT", after: "ACTIVE" }],
+      });
     });
-    if (count !== 1) throw new ActionError("License not found or no longer a draft.");
+    await activateWaitingSeats(parsedInput.licenseId);
     revalidatePath("/admin/licenses");
     return { ok: true };
   });

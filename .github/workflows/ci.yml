@@ -16,8 +16,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # Schema freeze (issue #43): the schema is finalized pre-launch — zero migrations with
-  # customers on board. PRs touching prisma/ fail unless they carry the `schema-approved` label.
+  # Schema freeze (old#43): the schema is frozen from the first real customer data. Before and
+  # after that, a PR touching prisma/ fails unless it carries the `schema-approved` label.
   schema-freeze:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
@@ -35,7 +35,7 @@ jobs:
         run: |
           CHANGED=$(git diff --name-only "$BASE_SHA"...HEAD -- 'prisma/schema.prisma' 'prisma/migrations/**')
           if [ -n "$CHANGED" ] && [ "$HAS_APPROVAL" != "true" ]; then
-            echo "::error::Schema is frozen (issue #43). This PR touches:"
+            echo "::error::Schema changes need approval (old#43). This PR touches:"
             echo "$CHANGED"
             echo "::error::Add the 'schema-approved' label to override (additive-only, founder sign-off)."
             exit 1

@@ -1,6 +1,6 @@
 # ADR 0015: One Organization, a typed Membership, and no Better Auth organization plugin
 
-- **Status**: Accepted on 2026-11-11 by the owner. Not yet landed; it lands with the schema-rewrite pull request. Amends [0004](0004-tenant-isolation.md) and [0005](0005-authorisation-policy.md).
+- **Status**: Accepted on 2026-11-11 by the owner. Landed with the schema rewrite. Amends [0004](0004-tenant-isolation.md) and [0005](0005-authorisation-policy.md).
 - **Date**: 2026-11-11
 - **Author**: Platform engineering
 - **Related**: [Data model](../start-here/02-data-model.md), [Tenancy and authorisation](../start-here/03-tenancy-and-authorisation.md), [0014](0014-single-file-schema-rewrite.md)
@@ -18,7 +18,7 @@ An "organisation" existed twice. Better Auth's `organization` plugin owned an `o
 - **One `Organization` model** replaces `Tenant` and Better Auth's `organization`. It has `type` (`CREATOR`, `ENTERPRISE`, `UNIVERSITY`) and `status` (`APPLIED`, `IN_REVIEW`, `APPROVED`, `SUSPENDED`, `CLOSED`), plus the branding and GST fields. The platform itself is not an organisation; it is the `PLATFORM` owner in the ledger.
 - **A typed `Membership`** replaces the plugin's `member`: `role` is the enum `MemberRole` (`OWNER`, `ADMIN`, `INSTRUCTOR`, `MEMBER`), `status` is `ACTIVE`, `SUSPENDED` or `REMOVED`, and `(organizationId, userId)` is unique. What a role may do is a permission matrix in `src/lib/auth`, pinned by a unit test, not a rank order.
 - **The platform role is an enum on `User`** (`PlatformRole`: `USER`, `SUPPORT`, `ADMIN`), which Better Auth's admin plugin reads and writes.
-- **Drop Better Auth's `organization` plugin** (and the SSO plugin; its half-built OIDC registration and `/admin/sso` page are removed, and SSO is rebuilt on typed organisations in issue #97). Every organisation, member and invitation write goes through our own server actions.
+- **Drop Better Auth's `organization` plugin** (and the SSO plugin; its half-built OIDC registration and `/admin/sso` page are removed, and SSO is rebuilt on typed organisations in issue old#97). Every organisation, member and invitation write goes through our own server actions.
 - **Composite foreign keys for tenant-owned children.** A child carries `organizationId` and references its parent through `(organizationId, parentId)`; the parent declares `@@unique([organizationId, id])`. So a `Lesson` can only reach a section of its own course, and Postgres rejects a cross-tenant reference. The two deliberate cross-tenant links (a program including another organisation's course; a credit-pool licence spent on another organisation's catalog) are plain foreign keys.
 - `Invitation` stores `tokenHash`, a `kind`, a `role` and a `status`, with at most one pending invitation per organisation and lower-cased email (a partial unique index in the hand-written migration section).
 

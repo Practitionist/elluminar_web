@@ -339,9 +339,7 @@ export default async function CoursePlayerPage({
           ) : activeLesson.type === "CODE_LAB" ? (
             <div className="space-y-3 rounded-2xl border border-border bg-card px-6 py-14 text-center">
               <p className="text-sm text-muted-foreground">
-                Interactive code lab
-                {activeLesson.labRef ? ` (${activeLesson.labRef})` : ""}{" "}
-                — launches embedded once Fermion is configured.
+                Code labs aren&apos;t available yet. You can mark this lesson complete and carry on.
               </p>
             </div>
           ) : activeLesson.type === "RESOURCE" ? (

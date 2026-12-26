@@ -1,0 +1,198 @@
+import "server-only";
+
+import { randomBytes } from "node:crypto";
+
+import type { Prisma } from "@/generated/prisma/client";
+import type { ActorKind, MemberRole } from "@/generated/prisma/enums";
+import { writeAudit } from "@/lib/audit";
+import {
+  hashInvitationToken,
+  INVITATION_RESEND_COOLDOWN_MS,
+  INVITATION_TTL_MS,
+} from "@/lib/auth/organizations";
+import { db } from "@/lib/db";
+import { revokeSeatCore } from "@/lib/enterprise/roster";
+
+/** A refusal whose message is meant for the owner managing the team. */
+export class MemberError extends Error {}
+
+type Actor = { userId: string; kind: ActorKind };
+
+/**
+ * Every change that can take an OWNER away runs behind this lock, so two owners removing each
+ * other at the same moment take turns and the second one sees that it would be the last.
+ */
+async function lockOrganization(tx: Prisma.TransactionClient, organizationId: string) {
+  await tx.$queryRaw`SELECT id FROM organizations WHERE id = ${organizationId}::uuid FOR UPDATE`;
+}
+
+async function assertAnotherOwner(
+  tx: Prisma.TransactionClient,
+  organizationId: string,
+  membershipId: string,
+) {
+  const others = await tx.membership.count({
+    where: { organizationId, role: "OWNER", status: "ACTIVE", id: { not: membershipId } },
+  });
+  if (others === 0) {
+    throw new MemberError(
+      "An organisation needs at least one owner. Make someone else an owner first.",
+    );
+  }
+}
+
+/**
+ * Ends a membership. In an enterprise or university the person's licence seats go with it: a seat
+ * grants course access on its own, without looking at membership.
+ */
+export async function removeMember(input: {
+  organizationId: string;
+  membershipId: string;
+  actor: Actor;
+}) {
+  const { organizationId, membershipId, actor } = input;
+  await db.$transaction(async (tx) => {
+    await lockOrganization(tx, organizationId);
+    const member = await tx.membership.findFirst({
+      where: { id: membershipId, organizationId, status: "ACTIVE" },
+      select: { userId: true, role: true, user: { select: { email: true } } },
+    });
+    if (!member) throw new MemberError("Member not found.");
+    if (member.role === "OWNER") await assertAnotherOwner(tx, organizationId, membershipId);
+
+    const removed = await tx.membership.updateMany({
+      where: { id: membershipId, organizationId, status: "ACTIVE", role: member.role },
+      data: { status: "REMOVED" },
+    });
+    if (removed.count !== 1)
+      throw new MemberError("The member changed meanwhile. Reload and retry.");
+
+    const seats = await tx.licenseSeat.findMany({
+      where: {
+        organizationId,
+        status: { in: ["INVITED", "ACTIVATED"] },
+        OR: [
+          { userId: member.userId },
+          { userId: null, inviteEmail: { equals: member.user.email, mode: "insensitive" } },
+        ],
+      },
+      select: { id: true },
+    });
+    for (const seat of seats) await revokeSeatCore(tx, organizationId, seat.id);
+
+    await writeAudit(tx, {
+      actorUserId: actor.userId,
+      actorKind: actor.kind,
+      organizationId,
+      action: "member.removed",
+      entityType: "Membership",
+      entityId: membershipId,
+      changes: [
+        { field: "role", before: member.role },
+        { field: "seatsRevoked", after: String(seats.length) },
+      ],
+    });
+  });
+}
+
+export async function changeMemberRole(input: {
+  organizationId: string;
+  membershipId: string;
+  role: MemberRole;
+  actor: Actor;
+}) {
+  const { organizationId, membershipId, role, actor } = input;
+  await db.$transaction(async (tx) => {
+    await lockOrganization(tx, organizationId);
+    const member = await tx.membership.findFirst({
+      where: { id: membershipId, organizationId, status: "ACTIVE" },
+      select: { role: true },
+    });
+    if (!member) throw new MemberError("Member not found.");
+    if (member.role === role) return;
+    if (member.role === "OWNER") await assertAnotherOwner(tx, organizationId, membershipId);
+
+    const changed = await tx.membership.updateMany({
+      where: { id: membershipId, organizationId, status: "ACTIVE", role: member.role },
+      data: { role },
+    });
+    if (changed.count !== 1)
+      throw new MemberError("The member changed meanwhile. Reload and retry.");
+    await writeAudit(tx, {
+      actorUserId: actor.userId,
+      actorKind: actor.kind,
+      organizationId,
+      action: "member.role_changed",
+      entityType: "Membership",
+      entityId: membershipId,
+      changes: [{ field: "role", before: member.role, after: role }],
+    });
+  });
+}
+
+export async function cancelInvitation(input: {
+  organizationId: string;
+  invitationId: string;
+  actor: Actor;
+}) {
+  const { organizationId, invitationId, actor } = input;
+  await db.$transaction(async (tx) => {
+    const { count } = await tx.invitation.updateMany({
+      where: { id: invitationId, organizationId, status: "PENDING" },
+      data: { status: "CANCELLED" },
+    });
+    if (count !== 1) throw new MemberError("That invitation is no longer pending.");
+    await writeAudit(tx, {
+      actorUserId: actor.userId,
+      actorKind: actor.kind,
+      organizationId,
+      action: "invitation.cancelled",
+      entityType: "Invitation",
+      entityId: invitationId,
+      changes: [{ field: "status", before: "PENDING", after: "CANCELLED" }],
+    });
+  });
+}
+
+/**
+ * Gives a pending invitation (lapsed or not) a new link and a full lifetime, and returns the token
+ * for the caller to mail. The old link stops working: only one hash is stored.
+ */
+export async function renewInvitation(input: {
+  organizationId: string;
+  invitationId: string;
+  actor: Actor;
+}): Promise<{ email: string; token: string }> {
+  const { organizationId, invitationId, actor } = input;
+  const token = randomBytes(32).toString("base64url");
+  const now = Date.now();
+  return db.$transaction(async (tx) => {
+    const { count } = await tx.invitation.updateMany({
+      where: {
+        id: invitationId,
+        organizationId,
+        status: "PENDING",
+        updatedAt: { lt: new Date(now - INVITATION_RESEND_COOLDOWN_MS) },
+      },
+      data: { tokenHash: hashInvitationToken(token), expiresAt: new Date(now + INVITATION_TTL_MS) },
+    });
+    if (count !== 1) {
+      throw new MemberError(
+        "That invitation is no longer pending, or was sent in the last few minutes.",
+      );
+    }
+    const { email } = await tx.invitation.findUniqueOrThrow({
+      where: { id: invitationId },
+      select: { email: true },
+    });
+    await writeAudit(tx, {
+      actorUserId: actor.userId,
+      actorKind: actor.kind,
+      organizationId,
+      action: "invitation.resent",
+      entityType: "Invitation",
+      entityId: invitationId,
+    });
+    return { email, token };
+  });
+}

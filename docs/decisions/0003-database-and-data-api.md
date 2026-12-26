@@ -1,6 +1,6 @@
 # ADR 0003: Supabase Postgres, Data API closed, separate production database
 
-- **Status**: Accepted on 2026-11-11 by the owner. The lock-down and its migration have landed (pull request #93); the separate production database has not.
+- **Status**: Accepted on 2026-11-11 by the owner. The lock-down and its migration have landed (pull request old#93); the separate production database has not.
 - **Date**: 2026-11-11
 - **Amended by**: [0017](0017-new-supabase-project.md) (a new Supabase project carries the lock-down in its baseline migration; the separate production database is still pending)
 - **Author**: Platform engineering

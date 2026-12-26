@@ -4,6 +4,7 @@ import { unstable_cache } from "next/cache";
 
 import type { CourseCardData } from "@/components/shared/course-card";
 import type { ProjectCardData } from "@/components/shared/project-card";
+import { LISTED_WHERE } from "@/lib/catalog-visibility";
 import { db } from "@/lib/db";
 import { toCourseCardData, toProjectCardData } from "@/lib/ui/catalog-card";
 import type { Prisma } from "@/generated/prisma/client";
@@ -140,8 +141,7 @@ export function asProjectTier(value?: string): (typeof PROJECT_TIERS)[number] | 
 const getBrowseCourses = unstable_cache(
   async (category?: string, level?: string) => {
     const where: Prisma.CourseWhereInput = {
-      status: "PUBLISHED",
-      visibility: "MARKETPLACE",
+      ...LISTED_WHERE,
       kind: "COURSE",
     };
     if (category) where.category = { slug: category };
@@ -162,8 +162,7 @@ export async function getCourseCatalog(filters: {
   if (!q) return getBrowseCourses(category, level);
 
   const where: Prisma.CourseWhereInput = {
-    status: "PUBLISHED",
-    visibility: "MARKETPLACE",
+    ...LISTED_WHERE,
     kind: "COURSE",
     id: { in: await searchPublishedCourseIds(q) },
   };
@@ -202,8 +201,7 @@ async function fetchProjectEntries(
 const getBrowseProjects = unstable_cache(
   async (tier?: string, category?: string) => {
     const where: Prisma.ProjectWhereInput = {
-      status: "PUBLISHED",
-      visibility: "MARKETPLACE",
+      ...LISTED_WHERE,
     };
     const validTier = asProjectTier(tier);
     if (validTier) where.tier = validTier;
@@ -223,8 +221,7 @@ export async function getProjectCatalog(filters: {
   if (!q) return getBrowseProjects(tier, category);
 
   const where: Prisma.ProjectWhereInput = {
-    status: "PUBLISHED",
-    visibility: "MARKETPLACE",
+    ...LISTED_WHERE,
     id: { in: await searchPublishedProjectIds(q) },
   };
   const validTier = asProjectTier(tier);

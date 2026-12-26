@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { ROSTER_MAX_ROWS } from "@/lib/validation/enterprise";
 
 export function RosterImportForm({
   tenantSlug,
@@ -85,8 +86,8 @@ export function RosterImportForm({
             {isPending ? "Importing…" : "Import"}
           </Button>
           <p className="text-xs text-muted-foreground">
-            Re-imports are idempotent. Invitees get an email; their seat
-            activates on first verified sign-in.
+            Up to {ROSTER_MAX_ROWS} people per file; importing the same file again changes
+            nothing. Each person gets an email, and their seat activates when they accept.
           </p>
         </form>
       </DialogContent>

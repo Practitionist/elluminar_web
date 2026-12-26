@@ -7,7 +7,7 @@ last-reviewed: 2026-12-26
 
 # Async and reliability
 
-**Status:** describes `dev` after pull request #93 (2026-11-11) and the hardening follow-ups
+**Status:** describes `dev` after pull request old#93 (2026-11-11) and the hardening follow-ups
 after it. Decision:
 [ADR 0007](../decisions/0007-postgres-as-the-queue.md). Both jobs are Vercel Schedules, declared in
 `vercel.ts`; they run on production and not on previews.

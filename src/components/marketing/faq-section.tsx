@@ -9,17 +9,17 @@ const faqs = [
   {
     question: "What is elluminar?",
     answer:
-      "elluminar is a marketplace where independent technical creators teach courses and live cohorts, and real mentors review your projects. You buy exactly what you need — a single course or a single project — and your portfolio carries verifiable proof of work, not just certificates.",
+      "elluminar is a marketplace where independent technical creators publish courses and live cohorts, and mentors review projects. You can buy a single course or a single project. Passing a project gives you a credential with its own public page.",
   },
   {
     question: "Do I have to buy a bundle or subscription?",
     answer:
-      "No. Everything is à la carte, always. One cart for exactly what you need, with a clear 14-day refund window. Memberships exist for breadth and guided support, but they never gate a single purchase.",
+      "No. Every published course and project can be bought on its own. Memberships are optional and not on sale yet.",
   },
   {
     question: "How do mentor-reviewed projects work?",
     answer:
-      "Each project is scoped at take-home-assessment scale with rubric-graded checkpoints. You submit your work, a real mentor reviews it, and you go through revision loops until you meet the bar. Completing a project earns a verifiable credential.",
+      "Each project has milestones with rubric-graded checkpoints. You hand in your work, a mentor reviews it and may ask for changes, and then gives a final verdict. Passing earns a credential anyone can check. Capstone and Flagship projects also end with a live defense call; that step is planned, so those credentials can't be issued yet.",
   },
   {
     question: "What does membership cost?",
@@ -53,8 +53,7 @@ export function FAQSection() {
                   </span>
                 </h2>
                 <p className="text-muted-foreground text-lg">
-                  Wondering how elluminar works? Our FAQ section has all the
-                  answers you need!
+                  How elluminar works today.
                 </p>
               </div>
               <Button
@@ -62,7 +61,7 @@ export function FAQSection() {
                 size="lg"
                 className="rounded-full gap-2 glow-primary transition-all duration-300 group"
               >
-                Get Started Free
+                Create an account
                 <ArrowRight className="h-5 w-5 group-hover:translate-x-1 transition-transform" />
               </Button>
             </div>

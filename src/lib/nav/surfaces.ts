@@ -1,9 +1,9 @@
-import { isPlatformAdmin as isAdminRole } from "@/lib/auth/roles";
 import "server-only";
 
 import { cache } from "react";
 
 import type { ShellUser, Surface } from "@/components/dashboard/types";
+import { hasOrgRole, isPlatformAdmin as isAdminRole } from "@/lib/auth/roles";
 import { db } from "@/lib/db";
 
 type SessionLike = { user: { id: string; role?: string | null } };
@@ -24,11 +24,18 @@ export const getAccessibleSurfaces = cache(
 
     const tenants = await db.organization.findMany({
       where: { memberships: { some: { userId, status: "ACTIVE" } } },
-      select: { slug: true, type: true },
+      select: {
+        slug: true,
+        type: true,
+        memberships: { where: { userId, status: "ACTIVE" }, select: { role: true } },
+      },
     });
     const hasCreator = tenants.some((t) => t.type === "CREATOR");
     let orgTenant: { slug: string } | undefined = tenants.find(
-      (t) => t.type === "ENTERPRISE" || t.type === "UNIVERSITY",
+      (t) =>
+        (t.type === "ENTERPRISE" || t.type === "UNIVERSITY") &&
+        // Learners hold a plain membership; the portal is for the people who run it.
+        hasOrgRole(t.memberships[0]?.role, ["OWNER", "ADMIN"]),
     );
 
     const mentor = await db.mentorProfile.findUnique({

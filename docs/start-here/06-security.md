@@ -7,7 +7,7 @@ last-reviewed: 2026-12-26
 
 # Security
 
-**Status:** as of 2026-11-11, after pull request #93 and the hardening follow-ups after it, plus
+**Status:** as of 2026-11-11, after pull request old#93 and the hardening follow-ups after it, plus
 the schema-rewrite pull request where marked. This page records trust boundaries, what is still
 open, and what was found and closed.
 
@@ -71,7 +71,7 @@ and counted in the same Redis (`src/lib/auth/rate-limit-storage.ts`).
 - **Database.** Every connection that is not to this machine uses TLS. The server's certificate
   is verified only when `DATABASE_CA_CERT` is set.
 
-## Closed after pull request #93 (hardening follow-ups)
+## Closed after pull request old#93 (hardening follow-ups)
 
 | Finding | How it is held closed |
 |---|---|
@@ -86,7 +86,7 @@ and counted in the same Redis (`src/lib/auth/rate-limit-storage.ts`).
 The seed never set passwords: it creates demo tenants and users (on reserved `.test`
 addresses) without credentials. An earlier version of this page said otherwise.
 
-## Closed on 2026-11-11 (pull request #93)
+## Closed on 2026-11-11 (pull request old#93)
 
 | Finding | How it is held closed |
 |---|---|
@@ -104,8 +104,8 @@ addresses) without credentials. An earlier version of this page said otherwise.
 
 The landing page used to render invented testimonials, statistics, a mentor wall and success
 stories (named people, employers, salary jumps, review counts). None is rendered since pull
-request #93, the component files have since been deleted, and none may return until bound to
-real, consented data (issue #37).
+request old#93, the component files have since been deleted, and none may return until bound to
+real, consented data (issue old#37).
 
 ## Secrets
 
@@ -120,10 +120,10 @@ real, consented data (issue #37).
 - The schema is built for anonymising a user rather than deleting them (`User.anonymizedAt` today; `User.erasedAt` and `pseudonymousId` in the schema-rewrite pull request), so
   invoices and ledger entries survive for the statutory retention period. **Nothing implements
   it yet:** no action or job sets that column. Until it exists, erasure and export requests are
-  handled by hand, as the privacy page says (issue #24).
+  handled by hand, as the privacy page says (issue old#24).
 - India's Digital Personal Data Protection Rules were notified in November 2025. The main
   obligations (notice, security safeguards, breach intimation, erasure, data-principal rights)
-  apply from about 13 May 2027. Export and erasure tooling is issue #24. The policy register
+  apply from about 13 May 2027. Export and erasure tooling is issue old#24. The policy register
   is kept in Notion (Elluminar / Legal, Tax & Compliance).
 ## Environments
 

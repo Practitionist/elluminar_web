@@ -34,7 +34,7 @@ SDK, `^2.9.6` in `package.json`).
    characters and unique per order ([orders](https://razorpay.com/docs/api/orders/create/)). Here:
    `receipt` is our order id (a cuid).
 8. **Amounts are integer paise**; the minimum order is ₹1 (100 paise). Here: `Number(amountMinor)`
-   at the call only. Zero-price orders cannot be checked out (issue #58).
+   at the call only. Zero-price orders cannot be checked out (issue old#58).
 9. **Uncaptured-payment expiry**: Razorpay's pages disagree (3 days on the payment life-cycle page,
    5 days on the capture-settings API page). This repo sets no capture options, so the account's
    dashboard setting applies.

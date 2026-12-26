@@ -1,6 +1,7 @@
 import type { MetadataRoute } from "next";
 
 import { env } from "@/env";
+import { LISTED_WHERE } from "@/lib/catalog-visibility";
 import { db } from "@/lib/db";
 
 // Served on demand: the sitemap needs the DB, which isn't available when CI
@@ -12,12 +13,12 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
 
   const [courses, projects, organizations] = await Promise.all([
     db.course.findMany({
-      where: { status: "PUBLISHED", visibility: "MARKETPLACE" },
+      where: LISTED_WHERE,
       select: { slug: true, updatedAt: true, organization: { select: { slug: true } } },
       take: 5000,
     }),
     db.project.findMany({
-      where: { status: "PUBLISHED", visibility: "MARKETPLACE" },
+      where: LISTED_WHERE,
       select: { slug: true, updatedAt: true, organization: { select: { slug: true } } },
       take: 5000,
     }),

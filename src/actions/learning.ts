@@ -16,11 +16,18 @@ import { STORAGE_BUCKETS } from "@/lib/storage";
 import { ActionError, authActionClient } from "@/lib/safe-action";
 import { submitAssignmentSchema } from "@/lib/validation/learning";
 
-/** Recomputes cached progress (basis points); completes the course + issues the certificate at 100%. */
+/**
+ * Recomputes cached progress (basis points); completes the course + issues the certificate at 100%.
+ *
+ * Only for an enrolment that grants access, checked again in the write itself: completing sets the
+ * status to COMPLETED, which grants access, so without the condition a late grade would hand a
+ * refunded or expired learner their course back. Such an enrolment is left exactly as it is.
+ */
 async function refreshCourseProgress(enrollmentId: string) {
-  const enrollment = await db.enrollment.findUniqueOrThrow({
-    where: { id: enrollmentId },
+  const enrollment = await db.enrollment.findFirst({
+    where: { id: enrollmentId, ...accessGrantingEnrollmentWhere() },
   });
+  if (!enrollment) return 0;
   const [totalLessons, completed] = await Promise.all([
     db.lesson.count({ where: { courseId: enrollment.courseId } }),
     // Only this course's lessons count: a progress row for a lesson of another
@@ -32,18 +39,18 @@ async function refreshCourseProgress(enrollmentId: string) {
   const progressBps = totalLessons === 0 ? 0 : Math.round((completed * 10000) / totalLessons);
   const isComplete = totalLessons > 0 && completed >= totalLessons;
 
-  await db.enrollment.update({
-    where: { id: enrollmentId },
+  const completes = isComplete && !enrollment.completedAt;
+  const { count } = await db.enrollment.updateMany({
+    where: { id: enrollmentId, ...accessGrantingEnrollmentWhere() },
     data: {
       progressBps,
       lastActivityAt: new Date(),
-      ...(isComplete && !enrollment.completedAt
-        ? { completedAt: new Date(), status: "COMPLETED" }
-        : {}),
+      ...(completes ? { completedAt: new Date(), status: "COMPLETED" as const } : {}),
     },
   });
+  if (count !== 1) return enrollment.progressBps;
 
-  if (isComplete && !enrollment.completedAt) {
+  if (completes) {
     await issueCourseCredentialIfEarned(enrollmentId);
     // Program rollup: a completed course may complete a program.
     const { rollupCourseCompletion } = await import(
@@ -527,7 +534,14 @@ export const gradeAssignmentSubmission = authActionClient
     });
     if (transitioned === 0) throw new ActionError("This submission was already graded.");
 
-    if (!parsedInput.requestResubmission) {
+    // The grade is recorded either way; it counts as progress only while the enrolment still
+    // grants access (it may have been refunded or have expired since the work was handed in).
+    const enrolled =
+      !parsedInput.requestResubmission &&
+      (await db.enrollment.count({
+        where: { id: submission.enrollmentId, ...accessGrantingEnrollmentWhere() },
+      })) === 1;
+    if (enrolled) {
       await db.lessonProgress.upsert({
         where: {
           enrollmentId_lessonId: {

@@ -7,6 +7,7 @@ import {
   SectionEyebrow,
   SectionHeading,
 } from "@/components/shared";
+import { NothingPublished } from "@/components/catalog/nothing-published";
 import { Input } from "@/components/ui/input";
 import { getCatalogCategories, getProjectCatalog } from "@/lib/catalog";
 import { cn } from "@/lib/utils";
@@ -53,8 +54,8 @@ export default async function ProjectsCatalogPage({
             Projects that read like real tickets
           </SectionHeading>
           <p className="max-w-2xl text-muted-foreground">
-            Take-home-assessment-scale briefs, rubric-graded by real mentors.
-            Buy one project — no bootcamp commitment.
+            Open-ended briefs with milestones, scored against a rubric by a
+            mentor. Buy one project at a time.
           </p>
         </div>
         <form className="w-full max-w-sm" action="/projects">
@@ -85,7 +86,14 @@ export default async function ProjectsCatalogPage({
       </div>
 
       {projects.length === 0 ? (
-        <p className="mt-12 text-muted-foreground">No projects match.</p>
+        filtered ? (
+          <p className="mt-12 text-muted-foreground">No projects match — try another search.</p>
+        ) : (
+          <NothingPublished
+            title="Nothing published yet"
+            body="No project is on sale at the moment. New projects appear here as soon as one is published."
+          />
+        )
       ) : filtered ? (
         <div className="mt-8 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
           {projects.map((project) => (
@@ -94,7 +102,7 @@ export default async function ProjectsCatalogPage({
         </div>
       ) : (
         <div className="mt-10 space-y-10">
-          <CarouselRow title="Most purchased">
+          <CarouselRow title="Projects">
             {projects.slice(0, 12).map((project) => (
               <CarouselItem key={project.card.href}>
                 <ProjectCard project={project.card} />

@@ -2,7 +2,7 @@
 title: Tenancy and authorisation
 type: explanation
 status: live
-last-reviewed: 2026-11-11
+last-reviewed: 2026-12-26
 ---
 
 # Tenancy and authorisation
@@ -11,8 +11,7 @@ last-reviewed: 2026-11-11
 [ADR 0015](../decisions/0015-organization-and-typed-membership.md)). It replaces the earlier
 description of a better-auth organisation paired with a `Tenant` row. Decisions:
 [ADR 0004](../decisions/0004-tenant-isolation.md), [ADR 0005](../decisions/0005-authorisation-policy.md),
-both amended by ADR 0015. The session-cookie section at the end describes `src/lib/auth/index.ts`
-as it is today; a later authentication pull request changes it.
+both amended by ADR 0015.
 
 ## Model
 
@@ -95,11 +94,11 @@ Platform admins pass every membership, surface and status check.
 Every organisation, membership and invitation write goes through our own code. Better-auth's
 organisation and SSO plugins are removed (ADR 0015), so there is no vendor endpoint under
 `/api/auth/*` that can create an organisation or add a member. SSO is planned again on typed
-organisations in issue #97; nothing of it exists today.
+organisations (old#97); nothing of it exists today.
 
 **Creating an organisation** is `createOrganizationWithOwner` in `src/lib/auth/organizations.ts`.
-It inserts the `Organization` and the creator's OWNER `Membership` in one statement, so an
-organisation never exists without an owner. Non-staff users may own at most
+It inserts the `Organization`, the creator's OWNER `Membership` and the audit row in one
+transaction, so an organisation never exists without an owner. Non-staff users may own at most
 `OWNED_ORGANIZATION_LIMIT` (3) organisations; a taken slug is caught as a unique violation
 (`slug-taken`). It has three callers:
 
@@ -130,9 +129,34 @@ transaction rolls back, claim included (`already-member`).
 
 Callers: `inviteMember` and `acceptInvitation` in `src/actions/tenant.ts` (studio invitations
 are offered only to ADMIN, INSTRUCTOR and MEMBER; nobody invites an OWNER through the form),
-`adminCreateEnterpriseTenant` (OWNER), and the roster actions in `src/actions/roster.ts`, which
-send MEMBER invitations to newly seated learners as a notification only, because the seat itself
-is matched by verified email at sign-in.
+`adminCreateEnterpriseTenant` (OWNER), and the roster actions in `src/actions/roster.ts` (MEMBER).
+
+**Limits.** Inviting and importing need an APPROVED organisation. They are rate limited per user
+and per organisation, and an organisation (and an inviter) may create at most `INVITATIONS_PER_DAY`
+invitations in 24 hours. That cap is counted from the invitation rows, so it holds without Redis.
+A roster import needs an ACTIVE licence, takes `ROSTER_MAX_ROWS` rows, never exceeds the licence's
+seats, and sends its mail after the response in small batches
+(`src/lib/enterprise/invitation-mail.ts`).
+
+**Managing the team** is owner-only: `src/actions/members.ts` removes a member, changes a role, and
+cancels or resends an invitation, for studio and org alike. Every change that could remove an OWNER
+takes the organisation's row lock and is refused when no other active OWNER is left. Removing a
+member also revokes their licence seats. Resending replaces the token, so the old link stops working.
+
+## Seats need consent
+
+Typing somebody's address reserves a seat (`INVITED`); it never activates an account or creates a
+membership. The answer and the roster are the same whether or not the address has an account, and
+show nothing but the address until the person accepts.
+
+A seat becomes `ACTIVATED` in `activateSeatsForUser` (`src/lib/enterprise/roster.ts`) when all of
+these hold: the user's email is verified and matches, they are an ACTIVE member of the organisation
+(which takes accepting its invitation), the organisation is APPROVED, and the licence is ACTIVE and
+in its window. Whichever comes last triggers it: acceptance, the licence payment or activation, a
+sign-in, or opening `/learn`. It is safe to call at any time.
+
+A membership that ended (`REMOVED`) is not consent. A person whose seat was revoked must accept a
+new invitation. `tests/integration/org-access.test.ts` holds these cases.
 
 ## The ownership rule
 
@@ -188,8 +212,11 @@ transaction-mode pooler.
 - **Organisation status is a capability requirement**, not a blanket gate (`tenantStatusDenial`
   in `src/lib/auth/tenant-access.ts`). APPLIED and IN_REVIEW organisations may draft (the layouts
   show them a banner on purpose). SUSPENDED and CLOSED organisations are blocked from everything.
-  A capability that needs the platform's approval passes `requireApproved`; today that is minting
-  coupons (`createTenantCoupon` in `src/actions/ops.ts`). Buying is gated separately: only
+  A capability that needs the platform's approval passes `requireApproved`: minting coupons
+  (`createTenantCoupon` in `src/actions/ops.ts`), and in the org portal every licence, roster,
+  programme and invitation action. A licence of an unapproved organisation cannot be activated,
+  not even by staff. Only APPROVED organisations have a storefront and appear in the catalogue
+  (`src/lib/catalog-visibility.ts`). Buying is gated separately: only
   published, non-private items from APPROVED organisations can be sold
   (`src/lib/commerce/pricing.ts`). Platform admins are never blocked, so they can open a
   suspended organisation.
@@ -198,8 +225,13 @@ transaction-mode pooler.
 - **Every page calls its own guard.** Admin pages call `requirePlatformAdmin()`; studio and org
   pages pass the role list they need.
 - **`isPlatformAdmin` is the only admin predicate**, including in `adminActionClient`.
+- **Administrative changes are audited in the same transaction**, through `writeAudit` in
+  `src/lib/audit.ts`, which accepts only a transaction client.
+- **A licensed programme's items are frozen** (`src/lib/enterprise/program-freeze.ts`): they can't
+  change while a licence for it is ACTIVE or is a draft that has taken money, or an organisation
+  could pay for one course and add the rest of the marketplace. Platform staff can, with an audit row.
 
-## Gaps closed after pull request #93 (hardening follow-ups)
+## Gaps closed after pull request old#93 (hardening follow-ups)
 
 Each is held by a case in `tests/integration/state-gaps.test.ts`.
 
@@ -235,7 +267,7 @@ Each is held by a case in `tests/integration/state-gaps.test.ts`.
    unique index `project_reviews_one_terminal_verdict_key` allows one PASS or FAIL per instance
    and review kind.
 
-## Gaps closed on 2026-11-11 (pull request #93)
+## Gaps closed on 2026-11-11 (pull request old#93)
 
 Kept so that anyone who finds a remnant of the old behaviour recognises it.
 
@@ -267,7 +299,7 @@ Describes `src/lib/auth/index.ts` today.
   from a Google profile is cleaned instead of refused.
 - The configured plugins are `admin` (default role USER, admin role ADMIN), `twoFactor` and
   `nextCookies`. There is no organisation or SSO plugin; `src/lib/auth/client.ts` mirrors this.
-- Every sign-in runs the seat auto-match (`activateSeatsForUser`) for verified emails; a failure
-  there is logged and never blocks sign-in.
+- Every sign-in runs `activateSeatsForUser` (see "Seats need consent"); a failure there is logged
+  and never blocks sign-in.
 - `DEV_DISABLE_AUTH=true` impersonates a seeded admin (`getSession` in `src/lib/auth/session.ts`).
   It is ignored when `NODE_ENV` is `production`.

@@ -2,20 +2,21 @@ import type { Metadata } from "next";
 import { CheckCircle2, FileText, HelpCircle, Play } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { cache } from "react";
 
 import { AddToCartButton } from "@/components/catalog/add-to-cart-button";
 import { GradientThumb, Pill } from "@/components/shared";
+import { canOpenItem } from "@/lib/catalog-visibility";
 import { db } from "@/lib/db";
 import { priceDisplay } from "@/lib/ui/price";
 import { cn } from "@/lib/utils";
 
-async function loadCourse(tenantSlug: string, courseSlug: string) {
-  const organization = await db.organization.findUnique({ where: { slug: tenantSlug } });
-  if (!organization) return null;
+/** The course, or null unless this visitor may open it. Shared by the page and its metadata. */
+const loadCourse = cache(async (tenantSlug: string, courseSlug: string) => {
   const course = await db.course.findFirst({
-    where: { organizationId: organization.id, slug: courseSlug },
+    where: { organization: { slug: tenantSlug }, slug: courseSlug, status: "PUBLISHED" },
     include: {
-      organization: { select: { slug: true, displayName: true } },
+      organization: { select: { slug: true, displayName: true, status: true } },
       category: true,
       sections: {
         orderBy: { position: "asc" },
@@ -34,9 +35,9 @@ async function loadCourse(tenantSlug: string, courseSlug: string) {
       },
     },
   });
-  if (!course || course.status !== "PUBLISHED") return null;
+  if (!course || !(await canOpenItem("COURSE", course))) return null;
   return course;
-}
+});
 
 export async function generateMetadata({
   params,
@@ -198,8 +199,13 @@ export default async function CourseDetailPage({
                   />
                 ) : null}
                 <p className="text-xs text-muted-foreground">
-                  14-day refund window, no questions asked. Certificate on
-                  completion.
+                  {course.refundWindowDays > 0
+                    ? `Refundable for ${course.refundWindowDays} days after purchase, until you have completed more than 30% of the course.`
+                    : "Not refundable."}
+                  {course.certificateEnabled ? " Certificate on completion." : ""}{" "}
+                  <Link href="/refund-policy" className="underline underline-offset-4">
+                    Refund policy
+                  </Link>
                 </p>
               </div>
             </div>

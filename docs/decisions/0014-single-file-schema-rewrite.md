@@ -1,9 +1,9 @@
 # ADR 0014: One schema file, rewritten from scratch, with a clean baseline migration
 
-- **Status**: Accepted on 2026-11-11 by the owner. Not yet landed; it lands with the schema-rewrite pull request, which carries the `schema-approved` label. Supersedes [0009](0009-schema-freeze-stays.md).
+- **Status**: Accepted on 2026-11-11 by the owner. Landed with the schema rewrite. Clarified on 2026-12-26: the schema is frozen from the first real customer data, so until then the baseline may still be corrected in place. Supersedes [0009](0009-schema-freeze-stays.md).
 - **Date**: 2026-11-11
 - **Author**: Platform engineering
-- **Related**: [Data model](../start-here/02-data-model.md), [0015](0015-organization-and-typed-membership.md), [0016](0016-double-entry-ledger.md), [0017](0017-new-supabase-project.md), issue #43
+- **Related**: [Data model](../start-here/02-data-model.md), [0015](0015-organization-and-typed-membership.md), [0016](0016-double-entry-ledger.md), [0017](0017-new-supabase-project.md), issue old#43
 
 ## Context
 
@@ -31,7 +31,7 @@ Replace the multi-file schema with one file, `prisma/schema.prisma`, applied by 
 - Money is `BigInt` minor units in `*Minor` columns plus a currency code; rates and scores are `Int` basis points in `*Bps` columns.
 - Money, ledger, credential and audit edges are `ON DELETE RESTRICT`. Users are anonymised (`User.erasedAt`), never deleted.
 
-**Pruning rule: a table is added in the pull request that first writes it.** The rewrite keeps 85 models (down from 111) and 88 enums. It drops the 34 unused models, plus gamification (`XpEvent`, `UserStreak`, `Badge`, `UserBadge`; reopened as issue #102), Better Auth's team and role tables, `PayoutAccount` and `MentorAvailabilityWindow`. The last two return, with their columns, in the pull request that first writes them (first-payout KYC and mentor scheduling). Code that read `Tenant.payoutDetails` or `MentorProfile.availability` drops those reads.
+**Pruning rule: a table is added in the pull request that first writes it.** The rewrite keeps 85 models (down from 111) and 88 enums. It drops the 34 unused models, plus gamification (`XpEvent`, `UserStreak`, `Badge`, `UserBadge`; reopened as issue old#102), Better Auth's team and role tables, `PayoutAccount` and `MentorAvailabilityWindow`. The last two return, with their columns, in the pull request that first writes them (first-payout KYC and mentor scheduling). Code that read `Tenant.payoutDetails` or `MentorProfile.availability` drops those reads.
 
 **What lives where.** Everything Prisma can express, including partial unique indexes, is in `prisma/schema.prisma`. Everything it cannot (CHECK constraints, expression uniques such as `lower(email)`, `NULLS NOT DISTINCT`, full-text GIN indexes, the ledger triggers, row-level security) is in the "Hand-written invariants" section of the same migration file. `tests/integration/schema.test.ts` asserts the hand-written part against a real Postgres.
 

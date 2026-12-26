@@ -1,6 +1,6 @@
 # ADR 0007: Postgres is the queue; webhooks process inline
 
-- **Status**: Accepted on 2026-11-11 by the owner. Landed in pull request #93, including the sweeper.
+- **Status**: Accepted on 2026-11-11 by the owner. Landed in pull request old#93, including the sweeper.
 - **Date**: 2026-11-11
 - **Author**: Platform engineering
 - **Related**: [Async and reliability](../start-here/05-async-and-reliability.md)

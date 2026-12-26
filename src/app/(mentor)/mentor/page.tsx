@@ -146,7 +146,7 @@ export default async function MentorDashboardPage() {
                           dateStyle: "medium",
                           timeStyle: "short",
                         })}`
-                      : "no SLA"}
+                      : "no target date"}
                   </Pill>
                 </Link>
               );

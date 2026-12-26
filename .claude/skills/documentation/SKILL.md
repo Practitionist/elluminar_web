@@ -65,7 +65,7 @@ and holds only that kind of content:
    - **Status**: Accepted on 2026-11-11 by the owner. Not yet landed; <which pull request>.
    - **Date**: 2026-11-11
    - **Author**: Platform engineering
-   - **Related**: [Commerce and ledger](../start-here/04-commerce-and-ledger.md), issue #90
+   - **Related**: [Commerce and ledger](../start-here/04-commerce-and-ledger.md), issue old#90
    ```
 
    A superseded record stays and reads `- **Status**: Superseded by [NNNN](<NNNN-slug>.md).`

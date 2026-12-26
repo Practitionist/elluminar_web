@@ -1,6 +1,6 @@
 # ADR 0008: Integration tests run against real Postgres in CI
 
-- **Status**: Accepted on 2026-11-11 by the owner. Landed in pull request #93.
+- **Status**: Accepted on 2026-11-11 by the owner. Landed in pull request old#93.
 - **Date**: 2026-11-11
 - **Author**: Platform engineering
 - **Related**: [Testing](../start-here/07-testing.md)

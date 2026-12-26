@@ -31,12 +31,14 @@ export function ProgramBuilder({
   items,
   courses,
   projects,
+  readOnly,
 }: {
   tenantSlug: string;
   programId: string;
   items: ItemRow[];
   courses: Array<{ id: string; title: string }>;
   projects: Array<{ id: string; title: string }>;
+  readOnly: boolean;
 }) {
   const [addType, setAddType] = useState<"COURSE" | "PROJECT">("COURSE");
   const [addId, setAddId] = useState("");
@@ -63,7 +65,7 @@ export function ProgramBuilder({
   return (
     <div className="space-y-4">
       {items.length === 0 ? (
-        <p className="text-sm text-muted-foreground">
+        <p className="text-muted-foreground text-sm">
           No items yet — add courses and a capstone project from the shared catalog.
         </p>
       ) : (
@@ -71,10 +73,10 @@ export function ProgramBuilder({
           {items.map((item, i) => (
             <div
               key={item.id}
-              className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border px-3 py-2"
+              className="border-border flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2"
             >
               <div className="flex min-w-0 items-center gap-2">
-                <span className="text-sm font-semibold text-muted-foreground">{i + 1}.</span>
+                <span className="text-muted-foreground text-sm font-semibold">{i + 1}.</span>
                 <Pill
                   tone={item.itemType === "COURSE" ? "primary" : "distinction"}
                   className="px-2 py-0.5 text-[10px]"
@@ -89,8 +91,9 @@ export function ProgramBuilder({
                 )}
               </div>
               <div className="flex shrink-0 items-center gap-2">
-                <span className="text-xs text-muted-foreground">unlocks after</span>
+                <span className="text-muted-foreground text-xs">unlocks after</span>
                 <Select
+                  disabled={readOnly}
                   value={item.unlockAfterItemId ?? "none"}
                   onValueChange={(v) =>
                     unlock.execute({
@@ -119,6 +122,8 @@ export function ProgramBuilder({
                   variant="ghost"
                   size="icon-sm"
                   className="rounded-full"
+                  aria-label={`Remove ${item.title}`}
+                  disabled={readOnly}
                   onClick={() => {
                     if (window.confirm("Remove this item from the program?"))
                       remove.execute({ tenantSlug, programId, itemId: item.id });
@@ -132,67 +137,66 @@ export function ProgramBuilder({
         </div>
       )}
 
-      <div className="flex flex-wrap items-end gap-3 rounded-xl border border-dashed border-border p-3">
-        <div className="space-y-1">
-          <Label className="text-xs">Type</Label>
-          <Select
-            value={addType}
-            onValueChange={(v) => {
-              setAddType((v as never) ?? "COURSE");
-              setAddId("");
-            }}
+      {readOnly ? null : (
+        <div className="border-border flex flex-wrap items-end gap-3 rounded-xl border border-dashed p-3">
+          <div className="space-y-1">
+            <Label className="text-xs">Type</Label>
+            <Select
+              value={addType}
+              onValueChange={(v) => {
+                setAddType((v as never) ?? "COURSE");
+                setAddId("");
+              }}
+            >
+              <SelectTrigger className="w-32">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="COURSE">Course</SelectItem>
+                <SelectItem value="PROJECT">Project</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="min-w-64 flex-1 space-y-1">
+            <Label className="text-xs">From the published catalog</Label>
+            <Select value={addId} onValueChange={(v) => setAddId(v ?? "")}>
+              <SelectTrigger>
+                <SelectValue placeholder="Pick an item" />
+              </SelectTrigger>
+              <SelectContent>
+                {(addType === "COURSE" ? courses : projects).map((c) => (
+                  <SelectItem key={c.id} value={c.id}>
+                    {c.title}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <label className="flex items-center gap-2 pb-2 text-sm">
+            <Checkbox checked={addRequired} onCheckedChange={(c) => setAddRequired(Boolean(c))} />
+            Required
+          </label>
+          <Button
+            disabled={!addId || add.isPending}
+            className="rounded-full"
+            onClick={() =>
+              add.execute({
+                tenantSlug,
+                programId,
+                itemType: addType,
+                courseId: addType === "COURSE" ? addId : undefined,
+                projectId: addType === "PROJECT" ? addId : undefined,
+                required: addRequired,
+              })
+            }
           >
-            <SelectTrigger className="w-32">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="COURSE">Course</SelectItem>
-              <SelectItem value="PROJECT">Project</SelectItem>
-            </SelectContent>
-          </Select>
+            {add.isPending ? "Adding…" : "Add item"}
+          </Button>
         </div>
-        <div className="min-w-64 flex-1 space-y-1">
-          <Label className="text-xs">From the published catalog</Label>
-          <Select value={addId} onValueChange={(v) => setAddId(v ?? "")}>
-            <SelectTrigger>
-              <SelectValue placeholder="Pick an item" />
-            </SelectTrigger>
-            <SelectContent>
-              {(addType === "COURSE" ? courses : projects).map((c) => (
-                <SelectItem key={c.id} value={c.id}>
-                  {c.title}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-        <label className="flex items-center gap-2 pb-2 text-sm">
-          <Checkbox
-            checked={addRequired}
-            onCheckedChange={(c) => setAddRequired(Boolean(c))}
-          />
-          Required
-        </label>
-        <Button
-          disabled={!addId || add.isPending}
-          className="rounded-full"
-          onClick={() =>
-            add.execute({
-              tenantSlug,
-              programId,
-              itemType: addType,
-              courseId: addType === "COURSE" ? addId : undefined,
-              projectId: addType === "PROJECT" ? addId : undefined,
-              required: addRequired,
-            })
-          }
-        >
-          {add.isPending ? "Adding…" : "Add item"}
-        </Button>
-      </div>
-      <p className="text-xs text-muted-foreground">
-        Project items enroll learners without mentor-level selection; mentor
-        matching for program capstones is coordinated with the platform team.
+      )}
+      <p className="text-muted-foreground text-xs">
+        Project items enroll learners without mentor-level selection; mentor matching for program
+        capstones is coordinated with the platform team.
       </p>
     </div>
   );

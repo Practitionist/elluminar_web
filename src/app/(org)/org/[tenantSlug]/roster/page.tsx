@@ -8,6 +8,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { TeamList } from "@/components/team/team-list";
 import { requireOrgTenant } from "@/lib/auth/session";
 import { db } from "@/lib/db";
 import { tenantLabels } from "@/lib/enterprise/labels";
@@ -23,13 +24,9 @@ const SEAT_STATUS_TONE: Record<SeatStatus, PillTone> = {
   REVOKED: "destructive",
 };
 
-export default async function RosterPage({
-  params,
-}: {
-  params: Promise<{ tenantSlug: string }>;
-}) {
+export default async function RosterPage({ params }: { params: Promise<{ tenantSlug: string }> }) {
   const { tenantSlug } = await params;
-  const { tenant } = await requireOrgTenant(tenantSlug, ["OWNER", "ADMIN"]);
+  const { tenant, membership } = await requireOrgTenant(tenantSlug, ["OWNER", "ADMIN"]);
   const labels = tenantLabels(tenant.type);
 
   const licenses = await db.orgLicense.findMany({
@@ -50,14 +47,14 @@ export default async function RosterPage({
         <h1 className="font-display text-2xl font-medium tracking-tight sm:text-3xl">
           {labels.members} roster
         </h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Import a CSV (email,name) per license. Seats activate automatically
-          when the invitee signs in with a verified matching email.
+        <p className="text-muted-foreground mt-1 text-sm">
+          Import a CSV (email,name) per active license. Each person gets an invitation; their seat
+          activates when they accept it with that email.
         </p>
       </div>
 
       {licenses.length === 0 ? (
-        <div className="rounded-2xl border border-border bg-card px-6 py-8 text-center text-sm text-muted-foreground">
+        <div className="border-border bg-card text-muted-foreground rounded-2xl border px-6 py-8 text-center text-sm">
           Create a license first — rosters attach to licenses.
         </div>
       ) : (
@@ -66,22 +63,24 @@ export default async function RosterPage({
           // accepted invitation is what lets the learner redeem from the pool.
           if (license.kind === "CREDIT_POOL") {
             return (
-              <div key={license.id} className="rounded-2xl border border-border bg-card p-5">
+              <div key={license.id} className="border-border bg-card rounded-2xl border p-5">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
                     <div className="text-base font-extrabold">Credit pool</div>
-                    <div className="mt-0.5 text-xs font-semibold text-muted-foreground">
+                    <div className="text-muted-foreground mt-0.5 text-xs font-semibold">
                       Invite {labels.members.toLowerCase()} · {license.status.toLowerCase()}
                     </div>
                   </div>
-                  <RosterImportForm tenantSlug={tenantSlug} licenseId={license.id} />
+                  {license.status === "ACTIVE" ? (
+                    <RosterImportForm tenantSlug={tenantSlug} licenseId={license.id} />
+                  ) : null}
                 </div>
               </div>
             );
           }
           const active = license.seatsAssigned.filter((s) => s.status !== "REVOKED");
           return (
-            <div key={license.id} className="rounded-2xl border border-border bg-card p-5">
+            <div key={license.id} className="border-border bg-card rounded-2xl border p-5">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <div className="text-base font-extrabold">
@@ -89,16 +88,17 @@ export default async function RosterPage({
                       ? `Program: ${license.program?.title ?? "—"}`
                       : "Catalog seats"}
                   </div>
-                  <div className="mt-0.5 text-xs font-semibold text-muted-foreground">
-                    {active.length} / {license.seats} seats ·{" "}
-                    {license.status.toLowerCase()}
+                  <div className="text-muted-foreground mt-0.5 text-xs font-semibold">
+                    {active.length} / {license.seats} seats · {license.status.toLowerCase()}
                   </div>
                 </div>
-                <RosterImportForm tenantSlug={tenantSlug} licenseId={license.id} />
+                {license.status === "ACTIVE" ? (
+                  <RosterImportForm tenantSlug={tenantSlug} licenseId={license.id} />
+                ) : null}
               </div>
               <div className="mt-4">
                 {license.seatsAssigned.length === 0 ? (
-                  <p className="text-sm text-muted-foreground">No seats yet — import a roster.</p>
+                  <p className="text-muted-foreground text-sm">No seats yet — import a roster.</p>
                 ) : (
                   <Table>
                     <TableHeader>
@@ -110,33 +110,37 @@ export default async function RosterPage({
                       </TableRow>
                     </TableHeader>
                     <TableBody>
-                      {license.seatsAssigned.map((seat) => (
-                        <TableRow key={seat.id}>
-                          <TableCell>
-                            <div className="font-medium">
-                              {seat.user?.name ?? seat.inviteEmail}
-                            </div>
-                            <div className="text-xs text-muted-foreground">
-                              {seat.user?.email ?? "invited — not signed up yet"}
-                            </div>
-                          </TableCell>
-                          <TableCell>
-                            <Pill tone={SEAT_STATUS_TONE[seat.status] ?? "neutral"}>
-                              {seat.status.toLowerCase()}
-                            </Pill>
-                          </TableCell>
-                          <TableCell className="text-sm text-muted-foreground">
-                            {(seat.activatedAt ?? seat.assignedAt).toLocaleDateString("en-IN", {
-                              dateStyle: "medium",
-                            })}
-                          </TableCell>
-                          <TableCell className="text-right">
-                            {seat.status !== "REVOKED" && (
-                              <SeatActionButtons tenantSlug={tenantSlug} seatId={seat.id} />
-                            )}
-                          </TableCell>
-                        </TableRow>
-                      ))}
+                      {license.seatsAssigned.map((seat) => {
+                        // Only a seat its holder took up says who they are. Before that (and
+                        // after a revoke) the roster shows the address that was typed.
+                        const holder = seat.status === "ACTIVATED" ? seat.user : null;
+                        return (
+                          <TableRow key={seat.id}>
+                            <TableCell>
+                              <div className="font-medium">{holder?.name ?? seat.inviteEmail}</div>
+                              <div className="text-muted-foreground text-xs">
+                                {holder?.email ??
+                                  (seat.status === "INVITED" ? "invitation not accepted yet" : "")}
+                              </div>
+                            </TableCell>
+                            <TableCell>
+                              <Pill tone={SEAT_STATUS_TONE[seat.status] ?? "neutral"}>
+                                {seat.status.toLowerCase()}
+                              </Pill>
+                            </TableCell>
+                            <TableCell className="text-muted-foreground text-sm">
+                              {(seat.activatedAt ?? seat.assignedAt).toLocaleDateString("en-IN", {
+                                dateStyle: "medium",
+                              })}
+                            </TableCell>
+                            <TableCell className="text-right">
+                              {seat.status !== "REVOKED" && (
+                                <SeatActionButtons tenantSlug={tenantSlug} seatId={seat.id} />
+                              )}
+                            </TableCell>
+                          </TableRow>
+                        );
+                      })}
                     </TableBody>
                   </Table>
                 )}
@@ -145,6 +149,23 @@ export default async function RosterPage({
           );
         })
       )}
+
+      <section className="space-y-3">
+        <div>
+          <h2 className="font-display text-xl font-medium tracking-tight">
+            People and invitations
+          </h2>
+          <p className="text-muted-foreground mt-1 text-sm">
+            Everyone who has joined {tenant.displayName}, and invitations still waiting. Only owners
+            can change roles, remove people, or resend and cancel invitations.
+          </p>
+        </div>
+        <TeamList
+          organizationId={tenant.id}
+          tenantSlug={tenantSlug}
+          viewerRole={membership?.role ?? null}
+        />
+      </section>
     </div>
   );
 }

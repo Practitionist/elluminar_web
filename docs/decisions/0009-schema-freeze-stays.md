@@ -3,13 +3,13 @@
 - **Status**: Superseded by [0014](0014-single-file-schema-rewrite.md). It was accepted on 2026-11-11 by the owner. The freeze it kept now resumes after the `0_init` baseline, as additive-only changes.
 - **Date**: 2026-11-11
 - **Author**: Platform engineering
-- **Related**: [Data model](../start-here/02-data-model.md), issue #43
+- **Related**: [Data model](../start-here/02-data-model.md), issue old#43
 - **Superseded by**: [0014](0014-single-file-schema-rewrite.md)
 
 ## Context
 
 The schema has 111 models, 34 of them unused by application code. CI blocks any change under
-`prisma/` without the `schema-approved` label (issue #43). The correctness work needs a few
+`prisma/` without the `schema-approved` label (issue old#43). The correctness work needs a few
 constraints.
 
 ## Decision

@@ -5,31 +5,32 @@ import { BRAND } from "@/lib/brand";
 
 export const metadata = {
   title: "Refund & Cancellation Policy",
-  description: `14-day guarded refund policy for ${BRAND.name} purchases.`,
+  description: `When a ${BRAND.name} purchase can be refunded, and how to ask.`,
 };
 
 export default function RefundPolicyPage() {
   return (
     <LegalShell
       title="Refund & Cancellation Policy"
-      effectiveDate="17 July 2026"
+      effectiveDate="26 December 2026"
     >
       <LegalSection heading="The short version">
         <p>
-          Most purchases have a <strong>14-day refund window</strong> from the
-          date of purchase. The window is guarded: it closes early once you
-          have consumed a meaningful part of what you bought. Refunds are
-          issued to the original payment method, with a GST credit note.
+          Courses and cohort seats have a refund window that starts on the day
+          of purchase: <strong>14 days</strong>, unless the course page gives a
+          different number. It closes early once you have used a meaningful part
+          of what you bought. Projects are refundable until your mentor kickoff
+          is scheduled. A refund is for the whole item, goes to the original payment
+          method, and comes with a GST credit note.
         </p>
       </LegalSection>
 
       <LegalSection heading="Courses (self-paced)">
         <ul>
-          <li>Refundable within 14 days of purchase.</li>
+          <li>Refundable within the refund window.</li>
           <li>
-            Not refundable once <strong>more than 30%</strong> of the course is
-            completed, or once a certificate has been issued — whichever comes
-            first.
+            Not refundable once <strong>more than 30%</strong> of the lessons
+            are completed.
           </li>
         </ul>
       </LegalSection>
@@ -37,12 +38,13 @@ export default function RefundPolicyPage() {
       <LegalSection heading="Cohort seats (live programs)">
         <ul>
           <li>
-            Refundable within 14 days of purchase, and only{" "}
-            <strong>until the cohort starts</strong>.
+            Refundable within the refund window, and only{" "}
+            <strong>until the cohort starts</strong>. The 30% rule applies here
+            too.
           </li>
           <li>
-            If we cancel or materially reschedule a cohort, you receive a full
-            refund regardless of the window.
+            If a cohort is cancelled or moved, no refund is made automatically.
+            Write to us and we will handle it by hand.
           </li>
         </ul>
       </LegalSection>
@@ -50,12 +52,12 @@ export default function RefundPolicyPage() {
       <LegalSection heading="Mentor-guided projects">
         <ul>
           <li>
-            Refundable within 14 days of purchase, and only{" "}
-            <strong>before your mentor kickoff</strong> takes place.
+            Refundable until <strong>a mentor is assigned and your kickoff
+            is scheduled</strong>, however long ago you bought it.
           </li>
           <li>
-            After kickoff, mentor time has been committed on your behalf and
-            the purchase is non-refundable.
+            From that moment mentor time is committed to you, and the purchase is
+            no longer refundable, even if the kickoff call is still ahead.
           </li>
         </ul>
       </LegalSection>
@@ -64,13 +66,12 @@ export default function RefundPolicyPage() {
         <ul>
           <li>
             Cancel anytime from billing settings; access continues until the
-            end of the paid period. Renewals are not refunded once charged —
-            cancel before your renewal date.
+            end of the paid period. Cancel before your renewal date to avoid the
+            next charge.
           </li>
           <li>
-            A first-time subscription charge is refundable within 14 days if
-            you have not consumed subscription benefits (credits used,
-            cohort seats claimed, or more than 30% of any included course).
+            Subscription charges, the first one included, have no refund request
+            in your dashboard. If you were charged by mistake, write to us.
           </li>
         </ul>
       </LegalSection>
@@ -78,11 +79,10 @@ export default function RefundPolicyPage() {
       <LegalSection heading="How to request a refund">
         <p>
           Go to <strong>Orders → Request refund</strong> in your dashboard —
-          eligibility is checked automatically against the rules above. Our
-          team reviews requests within 3 business days. Approved refunds are
-          returned to your original payment method, typically within 5–7
-          business days depending on your bank, along with a credit note
-          against the original tax invoice.
+          the rules above are checked when you ask, and then a person reviews the
+          request. Approved refunds go back to your original payment method,
+          typically within 5–7 business days depending on your bank, with a
+          credit note against the original tax invoice.
         </p>
       </LegalSection>
 

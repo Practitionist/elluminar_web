@@ -43,7 +43,7 @@ the owner. Prisma model names are the table names here (`"WebhookEvent"`, `"Paym
 ## 4. Refund marked PROCESSED, then `refund.failed`
 
 Access is restored automatically. The ledger clawback and the credit note are not reversed; a
-Sentry error names the refund for manual reconciliation (issue #45).
+Sentry error names the refund for manual reconciliation (issue old#45).
 
 ## 5. Subscription not active
 

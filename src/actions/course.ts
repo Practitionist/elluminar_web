@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 
+import { writeAudit } from "@/lib/audit";
 import { amountInputToMinor } from "@/lib/commerce/amounts";
 import { saveListPrice } from "@/lib/commerce/list-price";
 import { db } from "@/lib/db";
@@ -421,28 +422,27 @@ export const reviewCourse = adminActionClient
   .action(async ({ parsedInput, ctx }) => {
     const course = await db.course.findUnique({ where: { id: parsedInput.courseId } });
     if (!course) throw new ActionError("Course not found.");
-    await db.course.update({
-      where: { id: course.id },
-      data: {
-        status: parsedInput.decision,
-        publishedAt: parsedInput.decision === "PUBLISHED" ? new Date() : course.publishedAt,
-      },
-    });
-    await db.auditLog.create({
-      data: {
+    await db.$transaction(async (tx) => {
+      const { count } = await tx.course.updateMany({
+        where: { id: course.id, status: course.status },
+        data: {
+          status: parsedInput.decision,
+          publishedAt: parsedInput.decision === "PUBLISHED" ? new Date() : course.publishedAt,
+        },
+      });
+      if (count !== 1) throw new ActionError("The course changed meanwhile. Reload and retry.");
+      await writeAudit(tx, {
         actorUserId: ctx.session.user.id,
         actorKind: "ADMIN",
         organizationId: course.organizationId,
         action: `course.review.${parsedInput.decision.toLowerCase()}`,
         entityType: "Course",
         entityId: course.id,
-        changes: {
-          create: [
-            { field: "decision", after: parsedInput.decision },
-            ...(parsedInput.note ? [{ field: "note", after: parsedInput.note }] : []),
-          ],
-        },
-      },
+        changes: [
+          { field: "status", before: course.status, after: parsedInput.decision },
+          ...(parsedInput.note ? [{ field: "note", after: parsedInput.note }] : []),
+        ],
+      });
     });
     revalidatePath("/admin/moderation");
     return { ok: true };

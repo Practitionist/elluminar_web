@@ -3,15 +3,27 @@ import "server-only";
 import { db } from "@/lib/db";
 import { isStorageConfigured, STORAGE_BUCKETS, uploadBufferAsAsset } from "@/lib/storage";
 
-/** Minimal CSV escaping (quotes + commas + newlines). */
-function csvEscape(value: unknown): string {
+/** Minimal CSV escaping (quotes, commas, and both line-break characters). */
+export function csvEscape(value: unknown): string {
   const s = String(value ?? "");
   // Neutralize formula/DDE injection (=, +, -, @, tab/CR starters) — learner
   // names are attacker-controlled and org admins open these in Excel/Sheets.
   const neutralized = /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
-  return /[",\n]/.test(neutralized)
+  return /[",\r\n]/.test(neutralized)
     ? `"${neutralized.replace(/"/g, '""')}"`
     : neutralized;
+}
+
+/**
+ * Learning this organization paid for. A programme also links a course the learner already owned
+ * (`fanout.ts`, adopt-don't-duplicate); how they do in something they bought themselves is not
+ * their employer's data, so reports leave those rows out.
+ */
+export function licenceFundedWhere(organizationId: string) {
+  return {
+    source: { in: ["PROGRAM" as const, "ORG_LICENSE" as const] },
+    orgLicense: { organizationId },
+  };
 }
 
 function toCsv(headers: string[], rows: Array<Array<unknown>>): string {
@@ -44,11 +56,15 @@ export async function generateReport(reportExportId: string) {
     let csv: string;
     if (report.kind === "COMPLETION" || report.kind === "COMPLIANCE") {
       const enrollments = await db.programEnrollment.findMany({
-        where: { programCohort: { program: { organizationId: report.organizationId } } },
+        where: {
+          organizationId: report.organizationId,
+          licenseSeat: { organizationId: report.organizationId },
+        },
         include: {
           user: { select: { name: true, email: true } },
           programCohort: { include: { program: { select: { title: true } } } },
           enrollments: {
+            where: licenceFundedWhere(report.organizationId),
             include: { course: { select: { title: true } } },
           },
           projectInstances: {
@@ -79,16 +95,7 @@ export async function generateReport(reportExportId: string) {
     } else {
       // ENGAGEMENT / SKILL_GAP (v1: activity roll; skill-gap aggregates post-pilot)
       const enrollments = await db.enrollment.findMany({
-        where: {
-          OR: [
-            { orgLicense: { organizationId: report.organizationId } },
-            {
-              programEnrollment: {
-                programCohort: { program: { organizationId: report.organizationId } },
-              },
-            },
-          ],
-        },
+        where: licenceFundedWhere(report.organizationId),
         include: {
           user: { select: { name: true, email: true } },
           course: { select: { title: true } },

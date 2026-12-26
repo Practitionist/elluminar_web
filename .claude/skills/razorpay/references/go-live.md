@@ -24,7 +24,7 @@ owner's explicit approval; nothing here authorises a real charge or refund.
    Reconciliation and reports must be able to tell them apart (the provider order id carries no
    mode marker in our rows).
 3. **Legal entity.** Live keys need the real legal entity details in `src/lib/brand.ts` (issue
-   #37); invoices lack GST fields (issue #46).
+   old#37); invoices lack GST fields (issue old#46).
 4. **Expired orders still fulfil.** A capture on an EXPIRED order is honoured, so never delete
    unpaid orders or payments sooner than Razorpay can still deliver a capture (its retries run for
    24 hours).

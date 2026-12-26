@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { organizationNameSchema } from "@/lib/names";
+import { optionalHttpUrlSchema } from "@/lib/validation/url";
 
 export const slugSchema = z
   .string()
@@ -22,10 +23,10 @@ export const updateTenantSettingsSchema = z.object({
   supportEmail: z.email().optional().or(z.literal("")),
   socials: z
     .object({
-      website: z.url().optional().or(z.literal("")),
-      youtube: z.url().optional().or(z.literal("")),
-      x: z.url().optional().or(z.literal("")),
-      linkedin: z.url().optional().or(z.literal("")),
+      website: optionalHttpUrlSchema,
+      youtube: optionalHttpUrlSchema,
+      x: optionalHttpUrlSchema,
+      linkedin: optionalHttpUrlSchema,
     })
     .optional(),
 });
@@ -34,6 +35,21 @@ export const inviteMemberSchema = z.object({
   tenantSlug: slugSchema,
   email: z.email(),
   role: z.enum(["ADMIN", "INSTRUCTOR", "MEMBER"]),
+});
+
+/** Owner-only team management (`src/actions/members.ts`). */
+export const memberActionSchema = z.object({
+  tenantSlug: slugSchema,
+  membershipId: z.uuid(),
+});
+
+export const changeMemberRoleSchema = memberActionSchema.extend({
+  role: z.enum(["OWNER", "ADMIN", "INSTRUCTOR", "MEMBER"]),
+});
+
+export const invitationActionSchema = z.object({
+  tenantSlug: slugSchema,
+  invitationId: z.uuid(),
 });
 
 export const acceptInvitationSchema = z.object({

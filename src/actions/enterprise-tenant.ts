@@ -8,7 +8,6 @@ import {
   sendInvitationEmail,
 } from "@/lib/auth/organizations";
 import { isPlatformAdmin } from "@/lib/auth/roles";
-import { db } from "@/lib/db";
 import { ActionError, adminActionClient, authActionClient, rateLimit } from "@/lib/safe-action";
 import {
   adminCreateEnterpriseTenantSchema,
@@ -32,6 +31,14 @@ export const adminCreateEnterpriseTenant = adminActionClient
       status: "APPROVED",
       about: parsedInput.about,
       approvedById: ctx.session.user.id,
+      audit: {
+        action: "tenant.enterprise.created",
+        actorKind: "ADMIN",
+        changes: [
+          { field: "type", after: parsedInput.type },
+          { field: "primaryAdminEmail", after: parsedInput.primaryAdminEmail },
+        ],
+      },
     });
     if (!created.ok) throw new ActionError("That slug is already taken.");
     const tenant = created.organization;
@@ -41,23 +48,6 @@ export const adminCreateEnterpriseTenant = adminActionClient
       email: parsedInput.primaryAdminEmail,
       role: "OWNER",
       inviterId: ctx.session.user.id,
-    });
-
-    await db.auditLog.create({
-      data: {
-        actorUserId: ctx.session.user.id,
-        actorKind: "ADMIN",
-        organizationId: tenant.id,
-        action: "tenant.enterprise.created",
-        entityType: "Organization",
-        entityId: tenant.id,
-        changes: {
-          create: [
-            { field: "type", after: parsedInput.type },
-            { field: "primaryAdminEmail", after: parsedInput.primaryAdminEmail },
-          ],
-        },
-      },
     });
 
     if (invited.ok) {
@@ -94,6 +84,11 @@ export const applyAsOrganization = authActionClient
       status: "APPLIED",
       about: parsedInput.about,
       supportEmail: parsedInput.supportEmail,
+      audit: {
+        action: "tenant.applied",
+        actorKind: "USER",
+        changes: [{ field: "type", after: parsedInput.type }],
+      },
     });
     if (!created.ok) {
       throw new ActionError(
@@ -103,18 +98,6 @@ export const applyAsOrganization = authActionClient
       );
     }
     const tenant = created.organization;
-
-    await db.auditLog.create({
-      data: {
-        actorUserId: ctx.session.user.id,
-        actorKind: "USER",
-        organizationId: tenant.id,
-        action: "tenant.applied",
-        entityType: "Organization",
-        entityId: tenant.id,
-        changes: { create: [{ field: "type", after: parsedInput.type }] },
-      },
-    });
 
     revalidatePath("/studio");
     return { tenantSlug: tenant.slug, type: parsedInput.type };

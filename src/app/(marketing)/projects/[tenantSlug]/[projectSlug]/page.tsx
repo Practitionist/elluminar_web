@@ -2,28 +2,29 @@ import type { Metadata } from "next";
 import { CircleDot } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { cache } from "react";
 
 import { AddToCartButton } from "@/components/catalog/add-to-cart-button";
 import { GradientThumb, Pill } from "@/components/shared";
+import { canOpenItem } from "@/lib/catalog-visibility";
 import { db } from "@/lib/db";
 import { priceDisplay } from "@/lib/ui/price";
 import { cn } from "@/lib/utils";
 
-async function loadProject(tenantSlug: string, projectSlug: string) {
-  const tenant = await db.organization.findUnique({ where: { slug: tenantSlug } });
-  if (!tenant) return null;
-  const project = await db.project.findUnique({
-    where: { organizationId_slug: { organizationId: tenant.id, slug: projectSlug } },
+/** The project, or null unless this visitor may open it. Shared by the page and its metadata. */
+const loadProject = cache(async (tenantSlug: string, projectSlug: string) => {
+  const project = await db.project.findFirst({
+    where: { organization: { slug: tenantSlug }, slug: projectSlug, status: "PUBLISHED" },
     include: {
-      organization: { select: { slug: true, displayName: true } },
+      organization: { select: { slug: true, displayName: true, status: true } },
       milestones: { orderBy: { position: "asc" } },
       rubric: { include: { criteria: { orderBy: { position: "asc" } } } },
       prices: { where: { active: true, currency: "INR", region: null } },
     },
   });
-  if (!project || project.status !== "PUBLISHED") return null;
+  if (!project || !(await canOpenItem("PROJECT", project))) return null;
   return project;
-}
+});
 
 export async function generateMetadata({
   params,
@@ -70,7 +71,7 @@ export default async function ProjectDetailPage({
               ~{Math.round((project.mentorMinutesBudget / 60) * 10) / 10}h mentor time
             </Pill>
             {project.defenseRequired ? (
-              <Pill tone="info">Live defense</Pill>
+              <Pill tone="info">Live defense planned</Pill>
             ) : null}
             {project.partnerCompanyName ? (
               <Pill tone="primary">brief by {project.partnerCompanyName}</Pill>
@@ -112,9 +113,8 @@ export default async function ProjectDetailPage({
                 {brief}
               </p>
               <p className="mt-2 text-xs text-muted-foreground">
-                Deliberately ambiguous — you make and justify the tradeoffs. Your
-                work is checked against a held-out evaluation you can&apos;t see
-                in advance.
+                Deliberately open-ended: you make and justify the tradeoffs. Your
+                mentor scores the work against the rubric below.
               </p>
             </>
           ) : null}
@@ -183,9 +183,14 @@ export default async function ProjectDetailPage({
                   {basePrice.label}
                 </div>
                 <p className="mt-1 text-xs text-muted-foreground">
-                  Includes mentor review at every checkpoint
-                  {project.defenseRequired ? " + live defense" : ""}.
+                  Includes mentor review at every checkpoint.
                 </p>
+                {project.defenseRequired ? (
+                  <p className="mt-2 text-xs font-semibold text-foreground">
+                    This project ends with a live defense call. That step is
+                    planned, so its credential can&apos;t be issued yet.
+                  </p>
+                ) : null}
               </div>
               <AddToCartButton
                 itemType="PROJECT"
@@ -223,7 +228,7 @@ export default async function ProjectDetailPage({
                 </div>
               ) : null}
               <p className="text-xs text-muted-foreground">
-                Fully refundable until your mentor kickoff call.
+                Refundable until your mentor kickoff is scheduled.
               </p>
             </div>
           </div>

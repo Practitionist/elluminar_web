@@ -1,9 +1,11 @@
 import Link from "next/link";
 
+import { BRAND } from "@/lib/brand";
+
 /**
  * Shared chrome for legal/policy pages (/terms, /privacy, /refund-policy, /contact).
- * Content is drafted to mirror implemented product behavior; counsel review is
- * tracked in issue #36 before public launch.
+ * The text states what the code does today, so change it in the same pull request as the behaviour.
+ * It is a draft: counsel reviews it before launch (old#36), and the page says so.
  */
 export function LegalShell({
   title,
@@ -27,6 +29,11 @@ export function LegalShell({
         <Link href="/contact" className="underline underline-offset-4">
           Questions? Contact us
         </Link>
+      </p>
+      <p className="mt-6 rounded-2xl border border-dashed border-border bg-muted/40 px-5 py-4 text-sm text-muted-foreground">
+        Draft. {BRAND.name} has not launched and nothing is on sale yet. This page
+        describes how the platform works today; the company details, contact
+        addresses and final legal wording are placeholders until launch.
       </p>
       <div className="mt-10 space-y-8">{children}</div>
     </div>

@@ -2,23 +2,35 @@
 
 import { revalidatePath } from "next/cache";
 
-import { createOrgInvitation, sendInvitationEmail } from "@/lib/auth/organizations";
-import { db } from "@/lib/db";
+import type { Prisma } from "@/generated/prisma/client";
+import type { SeatStatus } from "@/generated/prisma/enums";
 import {
+  createOrgInvitation,
+  invitationQuotaAllows,
+  INVITATIONS_PER_DAY,
+} from "@/lib/auth/organizations";
+import { writeAudit } from "@/lib/audit";
+import { db } from "@/lib/db";
+import { queueInvitationEmails } from "@/lib/enterprise/invitation-mail";
+import {
+  activateSeatsOnLicense,
   claimSeatForEmail,
   importRosterRows,
   lockOrgLicense,
   parseRosterCsv,
   revokeSeatCore,
+  RosterError,
 } from "@/lib/enterprise/roster";
-import { ActionError, orgActionClient } from "@/lib/safe-action";
+import { ActionError, orgActionClient, rateLimit } from "@/lib/safe-action";
 import {
   importRosterSchema,
+  ROSTER_MAX_ROWS,
   seatActionSchema,
   transferSeatSchema,
 } from "@/lib/validation/enterprise";
 
-const orgAdminClient = orgActionClient(["OWNER", "ADMIN"]);
+// Seats and invitations reach people outside the organization, so it must be approved.
+const orgAdminClient = orgActionClient(["OWNER", "ADMIN"], { requireApproved: true });
 
 async function assertLicenseInTenant(licenseId: string, organizationId: string) {
   const license = await db.orgLicense.findFirst({ where: { id: licenseId, organizationId } });
@@ -33,45 +45,86 @@ async function assertSeatInTenant(seatId: string, organizationId: string) {
 }
 
 /**
- * Sends MEMBER invitations to freshly seated addresses (best-effort): the seat
- * matches by verified email, so the invitation is only the notification. For a
- * credit pool (no seats) accepting the invitation is how the member joins.
+ * Records MEMBER invitations and queues their mail. Existing members and addresses that already
+ * hold a pending invitation are skipped. Returns how many invitations were created.
  */
-async function sendOrgInvitations(
+async function inviteToOrganization(
   org: { id: string; displayName: string },
   inviter: { id: string; name: string },
   emails: string[],
 ): Promise<number> {
-  let sent = 0;
+  const mail = [];
   for (const email of emails) {
-    try {
-      const invited = await createOrgInvitation({
-        organizationId: org.id,
-        email,
-        role: "MEMBER",
-        inviterId: inviter.id,
-      });
-      if (!invited.ok) continue;
-      await sendInvitationEmail({
-        to: email,
-        token: invited.token,
-        organizationName: org.displayName,
-        inviterName: inviter.name,
-      });
-      sent++;
-    } catch (err) {
-      console.error("[roster] invitation", err);
-    }
+    const invited = await createOrgInvitation({
+      organizationId: org.id,
+      email,
+      role: "MEMBER",
+      inviterId: inviter.id,
+    });
+    if (!invited.ok) continue;
+    mail.push({
+      to: email,
+      token: invited.token,
+      organizationName: org.displayName,
+      inviterName: inviter.name,
+    });
   }
-  return sent;
+  queueInvitationEmails(mail);
+  return mail.length;
 }
 
-function toActionError(err: unknown, fallback: string): ActionError {
-  if (err instanceof ActionError) return err;
-  return new ActionError(err instanceof Error ? err.message : fallback);
+/**
+ * A revoked seat that was never taken up may still have its invitation in the person's inbox, and
+ * accepting it would make them a member who can spend a credit pool. Cancelled unless another seat
+ * is waiting for the same address. Staff invitations (any other role) are left alone.
+ */
+async function cancelUnneededInvitation(
+  tx: Prisma.TransactionClient,
+  organizationId: string,
+  seat: { id: string; status: SeatStatus; inviteEmail: string | null },
+) {
+  if (seat.status !== "INVITED" || !seat.inviteEmail) return;
+  const waiting = await tx.licenseSeat.count({
+    where: {
+      organizationId,
+      status: "INVITED",
+      inviteEmail: { equals: seat.inviteEmail, mode: "insensitive" },
+      id: { not: seat.id },
+    },
+  });
+  if (waiting > 0) return;
+  await tx.invitation.updateMany({
+    where: {
+      organizationId,
+      email: { equals: seat.inviteEmail, mode: "insensitive" },
+      role: "MEMBER",
+      status: "PENDING",
+    },
+    data: { status: "CANCELLED" },
+  });
+}
+
+async function assertInvitationQuota(organizationId: string, inviterId: string, count: number) {
+  if (!(await invitationQuotaAllows({ organizationId, inviterId, count }))) {
+    throw new ActionError(
+      `An organisation can send ${INVITATIONS_PER_DAY} invitations in 24 hours. Import the rest tomorrow.`,
+    );
+  }
+}
+
+/** Seats of people who are already members need no invitation. Best effort: `/learn` retries. */
+async function activateMembers(licenseId: string) {
+  await activateSeatsOnLicense(licenseId).catch((err: unknown) =>
+    console.error("[roster] seat activation", err),
+  );
+}
+
+function toActionError(err: unknown): unknown {
+  return err instanceof RosterError ? new ActionError(err.message) : err;
 }
 
 export const importRoster = orgAdminClient
+  .use(rateLimit("roster-import", { perOrganization: true }))
   .inputSchema(importRosterSchema)
   .action(async ({ parsedInput, ctx }) => {
     const license = await assertLicenseInTenant(parsedInput.licenseId, ctx.tenant.id);
@@ -85,74 +138,77 @@ export const importRoster = orgAdminClient
       );
     }
 
-    let result;
-    try {
-      result = await importRosterRows(ctx.tenant.id, parsedInput.licenseId, rows);
-    } catch (err) {
-      throw new ActionError(err instanceof Error ? err.message : "Import failed.");
+    if (rows.length > ROSTER_MAX_ROWS) {
+      throw new ActionError(
+        `Import at most ${ROSTER_MAX_ROWS} people at a time; this file has ${rows.length}.`,
+      );
     }
+    await assertInvitationQuota(ctx.tenant.id, ctx.session.user.id, rows.length);
 
-    const sent = await sendOrgInvitations(ctx.tenant, ctx.session.user, result.invited);
-    // A seat is the grant (the invitation only notifies); a credit pool has no seats, so only
+    const result = await importRosterRows(ctx.tenant.id, parsedInput.licenseId, rows, {
+      userId: ctx.session.user.id,
+      parseRejects: rejects.length,
+    }).catch((err: unknown) => {
+      throw toActionError(err);
+    });
+
+    const sent = await inviteToOrganization(ctx.tenant, ctx.session.user, result.invited);
+    if (license.kind !== "CREDIT_POOL") await activateMembers(license.id);
+    // Seats count whether or not an invitation was needed; a credit pool has no seats, so only
     // invitations actually created count (existing members and pending invitations are skipped).
     const invited = license.kind === "CREDIT_POOL" ? sent : result.invited.length;
-
-    await db.auditLog.create({
-      data: {
-        actorUserId: ctx.session.user.id,
-        actorKind: "USER",
-        organizationId: ctx.tenant.id,
-        action: "roster.imported",
-        entityType: "OrgLicense",
-        entityId: parsedInput.licenseId,
-        changes: {
-          create: [
-            { field: "invited", after: String(invited) },
-            { field: "alreadySeated", after: String(result.alreadySeated.length) },
-            { field: "rejected", after: String(result.rejected.length) },
-            { field: "parseRejects", after: String(rejects.length) },
-          ],
-        },
-      },
-    });
 
     revalidatePath(`/org/${ctx.tenant.slug}/roster`);
     return {
       invited,
       alreadySeated: result.alreadySeated.length,
-      rejected: [
-        ...rejects.map((r) => ({ email: r.value, reason: r.reason })),
-        ...result.rejected,
-      ],
+      rejected: [...rejects.map((r) => ({ email: r.value, reason: r.reason })), ...result.rejected],
     };
   });
 
 export const revokeSeat = orgAdminClient
   .inputSchema(seatActionSchema)
   .action(async ({ parsedInput, ctx }) => {
-    await assertSeatInTenant(parsedInput.seatId, ctx.tenant.id);
-    try {
-      await db.$transaction(async (tx) => {
-        await revokeSeatCore(tx, ctx.tenant.id, parsedInput.seatId);
+    const organizationId = ctx.tenant.id;
+    await db
+      .$transaction(async (tx) => {
+        const seat = await revokeSeatCore(tx, organizationId, parsedInput.seatId);
+        await cancelUnneededInvitation(tx, organizationId, seat);
+        await writeAudit(tx, {
+          actorUserId: ctx.session.user.id,
+          actorKind: "USER",
+          organizationId,
+          action: "seat.revoked",
+          entityType: "LicenseSeat",
+          entityId: seat.id,
+          changes: [{ field: "status", before: seat.status, after: "REVOKED" }],
+        });
+      })
+      .catch((err: unknown) => {
+        throw toActionError(err);
       });
-    } catch (err) {
-      throw toActionError(err, "Could not revoke the seat.");
-    }
     revalidatePath(`/org/${ctx.tenant.slug}/roster`);
     return { ok: true };
   });
 
 /** Revoke + invite a replacement under the same license-row lock semantics. */
 export const transferSeat = orgAdminClient
+  .use(rateLimit("member-invite", { perOrganization: true }))
   .inputSchema(transferSeatSchema)
   .action(async ({ parsedInput, ctx }) => {
     const seat = await assertSeatInTenant(parsedInput.seatId, ctx.tenant.id);
+    await assertInvitationQuota(ctx.tenant.id, ctx.session.user.id, 1);
 
     const organizationId = ctx.tenant.id;
-    try {
-      await db.$transaction(async (tx) => {
+    await db
+      .$transaction(async (tx) => {
         await lockOrgLicense(tx, organizationId, seat.licenseId);
-        await revokeSeatCore(tx, organizationId, parsedInput.seatId);
+        const license = await tx.orgLicense.count({
+          where: { id: seat.licenseId, organizationId, status: "ACTIVE" },
+        });
+        if (license !== 1) throw new ActionError("This license isn't active.");
+        const revoked = await revokeSeatCore(tx, organizationId, parsedInput.seatId);
+        await cancelUnneededInvitation(tx, organizationId, revoked);
         // Reuses a REVOKED row for the new email; rolls the revoke back if the
         // email already holds a live seat.
         const outcome = await claimSeatForEmail(
@@ -163,12 +219,22 @@ export const transferSeat = orgAdminClient
         if (outcome === "already-seated") {
           throw new ActionError("That email already holds a seat on this license.");
         }
+        await writeAudit(tx, {
+          actorUserId: ctx.session.user.id,
+          actorKind: "USER",
+          organizationId,
+          action: "seat.transferred",
+          entityType: "LicenseSeat",
+          entityId: seat.id,
+          changes: [{ field: "status", before: revoked.status, after: "REVOKED" }],
+        });
+      })
+      .catch((err: unknown) => {
+        throw toActionError(err);
       });
-    } catch (err) {
-      throw toActionError(err, "Could not transfer the seat.");
-    }
 
-    await sendOrgInvitations(ctx.tenant, ctx.session.user, [parsedInput.newEmail]);
+    await inviteToOrganization(ctx.tenant, ctx.session.user, [parsedInput.newEmail]);
+    await activateMembers(seat.licenseId);
     revalidatePath(`/org/${ctx.tenant.slug}/roster`);
     return { ok: true };
   });

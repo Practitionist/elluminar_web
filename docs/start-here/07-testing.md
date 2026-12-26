@@ -7,7 +7,7 @@ last-reviewed: 2026-11-12
 
 # Testing
 
-**Status:** describes `dev` after pull request #93 (2026-11-11) and the hardening follow-ups
+**Status:** describes `dev` after pull request old#93 (2026-11-11) and the hardening follow-ups
 after it. Decision:
 [ADR 0008](../decisions/0008-integration-tests-on-postgres.md).
 
@@ -105,5 +105,5 @@ is), and email delivery as configured on a deploy (its rules are unit-tested).
 
 ## Not decided
 
-Whether Playwright runs in CI (issue #65 asks for it; the unmerged auth pull request #79
+Whether Playwright runs in CI (issue old#65 asks for it; the unmerged auth pull request old#79
 removes it). It belongs with the frontend pass.
