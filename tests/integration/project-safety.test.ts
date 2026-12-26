@@ -5,6 +5,7 @@ import { addToCart } from "@/actions/cart";
 import { createCheckout } from "@/actions/checkout";
 import {
   assignMentorToInstance,
+  cancelKickoff,
   grantReviewRound,
   markMentorUnavailable,
   replaceMentor,
@@ -636,6 +637,45 @@ describe("the refund of a project", () => {
     expect(response.status).toBe(200);
     expect((await reload(ctx.instance.id)).status).toBe("IN_PROGRESS");
     expect((await runDailyMaintenance()).results).toMatchObject({ runsWithoutMentor: 1 });
+  });
+
+  it("that fails at the bank after a cancelled kickoff brings the run back as started", async () => {
+    const ctx = await startedRun({ mentorKickoffAt: daysAhead(3) });
+    const { startedAt } = await reload(ctx.instance.id);
+    actAs(ctx.admin);
+    expect(
+      (await cancelKickoff({ projectInstanceId: ctx.instance.id }))?.serverError,
+    ).toBeUndefined();
+    expect((await askRefund(ctx))?.serverError).toBeUndefined();
+    const { refund } = await approveRefund(ctx);
+    expect((await reload(ctx.instance.id)).status).toBe("REFUNDED");
+    const { providerRefundRef } = await db.refund.findUniqueOrThrow({ where: { id: refund.id } });
+    await deliverWebhook(
+      {
+        event: "refund.failed",
+        payload: {
+          refund: {
+            entity: {
+              id: providerRefundRef,
+              payment_id: `pay_${ctx.item.id}`,
+              status: "failed",
+              notes: { refundId: refund.id },
+            },
+          },
+        },
+      },
+      "evt_cancelled_kickoff_refund_failed",
+    );
+    expect(await reload(ctx.instance.id)).toMatchObject({
+      status: "IN_PROGRESS",
+      startedAt,
+      mentorKickoffAt: null,
+    });
+    expect(
+      await db.mentorAssignment.count({
+        where: { projectInstanceId: ctx.instance.id, unassignedAt: null },
+      }),
+    ).toBe(0);
   });
 
   it("an assignment and a refund request at the same moment cannot both stand", async () => {

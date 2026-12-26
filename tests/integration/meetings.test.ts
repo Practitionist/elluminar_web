@@ -94,6 +94,9 @@ describe("a live class", () => {
     });
     expect(await findCalendarEvent("class", ctx.id, ctx.owner.id)).not.toBeNull();
     expect(await findCalendarEvent("class", ctx.id, stranger.id)).toBeNull();
+    expect(
+      await findCalendarEvent("class", ctx.id, stranger.id, { isPlatformAdmin: true }),
+    ).not.toBeNull();
     await db.enrollmentGrant.updateMany({ data: { revokedAt: new Date(), revokeReason: "STAFF_REVOKED" } });
     expect(await findCalendarEvent("class", ctx.id, ctx.learner.id)).toBeNull();
   });

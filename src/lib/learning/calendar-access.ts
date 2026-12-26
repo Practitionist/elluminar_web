@@ -9,12 +9,14 @@ import { STARTED_RUN_STATUSES } from "@/lib/learning/project-runs";
 
 /**
  * The event this person may put in their calendar, or null. The access rule is part of the read, so
- * a stranger's id reads nothing, and the join link never leaves for anyone else.
+ * a stranger's id reads nothing, and the join link never leaves for anyone else. Platform admins see
+ * every studio's classes on its page, so they can download them too.
  */
 export async function findCalendarEvent(
   kind: string,
   id: string,
   userId: string,
+  opts: { isPlatformAdmin?: boolean } = {},
 ): Promise<CalendarEvent | null> {
   if (kind === "class") {
     const session = await db.liveSession.findFirst({
@@ -23,6 +25,7 @@ export async function findCalendarEvent(
         purpose: "COHORT_CLASS",
         status: { in: ["SCHEDULED", "LIVE"] },
         OR: [
+          ...(opts.isPlatformAdmin ? [{ id }] : []),
           { cohort: { enrollments: { some: { userId, ...accessGrantingEnrollmentWhere() } } } },
           {
             organization: {
