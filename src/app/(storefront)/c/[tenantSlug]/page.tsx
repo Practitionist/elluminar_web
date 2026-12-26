@@ -84,7 +84,7 @@ export default async function StorefrontPage({
               {tenant.displayName}
             </h1>
             {isOrg && (
-              <Pill tone="neutral">{tenant.type === "UNIVERSITY" ? "University" : "Company"}</Pill>
+              <Pill tone="neutral">{tenant.type === "UNIVERSITY" ? "College" : "Company"}</Pill>
             )}
           </div>
           {about && <p className="text-muted-foreground mt-3 max-w-2xl">{about}</p>}

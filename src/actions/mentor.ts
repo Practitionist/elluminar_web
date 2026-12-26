@@ -207,7 +207,7 @@ export const assignMentorToInstance = adminActionClient
       // before the mentor starts work.
       if (await hasOpenRefund(tx, run.orderItemId)) {
         throw new ActionError(
-          "The learner has a refund open for this project. It must be decided before kickoff.",
+          "The student has a refund open for this project. It must be decided before kickoff.",
         );
       }
       const kicked = await tx.projectInstance.updateMany({
@@ -337,7 +337,7 @@ export const replaceMentor = adminActionClient
       if (blocked) throw new ActionError(blocked);
       if (await hasOpenRefund(tx, run.orderItemId)) {
         throw new ActionError(
-          "The learner has a refund open for this project. It must be decided before a new mentor is assigned.",
+          "The student has a refund open for this project. It must be decided before a new mentor is assigned.",
         );
       }
 
@@ -496,7 +496,7 @@ async function runAwaitingKickoff(tx: Prisma.TransactionClient, projectInstanceI
     );
   }
   if (await hasOpenRefund(tx, run.orderItemId)) {
-    throw new ActionError("The learner has a refund open for this project. Decide it first.");
+    throw new ActionError("The student has a refund open for this project. Decide it first.");
   }
   return {
     run,
@@ -664,7 +664,7 @@ export const withdrawInstance = adminActionClient
       }
       if (run.orderItem && run.orderItem.totalMinor > 0n) {
         throw new ActionError(
-          "The learner bought this project. Refund it instead of withdrawing it.",
+          "The student bought this project. Refund it instead of withdrawing it.",
         );
       }
       if (!vacancyIsOverdue(vacantSince(run), now)) {
@@ -735,7 +735,7 @@ export const grantReviewRound = adminActionClient
         throw new ActionError("Only a project in progress can get another review.");
       }
       if (await hasOpenRefund(tx, run.orderItemId)) {
-        throw new ActionError("The learner has a refund open for this project. Decide it first.");
+        throw new ActionError("The student has a refund open for this project. Decide it first.");
       }
       const attempts = run.milestoneSubmissions;
       const granted = await grantedReviewRounds(

@@ -19,8 +19,8 @@ const slugify = (v: string) =>
 const TYPES = [
   {
     value: "CREATOR",
-    title: "Creator / School",
-    blurb: "Teach courses and mentor-guided projects on the marketplace.",
+    title: "Studio",
+    blurb: "Teach courses and write mentor-reviewed projects.",
   },
   {
     value: "ENTERPRISE",
@@ -29,7 +29,7 @@ const TYPES = [
   },
   {
     value: "UNIVERSITY",
-    title: "University",
+    title: "College",
     blurb: "Run co-branded certificate programs with cohorts and rosters.",
   },
 ] as const;
@@ -102,7 +102,7 @@ export function OrganizationApplicationForm() {
           </div>
           <div className="space-y-2">
             <Label htmlFor="name">
-              {type === "CREATOR" ? "School / brand name" : "Organization name"}
+              {type === "CREATOR" ? "Studio name" : "Organisation name"}
             </Label>
             <Input
               id="name"
@@ -150,8 +150,8 @@ export function OrganizationApplicationForm() {
           </Button>
           <p className="text-xs text-muted-foreground">
             {type === "CREATOR"
-              ? "You can author content immediately; publishing unlocks on approval."
-              : "Enterprise deals are usually sales-assisted — applying here fast-tracks the conversation."}
+              ? "You can create content immediately; publishing unlocks on approval."
+              : "Company and college deals are usually sales-assisted — applying here fast-tracks the conversation."}
           </p>
         </form>
       </CardContent>

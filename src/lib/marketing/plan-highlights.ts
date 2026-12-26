@@ -1,6 +1,13 @@
 import type { LearnerEntitlements } from "@/lib/validation/entitlements";
 
 /**
+ * The name a plan is shown by. A mentor is a person who reviews work, so the plan stored as "Mentor"
+ * is shown as "Practice". Delete this once the seed and existing rows carry the new name.
+ */
+export const planDisplayName = (storedName: string) =>
+  storedName === "Mentor" ? "Practice" : storedName;
+
+/**
  * What a plan card may promise: only the entitlements the code honours today. Library access is
  * granted in `commerce/entitlements.ts`; the two discounts are applied in `commerce/totals.ts`.
  *
@@ -17,7 +24,7 @@ export function planHighlights(code: string, ent: LearnerEntitlements): string[]
     ];
   }
   const items: string[] = [];
-  if (ent.libraryAccess) items.push("All self-paced marketplace courses while subscribed");
+  if (ent.libraryAccess) items.push("All self-paced courses in the catalogue while subscribed");
   if (ent.capstoneDiscountBps > 0) {
     items.push(`${ent.capstoneDiscountBps / 100}% off Capstone projects`);
   }

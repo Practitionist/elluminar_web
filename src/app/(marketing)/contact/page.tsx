@@ -61,18 +61,18 @@ export default function ContactPage() {
         </p>
       </LegalSection>
 
-      <LegalSection heading="Creators, mentors, and organisations">
+      <LegalSection heading="Instructors, authors, mentors and organisations">
         <p>
-          Want to publish courses, mentor projects, or train a team or a
-          university class? Email{" "}
+          Want to teach a course, write or review a project, or train a company
+          team or a college class? Email{" "}
           <a
             href={`mailto:${BRAND.supportEmail}`}
             className="underline underline-offset-4"
           >
             {BRAND.supportEmail}
           </a>{" "}
-          with the subject &ldquo;Creator&rdquo;, &ldquo;Mentor&rdquo;, or
-          &ldquo;Organisation&rdquo;.
+          with the subject &ldquo;Instructor&rdquo;, &ldquo;Author&rdquo;,
+          &ldquo;Mentor&rdquo; or &ldquo;Organisation&rdquo;.
         </p>
       </LegalSection>
     </LegalShell>

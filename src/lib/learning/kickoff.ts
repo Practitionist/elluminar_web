@@ -32,7 +32,7 @@ export async function promisedKickoffAt(
 export function newKickoffBlocker(next: Date, promised: Date | null, now: Date): string | null {
   if (next <= now) return "Kickoff must be in the future.";
   if (promised && next < promised) {
-    return "A kickoff can only move later than the time the learner was given, because their refund is open until then.";
+    return "A kickoff can only move later than the time the student was given, because their refund is open until then.";
   }
   return null;
 }

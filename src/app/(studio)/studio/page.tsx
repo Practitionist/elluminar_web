@@ -34,7 +34,7 @@ export default async function StudioIndexPage() {
   );
 
   if (creatorTenants.length === 0) {
-    // No school of their own: send org members to their portal, everyone else
+    // No studio of their own: send org members to their portal, everyone else
     // to onboarding, rather than dead-ending on an empty studio.
     const elsewhere = tenants[0];
     redirect(
@@ -46,7 +46,7 @@ export default async function StudioIndexPage() {
   return (
     <div className="mx-auto w-full max-w-3xl px-4 py-16">
       <h1 className="font-display text-2xl font-medium tracking-tight sm:text-3xl">
-        Your schools
+        Your studios
       </h1>
       <div className="mt-6 grid gap-4">
         {creatorTenants.map(({ role, tenant }) => (
@@ -75,7 +75,7 @@ export default async function StudioIndexPage() {
         variant="outline"
         className="mt-6 rounded-full"
       >
-        Create another school
+        Create another studio
       </Button>
     </div>
   );

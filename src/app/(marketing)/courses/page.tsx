@@ -45,7 +45,7 @@ export default async function CoursesCatalogPage({
           <SectionEyebrow>Learn</SectionEyebrow>
           <SectionHeading as="h1">Courses that go deep</SectionHeading>
           <p className="max-w-xl text-muted-foreground">
-            From independent technical creators. Buy one at a time.
+            Technical courses. Buy one at a time.
           </p>
         </div>
         <form className="w-full max-w-sm" action="/courses">
@@ -81,7 +81,7 @@ export default async function CoursesCatalogPage({
         ) : (
           <NothingPublished
             title="Nothing published yet"
-            body="No course is on sale at the moment. New courses appear here as soon as a creator publishes one."
+            body="No course is on sale at the moment. New courses appear here as soon as one is published."
           />
         )
       ) : filtered ? (

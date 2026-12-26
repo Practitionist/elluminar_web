@@ -107,17 +107,17 @@ export default async function OrgReportsPage({
             {cohort.program.title} — {cohort.name}
           </div>
           <div className="mt-0.5 text-xs font-semibold text-muted-foreground">
-            {cohort.enrollments.length} learners · per-item completion
+            {cohort.enrollments.length} students · per-item completion
           </div>
           <div className="mt-4">
             {cohort.enrollments.length === 0 ? (
-              <p className="text-sm text-muted-foreground">No learners enrolled yet.</p>
+              <p className="text-sm text-muted-foreground">No students enrolled yet.</p>
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full text-sm">
                   <thead>
                     <tr className="text-left text-xs text-muted-foreground">
-                      <th className="py-1 pr-4">Learner</th>
+                      <th className="py-1 pr-4">Student</th>
                       {cohort.program.items.map((item, i) => (
                         <th
                           key={item.id}

@@ -22,7 +22,7 @@ export default async function StudioMembersPage({
         </h1>
         <p className="mt-1 text-sm text-muted-foreground">
           Owners manage everything; admins manage content and commerce;
-          instructors author and teach.
+          instructors create and teach.
         </p>
       </div>
 
@@ -30,7 +30,7 @@ export default async function StudioMembersPage({
         <InviteMemberForm tenantSlug={tenant.slug} />
       ) : (
         <p className="text-sm text-muted-foreground">
-          You can invite your team once your school is approved.
+          You can invite your team once your studio is approved.
         </p>
       )}
 

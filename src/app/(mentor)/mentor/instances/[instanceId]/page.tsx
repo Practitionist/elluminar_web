@@ -114,7 +114,7 @@ export default async function MentorInstancePage({
           <Badge variant="outline">{instance.status.toLowerCase().replace(/_/g, " ")}</Badge>
         </div>
         <p className="mt-1 text-sm text-muted-foreground">
-          Learner: {instance.user.name} · {instance.user.email}
+          Student: {instance.user.name} · {instance.user.email}
           {instance.dueAt
             ? ` · due ${formatIstDate(instance.dueAt)}`
             : ""}
@@ -194,7 +194,7 @@ export default async function MentorInstancePage({
               </div>
               {submission.attemptNo >= rounds.allowed ? (
                 <p className="text-sm">
-                  This is the learner&apos;s last attempt at this milestone. If you request changes,
+                  This is the student&apos;s last attempt at this milestone. If you request changes,
                   they can&apos;t hand it in again unless our team allows one more.
                 </p>
               ) : null}

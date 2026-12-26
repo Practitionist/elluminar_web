@@ -438,7 +438,7 @@ export const submitCourseForReview = editorClient
   .action(async ({ parsedInput, ctx }) => {
     const course = await assertCourseInTenant(parsedInput.courseId, ctx.tenant.id);
     if (ctx.tenant.status !== "APPROVED") {
-      throw new ActionError("Your school must be approved before publishing.");
+      throw new ActionError("Your studio must be approved before publishing.");
     }
     const [lessonCount, price] = await Promise.all([
       db.lesson.count({ where: { courseId: course.id, archivedAt: null } }),
@@ -593,7 +593,7 @@ export const upsertQuizQuestion = editorClient
       // answered question would silently change what those answers mean.
       if (answered && answerKeyChanged(current, { ...data, options })) {
         throw new ActionError(
-          "Learners have already answered this question, so its type, options and correct answer can't change. Add a new question instead; you can still edit the wording of the prompt, the points and the explanation.",
+          "Students have already answered this question, so its type, options and correct answer can't change. Add a new question instead; you can still edit the wording of the prompt, the points and the explanation.",
         );
       }
       try {
@@ -621,7 +621,7 @@ export const upsertQuizQuestion = editorClient
       } catch (err) {
         // A learner answered between the check and the write.
         if (isForeignKeyViolation(err)) {
-          throw new ActionError("A learner just answered this question. Reload and try again.");
+          throw new ActionError("A student just answered this question. Reload and try again.");
         }
         throw err;
       }
@@ -666,7 +666,7 @@ export const deleteQuizQuestion = editorClient
       // the question they were graded against.
       if (isForeignKeyViolation(err)) {
         throw new ActionError(
-          "Learners have already answered this question, so it can't be deleted: their graded attempts refer to it. Edit its wording instead.",
+          "Students have already answered this question, so it can't be deleted: their graded attempts refer to it. Edit its wording instead.",
         );
       }
       throw err;

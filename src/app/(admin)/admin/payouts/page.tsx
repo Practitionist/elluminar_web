@@ -69,9 +69,9 @@ export default async function AdminPayoutsPage() {
           Payouts
         </h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          Balances owed to sellers and mentors, paid by hand. A sale can be paid out once it is{" "}
+          Balances owed to studios and mentors, paid by hand. A sale can be paid out once it is{" "}
           {SELLER_PAYOUT_WAIT_DAYS} days old, unless it is disputed or being refunded. Mentor fees
-          have no wait. A balance below zero is taken from the seller&apos;s later sales.
+          have no wait. A balance below zero is taken from the studio&apos;s later sales.
         </p>
       </div>
 

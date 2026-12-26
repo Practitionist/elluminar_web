@@ -26,7 +26,7 @@ const SAMPLE: Required<Omit<CredentialProofData, "holderInitials" | "reviewerIni
   // illustration, and a realistic code invites visitors to type it into
   // /verify, where it correctly resolves to "Not found" and reads as broken.
   code: "EL-SAMPLE",
-  holderName: "Sample learner",
+  holderName: "Sample student",
   holderInitials: "SL",
   title: "Payments API",
   meta: "Sample sprint project",
@@ -36,7 +36,7 @@ const SAMPLE: Required<Omit<CredentialProofData, "holderInitials" | "reviewerIni
     { label: "Code quality", score: 8.0 },
     { label: "Ops readiness", score: 8.5 },
   ],
-  reviewerName: "Sample reviewer",
+  reviewerName: "Sample mentor",
   reviewerInitials: "SR",
 };
 

@@ -30,13 +30,13 @@ export function SessionActions({
   const [open, setOpen] = useState(false);
   const reschedule = useAction(rescheduleLiveSession, {
     onSuccess: () => {
-      toast.success("Class moved. Learners have been told.");
+      toast.success("Class moved. Students have been told.");
       setOpen(false);
     },
     onError: ({ error }) => toast.error(error.serverError ?? "Failed"),
   });
   const cancel = useAction(cancelLiveSession, {
-    onSuccess: () => toast.success("Class cancelled. Learners have been told."),
+    onSuccess: () => toast.success("Class cancelled. Students have been told."),
     onError: ({ error }) => toast.error(error.serverError ?? "Failed"),
   });
 
@@ -86,7 +86,7 @@ export function SessionActions({
         size="sm"
         disabled={cancel.isPending}
         onClick={() => {
-          if (window.confirm("Cancel this class? Learners are told, and this can't be undone.")) {
+          if (window.confirm("Cancel this class? Students are told, and this can't be undone.")) {
             cancel.execute({ tenantSlug, liveSessionId });
           }
         }}

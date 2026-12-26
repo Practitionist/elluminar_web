@@ -283,7 +283,7 @@ async function settle(tx: Tx, disputeId: string): Promise<AfterCommit> {
     await notifyStaff(tx, {
       category: "BILLING",
       title: "Dispute won",
-      body: `${describe(dispute)} The hold on refunds and the seller's payout is off.`,
+      body: `${describe(dispute)} The hold on refunds and the studio's payout is off.`,
       actionUrl: "/admin/disputes",
     });
     return {};
@@ -532,7 +532,7 @@ async function stopForStaff(tx: Tx, disputeId: string, staffReason: DisputeStaff
   await notifyStaff(tx, {
     category: "BILLING",
     title: "A dispute needs a person",
-    body: `${describe(dispute)} ${STAFF_REASON[staffReason]}${dispute.settledAt ? "" : " Refunds and the seller's payout for it stay on hold."}`,
+    body: `${describe(dispute)} ${STAFF_REASON[staffReason]}${dispute.settledAt ? "" : " Refunds and the studio's payout for it stay on hold."}`,
     actionUrl: "/admin/disputes",
   });
   return `payment dispute needs a person: ${staffReason}`;

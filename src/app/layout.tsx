@@ -31,7 +31,7 @@ export const metadata: Metadata = {
     template: "%s · elluminar",
   },
   description:
-    "Courses, live cohorts, and mentor-reviewed projects from independent technical creators — buy exactly what you need, à la carte.",
+    "Courses, live cohorts, and mentor-reviewed technical projects — buy exactly what you need, à la carte.",
 };
 
 export default function RootLayout({

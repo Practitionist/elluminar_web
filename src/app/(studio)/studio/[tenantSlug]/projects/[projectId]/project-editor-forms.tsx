@@ -118,7 +118,7 @@ export function ProjectEditorForms({
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="MARKETPLACE">Marketplace + storefront</SelectItem>
+                  <SelectItem value="MARKETPLACE">Catalogue + storefront</SelectItem>
                   <SelectItem value="TENANT_ONLY">Storefront only</SelectItem>
                   <SelectItem value="PRIVATE">Private</SelectItem>
                 </SelectContent>

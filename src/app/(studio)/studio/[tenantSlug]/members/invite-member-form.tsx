@@ -39,7 +39,7 @@ export function InviteMemberForm({ tenantSlug }: { tenantSlug: string }) {
       }}
       className="flex gap-2"
     >
-      <Input name="email" type="email" placeholder="colleague@school.dev" required className="flex-1" />
+      <Input name="email" type="email" placeholder="colleague@studio.dev" required className="flex-1" />
       <Select value={role} onValueChange={(v) => setRole(INVITABLE_ROLES.find((r) => r === v) ?? "INSTRUCTOR")}>
         <SelectTrigger className="w-36">
           <SelectValue />

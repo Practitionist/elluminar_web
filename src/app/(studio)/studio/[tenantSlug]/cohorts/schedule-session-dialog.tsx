@@ -29,7 +29,7 @@ export function ScheduleSessionDialog({
   const [open, setOpen] = useState(false);
   const { execute, isPending } = useAction(scheduleLiveSession, {
     onSuccess: () => {
-      toast.success("Session scheduled — learners have been notified.");
+      toast.success("Session scheduled — students have been notified.");
       setOpen(false);
     },
     onError: ({ error }) =>

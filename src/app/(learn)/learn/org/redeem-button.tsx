@@ -41,7 +41,7 @@ export function RedeemButton({
       onClick={() => {
         if (
           window.confirm(
-            `Redeem “${title}” for ${priceLabel} from your organization's credit pool?`,
+            `Redeem “${title}” for ${priceLabel} from your organisation's credit pool?`,
           )
         ) {
           execute({ licenseId, itemType, courseId, projectId });

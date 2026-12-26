@@ -21,8 +21,8 @@ export function GradeForm({
     onSuccess: ({ data }) => {
       toast.success(
         data?.resubmission
-          ? "Resubmission requested — learner notified."
-          : "Graded — lesson completed for the learner.",
+          ? "Resubmission requested — student notified."
+          : "Graded — lesson completed for the student.",
       );
       router.refresh();
     },

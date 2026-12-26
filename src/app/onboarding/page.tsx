@@ -7,7 +7,7 @@ import { db } from "@/lib/db";
 
 import { OrganizationApplicationForm } from "./organization-application-form";
 
-export const metadata = { title: "Create your organization" };
+export const metadata = { title: "Create your organisation" };
 
 export default async function OnboardingPage() {
   const session = await requireUser("/onboarding");
@@ -26,11 +26,11 @@ export default async function OnboardingPage() {
     <div className="mx-auto w-full max-w-2xl px-4 py-16">
       <SectionEyebrow tone="primary">Get started</SectionEyebrow>
       <h1 className="mt-4 font-display text-3xl font-medium tracking-tight sm:text-4xl">
-        Bring your organization to {BRAND.name}
+        Bring your organisation to {BRAND.name}
       </h1>
       <p className="mt-3 text-muted-foreground">
-        Creators get a storefront and authoring studio. Companies and
-        universities get licensing, rosters, programs, and reporting — all on
+        Instructors and authors get a studio with a storefront. Companies and
+        colleges get licensing, rosters, programs, and reporting — all on
         the same account you already have.
       </p>
       <div className="mt-8">

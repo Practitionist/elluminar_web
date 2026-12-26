@@ -26,7 +26,7 @@ const CHOICES = [
     decision: "MONEY_RETURNED",
     label: "The customer got all of it back",
     effect:
-      "The sale is reversed for good: access ends, a credit note is issued and the seller's share is taken back.",
+      "The sale is reversed for good: access ends, a credit note is issued and the studio's share is taken back.",
   },
 ] as const;
 

@@ -74,7 +74,7 @@ describe("planHighlights", () => {
       portfolioTier: "VERIFIED",
     });
     expect(planHighlights("CAREER", everything)).toEqual([
-      "All self-paced marketplace courses while subscribed",
+      "All self-paced courses in the catalogue while subscribed",
       "10% off Capstone projects",
       "5% off single purchases",
     ]);

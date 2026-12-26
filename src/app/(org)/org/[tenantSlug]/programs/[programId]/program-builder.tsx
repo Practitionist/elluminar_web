@@ -202,9 +202,9 @@ export function ProgramBuilder({
         </div>
       )}
       <p className="text-muted-foreground text-xs">
-        Project items enroll learners without mentor-level selection; mentor matching for program
+        Project items enroll students without mentor-level selection; mentor matching for program
         capstones is coordinated with the platform team. A project marked coming soon is left out
-        when you enroll learners; enroll them again once it is available and they get it then.
+        when you enroll students; enroll them again once it is available and they get it then.
       </p>
     </div>
   );

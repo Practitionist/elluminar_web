@@ -9,7 +9,7 @@ const faqs = [
   {
     question: "What is elluminar?",
     answer:
-      "elluminar is a marketplace where independent technical creators publish courses and live cohorts, and mentors review projects. You can buy a single course or a single project. Passing a project gives you a credential with its own public page.",
+      "elluminar offers technical courses, live cohorts and projects that mentors review. You can buy a single course or a single project. Passing a project gives you a credential with its own public page.",
   },
   {
     question: "Do I have to buy a bundle or subscription?",

@@ -37,6 +37,23 @@ projects, fellowships, credentials. The rules that keep them apart:
 - Consequently Elluminar does not build mentor booking or webinars (issue old#19 is closed by
   this boundary).
 
+## Roles
+
+One word per role on every screen, email, notice and error message. Code and database names
+differ and stay as they are (see the glossary in [requirements](02-requirements.md)).
+
+- **Student:** a person who learns.
+- **Instructor:** teaches courses.
+- **Author:** writes a project, and is paid once for it (outside the product for now).
+- **Mentor:** reviews students' project work, and is paid per review.
+- **College or Company:** an organisation that buys for its people. Where the kind is not known,
+  "organisation".
+
+Author and mentor are two jobs. One person may do both. Nobody reviews their own work as a
+student.
+
+Instructors and authors work in the **Studio**. An account that sells content is "your studio".
+
 ## Who pays: two engines
 
 **Individuals (B2C).** A ladder with four rungs: free diagnostics and a public portfolio;
@@ -55,9 +72,9 @@ Enterprises are buyers and sponsors, never course sellers.
 
 ## Who supplies
 
-- **Instructors** author a course or project blueprint once.
-- **Pooled mentors** (and creators' own assistants) do the grading, so an instructor's time is
-  not the limit on how many learners a project can serve.
+- **Instructors** teach courses; **authors** write a project once.
+- **Pooled mentors** (and a studio's own assistants) do the reviewing, so an author's time is
+  not the limit on how many students a project can serve.
 - Revenue is split between author, grading mentor and platform. The percentages are kept in Notion (Elluminar / Business Model & Pricing).
 
 ## Horizon 1 (committed): make it safe to take money

@@ -38,7 +38,7 @@ export function mentorBlocker(input: {
   if (mentor.status !== "ACTIVE") return "Mentor not available.";
   if (mentor.userId === run.userId) return "A mentor can't review their own project.";
   if (run.requestedMentorLevel && LEVEL_RANK[mentor.level] < LEVEL_RANK[run.requestedMentorLevel]) {
-    return `The learner paid for a ${run.requestedMentorLevel.toLowerCase()} mentor, and this mentor's level is ${mentor.level.toLowerCase()}.`;
+    return `The student paid for a ${run.requestedMentorLevel.toLowerCase()} mentor, and this mentor's level is ${mentor.level.toLowerCase()}.`;
   }
   if (input.activeRuns >= mentor.maxActiveInstances) return "Mentor is at capacity.";
   return null;

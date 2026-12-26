@@ -58,7 +58,7 @@ async function remindStaff(waits: Array<{ since: Date }>, now: Date): Promise<nu
     {
       category: "MENTOR",
       title: "Projects need a mentor",
-      body: `In progress without a mentor: ${waits.length}. Longest wait: ${days} ${days === 1 ? "day" : "days"}. After ${MENTOR_VACANCY_REFUND_DAYS} days the learner may choose a full refund.`,
+      body: `In progress without a mentor: ${waits.length}. Longest wait: ${days} ${days === 1 ? "day" : "days"}. After ${MENTOR_VACANCY_REFUND_DAYS} days the student may choose a full refund.`,
       actionUrl: "/admin/projects",
     },
     now,
