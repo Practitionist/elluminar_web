@@ -43,11 +43,11 @@ export function kickoffState(run: { mentorKickoffAt: Date | null }, now: Date): 
 
 /** Why this outcome cannot be reported yet, or null. */
 export function outcomeBlocker(
-  run: { mentorKickoffAt: Date | null; beforeKickoff: boolean },
+  run: { mentorKickoffAt: Date | null; beforeCall: boolean },
   outcome: "HELD" | "STUDENT_ABSENT" | "MENTOR_ABSENT",
   now: Date,
 ): string | null {
-  if (!run.mentorKickoffAt || run.beforeKickoff) {
+  if (!run.mentorKickoffAt || run.beforeCall) {
     return "You can report on the kickoff once its time has come.";
   }
   if (

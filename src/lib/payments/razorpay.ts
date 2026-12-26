@@ -48,11 +48,24 @@ type RazorpayRefundEntity = {
   id: string;
   status: "pending" | "processed" | "failed";
   notes?: Record<string, unknown> | unknown[];
+  amount?: number;
+  currency?: string;
 };
 
 function toProviderRefund(entity: RazorpayRefundEntity): ProviderRefund {
   return { providerRefundRef: entity.id, status: entity.status, raw: entity };
 }
+
+/** Every refund of a payment. A payment cannot have near a hundred. */
+async function listRefunds(providerPaymentRef: string): Promise<RazorpayRefundEntity[]> {
+  const { items } = await bounded("payments.fetchMultipleRefund", () =>
+    razorpay().payments.fetchMultipleRefund(providerPaymentRef, { count: 100 }),
+  );
+  return items as RazorpayRefundEntity[];
+}
+
+const refundIdOf = ({ notes }: RazorpayRefundEntity) =>
+  !Array.isArray(notes) && typeof notes?.refundId === "string" ? notes.refundId : null;
 
 /**
  * Refunds go over plain HTTPS rather than the SDK: Razorpay's idempotency
@@ -191,13 +204,27 @@ export const razorpayProvider: PaymentProvider = {
   },
 
   async findRefund({ providerPaymentRef, refundId }) {
-    const { items } = await bounded("payments.fetchMultipleRefund", () =>
-      razorpay().payments.fetchMultipleRefund(providerPaymentRef, { count: 100 }),
-    );
-    const match = (items as RazorpayRefundEntity[]).find(
-      (r) => !Array.isArray(r.notes) && r.notes?.refundId === refundId,
-    );
+    const match = (await listRefunds(providerPaymentRef)).find((r) => refundIdOf(r) === refundId);
     return match ? toProviderRefund(match) : null;
+  },
+
+  async fetchRefundedMinor({ providerPaymentRef }) {
+    // Not the payment's `amount_refunded`: whether that falls again after a failed refund is not documented.
+    return (await listRefunds(providerPaymentRef))
+      .filter((r) => r.status !== "failed")
+      .reduce((sum, r) => sum + BigInt(r.amount ?? 0), 0n);
+  },
+
+  async fetchRefund({ providerPaymentRef, providerRefundRef }) {
+    const found = (await listRefunds(providerPaymentRef)).find((r) => r.id === providerRefundRef);
+    if (!found) return null;
+    return {
+      providerRefundRef: found.id,
+      refundId: refundIdOf(found),
+      status: found.status,
+      amountMinor: BigInt(found.amount ?? 0),
+      currency: found.currency ?? "",
+    };
   },
 
   async fetchDisputeFacts({ providerDisputeRef, providerPaymentRef }) {

@@ -8,10 +8,10 @@ import {
   rescheduleKickoff,
 } from "@/actions/mentor";
 import JoinKickoffPage from "@/app/join/kickoff/[id]/page";
+import { projectRefund, refundStateSelect } from "@/lib/commerce/project-refund";
 import { db } from "@/lib/db";
 import { findCalendarEvent } from "@/lib/learning/calendar-access";
 import { remindAboutKickoffLinks, resolveKickoffJoin } from "@/lib/learning/kickoff-call";
-import { projectRefundOption, runStateSelect } from "@/lib/learning/project-runs";
 
 import { databaseMessage } from "./support/database-error";
 import { boughtProject, createUser } from "./support/fixtures";
@@ -249,21 +249,22 @@ describe("arranging a kickoff", () => {
 });
 
 describe("reporting on a kickoff", () => {
-  it("is done once by the mentor, corrected by staff, and changes no refund or fee", async () => {
+  it("is done once by the mentor, corrected by staff, and pays no fee; only the mentor's absence reopens the refund", async () => {
     const ctx = await kickoff(-20);
     const projectInstanceId = ctx.id;
-    const refundOption = async () =>
-      projectRefundOption(
+    const refundShare = async () =>
+      projectRefund(
         await db.projectInstance.findUniqueOrThrow({
           where: { id: ctx.id },
-          select: runStateSelect,
+          select: refundStateSelect,
         }),
         new Date(),
-      );
-    const before = await refundOption();
+      ).share;
+    expect(await refundShare()).toBe("HALF");
     actAs(ctx.mentor);
     const absent = await recordKickoffOutcome({ projectInstanceId, outcome: "STUDENT_ABSENT" });
     expect(absent?.serverError).toBeUndefined();
+    expect(await refundShare()).toBe("HALF");
     const again = await recordKickoffOutcome({ projectInstanceId, outcome: "HELD" });
     expect(again?.serverError).toContain("already reported");
     expect(await db.notification.count({ where: { userId: ctx.learner.id } })).toBe(1);
@@ -273,7 +274,7 @@ describe("reporting on a kickoff", () => {
     const fixed = await recordKickoffOutcome({ projectInstanceId, outcome: "MENTOR_ABSENT" });
     expect(fixed?.serverError).toBeUndefined();
     expect(await outcomeOf(ctx.id)).toBe("MENTOR_ABSENT");
-    expect(await refundOption()).toBe(before);
+    expect(await refundShare()).toBe("FULL");
     expect(await db.ledgerTransaction.count()).toBe(0);
   });
 

@@ -7,19 +7,30 @@ import { z } from "zod";
 import type { RefundReason } from "@/generated/prisma/enums";
 import { courseRefundBlocker, loadCourseRefundState } from "@/lib/commerce/course-refund";
 import { lockPayment, refundHold } from "@/lib/commerce/dispute-hold";
-import { executeRefund } from "@/lib/commerce/refunds";
+import {
+  projectRefund,
+  refundInWords,
+  refundMinor,
+  refundStateSelect,
+  type ProjectRefund,
+} from "@/lib/commerce/project-refund";
+import {
+  closeFailedRefund,
+  executeRefund,
+  retryFailedRefund,
+  settleByProviderRefund,
+} from "@/lib/commerce/refunds";
 import { db } from "@/lib/db";
 import {
+  hasOpenRefund,
   lockRun,
   MENTOR_VACANCY_REFUND_DAYS,
-  projectRefundOption,
-  runStateSelect,
+  OWED_REFUND_WHERE,
 } from "@/lib/learning/project-runs";
+import { formatMoney } from "@/lib/money";
 import { getPaymentProvider } from "@/lib/payments";
 import { isUniqueViolationOn } from "@/lib/prisma-error";
 import { ActionError, adminActionClient, authActionClient, rateLimit } from "@/lib/safe-action";
-
-const PROJECT_NOT_REFUNDABLE = `Projects are refundable until your kickoff time, or once you've had no mentor for ${MENTOR_VACANCY_REFUND_DAYS} days.`;
 
 /** Not a payment that fulfilment held back whole (`holdForRefund`), which names no order item. */
 const REFUND_OF_APPLIED_PAYMENT = { orderItemId: { not: null } };
@@ -27,13 +38,20 @@ const REFUND_OF_APPLIED_PAYMENT = { orderItemId: { not: null } };
 /** Staff read this on the request, before anything the learner wrote. */
 const NO_MENTOR_NOTE = `No mentor for ${MENTOR_VACANCY_REFUND_DAYS} days or more.`;
 
+/** The reason kept on a project's refund. Losing the mentor has no value of its own: the note says it. */
+const PROJECT_REFUND_REASON: Record<Exclude<ProjectRefund, { share: "NONE" }>["why"], RefundReason> = {
+  NOT_STARTED: "PRE_KICKOFF",
+  MENTOR_MISSED_KICKOFF: "MENTOR_MISSED_KICKOFF",
+  NO_MENTOR: "OTHER",
+  NOT_REVIEWED: "STARTED_NOT_REVIEWED",
+};
+
 /**
  * 14-day guarded refunds (user decision):
  * - Courses/cohort seats: within OrderItem.refundableUntil, void once >30% of
  *   content is consumed or the course is completed. Cohort seats additionally
  *   only until the cohort starts (`courseRefundBlocker`).
- * - Projects: until the kickoff time passes, and after it once the run has gone 7 days without a
- *   mentor (`projectRefundOption`).
+ * - Projects: all, half or nothing (`projectRefund`).
  * Approval checks both again, as of the moment the learner asked.
  */
 export const requestRefund = authActionClient
@@ -42,6 +60,11 @@ export const requestRefund = authActionClient
     z.object({
       orderItemId: z.uuid(),
       note: z.string().max(1000).optional(),
+      /** The amount the student was shown, in paise. If it is another one by now, nothing is requested. */
+      expectedMinor: z
+        .string()
+        .regex(/^\d{1,18}$/)
+        .optional(),
     }),
   )
   .action(async ({ parsedInput, ctx }) => {
@@ -91,38 +114,51 @@ export const requestRefund = authActionClient
           where: { id: item.id, fulfillmentStatus: "REFUNDED" },
         });
         if (reversed > 0) throw new ActionError("Already refunded.");
-        const askedAt = new Date();
         let reason: RefundReason = "WITHIN_WINDOW";
         let note = parsedInput.note;
+        let amountMinor = item.totalMinor;
         const run = item.projectInstances[0];
+        // Under the run's lock, so a mentor assigned, a review given or a kickoff reported at the same
+        // moment sees this request or is seen by it.
+        if (item.itemType === "PROJECT" && run) await lockRun(tx, run.id);
+        const askedAt = new Date();
         if (item.itemType === "PROJECT") {
-          // Under the run's lock, so a mentor assigned at the same moment sees this request or is
-          // seen by it.
-          if (run) await lockRun(tx, run.id);
-          const state = run
-            ? await tx.projectInstance.findUniqueOrThrow({
-                where: { id: run.id },
-                select: runStateSelect,
-              })
-            : null;
-          const option = state ? projectRefundOption(state, askedAt) : null;
-          if (!option) throw new ActionError(PROJECT_NOT_REFUNDABLE);
-          if (option === "PRE_KICKOFF") {
-            reason = "PRE_KICKOFF";
-          } else {
-            reason = "OTHER";
-            note = [NO_MENTOR_NOTE, note].filter(Boolean).join(" ");
+          // One that failed is still owed for the amount and moment it was asked for: staff send it again.
+          if (await hasOpenRefund(tx, item.id)) {
+            throw new ActionError("A refund request is already open for this item.");
           }
+          if (!run) throw new ActionError("This project can't be refunded here. Contact support.");
+          const state = await tx.projectInstance.findUniqueOrThrow({
+            where: { id: run.id },
+            select: refundStateSelect,
+          });
+          const refund = projectRefund(state, askedAt);
+          if (refund.share === "NONE") {
+            throw new ActionError(refundInWords(refund, state, item, askedAt));
+          }
+          reason = PROJECT_REFUND_REASON[refund.why];
+          amountMinor = refundMinor(refund, item.totalMinor);
+          if (refund.why === "NO_MENTOR") note = [NO_MENTOR_NOTE, note].filter(Boolean).join(" ");
         } else {
           const blocked = courseRefundBlocker(await loadCourseRefundState(tx, item.id), askedAt);
           if (blocked) throw new ActionError(blocked);
+          // This request takes the place of one that failed.
+          await tx.refund.updateMany({
+            where: { orderItemId: item.id, ...OWED_REFUND_WHERE },
+            data: { failureClosedAt: askedAt },
+          });
+        }
+        if (parsedInput.expectedMinor && BigInt(parsedInput.expectedMinor) !== amountMinor) {
+          throw new ActionError(
+            `What you would get back has changed to ${formatMoney(amountMinor, item.order.currency)}. Nothing was requested. Reload the page and read it again.`,
+          );
         }
         return tx.refund.create({
           data: {
             paymentId: payment.id,
             orderItemId: item.id,
-            kind: "ITEM",
-            amountMinor: item.totalMinor,
+            kind: amountMinor < item.totalMinor ? "PARTIAL" : "ITEM",
+            amountMinor,
             currency: item.order.currency,
             reason,
             note,
@@ -203,7 +239,8 @@ export const decideRefund = adminActionClient
         select: {
           createdAt: true,
           paymentId: true,
-          orderItem: { select: { id: true, itemType: true } },
+          amountMinor: true,
+          orderItem: { select: { id: true, itemType: true, totalMinor: true } },
           payment: { select: { provider: true, mode: true } },
         },
       });
@@ -226,10 +263,15 @@ export const decideRefund = adminActionClient
         await lockRun(tx, run.id);
         const state = await tx.projectInstance.findUniqueOrThrow({
           where: { id: run.id },
-          select: runStateSelect,
+          select: refundStateSelect,
         });
         // As of the request: a learner who asked in time does not lose the refund while staff decide.
-        if (!projectRefundOption(state, refund.createdAt)) return "ineligible" as const;
+        // The amount must still be the one they were promised: never more than the rule gives, nor less.
+        const due = refundMinor(
+          projectRefund(state, refund.createdAt),
+          refund.orderItem.totalMinor,
+        );
+        if (due !== refund.amountMinor) return "ineligible" as const;
       } else if (refund.orderItem) {
         const state = await loadCourseRefundState(tx, refund.orderItem.id);
         const blocked = courseRefundBlocker(state, refund.createdAt);
@@ -259,7 +301,7 @@ export const decideRefund = adminActionClient
     }
     if (claimed === "ineligible") {
       throw new ActionError(
-        "This project was already kicked off or finalised, so it can't be refunded; reject the request instead.",
+        "The rules don't give this amount back: when the student asked, the project was already kicked off or finalised, or something else is on record now. Reject the request instead. The student can ask again if they still get something back.",
       );
     }
 
@@ -267,7 +309,9 @@ export const decideRefund = adminActionClient
     revalidatePath("/admin/refunds");
 
     if (result.status === "failed") {
-      throw new ActionError(`The payment provider declined the refund: ${result.reason}`);
+      throw new ActionError(
+        `The payment provider declined the refund: ${result.reason} If it is still owed, it is listed under “Did not go out”.`,
+      );
     }
     // "pending": the provider did not answer. The refund stays in PROCESSING and
     // the sweeper finishes it; retrying by hand cannot double-refund.
@@ -275,4 +319,50 @@ export const decideRefund = adminActionClient
       ok: true,
       status: result.status === "pending" ? ("pending" as const) : ("processed" as const),
     };
+  });
+
+/**
+ * A refund that failed, which the buyer is still owed: staff send it again as it was asked for, or close it
+ * because the buyer keeps what they bought.
+ */
+export const settleFailedRefund = adminActionClient
+  .inputSchema(z.object({ refundId: z.uuid(), step: z.enum(["RETRY", "CLOSE"]) }))
+  .action(async ({ parsedInput, ctx }) => {
+    const { refundId, step } = parsedInput;
+    const staffUserId = ctx.session.user.id;
+    if (step === "CLOSE") {
+      const blocked = await closeFailedRefund(refundId, staffUserId);
+      revalidatePath("/admin/refunds");
+      if (blocked) throw new ActionError(blocked);
+      return { ok: true, status: "closed" as const };
+    }
+    const result = await retryFailedRefund(refundId, staffUserId);
+    revalidatePath("/admin/refunds");
+    if (result.status === "refused") throw new ActionError(result.reason);
+    if (result.status === "failed") {
+      throw new ActionError(`The refund did not go out again: ${result.reason}`);
+    }
+    return {
+      ok: true,
+      status: result.status === "pending" ? ("pending" as const) : ("processed" as const),
+    };
+  });
+
+/** Staff name a dashboard refund that paid a failed refund back, or that was for something else. */
+export const nameProviderRefund = adminActionClient
+  .inputSchema(
+    z.object({
+      refundId: z.uuid(),
+      providerRefundRef: z.string().trim().regex(/^rfnd_[A-Za-z0-9]{1,40}$/),
+      as: z.enum(["OWED", "OTHER"]),
+    }),
+  )
+  .action(async ({ parsedInput, ctx }) => {
+    const blocked = await settleByProviderRefund({
+      ...parsedInput,
+      staffUserId: ctx.session.user.id,
+    });
+    revalidatePath("/admin/refunds");
+    if (blocked) throw new ActionError(blocked);
+    return { ok: true };
   });

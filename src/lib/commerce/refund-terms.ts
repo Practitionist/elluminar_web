@@ -1,6 +1,6 @@
-/** The project refund rule in the words a learner reads. `projectRefundOption` decides it. */
+/**
+ * The project refund rule in the words a buyer reads. `projectRefund` decides it, and the refund policy page
+ * has the full rules. A lawyer still has to check this wording and that page before live payments.
+ */
 export const PROJECT_REFUND_TERMS =
-  "Projects are refundable until your kickoff time. If your mentor leaves after that and we don't find a new one within 7 days, you can ask for a full refund.";
-
-/** The same rule where only one line fits. */
-export const PROJECT_REFUND_SHORT = "Refundable until your kickoff time";
+  "You can get a full refund of a project until it starts, at your kickoff. After that you get back half of what you paid, until your mentor gives the first review. Then nothing, unless we fail to deliver: if your mentor misses the kickoff, you can ask for a full refund until a new one is held, and if you lose your mentor and we don't find a new one within 7 days, you can ask for a full refund.";

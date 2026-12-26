@@ -10,9 +10,11 @@ import {
   poolRedemptionRecipe,
   refundRecipe,
   saleRecipe,
+  splitSale,
   UnbalancedPostingError,
   type LedgerLine,
 } from "@/lib/commerce/ledger-recipes";
+import { halfRefundMinor } from "@/lib/commerce/project-refund";
 import { computeConsumptionEconomics } from "@/lib/enterprise/credit-math";
 import { applyBps, minusBps, taxFromInclusive } from "@/lib/money";
 
@@ -68,6 +70,36 @@ describe("ledger posting recipes", () => {
       );
     }
     expect([...net.values()].every((v) => v === 0n)).toBe(true);
+  });
+
+  it("a half refund and the half that is kept add up to the sale on every account, and neither exceeds it", () => {
+    for (const gross of [2n, 3n, 101n, 99_900n, 118_000n, 123_457n]) {
+      for (const bps of [0, 1, 1111, 3333, 10000]) {
+        for (const seller of ["org-1", null]) {
+          const item = soldItem(gross, bps, seller);
+          const { returned, kept } = splitSale(item, halfRefundMinor(gross));
+          expect(returned.totalMinor + kept.totalMinor).toBe(gross);
+          const amounts = (lines: LedgerLine[]) =>
+            new Map(lines.map((l) => [JSON.stringify(l.account), l.amountMinor]));
+          expect(total(refundRecipe(returned), "DEBIT")).toBe(returned.totalMinor);
+          expect(total(refundRecipe(returned), "CREDIT")).toBe(returned.totalMinor);
+          const [sold, back, left] = [saleRecipe(item), saleRecipe(returned), saleRecipe(kept)].map(amounts);
+          for (const account of new Set([...back!.keys(), ...left!.keys(), ...sold!.keys()])) {
+            expect((back!.get(account) ?? 0n) + (left!.get(account) ?? 0n)).toBe(sold!.get(account) ?? 0n);
+          }
+        }
+      }
+    }
+  });
+
+  it("splits tax and earnings by the share refunded, and a whole refund is the whole sale", () => {
+    const item = { totalMinor: 118_001n, taxMinor: 18_001n, sellerOrganizationId: "o", sellerEarningsMinor: 88_889n };
+    const { returned } = splitSale(item, 59_001n);
+    // 18001 x 59001 / 118001 and 88889 x 50001 / 100000, each rounded down.
+    expect(returned).toMatchObject({ taxMinor: 9_000n, sellerEarningsMinor: 44_445n });
+    expect(splitSale(item, 118_001n).returned).toEqual(item);
+    expect(() => splitSale(item, 118_002n)).toThrow(UnbalancedPostingError);
+    expect(() => splitSale(item, 0n)).toThrow(UnbalancedPostingError);
   });
 
   it("charges, mentor fees, pool redemptions and payouts balance", () => {

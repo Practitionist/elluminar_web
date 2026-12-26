@@ -260,11 +260,16 @@ async function requireMentorOfInstance(
   return assignment;
 }
 
-/** Refuses until the kickoff time. The caller holds the run's lock, so the time cannot move meanwhile. */
+/** Refuses until the project starts, and while a kickoff is owed. The caller holds the run's lock, so the time cannot move meanwhile. */
 async function requireOpenForWork(tx: Prisma.TransactionClient, projectInstanceId: string) {
   const run = await tx.projectInstance.findUniqueOrThrow({
     where: { id: projectInstanceId },
-    select: { mentorKickoffAt: true },
+    select: {
+      mentorKickoffAt: true,
+      kickoffOutcome: true,
+      mentorMissedKickoffAt: true,
+      studentMissedKickoffAt: true,
+    },
   });
   const closed = workNotOpenReason(run, new Date());
   if (closed) throw new ActionError(closed);

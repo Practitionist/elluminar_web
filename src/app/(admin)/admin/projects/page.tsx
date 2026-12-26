@@ -17,12 +17,14 @@ import {
 import { requirePlatformAdmin } from "@/lib/auth/session";
 import { db } from "@/lib/db";
 import { formatIstDate, formatIstDateTime } from "@/lib/ist";
+import { freeCallLeft, kickoffMoveBlocker, refundHeldKickoff } from "@/lib/learning/kickoff";
 import { kickoffState } from "@/lib/learning/kickoff-call";
 import { ACTIVE_ASSIGNMENT_WHERE, mentorBlocker } from "@/lib/learning/mentor-assignments";
 import { formatScore } from "@/lib/learning/marking";
 import {
   DAY_MS,
-  isBeforeKickoff,
+  isBeforeCall,
+  mentorMissedKickoff,
   UNFINISHED_RUN_STATUSES,
   vacancyIsOverdue,
   vacantSince,
@@ -85,7 +87,14 @@ export default async function AdminProjectsPage({
         },
         projectReviews: { select: runReviewSelect },
         user: { select: { name: true, email: true } },
-        orderItem: { select: { totalMinor: true } },
+        orderItem: {
+          select: {
+            totalMinor: true,
+            refunds: {
+              select: { status: true, createdAt: true, decidedAt: true, failureClosedAt: true },
+            },
+          },
+        },
         mentorAssignments: {
           orderBy: { assignedAt: "desc" },
           select: {
@@ -185,7 +194,7 @@ export default async function AdminProjectsPage({
       hasLink: Boolean(current?.kickoffUrl),
       // With a mentor, and not over yet. Without a time it can already have its link.
       kickoffAhead: current !== undefined && kickoffState(run, now) !== "over",
-      kickoffPassed: run.status !== "PENDING_KICKOFF" && !isBeforeKickoff(run, now),
+      kickoffPassed: run.status !== "PENDING_KICKOFF" && !isBeforeCall(run, now),
       paid: (run.orderItem?.totalMinor ?? 0n) > 0n,
       markedAgain: beingMarkedAgain.has(run.id),
       // Work under appeal is marked as it is, so no step waits for a review.
@@ -327,6 +336,9 @@ export default async function AdminProjectsPage({
                     {kickoffPassed && !run.kickoffOutcome ? (
                       <Pill tone="distinction">kickoff not confirmed</Pill>
                     ) : null}
+                    {mentorMissedKickoff(run) ? (
+                      <Pill tone="destructive">mentor owes a kickoff</Pill>
+                    ) : null}
                     {markedAgain ? <Pill tone="distinction">marked again after an appeal</Pill> : null}
                     {outOfReviews.map((m) => (
                       <div key={m.id} className="text-muted-foreground mt-1 text-xs">
@@ -384,17 +396,30 @@ export default async function AdminProjectsPage({
                           mentors={mentorOptions}
                           vacant={since !== null}
                           kickoff={
-                            !isBeforeKickoff(run, now)
-                              ? "held"
+                            !isBeforeCall(run, now) && !mentorMissedKickoff(run)
+                              ? freeCallLeft(run)
+                                ? "ahead"
+                                : "held"
                               : !run.mentorKickoffAt || run.mentorKickoffAt > now
                                 ? "ahead"
                                 : "missed"
                           }
                         />
-                        {!run.mentorKickoffAt || run.mentorKickoffAt > now ? (
+                        {kickoffMoveBlocker(
+                          run,
+                          {
+                            isStaff: true,
+                            heldByRefund: refundHeldKickoff(
+                              run,
+                              run.orderItem?.refunds ?? [],
+                              run.projectReviews,
+                            ),
+                          },
+                          now,
+                        ) === null ? (
                           <KickoffActions
                             projectInstanceId={run.id}
-                            scheduled={run.mentorKickoffAt !== null}
+                            scheduled={run.mentorKickoffAt !== null && run.mentorKickoffAt > now}
                             canCancel
                           />
                         ) : null}
@@ -410,6 +435,23 @@ export default async function AdminProjectsPage({
                               <KickoffOutcomeButtons
                                 projectInstanceId={run.id}
                                 recorded={run.kickoffOutcome}
+                              />
+                            </div>
+                          </details>
+                        ) : null}
+                        {!kickoffPassed &&
+                        Boolean(run.studentMissedKickoffAt) !== Boolean(run.mentorMissedKickoffAt) ? (
+                          <details className="text-left">
+                            <summary className="cursor-pointer text-sm font-semibold">
+                              Correct the report on the earlier kickoff
+                            </summary>
+                            <div className="mt-2">
+                              <KickoffOutcomeButtons
+                                projectInstanceId={run.id}
+                                recorded={
+                                  run.studentMissedKickoffAt ? "STUDENT_ABSENT" : "MENTOR_ABSENT"
+                                }
+                                only={run.studentMissedKickoffAt ? "MENTOR_ABSENT" : undefined}
                               />
                             </div>
                           </details>

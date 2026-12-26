@@ -20,7 +20,10 @@ import { parseIstDateTime } from "@/lib/ist";
 import { FREE_MEET_HINT, MEETING_LINK_MESSAGE } from "@/lib/meeting-link";
 import { KICKOFF_OUTCOMES, type KickoffOutcome } from "@/lib/validation/mentor";
 
-/** For a kickoff that has not been held. `scheduled`: it has a time. `canCancel`: staff only. */
+/**
+ * For a kickoff that has not been held, or was missed. `scheduled`: it has a time that is still ahead.
+ * `canCancel`: staff only.
+ */
 export function KickoffActions({
   projectInstanceId,
   scheduled,
@@ -75,8 +78,10 @@ export function KickoffActions({
                 required
               />
               <p className="text-muted-foreground text-xs">
-                It can&apos;t be earlier than the time the student was given. They can ask for a
-                full refund until the new one.
+                It can&apos;t be earlier than the time the student was given. If the project has not
+                started, or the mentor missed the kickoff, a student who paid can ask for a full
+                refund until then. After a student missed it, this is their one free new call, and
+                their refund and due date stay as they are.
               </p>
             </div>
             <Button type="submit" disabled={reschedule.isPending} className="w-full">
@@ -169,9 +174,12 @@ export function KickoffLinkDialog({
 export function KickoffOutcomeButtons({
   projectInstanceId,
   recorded,
+  only,
 }: {
   projectInstanceId: string;
   recorded: KickoffOutcome | null;
+  /** Offers just this one. */
+  only?: KickoffOutcome;
 }) {
   const { execute, isPending } = useAction(recordKickoffOutcome, {
     onSuccess: () => toast.success("Recorded. The student has been told."),
@@ -180,7 +188,7 @@ export function KickoffOutcomeButtons({
   return (
     <div className="flex flex-wrap gap-2">
       {(Object.keys(KICKOFF_OUTCOMES) as KickoffOutcome[])
-        .filter((outcome) => outcome !== recorded)
+        .filter((outcome) => outcome !== recorded && (!only || outcome === only))
         .map((outcome) => (
           <Button
             key={outcome}
@@ -188,7 +196,9 @@ export function KickoffOutcomeButtons({
             variant="outline"
             disabled={isPending}
             onClick={() => {
-              if (window.confirm(`${KICKOFF_OUTCOMES[outcome]}? The student will be told.`)) {
+              if (window.confirm(
+                  `${KICKOFF_OUTCOMES[outcome]}? The student will be told.${outcome === "MENTOR_ABSENT" ? " Work stops, and a student who paid can ask for a full refund, until a new kickoff has been held." : ""}`,
+                )) {
                 execute({ projectInstanceId, outcome });
               }
             }}

@@ -37,7 +37,7 @@ export function disputeStep(
 export type SaleLeft = {
   /** Paid, less what refunds and earlier disputes gave back. */
   leftMinor: bigint;
-  /** The total of the order items still sold. Null when the payment has none: nothing was given for it. */
+  /** The total of what is still sold, a half refunded item with its other half. Null when the payment has none: nothing was given for it. */
   soldMinor: bigint | null;
 };
 

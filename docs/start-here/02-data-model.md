@@ -12,7 +12,7 @@ last-reviewed: 2026-12-26
 from the first real customer data; until then the baseline may still be corrected in place
 ([ADR 0014](../decisions/0014-single-file-schema-rewrite.md)).
 
-The schema has 93 models and 96 enums in one file. It is applied to a new, empty Supabase project;
+The schema has 94 models and 96 enums in one file. It is applied to a new, empty Supabase project;
 no data is carried over from the old database, which held seed data only.
 
 ## Conventions
@@ -78,7 +78,7 @@ erDiagram
 | Catalog | Category, Course, CourseSection, Lesson, LessonResource, Cohort |
 | Learning and assessment | Enrollment, EnrollmentGrant, LessonProgress, LiveSession, Quiz, QuizQuestion, QuizOption, QuizAttempt, QuizAnswer, QuizAnswerSelection, Assignment, AssignmentSubmission, SubmissionFile |
 | Projects and mentorship | Project, Milestone, MilestoneDeliverable, ProjectInstance, MentorAssignment, MilestoneSubmission, Rubric, RubricCriterion, RubricLevel, ProjectReview, RubricScore, VerdictAppeal, MentorProfile |
-| Commerce | Price, Cart, CartItem, Coupon, CouponScopeItem, CouponRedemption, Order, OrderItem, Payment, Refund, PaymentDispute, SubscriptionPlan, PlanProviderRef, Subscription, SubscriptionCredit, Invoice, InvoiceLine, InvoiceSeries |
+| Commerce | Price, Cart, CartItem, Coupon, CouponScopeItem, CouponRedemption, Order, OrderItem, Payment, Refund, ExternalRefund, PaymentDispute, SubscriptionPlan, PlanProviderRef, Subscription, SubscriptionCredit, Invoice, InvoiceLine, InvoiceSeries |
 | Ledger | LedgerAccount, LedgerTransaction, LedgerEntry, Payout |
 | Enterprise | Program, ProgramItem, ProgramCohort, OrgLicense, LicenseScopeItem, LicenseConsumption, LicenseSeat, ProgramEnrollment, ReportExport |
 | Credentials and portfolio | CertificateTemplate, Credential, PortfolioProfile, PortfolioLink, PortfolioFeaturedItem |
@@ -247,7 +247,7 @@ Unique and partial-unique indexes on plain columns are declared in `prisma/schem
 | One appeal per final marking, only of a FAIL; a decided one never changes and none is deleted | Unique on `projectReviewId` (schema), `verdict_appeals_decision_complete`, triggers `verdict_appeals_*` (SQL) |
 | A review's decision matches its kind and status; a completed one is final | `project_reviews_*` CHECKs, triggers `project_reviews_guard` and `rubric_scores_guard` (SQL) |
 | One mentor fee per completed review | Partial unique `ledger_transactions_one_mentor_fee_per_review_key` (schema), `ledger_transactions_mentor_fee_has_review` (SQL) |
-| One live refund per order item. PROCESSED counts as live, because refunds are for whole items | Partial unique `refunds_open_per_order_item_key` (schema) |
+| One live refund per order item. PROCESSED counts as live, because an item is refunded once, whole or by half. A FAILED one is owed until `failure_closed_at`, which only a FAILED one can have (`refunds_only_failed_closed`) | Partial unique `refunds_open_per_order_item_key` (schema) |
 | The live refunds of a payment never exceed it | Trigger `refunds_within_paid_amount`, under the payment's row lock (SQL) |
 | A dispute has one row, its final status, settlement and payment never change, a staff finding names who, when and why, and it is never deleted | Unique on `(provider, providerDisputeRef)` (schema), `payment_disputes_*` CHECKs and triggers (SQL) |
 | A paid payout carries a bank reference, once per account, in the account's currency | `payouts_reference_present` (SQL), unique on `(accountId, providerRef)`, composite foreign key (schema) |

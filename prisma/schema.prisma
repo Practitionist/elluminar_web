@@ -161,6 +161,7 @@ model User {
   subscriptions      Subscription[]
   refundsRequested   Refund[]            @relation("RefundRequestedBy")
   refundsDecided     Refund[]            @relation("RefundDecidedBy")
+  externalRefunds    ExternalRefund[]
   ledgerAccounts     LedgerAccount[]
   ledgerTransactions LedgerTransaction[] @relation("LedgerTransactionCreatedBy")
   payoutsInitiated   Payout[]            @relation("PayoutInitiatedBy")
@@ -1170,43 +1171,47 @@ model MilestoneDeliverable {
 /// A learner's run of a project. mentorKickoffAt is the refund cutoff. source says which FK granted it — SQL CHECK.
 /// An unfinished run paid for by a licence is withdrawn when the seat or licence ends; a finished one stays.
 model ProjectInstance {
-  id                   String                @id @default(uuid(7)) @db.Uuid
-  organizationId       String                @map("organization_id") @db.Uuid
-  organization         Organization          @relation(fields: [organizationId], references: [id], onDelete: Restrict)
-  projectId            String                @map("project_id") @db.Uuid
-  project              Project               @relation(fields: [organizationId, projectId], references: [organizationId, id], onDelete: Restrict)
-  userId               String                @map("user_id") @db.Uuid
-  user                 User                  @relation(fields: [userId], references: [id], onDelete: Restrict)
-  source               ProjectInstanceSource
-  orderItemId          String?               @map("order_item_id") @db.Uuid
-  orderItem            OrderItem?            @relation(fields: [orderItemId], references: [id], onDelete: Restrict)
-  subscriptionCreditId String?               @map("subscription_credit_id") @db.Uuid
-  subscriptionCredit   SubscriptionCredit?   @relation(fields: [subscriptionCreditId], references: [id], onDelete: Restrict)
+  id                     String                @id @default(uuid(7)) @db.Uuid
+  organizationId         String                @map("organization_id") @db.Uuid
+  organization           Organization          @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  projectId              String                @map("project_id") @db.Uuid
+  project                Project               @relation(fields: [organizationId, projectId], references: [organizationId, id], onDelete: Restrict)
+  userId                 String                @map("user_id") @db.Uuid
+  user                   User                  @relation(fields: [userId], references: [id], onDelete: Restrict)
+  source                 ProjectInstanceSource
+  orderItemId            String?               @map("order_item_id") @db.Uuid
+  orderItem              OrderItem?            @relation(fields: [orderItemId], references: [id], onDelete: Restrict)
+  subscriptionCreditId   String?               @map("subscription_credit_id") @db.Uuid
+  subscriptionCredit     SubscriptionCredit?   @relation(fields: [subscriptionCreditId], references: [id], onDelete: Restrict)
   /// The licence paying for the run: always for ORG_LICENSE, and for PROGRAM when a licence seat paid.
-  orgLicenseId         String?               @map("org_license_id") @db.Uuid
-  orgLicense           OrgLicense?           @relation(fields: [orgLicenseId], references: [id], onDelete: Restrict)
-  programEnrollmentId  String?               @map("program_enrollment_id") @db.Uuid
-  programEnrollment    ProgramEnrollment?    @relation(fields: [programEnrollmentId], references: [id], onDelete: Restrict)
-  status               ProjectInstanceStatus @default(PENDING_KICKOFF)
-  requestedMentorLevel MentorLevel?          @map("requested_mentor_level")
+  orgLicenseId           String?               @map("org_license_id") @db.Uuid
+  orgLicense             OrgLicense?           @relation(fields: [orgLicenseId], references: [id], onDelete: Restrict)
+  programEnrollmentId    String?               @map("program_enrollment_id") @db.Uuid
+  programEnrollment      ProgramEnrollment?    @relation(fields: [programEnrollmentId], references: [id], onDelete: Restrict)
+  status                 ProjectInstanceStatus @default(PENDING_KICKOFF)
+  requestedMentorLevel   MentorLevel?          @map("requested_mentor_level")
   /// The project as it was when the run was bought or granted. Later edits do not reach it — trigger.
-  stepsVersion         Int                   @map("steps_version")
-  rubricId             String                @map("rubric_id") @db.Uuid
-  rubric               Rubric                @relation(fields: [rubricId], references: [id], onDelete: Restrict)
-  includedReviews      Int                   @map("included_reviews")
-  brief                String                @db.Text
+  stepsVersion           Int                   @map("steps_version")
+  rubricId               String                @map("rubric_id") @db.Uuid
+  rubric                 Rubric                @relation(fields: [rubricId], references: [id], onDelete: Restrict)
+  includedReviews        Int                   @map("included_reviews")
+  brief                  String                @db.Text
   /// Reviews that staff allowed on top of includedReviews.
-  extraReviews         Int                   @default(0) @map("extra_reviews")
-  mentorKickoffAt      DateTime?             @map("mentor_kickoff_at") @db.Timestamptz(3)
-  /// What was reported about the kickoff once its time had come. It changes no refund and no fee.
-  kickoffOutcome       KickoffOutcome?       @map("kickoff_outcome")
-  startedAt            DateTime?             @map("started_at") @db.Timestamptz(3)
-  dueAt                DateTime?             @map("due_at") @db.Timestamptz(3)
-  completedAt          DateTime?             @map("completed_at") @db.Timestamptz(3)
-  finalScoreBps        Int?                  @map("final_score_bps")
-  repoUrl              String?               @map("repo_url")
-  createdAt            DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt            DateTime              @updatedAt @map("updated_at") @db.Timestamptz(3)
+  extraReviews           Int                   @default(0) @map("extra_reviews")
+  mentorKickoffAt        DateTime?             @map("mentor_kickoff_at") @db.Timestamptz(3)
+  /// What was reported about the kickoff at mentorKickoffAt. Null again when a missed one gets a new time.
+  kickoffOutcome         KickoffOutcome?       @map("kickoff_outcome")
+  /// The kickoff the mentor missed, once a new one was set for it. The full refund is open until one is HELD.
+  mentorMissedKickoffAt  DateTime?             @map("mentor_missed_kickoff_at") @db.Timestamptz(3)
+  /// The kickoff the student missed, once they were given their one free new call. The project started then.
+  studentMissedKickoffAt DateTime?             @map("student_missed_kickoff_at") @db.Timestamptz(3)
+  startedAt              DateTime?             @map("started_at") @db.Timestamptz(3)
+  dueAt                  DateTime?             @map("due_at") @db.Timestamptz(3)
+  completedAt            DateTime?             @map("completed_at") @db.Timestamptz(3)
+  finalScoreBps          Int?                  @map("final_score_bps")
+  repoUrl                String?               @map("repo_url")
+  createdAt              DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt              DateTime              @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   mentorAssignments    MentorAssignment[]
   milestoneSubmissions MilestoneSubmission[]
@@ -1866,6 +1871,7 @@ model Payment {
   updatedAt          DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   refunds            Refund[]
+  externalRefunds    ExternalRefund[]
   disputes           PaymentDispute[]
   invoices           Invoice[]
   ledgerTransactions LedgerTransaction[]
@@ -1920,6 +1926,8 @@ model Refund {
   providerRefundRef String?      @unique @map("provider_refund_ref")
   processedAt       DateTime?    @map("processed_at") @db.Timestamptz(3)
   failureReason     String?      @map("failure_reason")
+  /// A FAILED refund is still owed until this: it was tried again, the money was found, or staff closed it.
+  failureClosedAt   DateTime?    @map("failure_closed_at") @db.Timestamptz(3)
   createdAt         DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt         DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
 
@@ -1933,6 +1941,25 @@ model Refund {
   @@map("refunds")
 }
 
+/// A refund that someone made in the provider's dashboard for something else than an owed refund of ours, as the
+/// provider reported it when staff recorded it. It only explains the provider's refunded total: it reverses no
+/// sale. Final once recorded — trigger.
+model ExternalRefund {
+  id                String   @id @default(uuid(7)) @db.Uuid
+  paymentId         String   @map("payment_id") @db.Uuid
+  payment           Payment  @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  providerRefundRef String   @unique @map("provider_refund_ref")
+  amountMinor       BigInt   @map("amount_minor")
+  currency          String
+  recordedById      String   @map("recorded_by_id") @db.Uuid
+  recordedBy        User     @relation(fields: [recordedById], references: [id], onDelete: Restrict)
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([paymentId])
+  @@index([recordedById])
+  @@map("external_refunds")
+}
+
 enum RefundKind {
   ITEM
   ORDER
@@ -1942,6 +1969,10 @@ enum RefundKind {
 enum RefundReason {
   WITHIN_WINDOW
   PRE_KICKOFF
+  /// The mentor missed the kickoff and none has been held since: all of a project.
+  MENTOR_MISSED_KICKOFF
+  /// The project has started and its mentor has given no review: half of it (RefundKind PARTIAL).
+  STARTED_NOT_REVIEWED
   COHORT_CANCELLED
   GOODWILL
   DISPUTE

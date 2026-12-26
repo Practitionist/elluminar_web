@@ -2,9 +2,9 @@ import "server-only";
 
 import * as Sentry from "@sentry/nextjs";
 
-import type { OrderItem, Payment, PaymentDispute, Prisma } from "@/generated/prisma/client";
+import type { Payment, PaymentDispute, Prisma } from "@/generated/prisma/client";
 import type { DisputeStaffReason, ProviderMode } from "@/generated/prisma/enums";
-import { lockPayment, saleLeftOn } from "@/lib/commerce/dispute-hold";
+import { lockPayment, saleLeftOn, type SoldItem } from "@/lib/commerce/dispute-hold";
 import {
   DISPUTE_STATUS_BY_EVENT,
   disputeStep,
@@ -23,6 +23,7 @@ import { itemLine, restateOrder, reverseOrderItem } from "@/lib/commerce/sale-re
 import { db } from "@/lib/db";
 import { formatIstDateTime } from "@/lib/ist";
 import { revokeCourseAccess } from "@/lib/learning/access-grants";
+import { OWED_REFUND_WHERE } from "@/lib/learning/project-runs";
 import { formatMoney } from "@/lib/money";
 import { notifyStaff, notifyStaffDaily } from "@/lib/observability/staff-notice";
 import {
@@ -316,7 +317,7 @@ export async function reverseSale(
   dispute: PaymentDispute,
   payment: Payment,
   amountMinor: bigint,
-  sold: OrderItem[],
+  sold: SoldItem[],
 ): Promise<AfterCommit> {
   const claimed = await tx.paymentDispute.updateMany({
     where: { id: dispute.id, status: dispute.status, settledAt: null },
@@ -332,6 +333,10 @@ export async function reverseSale(
       decidedAt: new Date(),
       note: "This payment has already been returned to you after a dispute.",
     },
+  });
+  await tx.refund.updateMany({
+    where: { paymentId: payment.id, ...OWED_REFUND_WHERE },
+    data: { failureClosedAt: new Date() },
   });
 
   let mandateToCancel: string | undefined;
@@ -369,11 +374,11 @@ async function reverseOrder(
   dispute: PaymentDispute,
   payment: Payment,
   orderId: string,
-  sold: OrderItem[],
+  sold: SoldItem[],
 ) {
   let runDecided = false;
-  for (const item of sold) {
-    const { runAlreadyDecided } = await reverseOrderItem(tx, item, {
+  for (const { item, sale } of sold) {
+    const { runAlreadyDecided } = await reverseOrderItem(tx, item, sale, {
       kind: "CHARGEBACK",
       idempotencyKey: ledgerKeys.disputeLost(dispute.id, item.id),
       currency: payment.currency,
@@ -389,7 +394,7 @@ async function reverseOrder(
     paymentId: payment.id,
     cause: { disputeId: dispute.id },
     currency: payment.currency,
-    lines: sold.map(itemLine),
+    lines: sold.map(({ item, sale }) => itemLine(item, sale)),
   });
   const order = await tx.order.findUniqueOrThrow({
     where: { id: orderId },

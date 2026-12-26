@@ -78,7 +78,9 @@ export async function payoutPositions(
       s.sold_at > ${soldBy}::timestamptz
       OR EXISTS (
         SELECT 1 FROM "refunds" r
-        WHERE r."order_item_id" = s."order_item_id" AND r."status" IN ('REQUESTED', 'APPROVED', 'PROCESSING')
+        WHERE r."order_item_id" = s."order_item_id"
+          AND (r."status" IN ('REQUESTED', 'APPROVED', 'PROCESSING')
+               OR (r."status" = 'FAILED' AND r."failure_closed_at" IS NULL))
       )
       OR EXISTS (
         SELECT 1 FROM "order_items" i

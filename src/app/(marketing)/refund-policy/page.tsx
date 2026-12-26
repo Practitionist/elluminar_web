@@ -1,5 +1,6 @@
 import Link from "next/link";
 
+// A lawyer still has to check this page before live payments (issue #32).
 import { LegalSection, LegalShell } from "@/components/marketing/legal-shell";
 import { BRAND } from "@/lib/brand";
 import { LEGAL_EFFECTIVE_DATE } from "@/lib/consent/notices";
@@ -20,9 +21,11 @@ export default function RefundPolicyPage() {
           Courses and cohort seats have a refund window that starts on the day
           of purchase: <strong>14 days</strong>, unless the course page gives a
           different number. It closes early once you have used a meaningful part
-          of what you bought. Projects are refundable until your mentor kickoff
-          time. Refunds are for whole items only, never part of one; they go to
-          the original payment method and come with a credit note.
+          of what you bought. A project gives you a full refund until it starts,
+          at your kickoff, and half until your mentor gives the first review.
+          After that there is no refund, unless we fail to deliver. A course or a
+          cohort seat is refunded whole, never in part. Refunds go to the original
+          payment method and come with a credit note.
         </p>
       </LegalSection>
 
@@ -53,17 +56,40 @@ export default function RefundPolicyPage() {
       <LegalSection heading="Mentor-guided projects">
         <ul>
           <li>
-            Refundable until <strong>your mentor kickoff time</strong>, however
-            long ago you bought it.
+            <strong>Full refund until the project starts.</strong> It starts at
+            your kickoff time, however long ago you bought it.
           </li>
           <li>
-            From the kickoff time on, mentor time is committed to you and the
-            project is not refundable, except as below.
+            <strong>Half after that</strong>, until your mentor gives the first
+            review of your work. Half means half of what you paid for the
+            project after discounts. A step you check yourself is not a review.
+          </li>
+          <li>
+            <strong>No refund once the first review is given</strong>, unless we
+            fail to deliver, as below.
+          </li>
+          <li>
+            <strong>If your mentor misses the kickoff</strong>, you can ask for a
+            full refund again until a new kickoff has been held. Your deadline
+            moves by the time you lost.
+          </li>
+          <li>
+            <strong>If you miss the kickoff</strong>, you get one new call for
+            free. Your refund and your deadline stay as they were.
           </li>
           <li>
             <strong>If your mentor becomes unavailable</strong>, we find you a
             replacement within 7 days and extend your deadline by the time you
             lost. If we can&rsquo;t, you can choose a full refund of the project.
+          </li>
+          <li>
+            What counts is the moment you ask, not the moment we decide. Work on
+            the project stops while we decide, and a refund, also of half, ends
+            the project.
+          </li>
+          <li>
+            If a college or a company gave you the project, you paid nothing for
+            it yourself, so there is nothing to refund to you.
           </li>
         </ul>
       </LegalSection>

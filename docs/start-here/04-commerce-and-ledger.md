@@ -39,7 +39,8 @@ Every number in the worked example below is invented for illustration.
 | Credit-pool redemption | `src/lib/enterprise/credit.ts` |
 | Mentor fee per completed review | `src/lib/commerce/mentor-fees.ts` |
 | Which projects can be bought yet | `src/lib/commerce/project-availability.ts` |
-| Project runs: refund rule, vacancies, locks | `src/lib/learning/project-runs.ts` |
+| Project runs: start, vacancies, locks | `src/lib/learning/project-runs.ts` |
+| What a project can be refunded for | `src/lib/commerce/project-refund.ts` |
 | How a run spends its included reviews, and one more allowed by staff | `src/lib/learning/review-rounds.ts` |
 | What an author can put in a project, and what is missing before approval | `src/lib/learning/project-content.ts` |
 | The commission an organisation sells at | `src/lib/commerce/commission.ts` |
@@ -149,9 +150,9 @@ Each row is a recipe in `src/lib/commerce/ledger-recipes.ts`. Keys come from `le
 | Event | Kind | Key | Entries |
 |---|---|---|---|
 | Order item paid (`fulfillCapturedPayment`) | SALE | `sale:<orderItemId>` | Dr GATEWAY_CLEARING total; Cr TAX_PAYABLE tax; Cr seller EARNINGS_PAYABLE seller earnings; Cr PLATFORM_REVENUE the rest of the taxable amount (all of it for a platform-owned item) |
-| Refund finalised (`finalizeRefund`) | REFUND | `refund:<refundId>` | The item's sale entries with every direction flipped |
-| Refund failed after it was finalised | ADJUSTMENT | `refund-failed:<refundId>` | The item's sale entries again |
-| Dispute lost, per order item still sold (`disputes.ts`) | CHARGEBACK | `dispute-lost:<disputeId>:<orderItemId>` | The item's sale entries with every direction flipped |
+| Refund finalised (`finalizeRefund`) | REFUND | `refund:<refundId>` | The item's sale entries with every direction flipped; for half a project, that share of each (`splitSale`) |
+| Refund failed after it was finalised | ADJUSTMENT | `refund-failed:<refundId>` | The entries that the refund had taken back, again |
+| Dispute lost, per order item still sold (`disputes.ts`) | CHARGEBACK | `dispute-lost:<disputeId>:<orderItemId>` | The item's sale entries with every direction flipped, or the half that a half refund had left |
 | Dispute lost on a subscription charge | CHARGEBACK | `dispute-lost:<disputeId>:<paymentId>` | The charge's posted entries with every direction flipped |
 | Subscription charge (`subscription.charged`) | SUBSCRIPTION_SALE | `subscription-sale:<paymentId>` | Dr GATEWAY_CLEARING amount; Cr TAX_PAYABLE tax; Cr PLATFORM_REVENUE taxable (`platformChargeRecipe`) |
 | Licence payment recorded (`recordLicensePayment`) | SALE | `license-payment:<paymentId>` | Same as a subscription charge |
@@ -194,6 +195,9 @@ creator organisation for a tax-inclusive price of Rs 1,180.00.
    PAYOUT posts Dr EARNINGS_PAYABLE 89000, Cr GATEWAY_CLEARING 89000.
 5. If the course sale in step 2 is refunded, `refundRecipe` posts the step 2 table with debits
    and credits swapped, and the seller's account is reduced by the same 89000 paise.
+6. If the item were a project refunded by half, `splitSale` takes 59000 of the 118000 paise: tax 9000, the
+   seller 44500, the platform 5500. Tax and the seller's part round down when they do not divide, so the
+   platform bears the odd paisa and the two halves add up to the sale.
 
 **The platform's own project.** Suppose the platform's own organisation sells a project for the same
 Rs 1,180.00. The item snapshots a platform fee of 100000 paise and seller earnings of 0, and the SALE has
@@ -432,7 +436,7 @@ courses are not affected. A missing fee rate refuses the sale and is reported to
 seller nor the buyer is told an amount.
 
 **When work starts, and how many reviews are included.** Handing in work, reviewing it and giving a verdict
-all wait for the kickoff time, the moment the free refund ends, so no fee can be earned on a project that
+all wait for the kickoff time, the moment the full refund ends, so no fee can be earned on a project that
 is then refunded for free. A run has the number of paid reviews its project included when it was bought, 2 by
 default for the whole project, counted on the run, so a new mentor does not start the count again. The last
 one is always the final marking; the others are for the steps a mentor reviews, each of which is sure of its
@@ -442,25 +446,31 @@ allow one more review on the admin projects page (`grantReviewRound`): for a ste
 opens the run again. `ProjectInstance.extraReviews` counts them and the audit log keeps who and when. Why:
 [ADR 0021](../decisions/0021-project-reviews-and-frozen-runs.md).
 
-**When a project can be refunded.** `projectRefundOption` decides, for the learner's button, for
-`requestRefund` and again at approval:
+**When a project can be refunded.** `projectRefund` (`src/lib/commerce/project-refund.ts`) decides, for the
+student's pages, for `requestRefund` and again at approval. The first line that fits counts:
 
-1. Until the kickoff time passes. Assigning a mentor does not end it. If the kickoff time came while the
-   run had no mentor, the kickoff was not held and the refund stays open. It also stays open while a
-   cancelled kickoff has no new time.
-2. After the kickoff, once the run has gone 7 days without a mentor, until a new one is assigned.
+| State of the run | Back |
+|---|---|
+| Over (passed, failed, withdrawn, refunded) | Nothing |
+| The mentor missed the kickoff and none has been HELD since | Everything |
+| Not started: the kickoff time is ahead, came while there was no mentor, or was cancelled and has no new time | Everything |
+| No mentor for 7 days or more, until a new one is assigned | Everything |
+| Started, and no mentor review completed | Half of what was paid for the item |
+| A mentor review completed, whatever it decided | Nothing |
 
 Approval judges the request as of the moment it was made, so a learner who asked in time does not lose
-the refund while staff decide. While a request is open, no mentor can be assigned or replaced, no work can
-be handed in or reviewed and no verdict given. The refund is the full item; fees the mentor already
-earned stay paid, at the platform's cost. The run becomes REFUNDED and its open reviews and calls are
-cancelled. A run with nothing paid for it (a licence, a programme, a staff grant) has no refund: staff
-withdraw it after the same 7 days (`withdrawInstance`).
+the refund while staff decide, and refuses when the amount is not the one requested. While a request is open,
+no mentor can be assigned or replaced, no kickoff moved or reported, no work handed in or reviewed and no
+verdict given. The page sends the amount it showed, and nothing is requested if it has changed. Fees the mentor
+already earned stay paid, at the platform's cost. The run becomes REFUNDED, also after half, and its open reviews
+and calls are cancelled. A run with nothing paid for it (a licence, a programme, a staff grant) has no refund:
+staff withdraw it after 7 days without a mentor (`withdrawInstance`). Why:
+[ADR 0023](../decisions/0023-stopping-a-project.md).
 
 **Changing a kickoff.** Staff or the assigned mentor move it (`rescheduleKickoff`; a mentor at most 30 days
 ahead), and only staff cancel it (`cancelKickoff`), while its time has not passed and no refund is open. A new time is never earlier than the one the learner was last
 given, including a cancelled one, which is read from the audit log (`promisedKickoffAt`); `replaceMentor`
-applies the same rule. So the learner's refund right can only get longer. A later kickoff also moves the
+applies the same rule. So the learner's right to a full refund before the start can only get longer. A later kickoff also moves the
 due date so the full duration still follows it. A cancelled kickoff leaves no time: work stays closed and
 the refund open until a new one is set.
 
@@ -473,21 +483,27 @@ time, and the refund rules must read one time only, `mentorKickoffAt`.
 
 **Whether it was held.** After the kickoff time the mentor reports that it was held, or who did not come, and
 staff can correct it (`recordKickoffOutcome`). A mentor waits 15 minutes before reporting the student absent.
-The student and, for a missed one, staff are told. It is a record only: refund, fees and due date do not
-change, and there is no fee for a kickoff.
+The student and, for a missed one, staff are told. There is no fee for a kickoff. A mentor cannot
+report their own absence once a mentor review is completed; staff can. A missed one can get a new
+time (`kickoffMoveBlocker`), and so can one whose time came while a refund was open that was not paid. Staff can
+correct a report also after the new time is set, until that time comes (`earlierCorrection`). For a missed one the run keeps the time that was missed:
+
+- *The mentor did not come* (`mentorMissedKickoffAt`): the full refund is open and work and reviews are closed
+  until a kickoff is reported as held. The due date moves by the days from each time to the next.
+- *The student did not come* (`studentMissedKickoffAt`): one free new call. The project stays started, so the
+  refund, the due date and the work go on as they were.
 
 **When a course can be refunded.** `courseRefundBlocker` decides, when the learner asks and again at
 approval as of the moment they asked: inside the window, at most 30 percent of the lessons completed, the
 course not completed, and a cohort not started.
 
-**Refunds.** Whole items only. `requestRefund` always asks for the item's full `totalMinor`, and
-a partial unique index (`refunds_open_per_order_item_key`) allows one refund per order item in
-REQUESTED, APPROVED, PROCESSING or PROCESSED. PROCESSED is in the list on purpose: a refunded item has
-nothing left to refund. A trigger also keeps the live refunds of a payment within what was paid. The
+**Refunds.** A whole item, or half of a started project (`RefundKind` PARTIAL). A partial unique index (`refunds_open_per_order_item_key`) allows one refund per order item in
+REQUESTED, APPROVED, PROCESSING or PROCESSED. PROCESSED is in the list on purpose: a refunded item is
+never refunded again, also when it was half. A trigger also keeps the live refunds of a payment within what was paid. The
 admin decision is a compare-and-swap
 `REQUESTED -> PROCESSING`. Then `executeRefund` asks Razorpay whether it already holds a refund
 for this id and adopts it if so; otherwise it calls Razorpay with an idempotency key derived from
-the refund id. A definite rejection moves it to FAILED; a timeout, a 5xx or a 409 "still in
+the refund id. A definite rejection moves it to FAILED (below); a timeout, a 5xx or a 409 "still in
 progress" leaves it in PROCESSING. A 409 "different request with the same idempotency key has
 already been processed" is a rejection, but only after one more lookup finds no refund to adopt
 (`refundFailureVerdict` in `src/lib/payments/razorpay.ts`, `executeRefund`). One idempotent
@@ -495,8 +511,26 @@ already been processed" is a rejection, but only after one more lookup finds no 
 access this purchase gave (and no other), revokes a certificate earned only through it, posts the REFUND
 reversal, restates the order, issues the credit note and notifies. It
 is called from the action, from the `refund.processed` webhook and from the sweeper. If the
-refund's amount is not the item's total, `finalizeRefund` throws instead of posting a partial
-reversal.
+refund's amount is neither the item's total nor half of a project, `finalizeRefund` throws instead of
+posting it.
+
+**A refund that failed is still owed** (`OWED_REFUND_WHERE`) until `Refund.failureClosedAt`. The student is told
+that the money has not gone out, staff that it is owed, and a project waits as for an open request. On the
+Refunds page staff try it again (`retryFailedRefund`): a new row, so a new idempotency key, with the same amount,
+reason and moment of asking. Or they close it because the student keeps what they bought (`closeFailedRefund`).
+A course can also be asked for again, which replaces the failed request. One that failed because the bank had
+already paid the customer is closed at once.
+
+**Never paid twice.** Before a refund is sent, the refunds Razorpay lists for the payment, failed ones aside, are
+added up and compared with ours. If they are higher and none of it is this refund, nothing is sent and it is marked FAILED for staff. If Razorpay did
+send a refund that we had marked FAILED, the `refund.processed` event or the retry finishes it
+(`adoptSentRefund`); if a newer refund or a lost dispute took its place, nothing is posted and staff are told.
+
+**Refunds made in the Razorpay dashboard.** On a failed refund staff can enter the id of one
+(`settleByProviderRefund`). Razorpay must list it for that payment as processed, and no row of ours may hold it.
+"Already paid back" needs exactly the owed amount and finishes our refund with it. One for something else is
+recorded in `external_refunds`, which only explains Razorpay's total: it reverses no sale, so a developer still
+has to correct the books for it.
 
 **Subscriptions.** Confirmation looks the row up by provider subscription reference, checks the
 user, and moves `INCOMPLETE -> ACTIVE` using the period Razorpay reports, once Razorpay says `active`. An

@@ -43,7 +43,10 @@ class FakeProvider implements PaymentProvider {
   readonly kind = "RAZORPAY" as const;
 
   private orders = new Map<string, FakeOrder>();
-  private refunds = new Map<string, ProviderRefund & { paymentRef: string }>();
+  private refunds = new Map<
+    string,
+    ProviderRefund & { paymentRef: string; amountMinor: bigint }
+  >();
   private seq = 0;
 
   /** How the next refund calls behave. */
@@ -136,6 +139,7 @@ class FakeProvider implements PaymentProvider {
       status: "pending" as const,
       raw: { notes: { refundId: input.refundId } },
       paymentRef: input.providerPaymentRef,
+      amountMinor: input.amountMinor,
     };
     this.refunds.set(input.refundId, refund);
     return refund;
@@ -147,6 +151,47 @@ class FakeProvider implements PaymentProvider {
       return null;
     }
     return this.refunds.get(refundId) ?? null;
+  }
+
+  /** A refund someone made in the provider's dashboard. */
+  refundInDashboard(
+    providerPaymentRef: string,
+    amountMinor: bigint,
+    status: ProviderRefund["status"] = "processed",
+  ) {
+    const providerRefundRef = `rfnd_dash${++this.seq}`;
+    this.refunds.set(providerRefundRef, {
+      providerRefundRef,
+      status,
+      raw: {},
+      paymentRef: providerPaymentRef,
+      amountMinor,
+    });
+    return providerRefundRef;
+  }
+
+  async fetchRefund(input: { providerPaymentRef: string; providerRefundRef: string }) {
+    for (const [key, r] of this.refunds) {
+      if (
+        r.providerRefundRef === input.providerRefundRef &&
+        r.paymentRef === input.providerPaymentRef
+      ) {
+        return {
+          providerRefundRef: r.providerRefundRef,
+          refundId: key === r.providerRefundRef ? null : key,
+          status: r.status,
+          amountMinor: r.amountMinor,
+          currency: "INR",
+        };
+      }
+    }
+    return null;
+  }
+
+  async fetchRefundedMinor({ providerPaymentRef }: { providerPaymentRef: string }) {
+    return [...this.refunds.values()]
+      .filter((r) => r.paymentRef === providerPaymentRef && r.status !== "failed")
+      .reduce((sum, r) => sum + r.amountMinor, 0n);
   }
 
   /** What the provider says about any dispute; null makes the call fail. */
@@ -199,6 +244,12 @@ class FakeProvider implements PaymentProvider {
    */
   signWebhook(body: unknown, secret: "current" | "previous" | "unknown" = "current") {
     const rawBody = typeof body === "string" ? body : JSON.stringify(body);
+    // What an event says about a refund is so at the provider too.
+    if (rawBody.includes('"refund.failed"')) {
+      for (const refund of this.refunds.values()) {
+        if (rawBody.includes(`"${refund.providerRefundRef}"`)) refund.status = "failed";
+      }
+    }
     const key =
       secret === "current"
         ? WEBHOOK_SECRET

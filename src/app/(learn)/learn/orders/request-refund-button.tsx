@@ -6,7 +6,14 @@ import { toast } from "sonner";
 import { requestRefund } from "@/actions/refunds";
 import { Button } from "@/components/ui/button";
 
-export function RequestRefundButton({ orderItemId }: { orderItemId: string }) {
+export function RequestRefundButton({
+  orderItemId,
+  project,
+}: {
+  orderItemId: string;
+  /** For a project: what they get back today and until when, and the amount in paise. */
+  project?: { terms: string; amountMinor: string };
+}) {
   const { execute, isPending } = useAction(requestRefund, {
     onSuccess: () => toast.success("Refund requested — we'll process it shortly."),
     onError: ({ error }) => toast.error(error.serverError ?? "Request failed"),
@@ -19,8 +26,11 @@ export function RequestRefundButton({ orderItemId }: { orderItemId: string }) {
       className="rounded-full"
       disabled={isPending}
       onClick={() => {
-        if (window.confirm("Request a refund for this item? Access will be revoked once processed.")) {
-          execute({ orderItemId });
+        const question = project
+          ? `${project.terms}\n\nWork stops while we decide, and the project ends once you are refunded. Request the refund?`
+          : "Request a refund for this item? Access will be revoked once processed.";
+        if (window.confirm(question)) {
+          execute({ orderItemId, expectedMinor: project?.amountMinor });
         }
       }}
     >

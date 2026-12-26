@@ -104,6 +104,10 @@ on a local server.
   a half-done refund; an event for another payment settles nothing; one live refund per item;
   a 409 "still in progress" stays pending; a 409 "already processed" fails the refund unless a
   refund for it exists, which is adopted; the sweeper adopts a refund the provider already holds.
+- **Stopping a project** (`project-refund.test.ts`): everything back before the kickoff, half after it and
+  nothing after the first review; a mentor's absence reopens the full refund until a kickoff is held, a
+  student's gives one free call and changes nothing; double clicks, a replayed webhook, a timeout, a refusal, a
+  late bank failure, a retry by staff, a payment after we gave up and a lost dispute leave the ledger, the order and the credit note at exactly half.
 - **Webhooks and cron** (`webhooks.test.ts`): an event signed with the previous secret is
   processed and a foreign signature is refused, recorded nowhere and reported once; a signed
   payload of the wrong shape, or not JSON, is SKIPPED with its reason and answered 2xx; an

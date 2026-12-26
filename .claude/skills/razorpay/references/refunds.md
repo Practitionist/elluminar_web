@@ -37,11 +37,14 @@ Sources: [refunds API](https://razorpay.com/docs/payments/refunds/apis/),
   action, the `refund.processed` webhook and the sweeper; only the first caller does the work.
 - A refund accepted as `pending` is finalised at once. If Razorpay later sends `refund.failed`,
   access and the sale are restored and the credit note is voided in one transaction. The customer
-  still has to be paid, so a Sentry error names the refund.
+  still has to be paid: it is listed for staff on the refunds page, and a Sentry error names the refund.
+- Before sending, the refunds listed for the payment, failed ones aside, are compared with our books. Not confirmed
+  with Razorpay: that the list shows a failed refund as `failed` (runbook, Razorpay, before live payments).
 - A refund is not requested, approved or sent while its payment is disputed (`dispute-hold.ts`).
 - Refund events are matched to our row by `providerRefundRef` or `notes.refundId`, and must name
   the same payment. A dashboard refund has no row of ours: it is skipped and reported to Sentry.
-- A partial unique index allows one open refund per order item.
+- A partial unique index allows one open or finished refund per order item. A started project can be refunded by
+  half: `amount` is always sent, and that refund is the item's last.
 - The two kinds of 409 are told apart from the error description. If Razorpay changes that
   wording, an "already processed" 409 would fall back to being treated as unknown and be retried
   by the sweeper; check `refundFailureVerdict` first when a refund will not leave PROCESSING.

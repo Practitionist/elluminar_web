@@ -1,8 +1,9 @@
 import "server-only";
 
 import type { OrderItem, Prisma } from "@/generated/prisma/client";
+import { stillSold } from "@/lib/commerce/dispute-hold";
 import { postLedgerTransaction, type LedgerPosting } from "@/lib/commerce/ledger";
-import { refundRecipe } from "@/lib/commerce/ledger-recipes";
+import { refundRecipe, type SaleSnapshot } from "@/lib/commerce/ledger-recipes";
 import { revokeCredentialsEarnedThrough } from "@/lib/credentials/revoke";
 import { revokeCourseAccess } from "@/lib/learning/access-grants";
 import { endRunWork, UNFINISHED_RUN_STATUSES } from "@/lib/learning/project-runs";
@@ -11,15 +12,23 @@ type Tx = Prisma.TransactionClient;
 
 /**
  * Takes back one order item whose money went back to the buyer, by a refund or by a lost dispute: what
- * it opened ends and the sale is posted in reverse. The caller has claimed the refund or the dispute in
+ * it opened ends and `sale`, the item or the part of it that went back, is posted in reverse. Half a refund
+ * ends the item as a whole one does. The caller has claimed the refund or the dispute in
  * this transaction, so it runs once. Returns whether it was a project that had already had its verdict:
  * that run and its credential stand, and a person should know.
  */
 export async function reverseOrderItem(
   tx: Tx,
   item: OrderItem,
+  sale: SaleSnapshot,
   posting: Omit<LedgerPosting, "lines" | "orderItemId">,
 ): Promise<{ runAlreadyDecided: boolean }> {
+  const posted = { ...posting, lines: refundRecipe(sale), orderItemId: item.id };
+  // Its half refund ended it already; now the bank took the other half.
+  if (item.fulfillmentStatus === "REFUNDED") {
+    await postLedgerTransaction(tx, posted);
+    return { runAlreadyDecided: false };
+  }
   await tx.orderItem.update({
     where: { id: item.id },
     data: { fulfillmentStatus: "REFUNDED" },
@@ -44,27 +53,39 @@ export async function reverseOrderItem(
     await revokeCourseAccess(tx, { orderItemId: item.id }, "REFUNDED");
     await revokeCredentialsEarnedThrough(tx, item.id);
   }
-  await postLedgerTransaction(tx, { ...posting, lines: refundRecipe(item), orderItemId: item.id });
+  await postLedgerTransaction(tx, posted);
   return { runAlreadyDecided: item.itemType === "PROJECT" && endedRuns !== 1 };
 }
 
-/** The order's status after some of its items were taken back. */
+/**
+ * The order's status after items were taken back, or came back because their refund failed. It is REFUNDED
+ * only when nothing of it is kept: the kept half of a half refund leaves it PARTIALLY_REFUNDED.
+ */
 export async function restateOrder(tx: Tx, orderId: string) {
-  const remaining = await tx.orderItem.count({
-    where: { orderId, fulfillmentStatus: { not: "REFUNDED" } },
-  });
+  const [items, refunded, sold] = await Promise.all([
+    tx.orderItem.count({ where: { orderId } }),
+    tx.orderItem.count({ where: { orderId, fulfillmentStatus: "REFUNDED" } }),
+    stillSold(tx, orderId),
+  ]);
   await tx.order.update({
     where: { id: orderId },
-    data: { status: remaining === 0 ? "REFUNDED" : "PARTIALLY_REFUNDED" },
+    data: {
+      status:
+        refunded === 0
+          ? "PAID"
+          : refunded === items && sold.length === 0
+            ? "REFUNDED"
+            : "PARTIALLY_REFUNDED",
+    },
   });
 }
 
-/** An order item as a line of its credit note. */
-export const itemLine = (item: OrderItem) => ({
+/** An order item, or the part of it that went back, as a line of its credit note. */
+export const itemLine = (item: OrderItem, sale: SaleSnapshot) => ({
   orderItemId: item.id,
-  description: item.titleSnapshot,
+  description: sale.totalMinor < item.totalMinor ? `${item.titleSnapshot} (part)` : item.titleSnapshot,
   quantity: item.quantity,
-  totalMinor: item.totalMinor,
-  taxMinor: item.taxMinor,
+  totalMinor: sale.totalMinor,
+  taxMinor: sale.taxMinor,
   taxRateBps: item.taxRateBps,
 });

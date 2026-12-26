@@ -553,7 +553,7 @@ describe("a mentor is lost", () => {
 });
 
 describe("the refund of a project", () => {
-  it("is open until the kickoff time, also after a mentor is assigned, and closed after it", async () => {
+  it("is full until the kickoff time, also after a mentor is assigned, and half after it", async () => {
     const before = await startedRun({ mentorKickoffAt: daysAhead(1) });
     expect((await askRefund(before))?.serverError).toBeUndefined();
     // Asked in time: staff deciding after the kickoff does not take it away.
@@ -566,11 +566,13 @@ describe("the refund of a project", () => {
     expect((await reload(before.instance.id)).status).toBe("REFUNDED");
 
     const after = await startedRun();
-    expect((await askRefund(after))?.serverError).toContain("until your kickoff time");
-    expect(await db.refund.count({ where: { orderItemId: after.item.id } })).toBe(0);
+    expect((await askRefund(after))?.serverError).toBeUndefined();
+    expect(
+      await db.refund.findFirstOrThrow({ where: { orderItemId: after.item.id } }),
+    ).toMatchObject({ amountMinor: after.item.totalMinor / 2n, kind: "PARTIAL" });
   });
 
-  it("approval refuses a request made after the kickoff", async () => {
+  it("approval refuses a full refund asked for after the kickoff", async () => {
     const ctx = await startedRun({ mentorKickoffAt: daysAhead(1) });
     await askRefund(ctx);
     await db.projectInstance.update({

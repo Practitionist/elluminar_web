@@ -1,9 +1,13 @@
 import { InvoiceLinks, Pill, type PillTone } from "@/components/shared";
 import { requireUser } from "@/lib/auth/session";
-import { PROJECT_REFUND_SHORT } from "@/lib/commerce/refund-terms";
+import {
+  projectRefund,
+  refundInWords,
+  refundMinor,
+  refundStateSelect,
+} from "@/lib/commerce/project-refund";
 import { db } from "@/lib/db";
 import { formatIstDate } from "@/lib/ist";
-import { projectRefundOption, runStateSelect } from "@/lib/learning/project-runs";
 import { formatMoney } from "@/lib/money";
 
 import { RequestRefundButton } from "./request-refund-button";
@@ -43,7 +47,7 @@ export default async function OrdersPage() {
       items: {
         include: {
           refunds: { orderBy: { createdAt: "desc" } },
-          projectInstances: { select: runStateSelect },
+          projectInstances: { select: refundStateSelect },
         },
       },
     },
@@ -52,7 +56,7 @@ export default async function OrdersPage() {
   if (orders.length === 0) {
     return (
       <div className="space-y-6">
-        <div className="rounded-2xl border border-border bg-card px-6 py-16 text-center text-sm text-muted-foreground">
+        <div className="border-border bg-card text-muted-foreground rounded-2xl border px-6 py-16 text-center text-sm">
           No orders yet — your purchases will appear here.
         </div>
       </div>
@@ -67,11 +71,11 @@ export default async function OrdersPage() {
         Orders & refunds
       </h1>
       {orders.map((order) => (
-        <div key={order.id} className="rounded-2xl border border-border bg-card p-5">
+        <div key={order.id} className="border-border bg-card rounded-2xl border p-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <span className="text-base font-extrabold">Order #{order.orderNo}</span>
-              <span className="ml-2 text-sm font-semibold text-muted-foreground">
+              <span className="text-muted-foreground ml-2 text-sm font-semibold">
                 {formatIstDate(order.createdAt)}
               </span>
             </div>
@@ -96,46 +100,76 @@ export default async function OrdersPage() {
               const openRefund = item.refunds.find((r) =>
                 ["REQUESTED", "APPROVED", "PROCESSING"].includes(r.status),
               );
+              const owedRefund = item.refunds.find(
+                (r) => r.status === "FAILED" && !r.failureClosedAt,
+              );
               const processedRefund = item.refunds.find((r) => r.status === "PROCESSED");
               const run = item.projectInstances[0];
-              const projectRefund = run ? projectRefundOption(run, now) : null;
+              const refund = run ? projectRefund(run, now) : null;
+              const terms = run && refund ? refundInWords(refund, run, item, now) : null;
               const refundableNow =
                 item.totalMinor > 0n &&
                 order.status !== "REFUNDED" &&
                 item.fulfillmentStatus === "FULFILLED" &&
                 !openRefund &&
                 (item.itemType === "PROJECT"
-                  ? projectRefund !== null
+                  ? !owedRefund && refund !== null && refund.share !== "NONE"
                   : Boolean(item.refundableUntil && item.refundableUntil > now));
 
               return (
                 <div
                   key={item.id}
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border px-3 py-2.5 text-sm"
+                  className="border-border flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2.5 text-sm"
                 >
-                  <div>
+                  <div className="max-w-xl">
                     <div className="font-bold">{item.titleSnapshot}</div>
-                    <div className="text-xs text-muted-foreground">
+                    <div className="text-muted-foreground text-xs">
                       {item.totalMinor === 0n
                         ? "Free: nothing to refund"
                         : item.itemType === "PROJECT"
-                        ? projectRefund === "MENTOR_UNAVAILABLE"
-                          ? "Refundable: no mentor for 7 days or more"
-                          : PROJECT_REFUND_SHORT
-                        : item.refundableUntil
-                          ? `Refundable until ${formatIstDate(item.refundableUntil)}`
-                          : "Non-refundable"}
+                          ? // Said only while it can still be acted on.
+                            item.fulfillmentStatus === "FULFILLED" && !openRefund && !owedRefund
+                            ? terms
+                            : null
+                          : item.refundableUntil
+                            ? `Refundable until ${formatIstDate(item.refundableUntil)}`
+                            : "Non-refundable"}
                     </div>
                   </div>
                   <div className="flex items-center gap-2">
                     <span className="font-bold tabular-nums">{formatMoney(item.totalMinor)}</span>
-                    {processedRefund && <Pill tone="success">refunded</Pill>}
-                    {openRefund && (
-                      <Pill tone={REFUND_STATUS_TONE[openRefund.status] ?? "distinction"}>
-                        refund {openRefund.status.toLowerCase()}
+                    {processedRefund && (
+                      <Pill tone="success">
+                        {processedRefund.amountMinor < item.totalMinor
+                          ? `${formatMoney(processedRefund.amountMinor)} refunded`
+                          : "refunded"}
                       </Pill>
                     )}
-                    {refundableNow && <RequestRefundButton orderItemId={item.id} />}
+                    {owedRefund && !openRefund && (
+                      <span className="max-w-56 text-xs">
+                        Your refund of {formatMoney(owedRefund.amountMinor)} has not gone out yet.
+                        We&apos;re working on it, and you don&apos;t have to do anything.
+                      </span>
+                    )}
+                    {openRefund && (
+                      <Pill tone={REFUND_STATUS_TONE[openRefund.status] ?? "distinction"}>
+                        refund of {formatMoney(openRefund.amountMinor)}{" "}
+                        {openRefund.status.toLowerCase()}
+                      </Pill>
+                    )}
+                    {refundableNow && (
+                      <RequestRefundButton
+                        orderItemId={item.id}
+                        project={
+                          refund && terms
+                            ? {
+                                terms,
+                                amountMinor: refundMinor(refund, item.totalMinor).toString(),
+                              }
+                            : undefined
+                        }
+                      />
+                    )}
                   </div>
                 </div>
               );
