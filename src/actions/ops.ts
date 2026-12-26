@@ -195,8 +195,14 @@ async function createCouponRow(input: {
         organizationId: input.organizationId,
         name: input.name,
         discountType: input.discountType,
-        percentBps: input.percentOff ? input.percentOff * 100 : null,
-        amountMinor: input.amountOffRupees ? amountInputToMinor(input.amountOffRupees) : null,
+        // Only the figure of the chosen type: the form can send both, and the database refuses
+        // a coupon that carries both (`coupons_discount_matches_type`).
+        percentBps:
+          input.discountType === "PERCENT" ? Math.round((input.percentOff ?? 0) * 100) : null,
+        amountMinor:
+          input.discountType === "FIXED_AMOUNT"
+            ? amountInputToMinor(input.amountOffRupees ?? 0)
+            : null,
         currency: input.discountType === "FIXED_AMOUNT" ? "INR" : null,
         maxRedemptions: input.maxRedemptions,
         endsAt: input.endsAt,
