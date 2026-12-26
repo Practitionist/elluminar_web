@@ -284,3 +284,65 @@ export async function fulfilmentFootprint(orderId: string) {
   ]);
   return { payments, invoices, enrollments, ledgerTransactions, ledgerEntries };
 }
+
+/** A paid project order item with its run (before kickoff unless told otherwise) and an assigned mentor. */
+export async function boughtProject(
+  opts: { run?: Partial<Prisma.ProjectInstanceUncheckedCreateInput> } = {},
+) {
+  const { tenant } = await createTenant();
+  const learner = await createUser();
+  const admin = await createUser({ role: "admin" });
+  const order = await db.order.create({
+    data: {
+      userId: learner.id,
+      status: "PAID",
+      subtotalMinor: 118_000n,
+      taxMinor: 18_000n,
+      totalMinor: 118_000n,
+      billingName: learner.name,
+      billingEmail: learner.email,
+      paidAt: new Date(),
+    },
+  });
+  // The run needs its order item and the item its project, so the run becomes a purchase last.
+  const ctx = await createProjectRun({
+    organizationId: tenant.id,
+    learnerId: learner.id,
+    run: { status: "PENDING_KICKOFF", ...opts.run },
+  });
+  const item = await db.orderItem.create({
+    data: {
+      orderId: order.id,
+      itemType: "PROJECT",
+      projectId: ctx.project.id,
+      sellerOrganizationId: tenant.id,
+      titleSnapshot: ctx.project.title,
+      unitAmountMinor: 118_000n,
+      taxMinor: 18_000n,
+      taxRateBps: 1800,
+      totalMinor: 118_000n,
+      commissionBpsSnapshot: 1111, // illustrative
+      platformFeeMinor: 11_110n,
+      sellerEarningsMinor: 88_890n,
+      fulfillmentStatus: "FULFILLED",
+    },
+  });
+  await db.projectInstance.update({
+    where: { id: ctx.instance.id },
+    data: { source: "PURCHASE", orderItemId: item.id },
+  });
+  await db.payment.create({
+    data: {
+      orderId: order.id,
+      provider: "RAZORPAY",
+      mode: "TEST",
+      providerOrderRef: `order_${item.id}`,
+      providerPaymentRef: `pay_${item.id}`,
+      amountMinor: 118_000n,
+      currency: "INR",
+      status: "CAPTURED",
+      capturedAt: new Date(),
+    },
+  });
+  return { ...ctx, tenant, learner, admin, item };
+}

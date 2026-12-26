@@ -13,8 +13,8 @@ import { runDailyMaintenance } from "@/lib/maintenance";
 import { buy } from "./support/checkout";
 import { fakeProvider } from "./support/fake-provider";
 import {
+  boughtProject,
   createCourse,
-  createProjectRun,
   createTenant,
   createUser,
   enrol,
@@ -359,66 +359,6 @@ describe("seats, membership and credit pools", () => {
     expect(await db.licenseSeat.count({ where: { licenseId: pool.id } })).toBe(0);
   });
 });
-
-/** A paid project order item with a pre-kickoff run and an assigned mentor. */
-async function boughtProject() {
-  const { tenant } = await createTenant();
-  const learner = await createUser();
-  const admin = await createUser({ role: "admin" });
-  const order = await db.order.create({
-    data: {
-      userId: learner.id,
-      status: "PAID",
-      subtotalMinor: 118_000n,
-      taxMinor: 18_000n,
-      totalMinor: 118_000n,
-      billingName: learner.name,
-      billingEmail: learner.email,
-      paidAt: new Date(),
-    },
-  });
-  // The run needs its order item and the item its project, so the run becomes a purchase last.
-  const { project, instance, mentor } = await createProjectRun({
-    organizationId: tenant.id,
-    learnerId: learner.id,
-    run: { status: "PENDING_KICKOFF" },
-  });
-  const item = await db.orderItem.create({
-    data: {
-      orderId: order.id,
-      itemType: "PROJECT",
-      projectId: project.id,
-      sellerOrganizationId: tenant.id,
-      titleSnapshot: project.title,
-      unitAmountMinor: 118_000n,
-      taxMinor: 18_000n,
-      taxRateBps: 1800,
-      totalMinor: 118_000n,
-      commissionBpsSnapshot: 1111, // illustrative
-      platformFeeMinor: 11_110n,
-      sellerEarningsMinor: 88_890n,
-      fulfillmentStatus: "FULFILLED",
-    },
-  });
-  await db.projectInstance.update({
-    where: { id: instance.id },
-    data: { source: "PURCHASE", orderItemId: item.id },
-  });
-  await db.payment.create({
-    data: {
-      orderId: order.id,
-      provider: "RAZORPAY",
-      mode: "TEST",
-      providerOrderRef: `order_${item.id}`,
-      providerPaymentRef: `pay_${item.id}`,
-      amountMinor: 118_000n,
-      currency: "INR",
-      status: "CAPTURED",
-      capturedAt: new Date(),
-    },
-  });
-  return { learner, mentor, admin, item, instance };
-}
 
 const pass = (projectInstanceId: string) =>
   finalizeProjectInstance({
