@@ -15,6 +15,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { authClient } from "@/lib/auth/client";
+import { MIN_PASSWORD_LENGTH } from "@/lib/auth/password-rules";
 
 function ResetPasswordForm() {
   const router = useRouter();
@@ -46,7 +47,7 @@ function ResetPasswordForm() {
         <CardTitle className="font-display text-2xl font-medium tracking-tight">
           Choose a new password
         </CardTitle>
-        <CardDescription>Minimum 8 characters.</CardDescription>
+        <CardDescription>Minimum {MIN_PASSWORD_LENGTH} characters.</CardDescription>
       </CardHeader>
       <CardContent>
         <form onSubmit={onSubmit} className="space-y-4">
@@ -57,7 +58,7 @@ function ResetPasswordForm() {
               name="password"
               type="password"
               required
-              minLength={8}
+              minLength={MIN_PASSWORD_LENGTH}
               autoComplete="new-password"
             />
           </div>

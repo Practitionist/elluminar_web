@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
 import { toast } from "sonner";
 
+import { EmailCodeForm } from "@/components/auth/email-code-form";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -24,20 +25,18 @@ function SignInForm() {
   const searchParams = useSearchParams();
   const next = safeNextPath(searchParams.get("next"));
   const [loading, setLoading] = useState(false);
+  const [unconfirmed, setUnconfirmed] = useState<{ email: string; password: string } | null>(null);
 
   async function onSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const form = new FormData(e.currentTarget);
     setLoading(true);
-    const { error } = await authClient.signIn.email({
-      email: String(form.get("email")),
-      password: String(form.get("password")),
-      callbackURL: next,
-    });
+    const account = { email: String(form.get("email")), password: String(form.get("password")) };
+    const { error } = await authClient.signIn.email({ ...account, callbackURL: next });
     setLoading(false);
     if (error) {
-      if (error.status === 403) {
-        toast.error("Please verify your email first — we've sent you a link.");
+      if (error.code === "EMAIL_NOT_VERIFIED") {
+        setUnconfirmed(account);
       } else {
         toast.error(error.message ?? "Sign in failed");
       }
@@ -54,6 +53,8 @@ function SignInForm() {
     });
     if (error) toast.error(error.message ?? "Google sign-in is not configured yet");
   }
+
+  if (unconfirmed) return <EmailCodeForm {...unconfirmed} next={next} />;
 
   return (
     <Card className="rounded-3xl border border-border ring-0 [--card-spacing:--spacing(6)]">

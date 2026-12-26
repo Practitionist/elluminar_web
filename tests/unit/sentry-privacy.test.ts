@@ -43,6 +43,7 @@ describe("scrubText", () => {
     [`next=%2Faccept-invitation%2F${INVITE}`, "next=%2Faccept-invitation%2F[Filtered]"],
     [`token=${JWT}`, "token=[Filtered]"],
     [`?a=1&token=${RESET}`, "?a=1&token=[Filtered]"],
+    ["GET https://api.pwnedpasswords.com/range/5BAA6", "GET https://api.pwnedpasswords.com/range/[Filtered]"],
   ])("%s", (input, expected) => {
     expect(scrubText(input)).toBe(expected);
     expect(scrubText(expected)).toBe(expected);

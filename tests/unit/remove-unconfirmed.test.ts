@@ -40,6 +40,9 @@ describe("removeUnconfirmedAccount", () => {
     const where = { id: "u1", adultConfirmedAt: null, role: "USER", banned: false };
     expect(tx.user.findFirst.mock.calls[0]![0].where).toEqual(where);
     expect(tx.user.deleteMany).toHaveBeenCalledWith({ where });
+    expect(JSON.stringify(tx.verification.deleteMany.mock.calls)).toContain(
+      "email-verification-otp-asha@example.test",
+    );
   });
 
   it("touches nothing for a confirmed account", async () => {
