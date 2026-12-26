@@ -96,9 +96,27 @@ export const recordPayout = adminActionClient
 export const toggleFeatureFlag = adminActionClient
   .inputSchema(z.object({ key: z.string().min(1), enabled: z.boolean() }))
   .action(async ({ parsedInput, ctx }) => {
-    await db.featureFlag.update({
-      where: { key: parsedInput.key },
-      data: { enabled: parsedInput.enabled, updatedById: ctx.session.user.id },
+    await db.$transaction(async (tx) => {
+      // Compare-and-swap: the audit row records a change that really happened.
+      const { count } = await tx.featureFlag.updateMany({
+        where: { key: parsedInput.key, enabled: !parsedInput.enabled },
+        data: { enabled: parsedInput.enabled, updatedById: ctx.session.user.id },
+      });
+      if (count !== 1) return;
+      await writeAudit(tx, {
+        actorUserId: ctx.session.user.id,
+        actorKind: "ADMIN",
+        action: "feature_flag.toggled",
+        entityType: "FeatureFlag",
+        entityId: parsedInput.key,
+        changes: [
+          {
+            field: "enabled",
+            before: String(!parsedInput.enabled),
+            after: String(parsedInput.enabled),
+          },
+        ],
+      });
     });
     revalidatePath("/admin/flags");
     return { ok: true };
@@ -122,7 +140,12 @@ export const createPlatformCoupon = adminActionClient
   .use(rateLimit("coupon-create"))
   .inputSchema(z.object(couponBase))
   .action(async ({ parsedInput, ctx }) => {
-    await createCouponRow({ ...parsedInput, organizationId: null, createdById: ctx.session.user.id });
+    await createCouponRow({
+      ...parsedInput,
+      organizationId: null,
+      createdById: ctx.session.user.id,
+      actorKind: "ADMIN",
+    });
     revalidatePath("/admin/coupons");
     return { ok: true };
   });
@@ -136,6 +159,7 @@ export const createTenantCoupon = studioActionClient(["OWNER", "ADMIN"], { requi
       ...parsedInput,
       organizationId: ctx.tenant.id,
       createdById: ctx.session.user.id,
+      actorKind: "USER",
     });
     revalidatePath(`/studio/${ctx.tenant.slug}/coupons`);
     return { ok: true };
@@ -151,6 +175,7 @@ async function createCouponRow(input: {
   endsAt?: Date | null;
   organizationId: string | null;
   createdById: string;
+  actorKind: "ADMIN" | "USER";
 }) {
   if (input.discountType === "PERCENT" && !input.percentOff) {
     throw new ActionError("Set a percent discount.");
@@ -163,19 +188,37 @@ async function createCouponRow(input: {
   });
   if (existing) throw new ActionError("That code is taken.");
 
-  await db.coupon.create({
-    data: {
-      code: input.code.toUpperCase(),
+  await db.$transaction(async (tx) => {
+    const coupon = await tx.coupon.create({
+      data: {
+        code: input.code.toUpperCase(),
+        organizationId: input.organizationId,
+        name: input.name,
+        discountType: input.discountType,
+        percentBps: input.percentOff ? input.percentOff * 100 : null,
+        amountMinor: input.amountOffRupees ? amountInputToMinor(input.amountOffRupees) : null,
+        currency: input.discountType === "FIXED_AMOUNT" ? "INR" : null,
+        maxRedemptions: input.maxRedemptions,
+        endsAt: input.endsAt,
+        // An organization's coupon applies only to its own catalog (Coupon.organizationId).
+        createdById: input.createdById,
+      },
+    });
+    // Not the code or the name: either can spell out a person's name, and this row is permanent.
+    await writeAudit(tx, {
+      actorUserId: input.createdById,
+      actorKind: input.actorKind,
       organizationId: input.organizationId,
-      name: input.name,
-      discountType: input.discountType,
-      percentBps: input.percentOff ? input.percentOff * 100 : null,
-      amountMinor: input.amountOffRupees ? amountInputToMinor(input.amountOffRupees) : null,
-      currency: input.discountType === "FIXED_AMOUNT" ? "INR" : null,
-      maxRedemptions: input.maxRedemptions,
-      endsAt: input.endsAt,
-      // An organization's coupon applies only to its own catalog (Coupon.organizationId).
-      createdById: input.createdById,
-    },
+      action: "coupon.created",
+      entityType: "Coupon",
+      entityId: coupon.id,
+      changes: [
+        { field: "discountType", after: coupon.discountType },
+        { field: "percentBps", after: coupon.percentBps?.toString() },
+        { field: "amountMinor", after: coupon.amountMinor?.toString() },
+        { field: "maxRedemptions", after: coupon.maxRedemptions?.toString() },
+        { field: "endsAt", after: coupon.endsAt?.toISOString() },
+      ].filter((change) => change.after !== undefined),
+    });
   });
 }
