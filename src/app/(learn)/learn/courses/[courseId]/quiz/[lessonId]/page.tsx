@@ -9,6 +9,11 @@ import { resolveCourseAccess } from "@/lib/commerce/entitlements";
 import { db } from "@/lib/db";
 import { isLessonUnlocked } from "@/lib/learning/lesson-access";
 import { getAttemptQuestions } from "@/lib/learning/quiz";
+import {
+  finalizeExpiredQuizAttempts,
+  msLeft,
+  readSavedAnswers,
+} from "@/lib/learning/quiz-attempts";
 import { parseUuidParam } from "@/lib/route-params";
 
 import { QuizRunner } from "./quiz-runner";
@@ -95,6 +100,8 @@ export default async function QuizAttemptPage({
     redirect(`/learn/courses/${courseId}?lesson=${lessonId}`);
   }
 
+  await finalizeExpiredQuizAttempts({ userId: session.user.id, quiz: { lessonId } });
+
   const quiz = await db.quiz.findUnique({
     where: { lessonId },
     include: {
@@ -117,6 +124,7 @@ export default async function QuizAttemptPage({
   if (openAttempt) {
     const data = await getAttemptQuestions(openAttempt.id, session.user.id);
     if (!data) notFound();
+    const savedAnswers = await readSavedAnswers(db, openAttempt.id, data.gradable);
     return (
       <div className="mx-auto w-full max-w-2xl space-y-6">
         <AssessmentHeader
@@ -134,7 +142,8 @@ export default async function QuizAttemptPage({
           lessonId={lessonId}
           title={quiz.title}
           passPct={Math.round(quiz.passBps / 100)}
-          dueAt={data.attempt.dueAt?.toISOString() ?? null}
+          msLeft={msLeft(data.attempt.dueAt)}
+          savedAnswers={savedAnswers}
           questions={data.questions}
         />
       </div>

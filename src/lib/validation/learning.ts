@@ -54,3 +54,15 @@ export const requestMilestoneUploadSchema = z.object({
     .min(1)
     .max(MAX_UPLOAD_BYTES, { message: "Files must be 25 MB or smaller." }),
 });
+
+/** Longest short answer a quiz takes. */
+export const QUIZ_TEXT_MAX = 2000;
+
+/** Answers by question id: option indexes for choice questions, text for short answers. */
+export const quizAttemptAnswersSchema = z.object({
+  attemptId: z.uuid(),
+  answers: z.record(
+    z.string(),
+    z.union([z.number(), z.array(z.number()).max(100), z.string().max(QUIZ_TEXT_MAX)]),
+  ),
+});

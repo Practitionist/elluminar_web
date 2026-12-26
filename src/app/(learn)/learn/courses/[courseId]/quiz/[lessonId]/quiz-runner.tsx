@@ -1,15 +1,16 @@
 "use client";
 
 import Link from "next/link";
-import { useAction } from "next-safe-action/hooks";
-import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
-import { submitQuizAttempt } from "@/actions/learning";
+import { saveQuizAnswers, submitQuizAttempt } from "@/actions/learning";
 import { Pill } from "@/components/shared";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
+import { QUIZ_TEXT_MAX } from "@/lib/validation/learning";
 
 type Question = {
   id: string;
@@ -27,7 +28,8 @@ export function QuizRunner({
   lessonId,
   title,
   passPct,
-  dueAt,
+  msLeft,
+  savedAnswers,
   questions,
 }: {
   attemptId: string;
@@ -35,10 +37,13 @@ export function QuizRunner({
   lessonId: string;
   title: string;
   passPct: number;
-  dueAt: string | null;
+  /** Time left by the server's clock when the page was rendered. */
+  msLeft: number | null;
+  savedAnswers: Record<string, Answer>;
   questions: Question[];
 }) {
-  const [answers, setAnswers] = useState<Record<string, Answer>>({});
+  const router = useRouter();
+  const [answers, setAnswers] = useState<Record<string, Answer>>(savedAnswers);
   const [result, setResult] = useState<{
     score: number;
     maxPoints: number;
@@ -46,28 +51,95 @@ export function QuizRunner({
     results?: Record<string, boolean>;
   } | null>(null);
   const [secondsLeft, setSecondsLeft] = useState<number | null>(null);
+  const [isPending, setPending] = useState(false);
+  const [unsaved, setUnsaved] = useState(false);
 
-  const { execute, isPending } = useAction(submitQuizAttempt, {
-    onSuccess: ({ data }) => {
-      if (data) setResult(data);
-    },
-    onError: ({ error }) => toast.error(error.serverError ?? "Submit failed"),
-  });
+  // Refs, because the timers below must see the latest answers.
+  const latest = useRef(answers);
+  const dirty = useRef(new Set<string>());
+  const inFlight = useRef<string[]>([]);
+  const submitting = useRef(false);
+  const delayed = useRef<ReturnType<typeof setTimeout>>(undefined);
+  /** On `performance.now()`, so changing the device's clock changes nothing. */
+  const deadline = useRef<number | null>(null);
+
+  const pick = (ids: Iterable<string>) =>
+    Object.fromEntries([...ids].map((id) => [id, latest.current[id]!]));
+
+  /** Sends the answers not yet saved. Only those, so an old tab does not overwrite newer ones. */
+  async function save() {
+    if (inFlight.current.length > 0 || submitting.current || dirty.current.size === 0) return;
+    inFlight.current = [...dirty.current];
+    dirty.current.clear();
+    let saved = false;
+    try {
+      const response = await saveQuizAnswers({ attemptId, answers: pick(inFlight.current) });
+      const data = response?.data;
+      if (data) {
+        saved = true;
+        if (data.closed) router.refresh();
+        else if (data.msLeft !== null) deadline.current = performance.now() + data.msLeft;
+      }
+    } catch {
+      // Offline: kept below and retried.
+    }
+    if (!saved) for (const id of inFlight.current) dirty.current.add(id);
+    inFlight.current = [];
+    setUnsaved(!saved);
+    if (saved) void save();
+  }
+
+  async function submit() {
+    if (submitting.current) return;
+    submitting.current = true;
+    setPending(true);
+    try {
+      const response = await submitQuizAttempt({
+        attemptId,
+        answers: pick(new Set([...inFlight.current, ...dirty.current])),
+      });
+      if (response?.data) {
+        // Nothing left to save: a late save would find the attempt closed and reload the result away.
+        dirty.current.clear();
+        clearTimeout(delayed.current);
+        setResult(response.data);
+      } else {
+        toast.error(response?.serverError ?? "Submit failed");
+        // Graded elsewhere (another tab, or the time ran out): the page then shows the result.
+        router.refresh();
+      }
+    } catch {
+      toast.error("Couldn't reach the server. Check your connection.");
+    }
+    submitting.current = false;
+    setPending(false);
+  }
 
   useEffect(() => {
-    if (!dueAt || result) return;
+    if (result) return;
+    if (msLeft !== null) deadline.current = performance.now() + msLeft;
+    let ticks = 0;
     const tick = () => {
-      const left = Math.floor((new Date(dueAt).getTime() - Date.now()) / 1000);
-      setSecondsLeft(left);
-      if (left <= 0) {
-        execute({ attemptId, answers });
+      // Every few seconds: retry what failed to save, or a time-up submit that did not get through.
+      const retry = ticks++ % 5 === 0;
+      if (deadline.current !== null) {
+        const left = Math.ceil((deadline.current - performance.now()) / 1000);
+        setSecondsLeft(Math.max(0, left));
+        if (left <= 0) {
+          if (retry || left === 0) void submit();
+          return;
+        }
       }
+      if (retry) void save();
     };
     tick();
     const id = setInterval(tick, 1000);
-    return () => clearInterval(id);
+    return () => {
+      clearInterval(id);
+      clearTimeout(delayed.current);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dueAt, result]);
+  }, [msLeft, result]);
 
   if (result) {
     return (
@@ -132,8 +204,13 @@ export function QuizRunner({
     );
   }
 
-  const setAnswer = (qid: string, value: Answer) =>
-    setAnswers((prev) => ({ ...prev, [qid]: value }));
+  const setAnswer = (qid: string, value: Answer, delayMs = 0) => {
+    latest.current = { ...latest.current, [qid]: value };
+    setAnswers(latest.current);
+    dirty.current.add(qid);
+    clearTimeout(delayed.current);
+    delayed.current = setTimeout(() => void save(), delayMs);
+  };
 
   return (
     <div className="space-y-4">
@@ -141,8 +218,7 @@ export function QuizRunner({
         <h1 className="font-display text-xl font-medium tracking-tight">{title}</h1>
         {secondsLeft != null && (
           <Pill tone={secondsLeft < 60 ? "destructive" : "neutral"} className="font-mono">
-            {Math.max(0, Math.floor(secondsLeft / 60))}:
-            {String(Math.max(0, secondsLeft % 60)).padStart(2, "0")}
+            {Math.floor(secondsLeft / 60)}:{String(secondsLeft % 60).padStart(2, "0")}
           </Pill>
         )}
       </div>
@@ -192,7 +268,9 @@ export function QuizRunner({
             {q.type === "SHORT_TEXT" && (
               <Input
                 value={(answers[q.id] as string) ?? ""}
-                onChange={(e) => setAnswer(q.id, e.target.value)}
+                onChange={(e) => setAnswer(q.id, e.target.value, 800)}
+                onBlur={() => void save()}
+                maxLength={QUIZ_TEXT_MAX}
                 placeholder="Your answer"
               />
             )}
@@ -200,11 +278,17 @@ export function QuizRunner({
         </div>
       ))}
 
+      {unsaved && (
+        <p role="status" className="text-sm font-semibold text-destructive-subtle-foreground">
+          Your latest answers aren&apos;t saved yet. Trying again.
+        </p>
+      )}
+
       <Button
         className="w-full rounded-full"
         size="lg"
         disabled={isPending}
-        onClick={() => execute({ attemptId, answers })}
+        onClick={() => void submit()}
       >
         {isPending ? "Grading…" : "Submit answers"}
       </Button>
