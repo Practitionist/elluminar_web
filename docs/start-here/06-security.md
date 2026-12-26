@@ -52,7 +52,8 @@ person typed has a second, daily cap counted in the database, resends included
 - **Confirming an address.** Sign-up mails a 6-digit code, which the person types on the same page.
   It works for 10 minutes and once, stops after 5 wrong tries, is stored encrypted, and is replaced
   when a new one is sent. There is no confirmation link: that endpoint is switched off, and so are
-  the code plugin's other endpoints (sign-in, reset and email change by code).
+  the code plugin's other endpoints (sign-in, reset and email change by code). The two email-change
+  ones are still used from inside the application (see "The account page").
 - **The code needs the account's password too** (`carriesAccountPassword` in
   `src/lib/auth/email-code.ts`). Otherwise a stranger could sign up with someone's address, wait for
   the owner to confirm it, and get in with the password the stranger chose. The owner gets the
@@ -62,6 +63,28 @@ person typed has a second, daily cap counted in the database, resends included
 - **No account is revealed.** A wrong password, an unknown address and a wrong code get one answer;
   so do a request for a code that is sent and one that is not. Sign-up answers the same for an
   address that is taken.
+
+## The account page
+
+`/account` is for any signed-in person; its actions are in `src/actions/account.ts`.
+
+- **Password.** Changing it needs the current one and signs out every other device. Someone who only
+  uses Google can set a first password through the ordinary reset email.
+- **Email address.** Needs the password (someone without one needs a sign-in in the last 15
+  minutes), then a code sent to the new address. The old address is told afterwards, and earlier
+  reset links stop working. A taken address gets the same answer as a free one. Staff with
+  two-factor set up need a session that has passed it. Access already held (enrolments, taken-up
+  seats, memberships) belongs to the account and stays; a seat or invitation still waiting for the
+  old address does not follow.
+- **Devices.** The list holds a session's id, a coarse device name and its last activity, never its
+  token. Signing one out names the owner in the same delete. Better-auth's session endpoints answer
+  with tokens, so they are switched off (`UNUSED_SESSION_ENDPOINTS` in `src/lib/auth/account.ts`).
+- **Limits.** 10 password tries in 15 minutes and 5 email-change codes a day, per account.
+- **Audit.** Password change and reset, email change and signing out devices each leave a row, with
+  no addresses in it. It is written just after the change, not in the same transaction, for the
+  two that better-auth makes (password and email).
+
+Held by `tests/unit/account.test.ts` and `tests/integration/account.test.ts`.
 
 ## Two-factor for platform staff
 

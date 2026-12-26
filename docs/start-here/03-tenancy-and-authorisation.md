@@ -305,6 +305,19 @@ Kept so that anyone who finds a remnant of the old behaviour recognises it.
    and catalogue scopes naming another tenant's rows, tenant coupons applied to other tenants'
    items, programme unlock rules on another programme's items.
 
+## Sign-in and consent in brief
+
+- **Ways in.** Email and password (10 characters or more for a new one), or Google where it is
+  configured. A new email address is confirmed with a typed code. Staff also need two-factor.
+- **18+ and the legal pages.** Asked at sign-up, or once at `/confirm-age`. Guards and action
+  clients refuse an account that has not answered.
+- **Consent records.** Each answer is a new row against the exact words shown; none is edited.
+  Withdrawing adds a row. Marketing email has a purpose in the schema, but nothing asks for it or
+  sends it today.
+- **What a person can do themselves** is under `/account`: name and phone number, password, email
+  address, signed-in devices, and what they agreed to
+  ([Security](06-security.md), "The account page").
+
 ## Session behaviour worth knowing
 
 Describes `src/lib/auth/index.ts` today.
@@ -322,7 +335,7 @@ Describes `src/lib/auth/index.ts` today.
 - A name typed at sign-up or in the account is checked on the server (`src/lib/names.ts`); a name
   from a Google profile is cleaned instead of refused.
 - The configured plugins are `admin` (default role USER, admin role ADMIN), `twoFactor`,
-  `emailOTP` (only its check of a new address is switched on) and `nextCookies`. There is no organisation or SSO plugin; `src/lib/auth/client.ts` mirrors this.
+  `emailOTP` (over HTTP only its check of a new address is switched on) and `nextCookies`. There is no organisation or SSO plugin; `src/lib/auth/client.ts` mirrors this.
 - Every sign-in runs `activateSeatsForUser` (see "Seats need consent"); a failure there is logged
   and never blocks sign-in.
 - `DEV_DISABLE_AUTH=true` impersonates a seeded admin (`getSession` in `src/lib/auth/session.ts`).
