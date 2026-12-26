@@ -4,18 +4,31 @@ import * as Sentry from "@sentry/nextjs";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
+import type { RefundReason } from "@/generated/prisma/enums";
 import { executeRefund } from "@/lib/commerce/refunds";
 import { db } from "@/lib/db";
+import {
+  lockRun,
+  MENTOR_VACANCY_REFUND_DAYS,
+  projectRefundOption,
+  runStateSelect,
+} from "@/lib/learning/project-runs";
 import { getPaymentProvider } from "@/lib/payments";
 import { isUniqueViolationOn } from "@/lib/prisma-error";
 import { ActionError, adminActionClient, authActionClient, rateLimit } from "@/lib/safe-action";
+
+const PROJECT_NOT_REFUNDABLE = `Projects are refundable until your kickoff time, or once you've had no mentor for ${MENTOR_VACANCY_REFUND_DAYS} days.`;
+
+/** Staff read this on the request, before anything the learner wrote. */
+const NO_MENTOR_NOTE = `No mentor for ${MENTOR_VACANCY_REFUND_DAYS} days or more.`;
 
 /**
  * 14-day guarded refunds (user decision):
  * - Courses/cohort seats: within OrderItem.refundableUntil, void once >30% of
  *   content is consumed or a certificate was issued. Cohort seats additionally
  *   only until the cohort starts.
- * - Projects: only while the instance is PENDING_KICKOFF (mentorKickoffAt unset).
+ * - Projects: until the kickoff time passes, and after it once the run has gone 7 days without a
+ *   mentor (`projectRefundOption`). Approval checks again, as of the moment the learner asked.
  */
 export const requestRefund = authActionClient
   .use(rateLimit("refund-request"))
@@ -64,15 +77,7 @@ export const requestRefund = authActionClient
       throw new ActionError("A refund request is already open for this item.");
     }
 
-    let reason: "WITHIN_WINDOW" | "PRE_KICKOFF" = "WITHIN_WINDOW";
-
-    if (item.itemType === "PROJECT") {
-      const instance = item.projectInstances[0];
-      if (!instance || instance.status !== "PENDING_KICKOFF" || instance.mentorKickoffAt) {
-        throw new ActionError("Projects are refundable only before your mentor kickoff call.");
-      }
-      reason = "PRE_KICKOFF";
-    } else {
+    if (item.itemType !== "PROJECT") {
       if (!item.refundableUntil || item.refundableUntil < new Date()) {
         throw new ActionError("The refund window for this item has closed.");
       }
@@ -104,19 +109,46 @@ export const requestRefund = authActionClient
 
     // Two tabs can both pass the "already open" check above; the partial unique
     // index on live refunds per order item is what actually stops the second.
-    const refund = await db.refund
-      .create({
-        data: {
-          paymentId: payment.id,
-          orderItemId: item.id,
-          kind: "ITEM",
-          amountMinor: item.totalMinor,
-          currency: item.order.currency,
-          reason,
-          note: parsedInput.note,
-          status: "REQUESTED",
-          requestedById: ctx.session.user.id,
-        },
+    const refund = await db
+      .$transaction(async (tx) => {
+        const askedAt = new Date();
+        let reason: RefundReason = "WITHIN_WINDOW";
+        let note = parsedInput.note;
+        const run = item.projectInstances[0];
+        if (item.itemType === "PROJECT") {
+          // Under the run's lock, so a mentor assigned at the same moment sees this request or is
+          // seen by it.
+          if (run) await lockRun(tx, run.id);
+          const state = run
+            ? await tx.projectInstance.findUniqueOrThrow({
+                where: { id: run.id },
+                select: runStateSelect,
+              })
+            : null;
+          const option = state ? projectRefundOption(state, askedAt) : null;
+          if (!option) throw new ActionError(PROJECT_NOT_REFUNDABLE);
+          if (option === "PRE_KICKOFF") {
+            reason = "PRE_KICKOFF";
+          } else {
+            reason = "OTHER";
+            note = [NO_MENTOR_NOTE, note].filter(Boolean).join(" ");
+          }
+        }
+        return tx.refund.create({
+          data: {
+            paymentId: payment.id,
+            orderItemId: item.id,
+            kind: "ITEM",
+            amountMinor: item.totalMinor,
+            currency: item.order.currency,
+            reason,
+            note,
+            status: "REQUESTED",
+            requestedById: ctx.session.user.id,
+            // Approval judges the request as of this moment.
+            createdAt: askedAt,
+          },
+        });
       })
       .catch((err) => {
         if (isUniqueViolationOn(err, "orderItemId")) {
@@ -131,6 +163,9 @@ export const requestRefund = authActionClient
     });
 
     revalidatePath("/learn/orders");
+    if (item.projectInstances[0]) {
+      revalidatePath(`/learn/projects/${item.projectInstances[0].id}`);
+    }
     return { ok: true };
   });
 
@@ -162,13 +197,14 @@ export const decideRefund = adminActionClient
     }
 
     // Eligibility is re-checked in the transaction that claims the refund: a
-    // project may have been kicked off or finalised since the learner asked.
+    // project may have been finalised since the learner asked.
     // The instance row lock orders this against `finalizeProjectInstance`, which
     // refuses while a refund is open.
     const claimed = await db.$transaction(async (tx) => {
       const refund = await tx.refund.findFirst({
         where: { id: parsedInput.refundId, status: "REQUESTED" },
         select: {
+          createdAt: true,
           orderItem: { select: { id: true, itemType: true } },
           payment: { select: { provider: true, mode: true } },
         },
@@ -182,16 +218,18 @@ export const decideRefund = adminActionClient
         return "wrong-mode" as const;
       }
       if (refund.orderItem?.itemType === "PROJECT") {
-        const instances = await tx.$queryRaw<
-          Array<{ status: string; mentor_kickoff_at: Date | null }>
-        >`SELECT status, mentor_kickoff_at FROM project_instances
-          WHERE order_item_id = ${refund.orderItem.id}::uuid FOR UPDATE`;
-        if (
-          instances.length === 0 ||
-          instances.some((i) => i.status !== "PENDING_KICKOFF" || i.mentor_kickoff_at !== null)
-        ) {
-          return "ineligible" as const;
-        }
+        const run = await tx.projectInstance.findFirst({
+          where: { orderItemId: refund.orderItem.id },
+          select: { id: true },
+        });
+        if (!run) return "ineligible" as const;
+        await lockRun(tx, run.id);
+        const state = await tx.projectInstance.findUniqueOrThrow({
+          where: { id: run.id },
+          select: runStateSelect,
+        });
+        // As of the request: a learner who asked in time does not lose the refund while staff decide.
+        if (!projectRefundOption(state, refund.createdAt)) return "ineligible" as const;
       }
       const moved = await tx.refund.updateMany({
         where: { id: parsedInput.refundId, status: "REQUESTED" },
@@ -207,7 +245,7 @@ export const decideRefund = adminActionClient
     }
     if (claimed === "ineligible") {
       throw new ActionError(
-        "This project has been kicked off or finalised since the refund was requested; reject the request instead.",
+        "This project was already kicked off or finalised, so it can't be refunded; reject the request instead.",
       );
     }
 

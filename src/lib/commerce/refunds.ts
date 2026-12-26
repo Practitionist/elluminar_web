@@ -8,6 +8,7 @@ import { ledgerKeys, refundRecipe } from "@/lib/commerce/ledger-recipes";
 import { revokeCredentialsEarnedThrough } from "@/lib/credentials/revoke";
 import { db } from "@/lib/db";
 import { revokeCourseAccess } from "@/lib/learning/access-grants";
+import { endRunWork, UNFINISHED_RUN_STATUSES } from "@/lib/learning/project-runs";
 import { createRunReporter } from "@/lib/observability/throttled-capture";
 import { getPaymentProvider } from "@/lib/payments";
 import { ProviderRejectedError, type ProviderRefund } from "@/lib/payments/provider";
@@ -152,7 +153,7 @@ export async function finalizeRefund(
   provider: { providerRefundRef: string | null },
 ): Promise<boolean> {
   // The money has already left at the provider, so the reversal is posted
-  // regardless; an instance that was no longer pre-kickoff needs a person.
+  // regardless; a run that already had its verdict needs a person.
   let instanceUntouched = false;
   const finalized = await db.$transaction(async (tx) => {
     const claimed = await tx.refund.updateMany({
@@ -180,14 +181,19 @@ export async function finalizeRefund(
     // course keeps it open. A certificate earned only through the purchase goes with it.
     await revokeCourseAccess(tx, { orderItemId: item.id }, "REFUNDED");
     await revokeCredentialsEarnedThrough(tx, item.id);
-    // Only a project that has not started is refunded: approval checked this
-    // under the instance's row lock and a mentor cannot finalise while the refund
-    // is open. A PASSED instance must never be overwritten (its credential stands).
-    const refunded = await tx.projectInstance.updateMany({
-      where: { orderItemId: item.id, status: "PENDING_KICKOFF" },
+    // Only an unfinished run is refunded: approval checked the rule under the run's lock, and nobody
+    // can decide it while the refund is open. A PASSED run must never be overwritten (its credential
+    // stands). Completed reviews and the mentor fees they earned stay: the platform bears them.
+    const refunded = await tx.projectInstance.updateManyAndReturn({
+      where: { orderItemId: item.id, status: { in: UNFINISHED_RUN_STATUSES } },
       data: { status: "REFUNDED" },
+      select: { id: true },
     });
-    if (item.itemType === "PROJECT" && refunded.count === 0) instanceUntouched = true;
+    await endRunWork(
+      tx,
+      refunded.map((run) => run.id),
+    );
+    if (item.itemType === "PROJECT" && refunded.length !== 1) instanceUntouched = true;
 
     // Refunds are whole items, so the reversal mirrors the item's sale posting exactly.
     if (refund.amountMinor !== item.totalMinor) {
@@ -246,7 +252,7 @@ export async function finalizeRefund(
 
   if (finalized) Sentry.logger.info("refund processed", { refundId });
   if (finalized && instanceUntouched) {
-    Sentry.captureMessage("refund finalised for a project that is no longer pre-kickoff", {
+    Sentry.captureMessage("refund finalised for a project that already had its verdict", {
       level: "error",
       tags: { area: "refund" },
       extra: { refundId, note: "instance status left as is; check the mentor fee and credential" },
