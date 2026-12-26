@@ -51,7 +51,7 @@ Replace the multi-file schema with one file, `prisma/schema.prisma`, applied by 
 - `prisma/models/` and the five old migrations are deleted. They remain in git history on `dev`.
 - Every application file that names a renamed model or field changes in the same pull request; this is a large mechanical diff.
 - The old database is not migrated ([0017](0017-new-supabase-project.md)).
-- Additive-only discipline resumes after the baseline: new tables, columns and constraints only, each in a new migration, each needing the `schema-approved` label.
+- Additive-only discipline resumes after the baseline: new tables, columns and constraints only, each in a new migration. How migrations are approved is now in [0020](0020-merge-and-migration-rules.md).
 - The schema audit script and the `db:audit` script are retired: a single file plus the integration tests replace them.
 
 ## Revisit when

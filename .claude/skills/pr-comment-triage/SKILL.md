@@ -26,8 +26,8 @@ Resolve the target pull request from `$ARGUMENTS`; if empty, use the one for the
   sweeper re-drives is **needs-decision** unless the owner has decided it. Money code is
   `src/lib/commerce/`, `src/lib/payments/`, `src/actions/checkout.ts`,
   `src/actions/refunds.ts`, `src/actions/subscribe.ts` and `src/actions/license.ts`.
-- **No schema change in triage.** Anything under `prisma/` needs the `schema-approved` label and
-  is additive only. Report it as needs-decision instead.
+- **No schema change in triage.** A comment that asks for a change under `prisma/` is
+  needs-decision.
 - **Pause before commit or push.** Show the diff and the evidence, then wait.
 - **Resolve, don't reply.** Resolve handled bot threads through GraphQL after the push, with no
   reply comment.
@@ -129,7 +129,7 @@ pnpm docs:check
 
 Present the triage table, the fixes, the before and after evidence, the needs-decision
 items, and the check results (typecheck, lint, unit tests, docs drift; integration pending CI).
-Leave needs-decision items unchanged until the owner answers. Never merge.
+Leave needs-decision items unchanged until the owner answers. Never merge from triage.
 
 ## Step 7: commit and push
 
@@ -165,8 +165,7 @@ tables into one comment and link it.
 
 ## Merge order
 
-Merging is the owner's call; an agent merges only when asked. Pull requests are never stacked:
-each branches from a fresh `dev`. When several open pull requests touch the same files, merge
+The orchestrating session merges under the rules in the `elluminar-workflow` skill. When several open pull requests touch the same files, merge
 them in the order the owner or the tracking issue gives, and before merging a later one bring it
 up to date with `dev` and wait for its CI to pass again. Releases merge `dev` into `prod` by a
 pull request, which CodeRabbit reviews only on request.

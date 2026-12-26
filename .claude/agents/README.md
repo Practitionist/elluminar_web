@@ -3,7 +3,7 @@
 Role agents for work an orchestrating session hands off. Each file's frontmatter pins its model
 and effort, so the session's own settings do not decide them. Every agent follows `AGENTS.md`;
 none of them runs the build, the dev server, Playwright or the integration tests, and none
-merges. The owner approves at the pull request (`AGENTS.md`, hard rule 4).
+merges its own work. The orchestrating session reads and merges (`AGENTS.md`, hard rule 4).
 
 **Money code** means `src/lib/commerce/`, `src/lib/payments/`, `src/actions/checkout.ts`,
 `src/actions/refunds.ts`, `src/actions/subscribe.ts` and `src/actions/license.ts`.
