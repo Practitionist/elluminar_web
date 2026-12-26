@@ -250,15 +250,14 @@ export default async function AdminProjectsPage({
                   <p className="text-muted-foreground whitespace-pre-line">{review.summary}</p>
                 </div>
                 {/* The same rule `decideAppeal` applies. */}
-                {[review.reviewerId, review.projectInstance.userId].includes(staff.id) ? (
+                {review.projectInstance.userId === staff.id ? (
                   <p className="font-medium">
-                    {review.reviewerId === staff.id
-                      ? "You gave this final marking, so someone else on the team has to decide."
-                      : "This is your own appeal, so someone else on the team has to decide."}
+                    This is your own appeal, so someone else on the team has to decide.
                   </p>
                 ) : (
                   <AppealDecision
                     appealId={id}
+                    gaveTheMarking={review.reviewerId === staff.id}
                     mentors={mentors.map((m) => ({
                       id: m.id,
                       label: mentorLabel(m),

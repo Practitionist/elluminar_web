@@ -10,6 +10,8 @@ import {
   APPEAL_REQUESTED,
   appealBlocker,
   loadVerdict,
+  neverHandedIn,
+  neverHandedInMessage,
 } from "@/lib/learning/appeals";
 import {
   createPrimaryAssignment,
@@ -48,6 +50,8 @@ export const requestAppeal = ownerActionClient
           status: true,
           organizationId: true,
           orderItemId: true,
+          projectId: true,
+          stepsVersion: true,
           project: { select: { title: true } },
           ...paymentSelect,
         },
@@ -66,6 +70,8 @@ export const requestAppeal = ownerActionClient
           "You have a refund open for this project, and we decide that first. If it's declined, you can still appeal until your time to appeal ends.",
         );
       }
+      const missing = neverHandedIn(await loadRunSteps(tx, run));
+      if (missing.length > 0) throw new ActionError(neverHandedInMessage(missing));
       const appeal = await tx.verdictAppeal.create({
         data: { projectReviewId: verdict.id, reason },
         select: { id: true },
@@ -137,9 +143,10 @@ export const decideAppeal = adminActionClient
       if (run.status !== "FAILED" || verdict?.appeal?.id !== appealId) {
         throw new ActionError(ALREADY_DECIDED);
       }
-      if (verdict.reviewerId === actorUserId) {
+      // Whoever gave the marking can send it to someone else, but cannot turn down a complaint about it.
+      if (!accepted && verdict.reviewerId === actorUserId) {
         throw new ActionError(
-          "You gave this final marking, so someone else on the team has to decide the appeal.",
+          "You gave this final marking, so you can't decline its appeal. Accept it, or ask someone else on the team to decide.",
         );
       }
       const decided = await tx.verdictAppeal.updateMany({
@@ -189,12 +196,6 @@ export const decideAppeal = adminActionClient
         throw new ActionError("The student has a refund open for this project. Decide it first.");
       }
       const reviewed = (await loadRunSteps(tx, run)).filter((s) => s.isReviewCheckpoint);
-      const neverHandedIn = reviewed.filter((s) => !s.latest).map((s) => s.title);
-      if (neverHandedIn.length > 0) {
-        throw new ActionError(
-          `These steps were never handed in, so the work can't pass as it is: ${neverHandedIn.join(", ")}. Decline the appeal with that reason, then choose “Allow one more review” so the student can finish them.`,
-        );
-      }
       const reopened = await tx.projectInstance.updateMany({
         where: { id: run.id, status: "FAILED", extraReviews: run.extraReviews },
         data: {

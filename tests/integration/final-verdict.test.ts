@@ -370,7 +370,7 @@ describe("an appeal", () => {
     expect((await theAppeal()).status).toBe("OPEN");
   });
 
-  it("the person who gave the marking does not decide the appeal", async () => {
+  it("the person who gave the marking can accept the appeal, but not decline it", async () => {
     const ctx = await appealed();
     const second = await anotherMentor();
     // The same person is a mentor and staff: signed in as staff, with the mentor's own account.
@@ -384,12 +384,16 @@ describe("an appeal", () => {
     });
     actAs(marker);
     const note = "The tests were read and did not run.";
-    const results = [
-      await decideAppeal({ decision: "DECLINED", appealId: id, note }),
-      await decideAppeal({ decision: "ACCEPTED", appealId: id, mentorProfileId: second.profile.id }),
-    ];
-    for (const r of results) expect(r?.serverError).toContain("You gave this final marking");
+    const declined = await decideAppeal({ decision: "DECLINED", appealId: id, note });
+    expect(declined?.serverError).toContain("You gave this final marking");
     expect(await db.verdictAppeal.count({ where: { status: "OPEN" } })).toBe(2);
+    // Sending the work back to the first marker is refused as for anyone.
+    const same = { decision: "ACCEPTED" as const, appealId: id };
+    const own = await decideAppeal({ ...same, mentorProfileId: other.profile.id });
+    expect(own?.serverError).toContain("under appeal");
+    const sent = await decideAppeal({ ...same, mentorProfileId: second.profile.id });
+    expect(sent?.serverError).toBeUndefined();
+    expect((await reload(other)).status).toBe("IN_PROGRESS");
     const fine = await decideAppeal({ decision: "DECLINED", appealId: ctx.appealId, note });
     expect(fine?.serverError).toBeUndefined();
   });
@@ -410,7 +414,7 @@ describe("an appeal", () => {
     expect((await reload(ctx)).status).toBe("PASSED");
   });
 
-  it("work never handed in is not marked again: staff decline and allow another review", async () => {
+  it("work never handed in cannot be appealed: staff allow another review instead", async () => {
     const ctx = await ready();
     await db.milestoneSubmission.deleteMany();
     await db.projectInstance.update({
@@ -418,17 +422,9 @@ describe("an appeal", () => {
       data: { dueAt: new Date(Date.now() - DAY) },
     });
     await mark(ctx, "FAIL");
-    await appeal(ctx);
-    const appealId = (await theAppeal()).id;
-    const second = await anotherMentor();
-    const refused = await accept({ ...ctx, appealId }, second.profile.id);
-    expect(refused?.serverError).toMatch(/never handed in.*M1.*Allow one more review/);
-    expect((await theAppeal()).status).toBe("OPEN");
-    expect((await reload(ctx)).status).toBe("FAILED");
-
-    const note = "Step M1 was never handed in. You get another review to finish it.";
-    const declined = await decideAppeal({ decision: "DECLINED", appealId, note });
-    expect(declined?.serverError).toBeUndefined();
+    expect((await appeal(ctx))?.serverError).toMatch(/never handed in.*M1.*Contact support/);
+    expect(await db.verdictAppeal.count()).toBe(0);
+    actAs(ctx.admin);
     const granted = await grantReviewRound({ projectInstanceId: ctx.instance.id, extraReviews: 0 });
     expect(granted?.serverError).toBeUndefined();
     actAs(ctx.learner);

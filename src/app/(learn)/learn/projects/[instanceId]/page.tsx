@@ -12,6 +12,8 @@ import {
   appealBlocker,
   appealDeadline,
   loadVerdict,
+  neverHandedIn,
+  neverHandedInMessage,
 } from "@/lib/learning/appeals";
 import { kickoffState } from "@/lib/learning/kickoff-call";
 import { vacancyOptionText } from "@/lib/learning/mentor-assignments";
@@ -148,6 +150,7 @@ export default async function ProjectWorkspacePage({
     !paymentEnded(instance, now)
       ? appealDeadline(verdict.completedAt)
       : null;
+  const missingSteps = neverHandedIn(steps);
   const credential = instance.credentials.find((c) => !c.revokedAt) ?? instance.credentials[0];
   const allDone = steps.length > 0 && steps.every(isStepDone);
   const statusHint =
@@ -254,7 +257,9 @@ export default async function ProjectWorkspacePage({
               )}
             </>
           )}
-          {appealUntil && refundOpen ? (
+          {appealUntil && missingSteps.length > 0 ? (
+            <p className="text-muted-foreground mt-3 text-sm">{neverHandedInMessage(missingSteps)}</p>
+          ) : appealUntil && refundOpen ? (
             <p className="text-muted-foreground mt-3 text-sm">
               We decide your refund first. If it&apos;s declined, you can still appeal the final
               marking until {formatIstDate(appealUntil)}.
