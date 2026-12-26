@@ -3,6 +3,10 @@
 Guidance for coding agents and new contributors. `CLAUDE.md` only imports this file. The full documentation index is
 [`docs/README.md`](docs/README.md).
 
+**Start here:** read [issue #1](https://github.com/Practitionist/elluminar_web/issues/1), the message
+board, then `.claude/skills/elluminar-workflow/SKILL.md`, which says how work is chosen, sized,
+researched, built and recorded. Update the board when you finish.
+
 ## Hard rules
 
 1. **Branches.** There is no `main`. Pull requests target `dev`; releases merge `dev` → `prod`.
@@ -25,6 +29,10 @@ Guidance for coding agents and new contributors. `CLAUDE.md` only imports this f
    not here. Write a pointer instead, naming the page without its outline number:
    `value kept in Notion (Elluminar / Business Model & Pricing)`. The two tests and the topic
    table are in the root `README.md`, section "Repo versus Notion". Credentials go in neither.
+
+6. **Research before deciding.** A system-design, vendor or product choice is researched in this
+   order: Indian market, foreign markets, official software documentation. Decision records cite
+   their sources (`.claude/skills/elluminar-workflow/SKILL.md`).
 
 ## Correctness rules for code
 
