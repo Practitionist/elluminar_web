@@ -2,7 +2,7 @@
 title: Testing
 type: explanation
 status: live
-last-reviewed: 2026-11-12
+last-reviewed: 2026-12-26
 ---
 
 # Testing
@@ -42,6 +42,24 @@ locks, so they run against a real database, not mocks.
   produce exactly `prisma/schema.prisma` (`prisma migrate diff --exit-code`) →
   `pnpm test:integration`.
 
+### Pull request screenshots
+
+`.github/workflows/screenshots.yml` runs on a pull request that touches `src/app/`,
+`src/components/`, `public/` or the screenshot scripts, once it is not a draft, and by hand. It
+never runs on a push to `dev`. It builds the app against a seeded throwaway database and
+photographs every page as each role (`scripts/ci/screenshots.ts`). One comment on the pull
+request, updated in place, then shows the counts, the errored pages and the phone pages that
+overflow sideways, pictures of each area's key pages and of pages whose `page.tsx` changed, and
+links to the rest. Pictures are not compared with `dev`: the seeded data carries the current time
+and there is no `dev` set to compare with. It is a report, not a gate: an errored page does not
+fail the run.
+
+The pictures live on the orphan branch `qa-screenshots`: always one commit, one folder per open
+pull request. A closed pull request's folder is dropped at the next run, and its pictures then stop
+loading. The job that writes the branch and the comment gets the write token, runs only for pull
+requests from this repository (a fork gets the run and its artifacts, no comment) and runs the
+base branch's `scripts/ci/pr-screenshots.mts`, so a change to that file takes effect after merge.
+
 ## Local
 
 An agent runs `pnpm typecheck && pnpm lint && pnpm test` (`test` is the unit project only) and
@@ -50,7 +68,8 @@ locally: the integration tests need a throwaway Postgres 15 or later, and their 
 start unless the database host is `localhost`, because they truncate every table. For agents,
 `.claude/settings.json` denies those commands outright, along with `prisma migrate dev`,
 `prisma migrate reset`, `prisma db push` and the seed. A user interface change is checked on the
-pull request's deploy preview (the `qa-preview` agent in `.claude/agents/`), not on a local server.
+pull request's screenshots and its deploy preview (the `qa-preview` agent in `.claude/agents/`), not
+on a local server.
 
 ## How the integration harness works
 
