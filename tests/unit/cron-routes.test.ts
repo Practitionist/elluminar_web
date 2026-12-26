@@ -21,6 +21,7 @@ const db = vi.hoisted(() => {
     subscription: table("subscription"),
     auditLog: table("auditLog"),
     projectInstance: table("projectInstance"),
+    outboxEmail: table("outboxEmail"),
     quizAttempt: table("quizAttempt"),
   };
   return {
@@ -38,6 +39,7 @@ const steps = vi.hoisted(() => ({
   events: vi.fn(async () => ({})),
   refunds: vi.fn(async () => ({})),
   orders: vi.fn(async () => ({})),
+  reminders: vi.fn(async () => ({})),
 }));
 
 vi.mock("@/env", () => ({ env: { CRON_SECRET: "s3cret" } }));
@@ -52,6 +54,8 @@ vi.mock("@/lib/commerce/disputes", () => ({
 }));
 vi.mock("@/lib/commerce/turnover", () => ({ remindAboutGstLimit: async () => ({}) }));
 vi.mock("@/lib/commerce/refunds", () => ({ sweepStuckRefunds: steps.refunds }));
+vi.mock("@/lib/reminders", () => ({ sweepReminders: steps.reminders }));
+vi.mock("@/lib/email", () => ({ sendEmail: vi.fn() }));
 vi.mock("@/lib/commerce/reconcile", () => ({ reconcileUnpaidOrders: steps.orders }));
 vi.mock("@sentry/nextjs", () => ({
   captureException: sentry.captureException,
@@ -114,6 +118,14 @@ describe("the sweep", () => {
     expect(steps.orders).toHaveBeenCalled();
     expect(sentry.checkIns[0]!.status).toBe("error");
   });
+
+  it("sends reminder email only after every money step", async () => {
+    await sweep(request());
+    const reminders = steps.reminders.mock.invocationCallOrder[0]!;
+    for (const money of [steps.events, steps.refunds, steps.orders]) {
+      expect(money.mock.invocationCallOrder[0]!).toBeLessThan(reminders);
+    }
+  });
 });
 
 describe("daily maintenance", () => {
@@ -127,6 +139,7 @@ describe("daily maintenance", () => {
       "cart.updateMany",
       "enrollmentGrant.updateMany",
       "order.updateMany",
+      "outboxEmail.deleteMany",
     ]);
   });
 

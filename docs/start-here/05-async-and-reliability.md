@@ -22,6 +22,7 @@ after it. Decision:
 | Money-path sweeper, every 15 minutes on Hobby, 10 on Pro | Vercel Schedule calling `/api/cron/sweep` with the same secret | `vercel.ts`, `src/app/api/cron/sweep/route.ts` |
 | Report export | `after()` in the action, with the daily job as backstop | `src/actions/reports.ts` |
 | Email | Inline, awaited, after the transaction commits; one choke point, `sendEmail` | `src/lib/email/` |
+| Reminder email | The last step of the sweeper, from the `OutboxEmail` table | `src/lib/reminders.ts`, `src/lib/email/outbox.ts` |
 
 There is no queue, worker or retry service. Postgres is the only durable store.
 
@@ -74,6 +75,8 @@ one step failing does not skip the others:
    ten times in all. A run asks about at most 25 just-expired and 15 older orders, the one asked
    about longest ago first. `Payment.updatedAt` records the last check, so a late or missed run
    delays a check but does not lose it. An order paid later than that needs a manual check.
+5. **Reminder email** that is due is queued and sent (`sweepReminders`), see "Reminder email" below. It
+   comes last and stops after a minute, so a slow email provider never holds up the money steps.
 
 The sweep reports to the Sentry cron monitor `money-sweep`; a step that fails makes the check-in
 an error.
@@ -83,7 +86,7 @@ an error.
 One endpoint, wrapped in the Sentry cron monitor `daily-maintenance`, runs the steps in
 `src/lib/maintenance.ts`, cheapest first. The single statements abandon stale carts, expire
 pending orders, end the access of subscriptions that lapsed past their paid period, and delete the
-addresses behind audit rows older than 90 days. Then it counts unrecovered webhook events and
+addresses behind audit rows older than 90 days and outbox email whose time passed 30 days ago. Then it counts unrecovered webhook events and
 licence renewals into the audit log and expires each licence past its end in its own transaction,
 together with the access and unfinished project runs it paid for. It reminds staff, daily, of each dispute
 whose reply is due within three days (`remindAboutDisputes`). It tells staff, weekly, when
@@ -136,6 +139,48 @@ code sent at sign-up and password-reset mail do not: better-auth logs the failur
 usual, so the person has to ask again. The
 receipt after a purchase is sent after the fulfilment transaction commits, and a failure there
 is logged and swallowed: it never undoes the purchase.
+
+## Reminder email
+
+Two reminders exist: a live class, 45 to 75 minutes before it starts, to every learner with live access
+to the cohort; and a project kickoff, a day before, to the learner and the mentor. They link to our own
+page, which checks access, never to the meeting.
+
+Each run of the sweep first asks `src/lib/reminders.ts` which reminders should be out now and stores the
+missing ones, with their finished text, in `OutboxEmail`. A row's key is what it is about, the time it
+announces and the recipient, so a moved class gets a new reminder. Then it sends the waiting rows:
+
+1. **Still wanted?** The same query is asked again for this one person. If the class moved or was
+   cancelled, or access ended, the row waits, in case that is undone, until its time passes.
+2. **Claim.** A compare-and-swap counts the attempt and sets the time of the next one, so two runs at once
+   cannot both send it. Claims take turns behind a lock, which keeps the daily count exact.
+3. **Send**, outside any transaction, for at most 10 seconds. The idempotency key is made of the row's id and
+   the message, so a retry after a timeout is recognised by Resend. After three failures in a row the run
+   stops.
+
+| `status` | Meaning | Next |
+|---|---|---|
+| `PENDING` | Waiting, being sent, or waiting for a retry at `nextAttemptAt` | Any of the others |
+| `SENT` | Resend accepted it; `providerRef` is its id | Final |
+| `HELD` | The delivery guard kept it back (a practice site) | Final |
+| `EXPIRED` | Its time passed and it was never tried | Final |
+| `FAILED` | Tried up to five times, or until its time passed; reported to Sentry | Final |
+
+Resend remembers a key for 24 hours, and a CHECK keeps every attempt inside 24 hours, so a retry is never a
+second email. The exceptions: if the recipient's address, our sender address or the mail template changes
+between an attempt that timed out and its retry, the key differs and both may arrive. A class cancelled in
+the instant between the check and the send is still announced.
+
+**Daily limit.** Resend's free plan sends 100 emails a UTC day. The outbox uses at most
+`DAILY_EMAIL_LIMIT` less `DIRECT_MAIL_RESERVE`; the rest is for sign-up, password and receipt mail, which
+does not wait in the outbox and is not counted there. When the outbox reaches its share, staff get one
+notice a day.
+
+**Adding a reminder.** Write one function in `src/lib/reminders.ts` and list it in `REMINDERS`; the comment
+there says what it returns. No migration is needed.
+
+**Personal data.** Rows are deleted 30 days after their time and with the account. Erasing a person by hand
+must delete their `outbox_emails` rows too.
 
 ## Why Postgres is the queue
 

@@ -1,0 +1,162 @@
+import "server-only";
+
+import { env } from "@/env";
+import type { OutboxEmail } from "@/generated/prisma/client";
+import { db } from "@/lib/db";
+import { queueEmails, sendDueEmails, type NewOutboxEmail } from "@/lib/email/outbox";
+import { formatIstDateTime } from "@/lib/ist";
+import { accessGrantingEnrollmentWhere } from "@/lib/learning/enrollment";
+import { STARTED_RUN_STATUSES } from "@/lib/learning/project-runs";
+import { createRunReporter } from "@/lib/observability/throttled-capture";
+
+/**
+ * Reminder emails. To add one, write a function like the two below and list it in `REMINDERS`. It
+ * returns every reminder that should be out at `now`, each with:
+ *  - its key: `aboutId` (what it is about), `aboutAt` (the time it announces) and `userId`. The same
+ *    key is sent once; a new time is a new key;
+ *  - `dueAt` and `usefulUntil`, at most 24 hours apart, with `dueAt <= now < usefulUntil`.
+ *
+ * The same function answers "still wanted?": right before sending it is asked again with `only`, and
+ * a reminder it no longer returns is not sent. So everything that must be true of the recipient
+ * (access, an assignment) and of the event (not cancelled) belongs in its query.
+ *
+ * Reminders are service messages: no promotion. Link to a page of ours that checks access, never to
+ * the meeting itself.
+ */
+type Reminder = Omit<NewOutboxEmail, "kind">;
+type FindReminders = (now: Date, only?: { aboutId: string; userId: string }) => Promise<Reminder[]>;
+
+const MINUTE = 60_000;
+/** The sweep comes 15 to 30 minutes apart, so this arrives 45 to 75 minutes before the class. */
+const CLASS_LEAD_MS = 75 * MINUTE;
+const KICKOFF_LEAD_MS = 24 * 60 * MINUTE;
+
+const reachable = { erasedAt: null, banned: false };
+const before = (at: Date, ms: number) => new Date(at.getTime() - ms);
+const after = (at: Date, ms: number) => new Date(at.getTime() + ms);
+
+/** A live class, to every learner whose access to the cohort is live. */
+const liveClass: FindReminders = async (now, only) => {
+  const classes = await db.liveSession.findMany({
+    where: {
+      id: only?.aboutId,
+      purpose: "COHORT_CLASS",
+      status: "SCHEDULED",
+      scheduledStartAt: { gt: now, lte: after(now, CLASS_LEAD_MS) },
+      cohort: { status: { not: "CANCELLED" } },
+    },
+    select: {
+      id: true,
+      title: true,
+      scheduledStartAt: true,
+      course: { select: { title: true } },
+      cohort: {
+        select: {
+          enrollments: {
+            where: { userId: only?.userId, user: reachable, ...accessGrantingEnrollmentWhere(now) },
+            select: { userId: true },
+          },
+        },
+      },
+    },
+  });
+  return classes.flatMap(({ id, title, scheduledStartAt, course, cohort }) => {
+    const starts = formatIstDateTime(scheduledStartAt);
+    return (cohort?.enrollments ?? []).map(({ userId }) => ({
+      aboutId: id,
+      aboutAt: scheduledStartAt,
+      userId,
+      dueAt: before(scheduledStartAt, CLASS_LEAD_MS),
+      usefulUntil: scheduledStartAt,
+      subject: `Live class at ${starts}: ${title}`,
+      text: [
+        `Your live class “${title}”${course ? ` (${course.title})` : ""} starts at ${starts}.`,
+        "",
+        `Join from your dashboard: ${env.NEXT_PUBLIC_APP_URL}/learn`,
+      ].join("\n"),
+    }));
+  });
+};
+
+/** A project's kickoff, to its learner and its mentor. Without a mentor there is no kickoff to hold. */
+const kickoff: FindReminders = async (now, only) => {
+  const mentorOnDuty = {
+    role: "PRIMARY",
+    unassignedAt: null,
+    mentorProfile: { status: "ACTIVE" },
+  } as const;
+  const runs = await db.projectInstance.findMany({
+    where: {
+      id: only?.aboutId,
+      status: { in: STARTED_RUN_STATUSES },
+      mentorKickoffAt: { gt: now, lte: after(now, KICKOFF_LEAD_MS) },
+      mentorAssignments: { some: mentorOnDuty },
+    },
+    select: {
+      id: true,
+      mentorKickoffAt: true,
+      project: { select: { title: true } },
+      user: { select: { id: true, erasedAt: true, banned: true } },
+      mentorAssignments: {
+        where: mentorOnDuty,
+        select: {
+          mentorProfile: {
+            select: { user: { select: { id: true, erasedAt: true, banned: true } } },
+          },
+        },
+      },
+    },
+  });
+  return runs.flatMap((run) => {
+    const kickoffAt = run.mentorKickoffAt!;
+    const starts = formatIstDateTime(kickoffAt);
+    const people = [
+      { user: run.user, page: `/learn/projects/${run.id}` },
+      ...run.mentorAssignments.map((a) => ({
+        user: a.mentorProfile.user,
+        page: `/mentor/instances/${run.id}`,
+      })),
+    ];
+    return people
+      .filter(({ user }) => !user.erasedAt && !user.banned && (!only || user.id === only.userId))
+      .map(({ user, page }) => ({
+        aboutId: run.id,
+        aboutAt: kickoffAt,
+        userId: user.id,
+        dueAt: before(kickoffAt, KICKOFF_LEAD_MS),
+        usefulUntil: kickoffAt,
+        subject: `Project kickoff at ${starts}: ${run.project.title}`,
+        text: [
+          `The kickoff for “${run.project.title}” is at ${starts}.`,
+          "",
+          `Open the project: ${env.NEXT_PUBLIC_APP_URL}${page}`,
+        ].join("\n"),
+      }));
+  });
+};
+
+const REMINDERS = new Map<string, FindReminders>([
+  ["live-class", liveClass],
+  ["kickoff", kickoff],
+]);
+
+/** Puts the reminders that are due in the outbox, then sends what waits there. */
+export async function sweepReminders(now = new Date()) {
+  const failures = createRunReporter("reminders");
+  let queued = 0;
+  for (const [kind, find] of REMINDERS) {
+    try {
+      queued += await queueEmails((await find(now)).map((reminder) => ({ kind, ...reminder })));
+    } catch (err) {
+      failures.add(`${kind}-not-queued`, err);
+    }
+  }
+  failures.flush();
+  return { queued, ...(await sendDueEmails(stillWanted, now)) };
+}
+
+async function stillWanted(email: OutboxEmail, at: Date): Promise<boolean> {
+  const { kind, aboutId, aboutAt, userId } = email;
+  const wanted = (await REMINDERS.get(kind)?.(at, { aboutId, userId })) ?? [];
+  return wanted.some((reminder) => reminder.aboutAt.getTime() === aboutAt.getTime());
+}
