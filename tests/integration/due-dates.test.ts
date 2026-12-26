@@ -23,7 +23,7 @@ import { remindAboutDueDates } from "@/lib/learning/due-date-reminders";
 import { loadOwedReviews, reviewDueAt } from "@/lib/learning/due-dates";
 import { sweepReminders } from "@/lib/reminders";
 
-import { boughtProject, createUser, handInForFinal, scoreAll } from "./support/fixtures";
+import { boughtProject, createUser, handInForFinal, passTwoFactor, scoreAll } from "./support/fixtures";
 import { actAs } from "./support/session";
 
 /** Due dates: the one extension, late reviews, the days given back, and who is reminded of what. */
@@ -341,6 +341,7 @@ describe("time that staff give", () => {
 
   it("is not for staff to give to themselves", async () => {
     const ctx = await running();
+    await passTwoFactor(ctx.learner.id);
     actAs({ ...ctx.learner, role: ctx.admin.role });
     const own = await addProjectTime({
       projectInstanceId: ctx.id,
