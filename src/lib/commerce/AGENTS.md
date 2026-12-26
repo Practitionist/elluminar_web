@@ -17,8 +17,10 @@ rules; a change here needs one that fails without it.
 6. The ledger is double-entry and append-only. Post through `postLedgerTransaction`
    (`ledger.ts`) with lines from a recipe in `ledger-recipes.ts` and the event's natural key from
    `ledgerKeys`; a correction is a new transaction. Balances are sums of entries.
-7. Tax invoices and credit notes come only from `invoices.ts`, which issues nothing when the
-   supplier's registration or the buyer's state is unknown. Never fill either in with a guess.
+7. Invoices and credit notes come only from `invoices.ts`, which issues nothing when a fact the
+   document needs is unknown. Never fill one in with a guess. While `gstRegistered` is false there is
+   no tax anywhere: read the rate only through `getPlatformSettings` or `getGstRateBps`, never from the
+   table, and show a tax line only when there is tax.
 8. Course access is granted and revoked only through `src/lib/learning/access-grants.ts`
    ([ADR 0018](../../../docs/decisions/0018-access-grants.md)).
 9. Cohort seats and coupon uses are counted under a row lock in the transaction that takes one

@@ -65,6 +65,6 @@ export const PROJECT_COUPON_REFUSED = "This project can't be bought with that co
 /** What the seller reads when they set a price. */
 export const PRICE_FLOOR_SELLER_MESSAGE: Record<PriceFloorBlock, string> = {
   "too-low":
-    "That price is too low for this project. It has to cover the mentor reviews that come with it, after GST. Set a higher price.",
+    "That price is too low for this project. It has to cover the mentor reviews that come with it, after any tax. Set a higher price.",
   "no-rates": "Prices for this kind of project can't be set yet. Our team has been told.",
 };

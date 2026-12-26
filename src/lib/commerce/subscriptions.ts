@@ -2,7 +2,7 @@ import "server-only";
 
 import * as Sentry from "@sentry/nextjs";
 
-import { chargeLine, issueTaxInvoice } from "@/lib/commerce/invoices";
+import { chargeLine, issueInvoice } from "@/lib/commerce/invoices";
 import { db } from "@/lib/db";
 import { revokeCourseAccess } from "@/lib/learning/access-grants";
 import { postLedgerTransaction } from "@/lib/commerce/ledger";
@@ -125,12 +125,13 @@ export async function handleRazorpaySubscriptionEvent(
             subscriptionId: sub.id,
             memo: "Subscription charge",
           });
-          await issueTaxInvoice(tx, {
+          await issueInvoice(tx, {
             target: { subscriptionId: sub.id },
             paymentId: payment.id,
             currency: "INR",
             buyer: {
               name: sub.user?.name ?? sub.organization?.displayName ?? "",
+              address: null,
               gstin: sub.billingGstin,
               stateCode: sub.billingStateCode,
             },

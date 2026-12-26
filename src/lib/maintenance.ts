@@ -4,6 +4,7 @@ import * as Sentry from "@sentry/nextjs";
 
 import { purgeAuditRequestContext } from "@/lib/audit";
 import { grantPeriodCredits } from "@/lib/commerce/subscriptions";
+import { remindAboutGstLimit } from "@/lib/commerce/turnover";
 import { issueMissingProjectCredentials } from "@/lib/credentials/retry";
 import { db } from "@/lib/db";
 import { endLicensedAccess } from "@/lib/enterprise/licensed-access";
@@ -127,6 +128,11 @@ const STEPS: Record<string, Step> = {
     }
     failures.flush();
     return results;
+  },
+
+  /** Yearly sales against the turnover at which GST registration is due. */
+  async gstLimit(now) {
+    return remindAboutGstLimit(now);
   },
 
   /** Projects in progress without a mentor: staff are reminded, and the refund option is announced. */

@@ -24,6 +24,7 @@ const NOT_TRUE_TODAY: Array<[string, RegExp]> = [
   ["hiring", /recruiter|job-ready|hiring partner|talent[- ]pool|placement support/i],
   ["a partner badge", /(university|enterprise) partner/i],
   ["unconditional refunds", /no questions asked/i],
+  ["a tax document from an unregistered company", /tax invoice|GST credit note/i],
   ["the old host", /netlify/i],
 ];
 

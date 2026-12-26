@@ -1,9 +1,11 @@
 import "server-only";
 
 import type { Prisma } from "@/generated/prisma/client";
+import { InvoiceKind } from "@/generated/prisma/enums";
 import {
   invoiceAmounts,
   supplierFrom,
+  invoiceBlock,
   type InvoiceBlock,
   type InvoiceLineInput,
 } from "@/lib/commerce/gst";
@@ -12,6 +14,11 @@ import { taxFromInclusive } from "@/lib/money";
 import { captureMessageThrottled } from "@/lib/observability/throttled-capture";
 
 type Tx = Prisma.TransactionClient;
+
+/** Matches invoices of either kind, and no credit note. */
+export const IS_INVOICE = {
+  kind: { in: [InvoiceKind.INVOICE, InvoiceKind.TAX_INVOICE] },
+} satisfies Prisma.InvoiceWhereInput;
 
 export type InvoiceTarget =
   { orderId: string } | { subscriptionId: string } | { orgLicenseId: string };
@@ -23,25 +30,30 @@ export type InvoiceOutcome =
   | { issued: false; blocked: InvoiceBlock };
 
 /**
- * Issues the GST tax invoice for an order, a subscription charge or a licence payment, or for the
- * order or contract before it is paid (no `paymentId`). When the supplier's registration or the
- * place of supply is not on record it issues nothing and reports why: the sale stands, and the
- * invoice can be issued once the missing fact is.
+ * Issues the invoice for an order, a subscription charge or a licence payment, or for the order or
+ * contract before it is paid (no `paymentId`): a plain invoice while the platform is not registered
+ * for GST, a tax invoice once it is. When a fact the document needs is not on record it issues
+ * nothing and reports why; the sale stands.
  */
-export async function issueTaxInvoice(
+export async function issueInvoice(
   tx: Tx,
   input: {
     target: InvoiceTarget;
     paymentId?: string;
     currency: string;
-    buyer: { name: string; gstin: string | null; stateCode: string | null };
+    buyer: {
+      name: string;
+      address: string | null;
+      gstin: string | null;
+      stateCode: string | null;
+    };
     lines: InvoiceLineInput[];
   },
 ): Promise<InvoiceOutcome> {
   const totalMinor = input.lines.reduce((sum, l) => sum + l.totalMinor, 0n);
   if (input.paymentId) {
     const awaiting = await tx.invoice.findFirst({
-      where: { kind: "TAX_INVOICE", ...input.target, paymentId: null, totalMinor },
+      where: { ...IS_INVOICE, ...input.target, paymentId: null, totalMinor },
       orderBy: { issuedAt: "asc" },
       select: { id: true },
     });
@@ -54,39 +66,43 @@ export async function issueTaxInvoice(
     }
   }
 
-  const settings = await tx.platformSettings.findUniqueOrThrow({
-    where: { id: 1 },
-    select: { sellerLegalName: true, sellerGstin: true, sellerStateCode: true },
-  });
+  const settings = await tx.platformSettings.findUniqueOrThrow({ where: { id: 1 } });
   const supplier = supplierFrom(settings);
-  const placeOfSupplyStateCode = input.buyer.stateCode;
-  if (!supplier || !placeOfSupplyStateCode) {
-    const blocked = supplier ? "place-of-supply-unknown" : "supplier-unknown";
-    captureMessageThrottled(`invoice:${blocked}`, "a paid sale has no tax invoice", {
+  const blocked = invoiceBlock(supplier, input.buyer.stateCode, input.lines);
+  if (!supplier || blocked) {
+    const reason = blocked ?? "supplier-unknown";
+    captureMessageThrottled(`invoice:${reason}`, "a sale has no invoice", {
       level: "warning",
-      tags: { area: "invoice", reason: blocked },
+      tags: { area: "invoice", reason },
       extra: { ...input.target, paymentId: input.paymentId },
     });
-    return { issued: false, blocked };
+    return { issued: false, blocked: reason };
   }
 
-  const amounts = invoiceAmounts(input.lines, {
-    supplierStateCode: supplier.stateCode,
-    placeOfSupplyStateCode,
-  });
+  const { gst, ...seller } = supplier;
+  const placeOfSupplyStateCode = gst ? input.buyer.stateCode : null;
+  const amounts = invoiceAmounts(
+    input.lines,
+    gst && placeOfSupplyStateCode
+      ? { supplierStateCode: gst.sellerStateCode, placeOfSupplyStateCode }
+      : null,
+  );
+  const issuedAt = new Date();
   const invoice = await tx.invoice.create({
     data: {
-      kind: "TAX_INVOICE",
+      kind: gst ? "TAX_INVOICE" : "INVOICE",
       ...input.target,
       paymentId: input.paymentId,
-      number: await nextInvoiceNumber(tx, "INV"),
+      number: await nextInvoiceNumber(tx, "INV", issuedAt),
       series: "INV",
+      issuedAt,
       currency: input.currency,
-      sellerLegalName: supplier.legalName,
-      sellerGstin: supplier.gstin,
-      sellerStateCode: supplier.stateCode,
+      ...seller,
+      ...gst,
       buyerName: input.buyer.name,
-      buyerGstin: input.buyer.gstin,
+      buyerAddress: input.buyer.address,
+      // A tax number belongs on a tax document only.
+      buyerGstin: gst ? input.buyer.gstin : null,
       placeOfSupplyStateCode,
       ...invoiceTotals(amounts),
       lines: { create: amounts.lines },
@@ -97,8 +113,8 @@ export async function issueTaxInvoice(
 }
 
 /**
- * The credit note for one refunded order item. It mirrors the parties and states of the invoice it
- * corrects, whatever the settings say today; a sale that was never invoiced has nothing to correct.
+ * The credit note for one refunded order item. It mirrors the parties, states and tax of the invoice
+ * it corrects, whatever the settings say today; a sale that was never invoiced has nothing to correct.
  */
 export async function issueCreditNote(
   tx: Tx,
@@ -111,28 +127,41 @@ export async function issueCreditNote(
   },
 ): Promise<boolean> {
   const original = await tx.invoice.findFirst({
-    where: { kind: "TAX_INVOICE", orderId: input.orderId },
+    where: { ...IS_INVOICE, orderId: input.orderId },
   });
   if (!original) return false;
-  const amounts = invoiceAmounts([input.line], {
-    supplierStateCode: original.sellerStateCode,
-    placeOfSupplyStateCode: original.placeOfSupplyStateCode,
-  });
+  const { sellerStateCode, placeOfSupplyStateCode } = original;
+  const amounts = invoiceAmounts(
+    [input.line],
+    sellerStateCode && placeOfSupplyStateCode
+      ? { supplierStateCode: sellerStateCode, placeOfSupplyStateCode }
+      : null,
+  );
+  const issuedAt = new Date();
   await tx.invoice.create({
     data: {
       kind: "CREDIT_NOTE",
       orderId: input.orderId,
       paymentId: input.paymentId,
       refundId: input.refundId,
-      number: await nextInvoiceNumber(tx, "CN"),
+      correctsInvoiceId: original.id,
+      number: await nextInvoiceNumber(tx, "CN", issuedAt),
       series: "CN",
+      issuedAt,
       currency: input.currency,
       sellerLegalName: original.sellerLegalName,
+      sellerAddress: original.sellerAddress,
+      sellerCin: original.sellerCin,
+      sellerEmail: original.sellerEmail,
+      sellerPhone: original.sellerPhone,
+      sellerWebsite: original.sellerWebsite,
       sellerGstin: original.sellerGstin,
-      sellerStateCode: original.sellerStateCode,
+      sellerStateCode,
+      sacCode: original.sacCode,
       buyerName: original.buyerName,
+      buyerAddress: original.buyerAddress,
       buyerGstin: original.buyerGstin,
-      placeOfSupplyStateCode: original.placeOfSupplyStateCode,
+      placeOfSupplyStateCode,
       ...invoiceTotals(amounts),
       lines: { create: amounts.lines },
     },

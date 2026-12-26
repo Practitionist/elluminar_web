@@ -57,11 +57,6 @@ describe("database posture", () => {
     expect(unpinned).toEqual([]);
   });
 
-  it("invoice series exist without the seed", async () => {
-    const series = await db.invoiceSeries.findMany({ select: { series: true } });
-    expect(series.map((s) => s.series).sort()).toEqual(["CN", "INV"]);
-  });
-
   it("a provider order can back only one payment row", async () => {
     const user = await createUser();
     const order = await db.order.create({

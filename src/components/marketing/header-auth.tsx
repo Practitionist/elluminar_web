@@ -32,7 +32,7 @@ export function HeaderAuth() {
   if (isPending) {
     // Reserves the signed-out pair's footprint; `aria-hidden` keeps a
     // transient placeholder out of the accessibility tree.
-    return <div aria-hidden className="h-8 w-[9.5rem]" />;
+    return <div aria-hidden className="h-8 w-22 min-[360px]:w-[9.5rem]" />;
   }
 
   if (session) {
@@ -53,7 +53,8 @@ export function HeaderAuth() {
         render={<Link href="/sign-in" />}
         variant="ghost"
         size="sm"
-        className="rounded-full"
+        // No room beside "Get started" under 360px; the menu has both.
+        className="hidden rounded-full min-[360px]:inline-flex"
       >
         Sign in
       </Button>

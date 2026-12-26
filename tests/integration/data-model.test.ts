@@ -4,7 +4,7 @@ import { deleteEntity } from "@/actions/course";
 import { markLessonProgress } from "@/actions/learning";
 import { scheduleLiveSession } from "@/actions/live";
 import { purgeAuditRequestContext, writeAudit } from "@/lib/audit";
-import { chargeLine, issueTaxInvoice } from "@/lib/commerce/invoices";
+import { chargeLine, issueInvoice } from "@/lib/commerce/invoices";
 import { finalizeRefund } from "@/lib/commerce/refunds";
 import {
   confirmAdulthood,
@@ -454,10 +454,10 @@ describe("invoices", () => {
     const input = {
       target: { orgLicenseId: license.id },
       currency: "INR",
-      buyer: { name: "Acme", gstin: null, stateCode: "29" },
+      buyer: { name: "Acme", address: null, gstin: null, stateCode: "29" },
       lines: [chargeLine("Licence", 118_000n, 1800)],
     };
-    const issued = await db.$transaction((tx) => issueTaxInvoice(tx, input));
+    const issued = await db.$transaction((tx) => issueInvoice(tx, input));
     expect(issued.issued).toBe(true);
     const payment = await db.payment.create({
       data: {
@@ -469,7 +469,7 @@ describe("invoices", () => {
       },
     });
     const paid = await db.$transaction((tx) =>
-      issueTaxInvoice(tx, { ...input, paymentId: payment.id }),
+      issueInvoice(tx, { ...input, paymentId: payment.id }),
     );
     expect(paid).toMatchObject({ issued: false, attachedTo: expect.any(String) });
     expect(await db.invoice.findMany()).toMatchObject([{ paymentId: payment.id }]);

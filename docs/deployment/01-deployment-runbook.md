@@ -55,15 +55,17 @@ data. At launch, repeat these steps for a separate production project.
    not add `FORCE ROW LEVEL SECURITY`: the application connects as the table owner and has no
    policies. Background: [Security](../start-here/06-security.md).
 6. Seed **reference data only**: platform settings, categories, plans, feature flags, the default
-   certificate template and the platform organization (the invoice series come from the
-   migration). `pnpm db:seed` refuses any database that is not on `localhost` unless
+   certificate template and the platform organization. `pnpm db:seed` refuses any database that is not on `localhost` unless
    `SEED_ALLOW_REMOTE_TARGET` names it as `user@host:port/database`, the identity printed in the
    refusal. The host alone is not enough, because every project in the region shares the pooler
    host. A remote database gets reference data unless `SEED_SCOPE=demo` is set explicitly; never set
    it here. The commercial `SEED_*` values (two commissions and eight mentor fees, listed in
-   `prisma/seeds/commercial.ts`) come from Notion (Elluminar / Business Model & Pricing). Set
-   `SEED_SELLER_LEGAL_NAME` and `SEED_SELLER_GSTIN` as well once the platform is registered for GST:
-   without them no tax invoice is issued.
+   `prisma/seeds/commercial.ts`) come from Notion (Elluminar / Business Model & Pricing). Set the
+   six `SEED_SELLER_*` company details before the first sale: without them sales go through but no
+   invoice is issued, and none is issued later. Leave `SEED_SELLER_GSTIN` and `SEED_SELLER_SAC_CODE`
+   empty until the company is registered for GST; setting them switches tax on
+   ([Invoices and GST](../start-here/04-commerce-and-ledger.md#invoices-and-gst)). A later seed without
+   them does not switch it off.
 
    ```bash
    SEED_SCOPE=reference \
@@ -243,7 +245,7 @@ other way in, on purpose.
 - `/api/health` answers 200 (point an uptime check at it; 503 means the database did not answer).
 - CI green on the commit being released (typecheck, lint, tests, build).
 - Razorpay **test mode** golden path: cart → checkout → test card → enrolment in `/learn`,
-  ledger rows in `/studio/<slug>/earnings`, and an invoice row once the supplier and the buyer's state are known.
+  ledger rows in `/studio/<slug>/earnings`, and an invoice that opens from `/learn/orders` and shows no tax.
 - Refund: request from `/learn/orders` → approve in `/admin/refunds` → status, credit note,
   ledger reversal.
 - Subscription: subscribe with a test mandate → library access; cancel → access holds to
@@ -271,7 +273,7 @@ Check these before the repository becomes public, and again after any transfer o
 ## Known boundaries
 
 - Payouts are recorded by hand (issue old#14).
-- No invoice PDFs, and no screen asks the buyer for their state, so no tax invoice is issued yet
-  (issue old#46).
+- Invoices are a page to print or save as a PDF. No screen asks the buyer for their state, so GST must
+  not be switched on yet (issue #24).
 - No certificate PDFs; the `/verify` page is the credential (issue old#6).
 - No data export or erasure tooling (issue old#24).

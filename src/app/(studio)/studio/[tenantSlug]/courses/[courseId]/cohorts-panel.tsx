@@ -17,6 +17,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { formatIstDate } from "@/lib/ist";
 
 type CohortRow = {
   id: string;
@@ -61,9 +62,9 @@ export function CohortsPanel({
             </div>
           </div>
           <div className="mt-2 text-sm text-muted-foreground">
-            {new Date(c.startsAt).toLocaleDateString("en-IN", { dateStyle: "medium" })}
+            {formatIstDate(new Date(c.startsAt))}
             {c.endsAt
-              ? ` → ${new Date(c.endsAt).toLocaleDateString("en-IN", { dateStyle: "medium" })}`
+              ? ` → ${formatIstDate(new Date(c.endsAt))}`
               : ""}
             {c.capacity ? ` · ${c.capacity} seats` : ""}
             {c.seatPriceRupees != null ? ` · ₹${c.seatPriceRupees.toLocaleString("en-IN")}` : ""}

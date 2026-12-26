@@ -262,6 +262,16 @@ async function buildTargets() {
     (r) => `/learn/projects/${r.id}`,
   );
 
+  addDynamic(
+    await one(
+      "invoice",
+      `select u.email, i.id from invoices i join orders o on o.id = i.order_id join users u on u.id = o.user_id
+       order by (i.kind = 'CREDIT_NOTE'), ${prefer} limit 1`,
+    ),
+    { area: "learner", name: "invoice", route: "/invoices/[invoiceId]", mobile: true },
+    (r) => `/invoices/${r.id}`,
+  );
+
   // ── Studio ─────────────────────────────────────────────────────────
   const CREATOR = SEEDED("northwind-owner");
   const studio = (name: string, suffix: string, mobile = false) =>

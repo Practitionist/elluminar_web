@@ -145,7 +145,7 @@ async function markRefundFailed(refundId: string, failureReason: string) {
 /**
  * PROCESSING → PROCESSED plus every reversal, in one transaction: revoke
  * access, claw back seller earnings and platform fee, restate the order, issue
- * the GST credit note, notify. Returns false when another caller got there
+ * the credit note, notify. Returns false when another caller got there
  * first — the claim is the first statement, so the reversals run exactly once.
  */
 export async function finalizeRefund(
@@ -221,7 +221,7 @@ export async function finalizeRefund(
       data: { status: remaining === 0 ? "REFUNDED" : "PARTIALLY_REFUNDED" },
     });
 
-    // GST credit note for the refunded item, against the invoice it was sold on.
+    // Credit note for the refunded item, against the invoice it was sold on.
     await issueCreditNote(tx, {
       orderId: item.orderId,
       paymentId: refund.paymentId,

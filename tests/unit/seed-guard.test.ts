@@ -113,6 +113,7 @@ describe("readSeedCommercials", () => {
           amountMinor: BigInt(100 + i),
         })),
         seller: null,
+        gst: null,
       },
     });
   });
@@ -122,19 +123,39 @@ describe("readSeedCommercials", () => {
     expect(withDefense.map((v) => v.tier)).toEqual(["CAPSTONE", "FLAGSHIP"]);
   });
 
-  it("takes the supplier's registration whole or not at all, with the state from the GSTIN", () => {
-    const seller = {
-      SEED_SELLER_LEGAL_NAME: "Test Supplier",
-      SEED_SELLER_GSTIN: "29AAAAA0000A1Z5",
-    };
+  const seller = {
+    SEED_SELLER_LEGAL_NAME: "Test Supplier",
+    SEED_SELLER_ADDRESS: "1 Test Street",
+    SEED_SELLER_CIN: "U00000XX0000XXX000000",
+    SEED_SELLER_EMAIL: "billing@example.test",
+    SEED_SELLER_PHONE: "+91 00000 00000",
+    SEED_SELLER_WEBSITE: "example.test",
+  };
+
+  it("takes the supplier's details whole or not at all, and leaves GST alone without a GSTIN", () => {
     const result = readSeedCommercials({ ...ENV, ...seller });
-    expect(result.ok && result.values.seller).toEqual({
-      sellerLegalName: "Test Supplier",
+    expect(result.ok && result.values).toMatchObject({
+      seller: { sellerLegalName: "Test Supplier", sellerCin: "U00000XX0000XXX000000" },
+      gst: null,
+    });
+    const partial = readSeedCommercials({ ...ENV, ...seller, SEED_SELLER_ADDRESS: "" });
+    expect(!partial.ok && partial.reason).toContain("SEED_SELLER_ADDRESS");
+    expect(readSeedCommercials({ ...ENV, ...seller, SEED_SELLER_CIN: "123" }).ok).toBe(false);
+  });
+
+  it("switches GST on only with the details, a GSTIN and a service code; the GSTIN gives the state", () => {
+    const gst = { SEED_SELLER_GSTIN: "29AAAAA0000A1Z5", SEED_SELLER_SAC_CODE: "999293" };
+    const result = readSeedCommercials({ ...ENV, ...seller, ...gst });
+    expect(result.ok && result.values.gst).toEqual({
+      gstRegistered: true,
       sellerGstin: "29AAAAA0000A1Z5",
       sellerStateCode: "29",
+      sellerSacCode: "999293",
     });
-    expect(readSeedCommercials({ ...ENV, SEED_SELLER_GSTIN: "29AAAAA0000A1Z5" }).ok).toBe(false);
-    expect(readSeedCommercials({ ...ENV, ...seller, SEED_SELLER_GSTIN: "29" }).ok).toBe(false);
+    expect(readSeedCommercials({ ...ENV, ...gst }).ok).toBe(false);
+    for (const bad of [{ SEED_SELLER_GSTIN: "29" }, { SEED_SELLER_SAC_CODE: "" }]) {
+      expect(readSeedCommercials({ ...ENV, ...seller, ...gst, ...bad }).ok).toBe(false);
+    }
   });
 
   it("refuses a fee that is zero, negative or not whole paise", () => {

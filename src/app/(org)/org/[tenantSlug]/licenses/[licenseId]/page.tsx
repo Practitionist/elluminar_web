@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { StatCard } from "@/components/dashboard/stat-card";
-import { Pill, type PillTone } from "@/components/shared";
+import { InvoiceLinks, Pill, type PillTone } from "@/components/shared";
 import { requireOrgTenant } from "@/lib/auth/session";
 import { db } from "@/lib/db";
 import { licenseFundsMinor, poolBalanceMinor } from "@/lib/enterprise/credit-math";
@@ -32,7 +32,15 @@ export default async function LicenseDetailPage({
     include: {
       _count: { select: { scopeItems: true } },
       program: { select: { title: true } },
-      payments: { orderBy: { createdAt: "desc" } },
+      payments: {
+        orderBy: { createdAt: "desc" },
+        include: {
+          invoices: {
+            orderBy: { issuedAt: "asc" },
+            select: { id: true, number: true, kind: true },
+          },
+        },
+      },
       seatsAssigned: {
         include: { user: { select: { name: true, email: true } } },
         orderBy: { assignedAt: "desc" },
@@ -179,7 +187,10 @@ export default async function LicenseDetailPage({
                   {p.providerPaymentRef} ·{" "}
                   {p.capturedAt?.toLocaleDateString("en-IN", { dateStyle: "medium" })}
                 </span>
-                <span className="font-bold">{formatMoney(p.amountMinor)}</span>
+                <span className="flex items-center gap-4">
+                  <InvoiceLinks invoices={p.invoices} />
+                  <span className="font-bold">{formatMoney(p.amountMinor)}</span>
+                </span>
               </div>
             ))
           )}
