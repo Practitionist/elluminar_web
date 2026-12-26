@@ -45,6 +45,7 @@ vi.mock("@/lib/commerce/subscriptions", () => ({ grantPeriodCredits: steps.grant
 vi.mock("@/lib/enterprise/licensed-access", () => ({ endLicensedAccess: steps.endLicensedAccess }));
 vi.mock("next/headers", () => ({ headers: vi.fn() }));
 vi.mock("@/lib/commerce/razorpay-events", () => ({ retryFailedRazorpayEvents: steps.events }));
+vi.mock("@/lib/commerce/turnover", () => ({ remindAboutGstLimit: async () => ({}) }));
 vi.mock("@/lib/commerce/refunds", () => ({ sweepStuckRefunds: steps.refunds }));
 vi.mock("@/lib/commerce/reconcile", () => ({ reconcileUnpaidOrders: steps.orders }));
 vi.mock("@sentry/nextjs", () => ({
