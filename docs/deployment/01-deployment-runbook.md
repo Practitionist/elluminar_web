@@ -91,7 +91,8 @@ data. At launch, repeat these steps for a separate production project.
    `subscription.completed`.
 3. Subscriptions must be enabled on the account. Plan ids are created on first subscribe and
    stored as `PlanProviderRef` rows, one per plan, provider and mode (TEST or LIVE read from the key id
-   prefix), so switching to live keys provisions fresh live-mode plans.
+   prefix), so switching to live keys provisions fresh live-mode plans. A changed price gets a new plan
+   by itself.
 4. Live keys need the legal entity details in `src/lib/brand.ts` to be real (issue old#37).
 
 ## 3. Fermion (parked)
