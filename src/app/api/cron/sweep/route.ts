@@ -2,6 +2,7 @@ import * as Sentry from "@sentry/nextjs";
 import { NextResponse, type NextRequest } from "next/server";
 
 import { env } from "@/env";
+import { sweepDisputes } from "@/lib/commerce/disputes";
 import { retryFailedRazorpayEvents } from "@/lib/commerce/razorpay-events";
 import { reconcileUnpaidOrders } from "@/lib/commerce/reconcile";
 import { sweepStuckRefunds } from "@/lib/commerce/refunds";
@@ -12,7 +13,8 @@ import { runMonitored } from "@/lib/observability/cron-monitor";
  * Money-path sweeper, run every few minutes. The second net under the webhook:
  *  1. webhook events whose processing failed or died mid-flight → reprocess
  *  2. refunds stuck in PROCESSING (crash or provider timeout) → finish or fail
- *  3. orders that expired in the last day → ask the provider whether they were paid
+ *  3. disputes whose payment was recorded after them, or whose loss waited for a refund → settle
+ *  4. orders that expired in the last day → ask the provider whether they were paid
  *
  * Each step is idempotent and bounded, and one step failing does not skip the
  * others. Vercel Schedules (`vercel.ts`) calls it with GET.
@@ -20,6 +22,8 @@ import { runMonitored } from "@/lib/observability/cron-monitor";
 const STEPS = {
   webhookEvents: () => retryFailedRazorpayEvents(),
   refunds: () => sweepStuckRefunds(),
+  // After the refunds, because a lost dispute waits for the one in flight.
+  disputes: () => sweepDisputes(),
   unpaidOrders: () => reconcileUnpaidOrders(),
 };
 

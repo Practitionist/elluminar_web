@@ -4,6 +4,7 @@ import {
   ProviderRejectedError,
   type CreateCheckoutInput,
   type PaymentProvider,
+  type ProviderDisputeFacts,
   type ProviderRefund,
   type RefundInput,
 } from "@/lib/payments/provider";
@@ -59,6 +60,7 @@ class FakeProvider implements PaymentProvider {
     this.refundBehaviour = "accept";
     this.refundCalls = 0;
     this.refundLookupMisses = 0;
+    this.disputeFacts = null;
     this.accountMode = "TEST";
   }
 
@@ -145,6 +147,14 @@ class FakeProvider implements PaymentProvider {
       return null;
     }
     return this.refunds.get(refundId) ?? null;
+  }
+
+  /** What the provider says about any dispute; null makes the call fail. */
+  disputeFacts: ProviderDisputeFacts | null = null;
+
+  async fetchDisputeFacts() {
+    if (!this.disputeFacts) throw new Error("ETIMEDOUT");
+    return this.disputeFacts;
   }
 
   verifyWebhookSignature(rawBody: string, signature: string) {

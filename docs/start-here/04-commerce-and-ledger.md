@@ -29,6 +29,8 @@ Every number in the worked example below is invented for illustration.
 | Razorpay adapter behind `PaymentProvider` | `src/lib/payments/` |
 | Razorpay webhook and event processing | `src/app/api/webhooks/razorpay/route.ts`, `src/lib/commerce/razorpay-events.ts` |
 | Refunds | `src/actions/refunds.ts`, `src/lib/commerce/refunds.ts` |
+| Disputes: recording, holding, reversing a loss | `src/lib/commerce/disputes.ts`, `src/lib/commerce/dispute-rules.ts`, `src/lib/commerce/dispute-hold.ts`, `src/lib/commerce/sale-reversal.ts` |
+| What a seller can be paid today | `src/lib/commerce/payout-eligibility.ts` |
 | Reconciliation of paid-but-unfulfilled orders | `src/lib/commerce/reconcile.ts` |
 | Subscriptions | `src/actions/subscribe.ts`, `src/lib/commerce/subscriptions.ts` |
 | Entitlements | `src/lib/commerce/entitlements.ts` |
@@ -143,14 +145,16 @@ Each row is a recipe in `src/lib/commerce/ledger-recipes.ts`. Keys come from `le
 |---|---|---|---|
 | Order item paid (`fulfillCapturedPayment`) | SALE | `sale:<orderItemId>` | Dr GATEWAY_CLEARING total; Cr TAX_PAYABLE tax; Cr seller EARNINGS_PAYABLE seller earnings; Cr PLATFORM_REVENUE the rest of the taxable amount (all of it for a platform-owned item) |
 | Refund finalised (`finalizeRefund`) | REFUND | `refund:<refundId>` | The item's sale entries with every direction flipped |
+| Refund failed after it was finalised | ADJUSTMENT | `refund-failed:<refundId>` | The item's sale entries again |
+| Dispute lost, per order item still sold (`disputes.ts`) | CHARGEBACK | `dispute-lost:<disputeId>:<orderItemId>` | The item's sale entries with every direction flipped |
+| Dispute lost on a subscription charge | CHARGEBACK | `dispute-lost:<disputeId>:<paymentId>` | The charge's posted entries with every direction flipped |
 | Subscription charge (`subscription.charged`) | SUBSCRIPTION_SALE | `subscription-sale:<paymentId>` | Dr GATEWAY_CLEARING amount; Cr TAX_PAYABLE tax; Cr PLATFORM_REVENUE taxable (`platformChargeRecipe`) |
 | Licence payment recorded (`recordLicensePayment`) | SALE | `license-payment:<paymentId>` | Same as a subscription charge |
 | Credit-pool redemption (`redeemFromCreditPool`) | SALE | `pool-redemption:<consumptionId>` | Dr PLATFORM_REVENUE seller earnings; Cr seller EARNINGS_PAYABLE seller earnings |
 | Review completed, whatever its decision (`postMentorFee`) | MENTOR_FEE | `mentor-fee:<projectReviewId>` | Dr PLATFORM_REVENUE fee; Cr mentor EARNINGS_PAYABLE fee |
 | Payout recorded (`recordPayout`) | PAYOUT | `payout:<payoutId>` | Dr EARNINGS_PAYABLE amount; Cr GATEWAY_CLEARING amount |
 
-`MENTOR_FEE_REVERSAL`, `PAYOUT_REVERSAL` and `ADJUSTMENT` exist in the `LedgerTransactionKind`
-enum; no code posts them yet.
+`MENTOR_FEE_REVERSAL` and `PAYOUT_REVERSAL` exist in the `LedgerTransactionKind` enum; no code posts them yet.
 
 ### A worked example
 
@@ -179,7 +183,8 @@ creator organisation for a tax-inclusive price of Rs 1,180.00.
    owed 89000 paise.
 4. An admin records a payout for the organisation. `recordPayout` takes the account's row lock
    with `SELECT ... FOR UPDATE`, sums the account's entries inside the same transaction and
-   refuses any amount above that sum: 89000 paise is accepted and 89001 is not. A second payout
+   refuses any amount above that sum, less the sales that must still wait (below). Once the sale is
+   45 days old, 89000 paise is accepted and 89001 is not. A second payout
    from the same account waits for the first to commit, so it sees the reduced balance. The
    PAYOUT posts Dr EARNINGS_PAYABLE 89000, Cr GATEWAY_CLEARING 89000.
 5. If the course sale in step 2 is refunded, `refundRecipe` posts the step 2 table with debits
@@ -220,8 +225,10 @@ the switch changed (its lines and the supplier would disagree about tax). Nothin
 set the supplier's details before the first sale. Checkout and subscribe accept a state or a GSTIN, but no
 screen asks for them yet, so GST cannot be switched on in practice until one does (issue #24).
 
-**Credit notes.** A refund of an invoiced item issues one that copies the parties, states and tax of the
-invoice it corrects and points at it (`correctsInvoiceId`). A sale that was never invoiced gets none.
+**Credit notes.** A refund of an invoiced item, or a lost dispute, issues one that copies the parties, states
+and tax of the invoice it corrects and points at it (`correctsInvoiceId`). Razorpay can accept a refund and
+report later that it failed. The sale is then posted again and the credit note is marked void (`voidedAt`): it
+keeps its number and row, the document says that it is void, and a later refund issues a new one. A sale that was never invoiced gets none.
 
 **The document** is the page `/invoices/[invoiceId]`, which the reader prints or saves as a PDF. It renders
 only the stored row, which a trigger makes final, so there is no file to generate, store, retry or lose; the
@@ -236,6 +243,83 @@ all of the company's sales, and this sees only the ones made here.
 **To be confirmed by the company's accountant:** the wording and fields of both documents, the service
 code, that the general limit applies to a site that also sells other creators' work, and whether money
 received before registration needs anything more.
+
+## Disputes
+
+A dispute (chargeback) is a customer's bank challenging a payment. Each is one `PaymentDispute` row, moved
+on by Razorpay's `payment.dispute.*` events. The event's name gives the status, because "action required"
+carries an open dispute.
+
+| From | Event | To | Effect |
+|---|---|---|---|
+| (none) | any | the event's status | The row is created. Staff are told the amount, reason and reply date |
+| OPEN, UNDER_REVIEW | `under_review`, `created` or `action_required`, not older than the last | UNDER_REVIEW or OPEN | The hold stays. A return to OPEN tells staff again, with the new date |
+| OPEN, UNDER_REVIEW | `won`, whenever it arrives | WON | The hold ends. Nothing else changes |
+| OPEN, UNDER_REVIEW | `closed`, whenever it arrives | CLOSED | `CLOSED_WITHOUT_RESULT`: held for staff, because Razorpay closes a fraud dispute both when it accepts the merchant's details and when the merchant refunded |
+| OPEN, UNDER_REVIEW | `lost`, whenever it arrives | LOST | The sale is reversed and `settledAt` is set |
+| WON, LOST, CLOSED | the same or an older event | unchanged | Nothing |
+| WON, LOST, CLOSED | a newer event that disagrees | unchanged | `CHANGED_AFTER_DECISION`: held for staff |
+
+**The hold** (`HOLDING_DISPUTE_WHERE`) lasts while a dispute is undecided, lost but not yet reversed, or
+waiting for a person who has not decided. Meanwhile no refund of that payment can be requested or approved, and the seller's
+share is not paid out. Access stays open. Starting a refund and applying a dispute both lock the payment
+first, so each sees the other.
+
+**A refund already on its way.** In PROCESSING, Razorpay is asked whether it holds the refund. If it does,
+the refund is finished. If it does not, it is not sent while the dispute is undecided; it goes out if the
+dispute is won, and fails if the bank took all that was left of the payment. If the bank took only a part, it
+keeps waiting and staff are told. A loss waits for that answer, and the sweeper then settles it.
+
+**Lost.** The amount Razorpay took must equal what was left of the payment after refunds. Then one
+transaction claims `settledAt`, posts a CHARGEBACK for each item still sold, ends only the access and the
+unfinished project run that came from it, closes any open refund request, restates the order, issues one
+credit note and tells the learner and staff. The seller gives back their share even if it was paid out, so
+their balance can go below zero. Mentor fees are never touched. For a subscription, the charge is reversed;
+the membership ends, and its mandate is cancelled at Razorpay, only if no later charge has been paid. The
+mandate stays on the dispute (`mandateToCancel`) until Razorpay confirms, and the sweeper tries again hourly.
+
+**Left to staff**, with nothing reversed and the hold on (`DisputeStaffReason`): the amount differs (a
+partial dispute, or a customer paid twice), the payment is unknown, the payment was for a licence, Razorpay
+closed the dispute without a result, or it contradicted a decision. An unknown payment is looked for again on every sweep.
+
+**What staff can record** on `/admin/disputes`, once each, with a note and an audit row
+(`src/lib/commerce/dispute-decision.ts`). The dialog shows what Razorpay says about the dispute and the
+payment today, and nothing can be recorded while Razorpay calls the dispute open.
+
+- *The customer did not get this money back*: the hold ends and nothing else changes. Refused when Razorpay
+  reported money as taken, or shows more refunded on the payment than our finished refunds.
+- *The customer got all of it back*: the same one-time reversal as a loss. Refused unless the disputed amount
+  is exactly what was left of the payment, and for licences. An approved refund that waits for the hold is
+  failed with it, but only when Razorpay confirms that it does not have it.
+
+The finding has its own columns (`staffDecision`, who, when, `staffNote`); Razorpay's status never changes. A
+newer event that disagrees brings the hold back. A part of a payment fits neither answer: it stays on hold
+until a developer corrects the books.
+
+Razorpay's dispute events carry no fee, so none is recorded.
+
+**Example** (same invented figures). The buyer's bank takes back the Rs 1,180.00 of step 2 after the
+payout of step 4. CHARGEBACK posts Dr TAX_PAYABLE 18000, Dr PLATFORM_REVENUE 11000, Dr seller
+EARNINGS_PAYABLE 89000, Cr GATEWAY_CLEARING 118000. The seller's balance goes from 0 to -89000 paise. Their
+next sale of the course brings it to 0, and the one after that can be paid out.
+
+## What a seller can be paid
+
+`payoutPositions` splits a balance in two, and `recordPayout` applies it under the account's lock:
+
+- **Waiting**: sales under `SELLER_PAYOUT_WAIT_DAYS` (45) days old, on hold for a dispute, or being
+  refunded. UPI customers have 45 days to dispute; a card dispute can come later, and is then taken from
+  later payouts.
+- **Can be paid now**: the rest of the balance, never below zero.
+
+A transfer that has already left the bank is recorded when staff tick "already sent", which the audit log
+keeps: a sale can be disputed, or lost, between the transfer and its recording, and refusing it would let the
+same money be paid again. The most that can be recorded is the balance plus what refunds and lost disputes
+took back since the last recorded payout, counting only sales that were 45 days old by then. So the balance
+can go below zero, and the seller's later sales make up for it.
+
+Money is not earmarked. If a disputed sale was already paid out, the same amount is kept back from the
+seller's other earnings until the dispute ends. Mentor fees have no wait and no hold.
 
 ## Payment state machine
 
@@ -395,7 +479,7 @@ admin refunds page. It can be approved but not rejected, and reverses no sale, b
 
 **Payouts, credit pools and licences.** `recordPayout` (`src/actions/ops.ts`) pays only an
 EARNINGS_PAYABLE account of an organisation or mentor. It locks the account row, sums its
-entries, refuses an amount above the sum, then creates the `Payout` (PAID, MANUAL) and posts the
+entries, refuses an amount above what can be paid now, then creates the `Payout` (PAID, MANUAL) and posts the
 PAYOUT in the same transaction. The bank reference is required and unique per account, so one transfer
 cannot be recorded twice.
 
@@ -492,7 +576,7 @@ Kept so that a remnant of the old behaviour is recognised.
 - The webhook body is validated against `razorpayEventSchema`
   (`src/lib/payments/razorpay-event-schema.ts`). A signed body of a shape we do not recognise is
   stored as SKIPPED with the reason and answered 2xx: a retry would bring the same bytes.
-- The Razorpay dashboard must be subscribed to `order.paid` and `refund.failed`. The handler
+- The Razorpay dashboard must be subscribed to every event in the [runbook](../deployment/01-deployment-runbook.md), `order.paid`, `refund.failed` and `payment.dispute.*` included. The handler
   accepts both `order.paid` and `payment.captured`, so the dashboard change need not be
   simultaneous with a deploy.
 - Refunds are created over plain HTTPS, not the SDK: the SDK drops every header outside its own

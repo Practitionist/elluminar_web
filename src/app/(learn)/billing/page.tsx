@@ -34,7 +34,7 @@ export default async function BillingPage() {
     orderBy: { capturedAt: "desc" },
     take: 20,
     include: {
-      invoices: { orderBy: { issuedAt: "asc" }, select: { id: true, number: true, kind: true } },
+      invoices: { orderBy: { issuedAt: "asc" }, select: { id: true, number: true, kind: true, voidedAt: true } },
       order: true,
       subscription: { include: { plan: true } },
     },

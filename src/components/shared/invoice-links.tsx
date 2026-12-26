@@ -4,7 +4,7 @@ import Link from "next/link";
 export function InvoiceLinks({
   invoices,
 }: {
-  invoices: Array<{ id: string; number: string; kind: string }>;
+  invoices: Array<{ id: string; number: string; kind: string; voidedAt: Date | null }>;
 }) {
   return invoices.map((invoice) => (
     <Link
@@ -13,6 +13,7 @@ export function InvoiceLinks({
       className="text-primary text-xs font-semibold hover:underline"
     >
       {invoice.kind === "CREDIT_NOTE" ? "Credit note" : "Invoice"} {invoice.number}
+      {invoice.voidedAt ? " (void)" : ""}
     </Link>
   ));
 }

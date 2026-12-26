@@ -2,13 +2,12 @@ import "server-only";
 
 import * as Sentry from "@sentry/nextjs";
 
+import { refundHold } from "@/lib/commerce/dispute-hold";
+import { stopLostDisputeForStaff } from "@/lib/commerce/disputes";
 import { issueCreditNote } from "@/lib/commerce/invoices";
-import { postLedgerTransaction } from "@/lib/commerce/ledger";
-import { ledgerKeys, refundRecipe } from "@/lib/commerce/ledger-recipes";
-import { revokeCredentialsEarnedThrough } from "@/lib/credentials/revoke";
+import { ledgerKeys } from "@/lib/commerce/ledger-recipes";
+import { itemLine, restateOrder, reverseOrderItem } from "@/lib/commerce/sale-reversal";
 import { db } from "@/lib/db";
-import { revokeCourseAccess } from "@/lib/learning/access-grants";
-import { endRunWork, UNFINISHED_RUN_STATUSES } from "@/lib/learning/project-runs";
 import { createRunReporter } from "@/lib/observability/throttled-capture";
 import { getPaymentProvider } from "@/lib/payments";
 import { ProviderRejectedError, type ProviderRefund } from "@/lib/payments/provider";
@@ -68,13 +67,26 @@ export async function executeRefund(
       return { status: "pending" };
     }
     try {
-      providerRefund =
-        (await provider.findRefund({ providerPaymentRef: ref, refundId: refund.id })) ??
-        (await provider.refund({
+      providerRefund = await provider.findRefund({ providerPaymentRef: ref, refundId: refund.id });
+      if (!providerRefund) {
+        // The provider has not been asked yet, and a dispute opened since the approval. Sending the
+        // money now could pay the customer twice, so it waits for the bank and ends if the bank paid.
+        const hold = await refundHold(db, refund.paymentId);
+        if (hold?.outcome === "wait") {
+          if ("partlyLostDisputeId" in hold) await stopLostDisputeForStaff(hold.partlyLostDisputeId);
+          return { status: "pending" };
+        }
+        if (hold?.outcome === "bank-paid") {
+          const reason = "The bank has already returned this payment to the customer in a dispute.";
+          await markRefundFailed(refund.id, reason);
+          return { status: "failed", reason };
+        }
+        providerRefund = await provider.refund({
           providerPaymentRef: ref,
           amountMinor: refund.amountMinor,
           refundId: refund.id,
-        }));
+        });
+      }
     } catch (err) {
       const reportUnknown = (cause: unknown) => {
         if (opts.onUnknownOutcome) opts.onUnknownOutcome(cause);
@@ -173,68 +185,32 @@ export async function finalizeRefund(
     const item = refund.orderItem;
     if (!item) return true;
 
-    await tx.orderItem.update({
-      where: { id: item.id },
-      data: { fulfillmentStatus: "REFUNDED" },
-    });
-    // Only this purchase's grant ends: a licence, subscription or programme that also opens the
-    // course keeps it open. A certificate earned only through the purchase goes with it.
-    await revokeCourseAccess(tx, { orderItemId: item.id }, "REFUNDED");
-    await revokeCredentialsEarnedThrough(tx, item.id);
-    // Only an unfinished run is refunded: approval checked the rule under the run's lock, and nobody
-    // can decide it while the refund is open. A PASSED run must never be overwritten (its credential
-    // stands). Completed reviews and the mentor fees they earned stay: the platform bears them.
-    const refunded = await tx.projectInstance.updateManyAndReturn({
-      where: { orderItemId: item.id, status: { in: UNFINISHED_RUN_STATUSES } },
-      data: { status: "REFUNDED" },
-      select: { id: true },
-    });
-    await endRunWork(
-      tx,
-      refunded.map((run) => run.id),
-    );
-    if (item.itemType === "PROJECT" && refunded.length !== 1) instanceUntouched = true;
-
     // Refunds are whole items, so the reversal mirrors the item's sale posting exactly.
     if (refund.amountMinor !== item.totalMinor) {
       throw new Error(
         `refund ${refund.id} is not for the whole order item; partial reversal is not supported`,
       );
     }
-    await postLedgerTransaction(tx, {
+    // Approval checked under the run's lock that it was unfinished, and nobody can decide it while the
+    // refund is open.
+    const reversed = await reverseOrderItem(tx, item, {
       kind: "REFUND",
       idempotencyKey: ledgerKeys.refund(refund.id),
       currency: refund.currency,
-      lines: refundRecipe(item),
       paymentId: refund.paymentId,
-      orderItemId: item.id,
       refundId: refund.id,
       memo: `Refund: ${item.titleSnapshot}`,
     });
-
-    // Order status
-    const remaining = await tx.orderItem.count({
-      where: { orderId: item.orderId, fulfillmentStatus: { not: "REFUNDED" } },
-    });
-    await tx.order.update({
-      where: { id: item.orderId },
-      data: { status: remaining === 0 ? "REFUNDED" : "PARTIALLY_REFUNDED" },
-    });
+    instanceUntouched = reversed.runAlreadyDecided;
+    await restateOrder(tx, item.orderId);
 
     // Credit note for the refunded item, against the invoice it was sold on.
     await issueCreditNote(tx, {
-      orderId: item.orderId,
+      original: { orderId: item.orderId },
       paymentId: refund.paymentId,
-      refundId: refund.id,
+      cause: { refundId: refund.id },
       currency: refund.currency,
-      line: {
-        orderItemId: item.id,
-        description: item.titleSnapshot,
-        quantity: item.quantity,
-        totalMinor: item.totalMinor,
-        taxMinor: item.taxMinor,
-        taxRateBps: item.taxRateBps,
-      },
+      lines: [itemLine(item)],
     });
 
     await tx.notification.create({

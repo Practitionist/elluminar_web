@@ -6,8 +6,10 @@ import { z } from "zod";
 import { writeAudit } from "@/lib/audit";
 import { amountInputToMinor } from "@/lib/commerce/amounts";
 import { db } from "@/lib/db";
-import { ledgerAccountBalance, postLedgerTransaction } from "@/lib/commerce/ledger";
+import { postLedgerTransaction } from "@/lib/commerce/ledger";
 import { ledgerKeys, payoutRecipe } from "@/lib/commerce/ledger-recipes";
+import { payoutPositions, SELLER_PAYOUT_WAIT_DAYS } from "@/lib/commerce/payout-eligibility";
+import { formatMoney } from "@/lib/money";
 import { isUniqueViolationOn } from "@/lib/prisma-error";
 import { ActionError, adminActionClient, studioActionClient, rateLimit } from "@/lib/safe-action";
 import { slugSchema } from "@/lib/validation/tenant";
@@ -20,6 +22,11 @@ export const recordPayout = adminActionClient
       amountRupees: z.number().positive(),
       /** The bank or UPI reference; it is what makes recording the same transfer twice impossible. */
       reference: z.string().trim().min(4, "Enter the bank or UPI reference.").max(120).toUpperCase(),
+      /**
+       * The transfer has left the bank. A sale can be disputed between the transfer and its recording, and
+       * refusing to record it then would let the same money be paid again.
+       */
+      alreadySent: z.boolean().default(false),
     }),
   )
   .action(async ({ parsedInput, ctx }) => {
@@ -43,10 +50,17 @@ export const recordPayout = adminActionClient
 
     await db.$transaction(async (tx) => {
       // The account row lock serialises payouts from one account; the balance is
-      // then summed from its entries inside the transaction that spends it.
+      // then summed from its entries, less the sales that must still wait, inside the transaction that spends it.
       await tx.$queryRaw`SELECT "id" FROM "ledger_accounts" WHERE "id" = ${account.id}::uuid FOR UPDATE`;
-      if (amountMinor > (await ledgerAccountBalance(tx, account.id))) {
+      const position = (await payoutPositions(tx, [account.id], new Date())).get(account.id)!;
+      if (amountMinor > position.alreadySentMaxMinor) {
         throw new ActionError("Amount exceeds the account balance.");
+      }
+      const early = amountMinor > position.eligibleMinor;
+      if (early && !parsedInput.alreadySent) {
+        throw new ActionError(
+          `Only ${formatMoney(position.eligibleMinor, account.currency)} can be paid now. The rest is from sales under ${SELLER_PAYOUT_WAIT_DAYS} days old, disputed, being refunded or given back. If the money has already left the bank, tick "already sent" and record it.`,
+        );
       }
 
       const payout = await tx.payout
@@ -85,7 +99,16 @@ export const recordPayout = adminActionClient
         entityType: "Payout",
         entityId: payout.id,
         organizationId: account.organizationId ?? undefined,
-        changes: [{ field: "amountMinor", after: amountMinor.toString() }],
+        changes: [
+          { field: "amountMinor", after: amountMinor.toString() },
+          ...(early
+            ? [
+                { field: "alreadySent", after: "true" },
+                { field: "eligibleMinor", after: position.eligibleMinor.toString() },
+                { field: "balanceMinor", before: position.balanceMinor.toString() },
+              ]
+            : []),
+        ],
       });
     });
 

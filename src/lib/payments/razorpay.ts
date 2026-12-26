@@ -200,6 +200,18 @@ export const razorpayProvider: PaymentProvider = {
     return match ? toProviderRefund(match) : null;
   },
 
+  async fetchDisputeFacts({ providerDisputeRef, providerPaymentRef }) {
+    const [dispute, payment] = await Promise.all([
+      bounded("disputes.fetch", () => razorpay().disputes.fetch(providerDisputeRef)),
+      bounded("payments.fetch", () => razorpay().payments.fetch(providerPaymentRef)),
+    ]);
+    return {
+      status: dispute.status,
+      deductedMinor: BigInt(dispute.amount_deducted ?? 0),
+      refundedMinor: BigInt(payment.amount_refunded ?? 0),
+    };
+  },
+
   verifyWebhookSignature(rawBody, signature) {
     // During a rotation Razorpay may still sign with the old secret for a
     // while; refusing those would fail deliveries, and Razorpay disables a

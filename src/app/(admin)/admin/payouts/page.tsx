@@ -8,7 +8,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { requirePlatformAdmin } from "@/lib/auth/session";
-import { ledgerAccountBalances } from "@/lib/commerce/ledger";
+import { payoutPositions, SELLER_PAYOUT_WAIT_DAYS } from "@/lib/commerce/payout-eligibility";
 import { db } from "@/lib/db";
 import { formatMoney } from "@/lib/money";
 
@@ -49,13 +49,14 @@ export default async function AdminPayoutsPage() {
     }),
   ]);
 
-  const balances = await ledgerAccountBalances(
+  const positions = await payoutPositions(
     db,
     earningsAccounts.map((a) => a.id),
+    new Date(),
   );
   const accounts = earningsAccounts
-    .map((a) => ({ ...a, balanceMinor: balances.get(a.id) ?? 0n }))
-    .filter((a) => a.balanceMinor > 0n)
+    .map((a) => ({ ...a, ...positions.get(a.id)! }))
+    .filter((a) => a.balanceMinor !== 0n || a.alreadySentMaxMinor > 0n)
     .sort((a, b) => (b.balanceMinor > a.balanceMinor ? 1 : b.balanceMinor < a.balanceMinor ? -1 : 0));
 
   const ownerName = (a: (typeof accounts)[number]) =>
@@ -68,8 +69,9 @@ export default async function AdminPayoutsPage() {
           Payouts
         </h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          Balances owed to creators and mentors. Manual payouts at MVP —
-          RazorpayX automation is issue old#14.
+          Balances owed to sellers and mentors, paid by hand. A sale can be paid out once it is{" "}
+          {SELLER_PAYOUT_WAIT_DAYS} days old, unless it is disputed or being refunded. Mentor fees
+          have no wait. A balance below zero is taken from the seller&apos;s later sales.
         </p>
       </div>
 
@@ -86,6 +88,12 @@ export default async function AdminPayoutsPage() {
               <TableHead className="text-xs font-bold uppercase text-muted-foreground">
                 Balance
               </TableHead>
+              <TableHead className="text-xs font-bold uppercase text-muted-foreground">
+                Can be paid now
+              </TableHead>
+              <TableHead className="text-xs font-bold uppercase text-muted-foreground">
+                Waiting
+              </TableHead>
               <TableHead className="text-right text-xs font-bold uppercase text-muted-foreground">
                 Action
               </TableHead>
@@ -94,7 +102,7 @@ export default async function AdminPayoutsPage() {
           <TableBody>
             {accounts.length === 0 ? (
               <TableRow>
-                <TableCell colSpan={4} className="text-center text-muted-foreground">
+                <TableCell colSpan={6} className="text-center text-muted-foreground">
                   No outstanding balances.
                 </TableCell>
               </TableRow>
@@ -108,12 +116,23 @@ export default async function AdminPayoutsPage() {
                   <TableCell className="font-medium">
                     {formatMoney(a.balanceMinor, a.currency)}
                   </TableCell>
+                  <TableCell className="font-medium">
+                    {formatMoney(a.eligibleMinor, a.currency)}
+                  </TableCell>
+                  <TableCell className="text-muted-foreground">
+                    {formatMoney(a.waitingMinor, a.currency)}
+                  </TableCell>
                   <TableCell className="text-right">
-                    <RecordPayoutDialog
-                      ledgerAccountId={a.id}
-                      ownerName={ownerName(a)}
-                      balanceRupees={Number(a.balanceMinor) / 100}
-                    />
+                    {a.alreadySentMaxMinor > 0n ? (
+                      <RecordPayoutDialog
+                        ledgerAccountId={a.id}
+                        ownerName={ownerName(a)}
+                        eligibleRupees={Number(a.eligibleMinor) / 100}
+                        alreadySentMaxRupees={Number(a.alreadySentMaxMinor) / 100}
+                      />
+                    ) : (
+                      <span className="text-xs text-muted-foreground">Nothing to pay</span>
+                    )}
                   </TableCell>
                 </TableRow>
               ))

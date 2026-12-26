@@ -38,7 +38,7 @@ export default async function OrdersPage() {
     include: {
       invoices: {
         orderBy: { issuedAt: "asc" },
-        select: { id: true, number: true, kind: true },
+        select: { id: true, number: true, kind: true, voidedAt: true },
       },
       items: {
         include: {

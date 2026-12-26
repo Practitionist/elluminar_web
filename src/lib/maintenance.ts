@@ -3,6 +3,7 @@ import "server-only";
 import * as Sentry from "@sentry/nextjs";
 
 import { purgeAuditRequestContext } from "@/lib/audit";
+import { remindAboutDisputes } from "@/lib/commerce/disputes";
 import { grantPeriodCredits } from "@/lib/commerce/subscriptions";
 import { remindAboutGstLimit } from "@/lib/commerce/turnover";
 import { issueMissingProjectCredentials } from "@/lib/credentials/retry";
@@ -129,6 +130,11 @@ const STEPS: Record<string, Step> = {
     }
     failures.flush();
     return results;
+  },
+
+  /** Disputes whose reply to the bank is due soon. */
+  async disputeDeadlines(now) {
+    return remindAboutDisputes(now);
   },
 
   /** Yearly sales against the turnover at which GST registration is due. */

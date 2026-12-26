@@ -46,7 +46,7 @@ Read `.claude/skills/razorpay/SKILL.md` and the reference files it lists, then `
 
 - The events the handler processes match the subscription list in `docs/deployment/01-deployment-runbook.md`, section 2.
 - The SDK has no request timeout; note every SDK call made on a request path.
-- Live-key readiness: legal entity details in `src/lib/brand.ts` are real (issue old#37); invoices lack GST fields (issue old#46); refund-failed-after-finalise needs manual reconciliation (issue old#45). Report these as known, not new.
+- Live-key readiness: legal entity details in `src/lib/brand.ts` are real (issue old#37); invoices lack GST fields (issue old#46); a partial or licence dispute stays on hold and needs a developer to correct the books (issue #25). Report these as known, not new.
 
 ## Step 5: report
 
