@@ -63,7 +63,11 @@ one step failing does not skip the others:
    (`sweepStuckRefunds`): the provider is asked whether it already holds a refund for that id
    before a new one is requested. Twenty are tried per run, the one tried longest ago first, so
    refunds that stay open cannot hold back the rest.
-3. **Orders that expired in the last 24 hours** are checked with the provider and fulfilled if
+   A refund that Razorpay does not hold yet waits while its payment is disputed.
+3. **Disputes** that named a payment we did not have yet are matched to it, and a lost one that waited
+   for a refund in flight is settled (`sweepDisputes`), 50 per run. A
+   mandate that Razorpay has not confirmed as cancelled is tried again hourly.
+4. **Orders that expired in the last 24 hours** are checked with the provider and fulfilled if
    they were paid (`reconcileUnpaidOrders`), which covers a webhook that never landed and a
    browser that loaded an older build mid-payment. An order is asked about at most every 10
    minutes in its first hour, every 2 hours until the sixth and every 6 hours after that, about
@@ -81,12 +85,14 @@ One endpoint, wrapped in the Sentry cron monitor `daily-maintenance`, runs the s
 pending orders, end the access of subscriptions that lapsed past their paid period, and delete the
 addresses behind audit rows older than 90 days. Then it counts unrecovered webhook events and
 licence renewals into the audit log and expires each licence past its end in its own transaction,
-together with the access and unfinished project runs it paid for. It tells staff, weekly, when
+together with the access and unfinished project runs it paid for. It reminds staff, daily, of each dispute
+whose reply is due within three days (`remindAboutDisputes`). It tells staff, weekly, when
 the year's sales near the GST registration limit (`src/lib/commerce/turnover.ts`). It looks for projects in progress
 without a mentor (`src/lib/learning/vacancy-reminders.ts`): staff get one in-app reminder a day, and a
 learner who paid is told once when the refund option opens after 7 days. It issues the credential of any
 project that passed without one (`src/lib/credentials/retry.ts`), and tells staff when one is still missing
-after a day. Last, it retries stuck report
+after a day. Before that it grades timed quiz attempts that ran out and were never opened again, on the
+answers saved (`src/lib/learning/quiz-attempts.ts`); opening the course or the quiz does the same at once. Last, it retries stuck report
 exports and re-grants subscription credits in batches of 200. Access with an end date needs no
 step, because readers compare the date. A failing step, licence or subscription is reported and the rest still run;
 the response is then 500 and names the steps. Expiring an order is bookkeeping only: a capture

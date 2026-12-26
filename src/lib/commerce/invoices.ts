@@ -113,26 +113,29 @@ export async function issueInvoice(
 }
 
 /**
- * The credit note for one refunded order item. It mirrors the parties, states and tax of the invoice
+ * The credit note for order items or a charge whose money went back, by a refund or a lost dispute. It mirrors the parties, states and tax of the invoice
  * it corrects, whatever the settings say today; a sale that was never invoiced has nothing to correct.
  */
 export async function issueCreditNote(
   tx: Tx,
   input: {
-    orderId: string;
+    /** Finds the invoice it corrects. */
+    original: { orderId: string } | { paymentId: string };
     paymentId: string;
-    refundId: string;
+    cause: { refundId: string } | { disputeId: string };
     currency: string;
-    line: InvoiceLineInput;
+    /** Left out, it credits every line of the invoice. */
+    lines?: InvoiceLineInput[];
   },
 ): Promise<boolean> {
   const original = await tx.invoice.findFirst({
-    where: { ...IS_INVOICE, orderId: input.orderId },
+    where: { ...IS_INVOICE, ...input.original },
+    include: { lines: { orderBy: { position: "asc" } } },
   });
   if (!original) return false;
   const { sellerStateCode, placeOfSupplyStateCode } = original;
   const amounts = invoiceAmounts(
-    [input.line],
+    input.lines ?? original.lines,
     sellerStateCode && placeOfSupplyStateCode
       ? { supplierStateCode: sellerStateCode, placeOfSupplyStateCode }
       : null,
@@ -141,9 +144,11 @@ export async function issueCreditNote(
   await tx.invoice.create({
     data: {
       kind: "CREDIT_NOTE",
-      orderId: input.orderId,
+      orderId: original.orderId,
+      subscriptionId: original.subscriptionId,
+      orgLicenseId: original.orgLicenseId,
       paymentId: input.paymentId,
-      refundId: input.refundId,
+      ...input.cause,
       correctsInvoiceId: original.id,
       number: await nextInvoiceNumber(tx, "CN", issuedAt),
       series: "CN",
@@ -167,6 +172,17 @@ export async function issueCreditNote(
     },
   });
   return true;
+}
+
+/**
+ * The refund behind a credit note failed after it was issued. The note keeps its number and its row, so
+ * the series has no gap, and is marked void; a later refund of the same item gets a note of its own.
+ */
+export async function voidCreditNote(tx: Tx, refundId: string) {
+  await tx.invoice.updateMany({
+    where: { kind: "CREDIT_NOTE", refundId, voidedAt: null },
+    data: { voidedAt: new Date() },
+  });
 }
 
 /** One line for a charge that is not made of order items: a subscription period or a contract payment. */

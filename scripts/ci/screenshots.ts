@@ -390,7 +390,7 @@ async function buildTargets() {
   );
 
   // ── Admin ──────────────────────────────────────────────────────────
-  for (const page of ["", "tenants", "mentors", "moderation", "orders", "refunds", "payouts", "coupons", "licenses", "flags", "projects"]) {
+  for (const page of ["", "tenants", "mentors", "moderation", "orders", "refunds", "disputes", "payouts", "coupons", "licenses", "flags", "projects"]) {
     const path = page ? `/admin/${page}` : "/admin";
     add({ area: "admin", name: page || "home", route: path, path, email: ADMIN, mobile: !page });
   }

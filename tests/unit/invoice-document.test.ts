@@ -33,6 +33,7 @@ const plain = {
   igstMinor: 0n,
   totalMinor: 118_000n,
   correctsInvoice: null,
+  voidedAt: null,
   lines: [{ id: "l1", description: "A course", quantity: 1, taxRateBps: 0, totalMinor: 118_000n }],
 } as unknown as InvoiceDocumentData;
 
@@ -86,6 +87,12 @@ describe("the invoice document", () => {
       number: "CN-2627-000001",
       correctsInvoice: { number: "INV-2627-000001", issuedAt: plain.issuedAt },
     });
+    expect(page).not.toMatch(/void/i);
     expect(page).toMatch(/Credit note.*For invoice INV-2627-000001 of.*Total credited/s);
+  });
+
+  it("of a credit note whose refund failed says that it is void", () => {
+    const page = text({ ...plain, kind: "CREDIT_NOTE", voidedAt: new Date("2026-04-05T06:00:00Z") });
+    expect(page).toContain("Void since 5 Apr 2026");
   });
 });

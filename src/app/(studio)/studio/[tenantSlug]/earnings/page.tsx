@@ -1,7 +1,7 @@
 import { StatCard } from "@/components/dashboard/stat-card";
 import { Pill } from "@/components/shared";
 import { requireStudioTenant } from "@/lib/auth/session";
-import { ledgerAccountBalance } from "@/lib/commerce/ledger";
+import { payoutPositions, SELLER_PAYOUT_WAIT_DAYS } from "@/lib/commerce/payout-eligibility";
 import { getPlatformSettings } from "@/lib/commerce/pricing";
 import { db } from "@/lib/db";
 import { formatIstDate } from "@/lib/ist";
@@ -12,6 +12,7 @@ export const metadata = { title: "Earnings" };
 const ENTRY_LABEL: Record<string, string> = {
   SALE: "Sale",
   REFUND: "Refund clawback",
+  CHARGEBACK: "Lost dispute",
   MENTOR_FEE: "Mentor fee",
   MENTOR_FEE_REVERSAL: "Mentor fee reversal",
   PAYOUT: "Payout",
@@ -44,7 +45,9 @@ export default async function EarningsPage({
       },
     },
   });
-  const balanceMinor = account ? await ledgerAccountBalance(db, account.id) : 0n;
+  const position = account
+    ? (await payoutPositions(db, [account.id], new Date())).get(account.id)
+    : undefined;
   const commissionBps = tenant.commissionBps ?? (await getPlatformSettings()).defaultCommissionBps;
 
   const totals = await db.orderItem.aggregate({
@@ -62,8 +65,8 @@ export default async function EarningsPage({
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
         <StatCard
           icon="earnings"
-          label="Available balance"
-          value={formatMoney(balanceMinor)}
+          label="Ready to pay out"
+          value={formatMoney(position?.eligibleMinor ?? 0n)}
           tone="primary"
         />
         <StatCard
@@ -87,7 +90,10 @@ export default async function EarningsPage({
           Commission: {(commissionBps / 100).toFixed(0)}% ({tenant.creatorPlan
             .toLowerCase()
             .replace("_", " ")}{" "}
-          plan). Payouts are processed against this balance.
+          plan). Balance {formatMoney(position?.balanceMinor ?? 0n)}, of which{" "}
+          {formatMoney(position?.waitingMinor ?? 0n)} is waiting: a sale can be paid out once it is{" "}
+          {SELLER_PAYOUT_WAIT_DAYS} days old, unless the buyer&apos;s bank disputes it or it is being
+          refunded. A dispute lost later is taken from later payouts.
         </p>
         <div className="mt-4 space-y-2">
           {!account || account.entries.length === 0 ? (

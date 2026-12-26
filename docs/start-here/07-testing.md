@@ -111,6 +111,9 @@ on a local server.
   non-mentor gets the not-found answer; licence payments and seat enrolment respect licence
   state and programme; removed posts and closed threads cannot take an accepted answer; a live
   course is not pulled back into review; quizzes and assignments attach to their own lesson type.
+- **Quiz attempts and progress** (`quiz-attempts.test.ts`): a timed attempt is graded once on the
+  answers saved, takes none after its time, and two tabs open only one; a rewatch or an added
+  lesson lowers no progress; an empty quiz cannot be submitted or published.
 - **Tenancy** (`tenancy.test.ts`): each course-authoring action refuses another tenant's child
   id and changes nothing; a non-member gets the same answer as a missing tenant; a suspended
   tenant can do nothing; an applicant may draft but not mint coupons; a tenant coupon never
@@ -127,6 +130,11 @@ on a local server.
   the invoice or the credit note; GST cannot be half switched on; an order priced before the switch is not
   invoiced; numbers restart each financial year without gaps, also under concurrency; only the buyer, or the
   buying organisation's owners and admins, can open one; staff are told near the registration limit.
+- **Disputes and payouts** (`disputes.test.ts`): events that repeat, come late or come first; the hold on
+  refunds and payouts; a loss reversed once, also after the seller was paid; a refund asked for, unsent or
+  already sent when the dispute arrives; partial, unknown, subscription and licence payments; what staff can
+  record about a closed dispute; a mandate cancelled after a failure; a sale paid out on its 45th day and not
+  its 44th, and a transfer recorded after its sale went on hold or was lost.
 - **Schema** (`schema.test.ts`): every `public` table has row-level security; one payment
   row per provider order; concurrent payouts cannot overdraw.
 

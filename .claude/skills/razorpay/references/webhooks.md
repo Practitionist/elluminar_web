@@ -36,12 +36,25 @@ Sources: [setup](https://razorpay.com/docs/webhooks/setup-edit-payments/),
   idempotent.
 - `processRazorpayEvent` in `src/lib/commerce/razorpay-events.ts` handles `order.paid` and
   `payment.captured` (fulfil by provider order id), `payment.failed` (no change),
-  `refund.processed` and `refund.failed`, and `subscription.*`.
+  `refund.processed` and `refund.failed`, `payment.dispute.*` (`src/lib/commerce/disputes.ts`), and
+  `subscription.*`.
 - After Razorpay stops retrying: `retryFailedRazorpayEvents` (run by the sweeper) re-runs FAILED
   non-permanent and stuck PROCESSING events older than 10 minutes, up to 12 attempts, 20 a run;
   `reconcileUnpaidOrders` asks Razorpay about orders for 24 hours after their expiry.
 - The events the dashboard must send are listed in
   [the deployment runbook](../../../../docs/deployment/01-deployment-runbook.md), section 2.
+
+## Dispute events
+
+Sources: [events](https://razorpay.com/docs/webhooks/disputes.md),
+[entity](https://razorpay.com/docs/api/disputes/entity/), read on 2026-12-26.
+
+- Six events: `created`, `under_review`, `action_required`, `won`, `lost`, `closed`. Each carries the
+  payment and the dispute. `action_required` has the status `open`.
+- `amount_deducted` is 0 unless the dispute is lost. No fee is in the payload.
+- `respond_by` and `created_at` are Unix seconds.
+- Phases: `fraud`, `retrieval`, `chargeback`, `pre_arbitration`, `arbitration`. The docs do not say whether
+  a later phase keeps the dispute's id, so a newer event on a decided dispute goes to staff.
 
 ## Rotating the webhook secret
 

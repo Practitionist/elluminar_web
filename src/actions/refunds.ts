@@ -6,6 +6,7 @@ import { z } from "zod";
 
 import type { RefundReason } from "@/generated/prisma/enums";
 import { courseRefundBlocker, loadCourseRefundState } from "@/lib/commerce/course-refund";
+import { lockPayment, refundHold } from "@/lib/commerce/dispute-hold";
 import { executeRefund } from "@/lib/commerce/refunds";
 import { db } from "@/lib/db";
 import {
@@ -79,6 +80,17 @@ export const requestRefund = authActionClient
     // index on live refunds per order item is what actually stops the second.
     const refund = await db
       .$transaction(async (tx) => {
+        // First, so a dispute that arrives now either is seen here or sees this request.
+        await lockPayment(tx, { id: payment.id });
+        if (await refundHold(tx, payment.id)) {
+          throw new ActionError(
+            "Your bank has a dispute open on this payment, so it can't be refunded until the bank decides.",
+          );
+        }
+        const reversed = await tx.orderItem.count({
+          where: { id: item.id, fulfillmentStatus: "REFUNDED" },
+        });
+        if (reversed > 0) throw new ActionError("Already refunded.");
         const askedAt = new Date();
         let reason: RefundReason = "WITHIN_WINDOW";
         let note = parsedInput.note;
@@ -190,6 +202,7 @@ export const decideRefund = adminActionClient
         where: { id: parsedInput.refundId, status: "REQUESTED" },
         select: {
           createdAt: true,
+          paymentId: true,
           orderItem: { select: { id: true, itemType: true } },
           payment: { select: { provider: true, mode: true } },
         },
@@ -202,6 +215,8 @@ export const decideRefund = adminActionClient
       ) {
         return "wrong-mode" as const;
       }
+      await lockPayment(tx, { id: refund.paymentId });
+      if (await refundHold(tx, refund.paymentId)) return "disputed" as const;
       if (refund.orderItem?.itemType === "PROJECT") {
         const run = await tx.projectInstance.findFirst({
           where: { orderItemId: refund.orderItem.id },
@@ -230,6 +245,11 @@ export const decideRefund = adminActionClient
     if (claimed === "wrong-mode") {
       throw new ActionError(
         "This payment was taken with the other Razorpay account (test or live), so it can't be refunded here.",
+      );
+    }
+    if (claimed === "disputed") {
+      throw new ActionError(
+        "The customer's bank has disputed this payment, so refunding it could pay them twice. Wait for the bank's decision; the Disputes page shows it.",
       );
     }
     if (typeof claimed === "object") {

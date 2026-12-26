@@ -27,6 +27,8 @@ export const ledgerKeys = {
   sale: (orderItemId: string) => `sale:${orderItemId}`,
   refund: (refundId: string) => `refund:${refundId}`,
   refundFailed: (refundId: string) => `refund-failed:${refundId}`,
+  /** `saleId` is the order item, or the payment of a subscription charge. */
+  disputeLost: (disputeId: string, saleId: string) => `dispute-lost:${disputeId}:${saleId}`,
   mentorFee: (projectReviewId: string) => `mentor-fee:${projectReviewId}`,
   payout: (payoutId: string) => `payout:${payoutId}`,
   subscriptionSale: (paymentId: string) => `subscription-sale:${paymentId}`,

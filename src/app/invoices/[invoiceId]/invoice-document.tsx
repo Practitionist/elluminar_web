@@ -47,6 +47,11 @@ export function InvoiceDocument({ invoice }: { invoice: InvoiceDocumentData }) {
           </h1>
           <div className="mt-2 font-bold">{invoice.number}</div>
           <div className="text-muted-foreground">{formatIstDate(invoice.issuedAt)}</div>
+          {invoice.voidedAt ? (
+            <div className="text-destructive mt-2 font-bold">
+              Void since {formatIstDate(invoice.voidedAt)}: the refund it was for did not go through
+            </div>
+          ) : null}
           {invoice.correctsInvoice ? (
             <div className="text-muted-foreground mt-2">
               For invoice {invoice.correctsInvoice.number} of{" "}

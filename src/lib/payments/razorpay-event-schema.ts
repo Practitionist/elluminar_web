@@ -44,16 +44,31 @@ const subscriptionEntity = z.looseObject({
   paid_count: z.number().nullish(),
 });
 
+const disputeEntity = z.looseObject({
+  id: id.optional(),
+  payment_id: z.string().optional(),
+  amount: minorAmount.optional(),
+  amount_deducted: minorAmount.nullish(),
+  currency: z.string().optional(),
+  reason_code: z.string().nullish(),
+  reason_description: z.string().nullish(),
+  respond_by: z.number().nullish(),
+  phase: z.string().nullish(),
+});
+
 const wrapped = <T extends z.ZodType>(entity: T) => z.looseObject({ entity: entity.optional() });
 
 export const razorpayEventSchema = z.looseObject({
   event: z.string().min(1),
+  /** When Razorpay created the event, in Unix seconds. Only disputes read it, so a bad one fails nothing. */
+  created_at: z.number().int().positive().optional().catch(undefined),
   payload: z
     .looseObject({
       payment: wrapped(paymentEntity).optional(),
       order: wrapped(orderEntity).optional(),
       refund: wrapped(refundEntity).optional(),
       subscription: wrapped(subscriptionEntity).optional(),
+      dispute: wrapped(disputeEntity).optional(),
     })
     .optional(),
 });

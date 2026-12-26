@@ -36,8 +36,9 @@ Sources: [refunds API](https://razorpay.com/docs/payments/refunds/apis/),
   the same transaction (access, ledger clawback, credit note, notification). It is called by the
   action, the `refund.processed` webhook and the sweeper; only the first caller does the work.
 - A refund accepted as `pending` is finalised at once. If Razorpay later sends `refund.failed`,
-  access is restored automatically but the ledger reversal and credit note need manual
-  reconciliation (issue old#45).
+  access and the sale are restored and the credit note is voided in one transaction. The customer
+  still has to be paid, so a Sentry error names the refund.
+- A refund is not requested, approved or sent while its payment is disputed (`dispute-hold.ts`).
 - Refund events are matched to our row by `providerRefundRef` or `notes.refundId`, and must name
   the same payment. A dashboard refund has no row of ours: it is skipped and reported to Sentry.
 - A partial unique index allows one open refund per order item.

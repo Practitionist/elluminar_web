@@ -21,6 +21,7 @@ const db = vi.hoisted(() => {
     subscription: table("subscription"),
     auditLog: table("auditLog"),
     projectInstance: table("projectInstance"),
+    quizAttempt: table("quizAttempt"),
   };
   return {
     ...tables,
@@ -45,6 +46,10 @@ vi.mock("@/lib/commerce/subscriptions", () => ({ grantPeriodCredits: steps.grant
 vi.mock("@/lib/enterprise/licensed-access", () => ({ endLicensedAccess: steps.endLicensedAccess }));
 vi.mock("next/headers", () => ({ headers: vi.fn() }));
 vi.mock("@/lib/commerce/razorpay-events", () => ({ retryFailedRazorpayEvents: steps.events }));
+vi.mock("@/lib/commerce/disputes", () => ({
+  sweepDisputes: async () => ({}),
+  remindAboutDisputes: async () => ({}),
+}));
 vi.mock("@/lib/commerce/turnover", () => ({ remindAboutGstLimit: async () => ({}) }));
 vi.mock("@/lib/commerce/refunds", () => ({ sweepStuckRefunds: steps.refunds }));
 vi.mock("@/lib/commerce/reconcile", () => ({ reconcileUnpaidOrders: steps.orders }));
