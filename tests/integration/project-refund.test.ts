@@ -33,17 +33,18 @@ const inDays = (days: number) => new Date(Date.now() + days * DAY);
 
 /** A project sold, posted and invoiced, whose kickoff was (or is) `kickoffIn` days from now. */
 async function sold(kickoffIn = -2) {
+  const startedAt = inDays(Math.min(-9, kickoffIn - 7));
   const ctx = await boughtProject({
     run: {
       status: "IN_PROGRESS",
-      startedAt: inDays(-9),
+      startedAt,
       mentorKickoffAt: inDays(kickoffIn),
       dueAt: inDays(kickoffIn + 14),
     },
   });
   await db.mentorAssignment.update({
     where: { id: ctx.assignment.id },
-    data: { assignedAt: inDays(-9) },
+    data: { assignedAt: startedAt },
   });
   const payment = await db.payment.findFirstOrThrow({ where: { orderId: ctx.item.orderId } });
   await db.$transaction(async (tx) => {
@@ -386,7 +387,8 @@ describe("a half refund that goes wrong", () => {
   });
 
   it("is closed by staff when the student keeps the project, which then goes on", async () => {
-    const ctx = await sold();
+    // Started long before the refund, so that the days since could make it a full one.
+    const ctx = await sold(-12);
     const refund = await refunded(ctx);
     await deliverWebhook(refundEvent(ctx, "failed", refund), "evt_half_failed_closed");
     await db.refund.update({ where: { id: refund.id }, data: { processedAt: inDays(-9) } });
@@ -402,7 +404,8 @@ describe("a half refund that goes wrong", () => {
   });
 
   it("counts the days without a mentor from the closing also after a refused retry", async () => {
-    const ctx = await sold();
+    // Started long before the refund, so that the days since could make it a full one.
+    const ctx = await sold(-12);
     const refund = await refunded(ctx);
     await deliverWebhook(refundEvent(ctx, "failed", refund), "evt_half_failed_twice");
     await db.refund.update({ where: { id: refund.id }, data: { processedAt: inDays(-9) } });
