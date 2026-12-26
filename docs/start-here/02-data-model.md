@@ -2,7 +2,7 @@
 title: Data model
 type: reference
 status: live
-last-reviewed: 2026-11-12
+last-reviewed: 2026-12-26
 ---
 
 # Data model
@@ -12,7 +12,7 @@ last-reviewed: 2026-11-12
 from the first real customer data; until then the baseline may still be corrected in place
 ([ADR 0014](../decisions/0014-single-file-schema-rewrite.md)).
 
-The schema has 85 models and 88 enums in one file. It is applied to a new, empty Supabase project;
+The schema has 90 models and 90 enums in one file. It is applied to a new, empty Supabase project;
 no data is carried over from the old database, which held seed data only.
 
 ## Conventions
@@ -28,9 +28,9 @@ no data is carried over from the old database, which held seed data only.
 | Delete rules | Money, ledger, credential and audit edges are `ON DELETE RESTRICT`. `SET NULL` only where no CHECK depends on the column. `CASCADE` only for owned children (sections of a course, options of a question). Users are anonymised (`User.erasedAt`), never deleted. | A delete can never silently orphan a payment or rewrite history. |
 | Tenant scoping | Tenant-owned rows carry `organizationId` and reference their parent through `(organizationId, parentId)`; the parent has `@@unique([organizationId, id])`. | Postgres rejects a row that points at another tenant's parent. See below. |
 
-Commercial values (commission rates, mentor payout shares, the GST rate) are not schema defaults.
-They are rows in `PlatformSettings` and `ProjectTierSetting`, loaded by the seed: value kept in
-Notion (Elluminar / Business Model & Pricing).
+Commercial values (commission rates, mentor fees, the GST rate) are not schema defaults. They are
+rows in `PlatformSettings` and `MentorFeeRate`, loaded by the seed: value kept in Notion
+(Elluminar / Business Model & Pricing).
 
 ## Domain map
 
@@ -49,7 +49,8 @@ erDiagram
   Lesson ||--o| Assignment : "may have"
   Course ||--o{ Cohort : "runs as"
   User ||--o{ Enrollment : holds
-  Course ||--o{ Enrollment : grants
+  Course ||--o{ Enrollment : "studied as"
+  Enrollment ||--o{ EnrollmentGrant : "opened by"
   Project ||--o{ Milestone : has
   User ||--o{ ProjectInstance : runs
   Project ||--o{ ProjectInstance : "instantiated as"
@@ -75,14 +76,14 @@ erDiagram
 | Identity (Better Auth) | User, Session, Account, Verification, TwoFactor |
 | Organizations | Organization, OrgSocialLink, Membership, Invitation |
 | Catalog | Category, Course, CourseSection, Lesson, LessonResource, Cohort |
-| Learning and assessment | Enrollment, LessonProgress, LiveSession, Quiz, QuizQuestion, QuizOption, QuizAttempt, QuizAnswer, QuizAnswerSelection, Assignment, AssignmentSubmission, SubmissionFile |
+| Learning and assessment | Enrollment, EnrollmentGrant, LessonProgress, LiveSession, Quiz, QuizQuestion, QuizOption, QuizAttempt, QuizAnswer, QuizAnswerSelection, Assignment, AssignmentSubmission, SubmissionFile |
 | Projects and mentorship | Project, Milestone, MilestoneDeliverable, ProjectInstance, MentorAssignment, MilestoneSubmission, Rubric, RubricCriterion, RubricLevel, ProjectReview, RubricScore, MentorProfile |
 | Commerce | Price, Cart, CartItem, Coupon, CouponScopeItem, CouponRedemption, Order, OrderItem, Payment, Refund, SubscriptionPlan, PlanProviderRef, Subscription, SubscriptionCredit, Invoice, InvoiceLine, InvoiceSeries |
 | Ledger | LedgerAccount, LedgerTransaction, LedgerEntry, Payout |
 | Enterprise | Program, ProgramItem, ProgramCohort, OrgLicense, LicenseScopeItem, LicenseConsumption, LicenseSeat, ProgramEnrollment, ReportExport |
 | Credentials and portfolio | CertificateTemplate, Credential, PortfolioProfile, PortfolioLink, PortfolioFeaturedItem |
 | Community | DiscussionThread, DiscussionPost |
-| Platform | MediaAsset, VideoAsset, WebhookEvent, Notification, AuditLog, AuditLogChange, FeatureFlag, PlatformSettings, ProjectTierSetting |
+| Platform | MediaAsset, VideoAsset, WebhookEvent, Notification, AuditLog, AuditLogChange, AuditRequestContext, NoticeVersion, ConsentRecord, FeatureFlag, PlatformSettings, ProjectTierSetting, MentorFeeRate |
 
 ## Identity, organizations and roles
 
@@ -122,6 +123,51 @@ The database stops a cross-tenant reference; it does not decide who may act. Eve
 still prove the caller's scope in its `where` (see
 [Tenancy and authorisation](03-tenancy-and-authorisation.md)).
 
+Other links that must agree are composite too: a lesson's video, a live session's cohort, a
+milestone submission's milestone and run, a review's assignment and session, and a credential's
+learner. A project may use a platform rubric (no organization) or its own organization's, which a
+foreign key cannot say, so a trigger checks it.
+
+## Access to a course
+
+`Enrollment` is a learner's record on a course: progress and completion. It gives no access by
+itself. Each row in `EnrollmentGrant` is one reason the learner may open it: a purchase, a
+subscription, a licence, a programme, a free enrolment or a staff decision. Access exists while any
+grant is live (started, not expired, not revoked), and ending one source revokes only its own grant.
+A revoked grant is final; buying again adds a row. `src/lib/learning/access-grants.ts` is the only
+writer ([ADR 0018](../decisions/0018-access-grants.md)).
+
+For example, Ravi has "SQL for Analysts" through his employer's licence and also buys it. He then
+gets a refund. His purchase grant ends, his licence grant does not, and he keeps the course and his
+progress.
+
+A `ProjectInstance` is a run and has exactly one source. A run paid for by a licence names it in
+`orgLicenseId`, directly or through a programme seat. When the seat is revoked, or the licence is
+cancelled or expires, `endLicensedAccess` (`src/lib/enterprise/licensed-access.ts`) revokes the
+licence's grants and withdraws its unfinished runs, with their open reviews and booked calls.
+Finished runs and credentials stay.
+
+## Reviews and verdicts
+
+- A review has a decision exactly when it is COMPLETED, and only one its kind allows: APPROVED or
+  CHANGES_REQUESTED for a checkpoint, PASS or FAIL for the final review and the defense.
+- A completed review and its scores can never be edited or deleted. Scores are written first, then
+  the review completes.
+- A completed human review names its reviewer and `MentorAssignment`, which carries the agreed fees.
+  A completed defense also names the live session it was held in.
+- An appeal is a new review with `supersedesReviewId`, and each review can be superseded once. The
+  current verdict is the one nothing supersedes (`currentVerdictWhere`). A second mark
+  (`secondMarkOfId`) is by someone else and is never the verdict itself. No screen writes either
+  yet.
+- The due date of a review is `turnaroundTargetAt`.
+
+## Credentials
+
+A credential copies the holder's name, the title and the issuer when it is issued, and public pages
+print the copy. A source has one unrevoked credential at a time. Refunding a purchase revokes a
+certificate earned only through it, and buying the course again issues a new one with a new code;
+a certificate revoked for any other reason is replaced only when someone asks for it.
+
 ## Ledger
 
 The ledger is double-entry. A `LedgerTransaction` records one business event (a sale, a refund, a
@@ -152,12 +198,21 @@ Unique and partial-unique indexes on plain columns are declared in `prisma/schem
 | Invariant | Enforced by |
 |---|---|
 | One enrollment per user, course and cohort, with a NULL cohort counted as a value | Unique index `enrollments_user_id_course_id_cohort_id_key` with `NULLS NOT DISTINCT` (SQL) |
-| One credential per course (per user), per project run, per program enrollment | Partial uniques `credentials_one_per_*_key` (schema) |
+| An access grant names exactly what its source is, one open grant per source, and a revoked one is final | `enrollment_grants_reference_matches_source`, `enrollment_grants_window_and_end` (SQL), partial uniques `enrollment_grants_open_*_key` (schema), triggers `enrollment_grants_*` (SQL) |
+| One unrevoked credential per course (per user), per project run, per program enrollment | Partial uniques `credentials_one_per_*_key` (schema) |
+| One run per order item, and one unwithdrawn run per program enrollment and project | Partial uniques `project_instances_one_per_*_key` (schema) |
 | One active primary mentor per project run | Partial unique `mentor_assignments_one_active_primary_key` (schema) |
-| One terminal PASS or FAIL verdict per run for final review and for defense | Partial unique `project_reviews_one_terminal_verdict_key` (schema) |
-| One live refund per order item | Partial unique `refunds_open_per_order_item_key` (schema) |
+| One original PASS or FAIL verdict per run for final review and for defense; each review superseded and second-marked at most once | Partial unique `project_reviews_one_original_verdict_key`, uniques `project_reviews_superseded_once_key` and `project_reviews_second_marked_once_key` (schema) |
+| A review's decision matches its kind and status; a completed one is final | `project_reviews_*` CHECKs, triggers `project_reviews_guard` and `rubric_scores_guard` (SQL) |
+| One mentor fee per completed review | Partial unique `ledger_transactions_one_mentor_fee_per_review_key` (schema), `ledger_transactions_mentor_fee_has_review` (SQL) |
+| One live refund per order item. PROCESSED counts as live, because refunds are for whole items | Partial unique `refunds_open_per_order_item_key` (schema) |
+| The live refunds of a payment never exceed it | Trigger `refunds_within_paid_amount`, under the payment's row lock (SQL) |
+| A paid payout carries a bank reference, once per account, in the account's currency | `payouts_reference_present` (SQL), unique on `(accountId, providerRef)`, composite foreign key (schema) |
+| Gateway money says whether it is test or live | `*_mode_matches_provider` CHECKs (SQL) |
+| An order's total is its subtotal less discount, and an item's split adds up | `orders_total_adds_up`, `order_items_total_adds_up` (SQL) |
 | One payment row per provider order and per provider payment | Uniques on `(provider, providerOrderRef)` and `(provider, providerPaymentRef)` (schema) |
-| One tax invoice per payment, one credit note per refund | Partial uniques `invoices_tax_per_payment_key`, `invoices_credit_per_refund_key` (schema) |
+| One tax invoice per payment and per order, one credit note per refund | Partial uniques `invoices_tax_per_payment_key`, `invoices_tax_per_order_key`, `invoices_credit_per_refund_key` (schema) |
+| An invoice is for exactly one order, subscription or licence and matches its payment; its tax split matches the two states; once issued it only gains its payment and its PDF | `invoices_*` CHECKs, trigger `invoices_guard` (SQL) |
 | One active cart per signed-in user | Partial unique `carts_one_active_per_user_key` (schema) |
 | One live (trialing, active, past-due or paused) subscription per user | Partial unique `subscriptions_one_live_per_user_key` (schema) |
 | One active price per target, currency, region, interval and mentor level, NULLs counted as values | `prices_one_active_key` (schema, recreated `NULLS NOT DISTINCT` in SQL) |
@@ -168,11 +223,15 @@ Unique and partial-unique indexes on plain columns are declared in `prisma/schem
 | The target FK matches the item type on prices, cart items, order items, program items, licence consumptions and coupon scope items | `*_target_matches_*` CHECKs (SQL) |
 | A credential's source matches its kind | `credentials_source_matches_kind` (SQL) |
 | Exactly one parent or owner: submission files, payments, subscriptions, featured portfolio items | `*_exactly_one_*` CHECKs (SQL) |
-| An enrollment or project run granted by a purchase, subscription, licence or program carries that reference | `enrollments_source_has_reference`, `project_instances_source_has_reference` (SQL) |
+| A project run names exactly what its source is | `project_instances_reference_matches_source` (SQL) |
+| A live session has the target its purpose needs, ends after it starts, and has a web link when it is external | `live_sessions_*` CHECKs (SQL) |
+| A lesson with learner history cannot be deleted; the studio archives it (`archivedAt`) | `RESTRICT` from `lesson_progress`, quiz attempts and submissions (schema) |
+| Notices and consent answers are never changed; recording consent is per session | Triggers `notice_versions_immutable`, `consent_records_immutable`, `consent_records_session_matches_purpose` (SQL) |
 | A ledger account's owner matches its kind | `ledger_accounts_owner_matches_kind` (SQL) |
 | Money amounts are non-negative (refunds, ledger entries, payouts and licence draws strictly positive); basis points are 0 to 10000; cart quantities are positive; currency codes are three upper-case letters | `*_amounts_nonnegative`, `*_amount_positive`, `*_bps_range`, `cart_items_quantity_positive`, `*_currency_format` CHECKs (SQL) |
 | A ledger transaction balances, has two or more entries and stays in one currency | Deferred constraint triggers `ledger_txn_balanced`, `ledger_entry_balanced` (SQL) |
 | Ledger and audit rows are append-only; entries are written only in the database transaction that inserted their ledger transaction | Triggers `ledger_*_immutable`, `audit_logs_immutable`, `audit_log_changes_immutable`, `ledger_entries_open_transaction_only` (SQL) |
+| Tables whose rows are final also refuse `TRUNCATE` | Triggers `*_no_truncate` (SQL) |
 | A ledger account never changes owner, kind or currency and is never deleted | Trigger `ledger_accounts_identity_immutable` (SQL) |
 | A lesson belongs to a section of its own course, in its own organization | Composite foreign keys (schema) |
 | The Supabase Data API can read and write nothing | Row-level security on every table with no policies; `REVOKE` from `anon`, `authenticated` and `service_role`, including default privileges; function execution revoked from `PUBLIC`; every function pins `search_path` (SQL) |
@@ -201,7 +260,7 @@ request that first uses it.
 | Team, TeamMember, OrganizationRole, Member, Better Auth `organization` and `invitation`, Tenant | Better Auth's organization plugin is removed; Organization, Membership and Invitation replace them | Replaced |
 | SsoProvider | The half-built SSO registration is removed | old#97 (enterprise SSO, OIDC) |
 | PayoutAccount (was `Tenant.payoutDetails` JSON), MentorAvailabilityWindow (was `MentorProfile.availability` JSON) | No writer yet; a table is added in the pull request that first writes it | First-payout KYC work; mentor onboarding |
-| PlatformConfig | Untyped key-value JSON | Replaced by `PlatformSettings` and `ProjectTierSetting` |
+| PlatformConfig | Untyped key-value JSON | Replaced by `PlatformSettings`, `ProjectTierSetting` and `MentorFeeRate` |
 
 Columns with no reader were dropped too: tenant subdomain and custom domain, SEO JSON, trailer
 video, held-out evaluation config, partner tenant, AI review metadata, cached rating and purchase

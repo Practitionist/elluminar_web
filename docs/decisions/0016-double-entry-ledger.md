@@ -1,6 +1,6 @@
 # ADR 0016: A double-entry ledger enforced by the database
 
-- **Status**: Accepted on 2026-11-11 by the owner. Landed with the schema rewrite. Amends [0006](0006-payment-state-machine.md).
+- **Status**: Accepted on 2026-11-11 by the owner. Landed with the schema rewrite. Amends [0006](0006-payment-state-machine.md). The mentor-fee posting is amended by [0019](0019-mentor-fee-per-review.md).
 - **Date**: 2026-11-11
 - **Author**: Platform engineering
 - **Related**: [Commerce and ledger](../start-here/04-commerce-and-ledger.md), [Data model](../start-here/02-data-model.md), [0014](0014-single-file-schema-rewrite.md)

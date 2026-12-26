@@ -2,7 +2,7 @@
 title: Commerce and ledger
 type: explanation
 status: live
-last-reviewed: 2026-11-12
+last-reviewed: 2026-12-26
 ---
 
 # Commerce and ledger
@@ -22,7 +22,9 @@ Every number in the worked example below is invented for illustration.
 | Fulfilment (enrolments, project instances, ledger, invoice) | `src/lib/commerce/fulfillment.ts` |
 | The ledger: posting, accounts, balances, invoice numbers | `src/lib/commerce/ledger.ts` |
 | The chart of accounts, posting recipes and idempotency keys | `src/lib/commerce/ledger-recipes.ts` |
-| GST split and invoice amounts | `src/lib/commerce/gst.ts` |
+| Tax invoices and credit notes | `src/lib/commerce/invoices.ts`, `src/lib/commerce/gst.ts` |
+| Course access: who holds it, from what, until when | `src/lib/learning/access-grants.ts` |
+| Cohort seats and coupon uses under a lock | `src/lib/commerce/reservations.ts` |
 | Razorpay adapter behind `PaymentProvider` | `src/lib/payments/` |
 | Razorpay webhook and event processing | `src/app/api/webhooks/razorpay/route.ts`, `src/lib/commerce/razorpay-events.ts` |
 | Refunds | `src/actions/refunds.ts`, `src/lib/commerce/refunds.ts` |
@@ -31,7 +33,7 @@ Every number in the worked example below is invented for illustration.
 | Entitlements | `src/lib/commerce/entitlements.ts` |
 | Enterprise licences, seats, credit pools | `src/actions/license.ts`, `src/actions/roster.ts`, `src/lib/enterprise/` |
 | Credit-pool redemption | `src/lib/enterprise/credit.ts` |
-| Mentor fee at a passed project | `src/actions/project-work.ts` |
+| Mentor fee per completed review | `src/lib/commerce/mentor-fees.ts` |
 | Payouts (manual) | `src/actions/ops.ts` |
 
 ## Money rules
@@ -48,24 +50,23 @@ Every number in the worked example below is invented for illustration.
 
 ## Where the commercial values live
 
-Two tables hold every business value that changes without a code change. Both are seeded; the
+Three tables hold every business value that changes without a code change. All are seeded; the
 values themselves are kept in Notion (Elluminar / Business Model & Pricing).
 
 - `PlatformSettings` is exactly one row (a `CHECK (id = 1)` in the migration). It holds the GST
-  rate, the default commission, a Pro-plan commission, the default mentor payout share, whether
-  prices include tax, the default refund window and a refund consumption cap, all in basis
-  points or days. `getPlatformSettings` throws if the row is missing, so a money path never
-  guesses a rate. Today the code reads `gstRateBps`, `defaultCommissionBps` and
-  `defaultMentorPayoutBps`; the Pro commission, the tax-inclusive flag, the default refund window
-  and the consumption cap are stored but no code reads them yet (the 30 percent course
-  consumption rule in `requestRefund` is written into the action).
-- `ProjectTierSetting` is one row per project tier: the share of a project's taxable revenue
-  attributable to mentor time (`mentorAttributableBps`) and the review SLA.
+  rate, the default commission, a Pro-plan commission, whether prices include tax, the default
+  refund window and a refund consumption cap, in basis points or days, and the platform's own GST
+  registration (legal name, GSTIN, state), which may be empty. `getPlatformSettings` throws if the
+  row is missing, so a money path never guesses a rate. Today the code reads `gstRateBps`,
+  `defaultCommissionBps` and the registration; the Pro commission, the tax-inclusive flag, the
+  default refund window and the consumption cap are stored but no code reads them yet (the 30
+  percent course consumption rule in `requestRefund` is written into the action).
+- `ProjectTierSetting` is one row per project tier: the review SLA.
+- `MentorFeeRate` is one row per tier and review kind: what a mentor earns for one completed review.
 
-Commission has three levels. `Organization.commissionBps` overrides it per organisation (the
-migration limits it to 0..10000); otherwise `PlatformSettings.defaultCommissionBps` applies. The
-mentor share of one assignment is `MentorAssignment.payoutBpsOverride`, else
-`MentorProfile.payoutBps`, else `PlatformSettings.defaultMentorPayoutBps`. The seed reads its
+Commission has two levels. `Organization.commissionBps` overrides it per organisation (the
+migration limits it to 0..10000); otherwise `PlatformSettings.defaultCommissionBps` applies. A mentor's
+fees are copied from `MentorFeeRate` to `MentorAssignment` when the mentor is assigned. The seed reads its
 commission values from `SEED_*` environment variables and fails without them
 ([`prisma/AGENTS.md`](../../prisma/AGENTS.md)); the old untyped `PlatformConfig` table no longer
 exists.
@@ -137,7 +138,7 @@ Each row is a recipe in `src/lib/commerce/ledger-recipes.ts`. Keys come from `le
 | Subscription charge (`subscription.charged`) | SUBSCRIPTION_SALE | `subscription-sale:<paymentId>` | Dr GATEWAY_CLEARING amount; Cr TAX_PAYABLE tax; Cr PLATFORM_REVENUE taxable (`platformChargeRecipe`) |
 | Licence payment recorded (`recordLicensePayment`) | SALE | `license-payment:<paymentId>` | Same as a subscription charge |
 | Credit-pool redemption (`redeemFromCreditPool`) | SALE | `pool-redemption:<consumptionId>` | Dr PLATFORM_REVENUE seller earnings; Cr seller EARNINGS_PAYABLE seller earnings |
-| Project passed (final verdict) | MENTOR_FEE | `mentor-fee:<projectInstanceId>` | Dr seller EARNINGS_PAYABLE (PLATFORM_REVENUE if the platform sold it) mentor fee; Cr mentor EARNINGS_PAYABLE mentor fee |
+| Review completed, whatever its decision (`postMentorFee`) | MENTOR_FEE | `mentor-fee:<projectReviewId>` | Dr PLATFORM_REVENUE fee; Cr mentor EARNINGS_PAYABLE fee |
 | Payout recorded (`recordPayout`) | PAYOUT | `payout:<payoutId>` | Dr EARNINGS_PAYABLE amount; Cr GATEWAY_CLEARING amount |
 
 `MENTOR_FEE_REVERSAL`, `PAYOUT_REVERSAL` and `ADJUSTMENT` exist in the `LedgerTransactionKind`
@@ -164,16 +165,15 @@ creator organisation for a tax-inclusive price of Rs 1,180.00.
    | **Total** | **118000** | **118000** |
 
    Replaying the webhook posts nothing: `sale:<orderItemId>` is already used.
-3. Suppose instead the item were a project, and the invented tier setting attributes 40 percent
-   of the taxable amount to mentor time and the mentor's share is 30 percent. When the mentor
-   passes it, the fee is 30 percent of 40 percent of 100000, which is 12000 paise. MENTOR_FEE
-   posts Dr organisation EARNINGS_PAYABLE 12000, Cr mentor EARNINGS_PAYABLE 12000. The
-   organisation is now owed 77000 paise.
+3. Suppose instead the item were a project whose invented fee for a final review is Rs 120.00. When
+   the mentor completes that review, whether the learner passes or fails, MENTOR_FEE posts
+   Dr platform PLATFORM_REVENUE 12000, Cr mentor EARNINGS_PAYABLE 12000. The organisation is still
+   owed 89000 paise.
 4. An admin records a payout for the organisation. `recordPayout` takes the account's row lock
    with `SELECT ... FOR UPDATE`, sums the account's entries inside the same transaction and
-   refuses any amount above that sum: 77000 paise is accepted and 77001 is not. A second payout
+   refuses any amount above that sum: 89000 paise is accepted and 89001 is not. A second payout
    from the same account waits for the first to commit, so it sees the reduced balance. The
-   PAYOUT posts Dr EARNINGS_PAYABLE 77000, Cr GATEWAY_CLEARING 77000.
+   PAYOUT posts Dr EARNINGS_PAYABLE 89000, Cr GATEWAY_CLEARING 89000.
 5. If the course sale in step 2 is refunded, `refundRecipe` posts the step 2 table with debits
    and credits swapped, and the seller's account is reduced by the same 89000 paise.
 
@@ -182,10 +182,20 @@ creator organisation for a tax-inclusive price of Rs 1,180.00.
 `nextInvoiceNumber` is the only source of tax-invoice (`INV`) and credit-note (`CN`) numbers: it
 increments the series row, taking its lock, and returns `INV-<year>-<six digits>`. The two
 `InvoiceSeries` rows are inserted by the migration, so a fresh database can issue invoices; a
-missing series throws rather than reuse a number. `src/lib/commerce/gst.ts` splits tax into CGST
-and SGST (odd paise to SGST) for an intra-state supply, or IGST when both state codes are known
-and differ, and builds invoice lines. Fulfilment issues the tax invoice and `finalizeRefund`
-issues the credit note, both inside their transactions.
+missing series throws rather than reuse a number.
+
+`issueTaxInvoice` (`src/lib/commerce/invoices.ts`) issues one for a paid order, a subscription charge
+or a licence payment, or for an order or contract before it is paid, in which case the later payment is
+attached to it. `src/lib/commerce/gst.ts` splits the tax: CGST and SGST when the buyer's state is the
+supplier's (odd paise to SGST), IGST when it is not.
+
+**Nothing is guessed.** When the platform's registration or the buyer's state is not on record, no
+invoice is issued. The sale completes and the gap is reported to Sentry. Checkout and subscribe accept
+a state or a GSTIN, but no screen asks for them yet, so today no sale is invoiced. A credit note copies
+the parties and states of the invoice it corrects, and a sale that was never invoiced gets none.
+
+An issued invoice is final: a trigger lets it gain its payment and its PDF, once each, and refuses any
+other change.
 
 ## Payment state machine
 
@@ -193,6 +203,12 @@ issues the credit note, both inside their transactions.
 its provider order reference once Razorpay returns. `(provider, providerOrderRef)` is unique,
 and a CHECK (`payments_exactly_one_target`) says a payment belongs to exactly one of an order, a
 subscription or a licence.
+
+**Test and live money never mix.** A payment, a subscription and a webhook event each store the
+provider account they belong to (`mode`), read from the key id by `PaymentProvider.mode()`. All
+environments may share one database, so this matters: a capture from one account cannot pay for an order
+of the other (`PaymentModeMismatchError`, a permanent failure), the sweeper handles only its own
+account's events, refunds and orders, and a refund cannot be approved with the wrong keys.
 
 **The order is never taken from caller input.** Both entry points resolve it from the Payment
 row:
@@ -219,23 +235,26 @@ row:
    and route it to refund.
 4. Mark the Payment captured with its provider payment reference.
 5. For each item, move `fulfillmentStatus` from PENDING to FULFILLED by compare-and-swap, grant
-   access, and post the SALE entries.
-6. Issue the invoice, convert the cart, create the notification. Send email after commit.
+   access (`grantCourseAccess`) or create the project run, and post the SALE entries.
+6. Issue the invoice if it can be, convert the cart, create the notification. Send email after commit.
 
 The row lock taken by step 2 decides between the webhook and the browser: the second caller
 waits, sees the status has changed and gets zero rows. Both return success.
 
 **Refunds.** Whole items only. `requestRefund` always asks for the item's full `totalMinor`, and
 a partial unique index (`refunds_open_per_order_item_key`) allows one refund per order item in
-REQUESTED, APPROVED, PROCESSING or PROCESSED. The admin decision is a compare-and-swap
+REQUESTED, APPROVED, PROCESSING or PROCESSED. PROCESSED is in the list on purpose: a refunded item has
+nothing left to refund. A trigger also keeps the live refunds of a payment within what was paid. The
+admin decision is a compare-and-swap
 `REQUESTED -> PROCESSING`. Then `executeRefund` asks Razorpay whether it already holds a refund
 for this id and adopts it if so; otherwise it calls Razorpay with an idempotency key derived from
 the refund id. A definite rejection moves it to FAILED; a timeout, a 5xx or a 409 "still in
 progress" leaves it in PROCESSING. A 409 "different request with the same idempotency key has
 already been processed" is a rejection, but only after one more lookup finds no refund to adopt
 (`refundFailureVerdict` in `src/lib/payments/razorpay.ts`, `executeRefund`). One idempotent
-`finalizeRefund` starts with a compare-and-swap from PROCESSING and, in one transaction, revokes
-access, posts the REFUND reversal, restates the order, issues the credit note and notifies. It
+`finalizeRefund` starts with a compare-and-swap from PROCESSING and, in one transaction, revokes the
+access this purchase gave (and no other), revokes a certificate earned only through it, posts the REFUND
+reversal, restates the order, issues the credit note and notifies. It
 is called from the action, from the `refund.processed` webhook and from the sweeper. If the
 refund's amount is not the item's total, `finalizeRefund` throws instead of posting a partial
 reversal.
@@ -258,27 +277,41 @@ COURSE, PROJECT, PLAN, ORGANIZATION; a CHECK makes exactly the matching column n
 `resolveCartPricing` turns them into three filters and `computeCartTotals` (`totals.ts`) applies
 a coupon only to lines that pass all of them: item types, target ids, and seller organisations.
 `Coupon.organizationId` is the authority for an organisation's own coupon: it fixes the seller
-filter, and its scope rows can only narrow, never widen it. Redemptions count only orders in a
-paid status, so abandoned checkouts do not consume caps.
+filter, and its scope rows can only narrow, never widen it.
+
+**Seats and coupon uses are held by unpaid orders.** Checkout locks the coupon and each cohort, counts,
+and creates the order in one transaction (`src/lib/commerce/reservations.ts`). An order counts against
+both for 30 minutes (`Order.expiresAt`), so opening many checkouts multiplies neither, and two people
+cannot both take the last seat. Expiry frees the hold without a job; a refunded seat is free at once.
+A person's own hold does not block them for a seat. For a coupon it does, so paying again for the same
+cart returns the same order. A coupon that cannot be applied stops the checkout instead of charging the
+full price. An order paid after its hold expired is honoured, because the money has arrived, and
+reported if that oversells.
 
 **Payouts, credit pools and licences.** `recordPayout` (`src/actions/ops.ts`) pays only an
 EARNINGS_PAYABLE account of an organisation or mentor. It locks the account row, sums its
 entries, refuses an amount above the sum, then creates the `Payout` (PAID, MANUAL) and posts the
-PAYOUT in the same transaction. `redeemFromCreditPool` locks the licence row, sums the pool's
-consumption against its value at the current catalogue price, creates the consumption, grants
-the enrolment or project instance, and posts the redemption so the seller earns what a retail
-sale would pay. A manual licence payment requires a reference so a double submit is rejected by
-the unique index, and is refused on a CANCELLED or EXPIRED licence: its first statement is a
-compare-and-swap that accepts DRAFT (and activates it) or ACTIVE. Pilot activation is a
-compare-and-swap from DRAFT. Seats enrol into a programme cohort only when they sit on an active
-PROGRAM licence for that programme (`bulkEnrollSeats`).
+PAYOUT in the same transaction. The bank reference is required and unique per account, so one transfer
+cannot be recorded twice.
 
-**Mentor fee.** On a PASS verdict, `src/actions/project-work.ts` computes the fee from the order
-item's taxable amount, `ProjectTierSetting.mentorAttributableBps` and the mentor's payout share
-(above), and posts MENTOR_FEE in the same transaction that moves the instance to PASSED by
-compare-and-swap. The unique key `mentor-fee:<projectInstanceId>` and the one-terminal-verdict
-index mean a second verdict cannot pay twice. A project not bought through an order (a licence or
-programme grant) pays no fee.
+`redeemFromCreditPool` locks the licence row and compares the current catalogue price with what is left:
+**captured payments for the licence, plus an allowance staff set with a reason, less what was spent**.
+The contract value the buyer typed is never spendable. It then creates the consumption, grants the course
+or starts the project run, and posts the redemption so the seller earns what a retail sale would pay.
+
+A licence activates in one of two ways. Staff confirm what the contract is worth
+(`confirmLicenseValue`), and `recordLicensePayment` activates it once the captured payments reach that
+value; a part payment does not. Or staff activate it early with a reason (`activateLicense`), which is
+kept on the licence and in the audit log. Both need an approved organisation. A manual licence payment
+requires a reference, so a double submit is rejected by the unique index, and is refused on a CANCELLED
+or EXPIRED licence. Seats enrol into a programme cohort only when they sit on an active PROGRAM licence
+for that programme, and within the cohort's capacity, counted under its row lock (`bulkEnrollSeats`).
+
+**Mentor fee.** Each completed review pays its mentor a fixed fee, whatever the verdict and whoever paid
+for the project ([ADR 0019](../decisions/0019-mentor-fee-per-review.md)). `postMentorFee` posts it in the
+transaction that completes the review, at the rate copied to the assignment. Assigning a mentor fails
+with a message when a rate the project needs is missing: checkpoint and final always, and defense unless
+the project is a Sprint without one.
 
 **Recovery.** A sweeper (`/api/cron/sweep`) retries failed webhook events, finishes refunds left
 in PROCESSING, and asks Razorpay about orders about to expire
