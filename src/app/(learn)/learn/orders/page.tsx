@@ -1,4 +1,4 @@
-import { Pill, type PillTone } from "@/components/shared";
+import { InvoiceLinks, Pill, type PillTone } from "@/components/shared";
 import { requireUser } from "@/lib/auth/session";
 import { PROJECT_REFUND_SHORT } from "@/lib/commerce/refund-terms";
 import { db } from "@/lib/db";
@@ -35,6 +35,10 @@ export default async function OrdersPage() {
     where: { userId: session.user.id, status: { not: "DRAFT" } },
     orderBy: { createdAt: "desc" },
     include: {
+      invoices: {
+        orderBy: { issuedAt: "asc" },
+        select: { id: true, number: true, kind: true },
+      },
       items: {
         include: {
           refunds: { orderBy: { createdAt: "desc" } },
@@ -79,6 +83,11 @@ export default async function OrdersPage() {
               </span>
             </div>
           </div>
+          {order.invoices.length > 0 && (
+            <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
+              <InvoiceLinks invoices={order.invoices} />
+            </div>
+          )}
           <div className="mt-3 space-y-2">
             {order.items.map((item) => {
               const openRefund = item.refunds.find((r) =>

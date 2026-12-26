@@ -109,10 +109,12 @@ export default async function CartPage() {
                   </span>
                 </div>
               )}
-              <div className="flex justify-between text-xs text-muted-foreground">
-                <span>Includes GST</span>
-                <span>{formatMoney(pricing.taxMinor)}</span>
-              </div>
+              {pricing.taxMinor > 0n && (
+                <div className="flex justify-between text-xs text-muted-foreground">
+                  <span>Includes GST</span>
+                  <span>{formatMoney(pricing.taxMinor)}</span>
+                </div>
+              )}
               <div className="flex items-baseline justify-between border-t border-border pt-3">
                 <span className="font-display text-lg font-medium">Total</span>
                 <span className="font-display text-lg font-medium">
