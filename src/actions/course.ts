@@ -479,10 +479,7 @@ export const reviewCourse = adminActionClient
         action: `course.review.${parsedInput.decision.toLowerCase()}`,
         entityType: "Course",
         entityId: course.id,
-        changes: [
-          { field: "status", before: course.status, after: parsedInput.decision },
-          ...(parsedInput.note ? [{ field: "note", after: parsedInput.note }] : []),
-        ],
+        changes: [{ field: "status", before: course.status, after: parsedInput.decision }],
       });
     });
     revalidatePath("/admin/moderation");

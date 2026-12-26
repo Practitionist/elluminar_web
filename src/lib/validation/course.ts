@@ -127,7 +127,6 @@ export const submitCourseForReviewSchema = courseIdInput;
 export const reviewCourseSchema = z.object({
   courseId: z.uuid(),
   decision: z.enum(["PUBLISHED", "DRAFT"]),
-  note: z.string().max(1000).optional(),
 });
 
 // Quiz authoring
