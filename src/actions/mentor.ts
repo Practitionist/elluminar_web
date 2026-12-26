@@ -6,6 +6,7 @@ import { z } from "zod";
 import type { Prisma } from "@/generated/prisma/client";
 import { writeAudit } from "@/lib/audit";
 import { db } from "@/lib/db";
+import { lockLicenses } from "@/lib/enterprise/fanout";
 import { formatIstDate, formatIstDateTime } from "@/lib/ist";
 import {
   KICKOFF_CANCELLED,
@@ -24,6 +25,7 @@ import {
 } from "@/lib/learning/mentor-assignments";
 import {
   DAY_MS,
+  dueDateAfterReopening,
   endRunWork,
   hasOpenRefund,
   isStartedRun,
@@ -38,9 +40,9 @@ import {
   vacantSince,
 } from "@/lib/learning/project-runs";
 import {
-  grantedReviewRounds,
+  loadRunProgress,
   REVIEW_ROUND_GRANTED,
-  reviewRounds,
+  stepsOutOfReviews,
 } from "@/lib/learning/review-rounds";
 import { ActionError, adminActionClient, authActionClient } from "@/lib/safe-action";
 import { mentorChangeReasonSchema } from "@/lib/validation/mentor";
@@ -707,64 +709,154 @@ export const withdrawInstance = adminActionClient
   });
 
 /**
- * Staff allow one more attempt at a milestone that has used every review in the price. The platform
- * pays the mentor for it, so it is a decision a person makes and the audit log keeps.
+ * Staff allow one more paid review than the project includes: for a step whose reviews are used up, or
+ * for another final marking after a FAIL, which puts the run back in progress. The platform pays the
+ * mentor for it, so it is a decision a person makes and the audit log keeps.
  */
 export const grantReviewRound = adminActionClient
-  .inputSchema(z.object({ projectInstanceId: z.uuid(), milestoneId: z.uuid() }))
+  .inputSchema(
+    z.object({
+      projectInstanceId: z.uuid(),
+      /** How many were allowed on top when staff decided, so two decisions at once allow one. */
+      extraReviews: z.number().int().min(0),
+      /** After a FAIL: open the run without its mentor, so staff can assign another (`replaceMentor`). */
+      findNewMentor: z.boolean().default(false),
+    }),
+  )
   .action(async ({ parsedInput, ctx }) => {
-    const { projectInstanceId, milestoneId } = parsedInput;
+    const { projectInstanceId } = parsedInput;
+    const actorUserId = ctx.session.user.id;
+    const now = new Date();
+    const paidBy = await db.projectInstance.findUnique({
+      where: { id: projectInstanceId },
+      select: {
+        orgLicenseId: true,
+        orderItemId: true,
+        mentorAssignments: {
+          where: { role: "PRIMARY", unassignedAt: null },
+          select: { mentorProfileId: true },
+        },
+      },
+    });
+    const mentorProfileId = paidBy?.mentorAssignments[0]?.mentorProfileId;
     await db.$transaction(async (tx) => {
+      if (paidBy?.orgLicenseId) await lockLicenses(tx, [paidBy.orgLicenseId]);
+      if (paidBy?.orderItemId) {
+        // `reverseOrderItem` changes the item before the run, so a sale taken back is seen here.
+        await tx.$queryRaw`SELECT "id" FROM "order_items" WHERE "id" = ${paidBy.orderItemId}::uuid FOR SHARE`;
+      }
+      const mentor = mentorProfileId ? await lockMentor(tx, mentorProfileId) : null;
       await lockRun(tx, projectInstanceId);
       const run = await tx.projectInstance.findUnique({
         where: { id: projectInstanceId },
-        select: {
-          userId: true,
-          organizationId: true,
-          orderItemId: true,
-          status: true,
+        include: {
           project: { select: { title: true } },
-          milestoneSubmissions: {
-            where: { milestoneId },
-            orderBy: { attemptNo: "desc" },
-            select: { id: true, attemptNo: true, status: true, milestone: { select: { title: true } } },
-          },
+          orderItem: { select: { fulfillmentStatus: true } },
+          orgLicense: { select: { status: true, endsAt: true } },
+          programEnrollment: { select: { status: true, licenseSeat: { select: { status: true } } } },
         },
       });
-      if (!run || !isStartedRun(run.status)) {
-        throw new ActionError("Only a project in progress can get another review.");
+      const failed = run?.status === "FAILED";
+      if (!run || !(failed || isStartedRun(run.status))) {
+        throw new ActionError(
+          "Only a project in progress, or one that did not pass, can get another review.",
+        );
+      }
+      if (run.extraReviews !== parsedInput.extraReviews) {
+        throw new ActionError("Another review was allowed meanwhile. Reload the page.");
       }
       if (await hasOpenRefund(tx, run.orderItemId)) {
         throw new ActionError("The student has a refund open for this project. Decide it first.");
       }
-      const attempts = run.milestoneSubmissions;
-      const granted = await grantedReviewRounds(
-        tx,
-        attempts.map((a) => a.id),
-      );
-      const { used, allowed, exhausted } = reviewRounds(attempts, granted);
-      const last = attempts[0];
-      if (!last || !exhausted) {
-        throw new ActionError("This milestone still has a review left, or is already approved.");
+      const { steps, plan } = await loadRunProgress(tx, run);
+      if (failed) {
+        // A finished run outlives what paid for it; one in progress does not.
+        const seat = run.programEnrollment?.licenseSeat;
+        const ended =
+          run.orderItem?.fulfillmentStatus === "REFUNDED" ||
+          run.programEnrollment?.status === "DROPPED" ||
+          (seat && seat.status !== "ACTIVATED") ||
+          (run.orgLicense && (run.orgLicense.status !== "ACTIVE" || run.orgLicense.endsAt <= now));
+        if (ended) {
+          throw new ActionError(
+            "What paid for this project was refunded or has ended, so it can't be opened again.",
+          );
+        }
+        // A finished run takes no place, so opening it again needs a free one, as an assignment does.
+        if (
+          mentor?.profile.status === "ACTIVE" &&
+          !parsedInput.findNewMentor &&
+          mentor.activeRuns >= mentor.profile.maxActiveInstances
+        ) {
+          throw new ActionError(
+            `This project's mentor is full (${mentor.activeRuns} of ${mentor.profile.maxActiveInstances} projects). Choose “Allow, with another mentor” and then assign one, or try again when they have a free place.`,
+          );
+        }
+      } else if (stepsOutOfReviews(steps, plan).length === 0) {
+        throw new ActionError("No step is waiting for another review.");
+      }
+
+      const reopenedDueAt = dueDateAfterReopening(run, now);
+      const allowed = await tx.projectInstance.updateMany({
+        where: { id: run.id, status: run.status, extraReviews: run.extraReviews },
+        data: {
+          extraReviews: run.extraReviews + 1,
+          ...(failed
+            ? {
+                status: "CHANGES_REQUESTED",
+                completedAt: null,
+                finalScoreBps: null,
+                dueAt: reopenedDueAt,
+              }
+            : {}),
+        },
+      });
+      if (allowed.count !== 1) {
+        throw new ActionError("The project changed meanwhile. Reload and retry.");
+      }
+      if (failed) {
+        // The work did not pass, so it has to be handed in again before it can be marked again.
+        await tx.milestoneSubmission.updateMany({
+          where: {
+            id: { in: steps.flatMap((s) => (s.isReviewCheckpoint && s.latest ? [s.latest.id] : [])) },
+          },
+          data: { status: "CHANGES_REQUESTED" },
+        });
+        const suspended = mentor?.profile.status !== "ACTIVE";
+        if (mentorProfileId && (suspended || parsedInput.findNewMentor)) {
+          await startVacancy(tx, {
+            projectInstanceId,
+            mentorProfileId,
+            reason: suspended ? "SUSPENDED" : "OTHER",
+            actorUserId,
+            now,
+          });
+        }
       }
       await writeAudit(tx, {
-        actorUserId: ctx.session.user.id,
+        actorUserId,
         actorKind: "ADMIN",
         organizationId: run.organizationId,
         action: REVIEW_ROUND_GRANTED,
-        entityType: "MilestoneSubmission",
-        entityId: last.id,
+        entityType: "ProjectInstance",
+        entityId: run.id,
         changes: [
-          { field: "attemptsAllowed", before: String(allowed), after: String(allowed + 1) },
-          { field: "projectInstanceId", after: projectInstanceId },
+          {
+            field: "reviewsAllowed",
+            before: String(plan.allowed),
+            after: String(plan.allowed + 1),
+          },
+          ...(failed ? [{ field: "status", before: run.status, after: "CHANGES_REQUESTED" }] : []),
         ],
       });
       await tx.notification.create({
         data: {
           userId: run.userId,
           category: "PROJECT",
-          title: "You have one more attempt",
-          body: `You can hand in “${last.milestone.title}” of “${run.project.title}” again. This is attempt ${used + 1}.`,
+          title: "You have one more mentor review",
+          body: failed
+            ? `“${run.project.title}” is open again. Fix the work, hand in the steps your mentor reviews, and your mentor will mark it once more. It is now due on ${formatIstDate(reopenedDueAt)}.`
+            : `You can hand in a step of “${run.project.title}” for one more review.`,
           actionUrl: `/learn/projects/${projectInstanceId}`,
         },
       });

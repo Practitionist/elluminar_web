@@ -9,10 +9,12 @@ import { kickoffEvent } from "@/lib/calendar";
 import { db } from "@/lib/db";
 import { formatIstDate, formatIstDateTime } from "@/lib/ist";
 import { workNotOpenReason } from "@/lib/learning/project-runs";
-import { grantedReviewRounds, reviewRounds } from "@/lib/learning/review-rounds";
+import { isStepDone, loadRunProgress } from "@/lib/learning/review-rounds";
 import { FREE_MEET_HINT } from "@/lib/meeting-link";
 import { getSignedReadUrl, isStorageConfigured } from "@/lib/storage";
 import { parseUuidParam } from "@/lib/route-params";
+
+import { MarkingGuide } from "@/components/shared/marking-guide";
 
 import { FinalizeForm, ReviewForm } from "./review-forms";
 
@@ -42,21 +44,20 @@ export default async function MentorInstancePage({
     where: { id: instanceId },
     include: {
       user: { select: { name: true, email: true } },
-      project: {
+      project: true,
+      rubric: {
         include: {
-          milestones: { orderBy: { position: "asc" } },
-          rubric: { include: { criteria: { orderBy: { position: "asc" } } } },
-        },
-      },
-      milestoneSubmissions: { orderBy: { submittedAt: "desc" } },
-      projectReviews: {
-        orderBy: { createdAt: "desc" },
-        include: {
-          milestoneSubmission: {
-            include: { files: { include: { mediaAsset: { select: { filename: true } } } } },
+          criteria: {
+            orderBy: { position: "asc" },
+            include: { levels: { orderBy: { position: "asc" } } },
           },
         },
       },
+      milestoneSubmissions: {
+        orderBy: { submittedAt: "desc" },
+        include: { files: { include: { mediaAsset: { select: { filename: true } } } } },
+      },
+      projectReviews: { orderBy: { createdAt: "desc" } },
     },
   });
   if (!instance) notFound();
@@ -64,28 +65,21 @@ export default async function MentorInstancePage({
   const pendingReviews = instance.projectReviews.filter(
     (r) => r.status === "PENDING" || r.status === "IN_PROGRESS",
   );
-  const milestoneById = new Map(instance.project.milestones.map((m) => [m.id, m]));
+  const { steps, plan } = await loadRunProgress(db, instance);
+  const milestoneById = new Map(steps.map((m) => [m.id, m]));
+  const submissionById = new Map(instance.milestoneSubmissions.map((s) => [s.id, s]));
   const finalized = ["PASSED", "FAILED", "REFUNDED", "WITHDRAWN"].includes(instance.status);
 
   const notOpen = workNotOpenReason(instance, new Date());
-  const granted = await grantedReviewRounds(
-    db,
-    instance.milestoneSubmissions.map((s) => s.id),
-  );
-  const roundsOf = (milestoneId: string) =>
-    reviewRounds(
-      instance.milestoneSubmissions.filter((s) => s.milestoneId === milestoneId),
-      granted,
-    );
-  const exhausted = instance.project.milestones.filter((m) => roundsOf(m.id).exhausted);
+  const stepsLeft = steps.filter((s) => !isStepDone(s)).map((s) => s.title);
 
   const storageReady = isStorageConfigured();
   // Signed URLs must be resolved before render — JSX callbacks can't await.
-  // Bounded by the number of pending reviews, so never an unbounded fan-out.
+  // Bounded by the number of steps, so never an unbounded fan-out.
   const fileLinks = new Map(
     await Promise.all(
-      pendingReviews.map(async (r) => {
-        const sub = r.milestoneSubmission;
+      steps.map(async (step) => {
+        const sub = step.latest ? submissionById.get(step.latest.id) : null;
         const links = sub
           ? await Promise.all(
               sub.files.map(async (f) => ({
@@ -97,7 +91,7 @@ export default async function MentorInstancePage({
               })),
             )
           : [];
-        return [r.id, links] as const;
+        return [step.latest?.id, links] as const;
       }),
     ),
   );
@@ -135,67 +129,27 @@ export default async function MentorInstancePage({
       </div>
 
       {pendingReviews.map((review) => {
-        const submission = review.milestoneSubmission;
+        const submission = review.milestoneSubmissionId
+          ? submissionById.get(review.milestoneSubmissionId)
+          : null;
         const milestone = submission ? milestoneById.get(submission.milestoneId) : null;
         if (!submission || !milestone) return null;
-        const rounds = roundsOf(milestone.id);
         return (
           <Card key={review.id} className="border-primary/50">
             <CardHeader>
               <CardTitle className="text-base">
                 Awaiting review: {milestone.title}{" "}
                 <span className="font-normal text-muted-foreground">
-                  (attempt {submission.attemptNo} of {rounds.allowed})
+                  (review {plan.used} of {plan.allowed})
                 </span>
               </CardTitle>
             </CardHeader>
             <CardContent className="space-y-4">
-              <div className="space-y-1 text-sm">
-                {submission.repoUrl && (
-                  <p>
-                    Repo:{" "}
-                    <a href={submission.repoUrl} target="_blank" rel="noreferrer" className="underline">
-                      {submission.repoUrl}
-                    </a>
-                  </p>
-                )}
-                {submission.artifactUrl && (
-                  <p>
-                    Artifact:{" "}
-                    <a href={submission.artifactUrl} target="_blank" rel="noreferrer" className="underline">
-                      {submission.artifactUrl}
-                    </a>
-                  </p>
-                )}
-                <p className="whitespace-pre-line text-muted-foreground">
-                  {submission.notes || "No notes."}
-                </p>
-                {(fileLinks.get(review.id) ?? []).length > 0 && (
-                  <div className="flex flex-wrap gap-2 pt-1">
-                    {(fileLinks.get(review.id) ?? []).map((f) =>
-                      f.url ? (
-                        <a
-                          key={f.id}
-                          href={f.url}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="rounded-full border border-border px-3 py-1 text-xs font-semibold hover:bg-muted"
-                        >
-                          ⬇ {f.filename}
-                        </a>
-                      ) : (
-                        <span key={f.id} className="text-xs text-muted-foreground">
-                          {f.filename} (storage not configured)
-                        </span>
-                      ),
-                    )}
-                  </div>
-                )}
-              </div>
-              {submission.attemptNo >= rounds.allowed ? (
+              <SubmittedWork submission={submission} files={fileLinks.get(submission.id) ?? []} />
+              {!plan.canReview(milestone.id) ? (
                 <p className="text-sm">
-                  This is the student&apos;s last attempt at this milestone. If you request changes,
-                  they can&apos;t hand it in again unless our team allows one more.
+                  This is the last review of this step. If you request changes, the student fixes the
+                  work and hands it in again, and you judge it in the final marking.
                 </p>
               ) : null}
               {notOpen ? (
@@ -203,7 +157,7 @@ export default async function MentorInstancePage({
               ) : (
                 <ReviewForm
                   projectReviewId={review.id}
-                  criteria={instance.project.rubric.criteria.map((c) => ({
+                  criteria={instance.rubric.criteria.map((c) => ({
                     id: c.id,
                     name: c.name,
                     weightPct: c.weightBps / 100,
@@ -214,6 +168,57 @@ export default async function MentorInstancePage({
           </Card>
         );
       })}
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">Steps</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-2 text-sm">
+          <p className="text-muted-foreground">
+            Mentor reviews used: {plan.used} of {plan.allowed}. The last one is always the final
+            marking. You are not asked to review the steps the student checks alone.
+          </p>
+          {steps.map((step, i) => {
+            const work =
+              step.latest?.status === "SUBMITTED" ? submissionById.get(step.latest.id) : null;
+            return (
+              <div key={step.id} className="space-y-2 rounded-md border px-3 py-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-medium">
+                    {i + 1}. {step.title}
+                  </span>
+                  <span className="flex gap-2">
+                    <Badge variant="secondary">
+                      {step.isReviewCheckpoint ? "you review" : "student checks"}
+                    </Badge>
+                    <Badge variant="outline">
+                      {!step.latest
+                        ? "not started"
+                        : step.latest.status === "SUBMITTED"
+                          ? step.isReviewCheckpoint
+                            ? "for the final marking"
+                            : "done"
+                          : step.latest.status.toLowerCase().replace(/_/g, " ")}
+                    </Badge>
+                  </span>
+                </div>
+                {work ? (
+                  <SubmittedWork submission={work} files={fileLinks.get(work.id) ?? []} />
+                ) : null}
+              </div>
+            );
+          })}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">Marking guide</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <MarkingGuide criteria={instance.rubric.criteria} />
+        </CardContent>
+      </Card>
 
       <Card>
         <CardHeader>
@@ -238,16 +243,18 @@ export default async function MentorInstancePage({
       {!finalized && (
         <Card>
           <CardHeader>
-            <CardTitle className="text-base">Final verdict</CardTitle>
+            <CardTitle className="text-base">Final marking</CardTitle>
           </CardHeader>
           <CardContent className="space-y-3">
-            {exhausted.length > 0 ? (
+            {stepsLeft.length > 0 ? (
               <p className="text-sm">
-                No attempts left at: {exhausted.map((m) => m.title).join(", ")}. A milestone marked as
-                a checkpoint must be approved before a PASS, so you can record a FAIL, or ask our team
-                to allow one more attempt.
+                Not finished yet: {stepsLeft.join(", ")}. A PASS needs every step you review approved
+                or handed in for the final marking. A FAIL needs every step finished, or a due date
+                that has passed.
               </p>
-            ) : null}
+            ) : (
+              <p className="text-sm">Every step is done, so you can give the final marking.</p>
+            )}
             {notOpen ? (
               <p className="text-sm text-muted-foreground">{notOpen}</p>
             ) : (
@@ -255,6 +262,57 @@ export default async function MentorInstancePage({
             )}
           </CardContent>
         </Card>
+      )}
+    </div>
+  );
+}
+
+function SubmittedWork({
+  submission,
+  files,
+}: {
+  submission: { repoUrl: string | null; artifactUrl: string | null; notes: string | null };
+  files: Array<{ id: string; filename: string; url: string | null }>;
+}) {
+  return (
+    <div className="space-y-1 text-sm">
+      {submission.repoUrl && (
+        <p>
+          Repo:{" "}
+          <a href={submission.repoUrl} target="_blank" rel="noreferrer" className="underline">
+            {submission.repoUrl}
+          </a>
+        </p>
+      )}
+      {submission.artifactUrl && (
+        <p>
+          Artifact:{" "}
+          <a href={submission.artifactUrl} target="_blank" rel="noreferrer" className="underline">
+            {submission.artifactUrl}
+          </a>
+        </p>
+      )}
+      <p className="whitespace-pre-line text-muted-foreground">{submission.notes || "No notes."}</p>
+      {files.length > 0 && (
+        <div className="flex flex-wrap gap-2 pt-1">
+          {files.map((f) =>
+            f.url ? (
+              <a
+                key={f.id}
+                href={f.url}
+                target="_blank"
+                rel="noreferrer"
+                className="rounded-full border border-border px-3 py-1 text-xs font-semibold hover:bg-muted"
+              >
+                ⬇ {f.filename}
+              </a>
+            ) : (
+              <span key={f.id} className="text-xs text-muted-foreground">
+                {f.filename} (storage not configured)
+              </span>
+            ),
+          )}
+        </div>
       )}
     </div>
   );

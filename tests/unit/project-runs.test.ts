@@ -6,6 +6,7 @@ import {
   vacancyIsOverdue,
   vacantSince,
   type RunState,
+  dueDateAfterReopening,
   failNotAllowedReason,
   workNotOpenReason,
 } from "@/lib/learning/project-runs";
@@ -49,6 +50,22 @@ describe("vacantSince", () => {
     for (const status of ["PASSED", "FAILED", "WITHDRAWN", "REFUNDED"] as const) {
       expect(vacantSince(run({ status, mentorAssignments: [mentor(daysAgo(9))] }))).toBeNull();
     }
+  });
+});
+
+describe("dueDateAfterReopening", () => {
+  const inDays = (days: number) => daysAgo(-days);
+
+  it("gives at least 14 days, also to a run that was long overdue or had no due date", () => {
+    const completedAt = daysAgo(3);
+    expect(dueDateAfterReopening({ dueAt: daysAgo(30), completedAt }, NOW)).toEqual(inDays(14));
+    expect(dueDateAfterReopening({ dueAt: null, completedAt }, NOW)).toEqual(inDays(14));
+    expect(dueDateAfterReopening({ dueAt: inDays(13), completedAt: NOW }, NOW)).toEqual(inDays(14));
+  });
+
+  it("keeps a later date, moved by the days since the verdict", () => {
+    const run = { dueAt: inDays(20), completedAt: daysAgo(3) };
+    expect(dueDateAfterReopening(run, NOW)).toEqual(inDays(23));
   });
 });
 
@@ -171,10 +188,13 @@ describe("when work can be handed in and judged", () => {
     expect(workNotOpenReason({ mentorKickoffAt: null }, NOW)).toContain("isn't scheduled");
   });
 
-  it("a FAIL needs something handed in, or a due date that passed", () => {
-    expect(failNotAllowedReason({ dueAt: kickoff, submissions: 0 }, before)).toContain("12 Jan 2027");
-    expect(failNotAllowedReason({ dueAt: null, submissions: 0 }, before)).toContain("Nothing");
-    expect(failNotAllowedReason({ dueAt: kickoff, submissions: 1 }, before)).toBeNull();
-    expect(failNotAllowedReason({ dueAt: kickoff, submissions: 0 }, kickoff)).toBeNull();
+  it("a FAIL needs every step done, or a due date that passed", () => {
+    const stepsLeft = ["Load test"];
+    expect(failNotAllowedReason({ dueAt: kickoff, stepsLeft }, before)).toMatch(
+      /Load test.*12 Jan 2027/,
+    );
+    expect(failNotAllowedReason({ dueAt: null, stepsLeft }, before)).toContain("Load test");
+    expect(failNotAllowedReason({ dueAt: kickoff, stepsLeft: [] }, before)).toBeNull();
+    expect(failNotAllowedReason({ dueAt: kickoff, stepsLeft }, kickoff)).toBeNull();
   });
 });

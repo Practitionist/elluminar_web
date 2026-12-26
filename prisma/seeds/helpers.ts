@@ -50,12 +50,13 @@ export async function ensureOrg(
     status: OrgStatus;
     about?: string;
     commissionBps?: number | null;
+    isPlatform?: boolean;
   },
 ) {
   const approved = opts.status === "APPROVED" ? { approvedAt: new Date() } : {};
   return db.organization.upsert({
     where: { slug: opts.slug },
-    update: { type: opts.type, status: opts.status },
+    update: { type: opts.type, status: opts.status, isPlatform: opts.isPlatform },
     create: {
       slug: opts.slug,
       displayName: opts.displayName,
@@ -63,6 +64,7 @@ export async function ensureOrg(
       status: opts.status,
       about: opts.about ?? null,
       commissionBps: opts.commissionBps ?? null,
+      isPlatform: opts.isPlatform ?? false,
       ...approved,
     },
   });
@@ -134,6 +136,19 @@ export async function ensureLedgerAccount(db: Db, kind: LedgerAccountKind, owner
   if (existing) return existing;
   return db.ledgerAccount.create({ data: where });
 }
+
+/** What a new run copies from its project (`runTerms` in the application, which a script cannot import). */
+export const runTermsOf = (project: {
+  stepsVersion: number;
+  rubricId: string;
+  includedReviews: number;
+  brief: string;
+}) => ({
+  stepsVersion: project.stepsVersion,
+  rubricId: project.rubricId,
+  includedReviews: project.includedReviews,
+  brief: project.brief,
+});
 
 /**
  * Tax-inclusive split of one order line: tax out of the gross, then the platform fee out of the base.

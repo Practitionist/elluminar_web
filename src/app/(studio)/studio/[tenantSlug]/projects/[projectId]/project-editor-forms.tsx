@@ -26,6 +26,7 @@ export function ProjectEditorForms({
   projectId,
   status,
   blockedPrices,
+  gaps,
   defaults,
 }: {
   tenantSlug: string;
@@ -33,6 +34,8 @@ export function ProjectEditorForms({
   status: string;
   /** Saved prices nobody can buy at, by the name of their field. */
   blockedPrices: string[];
+  /** What is missing before the project can be sent for approval. */
+  gaps: string[];
   defaults: {
     title: string;
     summary: string;
@@ -55,7 +58,7 @@ export function ProjectEditorForms({
     onError: ({ error }) => toast.error(error.serverError ?? "Failed"),
   });
   const submit = useAction(submitProjectForReview, {
-    onSuccess: () => toast.success("Submitted for review"),
+    onSuccess: () => toast.success("Sent for approval"),
     onError: ({ error }) => toast.error(error.serverError ?? "Failed"),
   });
 
@@ -68,13 +71,23 @@ export function ProjectEditorForms({
             <Button
               size="sm"
               className="rounded-full"
-              disabled={submit.isPending}
+              disabled={submit.isPending || gaps.length > 0}
               onClick={() => submit.execute({ tenantSlug, projectId })}
             >
-              {submit.isPending ? "Submitting…" : "Submit for review"}
+              {submit.isPending ? "Submitting…" : "Send for approval"}
             </Button>
           )}
         </div>
+        {status === "DRAFT" && gaps.length > 0 ? (
+          <div className="mt-3 text-sm">
+            <p className="font-semibold">Before you can send this project for approval:</p>
+            <ul className="mt-1 list-disc space-y-1 pl-5">
+              {gaps.map((gap) => (
+                <li key={gap}>{gap}</li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
         <form
           onSubmit={(e) => {
             e.preventDefault();

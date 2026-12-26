@@ -1,3 +1,5 @@
+import Link from "next/link";
+
 import { Pill, type PillTone } from "@/components/shared";
 import {
   Table,
@@ -18,7 +20,7 @@ import {
   vacancyIsOverdue,
   vacantSince,
 } from "@/lib/learning/project-runs";
-import { grantedReviewRounds, reviewRounds } from "@/lib/learning/review-rounds";
+import { reviewPlan, runReviewSelect, stepsOutOfReviews } from "@/lib/learning/review-rounds";
 
 import { AssignMentorDialog } from "./assign-mentor-dialog";
 import { KickoffActions } from "./kickoff-actions";
@@ -41,10 +43,18 @@ const STATUS_TONE: Record<string, PillTone> = {
 
 const HEAD = "text-xs font-bold uppercase text-muted-foreground";
 
-export default async function AdminProjectsPage() {
+const FAILED_PER_PAGE = 20;
+
+export default async function AdminProjectsPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ failedPage?: string | string[] }>;
+}) {
   await requirePlatformAdmin();
+  const asked = Number((await searchParams).failedPage);
+  const failedPage = Number.isInteger(asked) && asked > 1 && asked <= 10_000 ? asked : 1;
   const now = new Date();
-  const [runs, mentors] = await Promise.all([
+  const [runs, failedRows, mentors] = await Promise.all([
     db.projectInstance.findMany({
       where: { status: { in: UNFINISHED_RUN_STATUSES } },
       orderBy: { createdAt: "asc" },
@@ -54,12 +64,17 @@ export default async function AdminProjectsPage() {
             title: true,
             tier: true,
             techStack: true,
-            milestones: { orderBy: { position: "asc" }, select: { id: true, title: true } },
+            milestones: {
+              orderBy: { position: "asc" },
+              select: { id: true, title: true, version: true, isReviewCheckpoint: true },
+            },
           },
         },
         milestoneSubmissions: {
-          select: { id: true, milestoneId: true, attemptNo: true, status: true },
+          orderBy: { attemptNo: "desc" },
+          select: { id: true, milestoneId: true, status: true },
         },
+        projectReviews: { select: runReviewSelect },
         user: { select: { name: true, email: true } },
         orderItem: { select: { totalMinor: true } },
         mentorAssignments: {
@@ -73,6 +88,20 @@ export default async function AdminProjectsPage() {
         },
       },
     }),
+    db.projectInstance.findMany({
+      where: { status: "FAILED" },
+      orderBy: [{ completedAt: "desc" }, { id: "desc" }],
+      skip: (failedPage - 1) * FAILED_PER_PAGE,
+      // One more than shown, to know whether there is an older page.
+      take: FAILED_PER_PAGE + 1,
+      select: {
+        id: true,
+        completedAt: true,
+        extraReviews: true,
+        project: { select: { title: true } },
+        user: { select: { name: true, email: true } },
+      },
+    }),
     db.mentorProfile.findMany({
       where: { status: "ACTIVE" },
       include: {
@@ -83,11 +112,15 @@ export default async function AdminProjectsPage() {
     }),
   ]);
 
-  const granted = await grantedReviewRounds(
-    db,
-    runs.flatMap((run) => run.milestoneSubmissions.map((s) => s.id)),
-  );
+  const failedRuns = failedRows.slice(0, FAILED_PER_PAGE);
   const rows = runs.map((run) => {
+    // As `loadRunProgress`, from the one query above.
+    const steps = run.project.milestones
+      .filter((m) => m.version === run.stepsVersion)
+      .map((m) => ({
+        ...m,
+        latest: run.milestoneSubmissions.find((s) => s.milestoneId === m.id) ?? null,
+      }));
     const since = vacantSince(run);
     const current = run.mentorAssignments.find((a) => a.role === "PRIMARY" && !a.unassignedAt);
     return {
@@ -95,13 +128,7 @@ export default async function AdminProjectsPage() {
       since,
       current,
       paid: (run.orderItem?.totalMinor ?? 0n) > 0n,
-      exhausted: run.project.milestones.filter(
-        (m) =>
-          reviewRounds(
-            run.milestoneSubmissions.filter((s) => s.milestoneId === m.id),
-            granted,
-          ).exhausted,
-      ),
+      outOfReviews: stepsOutOfReviews(steps, reviewPlan({ ...run, steps })),
       // Longest without a mentor first, then the ones waiting for a first mentor, then the rest.
       order: since ? 0 : run.status === "PENDING_KICKOFF" ? 1 : 2,
       waitingFrom: since ?? run.createdAt,
@@ -147,7 +174,7 @@ export default async function AdminProjectsPage() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {rows.map(({ run, since, current, paid, exhausted, mentorOptions }) => (
+              {rows.map(({ run, since, current, paid, outOfReviews, mentorOptions }) => (
                 <TableRow key={run.id} className="border-border border-t">
                   <TableCell>
                     <div className="font-medium">{run.project.title}</div>
@@ -175,9 +202,9 @@ export default async function AdminProjectsPage() {
                           : "Kickoff not scheduled"}
                       </div>
                     ) : null}
-                    {exhausted.map((m) => (
+                    {outOfReviews.map((m) => (
                       <div key={m.id} className="text-muted-foreground mt-1 text-xs">
-                        No attempts left: {m.title}
+                        No step reviews left: {m.title}
                       </div>
                     ))}
                   </TableCell>
@@ -220,14 +247,12 @@ export default async function AdminProjectsPage() {
                       <AssignMentorDialog projectInstanceId={run.id} mentors={mentorOptions} />
                     ) : (
                       <div className="flex flex-wrap justify-end gap-2">
-                        {exhausted.map((m) => (
+                        {outOfReviews.length > 0 ? (
                           <GrantReviewRoundButton
-                            key={m.id}
                             projectInstanceId={run.id}
-                            milestoneId={m.id}
-                            milestoneTitle={m.title}
+                            extraReviews={run.extraReviews}
                           />
-                        ))}
+                        ) : null}
                         <ReplaceMentorDialog
                           projectInstanceId={run.id}
                           mentors={mentorOptions}
@@ -259,6 +284,47 @@ export default async function AdminProjectsPage() {
           </Table>
         </div>
       )}
+      {failedRuns.length > 0 || failedPage > 1 ? (
+        <section id="failed">
+          <h2 className="text-base font-extrabold">Did not pass</h2>
+          <p className="text-muted-foreground mt-1 text-sm">
+            The latest first. Allowing one more review opens the project again: the student fixes the
+            work and the mentor marks it once more.
+          </p>
+          <div className="mt-3 space-y-2">
+            {failedRuns.map((run) => (
+              <div
+                key={run.id}
+                className="border-border flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3 text-sm"
+              >
+                <div>
+                  <div className="font-medium">{run.project.title}</div>
+                  <div className="text-muted-foreground text-xs">
+                    {run.user.name} · {run.user.email}
+                    {run.completedAt ? ` · ${formatIstDate(run.completedAt)}` : ""}
+                  </div>
+                </div>
+                <GrantReviewRoundButton
+                  projectInstanceId={run.id}
+                  extraReviews={run.extraReviews}
+                  failed
+                />
+              </div>
+            ))}
+          </div>
+          <nav
+            aria-label="Pages of projects that did not pass"
+            className="mt-3 flex gap-4 text-sm font-semibold"
+          >
+            {failedPage > 1 ? (
+              <Link href={`/admin/projects?failedPage=${failedPage - 1}#failed`}>Newer</Link>
+            ) : null}
+            {failedRows.length > FAILED_PER_PAGE ? (
+              <Link href={`/admin/projects?failedPage=${failedPage + 1}#failed`}>Older</Link>
+            ) : null}
+          </nav>
+        </section>
+      ) : null}
     </div>
   );
 }

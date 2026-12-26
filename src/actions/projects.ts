@@ -3,14 +3,18 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
+import type { Prisma } from "@/generated/prisma/client";
 import { writeAudit } from "@/lib/audit";
 import { amountInputToMinor } from "@/lib/commerce/amounts";
 import { saveListPrice } from "@/lib/commerce/list-price";
 import { getGstRateBps } from "@/lib/commerce/pricing";
 import { PRICE_FLOOR_SELLER_MESSAGE, projectNetBlocker } from "@/lib/commerce/project-price-floor";
 import { db } from "@/lib/db";
+import { licencesFacingMoreReviews } from "@/lib/enterprise/project-licences";
+import { projectGaps } from "@/lib/learning/project-content";
 import { taxFromInclusive } from "@/lib/money";
 import { ActionError, adminActionClient, studioActionClient } from "@/lib/safe-action";
+import { saveMarkingGuideSchema, saveProjectStepsSchema } from "@/lib/validation/project";
 import { slugSchema } from "@/lib/validation/tenant";
 
 const editorClient = studioActionClient(["OWNER", "ADMIN", "INSTRUCTOR"]);
@@ -73,11 +77,12 @@ export const createProject = editorClient
         mentorMinutesBudget: parsedInput.tier === "FLAGSHIP" ? 900 : parsedInput.tier === "CAPSTONE" ? 240 : 60,
         defenseRequired: parsedInput.tier !== "SPRINT",
         rubricId: rubric.id,
+        // One step for the first of the two reviews included by default; the last is the final marking.
         milestones: {
           create: [
-            { title: "Design & plan", description: "Architecture doc + scoped plan", position: 0, expectedWeek: 1, deliverables: { create: [{ position: 0, label: "design doc" }] }, isReviewCheckpoint: true, weightBps: 2000 },
-            { title: "Working core", description: "Core functionality demonstrably working", position: 1, expectedWeek: 3, deliverables: { create: [{ position: 0, label: "repo" }, { position: 1, label: "demo" }] }, isReviewCheckpoint: true, weightBps: 4000 },
-            { title: "Hardening & final", description: "Edge cases, tests, final delivery", position: 2, expectedWeek: 5, deliverables: { create: [{ position: 0, label: "final repo" }, { position: 1, label: "writeup" }] }, isReviewCheckpoint: true, weightBps: 4000 },
+            { title: "Design & plan", description: "Architecture doc + scoped plan", position: 0, expectedWeek: 1, deliverables: { create: [{ position: 0, label: "design doc" }] } },
+            { title: "Working core", description: "Core functionality demonstrably working", position: 1, expectedWeek: 3, deliverables: { create: [{ position: 0, label: "repo" }, { position: 1, label: "demo" }] }, isReviewCheckpoint: true },
+            { title: "Hardening & final", description: "Edge cases, tests, final delivery", position: 2, expectedWeek: 5, deliverables: { create: [{ position: 0, label: "final repo" }, { position: 1, label: "writeup" }] } },
           ],
         },
       },
@@ -115,6 +120,124 @@ export const updateProjectBasics = editorClient
     return { ok: true };
   });
 
+/** Saving a long project writes many rows, and the database is a network hop away. */
+const EDIT_TX_OPTIONS = { timeout: 15_000, maxWait: 5_000 };
+
+const EDITED_MEANWHILE = "This project was changed in another window. Reload the page and try again.";
+
+/**
+ * What staff approved is no longer what the project holds, so it goes back to DRAFT: off sale, until it
+ * is sent for approval and approved again. Runs already started keep their own copy.
+ */
+async function backToDraft(
+  tx: Prisma.TransactionClient,
+  project: { id: string; organizationId: string },
+  actorUserId: string,
+) {
+  const [before] = await tx.$queryRaw<Array<{ status: string }>>`
+    SELECT "status"::text AS "status" FROM "projects" WHERE "id" = ${project.id}::uuid FOR UPDATE`;
+  if (!before || before.status === "DRAFT") return;
+  await tx.project.updateMany({
+    where: { id: project.id, organizationId: project.organizationId },
+    data: { status: "DRAFT" },
+  });
+  await writeAudit(tx, {
+    actorUserId,
+    actorKind: "USER",
+    organizationId: project.organizationId,
+    action: "project.edited.back_to_draft",
+    entityType: "Project",
+    entityId: project.id,
+    changes: [{ field: "status", before: before.status, after: "DRAFT" }],
+  });
+}
+
+/**
+ * Saves the whole list of steps and the number of included reviews. The steps become a new set under the
+ * next version; the old ones stay for the runs that started with them.
+ */
+export const saveProjectSteps = editorClient
+  .inputSchema(saveProjectStepsSchema)
+  .action(async ({ parsedInput, ctx }) => {
+    const { projectId, stepsVersion, includedReviews, steps } = parsedInput;
+    const organizationId = ctx.tenant.id;
+    await assertProjectInTenant(projectId, organizationId);
+    await db.$transaction(async (tx) => {
+      const version = stepsVersion + 1;
+      const { count } = await tx.project.updateMany({
+        where: { id: projectId, organizationId, stepsVersion },
+        data: { stepsVersion: version, includedReviews },
+      });
+      if (count !== 1) throw new ActionError(EDITED_MEANWHILE);
+      for (const [position, step] of steps.entries()) {
+        await tx.milestone.create({
+          data: {
+            organizationId,
+            projectId,
+            version,
+            position,
+            title: step.title,
+            description: step.description,
+            expectedWeek: step.expectedWeek,
+            isReviewCheckpoint: step.isReviewCheckpoint,
+            deliverables: {
+              create: step.deliverables.map((label, i) => ({ position: i, label })),
+            },
+          },
+        });
+      }
+      await backToDraft(tx, { id: projectId, organizationId }, ctx.session.user.id);
+    }, EDIT_TX_OPTIONS);
+    revalidatePath(`/studio/${ctx.tenant.slug}/projects/${projectId}`);
+    return { ok: true };
+  });
+
+/** Saves the marking guide as a new one of this organization; reviews keep pointing at the old criteria. */
+export const saveMarkingGuide = editorClient
+  .inputSchema(saveMarkingGuideSchema)
+  .action(async ({ parsedInput, ctx }) => {
+    const { projectId, rubricId, criteria } = parsedInput;
+    const organizationId = ctx.tenant.id;
+    const project = await db.project.findFirst({
+      where: { id: projectId, organizationId, rubricId },
+      select: { rubric: { select: { name: true, version: true } } },
+    });
+    if (!project) throw new ActionError(EDITED_MEANWHILE);
+    await db.$transaction(async (tx) => {
+      const rubric = await tx.rubric.create({
+        data: {
+          organizationId,
+          name: project.rubric.name,
+          version: project.rubric.version + 1,
+          criteria: {
+            create: criteria.map((c, position) => ({
+              name: c.name,
+              description: c.description || null,
+              weightBps: c.weightBps,
+              position,
+              levels: {
+                create: c.levels.map((l, i) => ({
+                  position: i,
+                  label: l.label,
+                  description: l.description || null,
+                  scoreBps: l.scoreBps,
+                })),
+              },
+            })),
+          },
+        },
+      });
+      const { count } = await tx.project.updateMany({
+        where: { id: projectId, organizationId, rubricId },
+        data: { rubricId: rubric.id },
+      });
+      if (count !== 1) throw new ActionError(EDITED_MEANWHILE);
+      await backToDraft(tx, { id: projectId, organizationId }, ctx.session.user.id);
+    }, EDIT_TX_OPTIONS);
+    revalidatePath(`/studio/${ctx.tenant.slug}/projects/${projectId}`);
+    return { ok: true };
+  });
+
 export const setProjectPrice = editorClient
   .inputSchema(
     z.object({
@@ -148,12 +271,21 @@ export const submitProjectForReview = editorClient
     if (ctx.tenant.status !== "APPROVED") {
       throw new ActionError("Your studio must be approved before publishing.");
     }
-    const [milestones, price] = await Promise.all([
-      db.milestone.count({ where: { projectId: project.id } }),
-      db.price.findFirst({ where: { projectId: project.id, active: true } }),
+    const [steps, criteria, prices] = await Promise.all([
+      db.milestone.findMany({ where: { projectId: project.id, version: project.stepsVersion } }),
+      db.rubricCriterion.findMany({ where: { rubricId: project.rubricId } }),
+      db.price.findMany({ where: { projectId: project.id, active: true } }),
     ]);
-    if (milestones === 0) throw new ActionError("Add at least one milestone.");
-    if (!price) throw new ActionError("Set a price first.");
+    const gaps = projectGaps({ includedReviews: project.includedReviews, steps, criteria });
+    if (gaps.length > 0) throw new ActionError(gaps.join(" "));
+    if (prices.length === 0) throw new ActionError("Set a price first.");
+    // A price set earlier may not cover the number of reviews chosen since.
+    const gstRateBps = await getGstRateBps();
+    for (const price of prices) {
+      const { taxableMinor } = taxFromInclusive(price.amountMinor, gstRateBps);
+      const blocked = await projectNetBlocker(db, project, taxableMinor);
+      if (blocked) throw new ActionError(PRICE_FLOOR_SELLER_MESSAGE[blocked]);
+    }
     // Compare-and-swap, as in `submitCourseForReview`: a stale submit must not
     // pull a PUBLISHED project out of the catalogue and back into moderation.
     const { count } = await db.project.updateMany({
@@ -161,6 +293,9 @@ export const submitProjectForReview = editorClient
         id: project.id,
         organizationId: ctx.tenant.id,
         status: { in: ["DRAFT", "UNLISTED", "ARCHIVED"] },
+        // Exactly what was checked above.
+        stepsVersion: project.stepsVersion,
+        rubricId: project.rubricId,
       },
       data: { status: "IN_REVIEW" },
     });
@@ -174,20 +309,49 @@ export const reviewProject = adminActionClient
     z.object({
       projectId: z.uuid(),
       decision: z.enum(["PUBLISHED", "DRAFT"]),
+      /** What staff were looking at. The decision is about exactly this, so any change since refuses it. */
+      seen: z.object({
+        stepsVersion: z.number().int(),
+        rubricId: z.uuid(),
+        includedReviews: z.number().int(),
+        /** Covers the project's own fields, the title and the brief among them. */
+        updatedAt: z.coerce.date(),
+        /** The licences the page named as costing more (`licencesFacingMoreReviews`). */
+        licenceIds: z.array(z.uuid()),
+      }),
     }),
   )
   .action(async ({ parsedInput, ctx }) => {
     const project = await db.project.findUnique({ where: { id: parsedInput.projectId } });
     if (!project) throw new ActionError("Project not found.");
+    if (parsedInput.decision === "PUBLISHED" && project.status !== "IN_REVIEW") {
+      throw new ActionError("This project isn't waiting for approval. Reload the page.");
+    }
+    const { licenceIds, ...seen } = parsedInput.seen;
     await db.$transaction(async (tx) => {
       const { count } = await tx.project.updateMany({
-        where: { id: project.id, status: project.status },
+        where: { id: project.id, status: project.status, ...seen },
         data: {
           status: parsedInput.decision,
+          ...(parsedInput.decision === "PUBLISHED"
+            ? { approvedReviews: seen.includedReviews }
+            : {}),
           publishedAt: parsedInput.decision === "PUBLISHED" ? new Date() : project.publishedAt,
         },
       });
-      if (count !== 1) throw new ActionError("The project changed meanwhile. Reload and retry.");
+      if (count !== 1) {
+        throw new ActionError(
+          "The author changed this project after you opened the page. Reload it and read it again.",
+        );
+      }
+      if (parsedInput.decision === "PUBLISHED") {
+        const affected = await licencesFacingMoreReviews(project, tx);
+        if (affected.some((l) => !licenceIds.includes(l.id))) {
+          throw new ActionError(
+            "Another licence now includes this project and would cost more. Reload the page to see it.",
+          );
+        }
+      }
       await writeAudit(tx, {
         actorUserId: ctx.session.user.id,
         actorKind: "ADMIN",

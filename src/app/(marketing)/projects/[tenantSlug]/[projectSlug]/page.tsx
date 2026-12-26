@@ -10,6 +10,7 @@ import { canOpenItem } from "@/lib/catalog-visibility";
 import { isProjectComingSoon } from "@/lib/commerce/project-availability";
 import { PROJECT_REFUND_TERMS } from "@/lib/commerce/refund-terms";
 import { db } from "@/lib/db";
+import { includedReviewsText } from "@/lib/learning/project-content";
 import { priceDisplay } from "@/lib/ui/price";
 import { cn } from "@/lib/utils";
 
@@ -60,6 +61,7 @@ export default async function ProjectDetailPage({
   );
   const levelPrices = comingSoon ? [] : project.prices.filter((p) => p.mentorLevel !== null);
   const brief = project.brief;
+  const steps = project.milestones.filter((m) => m.version === project.stepsVersion);
 
   return (
     <div className="mx-auto w-full max-w-6xl px-4 py-12">
@@ -123,10 +125,10 @@ export default async function ProjectDetailPage({
           ) : null}
 
           <h2 className="mt-10 font-display text-2xl font-medium tracking-tight">
-            Milestones &amp; mentor checkpoints
+            Steps &amp; mentor reviews
           </h2>
           <div className="mt-4 space-y-3">
-            {project.milestones.map((m, i) => (
+            {steps.map((m, i) => (
               <div
                 key={m.id}
                 className="flex items-center justify-between gap-3 rounded-2xl border border-border bg-card px-5 py-4"
@@ -147,7 +149,11 @@ export default async function ProjectDetailPage({
                     <Pill tone="success" className="px-2 py-0.5 text-[10px]">
                       mentor review
                     </Pill>
-                  ) : null}
+                  ) : (
+                    <Pill tone="neutral" className="px-2 py-0.5 text-[10px]">
+                      self-check
+                    </Pill>
+                  )}
                 </span>
               </div>
             ))}
@@ -186,7 +192,7 @@ export default async function ProjectDetailPage({
                   {comingSoon ? "Coming soon" : basePrice.label}
                 </div>
                 <p className="mt-1 text-xs text-muted-foreground">
-                  Includes mentor review at every checkpoint.
+                  {includedReviewsText(project.includedReviews)}
                 </p>
                 {comingSoon ? (
                   <p className="mt-2 text-xs font-semibold text-foreground">

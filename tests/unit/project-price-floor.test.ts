@@ -10,7 +10,6 @@ import {
   PROJECT_PRICE_REFUSED,
   projectNetBlocker,
 } from "@/lib/commerce/project-price-floor";
-import { REVIEW_ATTEMPTS_PER_MILESTONE } from "@/lib/learning/review-rounds";
 import { resetThrottleForTests } from "@/lib/observability/throttled-capture";
 
 const rate = (
@@ -22,14 +21,12 @@ const rate = (
   currency: "INR",
 });
 const RATES = [rate("MENTOR_CHECKPOINT", 100n), rate("MENTOR_FINAL", 200n), rate("DEFENSE", 300n)];
-const tx = (rates = RATES, milestones = 3) =>
+const tx = (rates = RATES) =>
   ({
-    milestone: { count: async () => milestones },
     mentorFeeRate: { findMany: async () => rates },
   }) as never;
-const sprint = { id: "p", tier: "SPRINT" as const, defenseRequired: false };
-const capstone = { id: "p", tier: "CAPSTONE" as const, defenseRequired: true };
-const reviews = (milestones: number) => BigInt(milestones * REVIEW_ATTEMPTS_PER_MILESTONE) * 100n;
+const sprint = { tier: "SPRINT" as const, defenseRequired: false, includedReviews: 2 };
+const capstone = { tier: "CAPSTONE" as const, defenseRequired: true, includedReviews: 2 };
 
 beforeEach(() => {
   resetThrottleForTests();
@@ -37,21 +34,25 @@ beforeEach(() => {
 });
 
 describe("the lowest price of a project", () => {
-  it("covers every allowed review, the final verdict and the defense if there is one", () => {
+  it("covers every included review, the last at the final fee, and the defense if there is one", () => {
     const fees = { checkpointFeeMinor: 100n, finalFeeMinor: 200n };
-    expect(mentorFeeBudgetMinor({ ...fees, defenseFeeMinor: null }, 3)).toBe(reviews(3) + 200n);
-    expect(mentorFeeBudgetMinor({ ...fees, defenseFeeMinor: 300n }, 3)).toBe(reviews(3) + 500n);
+    expect(mentorFeeBudgetMinor({ ...fees, defenseFeeMinor: null }, 2)).toBe(300n);
+    expect(mentorFeeBudgetMinor({ ...fees, defenseFeeMinor: 300n }, 4)).toBe(800n);
   });
 
   it("is allowed exactly at the budget and refused one paisa below", async () => {
-    const budget = reviews(3) + 200n;
+    const budget = 300n;
     expect(await projectNetBlocker(tx(), sprint, budget)).toBeNull();
     expect(await projectNetBlocker(tx(), sprint, budget - 1n)).toBe("too-low");
     expect(await projectNetBlocker(tx(), capstone, budget)).toBe("too-low");
+    // One more review costs one more step fee.
+    const bigger = { ...sprint, includedReviews: 3 };
+    expect(await projectNetBlocker(tx(), bigger, budget + 99n)).toBe("too-low");
+    expect(await projectNetBlocker(tx(), bigger, budget + 100n)).toBeNull();
   });
 
   it("a free project is always refused", async () => {
-    expect(await projectNetBlocker(tx(RATES, 0), sprint, 0n)).toBe("too-low");
+    expect(await projectNetBlocker(tx(), sprint, 0n)).toBe("too-low");
   });
 
   it("with a missing rate nothing is sold, and staff are told", async () => {

@@ -38,7 +38,8 @@ export default async function StudioProjectsPage({
     orderBy: { updatedAt: "desc" },
     include: {
       prices: { where: { active: true, currency: "INR", mentorLevel: null } },
-      _count: { select: { instances: true, milestones: true } },
+      _count: { select: { instances: true } },
+      milestones: { select: { version: true } },
     },
   });
 
@@ -82,7 +83,7 @@ export default async function StudioProjectsPage({
                       {p.title}
                     </Link>
                     <div className="text-xs text-muted-foreground">
-                      {p._count.milestones} milestones
+                      {p.milestones.filter((m) => m.version === p.stepsVersion).length} steps
                     </div>
                   </TableCell>
                   <TableCell>

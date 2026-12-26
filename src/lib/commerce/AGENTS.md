@@ -30,7 +30,8 @@ rules; a change here needs one that fails without it.
     with `getPaymentProvider().mode()` before acting on the row.
 11. A project is sold only for at least what its mentor reviews can cost
     (`projectNetBlocker` in `project-price-floor.ts`), judged on the net after every discount and
-    without GST, both when the price is set and at checkout.
+    without GST, both when the price is set and at checkout. The order item keeps the number of reviews
+    it was judged with, and the run gets that number (`runTerms`).
 12. While a dispute holds (`dispute-hold.ts`) no refund starts on its payment and the seller's share is not
     paid out. Take the payment's lock (`lockPayment`) before asking. A loss is reversed only when it took
     exactly what was left of the payment; everything else goes to staff, never guessed,
@@ -38,6 +39,8 @@ rules; a change here needs one that fails without it.
 13. A seller is paid only what `payoutPositions` says can be paid now. Only a transfer already made may be
     recorded above that, up to `alreadySentMaxMinor`. Mentor fees have no wait, and no
     dispute or refund takes them back.
+14. Read an organisation's commission only through `sellerCommissionBps` (`commission.ts`): the platform's own
+    organisation keeps the whole sale, and nothing is booked as owed to it.
 
 ## Lock order
 

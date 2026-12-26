@@ -9,6 +9,7 @@ import {
   createProjectRun,
   createTenant,
   createUser,
+  handInForFinal,
   payableBalance,
   TEST_FEES,
 } from "./support/fixtures";
@@ -41,6 +42,7 @@ const fees = () =>
 describe("the fee of a completed review", () => {
   it.each(["PASS", "FAIL"] as const)("is paid on %s, from platform revenue", async (decision) => {
     const ctx = await run();
+    await handInForFinal(ctx);
     const seller = await createLedgerAccount("EARNINGS_PAYABLE", { organizationId: ctx.tenant.id });
     actAs(ctx.mentor);
     expect((await decide(ctx.instance.id, decision))?.serverError).toBeUndefined();
@@ -150,6 +152,7 @@ describe("assigning a mentor", () => {
 describe("a required defense", () => {
   async function withDefense(decision: "PASS" | "FAIL") {
     const ctx = await run({ tier: "CAPSTONE", defenseRequired: true });
+    await handInForFinal(ctx);
     const session = await db.liveSession.create({
       data: {
         organizationId: ctx.tenant.id,

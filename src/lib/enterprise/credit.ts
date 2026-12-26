@@ -1,6 +1,7 @@
 import "server-only";
 
 import { db } from "@/lib/db";
+import { sellerCommissionBps } from "@/lib/commerce/commission";
 import { postLedgerTransaction } from "@/lib/commerce/ledger";
 import { ledgerKeys, poolRedemptionRecipe } from "@/lib/commerce/ledger-recipes";
 import { getPlatformSettings } from "@/lib/commerce/pricing";
@@ -12,6 +13,7 @@ import { projectNetBlocker } from "@/lib/commerce/project-price-floor";
 import { canAfford, computeConsumptionEconomics, poolFundsMinor } from "@/lib/enterprise/credit-math";
 import { capturedLicensePaymentsMinor } from "@/lib/enterprise/license-funding";
 import { grantCourseAccess } from "@/lib/learning/access-grants";
+import { runTerms } from "@/lib/learning/review-rounds";
 import { taxFromInclusive } from "@/lib/money";
 import { Prisma } from "@/generated/prisma/client";
 
@@ -59,6 +61,7 @@ export async function redeemFromCreditPool(input: {
     let sellerOrganizationId: string;
     let commissionBps: number;
     let title: string;
+    let terms: ReturnType<typeof runTerms> | null = null;
     if (input.itemType === "COURSE") {
       if (!input.courseId) throw new RedemptionError("Missing course.");
       // Published AND on the marketplace — the listing `/learn/org` offers. The
@@ -75,7 +78,7 @@ export async function redeemFromCreditPool(input: {
       if (!price) throw new RedemptionError("Course has no price.");
       grossMinor = price.amountMinor;
       sellerOrganizationId = course.organizationId;
-      commissionBps = course.organization.commissionBps ?? defaultCommissionBps;
+      commissionBps = sellerCommissionBps(course.organization) ?? defaultCommissionBps;
       title = course.title;
     } else {
       if (!input.projectId) throw new RedemptionError("Missing project.");
@@ -101,8 +104,9 @@ export async function redeemFromCreditPool(input: {
       }
       grossMinor = price.amountMinor;
       sellerOrganizationId = project.organizationId;
-      commissionBps = project.organization.commissionBps ?? defaultCommissionBps;
+      commissionBps = sellerCommissionBps(project.organization) ?? defaultCommissionBps;
       title = project.title;
+      terms = runTerms(project);
     }
 
     // A redemption is a purchase from the pool, so, like checkout, it needs something to pay
@@ -174,6 +178,7 @@ export async function redeemFromCreditPool(input: {
           source: "ORG_LICENSE",
           orgLicenseId: license.id,
           requestedMentorLevel: null,
+          ...terms!,
         },
       });
       projectInstanceId = instance.id;
@@ -184,7 +189,8 @@ export async function redeemFromCreditPool(input: {
     });
 
     // The seller earns what a retail sale of the same item pays; the pool's cash and GST were
-    // posted when the licence was paid, so the share moves out of platform revenue.
+    // posted when the licence was paid, so the share moves out of platform revenue. For the platform's
+    // own items there is no share to move, and nothing is posted.
     const economics = computeConsumptionEconomics({ grossMinor, gstRateBps, commissionBps });
     await postLedgerTransaction(tx, {
       kind: "SALE",

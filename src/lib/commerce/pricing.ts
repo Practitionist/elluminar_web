@@ -2,6 +2,7 @@ import "server-only";
 
 import type { MentorLevel } from "@/generated/prisma/enums";
 import { db } from "@/lib/db";
+import { sellerCommissionBps } from "@/lib/commerce/commission";
 import { effectiveGstRateBps } from "@/lib/commerce/gst";
 import {
   isProjectComingSoon,
@@ -15,6 +16,7 @@ import {
 import { couponUsedByOrderWhere } from "@/lib/commerce/reservations";
 import { computeCartTotals, type CouponInput, type PricedLineInput } from "@/lib/commerce/totals";
 import { formatIstDate } from "@/lib/ist";
+import { runTerms } from "@/lib/learning/review-rounds";
 import { taxFromInclusive } from "@/lib/money";
 import {
   learnerEntitlementsFromPlan,
@@ -119,7 +121,7 @@ export async function assertPurchasable(target: {
   } else if (target.projectId) {
     const project = await db.project.findUnique({
       where: { id: target.projectId },
-      select: { ...select, id: true, tier: true, defenseRequired: true },
+      select: { ...select, tier: true, defenseRequired: true, includedReviews: true },
     });
     if (!project || !isPurchasable(project)) return "That project isn't available.";
     if (isProjectComingSoon(project)) return PROJECT_COMING_SOON_MESSAGE;
@@ -136,7 +138,7 @@ type ResolvedLine = PricedLineInput & {
   detail: string | null;
   sellerOrganizationId: string | null;
   priceId: string | null;
-  /** The seller's override; null means the platform default. */
+  /** `sellerCommissionBps`; null means the platform default. */
   commissionBps: number | null;
   refundWindowDays: number;
   refundableUntilKickoff: boolean;
@@ -144,10 +146,20 @@ type ResolvedLine = PricedLineInput & {
   cohortId?: string;
   projectId?: string;
   mentorLevel?: MentorLevel | null;
+  /** What the project is sold with; the price is judged against the same number of reviews. */
+  projectTerms?: ReturnType<typeof runTerms>;
 };
 
 /** A cart line that can no longer be bought. Checkout refuses while the cart holds one. */
-export type UnavailableLine = { cartItemId: string; title: string; reason: string };
+export type UnavailableLine = {
+  cartItemId: string;
+  itemType: PricedLineInput["itemType"];
+  title: string;
+  reason: string;
+};
+
+/** Taken off sale, sent back for approval, or without a price since it was put in the cart. */
+const NOT_FOR_SALE = "This isn't for sale at the moment.";
 
 /**
  * Loads cart items, resolves each to a Price row + display info + seller
@@ -171,12 +183,18 @@ export async function resolveCartPricing(
   const resolved: ResolvedLine[] = [];
   const unavailable: UnavailableLine[] = [];
   for (const item of items) {
+    const refuse = (title: string, reason = NOT_FOR_SALE) =>
+      unavailable.push({ cartItemId: item.id, itemType: item.itemType, title, reason });
     if (item.itemType === "COURSE" && item.course) {
-      if (!isPurchasable(item.course)) continue;
-      const price = await db.price.findFirst({
-        where: { courseId: item.courseId!, currency: "INR", region: null, active: true },
-      });
-      if (!price) continue;
+      const price = isPurchasable(item.course)
+        ? await db.price.findFirst({
+            where: { courseId: item.courseId!, currency: "INR", region: null, active: true },
+          })
+        : null;
+      if (!price) {
+        refuse(item.course.title);
+        continue;
+      }
       resolved.push({
         cartItemId: item.id,
         itemType: "COURSE",
@@ -185,17 +203,21 @@ export async function resolveCartPricing(
         detail: `Self-paced course · ${item.course.organization.displayName}`,
         sellerOrganizationId: item.course.organizationId,
         priceId: price.id,
-        commissionBps: item.course.organization.commissionBps,
+        commissionBps: sellerCommissionBps(item.course.organization),
         refundWindowDays: item.course.refundWindowDays,
         refundableUntilKickoff: false,
         courseId: item.courseId!,
       });
     } else if (item.itemType === "COHORT_SEAT" && item.cohort) {
-      if (!isPurchasable(item.cohort.course)) continue;
-      const price = await db.price.findFirst({
-        where: { cohortId: item.cohortId!, currency: "INR", region: null, active: true },
-      });
-      if (!price) continue;
+      const price = isPurchasable(item.cohort.course)
+        ? await db.price.findFirst({
+            where: { cohortId: item.cohortId!, currency: "INR", region: null, active: true },
+          })
+        : null;
+      if (!price) {
+        refuse(`${item.cohort.course.title} — ${item.cohort.name}`);
+        continue;
+      }
       resolved.push({
         cartItemId: item.id,
         itemType: "COHORT_SEAT",
@@ -204,23 +226,22 @@ export async function resolveCartPricing(
         detail: `Live cohort seat · starts ${formatIstDate(item.cohort.startsAt)}`,
         sellerOrganizationId: item.cohort.course.organizationId,
         priceId: price.id,
-        commissionBps: item.cohort.course.organization.commissionBps,
+        commissionBps: sellerCommissionBps(item.cohort.course.organization),
         refundWindowDays: item.cohort.course.refundWindowDays,
         refundableUntilKickoff: false,
         cohortId: item.cohortId!,
         courseId: item.cohort.courseId,
       });
     } else if (item.itemType === "PROJECT" && item.project) {
-      if (!isPurchasable(item.project)) continue;
+      if (!isPurchasable(item.project)) {
+        refuse(item.project.title);
+        continue;
+      }
       const { mentorLevel } = item;
       const comingSoon = isProjectComingSoon(item.project);
       const price = comingSoon ? null : await findProjectPrice(item.project.id, mentorLevel);
       if (!price) {
-        unavailable.push({
-          cartItemId: item.id,
-          title: item.project.title,
-          reason: comingSoon ? PROJECT_COMING_SOON_MESSAGE : NO_PROJECT_PRICE,
-        });
+        refuse(item.project.title, comingSoon ? PROJECT_COMING_SOON_MESSAGE : NO_PROJECT_PRICE);
         continue;
       }
       resolved.push({
@@ -232,11 +253,12 @@ export async function resolveCartPricing(
         detail: `${item.project.tier.toLowerCase()} project · mentor-reviewed${mentorLevel ? ` · ${mentorLevel.toLowerCase()} mentor` : ""}`,
         sellerOrganizationId: item.project.organizationId,
         priceId: price.id,
-        commissionBps: item.project.organization.commissionBps,
+        commissionBps: sellerCommissionBps(item.project.organization),
         refundWindowDays: 0,
         refundableUntilKickoff: item.project.refundableUntilKickoff,
         projectId: item.projectId!,
         mentorLevel,
+        projectTerms: runTerms(item.project),
       });
     }
     // PLAN items are activated via the pricing page subscribe flow, not cart checkout.
@@ -326,6 +348,7 @@ export async function resolveCartPricing(
       !(await projectNetBlocker(db, project, withoutCoupon.taxableMinor));
     unavailable.push({
       cartItemId: line.cartItemId,
+      itemType: line.itemType,
       title: project.title,
       reason: couponIsWhy ? PROJECT_COUPON_REFUSED : PROJECT_PRICE_REFUSED,
     });

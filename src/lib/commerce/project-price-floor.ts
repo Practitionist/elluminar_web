@@ -3,7 +3,7 @@ import "server-only";
 import type { Prisma } from "@/generated/prisma/client";
 import type { ProjectTier } from "@/generated/prisma/enums";
 import { type MentorFeeSnapshot, mentorFeeSnapshot } from "@/lib/commerce/mentor-fees";
-import { REVIEW_ATTEMPTS_PER_MILESTONE } from "@/lib/learning/review-rounds";
+import { stepReviewsOf } from "@/lib/learning/project-content";
 import { captureExceptionThrottled } from "@/lib/observability/throttled-capture";
 
 /**
@@ -11,19 +11,18 @@ import { captureExceptionThrottled } from "@/lib/observability/throttled-capture
  * project sold for less than its reviews can cost loses money on every sale.
  */
 
-type Tx = Pick<Prisma.TransactionClient, "milestone" | "mentorFeeRate">;
+type Tx = Pick<Prisma.TransactionClient, "mentorFeeRate">;
 
 /**
- * The most a run can earn its mentor within the price: every milestone reviewed as often as allowed,
- * the final verdict, and the defense if there is one. Every milestone counts, not only the
- * checkpoints, because handing in any of them opens a paid review.
+ * The most a run can earn its mentor within the price: every included review, the last of which is the
+ * final marking, and the defense if there is one. Steps the student checks alone cost nothing.
  */
 export function mentorFeeBudgetMinor(
   fees: Pick<MentorFeeSnapshot, "checkpointFeeMinor" | "finalFeeMinor" | "defenseFeeMinor">,
-  milestones: number,
+  includedReviews: number,
 ): bigint {
   return (
-    fees.checkpointFeeMinor * BigInt(milestones * REVIEW_ATTEMPTS_PER_MILESTONE) +
+    fees.checkpointFeeMinor * BigInt(stepReviewsOf(includedReviews)) +
     fees.finalFeeMinor +
     (fees.defenseFeeMinor ?? 0n)
   );
@@ -37,13 +36,10 @@ export type PriceFloorBlock = "too-low" | "no-rates";
  */
 export async function projectNetBlocker(
   tx: Tx,
-  project: { id: string; tier: ProjectTier; defenseRequired: boolean },
+  project: { tier: ProjectTier; defenseRequired: boolean; includedReviews: number },
   netMinor: bigint,
 ): Promise<PriceFloorBlock | null> {
-  const [milestones, rates] = await Promise.all([
-    tx.milestone.count({ where: { projectId: project.id } }),
-    tx.mentorFeeRate.findMany({ where: { tier: project.tier } }),
-  ]);
+  const rates = await tx.mentorFeeRate.findMany({ where: { tier: project.tier } });
   let fees: MentorFeeSnapshot;
   try {
     fees = mentorFeeSnapshot(project, rates);
@@ -55,7 +51,7 @@ export async function projectNetBlocker(
     });
     return "no-rates";
   }
-  return netMinor < mentorFeeBudgetMinor(fees, milestones) ? "too-low" : null;
+  return netMinor < mentorFeeBudgetMinor(fees, project.includedReviews) ? "too-low" : null;
 }
 
 /** What a buyer reads. It says nothing about fees, and neither does the seller's message. */

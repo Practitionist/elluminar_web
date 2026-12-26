@@ -39,7 +39,9 @@ Every number in the worked example below is invented for illustration.
 | Mentor fee per completed review | `src/lib/commerce/mentor-fees.ts` |
 | Which projects can be bought yet | `src/lib/commerce/project-availability.ts` |
 | Project runs: refund rule, vacancies, locks | `src/lib/learning/project-runs.ts` |
-| Reviews included per milestone, and one more allowed by staff | `src/lib/learning/review-rounds.ts` |
+| How a run spends its included reviews, and one more allowed by staff | `src/lib/learning/review-rounds.ts` |
+| What an author can put in a project, and what is missing before approval | `src/lib/learning/project-content.ts` |
+| The commission an organisation sells at | `src/lib/commerce/commission.ts` |
 | The lowest price of a project | `src/lib/commerce/project-price-floor.ts` |
 | When a course can be refunded | `src/lib/commerce/course-refund.ts` |
 | Assigning, replacing and taking off a mentor | `src/actions/mentor.ts`, `src/lib/learning/mentor-assignments.ts` |
@@ -75,7 +77,9 @@ values themselves are kept in Notion (Elluminar / Business Model & Pricing).
 - `MentorFeeRate` is one row per tier and review kind: what a mentor earns for one completed review.
 
 Commission has two levels. `Organization.commissionBps` overrides it per organisation (the
-migration limits it to 0..10000); otherwise `PlatformSettings.defaultCommissionBps` applies. A mentor's
+migration limits it to 0..10000); otherwise `PlatformSettings.defaultCommissionBps` applies. The platform's
+own organisation (`Organization.isPlatform`, at most one) keeps the whole taxable amount whatever is stored
+on it: `sellerCommissionBps` is the only reader of the override. A mentor's
 fees are copied from `MentorFeeRate` to `MentorAssignment` when the mentor is assigned. The seed reads its
 commission values from `SEED_*` environment variables and fails without them
 ([`prisma/AGENTS.md`](../../prisma/AGENTS.md)); the old untyped `PlatformConfig` table no longer
@@ -189,6 +193,20 @@ creator organisation for a tax-inclusive price of Rs 1,180.00.
    PAYOUT posts Dr EARNINGS_PAYABLE 89000, Cr GATEWAY_CLEARING 89000.
 5. If the course sale in step 2 is refunded, `refundRecipe` posts the step 2 table with debits
    and credits swapped, and the seller's account is reduced by the same 89000 paise.
+
+**The platform's own project.** Suppose the platform's own organisation sells a project for the same
+Rs 1,180.00. The item snapshots a platform fee of 100000 paise and seller earnings of 0, and the SALE has
+three entries, with no seller account:
+
+| Account | Dr | Cr |
+|---|---|---|
+| Platform GATEWAY_CLEARING | 118000 | |
+| Platform TAX_PAYABLE | | 18000 |
+| Platform PLATFORM_REVENUE | | 100000 |
+
+A refund or a lost dispute posts the same three the other way round, so all three return to 0. Mentor fees
+come out of PLATFORM_REVENUE as for any project. When such an item is taken from a credit pool nothing is
+posted, because the licence payment was platform revenue already.
 
 ### Invoices and GST
 
@@ -382,19 +400,25 @@ kind cannot check out until it is removed.
 
 **The lowest price of a project.** The mentor is paid per review whatever the learner paid, so a project
 line is refused when its net amount (after every discount, without GST) is below the most its mentor can
-earn within the price: milestones x allowed attempts x checkpoint fee, plus the final fee, plus the defense
-fee if there is one. Every milestone counts, because handing in any of them opens a paid review.
-`projectNetBlocker` decides when the seller sets a price, when the project is added to the cart, at
-checkout and in the credit pool. So a free project and a coupon that takes a project to zero are refused;
+earn within the price: (included reviews - 1) x checkpoint fee, plus the final fee, plus the defense
+fee if there is one. Self-checks cost nothing. `projectNetBlocker` decides when the seller sets a price,
+when the project is sent for approval, when it is added to the cart, at checkout and in the credit pool. The
+order item stores the number it was judged with, and the run it starts gets the same number, so an edit
+between checkout and payment cannot add reviews nobody paid for. Anything in the cart that is no longer for
+sale is named there and stops the checkout until the buyer removes it. So a free project and a coupon that takes a project to zero are refused;
 courses are not affected. A missing fee rate refuses the sale and is reported to Sentry. Neither the
 seller nor the buyer is told an amount.
 
 **When work starts, and how many reviews are included.** Handing in work, reviewing it and giving a verdict
 all wait for the kickoff time, the moment the free refund ends, so no fee can be earned on a project that
-is then refunded for free. A FAIL also needs something handed in, or a due date that passed. A learner has
-two attempts per milestone (`REVIEW_ATTEMPTS_PER_MILESTONE`), counted on the run, so a new mentor does not
-start the count again. When the last one is sent back, staff can allow one more on the admin projects page
-(`grantReviewRound`); the audit row is the grant. Otherwise the mentor ends the run with a FAIL.
+is then refunded for free. A run has the number of paid reviews its project included when it was bought, 2 by
+default for the whole project, counted on the run, so a new mentor does not start the count again. The last
+one is always the final marking; the others are for the steps a mentor reviews, each of which is sure of its
+first (`reviewPlan`). Work handed in after that waits for the final marking. Steps that the student checks
+alone open no review and earn no fee. A FAIL needs every step done, or a due date that passed. Staff can
+allow one more review on the admin projects page (`grantReviewRound`): for a step, or after a FAIL, which
+opens the run again. `ProjectInstance.extraReviews` counts them and the audit log keeps who and when. Why:
+[ADR 0021](../decisions/0021-project-reviews-and-frozen-runs.md).
 
 **When a project can be refunded.** `projectRefundOption` decides, for the learner's button, for
 `requestRefund` and again at approval:
@@ -519,8 +543,9 @@ runs, under the mentor's row lock, so two assignments cannot both take the last 
 copies today's rates to a new assignment and leaves the old one, its completed reviews and its fees
 alone.
 
-**Final verdict.** `finalizeProjectInstance` locks the run first. A PASS needs the latest attempt of
-every checkpoint milestone approved and no review waiting; a FAIL cancels the reviews still waiting. A
+**Final marking.** `finalizeProjectInstance` locks the run first. A PASS needs the latest hand-in of every
+step a mentor reviews to be approved, or handed in for the final marking, and no review waiting; a FAIL
+cancels the reviews still waiting. A verdict that staff allowed after a FAIL supersedes it. A
 submission, a replacement or a refund request arriving at the same moment either came first and counts,
 or waits for the lock and is refused.
 
