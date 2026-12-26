@@ -8,6 +8,7 @@ import { AddToCartButton } from "@/components/catalog/add-to-cart-button";
 import { GradientThumb, Pill } from "@/components/shared";
 import { canOpenItem } from "@/lib/catalog-visibility";
 import { db } from "@/lib/db";
+import { formatIstDate } from "@/lib/ist";
 import { accessGrantingEnrollmentWhere } from "@/lib/learning/enrollment";
 import { priceDisplay } from "@/lib/ui/price";
 import { cn } from "@/lib/utils";
@@ -235,9 +236,7 @@ export default async function CourseDetailPage({
                             <div className="font-bold">{cohort.name}</div>
                             <div className="text-xs text-muted-foreground">
                               Starts{" "}
-                              {cohort.startsAt.toLocaleDateString("en-IN", {
-                                dateStyle: "medium",
-                              })}
+                              {formatIstDate(cohort.startsAt)}
                               {seatsLeft != null
                                 ? ` · ${seatsLeft} seats left`
                                 : ""}

@@ -6,6 +6,7 @@ import { z } from "zod";
 import { db } from "@/lib/db";
 import { canGrade , isPlatformAdmin as isAdminRole } from "@/lib/auth/roles";
 import { issueCourseCredentialIfEarned } from "@/lib/credentials/issue";
+import { formatIstDate } from "@/lib/ist";
 import { isAttemptExpired } from "@/lib/learning/attempt";
 import { drawQuizQuestions } from "@/lib/learning/quiz";
 import { evaluateDeadline } from "@/lib/learning/deadline";
@@ -379,7 +380,7 @@ export const submitAssignment = authActionClient
     });
     if (verdict.action === "reject") {
       throw new ActionError(
-        `The deadline passed ${verdict.dueAt.toLocaleDateString("en-IN", { dateStyle: "medium" })} and late submissions are disabled.`,
+        `The deadline passed ${formatIstDate(verdict.dueAt)} and late submissions are disabled.`,
       );
     }
 

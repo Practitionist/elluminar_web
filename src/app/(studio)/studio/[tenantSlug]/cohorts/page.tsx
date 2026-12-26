@@ -1,12 +1,16 @@
 import Link from "next/link";
 
+import { CalendarLinks } from "@/components/learning/calendar-links";
 import { Pill, type PillTone } from "@/components/shared";
 import { CONTENT_TEAM_ROLES } from "@/lib/auth/roles";
 import { requireStudioTenant } from "@/lib/auth/session";
+import { liveClassEvent } from "@/lib/calendar";
 import { db } from "@/lib/db";
+import { formatIstDate, formatIstDateTime } from "@/lib/ist";
 import { accessGrantingEnrollmentWhere } from "@/lib/learning/enrollment";
 
 import { ScheduleSessionDialog } from "./schedule-session-dialog";
+import { SessionActions } from "./session-actions";
 
 export const metadata = { title: "Cohorts & live sessions" };
 
@@ -39,6 +43,8 @@ export default async function StudioCohortsPage({
     },
   });
 
+  const now = new Date();
+
   return (
     <div className="space-y-6">
       <h1 className="font-display text-2xl font-medium tracking-tight sm:text-3xl">
@@ -58,7 +64,7 @@ export default async function StudioCohortsPage({
                     {cohort.course.title} — {cohort.name}
                   </div>
                   <p className="mt-1 text-xs font-semibold text-muted-foreground">
-                    {cohort.startsAt.toLocaleDateString("en-IN", { dateStyle: "medium" })} ·{" "}
+                    {formatIstDate(cohort.startsAt)} ·{" "}
                     {cohort._count.enrollments} enrolled
                     {cohort.capacity ? ` / ${cohort.capacity}` : ""}
                   </p>
@@ -77,14 +83,11 @@ export default async function StudioCohortsPage({
                   cohort.liveSessions.map((s) => (
                     <div
                       key={s.id}
-                      className="flex items-center justify-between rounded-xl border border-border px-3 py-2.5 text-sm"
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border px-3 py-2.5 text-sm"
                     >
                       <span className="font-semibold">{s.title}</span>
-                      <span className="flex items-center gap-2 text-muted-foreground">
-                        {s.scheduledStartAt.toLocaleString("en-IN", {
-                          dateStyle: "medium",
-                          timeStyle: "short",
-                        })}
+                      <span className="flex flex-wrap items-center gap-2 text-muted-foreground">
+                        {formatIstDateTime(s.scheduledStartAt)}
                         {s.joinUrl && (
                           <Link href={s.joinUrl} target="_blank" className="text-foreground underline">
                             link
@@ -92,6 +95,20 @@ export default async function StudioCohortsPage({
                         )}
                         <Pill tone="neutral">{s.provider.toLowerCase()}</Pill>
                       </span>
+                      {s.status === "SCHEDULED" && s.scheduledEndAt > now ? (
+                        <span className="flex w-full flex-wrap items-center justify-between gap-2">
+                          <CalendarLinks
+                            event={liveClassEvent(s)}
+                            downloadHref={`/api/calendar/class/${s.id}`}
+                            className="text-muted-foreground"
+                          />
+                          <SessionActions
+                            tenantSlug={tenantSlug}
+                            liveSessionId={s.id}
+                            canMove={s.provider === "EXTERNAL_LINK"}
+                          />
+                        </span>
+                      ) : null}
                     </div>
                   ))
                 )}

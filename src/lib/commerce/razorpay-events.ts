@@ -222,12 +222,12 @@ async function handleRefundEvent(
     // because the refund ended the assignment, so staff see it as a vacancy.
     const refundedRun = { orderItemId: item.id, status: "REFUNDED" as const };
     const waiting = await tx.projectInstance.updateMany({
-      where: { ...refundedRun, mentorKickoffAt: null },
+      where: { ...refundedRun, startedAt: null },
       data: { status: "PENDING_KICKOFF" },
     });
     if (waiting.count === 0) {
       await tx.projectInstance.updateMany({
-        where: { ...refundedRun, mentorKickoffAt: { not: null } },
+        where: { ...refundedRun, startedAt: { not: null } },
         data: { status: "IN_PROGRESS" },
       });
     }

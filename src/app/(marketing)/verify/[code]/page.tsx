@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { issuerLine } from "@/lib/credentials/issuer-line";
 import { BRAND } from "@/lib/brand";
 import { db } from "@/lib/db";
+import { formatIstDate } from "@/lib/ist";
 
 export const metadata: Metadata = {
   title: "Credential verification",
@@ -103,9 +104,7 @@ export default async function VerifyCodePage({
         select: { name: true },
       })
     : null;
-  const issuedLong = credential.issuedAt.toLocaleDateString("en-IN", {
-    dateStyle: "long",
-  });
+  const issuedLong = formatIstDate(credential.issuedAt, { dateStyle: "long" });
 
   return (
     <div className="mx-auto max-w-3xl px-4 py-12">
@@ -119,7 +118,7 @@ export default async function VerifyCodePage({
             <div className="text-lg font-extrabold text-destructive-subtle-foreground">
               Credential revoked
               {credential.revokedAt
-                ? ` — ${credential.revokedAt.toLocaleDateString("en-IN", { dateStyle: "long" })}`
+                ? ` — ${formatIstDate(credential.revokedAt, { dateStyle: "long" })}`
                 : ""}
             </div>
             <div className="text-xs font-semibold text-destructive-subtle-foreground/80">
