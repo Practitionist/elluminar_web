@@ -35,7 +35,7 @@ export const subscribeToPlan = authActionClient
     z.object({
       planCode: z.string().min(1),
       interval: z.enum(["MONTHLY", "ANNUAL"]),
-      /** The buyer's state is the GST place of supply; without it no tax invoice can be issued. */
+      /** The buyer's state is the GST place of supply. A tax invoice needs it; a plain one does not. */
       billingStateCode: gstStateCodeSchema.optional(),
       billingGstin: gstinSchema.optional(),
     }),

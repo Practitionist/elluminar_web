@@ -3,6 +3,11 @@ import "server-only";
 import type { Prisma } from "@/generated/prisma/client";
 import type { LedgerTransactionKind } from "@/generated/prisma/enums";
 import {
+  formatInvoiceNumber,
+  indianFinancialYear,
+  type InvoiceSeriesCode,
+} from "@/lib/commerce/invoice-number";
+import {
   creditNormalBalance,
   type LedgerAccountRef,
   type LedgerLine,
@@ -179,17 +184,18 @@ export async function ledgerAccountBalances(
 }
 
 /**
- * Gapless numbering through the series row lock: the one source of tax invoice (`INV`) and credit
- * note (`CN`) numbers. A missing series throws rather than reuse a number.
+ * Gapless numbering: the one source of invoice (`INV`) and credit note (`CN`) numbers. The row for a
+ * series and financial year is created or incremented in one statement and stays locked until `tx`
+ * ends, so a rolled-back document gives its number back and two at once cannot share one.
  */
-export async function nextInvoiceNumber(tx: Tx, series: "INV" | "CN") {
-  const rows = await tx.$queryRaw<Array<{ issued: number }>>`
-    UPDATE "invoice_series" SET "next_number" = "next_number" + 1, "updated_at" = now()
-    WHERE "series" = ${series}
+export async function nextInvoiceNumber(tx: Tx, series: InvoiceSeriesCode, issuedAt: Date) {
+  const financialYear = indianFinancialYear(issuedAt);
+  const [row] = await tx.$queryRaw<Array<{ issued: number }>>`
+    INSERT INTO "invoice_series" ("id", "series", "financial_year", "next_number", "updated_at")
+    VALUES (gen_random_uuid(), ${series}, ${financialYear}, 2, now())
+    ON CONFLICT ("series", "financial_year")
+      DO UPDATE SET "next_number" = "invoice_series"."next_number" + 1, "updated_at" = now()
     RETURNING "next_number" - 1 AS "issued"
   `;
-  const n = rows[0]?.issued;
-  if (n == null) throw new Error(`Invoice series ${series} missing`);
-  const year = new Date().getFullYear();
-  return `${series}-${year}-${String(n).padStart(6, "0")}`;
+  return formatInvoiceNumber(series, financialYear, row!.issued);
 }

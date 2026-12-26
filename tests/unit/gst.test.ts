@@ -1,19 +1,75 @@
 import { describe, expect, it } from "vitest";
 
-import { invoiceAmounts, supplierFrom } from "@/lib/commerce/gst";
+import {
+  effectiveGstRateBps,
+  invoiceAmounts,
+  invoiceBlock,
+  supplierFrom,
+} from "@/lib/commerce/gst";
 import { billingState, gstinSchema, gstStateCodeSchema } from "@/lib/validation/gst";
 
+const details = {
+  sellerLegalName: "S",
+  sellerAddress: "1 Test Street",
+  sellerCin: "U00000XX0000XXX000000",
+  sellerEmail: "billing@example.test",
+  sellerPhone: "+91 00000 00000",
+  sellerWebsite: "example.test",
+};
+const registration = {
+  sellerGstin: "29AAAAA0000A1Z5",
+  sellerStateCode: "29",
+  sellerSacCode: "999293",
+};
+const registered = { ...details, ...registration, gstRegistered: true };
+const unregistered = {
+  ...details,
+  sellerGstin: null,
+  sellerStateCode: null,
+  sellerSacCode: null,
+  gstRegistered: false,
+};
+
+describe("the GST switch", () => {
+  it("means no tax while off, whatever rate is stored", () => {
+    expect(effectiveGstRateBps({ gstRegistered: false, gstRateBps: 1800 })).toBe(0);
+    expect(effectiveGstRateBps({ gstRegistered: true, gstRateBps: 1800 })).toBe(1800);
+  });
+});
+
 describe("supplierFrom", () => {
-  const full = { sellerLegalName: "S", sellerGstin: "29AAAAA0000A1Z5", sellerStateCode: "29" };
-  it("is known only when every part of the registration is set", () => {
-    expect(supplierFrom(full)).toEqual({
-      legalName: "S",
-      gstin: "29AAAAA0000A1Z5",
-      stateCode: "29",
+  it("needs every company detail, and the registration only when registered", () => {
+    expect(supplierFrom(unregistered)).toEqual({ ...details, gst: null });
+    expect(supplierFrom(registered)).toEqual({
+      ...details,
+      gst: { sellerGstin: "29AAAAA0000A1Z5", sellerStateCode: "29", sacCode: "999293" },
     });
-    for (const part of Object.keys(full)) {
-      expect(supplierFrom({ ...full, [part]: null }), part).toBeNull();
+    for (const part of Object.keys(details)) {
+      expect(supplierFrom({ ...unregistered, [part]: null }), part).toBeNull();
     }
+    for (const part of Object.keys(registration)) {
+      expect(supplierFrom({ ...registered, [part]: null }), part).toBeNull();
+    }
+  });
+
+  it("keeps a GSTIN entered early off the invoice until the switch is on", () => {
+    expect(supplierFrom({ ...registered, gstRegistered: false })?.gst).toBeNull();
+  });
+});
+
+describe("invoiceBlock", () => {
+  const taxed = [{ taxRateBps: 1800 }];
+  const untaxed = [{ taxRateBps: 0 }];
+  it("lets a plain invoice go without the buyer's state, and a tax invoice not", () => {
+    expect(invoiceBlock(supplierFrom(unregistered), null, untaxed)).toBeNull();
+    expect(invoiceBlock(supplierFrom(registered), null, taxed)).toBe("place-of-supply-unknown");
+    expect(invoiceBlock(supplierFrom(registered), "27", taxed)).toBeNull();
+    expect(invoiceBlock(null, "27", taxed)).toBe("supplier-unknown");
+  });
+
+  it("refuses a sale priced under the other setting", () => {
+    expect(invoiceBlock(supplierFrom(unregistered), "27", taxed)).toBe("tax-setting-changed");
+    expect(invoiceBlock(supplierFrom(registered), "27", untaxed)).toBe("tax-setting-changed");
   });
 });
 
@@ -36,6 +92,26 @@ describe("invoiceAmounts", () => {
       igstMinor: 360n,
       cgstMinor: 0n,
       totalMinor: 2_360n,
+    });
+  });
+});
+
+describe("invoiceAmounts without tax", () => {
+  it("is the total alone", () => {
+    const line = {
+      orderItemId: null,
+      description: "x",
+      quantity: 1,
+      totalMinor: 1_180n,
+      taxMinor: 0n,
+      taxRateBps: 0,
+    };
+    expect(invoiceAmounts([line], null)).toMatchObject({
+      taxableMinor: 1_180n,
+      totalMinor: 1_180n,
+      cgstMinor: 0n,
+      sgstMinor: 0n,
+      igstMinor: 0n,
     });
   });
 });

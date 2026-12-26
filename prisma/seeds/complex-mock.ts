@@ -6,6 +6,11 @@
 // are created. Money is BigInt paise; rates are basis points.
 
 import type { PrismaClient } from "../../src/generated/prisma/client";
+import {
+  formatInvoiceNumber,
+  indianFinancialYear,
+  type InvoiceSeriesCode,
+} from "../../src/lib/commerce/invoice-number";
 import type { SeedCommercials } from "./commercial";
 import {
   daysAgo,
@@ -22,21 +27,27 @@ import {
   splitSale,
 } from "./helpers";
 
-const GST_BPS = 1800;
-/** An invented supplier for demo invoices. The real registration is set in PlatformSettings, never in git. */
+/** Demo sales are those of a supplier not registered for GST: no tax anywhere. */
+const GST_BPS = 0;
+/** An invented supplier for demo invoices. The real details are set in PlatformSettings, never in git. */
 const DEMO_SUPPLIER = {
   sellerLegalName: "Demo Supplier (not a real company)",
-  sellerGstin: "29AAAAA0000A1Z5",
-  sellerStateCode: "29",
+  sellerAddress: "1 Example Street, Example City 000000",
+  sellerCin: "U00000XX0000XXX000000",
+  sellerEmail: "billing@example.test",
+  sellerPhone: "+91 00000 00000",
+  sellerWebsite: "example.test",
 };
 const seedEmail = (local: string) => `${local}@${SEED_EMAIL_DOMAIN}`;
 
-async function nextInvoiceNumber(db: PrismaClient, series: "INV" | "CN") {
-  const row = await db.invoiceSeries.update({
-    where: { series },
-    data: { nextNumber: { increment: 1 } },
+async function nextInvoiceNumber(db: PrismaClient, series: InvoiceSeriesCode) {
+  const financialYear = indianFinancialYear(new Date());
+  const row = await db.invoiceSeries.upsert({
+    where: { series_financialYear: { series, financialYear } },
+    create: { series, financialYear, nextNumber: 2 },
+    update: { nextNumber: { increment: 1 } },
   });
-  return `${series}-${new Date().getFullYear()}-${String(row.nextNumber - 1).padStart(6, "0")}`;
+  return formatInvoiceNumber(series, financialYear, row.nextNumber - 1);
 }
 
 export async function seedComplexMockData(db: PrismaClient, commercials: SeedCommercials) {
@@ -430,7 +441,7 @@ export async function seedComplexMockData(db: PrismaClient, commercials: SeedCom
     });
     if (status === "PENDING_PAYMENT") return;
 
-    // Fulfilment: access, tax invoice, sale transaction.
+    // Fulfilment: access, invoice, sale transaction.
     if (target.kind === "COURSE") {
       await ensureEnrollment(db, {
         organizationId: target.orgId,
@@ -454,21 +465,16 @@ export async function seedComplexMockData(db: PrismaClient, commercials: SeedCom
         },
       });
     }
-    const cgst = tax / 2n;
-    await db.invoice.create({
+    const invoice = await db.invoice.create({
       data: {
-        kind: "TAX_INVOICE",
+        kind: "INVOICE",
         orderId: order.id,
         paymentId: payment.id,
         ...DEMO_SUPPLIER,
         number: await nextInvoiceNumber(db, "INV"),
         series: "INV",
         buyerName: buyer.name,
-        placeOfSupplyStateCode: "29",
-        sacCode: "999293",
         taxableMinor: base,
-        cgstMinor: cgst,
-        sgstMinor: tax - cgst,
         totalMinor: target.gross,
         lines: {
           create: [
@@ -527,15 +533,25 @@ export async function seedComplexMockData(db: PrismaClient, commercials: SeedCom
           paymentId: payment.id,
           ...DEMO_SUPPLIER,
           refundId: refund.id,
+          correctsInvoiceId: invoice.id,
           number: await nextInvoiceNumber(db, "CN"),
           series: "CN",
           buyerName: buyer.name,
-          placeOfSupplyStateCode: "29",
-          sacCode: "999293",
           taxableMinor: base,
-          cgstMinor: cgst,
-          sgstMinor: tax - cgst,
           totalMinor: target.gross,
+          lines: {
+            create: [
+              {
+                position: 0,
+                orderItemId: item.id,
+                description: target.title,
+                taxableMinor: base,
+                taxRateBps: GST_BPS,
+                taxMinor: tax,
+                totalMinor: target.gross,
+              },
+            ],
+          },
         },
       });
       await postLedger(
