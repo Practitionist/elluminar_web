@@ -6,6 +6,7 @@ import { Pill } from "@/components/shared";
 import { requireUser } from "@/lib/auth/session";
 import { resolveCourseAccess } from "@/lib/commerce/entitlements";
 import { db } from "@/lib/db";
+import { formatIstDate } from "@/lib/ist";
 import { parseUuidParam } from "@/lib/route-params";
 
 import { NewThreadForm } from "./new-thread-form";
@@ -75,7 +76,7 @@ export default async function DiscussionsPage({
                   </div>
                   <p className="mt-0.5 text-xs font-semibold text-muted-foreground">
                     {t.author.name} ·{" "}
-                    {t.lastActivityAt.toLocaleDateString("en-IN", { dateStyle: "medium" })}
+                    {formatIstDate(t.lastActivityAt)}
                   </p>
                 </div>
                 <span className="shrink-0 text-xs font-bold text-muted-foreground">

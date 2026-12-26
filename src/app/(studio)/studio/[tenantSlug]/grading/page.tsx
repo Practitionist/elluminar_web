@@ -4,6 +4,7 @@ import { Pill } from "@/components/shared";
 import { Button } from "@/components/ui/button";
 import { requireStudioTenant } from "@/lib/auth/session";
 import { db } from "@/lib/db";
+import { formatIstDateTime } from "@/lib/ist";
 import {
   parseQueueCursor,
   queueCursorFilter,
@@ -133,10 +134,7 @@ export default async function GradingQueuePage({
                     {s.submittedAt && (
                       <p className="mt-0.5 text-[11px] text-muted-foreground/70">
                         Submitted{" "}
-                        {s.submittedAt.toLocaleString("en-IN", {
-                          dateStyle: "medium",
-                          timeStyle: "short",
-                        })}
+                        {formatIstDateTime(s.submittedAt)}
                       </p>
                     )}
                   </div>

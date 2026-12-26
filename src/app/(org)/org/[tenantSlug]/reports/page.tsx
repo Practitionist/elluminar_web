@@ -3,6 +3,7 @@ import { Button } from "@/components/ui/button";
 import { requireOrgTenant } from "@/lib/auth/session";
 import { db } from "@/lib/db";
 import { personalGrantWhere } from "@/lib/enterprise/reports";
+import { formatIstDateTime } from "@/lib/ist";
 import { getSignedReadUrl, isStorageConfigured } from "@/lib/storage";
 
 import { RequestReportButtons } from "./request-report-buttons";
@@ -202,7 +203,7 @@ export default async function OrgReportsPage({
               >
                 <span>
                   {r.kind.toLowerCase()} ·{" "}
-                  {r.createdAt.toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}
+                  {formatIstDateTime(r.createdAt)}
                 </span>
                 <span className="flex items-center gap-2">
                   <Pill tone={EXPORT_STATUS_TONE[r.status] ?? "neutral"}>
