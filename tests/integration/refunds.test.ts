@@ -30,9 +30,12 @@ const approve = (admin: TestUser, refundId: string) => {
   return decideRefund({ refundId, decision: "APPROVED" });
 };
 
+const openGrants = (orderItemId: string) =>
+  db.enrollmentGrant.count({ where: { orderItemId, revokedAt: null } });
+
 async function expectReversed(itemId: string, refundId: string) {
   expect((await db.refund.findUniqueOrThrow({ where: { id: refundId } })).status).toBe("PROCESSED");
-  expect(await db.enrollment.count({ where: { orderItemId: itemId, status: "REVOKED" } })).toBe(1);
+  expect(await openGrants(itemId)).toBe(0);
   expect(await db.invoice.count({ where: { refundId, kind: "CREDIT_NOTE" } })).toBe(1);
   // One REFUND transaction mirroring the sale, so the item nets to zero on every account.
   expect(await db.ledgerTransaction.count({ where: { refundId, kind: "REFUND" } })).toBe(1);
@@ -53,7 +56,7 @@ async function expectReversed(itemId: string, refundId: string) {
 }
 
 async function expectUntouched(itemId: string, refundId: string) {
-  expect(await db.enrollment.count({ where: { orderItemId: itemId, status: "ACTIVE" } })).toBe(1);
+  expect(await openGrants(itemId)).toBe(1);
   expect(await db.invoice.count({ where: { refundId } })).toBe(0);
   expect(await db.ledgerTransaction.count({ where: { refundId } })).toBe(0);
 }
@@ -165,9 +168,7 @@ describe("refund approval", () => {
     expect((await deliverWebhook(failedEvent, "evt_refund_failed_again")).status).toBe(200);
 
     expect((await db.refund.findUniqueOrThrow({ where: { id: refund.id } })).status).toBe("FAILED");
-    expect(await db.enrollment.count({ where: { orderItemId: item.id, status: "ACTIVE" } })).toBe(
-      1,
-    );
+    expect(await openGrants(item.id)).toBe(1);
     expect(
       await db.ledgerTransaction.count({ where: { refundId: refund.id, kind: "ADJUSTMENT" } }),
     ).toBe(1);

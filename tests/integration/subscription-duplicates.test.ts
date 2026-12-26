@@ -26,6 +26,7 @@ const razorpay = vi.hoisted(() => ({
 vi.mock("@/lib/payments/razorpay", () => ({
   ...razorpay,
   razorpayProvider: { isConfigured: () => true },
+  razorpayMode: () => "TEST",
 }));
 
 beforeEach(() => vi.clearAllMocks());
@@ -36,7 +37,7 @@ async function twoMandates(user: TestUser) {
   });
   const sub = (providerSubRef: string, status: "ACTIVE" | "INCOMPLETE") =>
     db.subscription.create({
-      data: { userId: user.id, planId: plan.id, providerSubRef, status },
+      data: { userId: user.id, planId: plan.id, mode: "TEST", providerSubRef, status },
     });
   return {
     live: await sub(`sub_live_${user.id}`, "ACTIVE"),
@@ -57,11 +58,15 @@ describe("a second live subscription", () => {
     const user = await createUser();
     const { live, dup } = await twoMandates(user);
 
-    await handleRazorpaySubscriptionEvent("subscription.activated", {
-      payload: {
-        subscription: { entity: { id: dup.providerSubRef!, current_start: 1, current_end: 2 } },
+    await handleRazorpaySubscriptionEvent(
+      "subscription.activated",
+      {
+        payload: {
+          subscription: { entity: { id: dup.providerSubRef!, current_start: 1, current_end: 2 } },
+        },
       },
-    });
+      "TEST",
+    );
 
     expect((await db.subscription.findUniqueOrThrow({ where: { id: dup.id } })).status).toBe(
       "CANCELLED",
@@ -76,12 +81,16 @@ describe("a second live subscription", () => {
     const user = await createUser();
     const { dup } = await twoMandates(user);
 
-    await handleRazorpaySubscriptionEvent("subscription.charged", {
-      payload: {
-        subscription: { entity: { id: dup.providerSubRef!, status: "active" } },
-        payment: { entity: { id: "pay_dup_1", amount: 49_900, method: "card" } },
+    await handleRazorpaySubscriptionEvent(
+      "subscription.charged",
+      {
+        payload: {
+          subscription: { entity: { id: dup.providerSubRef!, status: "active" } },
+          payment: { entity: { id: "pay_dup_1", amount: 49_900, method: "card" } },
+        },
       },
-    });
+      "TEST",
+    );
 
     expect((await db.subscription.findUniqueOrThrow({ where: { id: dup.id } })).status).toBe(
       "CANCELLED",
@@ -118,6 +127,7 @@ describe("a second live subscription", () => {
       data: {
         userId: user.id,
         planId: plan.id,
+        mode: "TEST",
         providerSubRef: "sub_pending",
         status: "INCOMPLETE",
       },

@@ -6,14 +6,14 @@ import { POST as razorpayWebhook } from "@/app/api/webhooks/razorpay/route";
 import { db } from "@/lib/db";
 
 import { fakeProvider } from "./fake-provider";
-import { setCartToCourses, type TestUser } from "./fixtures";
+import { setCartToCourses, TEST_SETTINGS, type TestUser } from "./fixtures";
 import { actAs } from "./session";
 
 /** Cart → pending order. Returns our order id and the provider's order ref. */
 export async function startCheckout(user: TestUser, courseIds: string[]) {
   await setCartToCourses(user.id, courseIds);
   actAs(user);
-  const result = await createCheckout({});
+  const result = await createCheckout({ billingStateCode: TEST_SETTINGS.sellerStateCode });
   expect(result?.serverError, "createCheckout").toBeUndefined();
   const orderId = result!.data!.orderId;
   const payment = await db.payment.findFirstOrThrow({ where: { orderId } });

@@ -59,10 +59,22 @@ class FakeProvider implements PaymentProvider {
     this.refundBehaviour = "accept";
     this.refundCalls = 0;
     this.refundLookupMisses = 0;
+    this.accountMode = "TEST";
   }
+
+  /** Which provider account the application holds keys for; a test switches it to simulate the other. */
+  accountMode: "TEST" | "LIVE" = "TEST";
 
   isConfigured() {
     return true;
+  }
+
+  mode() {
+    return this.accountMode;
+  }
+
+  checkoutPayload(input: { providerOrderRef: string }) {
+    return { razorpayOrderId: input.providerOrderRef };
   }
 
   async createCheckout(input: CreateCheckoutInput) {
@@ -74,7 +86,7 @@ class FakeProvider implements PaymentProvider {
       paidMinor: 0n,
       paymentRef: null,
     });
-    return { providerOrderRef: id, clientPayload: { razorpayOrderId: id } };
+    return { providerOrderRef: id, clientPayload: this.checkoutPayload({ providerOrderRef: id }) };
   }
 
   async fetchOrder(providerOrderRef: string) {

@@ -26,6 +26,7 @@ const db = vi.hoisted(() => ({
 const provider = vi.hoisted(() => ({
   kind: "RAZORPAY",
   isConfigured: () => true,
+  mode: () => "TEST",
   fetchOrder: vi.fn(),
   findCapturedPayment: vi.fn(),
 }));
@@ -36,7 +37,6 @@ vi.mock("@/lib/payments", () => ({ getPaymentProvider: () => provider }));
 vi.mock("@/lib/commerce/fulfillment", () => ({
   fulfillCapturedPayment: fulfill,
   PaymentMismatchError: class extends Error {},
-  PLATFORM_GST: {},
 }));
 vi.mock("@/lib/commerce/ledger", () => ({}));
 vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn(), captureMessage: vi.fn() }));

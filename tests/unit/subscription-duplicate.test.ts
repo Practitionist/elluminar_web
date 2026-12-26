@@ -48,6 +48,7 @@ const duplicate = {
   id: "sub-dup",
   userId: "user-1",
   provider: "RAZORPAY",
+  mode: "TEST",
   providerSubRef: "sub_dup",
   status: "INCOMPLETE",
 };
@@ -69,7 +70,7 @@ beforeEach(() => {
 
 describe("activating a second live subscription", () => {
   it("subscription.activated cancels the duplicate at the provider and alerts", async () => {
-    await handleRazorpaySubscriptionEvent("subscription.activated", event());
+    await handleRazorpaySubscriptionEvent("subscription.activated", event(), "TEST");
 
     expect(mocks.db.subscription.updateMany).toHaveBeenLastCalledWith({
       where: { id: "sub-dup", status: "INCOMPLETE" },
@@ -89,7 +90,7 @@ describe("activating a second live subscription", () => {
 
   it("subscription.charged still records the money when the provider cancel fails", async () => {
     mocks.cancel.mockRejectedValueOnce(new Error("timeout"));
-    await handleRazorpaySubscriptionEvent("subscription.charged", event("active"));
+    await handleRazorpaySubscriptionEvent("subscription.charged", event("active"), "TEST");
 
     expect(mocks.captureMessage).toHaveBeenCalledWith(
       "second live subscription refused — duplicate cancelled",
@@ -106,8 +107,16 @@ describe("activating a second live subscription", () => {
   });
 
   it("a status event into a live status (halted → PAST_DUE) is handled the same way", async () => {
-    await handleRazorpaySubscriptionEvent("subscription.halted", event("halted"));
+    await handleRazorpaySubscriptionEvent("subscription.halted", event("halted"), "TEST");
     expect(mocks.cancel).toHaveBeenCalledWith("sub_dup", false);
+  });
+
+  it("leaves a subscription of the other provider account alone", async () => {
+    expect(await handleRazorpaySubscriptionEvent("subscription.charged", event(), "LIVE")).toBe(
+      "mode-mismatch",
+    );
+    expect(mocks.db.subscription.updateMany).not.toHaveBeenCalled();
+    expect(mocks.db.$transaction).not.toHaveBeenCalled();
   });
 
   it("moveToLiveStatus reports the duplicate and rethrows anything else", async () => {

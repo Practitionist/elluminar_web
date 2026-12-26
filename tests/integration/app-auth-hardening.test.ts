@@ -7,7 +7,7 @@ import { acceptInvitation } from "@/actions/tenant";
 import { createOrgInvitation } from "@/lib/auth/organizations";
 import { db } from "@/lib/db";
 
-import { createCourse, createTenant, createUser, type TestUser } from "./support/fixtures";
+import { createCourse, createTenant, createUser, enrol, type TestUser } from "./support/fixtures";
 import { actAs } from "./support/session";
 
 /** A creator course whose one lesson is a QUIZ, plus an enrolled learner. */
@@ -41,9 +41,7 @@ async function quizSetup(questionCount = 1) {
     );
   }
   const learner = await createUser();
-  await db.enrollment.create({
-    data: { organizationId: tenant.id, userId: learner.id, courseId: course.id, source: "FREE" },
-  });
+  await enrol(learner, course.id);
   const base = { tenantSlug: tenant.slug, courseId: course.id, quizId: quiz.id };
   return { tenant, owner, course, lesson, quiz, questions, learner, base };
 }

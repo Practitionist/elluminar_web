@@ -1,5 +1,6 @@
 import { db } from "@/lib/db";
 
+import type { Prisma } from "@/generated/prisma/client";
 import type { MemberRole, OrgStatus, OrgType, PlatformRole } from "@/generated/prisma/enums";
 
 let seq = 0;
@@ -15,12 +16,21 @@ export const TEST_SETTINGS = {
   gstRateBps: 1800,
   defaultCommissionBps: 1111,
   proCommissionBps: 777,
-  defaultMentorPayoutBps: 3333,
   pricesIncludeTax: true,
   defaultRefundWindowDays: 14,
   refundConsumptionCapBps: 3000,
-  tierMentorAttributableBps: 4444,
   tierReviewSlaHours: 48,
+  /** An invented registration in state 29, so tax invoices can be issued. */
+  sellerLegalName: "Test Supplier",
+  sellerGstin: "29AAAAA0000A1Z5",
+  sellerStateCode: "29",
+} as const;
+
+/** What an assignment pays per completed review; the same figures are the seeded rates of every tier. */
+export const TEST_FEES = {
+  checkpointFeeMinor: 11_100n,
+  finalFeeMinor: 22_200n,
+  defenseFeeMinor: 33_300n,
 } as const;
 
 /** Rewrites the single `platform_settings` row and the three tier rows (setup.ts runs it before each test). */
@@ -31,18 +41,26 @@ export async function seedTestSettings() {
       gstRateBps: TEST_SETTINGS.gstRateBps,
       defaultCommissionBps: TEST_SETTINGS.defaultCommissionBps,
       proCommissionBps: TEST_SETTINGS.proCommissionBps,
-      defaultMentorPayoutBps: TEST_SETTINGS.defaultMentorPayoutBps,
       pricesIncludeTax: TEST_SETTINGS.pricesIncludeTax,
       defaultRefundWindowDays: TEST_SETTINGS.defaultRefundWindowDays,
       refundConsumptionCapBps: TEST_SETTINGS.refundConsumptionCapBps,
+      sellerLegalName: TEST_SETTINGS.sellerLegalName,
+      sellerGstin: TEST_SETTINGS.sellerGstin,
+      sellerStateCode: TEST_SETTINGS.sellerStateCode,
     },
   });
   await db.projectTierSetting.createMany({
     data: (["SPRINT", "CAPSTONE", "FLAGSHIP"] as const).map((tier) => ({
       tier,
-      mentorAttributableBps: TEST_SETTINGS.tierMentorAttributableBps,
       reviewSlaHours: TEST_SETTINGS.tierReviewSlaHours,
     })),
+  });
+  await db.mentorFeeRate.createMany({
+    data: (["SPRINT", "CAPSTONE", "FLAGSHIP"] as const).flatMap((tier) => [
+      { tier, reviewKind: "MENTOR_CHECKPOINT" as const, amountMinor: TEST_FEES.checkpointFeeMinor },
+      { tier, reviewKind: "MENTOR_FINAL" as const, amountMinor: TEST_FEES.finalFeeMinor },
+      { tier, reviewKind: "DEFENSE" as const, amountMinor: TEST_FEES.defenseFeeMinor },
+    ]),
   });
 }
 
@@ -122,6 +140,93 @@ export async function createCourse(
   return { course, section, lesson, price };
 }
 
+type GrantInput = Omit<Prisma.EnrollmentGrantUncheckedCreateInput, "enrollmentId">;
+
+/**
+ * Enrols a user with one grant (FREE unless told otherwise), or with none. Written directly, so a
+ * test can start from any state; the application's own writer is `src/lib/learning/access-grants.ts`.
+ */
+export async function enrol(
+  user: { id: string },
+  courseId: string,
+  opts: {
+    cohortId?: string;
+    progressBps?: number;
+    completedAt?: Date;
+    grant?: Partial<GrantInput> | null;
+  } = {},
+) {
+  const { organizationId } = await db.course.findUniqueOrThrow({
+    where: { id: courseId },
+    select: { organizationId: true },
+  });
+  const { grant = {}, ...data } = opts;
+  return db.enrollment.create({
+    data: {
+      organizationId,
+      userId: user.id,
+      courseId,
+      ...data,
+      ...(grant ? { grants: { create: { source: "FREE", ...grant } } } : {}),
+    },
+    include: { grants: true },
+  });
+}
+
+/** A project with one milestone, a run of it, and a mentor assigned at the test fees. */
+export async function createProjectRun(opts: {
+  organizationId: string;
+  learnerId: string;
+  tier?: "SPRINT" | "CAPSTONE" | "FLAGSHIP";
+  defenseRequired?: boolean;
+  run?: Partial<Prisma.ProjectInstanceUncheckedCreateInput>;
+}) {
+  const t = tag();
+  const rubric = await db.rubric.create({ data: { name: `Rubric ${t}` } });
+  const project = await db.project.create({
+    data: {
+      organizationId: opts.organizationId,
+      title: `Project ${t}`,
+      slug: `project-${t}`,
+      tier: opts.tier ?? "SPRINT",
+      summary: "A project",
+      brief: "",
+      durationWeeksMin: 1,
+      durationWeeksMax: 2,
+      mentorMinutesBudget: 240,
+      rubricId: rubric.id,
+      defenseRequired: opts.defenseRequired ?? false,
+    },
+  });
+  const milestone = await db.milestone.create({
+    data: {
+      organizationId: opts.organizationId,
+      projectId: project.id,
+      title: "M1",
+      description: "",
+      position: 0,
+    },
+  });
+  const mentor = await createUser();
+  const profile = await db.mentorProfile.create({
+    data: { userId: mentor.id, headline: "Mentor", status: "ACTIVE" },
+  });
+  const instance = await db.projectInstance.create({
+    data: {
+      organizationId: opts.organizationId,
+      projectId: project.id,
+      userId: opts.learnerId,
+      source: "ADMIN_GRANT",
+      status: "IN_PROGRESS",
+      ...opts.run,
+    },
+  });
+  const assignment = await db.mentorAssignment.create({
+    data: { projectInstanceId: instance.id, mentorProfileId: profile.id, ...TEST_FEES },
+  });
+  return { rubric, project, milestone, mentor, profile, instance, assignment };
+}
+
 /** Replaces the user's active cart with exactly these course ids. */
 export async function setCartToCourses(userId: string, courseIds: string[]) {
   await db.cart.updateMany({
@@ -173,7 +278,7 @@ export async function fulfilmentFootprint(orderId: string) {
   const [payments, invoices, enrollments, ledgerTransactions, ledgerEntries] = await Promise.all([
     db.payment.count({ where: { orderId } }),
     db.invoice.count({ where: { kind: "TAX_INVOICE", payment: { orderId } } }),
-    db.enrollment.count({ where: { orderItem: { orderId } } }),
+    db.enrollment.count({ where: { grants: { some: { orderItem: { orderId } } } } }),
     db.ledgerTransaction.count({ where: { orderItem: { orderId } } }),
     db.ledgerEntry.count({ where: { transaction: { orderItem: { orderId } } } }),
   ]);

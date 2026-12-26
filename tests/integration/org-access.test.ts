@@ -23,12 +23,19 @@ import { sendEmail } from "@/lib/email";
 import { generateReport } from "@/lib/enterprise/reports";
 import { activateSeatsForUser, takeUpWaitingSeats } from "@/lib/enterprise/roster";
 
-import { createCourse, createTenant, createUser, type TestUser } from "./support/fixtures";
+import {
+  createCourse,
+  createTenant,
+  createUser,
+  enrol,
+  type TestUser,
+} from "./support/fixtures";
 import { actAs } from "./support/session";
 
 /** Organizations: approval, consent before a seat, frozen programmes, team management, reports. */
 
 const DAY = 86_400_000;
+const PILOT = "Agreed pilot, invoice to follow.";
 
 async function enterprise(status: "APPROVED" | "APPLIED" = "APPROVED") {
   const { tenant, owner } = await createTenant({ type: "ENTERPRISE", status });
@@ -122,7 +129,7 @@ describe("an organization that is not approved", () => {
     const { tenant, staff } = await enterprise("APPLIED");
     const l = await licence(tenant.id, { status: "DRAFT" });
     actAs(staff);
-    expect((await activateLicense({ licenseId: l.id }))?.serverError).toBeTruthy();
+    expect((await activateLicense({ licenseId: l.id, reason: PILOT }))?.serverError).toBeTruthy();
     const paid = await recordLicensePayment({ licenseId: l.id, amountRupees: 10, reference: "R1" });
     expect(paid?.serverError).toContain("Approve the organisation first");
     expect((await db.orgLicense.findUniqueOrThrow({ where: { id: l.id } })).status).toBe("DRAFT");
@@ -177,7 +184,7 @@ describe("a seat needs the person's consent", () => {
 
   it("someone who accepted before the licence was active is seated by the payment", async () => {
     const { tenant, staff } = await enterprise();
-    const l = await licence(tenant.id, { status: "DRAFT" });
+    const l = await licence(tenant.id, { status: "DRAFT", confirmedValueMinor: 1_000n });
     const person = await createUser();
     await db.membership.create({
       data: { organizationId: tenant.id, userId: person.id, role: "MEMBER" },
@@ -286,7 +293,7 @@ describe("programme items are frozen once licensed", () => {
     expect(await items()).toBe(2);
 
     actAs(staff);
-    await activateLicense({ licenseId: l.id });
+    await activateLicense({ licenseId: l.id, reason: PILOT });
     actAs(owner);
     const added = await addProgramItem({ ...add, courseId: extra.id });
     const removed = await removeProgramItem({
@@ -449,8 +456,8 @@ describe("audit rows are written with the change", () => {
     const { tenant, staff } = await enterprise();
     const l = await licence(tenant.id, { status: "DRAFT" });
     actAs(staff);
-    await activateLicense({ licenseId: l.id });
-    await activateLicense({ licenseId: l.id }); // no longer a draft
+    await activateLicense({ licenseId: l.id, reason: PILOT });
+    await activateLicense({ licenseId: l.id, reason: PILOT }); // no longer a draft
     expect(await audits("license.activated_without_payment")).toBe(1);
   });
 });
@@ -463,8 +470,8 @@ describe("late grading", () => {
     const assignment = await db.assignment.create({
       data: { organizationId: tenant.id, lessonId: lesson.id, title: "Work", instructions: "Do" },
     });
-    const enrollment = await db.enrollment.create({
-      data: { organizationId: tenant.id, userId: user.id, courseId: course.id, source: "FREE" },
+    const enrollment = await enrol(user, course.id, {
+      grant: { startsAt: new Date(Date.now() - 2 * DAY) },
     });
     const submission = await db.assignmentSubmission.create({
       data: {
@@ -481,12 +488,12 @@ describe("late grading", () => {
   }
 
   it.each([
-    ["revoked", { status: "REVOKED" as const }],
-    ["expired", { status: "EXPIRED" as const }],
+    ["revoked", { revokedAt: new Date(), revokeReason: "REFUNDED" as const }],
     ["past its end date", { expiresAt: new Date(Date.now() - DAY) }],
   ])("does not bring back an enrolment that is %s", async (_name, data) => {
     const { owner, enrollment, submission } = await submitted(await createUser());
-    const before = await db.enrollment.update({ where: { id: enrollment.id }, data });
+    await db.enrollmentGrant.updateMany({ where: { enrollmentId: enrollment.id }, data });
+    const before = await db.enrollment.findUniqueOrThrow({ where: { id: enrollment.id } });
     actAs(owner);
     const graded = await gradeAssignmentSubmission({ submissionId: submission.id, scorePoints: 90 });
     expect(graded?.serverError).toBeUndefined(); // the grade itself is kept
@@ -500,7 +507,7 @@ describe("late grading", () => {
     actAs(owner);
     await gradeAssignmentSubmission({ submissionId: submission.id, scorePoints: 90 });
     expect(await db.enrollment.findUniqueOrThrow({ where: { id: enrollment.id } })).toMatchObject({
-      status: "COMPLETED",
+      completedAt: expect.any(Date),
       progressBps: 10_000,
     });
   });
@@ -530,26 +537,15 @@ describe("employer exports", () => {
         licenseSeatId: seat.id,
       },
     });
-    await db.enrollment.createMany({
-      data: [
-        {
-          organizationId: first.organizationId,
-          userId: learner.id,
-          courseId: first.id,
-          source: "PROGRAM",
-          programEnrollmentId: pe.id,
-          orgLicenseId: l.id,
-        },
-        {
-          // Their own, linked to the programme by the fan-out.
-          organizationId: extra.organizationId,
-          userId: learner.id,
-          courseId: extra.id,
-          source: "FREE",
-          programEnrollmentId: pe.id,
-        },
-      ],
-    });
+    const paidFor = {
+      source: "PROGRAM" as const,
+      programEnrollmentId: pe.id,
+      orgLicenseId: l.id,
+    };
+    await enrol(learner, first.id, { grant: paidFor });
+    // Their own course, which the programme opens as well.
+    const own = await enrol(learner, extra.id);
+    await db.enrollmentGrant.create({ data: { enrollmentId: own.id, ...paidFor } });
     for (const kind of ["COMPLETION", "ENGAGEMENT"] as const) {
       const report = await db.reportExport.create({
         data: { organizationId: tenant.id, kind, requestedById: owner.id },
