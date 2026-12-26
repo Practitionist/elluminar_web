@@ -15,6 +15,8 @@ const mail = vi.hoisted(() =>
   vi.fn<(message: { to: string; text: string }) => Promise<{ id: string }>>(async () => ({ id: "1" })),
 );
 const accepted = vi.hoisted(() => vi.fn<(userId: string) => Promise<boolean>>(async () => true));
+/** The breached-password service. Empty: no password is listed. */
+const breachList = vi.hoisted(() => vi.fn<(url: string, init: RequestInit) => Promise<Response>>());
 const sentry = vi.hoisted(() => ({ captureException: vi.fn(), captureMessage: vi.fn() }));
 
 // In the app the Prisma schema's `@default(uuid(7))` fills ids; here better-auth has to.
@@ -113,6 +115,8 @@ beforeEach(() => {
   redis.keys.length = 0;
   mail.mockClear();
   accepted.mockClear();
+  breachList.mockReset().mockImplementation(async () => new Response(""));
+  vi.stubGlobal("fetch", breachList);
   caller += 1;
 });
 
@@ -312,6 +316,77 @@ describe("the age question at the sign-up endpoint", () => {
       GOOGLE,
     );
     expect(accepted).not.toHaveBeenCalled();
+  });
+});
+
+describe("a new password", () => {
+  const join = (password: string) =>
+    call("/sign-up/email", { name: "Asha", email: "asha@example.test", password, ...ADULT });
+  // SHA-1 of "password12" split where the service splits it.
+  const listed = async () => {
+    const { createHash } = await import("node:crypto");
+    const sha1 = createHash("sha1").update("password12").digest("hex").toUpperCase();
+    breachList.mockImplementation(async () => new Response(`${sha1.slice(5)}:42\r\n${"0".repeat(35)}:0`));
+    return sha1;
+  };
+
+  it("needs ten characters, without asking the service about a shorter one", async () => {
+    const response = await join("ninechars");
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ message: expect.stringMatching(/at least 10/) });
+    expect(store.user).toHaveLength(0);
+    expect(breachList).not.toHaveBeenCalled();
+    expect((await join("tenletters")).status).toBe(200);
+  });
+
+  it("is refused at sign-up when breached, and only a hash prefix is sent", async () => {
+    const sha1 = await listed();
+    const response = await join("password12");
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ message: expect.stringMatching(/data breach/) });
+    expect(store.user).toHaveLength(0);
+    expect(breachList.mock.calls.map(([url]) => url)).toEqual([
+      `https://api.pwnedpasswords.com/range/${sha1.slice(0, 5)}`,
+    ]);
+  });
+
+  it("is checked at a reset without using up the link, and at a change", async () => {
+    await signedUp();
+    const cookie = cookiesOf(await signIn());
+    await listed();
+    const change = { currentPassword: PASSWORD, newPassword: "password12" };
+    expect((await call("/change-password", change, { cookie })).status).toBe(400);
+
+    await call("/request-password-reset", { email: "asha@example.test", redirectTo: "/reset-password" });
+    const token = /reset-password\/([^?\s]+)/.exec(mail.mock.calls.at(-1)![0].text)![1];
+    expect((await call("/reset-password", { newPassword: "password12", token })).status).toBe(400);
+    expect((await call("/reset-password", { newPassword: "another long password", token })).status).toBe(200);
+  });
+
+  it.each([
+    ["unreachable", async () => Promise.reject(new TypeError("fetch failed"))],
+    ["answering with an error", async () => new Response("", { status: 503 })],
+  ])("is let through when the service is %s", async (_label, answer) => {
+    breachList.mockImplementation(answer);
+    expect((await join("password12")).status).toBe(200);
+  });
+
+  it("does not wait for a service that hangs", async () => {
+    breachList.mockImplementation(
+      (_url, { signal }) => new Promise((_, reject) => (signal!.onabort = () => reject(signal!.reason))),
+    );
+    const started = Date.now();
+    expect((await join("password12")).status).toBe(200);
+    expect(Date.now() - started).toBeLessThan(4000);
+  }, 15_000);
+
+  it("does not affect sign-in with an older, shorter one", async () => {
+    await signedUp();
+    const { password } = await auth.$context;
+    store.account[0]!.password = await password.hash("eight888");
+    breachList.mockClear();
+    expect((await signIn(undefined, "eight888")).status).toBe(200);
+    expect(breachList).not.toHaveBeenCalled();
   });
 });
 

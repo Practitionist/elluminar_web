@@ -7,6 +7,8 @@ import { admin, twoFactor } from "better-auth/plugins";
 
 import { env } from "@/env";
 import { platformRoles } from "@/lib/auth/admin-access";
+import { newPasswordProblem } from "@/lib/auth/password-policy";
+import { MIN_PASSWORD_LENGTH } from "@/lib/auth/password-rules";
 import { recordAdultAcceptance } from "@/lib/consent";
 import { ACCEPT_REQUIRED_MESSAGE, UNDER_AGE_MESSAGE } from "@/lib/consent/notices";
 import { db } from "@/lib/db";
@@ -17,6 +19,9 @@ import { vercelPreviewOrigins } from "@/lib/vercel-build-env";
 
 /** Endpoints where a person types their own name, so a bad one can be refused with a reason. */
 const NAME_ENDPOINTS = ["/sign-up/email", "/update-user"];
+
+/** Endpoints where a person chooses a password. Sign-in is not one: older, shorter ones still work. */
+const NEW_PASSWORD_ENDPOINTS = ["/sign-up/email", "/reset-password", "/change-password"];
 
 const FALLBACK_NAME = "Member";
 
@@ -77,6 +82,7 @@ export const auth = betterAuth({
   emailAndPassword: {
     enabled: true,
     requireEmailVerification: true,
+    minPasswordLength: MIN_PASSWORD_LENGTH,
     // A reset is often the answer to a stolen account: it signs out every device.
     revokeSessionsOnPasswordReset: true,
     sendResetPassword: async ({ user, url }) => {
@@ -150,10 +156,17 @@ export const auth = betterAuth({
           throw new APIError("BAD_REQUEST", { message: ACCEPT_REQUIRED_MESSAGE });
         }
       }
-      if (!NAME_ENDPOINTS.includes(ctx.path)) return;
-      const name: unknown = ctx.body?.name;
-      const problem = typeof name === "string" ? nameProblem(name) : null;
-      if (problem) throw new APIError("BAD_REQUEST", { message: problem });
+      if (NAME_ENDPOINTS.includes(ctx.path)) {
+        const name: unknown = ctx.body?.name;
+        const problem = typeof name === "string" ? nameProblem(name) : null;
+        if (problem) throw new APIError("BAD_REQUEST", { message: problem });
+      }
+      // Here and not where the password is hashed, so a refusal does not use up a reset link.
+      if (NEW_PASSWORD_ENDPOINTS.includes(ctx.path)) {
+        const password: unknown = ctx.body?.newPassword ?? ctx.body?.password;
+        const problem = typeof password === "string" ? await newPasswordProblem(password) : null;
+        if (problem) throw new APIError("BAD_REQUEST", { message: problem });
+      }
     }),
   },
 

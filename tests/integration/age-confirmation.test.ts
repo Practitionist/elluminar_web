@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { confirmAge, deleteUnconfirmedAccount } from "@/actions/consent";
 import { toggleFeatureFlag } from "@/actions/ops";
@@ -18,6 +18,11 @@ import { actAs } from "./support/session";
 vi.hoisted(() => {
   process.env.NEXT_PUBLIC_APP_URL ??= "http://localhost:3000";
   process.env.BETTER_AUTH_SECRET ??= "integration-only-0123456789-abcdefgh";
+});
+
+// The breached-password service: no password is listed.
+beforeEach(() => {
+  vi.stubGlobal("fetch", async () => new Response(""));
 });
 
 async function signUp(body: Record<string, unknown>, ip: string) {
