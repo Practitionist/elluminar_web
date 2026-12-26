@@ -1,0 +1,16 @@
+allowBuilds:
+  sharp: true
+  unrs-resolver: true
+  prisma: true
+  "@prisma/client": true
+  "@prisma/engines": true
+  esbuild: true
+  "@sentry/cli": true
+
+# Security floors for indirect dependencies whose parents still ask for a vulnerable version.
+# Remove an entry once `pnpm why <package>` shows the parent has moved past it.
+overrides:
+  "domutils@<4.0.3": "^4.0.3"
+  "effect@<3.22.1": "^3.22.1"
+  "mysql2@<3.24.7": "^3.24.7"
+  "path-to-regexp@>=6.0.0 <6.3.0": "^6.3.0"

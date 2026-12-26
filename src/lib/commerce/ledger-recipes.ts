@@ -1,0 +1,193 @@
+import { taxFromInclusive } from "@/lib/money";
+
+/**
+ * Double-entry posting recipes. Pure: each returns the entries of one ledger transaction, and the
+ * database rejects at commit any transaction whose debits and credits differ.
+ *
+ * GATEWAY_CLEARING is the platform's cash-side asset (debit-normal). TAX_PAYABLE, PLATFORM_REVENUE
+ * and every EARNINGS_PAYABLE are credit-normal: their balance is Σ credit − Σ debit.
+ */
+
+export type LedgerAccountRef =
+  | {
+      owner: "PLATFORM";
+      kind: "GATEWAY_CLEARING" | "PLATFORM_REVENUE" | "TAX_PAYABLE" | "REFUNDS_PAYABLE";
+    }
+  | { owner: "ORGANIZATION"; organizationId: string; kind: "EARNINGS_PAYABLE" }
+  | { owner: "MENTOR"; mentorProfileId: string; kind: "EARNINGS_PAYABLE" }
+  | { owner: "USER"; userId: string; kind: "CREDIT" };
+
+export type LedgerLine = {
+  account: LedgerAccountRef;
+  direction: "DEBIT" | "CREDIT";
+  amountMinor: bigint;
+};
+
+export const ledgerKeys = {
+  sale: (orderItemId: string) => `sale:${orderItemId}`,
+  refund: (refundId: string) => `refund:${refundId}`,
+  refundFailed: (refundId: string) => `refund-failed:${refundId}`,
+  mentorFee: (projectInstanceId: string) => `mentor-fee:${projectInstanceId}`,
+  payout: (payoutId: string) => `payout:${payoutId}`,
+  subscriptionSale: (paymentId: string) => `subscription-sale:${paymentId}`,
+  licensePayment: (paymentId: string) => `license-payment:${paymentId}`,
+  poolRedemption: (consumptionId: string) => `pool-redemption:${consumptionId}`,
+};
+
+const platform = (kind: Extract<LedgerAccountRef, { owner: "PLATFORM" }>["kind"]) =>
+  ({ owner: "PLATFORM", kind }) as const;
+
+const earnings = (
+  owner: { organizationId: string } | { mentorProfileId: string },
+): LedgerAccountRef =>
+  "organizationId" in owner
+    ? { owner: "ORGANIZATION", organizationId: owner.organizationId, kind: "EARNINGS_PAYABLE" }
+    : { owner: "MENTOR", mentorProfileId: owner.mentorProfileId, kind: "EARNINGS_PAYABLE" };
+
+export class UnbalancedPostingError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "UnbalancedPostingError";
+  }
+}
+
+/** Drops zero lines and refuses negative or unbalanced ones, so a bad snapshot fails before the commit trigger. */
+export function finalizeLines(lines: LedgerLine[]): LedgerLine[] {
+  let debit = 0n;
+  let credit = 0n;
+  const kept: LedgerLine[] = [];
+  for (const line of lines) {
+    if (line.amountMinor < 0n) throw new UnbalancedPostingError("ledger line amount is negative");
+    if (line.amountMinor === 0n) continue;
+    if (line.direction === "DEBIT") debit += line.amountMinor;
+    else credit += line.amountMinor;
+    kept.push(line);
+  }
+  if (debit !== credit) {
+    throw new UnbalancedPostingError(
+      `ledger posting is unbalanced: debits ${debit} <> credits ${credit}`,
+    );
+  }
+  return kept;
+}
+
+/** The same entries in the opposite directions: how every reversal is posted. */
+export function reverseLines(lines: LedgerLine[]): LedgerLine[] {
+  return lines.map((l) => ({ ...l, direction: l.direction === "DEBIT" ? "CREDIT" : "DEBIT" }));
+}
+
+export type SaleSnapshot = {
+  totalMinor: bigint;
+  taxMinor: bigint;
+  sellerOrganizationId: string | null;
+  sellerEarningsMinor: bigint | null;
+};
+
+/**
+ * One order item paid through the gateway: cash in, GST owed, the seller's earnings owed, and the
+ * rest of the taxable amount (the platform fee, or all of it for a platform SKU) as revenue.
+ */
+export function saleRecipe(item: SaleSnapshot): LedgerLine[] {
+  const taxableMinor = item.totalMinor - item.taxMinor;
+  const sellerEarningsMinor =
+    item.sellerOrganizationId != null ? (item.sellerEarningsMinor ?? 0n) : 0n;
+  const lines: LedgerLine[] = [
+    { account: platform("GATEWAY_CLEARING"), direction: "DEBIT", amountMinor: item.totalMinor },
+    { account: platform("TAX_PAYABLE"), direction: "CREDIT", amountMinor: item.taxMinor },
+    {
+      account: platform("PLATFORM_REVENUE"),
+      direction: "CREDIT",
+      amountMinor: taxableMinor - sellerEarningsMinor,
+    },
+  ];
+  if (item.sellerOrganizationId != null) {
+    lines.push({
+      account: earnings({ organizationId: item.sellerOrganizationId }),
+      direction: "CREDIT",
+      amountMinor: sellerEarningsMinor,
+    });
+  }
+  return finalizeLines(lines);
+}
+
+/** A whole order item refunded once the provider has paid it back: the sale, reversed. */
+export function refundRecipe(item: SaleSnapshot): LedgerLine[] {
+  return reverseLines(saleRecipe(item));
+}
+
+/** A platform-revenue charge with GST inside the amount: subscription charges and licence payments. */
+export function platformChargeRecipe(input: {
+  amountMinor: bigint;
+  gstRateBps: number;
+}): LedgerLine[] {
+  const { taxableMinor, taxMinor } = taxFromInclusive(input.amountMinor, input.gstRateBps);
+  return finalizeLines([
+    { account: platform("GATEWAY_CLEARING"), direction: "DEBIT", amountMinor: input.amountMinor },
+    { account: platform("TAX_PAYABLE"), direction: "CREDIT", amountMinor: taxMinor },
+    { account: platform("PLATFORM_REVENUE"), direction: "CREDIT", amountMinor: taxableMinor },
+  ]);
+}
+
+/**
+ * The mentor's share of a passed project moves out of the seller's earnings (or out of platform
+ * revenue when the platform sold it) into the mentor's earnings.
+ */
+export function mentorFeeRecipe(input: {
+  amountMinor: bigint;
+  mentorProfileId: string;
+  sellerOrganizationId: string | null;
+}): LedgerLine[] {
+  return finalizeLines([
+    {
+      account:
+        input.sellerOrganizationId != null
+          ? earnings({ organizationId: input.sellerOrganizationId })
+          : platform("PLATFORM_REVENUE"),
+      direction: "DEBIT",
+      amountMinor: input.amountMinor,
+    },
+    {
+      account: earnings({ mentorProfileId: input.mentorProfileId }),
+      direction: "CREDIT",
+      amountMinor: input.amountMinor,
+    },
+  ]);
+}
+
+/**
+ * A credit-pool redemption pays the seller what a retail sale would. The pool's cash and GST were
+ * posted when the licence was paid, so the seller's share moves out of platform revenue.
+ */
+export function poolRedemptionRecipe(input: {
+  sellerOrganizationId: string;
+  sellerEarningsMinor: bigint;
+}): LedgerLine[] {
+  return finalizeLines([
+    {
+      account: platform("PLATFORM_REVENUE"),
+      direction: "DEBIT",
+      amountMinor: input.sellerEarningsMinor,
+    },
+    {
+      account: earnings({ organizationId: input.sellerOrganizationId }),
+      direction: "CREDIT",
+      amountMinor: input.sellerEarningsMinor,
+    },
+  ]);
+}
+
+/** Money paid out of an owner's earnings leaves the platform's cash. */
+export function payoutRecipe(input: {
+  account: Extract<LedgerAccountRef, { kind: "EARNINGS_PAYABLE" }>;
+  amountMinor: bigint;
+}): LedgerLine[] {
+  return finalizeLines([
+    { account: input.account, direction: "DEBIT", amountMinor: input.amountMinor },
+    { account: platform("GATEWAY_CLEARING"), direction: "CREDIT", amountMinor: input.amountMinor },
+  ]);
+}
+
+/** Balance of a credit-normal account (payables, revenue, user credit) from its entry sums. */
+export function creditNormalBalance(sums: { debitMinor: bigint; creditMinor: bigint }): bigint {
+  return sums.creditMinor - sums.debitMinor;
+}

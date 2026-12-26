@@ -1,0 +1,133 @@
+import { StatCard } from "@/components/dashboard/stat-card";
+import { Pill } from "@/components/shared";
+import { requireStudioTenant } from "@/lib/auth/session";
+import { ledgerAccountBalance } from "@/lib/commerce/ledger";
+import { getPlatformSettings } from "@/lib/commerce/pricing";
+import { db } from "@/lib/db";
+import { formatMoney } from "@/lib/money";
+
+export const metadata = { title: "Earnings" };
+
+const ENTRY_LABEL: Record<string, string> = {
+  SALE: "Sale",
+  REFUND: "Refund clawback",
+  MENTOR_FEE: "Mentor fee",
+  MENTOR_FEE_REVERSAL: "Mentor fee reversal",
+  PAYOUT: "Payout",
+  PAYOUT_REVERSAL: "Payout reversal",
+  ADJUSTMENT: "Adjustment",
+};
+
+export default async function EarningsPage({
+  params,
+}: {
+  params: Promise<{ tenantSlug: string }>;
+}) {
+  const { tenantSlug } = await params;
+  const { tenant } = await requireStudioTenant(tenantSlug, ["OWNER", "ADMIN"]);
+
+  const account = await db.ledgerAccount.findUnique({
+    where: {
+      organizationId_kind_currency: {
+        organizationId: tenant.id,
+        kind: "EARNINGS_PAYABLE",
+        currency: "INR",
+      },
+      ownerKind: "ORGANIZATION",
+    },
+    include: {
+      entries: {
+        orderBy: { createdAt: "desc" },
+        take: 50,
+        include: { transaction: { select: { kind: true, memo: true } } },
+      },
+    },
+  });
+  const balanceMinor = account ? await ledgerAccountBalance(db, account.id) : 0n;
+  const commissionBps = tenant.commissionBps ?? (await getPlatformSettings()).defaultCommissionBps;
+
+  const totals = await db.orderItem.aggregate({
+    where: { sellerOrganizationId: tenant.id, fulfillmentStatus: "FULFILLED" },
+    _sum: { totalMinor: true, sellerEarningsMinor: true },
+    _count: { _all: true },
+  });
+
+  return (
+    <div className="space-y-8">
+      <h1 className="font-display text-2xl font-medium tracking-tight sm:text-3xl">
+        Earnings
+      </h1>
+
+      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+        <StatCard
+          icon="earnings"
+          label="Available balance"
+          value={formatMoney(balanceMinor)}
+          tone="primary"
+        />
+        <StatCard
+          icon="billing"
+          label="Gross sales"
+          value={formatMoney(totals._sum?.totalMinor ?? 0n)}
+          tone="info"
+        />
+        <StatCard
+          icon="payouts"
+          label="Net earnings"
+          value={formatMoney(totals._sum?.sellerEarningsMinor ?? 0n)}
+          tone="success"
+        />
+        <StatCard icon="orders" label="Items sold" value={totals._count?._all ?? 0} tone="distinction" />
+      </div>
+
+      <div>
+        <div className="text-base font-extrabold">Ledger</div>
+        <p className="mt-1 text-xs font-semibold text-muted-foreground">
+          Commission: {(commissionBps / 100).toFixed(0)}% ({tenant.creatorPlan
+            .toLowerCase()
+            .replace("_", " ")}{" "}
+          plan). Payouts are processed against this balance.
+        </p>
+        <div className="mt-4 space-y-2">
+          {!account || account.entries.length === 0 ? (
+            <div className="rounded-2xl border border-border bg-card p-6 text-sm text-muted-foreground">
+              No entries yet — they appear on your first sale.
+            </div>
+          ) : (
+            account.entries.map((e) => {
+              const credit = e.direction === "CREDIT";
+              return (
+              <div
+                key={e.id}
+                className="flex items-center justify-between rounded-xl border border-border bg-card px-4 py-3 text-sm"
+              >
+                <div className="flex items-center gap-2">
+                  <Pill tone="neutral">
+                    {ENTRY_LABEL[e.transaction.kind] ?? e.transaction.kind}
+                  </Pill>
+                  <span className="text-muted-foreground">{e.transaction.memo}</span>
+                </div>
+                <div className="flex items-center gap-3">
+                  <span
+                    className={
+                      credit
+                        ? "font-bold text-success-subtle-foreground"
+                        : "font-bold text-destructive"
+                    }
+                  >
+                    {credit ? "+" : "−"}
+                    {formatMoney(e.amountMinor)}
+                  </span>
+                  <span className="text-xs font-semibold text-muted-foreground">
+                    {e.createdAt.toLocaleDateString("en-IN", { dateStyle: "medium" })}
+                  </span>
+                </div>
+              </div>
+              );
+            })
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,660 @@
+// Demo volume for populated dashboards: a second creator studio, mentors, learners with progress,
+// discussions, assessment activity and a handful of orders that carry their full money trail
+// (payment, invoice, balanced ledger transactions, one refund, one payout).
+//
+// Idempotent: rows are found by slug, email, provider reference or ledger idempotency key before they
+// are created. Money is BigInt paise; rates are basis points.
+
+import type { PrismaClient } from "../../src/generated/prisma/client";
+import type { SeedCommercials } from "./commercial";
+import {
+  daysAgo,
+  daysFromNow,
+  ensureLedgerAccount,
+  ensureMember,
+  ensureOrg,
+  ensureUser,
+  INR,
+  paise,
+  postLedger,
+  SEED_EMAIL_DOMAIN,
+  splitSale,
+} from "./helpers";
+
+const GST_BPS = 1800;
+const seedEmail = (local: string) => `${local}@${SEED_EMAIL_DOMAIN}`;
+
+async function nextInvoiceNumber(db: PrismaClient, series: "INV" | "CN") {
+  const row = await db.invoiceSeries.update({
+    where: { series },
+    data: { nextNumber: { increment: 1 } },
+  });
+  return `${series}-${new Date().getFullYear()}-${String(row.nextNumber - 1).padStart(6, "0")}`;
+}
+
+export async function seedComplexMockData(db: PrismaClient, commercials: SeedCommercials) {
+  console.log("→ Demo volume…");
+
+  // ── People ──────────────────────────────────────────────────────────
+  const admin = await ensureUser(db, seedEmail("admin"), "Seed Admin", "ADMIN");
+  const learners: Array<Awaited<ReturnType<typeof ensureUser>>> = [];
+  for (const [i, name] of ["Ananya", "Vikram", "Ishaan", "Meera", "Rohit", "Tara"].entries()) {
+    learners.push(await ensureUser(db, seedEmail(`learner${i + 1}`), `${name} (demo learner)`));
+  }
+  const owner = await ensureUser(db, seedEmail("northwind-owner"), "Northwind Owner");
+  const instructor = await ensureUser(
+    db,
+    seedEmail("northwind-instructor"),
+    "Northwind Instructor",
+  );
+  const mentorUser = await ensureUser(db, seedEmail("mentor1"), "Demo Mentor");
+
+  const org = await ensureOrg(db, {
+    slug: "northwind-studio",
+    displayName: "Northwind Studio",
+    type: "CREATOR",
+    status: "APPROVED",
+    about: "Data and backend courses taught by working engineers.",
+  });
+  await ensureMember(db, org.id, owner.id, "OWNER");
+  await ensureMember(db, org.id, instructor.id, "INSTRUCTOR");
+
+  const mentor = await db.mentorProfile.upsert({
+    where: { userId: mentorUser.id },
+    update: {},
+    create: {
+      userId: mentorUser.id,
+      headline: "Staff engineer, distributed systems",
+      bio: "Fifteen years building payment and data platforms.",
+      expertiseTags: ["typescript", "postgres", "system-design"],
+      level: "SENIOR",
+      status: "ACTIVE",
+      vettedById: admin.id,
+      vettedAt: new Date(),
+    },
+  });
+
+  // ── Catalog ─────────────────────────────────────────────────────────
+  const category = await db.category.findUniqueOrThrow({ where: { slug: "data-science-ai" } });
+  const courseSpecs = [
+    {
+      slug: "sql-for-analysts",
+      title: "SQL for Analysts",
+      priceRupees: 100,
+      level: "BEGINNER" as const,
+    },
+    {
+      slug: "postgres-internals",
+      title: "Postgres Internals",
+      priceRupees: 1000,
+      level: "ADVANCED" as const,
+    },
+    {
+      slug: "data-pipelines",
+      title: "Reliable Data Pipelines",
+      priceRupees: 500,
+      level: "INTERMEDIATE" as const,
+    },
+  ];
+  const courses: Array<Awaited<ReturnType<PrismaClient["course"]["upsert"]>>> = [];
+  for (const spec of courseSpecs) {
+    const course = await db.course.upsert({
+      where: { organizationId_slug: { organizationId: org.id, slug: spec.slug } },
+      update: {},
+      create: {
+        organizationId: org.id,
+        createdById: owner.id,
+        title: spec.title,
+        slug: spec.slug,
+        subtitle: `${spec.title}, taught through real cases`,
+        description: `A practical course: ${spec.title}.`,
+        level: spec.level,
+        categoryId: category.id,
+        status: "PUBLISHED",
+        publishedAt: daysAgo(40),
+      },
+    });
+    if ((await db.courseSection.count({ where: { courseId: course.id } })) === 0) {
+      const base = { organizationId: org.id, courseId: course.id };
+      const section = await db.courseSection.create({
+        data: { ...base, title: "Core ideas", position: 0 },
+      });
+      await db.lesson.createMany({
+        data: [
+          {
+            ...base,
+            sectionId: section.id,
+            type: "ARTICLE",
+            title: "Orientation",
+            position: 0,
+            isFreePreview: true,
+            body: "What you will build and how to work through it.",
+          },
+          {
+            ...base,
+            sectionId: section.id,
+            type: "VIDEO",
+            title: "The core model",
+            position: 1,
+            durationSec: 840,
+          },
+        ],
+      });
+    }
+    if (
+      !(await db.price.findFirst({ where: { courseId: course.id, currency: INR, region: null } }))
+    ) {
+      await db.price.create({
+        data: {
+          itemType: "COURSE",
+          courseId: course.id,
+          currency: INR,
+          amountMinor: paise(spec.priceRupees),
+        },
+      });
+    }
+    courses.push(course);
+  }
+
+  // ── Free enrollments with varied progress ───────────────────────────
+  for (const [i, learner] of learners.entries()) {
+    const course = courses[i % courses.length];
+    if (
+      await db.enrollment.findFirst({
+        where: { userId: learner.id, courseId: course.id, cohortId: null },
+      })
+    )
+      continue;
+    const progressBps = [0, 2500, 4000, 6000, 8000, 10000][i];
+    await db.enrollment.create({
+      data: {
+        organizationId: org.id,
+        userId: learner.id,
+        courseId: course.id,
+        source: "FREE",
+        progressBps,
+        status: progressBps === 10000 ? "COMPLETED" : "ACTIVE",
+        completedAt: progressBps === 10000 ? daysAgo(3) : null,
+        lastActivityAt: daysAgo(i),
+      },
+    });
+  }
+
+  // ── Live session on the demo cohort ─────────────────────────────────
+  const demo = await db.organization.findUniqueOrThrow({ where: { slug: "demo-academy" } });
+  const demoOwner = await db.membership.findFirstOrThrow({
+    where: { organizationId: demo.id, role: "OWNER" },
+  });
+  const demoCohort = await db.cohort.findFirstOrThrow({
+    where: { organizationId: demo.id, slug: "upcoming" },
+  });
+  if (!(await db.liveSession.findFirst({ where: { cohortId: demoCohort.id } }))) {
+    await db.liveSession.create({
+      data: {
+        organizationId: demo.id,
+        purpose: "COHORT_CLASS",
+        courseId: demoCohort.courseId,
+        cohortId: demoCohort.id,
+        title: "Kick-off and Q&A",
+        scheduledStartAt: daysFromNow(14),
+        scheduledEndAt: new Date(daysFromNow(14).getTime() + 3_600_000),
+        joinUrl: "https://meet.example.test/kickoff",
+        hostUserId: demoOwner.userId,
+      },
+    });
+  }
+
+  // ── Discussion with an accepted answer ──────────────────────────────
+  const course = courses[0];
+  if (!(await db.discussionThread.findFirst({ where: { courseId: course.id } }))) {
+    const thread = await db.discussionThread.create({
+      data: {
+        organizationId: org.id,
+        scopeType: "COURSE",
+        courseId: course.id,
+        authorId: learners[0].id,
+        title: "When should I prefer a LEFT JOIN over a subquery?",
+        body: "Both give me the same rows on my sample data. Is there a rule of thumb?",
+        kind: "QUESTION",
+      },
+    });
+    const answer = await db.discussionPost.create({
+      data: {
+        threadId: thread.id,
+        authorId: instructor.id,
+        body: "Prefer the join when you need columns from both sides; use EXISTS for pure filtering.",
+      },
+    });
+    await db.discussionPost.create({
+      data: {
+        threadId: thread.id,
+        authorId: learners[1].id,
+        parentPostId: answer.id,
+        body: "That cleared it up, thanks.",
+      },
+    });
+    await db.discussionThread.update({
+      where: { id: thread.id },
+      data: {
+        acceptedPostId: answer.id,
+        status: "RESOLVED",
+        replyCount: 2,
+        lastActivityAt: new Date(),
+      },
+    });
+  }
+
+  // ── Assessment activity on the demo course ──────────────────────────
+  const demoEnrollmentCourse = await db.course.findUniqueOrThrow({
+    where: { organizationId_slug: { organizationId: demo.id, slug: "fullstack-nextjs" } },
+  });
+  const learner = learners[1];
+  const demoEnrollment =
+    (await db.enrollment.findFirst({
+      where: { userId: learner.id, courseId: demoEnrollmentCourse.id, cohortId: null },
+    })) ??
+    (await db.enrollment.create({
+      data: {
+        organizationId: demo.id,
+        userId: learner.id,
+        courseId: demoEnrollmentCourse.id,
+        source: "ADMIN_GRANT",
+        progressBps: 5000,
+      },
+    }));
+
+  const quiz = await db.quiz.findFirst({
+    where: { organizationId: demo.id, lesson: { courseId: demoEnrollmentCourse.id } },
+    include: { questions: { include: { options: true }, orderBy: { position: "asc" } } },
+  });
+  if (
+    quiz &&
+    !(await db.quizAttempt.findFirst({ where: { quizId: quiz.id, userId: learner.id } }))
+  ) {
+    const maxPoints = quiz.questions.reduce((s, q) => s + q.points, 0);
+    const attempt = await db.quizAttempt.create({
+      data: {
+        quizId: quiz.id,
+        userId: learner.id,
+        enrollmentId: demoEnrollment.id,
+        attemptNo: 1,
+        seed: 7,
+        submittedAt: daysAgo(2),
+        gradedAt: daysAgo(2),
+        scorePoints: maxPoints,
+        maxPoints,
+        passed: true,
+      },
+    });
+    for (const q of quiz.questions) {
+      const correct = q.options.filter((o) => o.isCorrect);
+      await db.quizAnswer.create({
+        data: {
+          attemptId: attempt.id,
+          questionId: q.id,
+          isCorrect: true,
+          pointsAwarded: q.points,
+          selections: { create: correct.map((o) => ({ optionId: o.id })) },
+        },
+      });
+    }
+  }
+
+  const assignment = await db.assignment.findFirst({
+    where: { organizationId: demo.id, lesson: { courseId: demoEnrollmentCourse.id } },
+  });
+  if (
+    assignment &&
+    !(await db.assignmentSubmission.findFirst({
+      where: { assignmentId: assignment.id, userId: learner.id },
+    }))
+  ) {
+    await db.assignmentSubmission.create({
+      data: {
+        assignmentId: assignment.id,
+        userId: learner.id,
+        enrollmentId: demoEnrollment.id,
+        text: "Schema attached in the repo.",
+        repoUrl: "https://github.com/example/booking-schema",
+        status: "GRADED",
+        submittedAt: daysAgo(4),
+        scorePoints: 86,
+        feedback: "Clean model. Add an index on the booking window.",
+        gradedById: owner.id,
+        gradedAt: daysAgo(3),
+      },
+    });
+  }
+
+  // ── Orders: payment, invoice and ledger together ────────────────────
+  const capstone = await db.project.findUniqueOrThrow({
+    where: { organizationId_slug: { organizationId: demo.id, slug: "realtime-collab-editor" } },
+  });
+  const capstonePrice = await db.price.findFirstOrThrow({
+    where: { projectId: capstone.id, currency: INR, region: null, mentorLevel: null },
+  });
+
+  type Target =
+    | { kind: "COURSE"; id: string; title: string; orgId: string; priceId: string; gross: bigint }
+    | { kind: "PROJECT"; id: string; title: string; orgId: string; priceId: string; gross: bigint };
+  const courseTarget = async (c: (typeof courses)[number]): Promise<Target> => {
+    const price = await db.price.findFirstOrThrow({
+      where: { courseId: c.id, currency: INR, region: null },
+    });
+    return {
+      kind: "COURSE",
+      id: c.id,
+      title: c.title,
+      orgId: org.id,
+      priceId: price.id,
+      gross: price.amountMinor,
+    };
+  };
+  const projectTarget: Target = {
+    kind: "PROJECT",
+    id: capstone.id,
+    title: capstone.title,
+    orgId: demo.id,
+    priceId: capstonePrice.id,
+    gross: capstonePrice.amountMinor,
+  };
+
+  const platformClearing = await ensureLedgerAccount(db, "GATEWAY_CLEARING");
+  const platformRevenue = await ensureLedgerAccount(db, "PLATFORM_REVENUE");
+  const platformTax = await ensureLedgerAccount(db, "TAX_PAYABLE");
+
+  const placeOrder = async (
+    ref: string,
+    buyer: (typeof learners)[number],
+    target: Target,
+    status: "PAID" | "PENDING_PAYMENT" | "REFUNDED",
+  ) => {
+    if (
+      await db.payment.findFirst({
+        where: { provider: "RAZORPAY", providerOrderRef: `seed_order_${ref}` },
+      })
+    )
+      return;
+    const { base, tax, platformFee, sellerEarnings } = splitSale(
+      target.gross,
+      GST_BPS,
+      commercials.commissionBps,
+    );
+    const paidAt = status === "PENDING_PAYMENT" ? null : daysAgo(10);
+
+    const order = await db.order.create({
+      data: {
+        userId: buyer.id,
+        status,
+        subtotalMinor: base,
+        taxMinor: tax,
+        totalMinor: target.gross,
+        billingName: buyer.name,
+        billingEmail: buyer.email,
+        placeOfSupplyStateCode: "29",
+        placedAt: daysAgo(10),
+        paidAt,
+        expiresAt: status === "PENDING_PAYMENT" ? daysFromNow(1) : null,
+      },
+    });
+    const item = await db.orderItem.create({
+      data: {
+        orderId: order.id,
+        itemType: target.kind,
+        ...(target.kind === "COURSE" ? { courseId: target.id } : { projectId: target.id }),
+        sellerOrganizationId: target.orgId,
+        titleSnapshot: target.title,
+        priceId: target.priceId,
+        unitAmountMinor: target.gross,
+        taxMinor: tax,
+        taxRateBps: GST_BPS,
+        totalMinor: target.gross,
+        commissionBpsSnapshot: commercials.commissionBps,
+        platformFeeMinor: platformFee,
+        sellerEarningsMinor: sellerEarnings,
+        fulfillmentStatus: status === "PENDING_PAYMENT" ? "PENDING" : "FULFILLED",
+      },
+    });
+    const payment = await db.payment.create({
+      data: {
+        orderId: order.id,
+        provider: "RAZORPAY",
+        providerOrderRef: `seed_order_${ref}`,
+        providerPaymentRef: status === "PENDING_PAYMENT" ? null : `seed_pay_${ref}`,
+        method: "UPI",
+        amountMinor: target.gross,
+        status: status === "PENDING_PAYMENT" ? "CREATED" : "CAPTURED",
+        capturedAt: paidAt,
+      },
+    });
+    if (status === "PENDING_PAYMENT") return;
+
+    // Fulfilment: access, tax invoice, sale transaction.
+    if (target.kind === "COURSE") {
+      await db.enrollment.create({
+        data: {
+          organizationId: target.orgId,
+          userId: buyer.id,
+          courseId: target.id,
+          source: "PURCHASE",
+          orderItemId: item.id,
+        },
+      });
+    } else {
+      await db.projectInstance.create({
+        data: {
+          organizationId: target.orgId,
+          projectId: target.id,
+          userId: buyer.id,
+          source: "PURCHASE",
+          orderItemId: item.id,
+          status: "PASSED",
+          startedAt: daysAgo(9),
+          completedAt: daysAgo(1),
+          finalScoreBps: 8600,
+        },
+      });
+    }
+    const cgst = tax / 2n;
+    await db.invoice.create({
+      data: {
+        kind: "TAX_INVOICE",
+        paymentId: payment.id,
+        number: await nextInvoiceNumber(db, "INV"),
+        series: "INV",
+        buyerName: buyer.name,
+        placeOfSupplyStateCode: "29",
+        sacCode: "999293",
+        taxableMinor: base,
+        cgstMinor: cgst,
+        sgstMinor: tax - cgst,
+        totalMinor: target.gross,
+        lines: {
+          create: [
+            {
+              position: 0,
+              orderItemId: item.id,
+              description: target.title,
+              taxableMinor: base,
+              taxRateBps: GST_BPS,
+              taxMinor: tax,
+              totalMinor: target.gross,
+            },
+          ],
+        },
+      },
+    });
+    const seller = await ensureLedgerAccount(db, "EARNINGS_PAYABLE", {
+      organizationId: target.orgId,
+    });
+    await postLedger(
+      db,
+      {
+        kind: "SALE",
+        idempotencyKey: `sale:${item.id}`,
+        paymentId: payment.id,
+        orderItemId: item.id,
+      },
+      [
+        { accountId: platformClearing.id, direction: "DEBIT", amountMinor: target.gross },
+        { accountId: platformTax.id, direction: "CREDIT", amountMinor: tax },
+        { accountId: seller.id, direction: "CREDIT", amountMinor: sellerEarnings },
+        { accountId: platformRevenue.id, direction: "CREDIT", amountMinor: platformFee },
+      ],
+    );
+
+    if (status === "REFUNDED") {
+      const refund = await db.refund.create({
+        data: {
+          paymentId: payment.id,
+          orderItemId: item.id,
+          kind: "ITEM",
+          amountMinor: target.gross,
+          reason: "WITHIN_WINDOW",
+          status: "PROCESSED",
+          requestedById: buyer.id,
+          decidedById: admin.id,
+          decidedAt: daysAgo(6),
+          providerRefundRef: `seed_rfnd_${ref}`,
+          processedAt: daysAgo(6),
+        },
+      });
+      await db.invoice.create({
+        data: {
+          kind: "CREDIT_NOTE",
+          paymentId: payment.id,
+          refundId: refund.id,
+          number: await nextInvoiceNumber(db, "CN"),
+          series: "CN",
+          buyerName: buyer.name,
+          placeOfSupplyStateCode: "29",
+          sacCode: "999293",
+          taxableMinor: base,
+          cgstMinor: cgst,
+          sgstMinor: tax - cgst,
+          totalMinor: target.gross,
+        },
+      });
+      await postLedger(
+        db,
+        {
+          kind: "REFUND",
+          idempotencyKey: `refund:${refund.id}`,
+          paymentId: payment.id,
+          orderItemId: item.id,
+          refundId: refund.id,
+        },
+        [
+          { accountId: platformTax.id, direction: "DEBIT", amountMinor: tax },
+          { accountId: seller.id, direction: "DEBIT", amountMinor: sellerEarnings },
+          { accountId: platformRevenue.id, direction: "DEBIT", amountMinor: platformFee },
+          { accountId: platformClearing.id, direction: "CREDIT", amountMinor: target.gross },
+        ],
+      );
+      await db.orderItem.update({
+        where: { id: item.id },
+        data: { fulfillmentStatus: "REFUNDED" },
+      });
+      await db.payment.update({ where: { id: payment.id }, data: { status: "REFUNDED" } });
+      await db.enrollment.updateMany({
+        where: { orderItemId: item.id },
+        data: { status: "REVOKED" },
+      });
+    }
+    return { item, sellerEarnings, base };
+  };
+
+  const [sql, pg, pipes] = await Promise.all(courses.map(courseTarget));
+  await placeOrder("o1", learners[2], sql, "PAID");
+  await placeOrder("o2", learners[3], pg, "PAID");
+  await placeOrder("o3", learners[4], pipes, "REFUNDED");
+  await placeOrder("o4", learners[5], sql, "PENDING_PAYMENT");
+  const projectOrder = await placeOrder("o5", learners[0], projectTarget, "PAID");
+
+  // ── Mentor review and fee on the purchased project ──────────────────
+  const instance = await db.projectInstance.findFirst({
+    where: { userId: learners[0].id, projectId: capstone.id },
+  });
+  if (
+    instance &&
+    !(await db.mentorAssignment.findFirst({ where: { projectInstanceId: instance.id } }))
+  ) {
+    await db.mentorAssignment.create({
+      data: { projectInstanceId: instance.id, mentorProfileId: mentor.id, assignedById: admin.id },
+    });
+    const criteria = await db.rubricCriterion.findMany({ where: { rubricId: capstone.rubricId } });
+    await db.projectReview.create({
+      data: {
+        projectInstanceId: instance.id,
+        kind: "MENTOR_FINAL",
+        reviewerId: mentorUser.id,
+        status: "COMPLETED",
+        decision: "PASS",
+        overallScoreBps: 8600,
+        summary: "Solid sync design; the offline queue needs more conflict tests.",
+        completedAt: daysAgo(1),
+        rubricScores: {
+          create: criteria.map((c) => ({ rubricCriterionId: c.id, scoreBps: 8600 })),
+        },
+      },
+    });
+    if (projectOrder) {
+      const payoutBps = mentor.payoutBps ?? commercials.mentorPayoutBps;
+      const attributable =
+        (projectOrder.base * BigInt(commercials.mentorAttributableBps)) / 10_000n;
+      const fee = (attributable * BigInt(payoutBps)) / 10_000n;
+      const mentorAccount = await ensureLedgerAccount(db, "EARNINGS_PAYABLE", {
+        mentorProfileId: mentor.id,
+      });
+      await postLedger(
+        db,
+        {
+          kind: "MENTOR_FEE",
+          idempotencyKey: `mentor-fee:${instance.id}`,
+          projectInstanceId: instance.id,
+          orderItemId: projectOrder.item.id,
+        },
+        [
+          { accountId: platformRevenue.id, direction: "DEBIT", amountMinor: fee },
+          { accountId: mentorAccount.id, direction: "CREDIT", amountMinor: fee },
+        ],
+      );
+    }
+  }
+
+  // ── One paid-out payout for Northwind (earnings from the first sale) ─
+  const northwind = await ensureLedgerAccount(db, "EARNINGS_PAYABLE", { organizationId: org.id });
+  if (!(await db.payout.findFirst({ where: { accountId: northwind.id } }))) {
+    const sale = await db.ledgerEntry.findFirst({
+      where: { accountId: northwind.id, direction: "CREDIT", transaction: { kind: "SALE" } },
+    });
+    if (sale) {
+      const payout = await db.payout.create({
+        data: {
+          accountId: northwind.id,
+          amountMinor: sale.amountMinor,
+          status: "PAID",
+          method: "MANUAL",
+          providerRef: "seed_payout_1",
+          periodStart: daysAgo(30),
+          periodEnd: daysAgo(7),
+          initiatedById: admin.id,
+          approvedById: admin.id,
+          processedAt: daysAgo(5),
+        },
+      });
+      await postLedger(
+        db,
+        { kind: "PAYOUT", idempotencyKey: `payout:${payout.id}`, payoutId: payout.id },
+        [
+          { accountId: northwind.id, direction: "DEBIT", amountMinor: sale.amountMinor },
+          { accountId: platformClearing.id, direction: "CREDIT", amountMinor: sale.amountMinor },
+        ],
+      );
+    }
+  }
+
+  console.log(
+    "  ✓ Northwind Studio, mentor, learners, orders (paid, pending, refunded, project), payout",
+  );
+}

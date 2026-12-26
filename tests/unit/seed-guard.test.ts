@@ -1,0 +1,135 @@
+import { describe, expect, it } from "vitest";
+
+import { readSeedCommercials } from "../../prisma/seeds/commercial";
+import { isLocalHost, planSeed } from "../../prisma/seeds/guard";
+
+const LOCAL = "postgresql://postgres:postgres@localhost:5432/elluminar_dev";
+const REMOTE = "postgresql://postgres.ref:pw@aws-0-ap-south-1.pooler.supabase.com:5432/postgres";
+const REMOTE_HOST = "aws-0-ap-south-1.pooler.supabase.com";
+const REMOTE_TARGET = `postgres.ref@${REMOTE_HOST}:5432/postgres`;
+
+describe("planSeed", () => {
+  it("seeds demo data into a local database by default", () => {
+    expect(planSeed({ DIRECT_URL: LOCAL })).toEqual({
+      ok: true,
+      scope: "demo",
+      host: "localhost",
+      target: "postgres@localhost:5432/elluminar_dev",
+      remote: false,
+    });
+  });
+
+  it("refuses a remote database without the override, naming the target to confirm", () => {
+    const plan = planSeed({ DIRECT_URL: REMOTE });
+    expect(plan.ok).toBe(false);
+    if (plan.ok) return;
+    expect(plan.reason).toContain(`SEED_ALLOW_REMOTE_TARGET=${REMOTE_TARGET}`);
+    expect(plan.reason).not.toContain("pw");
+  });
+
+  it("refuses an override that names only the shared pooler host, or a bare yes", () => {
+    for (const override of [REMOTE_HOST, "other.example", "1"]) {
+      expect(planSeed({ DIRECT_URL: REMOTE, SEED_ALLOW_REMOTE_TARGET: override }).ok).toBe(false);
+    }
+  });
+
+  it("refuses an override for another project on the same pooler, port or database", () => {
+    for (const override of [
+      `postgres.other@${REMOTE_HOST}:5432/postgres`,
+      `postgres.ref@${REMOTE_HOST}:6543/postgres`,
+      `postgres.ref@${REMOTE_HOST}:5432/other`,
+    ]) {
+      expect(planSeed({ DIRECT_URL: REMOTE, SEED_ALLOW_REMOTE_TARGET: override }).ok).toBe(false);
+    }
+  });
+
+  it("allows a remote database when the override names it, with reference data by default", () => {
+    expect(planSeed({ DIRECT_URL: REMOTE, SEED_ALLOW_REMOTE_TARGET: REMOTE_TARGET })).toEqual({
+      ok: true,
+      scope: "reference",
+      host: REMOTE_HOST,
+      target: REMOTE_TARGET,
+      remote: true,
+    });
+  });
+
+  it("loads demo data into a remote database only when SEED_SCOPE=demo says so", () => {
+    const plan = planSeed({
+      DIRECT_URL: REMOTE,
+      SEED_ALLOW_REMOTE_TARGET: REMOTE_TARGET,
+      SEED_SCOPE: "demo",
+    });
+    expect(plan.ok && plan.scope).toBe("demo");
+  });
+
+  it("defaults the port and database the way Postgres does", () => {
+    const plan = planSeed({
+      DIRECT_URL: "postgresql://postgres.ref:pw@db.example.test",
+      SEED_ALLOW_REMOTE_TARGET: "postgres.ref@db.example.test:5432/postgres.ref",
+    });
+    expect(plan.ok).toBe(true);
+  });
+
+  it("forces reference data when NODE_ENV is production", () => {
+    const plan = planSeed({ DIRECT_URL: LOCAL, SEED_SCOPE: "demo", NODE_ENV: "production" });
+    expect(plan.ok && plan.scope).toBe("reference");
+  });
+
+  it("refuses an unknown scope and a missing URL", () => {
+    expect(planSeed({ DIRECT_URL: LOCAL, SEED_SCOPE: "everything" }).ok).toBe(false);
+    expect(planSeed({}).ok).toBe(false);
+    expect(planSeed({ DIRECT_URL: "not a url" }).ok).toBe(false);
+  });
+});
+
+describe("isLocalHost", () => {
+  it("knows loopback names and nothing that merely contains them", () => {
+    for (const host of ["localhost", "127.0.0.1", "[::1]", "db.localhost"]) {
+      expect(isLocalHost(host)).toBe(true);
+    }
+    for (const host of ["localhost.evil.test", "127.0.0.1.nip.io", REMOTE_HOST]) {
+      expect(isLocalHost(host)).toBe(false);
+    }
+  });
+});
+
+describe("readSeedCommercials", () => {
+  // Illustrative values only, not commercial terms.
+  const ENV = {
+    SEED_COMMISSION_BPS: "1111",
+    SEED_PRO_COMMISSION_BPS: "777",
+    SEED_MENTOR_PAYOUT_BPS: "3333",
+    SEED_MENTOR_ATTRIBUTABLE_BPS: "4444",
+  };
+
+  it("reads the four values as basis points", () => {
+    expect(readSeedCommercials(ENV)).toEqual({
+      ok: true,
+      values: {
+        commissionBps: 1111,
+        proCommissionBps: 777,
+        mentorPayoutBps: 3333,
+        mentorAttributableBps: 4444,
+      },
+    });
+  });
+
+  it("fails fast, naming each missing variable and pointing at Notion", () => {
+    const result = readSeedCommercials({
+      ...ENV,
+      SEED_COMMISSION_BPS: undefined,
+      SEED_MENTOR_PAYOUT_BPS: " ",
+    });
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.reason).toContain("SEED_COMMISSION_BPS is not set");
+    expect(result.reason).toContain("SEED_MENTOR_PAYOUT_BPS is not set");
+    expect(result.reason).toContain("Elluminar / Business Model & Pricing");
+  });
+
+  it("refuses values that are not whole basis points in range", () => {
+    for (const bad of ["12.5", "-1", "10001", "ten", "1e3"]) {
+      expect(readSeedCommercials({ ...ENV, SEED_COMMISSION_BPS: bad }).ok, bad).toBe(false);
+    }
+  });
+});

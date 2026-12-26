@@ -1,0 +1,70 @@
+# prisma
+
+The schema, its migrations and the seed. The root `AGENTS.md` applies. Why it is built this way:
+[ADR 0014](../docs/decisions/0014-single-file-schema-rewrite.md); what it contains:
+[`docs/start-here/02-data-model.md`](../docs/start-here/02-data-model.md).
+
+## Rules
+
+1. The schema is frozen (issue #43): a pull request that touches `prisma/schema.prisma` or
+   `prisma/migrations/` fails CI unless it carries the `schema-approved` label, which the owner
+   adds.
+2. Additive only after the `0_init` baseline: new tables, columns or constraints, each in a new
+   migration. Never rename, restructure or drop a core table or column. Never edit `0_init`
+   once it is applied to a database that holds real data.
+3. **One file.** All models live in `prisma/schema.prisma`, in sections (shared enums, identity,
+   organizations, catalog, learning, projects, commerce, ledger, enterprise, credentials,
+   community, platform). An enum sits directly below the model that uses it; an enum used by
+   several models goes in the shared section at the top.
+4. **A table is added in the pull request that first writes it.** Do not add a model for a
+   feature that has no code yet.
+
+## Conventions for every model
+
+- Ids: `id String @id @default(uuid(7)) @db.Uuid`; every foreign key is `@db.Uuid`.
+- Names: `@@map("snake_case_plural")` on the model, `@map("snake_case")` on each multiword
+  field. Prisma names stay camelCase.
+- Time: every `DateTime` is `@db.Timestamptz(3)`.
+- No `Json` columns. Use child rows or typed columns, and parse input with Zod.
+- Money: `BigInt` minor units in `*Minor` columns plus a currency code. Rates and scores: `Int`
+  basis points in `*Bps` columns.
+- Delete rules: `Restrict` on money, ledger, credential and audit edges; `Cascade` only for
+  owned children. Users are anonymised, never deleted.
+- Tenant-owned rows carry `organizationId` and reference their parent through
+  `(organizationId, parentId)`; the parent declares `@@unique([organizationId, id])`.
+- Partial unique indexes use `where: raw(...)` (the `partialIndexes` preview feature). Write the
+  predicate as an `OR` chain, never `IN (...)`: Postgres stores `IN` as `= ANY (ARRAY[...])` and
+  `prisma migrate diff` then reports drift.
+
+## Migrations
+
+5. Constraints Prisma cannot express (CHECKs, expression uniques such as `lower(email)`,
+   `NULLS NOT DISTINCT`, full-text GIN indexes, triggers, reference rows) go in the
+   "Hand-written invariants" section of the migration, never only in code. Generate the Prisma
+   part with `prisma migrate diff --from-empty --to-schema prisma/schema.prisma --script` and
+   carry the hand-written section over unchanged.
+6. Apply migrations with `pnpm db:deploy` (`prisma migrate deploy`) only. Never `prisma db
+push`, `prisma migrate dev` or `prisma migrate reset`: the database is shared by production,
+   previews and local runs until launch ([ADR 0017](../docs/decisions/0017-new-supabase-project.md)).
+7. **Row-level security and a revoke on every new table.** A table's migration enables row-level
+   security (no policies) and revokes `anon`, `authenticated` and `service_role`; a new function
+   sets `search_path = public, pg_temp`. `tests/integration/schema.test.ts` fails if a `public`
+   table lacks row-level security, an API role holds a privilege, or a function's `search_path` is
+   not pinned. Never add `FORCE ROW LEVEL SECURITY` without policies.
+8. Ledger and audit rows are append-only; do not add an update or delete path
+   ([ADR 0016](../docs/decisions/0016-double-entry-ledger.md)).
+
+## Seed
+
+9. Never run `pnpm db:seed` against a remote database. It refuses a non-local database unless
+   `SEED_ALLOW_REMOTE_TARGET` names it exactly as `user@host:port/database`; only the owner sets
+   that. `SEED_SCOPE=reference` loads reference data only, and is the default for a remote
+   database; demo data there needs an explicit `SEED_SCOPE=demo`.
+10. The seed reads its commercial values from four environment variables: `SEED_COMMISSION_BPS`,
+    `SEED_PRO_COMMISSION_BPS`, `SEED_MENTOR_PAYOUT_BPS` and `SEED_MENTOR_ATTRIBUTABLE_BPS`. There
+    are no defaults in git; a missing value fails the seed with a pointer to Notion (Elluminar /
+    Business Model & Pricing).
+
+## Checks that need no database
+
+`pnpm db:validate`, `pnpm db:generate`.

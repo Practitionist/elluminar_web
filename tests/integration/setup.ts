@@ -1,0 +1,87 @@
+import { beforeEach, vi } from "vitest";
+
+/**
+ * Integration harness: the real guards, action clients, Prisma client and
+ * Postgres. Only the edges that need a browser, a network or Next's request
+ * scope are replaced.
+ */
+
+// Hard stop before anything connects: these tests TRUNCATE every table.
+const url = process.env.DATABASE_URL ?? "";
+let host = "";
+try {
+  host = new URL(url).hostname;
+} catch {
+  // fall through to the refusal below
+}
+if (host !== "localhost" && host !== "127.0.0.1") {
+  throw new Error(
+    `Integration tests only run against a local Postgres; DATABASE_URL points at "${host || "nothing"}". ` +
+      "They truncate every table. Run them in CI, or against a throwaway local database.",
+  );
+}
+
+vi.mock("@/lib/auth", async () => {
+  const { currentSession } = await import("./support/session");
+  return { auth: { api: { getSession: async () => currentSession() } } };
+});
+
+vi.mock("next/headers", async () => {
+  const { cookieJar } = await import("./support/session");
+  return { headers: async () => new Headers(), cookies: async () => cookieJar };
+});
+
+vi.mock("next/cache", () => ({
+  revalidatePath: vi.fn(),
+  revalidateTag: vi.fn(),
+  unstable_cache: <T extends (...args: never[]) => unknown>(fn: T) => fn,
+}));
+
+vi.mock("next/navigation", () => ({
+  redirect: (to: string) => {
+    throw new Error(`REDIRECT:${to}`);
+  },
+  notFound: () => {
+    throw new Error("NOT_FOUND");
+  },
+}));
+
+vi.mock("@sentry/nextjs", () => ({
+  captureException: vi.fn(),
+  captureMessage: vi.fn(),
+  setUser: vi.fn(),
+  logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+  withMonitor: (_name: string, fn: () => unknown) => fn(),
+}));
+
+vi.mock("@/lib/email", () => ({ sendEmail: vi.fn(async () => ({ id: "test" })) }));
+
+vi.mock("@/lib/payments", async () => {
+  const { fakeProvider } = await import("./support/fake-provider");
+  // Pure helpers are the real ones; only the provider client is faked.
+  const { toPaymentMethod } = await import("@/lib/payments/provider");
+  return { getPaymentProvider: () => fakeProvider, toPaymentMethod };
+});
+
+beforeEach(async () => {
+  const { db } = await import("@/lib/db");
+  const { fakeProvider } = await import("./support/fake-provider");
+  const { actAs, cookieJar } = await import("./support/session");
+  const { seedTestSettings } = await import("./support/fixtures");
+
+  const tables = await db.$queryRaw<Array<{ tablename: string }>>`
+    SELECT tablename FROM pg_tables
+    WHERE schemaname = 'public' AND tablename NOT IN ('_prisma_migrations', 'invoice_series')
+  `;
+  await db.$executeRawUnsafe(
+    `TRUNCATE ${tables.map((t) => `"public"."${t.tablename}"`).join(", ")} RESTART IDENTITY CASCADE`,
+  );
+  // Reference rows the migration creates; numbering restarts so tests can assert on it.
+  await db.$executeRaw`UPDATE invoice_series SET next_number = 1`;
+  // Business settings are seeded in real databases; tests start from fixed, non-production values.
+  await seedTestSettings();
+
+  fakeProvider.reset();
+  cookieJar.clear();
+  actAs(null);
+});

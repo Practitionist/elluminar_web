@@ -1,0 +1,169 @@
+name: CI
+
+on:
+  push:
+    branches: [dev, prod]
+  pull_request:
+    # `labeled` so adding/removing `schema-approved` re-runs the schema-freeze gate
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+
+# Least privilege — jobs escalate only what they need
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Schema freeze (issue #43): the schema is finalized pre-launch — zero migrations with
+  # customers on board. PRs touching prisma/ fail unless they carry the `schema-approved` label.
+  schema-freeze:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+
+      - name: Block unapproved schema changes
+        env:
+          HAS_APPROVAL: ${{ contains(github.event.pull_request.labels.*.name, 'schema-approved') }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          CHANGED=$(git diff --name-only "$BASE_SHA"...HEAD -- 'prisma/schema.prisma' 'prisma/migrations/**')
+          if [ -n "$CHANGED" ] && [ "$HAS_APPROVAL" != "true" ]; then
+            echo "::error::Schema is frozen (issue #43). This PR touches:"
+            echo "$CHANGED"
+            echo "::error::Add the 'schema-approved' label to override (additive-only, founder sign-off)."
+            exit 1
+          fi
+          echo "Schema freeze check passed."
+
+  # Scans the whole history this commit builds on, not just the diff: a key that was committed and
+  # then deleted is still leaked. Values are redacted in the log. The binary is checksum-pinned.
+  secret-scan:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+
+      - name: Scan history for secrets
+        env:
+          VERSION: "8.30.1"
+          SHA256: "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"
+        run: |
+          curl -fsSL -o /tmp/gitleaks.tgz "https://github.com/gitleaks/gitleaks/releases/download/v${VERSION}/gitleaks_${VERSION}_linux_x64.tar.gz"
+          echo "${SHA256}  /tmp/gitleaks.tgz" | sha256sum -c -
+          tar -xzf /tmp/gitleaks.tgz -C /tmp gitleaks
+          /tmp/gitleaks git . --log-opts="--full-history HEAD" --redact=100 --no-banner
+
+  verify:
+    runs-on: ubuntu-latest
+    env:
+      SKIP_ENV_VALIDATION: "1"
+      # prisma.config.ts resolves these at load time (generate/validate never connect)
+      DATABASE_URL: "postgresql://ci:ci@localhost:5432/ci"
+      DIRECT_URL: "postgresql://ci:ci@localhost:5432/ci"
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Validate Prisma schema
+        run: pnpm db:validate
+
+      - name: Generate Prisma client
+        run: pnpm db:generate
+
+      # Cited repo paths exist, relative links resolve, no line numbers in
+      # docs/start-here/.
+      - name: Docs drift check
+        run: pnpm docs:check
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Unit tests
+        run: pnpm test
+
+      - name: Build
+        run: pnpm build
+
+  # Money and tenancy rules are properties of SQL statements, constraints and row
+  # locks, so they are tested against a real Postgres — never mocks, never the
+  # shared database. Postgres 15 or later is required (NULLS NOT DISTINCT uniques).
+  integration:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ci -d ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      SKIP_ENV_VALIDATION: "1"
+      DATABASE_URL: "postgresql://ci:ci@localhost:5432/ci"
+      DIRECT_URL: "postgresql://ci:ci@localhost:5432/ci"
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # Supabase's API roles and its default grants to them, so the migration's revoke block runs
+      # here as it does on Supabase and tests/integration/schema.test.ts checks the result.
+      - name: Create the Supabase API roles
+        env:
+          PGPASSWORD: ci
+        run: |
+          psql -h localhost -U ci -d ci -v ON_ERROR_STOP=1 <<'SQL'
+          CREATE ROLE anon NOLOGIN;
+          CREATE ROLE authenticated NOLOGIN;
+          CREATE ROLE service_role NOLOGIN BYPASSRLS;
+          GRANT USAGE ON SCHEMA public TO anon, authenticated, service_role;
+          ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO anon, authenticated, service_role;
+          ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON SEQUENCES TO anon, authenticated, service_role;
+          ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON FUNCTIONS TO anon, authenticated, service_role;
+          SQL
+
+      - name: Apply migrations
+        run: pnpm db:deploy
+
+      # The migrations must produce exactly the schema in prisma/schema.prisma.
+      - name: Migrations match the schema (no drift)
+        run: pnpm exec prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code
+
+      - name: Integration tests
+        run: pnpm test:integration

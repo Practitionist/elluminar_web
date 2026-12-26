@@ -1,0 +1,79 @@
+# See https://help.github.com/articles/ignoring-files/ for more about ignoring files.
+
+# dependencies
+/node_modules
+/.pnp
+.pnp.*
+.yarn/*
+!.yarn/patches
+!.yarn/plugins
+!.yarn/releases
+!.yarn/versions
+
+# testing
+/coverage
+
+# next.js
+/.next/
+/out/
+
+# production
+/build
+
+# misc
+.DS_Store
+*.pem
+
+# debug
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.pnpm-debug.log*
+
+# env files (can opt-in for committing if needed)
+.env*
+!.env.example
+
+# vercel
+.vercel
+
+# opencode local config (contains MCP secrets)
+opencode.json
+
+# project MCP server config (contains live API tokens)
+.mcp.json
+.mcp.json.*
+# ...except the placeholder template: copy it to .mcp.json and fill in your own tokens
+!.mcp.json.example
+# Opt-in Razorpay MCP sidecar; the tracked file is .mcp.razorpay.example.json
+.mcp.razorpay.json
+.mcp.razorpay.headers
+
+# generated prisma client
+/src/generated
+
+# playwright
+/test-results
+/playwright-report
+
+# typescript
+*.tsbuildinfo
+next-env.d.ts
+
+# Sentry Config File
+.env.sentry-build-plugin
+
+# local scratch/handoffs
+temp/
+
+# scratch output from local PDF tooling (never commit: may hold personal documents)
+.pdf_compress_work/
+
+# agent worktrees (transient)
+.claude/worktrees/
+
+# Exclude compressed archives
+*.zip
+*.tar.gz
+*.tgz
+*.7z

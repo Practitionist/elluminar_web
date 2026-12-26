@@ -1,0 +1,293 @@
+import "server-only";
+
+import { db } from "@/lib/db";
+import { computeCartTotals, type CouponInput, type PricedLineInput } from "@/lib/commerce/totals";
+import {
+  learnerEntitlementsFromPlan,
+  type LearnerEntitlements,
+} from "@/lib/validation/entitlements";
+
+/** The one settings row (id 1). Money paths refuse to guess its values when it is missing. */
+export async function getPlatformSettings() {
+  const row = await db.platformSettings.findUnique({ where: { id: 1 } });
+  if (!row)
+    throw new Error("PlatformSettings row 1 is missing; run the seed before taking payments");
+  return row;
+}
+
+export async function getGstRateBps(): Promise<number> {
+  return (await getPlatformSettings()).gstRateBps;
+}
+
+/**
+ * Renewal is charged at period end and the `subscription.charged` webhook
+ * extends the period shortly after; the grace keeps a paying member from
+ * flickering out of access in between.
+ */
+const SUBSCRIPTION_GRACE_MS = 3 * 86400_000;
+
+/**
+ * A subscription that currently entitles its owner. Status alone is not
+ * enough: nothing flips an ACTIVE row whose renewal events never arrive, so the
+ * paid-for period is checked too.
+ */
+export function liveSubscriptionWhere(userId: string, now = new Date()) {
+  return {
+    userId,
+    status: { in: ["ACTIVE", "TRIALING"] as ("ACTIVE" | "TRIALING")[] },
+    currentPeriodEnd: { gt: new Date(now.getTime() - SUBSCRIPTION_GRACE_MS) },
+  };
+}
+
+export async function getActiveLearnerEntitlements(
+  userId: string | undefined,
+): Promise<LearnerEntitlements | null> {
+  if (!userId) return null;
+  const sub = await db.subscription.findFirst({
+    where: liveSubscriptionWhere(userId),
+    include: { plan: true },
+    orderBy: { createdAt: "desc" },
+  });
+  if (!sub || sub.plan.audience !== "LEARNER") return null;
+  return learnerEntitlementsFromPlan(sub.plan);
+}
+
+/**
+ * What may be sold: published, not private (private items are programme-only),
+ * from a seller the platform has approved. Listing pages filter on the same
+ * facts, but an id can be posted without ever loading a listing.
+ */
+function isPurchasable(item: {
+  status: string;
+  visibility: string;
+  organization: { status: string };
+}) {
+  return (
+    item.status === "PUBLISHED" &&
+    item.visibility !== "PRIVATE" &&
+    item.organization.status === "APPROVED"
+  );
+}
+
+/** Returns a user-facing reason when the target cannot be bought, else null. */
+export async function assertPurchasable(target: {
+  courseId?: string;
+  cohortId?: string;
+  projectId?: string;
+}): Promise<string | null> {
+  const select = {
+    status: true,
+    visibility: true,
+    organization: { select: { status: true } },
+  } as const;
+  if (target.cohortId) {
+    const cohort = await db.cohort.findUnique({
+      where: { id: target.cohortId },
+      select: { course: { select } },
+    });
+    if (!cohort || !isPurchasable(cohort.course)) return "That cohort isn't available.";
+  } else if (target.courseId) {
+    const course = await db.course.findUnique({ where: { id: target.courseId }, select });
+    if (!course || !isPurchasable(course)) return "That course isn't available.";
+  } else if (target.projectId) {
+    const project = await db.project.findUnique({ where: { id: target.projectId }, select });
+    if (!project || !isPurchasable(project)) return "That project isn't available.";
+  }
+  return null;
+}
+
+/** Orders that actually consumed a coupon. Abandoned checkouts must not burn its caps. */
+const REDEEMED_ORDER_STATUSES = ["PAID", "PARTIALLY_REFUNDED"] as const;
+
+type ResolvedLine = PricedLineInput & {
+  title: string;
+  detail: string | null;
+  sellerOrganizationId: string | null;
+  priceId: string | null;
+  /** The seller's override; null means the platform default. */
+  commissionBps: number | null;
+  refundWindowDays: number;
+  refundableUntilKickoff: boolean;
+  courseId?: string;
+  cohortId?: string;
+  projectId?: string;
+  mentorLevel?: "ASSOCIATE" | "SENIOR" | "PRINCIPAL" | null;
+};
+
+/**
+ * Loads cart items, resolves each to a Price row + display info + seller
+ * economics snapshot inputs, and runs the pure totals math.
+ */
+export async function resolveCartPricing(
+  cartId: string,
+  opts: { userId?: string; couponCode?: string },
+) {
+  const items = await db.cartItem.findMany({
+    where: { cartId },
+    orderBy: { addedAt: "asc" },
+    include: {
+      course: { include: { organization: true } },
+      cohort: { include: { course: { include: { organization: true } } } },
+      project: { include: { organization: true } },
+      plan: true,
+    },
+  });
+
+  const resolved: ResolvedLine[] = [];
+  for (const item of items) {
+    if (item.itemType === "COURSE" && item.course) {
+      if (!isPurchasable(item.course)) continue;
+      const price = await db.price.findFirst({
+        where: { courseId: item.courseId!, currency: "INR", region: null, active: true },
+      });
+      if (!price) continue;
+      resolved.push({
+        cartItemId: item.id,
+        itemType: "COURSE",
+        unitAmountMinor: price.amountMinor,
+        title: item.course.title,
+        detail: `Self-paced course · ${item.course.organization.displayName}`,
+        sellerOrganizationId: item.course.organizationId,
+        priceId: price.id,
+        commissionBps: item.course.organization.commissionBps,
+        refundWindowDays: item.course.refundWindowDays,
+        refundableUntilKickoff: false,
+        courseId: item.courseId!,
+      });
+    } else if (item.itemType === "COHORT_SEAT" && item.cohort) {
+      if (!isPurchasable(item.cohort.course)) continue;
+      const price = await db.price.findFirst({
+        where: { cohortId: item.cohortId!, currency: "INR", region: null, active: true },
+      });
+      if (!price) continue;
+      resolved.push({
+        cartItemId: item.id,
+        itemType: "COHORT_SEAT",
+        unitAmountMinor: price.amountMinor,
+        title: `${item.cohort.course.title} — ${item.cohort.name}`,
+        detail: `Live cohort seat · starts ${item.cohort.startsAt.toLocaleDateString("en-IN", { dateStyle: "medium" })}`,
+        sellerOrganizationId: item.cohort.course.organizationId,
+        priceId: price.id,
+        commissionBps: item.cohort.course.organization.commissionBps,
+        refundWindowDays: item.cohort.course.refundWindowDays,
+        refundableUntilKickoff: false,
+        cohortId: item.cohortId!,
+        courseId: item.cohort.courseId,
+      });
+    } else if (item.itemType === "PROJECT" && item.project) {
+      if (!isPurchasable(item.project)) continue;
+      const mentorLevel = item.mentorLevel ?? undefined;
+      const price =
+        (mentorLevel
+          ? await db.price.findFirst({
+              where: {
+                projectId: item.projectId!,
+                currency: "INR",
+                region: null,
+                active: true,
+                mentorLevel,
+              },
+            })
+          : null) ??
+        (await db.price.findFirst({
+          where: {
+            projectId: item.projectId!,
+            currency: "INR",
+            region: null,
+            active: true,
+            mentorLevel: null,
+          },
+        }));
+      if (!price) continue;
+      resolved.push({
+        cartItemId: item.id,
+        itemType: "PROJECT",
+        projectTier: item.project.tier,
+        unitAmountMinor: price.amountMinor,
+        title: item.project.title,
+        detail: `${item.project.tier.toLowerCase()} project · mentor-reviewed${mentorLevel ? ` · ${mentorLevel.toLowerCase()} mentor` : ""}`,
+        sellerOrganizationId: item.project.organizationId,
+        priceId: price.id,
+        commissionBps: item.project.organization.commissionBps,
+        refundWindowDays: 0,
+        refundableUntilKickoff: item.project.refundableUntilKickoff,
+        projectId: item.projectId!,
+        mentorLevel: mentorLevel ?? null,
+      });
+    }
+    // PLAN items are activated via the pricing page subscribe flow, not cart checkout.
+  }
+
+  let coupon: (CouponInput & { id: string; code: string }) | null = null;
+  if (opts.couponCode) {
+    const row = await db.coupon.findFirst({
+      where: { code: { equals: opts.couponCode, mode: "insensitive" }, active: true },
+      include: { scopeItems: true },
+    });
+    if (row) {
+      const now = new Date();
+      const inWindow = (!row.startsAt || row.startsAt <= now) && (!row.endsAt || row.endsAt >= now);
+      const redeemed = { order: { status: { in: [...REDEEMED_ORDER_STATUSES] } } };
+      const redemptions = await db.couponRedemption.count({
+        where: { couponId: row.id, ...redeemed },
+      });
+      const underCap = row.maxRedemptions == null || redemptions < row.maxRedemptions;
+      const mine = opts.userId
+        ? await db.couponRedemption.count({
+            where: { couponId: row.id, userId: opts.userId, ...redeemed },
+          })
+        : 0;
+      const underUserCap = mine < row.maxPerUser;
+      if (inWindow && underCap && underUserCap) {
+        const scope = row.scopeItems;
+        coupon = {
+          id: row.id,
+          code: row.code,
+          discountType: row.discountType,
+          percentBps: row.percentBps,
+          amountMinor: row.amountMinor,
+          itemTypes: scope.flatMap((s) =>
+            s.kind === "ITEM_TYPE" && s.itemType ? [s.itemType] : [],
+          ),
+          // `Coupon.organizationId` is the authority; ORGANIZATION scope items only narrow a
+          // platform coupon. An organization's coupon can never be widened by its scope.
+          sellerOrganizationIds: row.organizationId
+            ? [row.organizationId]
+            : scope.flatMap((s) =>
+                s.kind === "ORGANIZATION" && s.organizationId ? [s.organizationId] : [],
+              ),
+          targetIds: scope.flatMap((s) =>
+            s.kind === "COURSE" && s.courseId
+              ? [s.courseId]
+              : s.kind === "PROJECT" && s.projectId
+                ? [s.projectId]
+                : s.kind === "PLAN" && s.planId
+                  ? [s.planId]
+                  : [],
+          ),
+          minSubtotalMinor: row.minSubtotalMinor,
+        };
+      }
+    }
+  }
+
+  const entitlements = await getActiveLearnerEntitlements(opts.userId);
+  const settings = await getPlatformSettings();
+  const gstRateBps = settings.gstRateBps;
+  const totals = computeCartTotals({ lines: resolved, entitlements, coupon, gstRateBps });
+
+  const lineMeta = new Map(resolved.map((r) => [r.cartItemId, r]));
+  return {
+    ...totals,
+    gstRateBps,
+    defaultCommissionBps: settings.defaultCommissionBps,
+    coupon,
+    appliedEntitlement: Boolean(
+      entitlements &&
+      (entitlements.alaCarteDiscountBps > 0 || entitlements.capstoneDiscountBps > 0),
+    ),
+    lines: totals.lines.map((l) => ({ ...l, ...lineMeta.get(l.cartItemId)! })),
+  };
+}
+
+export type CartPricing = Awaited<ReturnType<typeof resolveCartPricing>>;

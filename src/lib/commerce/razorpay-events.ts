@@ -1,0 +1,364 @@
+import "server-only";
+
+import * as Sentry from "@sentry/nextjs";
+
+import { isExhausted, MAX_EVENT_ATTEMPTS, retryDueWhere } from "@/lib/commerce/event-retry";
+import { fulfillCapturedPayment, PaymentMismatchError } from "@/lib/commerce/fulfillment";
+import { postLedgerTransaction } from "@/lib/commerce/ledger";
+import { ledgerKeys, saleRecipe } from "@/lib/commerce/ledger-recipes";
+import { finalizeRefund } from "@/lib/commerce/refunds";
+import { handleRazorpaySubscriptionEvent } from "@/lib/commerce/subscriptions";
+import { db } from "@/lib/db";
+import { toPaymentMethod } from "@/lib/payments";
+import {
+  captureExceptionThrottled,
+  captureMessageThrottled,
+} from "@/lib/observability/throttled-capture";
+import {
+  parseRazorpayEvent,
+  type RazorpayEventPayload,
+} from "@/lib/payments/razorpay-event-schema";
+
+/**
+ * Razorpay event processing, shared by the webhook route (first delivery and
+ * Razorpay's own retries) and the sweeper (events that outlived those retries).
+ * Every branch is idempotent — delivery is at-least-once and unordered.
+ */
+
+export type { RazorpayEventPayload };
+
+/**
+ * A failure that no retry can fix (the provider's facts contradict ours).
+ * The route answers 2xx for these: Razorpay disables a webhook whose
+ * deliveries keep failing for 24h, and one bad event must not cost us all the
+ * good ones. The event is kept as FAILED and alerted on instead.
+ */
+export class PermanentEventError extends Error {
+  constructor(message: string, options?: { cause?: unknown }) {
+    super(message, options);
+    this.name = "PermanentEventError";
+  }
+}
+
+/** A skip carries its reason, which is kept on the WebhookEvent row. */
+export type EventResult = { status: "processed" } | { status: "skipped"; reason: string };
+
+const processed: EventResult = { status: "processed" };
+const skipped = (reason: string): EventResult => ({ status: "skipped", reason });
+
+export async function processRazorpayEvent(payload: RazorpayEventPayload): Promise<EventResult> {
+  const eventType = payload.event;
+
+  if (eventType === "order.paid" || eventType === "payment.captured") {
+    const payment = payload.payload?.payment?.entity;
+    const order = payload.payload?.order?.entity;
+    // The provider's order id is the only key. `notes` are ours, set at order
+    // creation, but they are not what the signature on the checkout binds, and
+    // nothing guarantees they are echoed on every payment entity.
+    const providerOrderRef = order?.id ?? payment?.order_id;
+    const paidAmount = order?.amount_paid ?? payment?.amount;
+    const currency = order?.currency ?? payment?.currency;
+    if (!payment?.id || !providerOrderRef || paidAmount == null || !currency) {
+      return skipped("capture event without a payment id, order id, amount or currency");
+    }
+
+    try {
+      const result = await fulfillCapturedPayment({
+        provider: "RAZORPAY",
+        providerOrderRef,
+        providerPaymentRef: payment.id,
+        paidAmountMinor: BigInt(paidAmount),
+        currency,
+        method: toPaymentMethod(payment.method),
+      });
+      // Not one of our checkouts (subscription charges arrive here too).
+      return result.outcome === "unknown-order"
+        ? skipped("no checkout of ours for this provider order")
+        : processed;
+    } catch (err) {
+      if (err instanceof PaymentMismatchError) {
+        throw new PermanentEventError(
+          `captured amount does not match order ${err.detail.orderId}: paid ${err.detail.paidAmountMinor} ${err.detail.currency}, expected ${err.detail.expectedAmountMinor} ${err.detail.expectedCurrency}`,
+          { cause: err },
+        );
+      }
+      throw err;
+    }
+  }
+
+  // `payment.failed` is recorded but changes nothing: the buyer can retry on
+  // the same provider order, and a later capture must still find it payable.
+  if (eventType === "payment.failed") return skipped("payment.failed changes nothing");
+
+  if (eventType === "refund.processed" || eventType === "refund.failed") {
+    const entity = payload.payload?.refund?.entity;
+    if (!entity?.id) return skipped("refund event without a refund id");
+    const noted = Array.isArray(entity.notes) ? undefined : entity.notes?.refundId;
+    return handleRefundEvent(eventType, {
+      id: entity.id,
+      paymentRef: entity.payment_id,
+      refundId: typeof noted === "string" ? noted : undefined,
+    });
+  }
+
+  if (eventType.startsWith("subscription.")) {
+    await handleRazorpaySubscriptionEvent(eventType, payload);
+    return processed;
+  }
+
+  return skipped(`event type ${eventType} is not handled`);
+}
+
+async function handleRefundEvent(
+  eventType: "refund.processed" | "refund.failed",
+  entity: { id: string; paymentRef?: string; refundId?: string },
+): Promise<EventResult> {
+  // Match by providerRefundRef, falling back to the refund id we send in notes
+  // (covers a crash before providerRefundRef was persisted).
+  const refund = await db.refund.findFirst({
+    where: {
+      OR: [{ providerRefundRef: entity.id }, ...(entity.refundId ? [{ id: entity.refundId }] : [])],
+    },
+    include: { payment: { select: { providerPaymentRef: true } } },
+  });
+  // `notes` is free text on their side; the refund must also be for the
+  // payment we hold, or an event for one payment could settle another's refund.
+  const samePayment =
+    !entity.paymentRef || refund?.payment.providerPaymentRef === entity.paymentRef;
+  if (!refund || !samePayment) {
+    // Dashboard-initiated refunds have no row of ours — kept on the
+    // WebhookEvent and flagged for manual reconciliation.
+    Sentry.captureMessage("razorpay refund event with no matching Refund row", {
+      level: "warning",
+      tags: { webhook: "razorpay", eventType },
+      extra: { providerRefundRef: entity.id, paymentId: entity.paymentRef },
+    });
+    return skipped("no refund of ours matches this event");
+  }
+
+  if (eventType === "refund.processed") {
+    // Normally the approval action already finalised. If it crashed after the
+    // provider call, this is what revokes access and reverses the ledger.
+    await finalizeRefund(refund.id, { providerRefundRef: entity.id });
+    return processed;
+  }
+
+  // refund.failed
+  if (refund.status === "PROCESSING") {
+    // Never finalised, so nothing was revoked or reversed — only the status moves.
+    await db.refund.updateMany({
+      where: { id: refund.id, status: "PROCESSING" },
+      data: { status: "FAILED", providerRefundRef: entity.id },
+    });
+    return processed;
+  }
+  if (refund.status !== "PROCESSED") return skipped(`refund is ${refund.status}`);
+
+  // Settlement failed after the refund was finalised: restore access and re-post the sale in the
+  // same transaction that marks the refund FAILED, so the ledger matches what the learner holds and
+  // a later refund of the same item cannot reverse the sale twice. The credit note is not voided
+  // automatically (issue #45); the Sentry error below flags it.
+  const item = refund.orderItemId
+    ? await db.orderItem.findUnique({
+        where: { id: refund.orderItemId },
+        select: {
+          id: true,
+          orderId: true,
+          totalMinor: true,
+          taxMinor: true,
+          sellerOrganizationId: true,
+          sellerEarningsMinor: true,
+        },
+      })
+    : null;
+  const restored = await db.$transaction(async (tx) => {
+    const failed = await tx.refund.updateMany({
+      where: { id: refund.id, status: "PROCESSED" },
+      data: { status: "FAILED", providerRefundRef: entity.id },
+    });
+    if (failed.count === 0) return false;
+    if (!item) return true;
+    const reversal = await tx.ledgerTransaction.findUnique({
+      where: { idempotencyKey: ledgerKeys.refund(refund.id) },
+      select: { id: true },
+    });
+    if (reversal) {
+      await postLedgerTransaction(tx, {
+        kind: "ADJUSTMENT",
+        idempotencyKey: ledgerKeys.refundFailed(refund.id),
+        lines: saleRecipe(item),
+        memo: "Refund failed after finalisation: sale re-posted",
+        orderItemId: item.id,
+        refundId: refund.id,
+      });
+    }
+    await tx.orderItem.updateMany({
+      where: { id: item.id, fulfillmentStatus: "REFUNDED" },
+      data: { fulfillmentStatus: "FULFILLED" },
+    });
+    await tx.enrollment.updateMany({
+      where: { orderItemId: item.id, status: "REVOKED" },
+      data: { status: "ACTIVE" },
+    });
+    await tx.projectInstance.updateMany({
+      where: { orderItemId: item.id, status: "REFUNDED" },
+      data: { status: "PENDING_KICKOFF" },
+    });
+    const [remaining, total] = await Promise.all([
+      tx.orderItem.count({ where: { orderId: item.orderId, fulfillmentStatus: "REFUNDED" } }),
+      tx.orderItem.count({ where: { orderId: item.orderId } }),
+    ]);
+    await tx.order.update({
+      where: { id: item.orderId },
+      data: {
+        status: remaining === 0 ? "PAID" : remaining === total ? "REFUNDED" : "PARTIALLY_REFUNDED",
+      },
+    });
+    return true;
+  });
+  if (restored) {
+    Sentry.captureMessage(
+      "razorpay refund failed — fulfillment and ledger restored; the credit note needs manual reconciliation",
+      {
+        level: "error",
+        tags: { webhook: "razorpay", eventType },
+        extra: {
+          refundId: refund.id,
+          orderItemId: refund.orderItemId,
+          providerRefundRef: entity.id,
+        },
+      },
+    );
+  }
+  return processed;
+}
+
+/**
+ * Sweeper: events whose processing failed and that Razorpay has stopped (or
+ * may have stopped) retrying, plus events stuck in PROCESSING because the
+ * function died mid-flight. Permanent failures are left alone, and so are
+ * events that have used up their attempts (`src/lib/commerce/event-retry.ts`).
+ */
+export async function retryFailedRazorpayEvents(now = new Date()) {
+  const candidates = await db.webhookEvent.findMany({
+    where: {
+      provider: "RAZORPAY",
+      signatureValid: true,
+      AND: [
+        {
+          OR: [
+            { status: "PROCESSING" },
+            { status: "FAILED", NOT: { error: { startsWith: PERMANENT_PREFIX } } },
+          ],
+        },
+        retryDueWhere(now),
+      ],
+    },
+    orderBy: { receivedAt: "asc" },
+    take: 20,
+  });
+
+  const tally = { recovered: 0, stillFailing: 0 };
+  for (const event of candidates) {
+    // Claim by compare-and-swap on the attempt count: a redelivery or another
+    // sweeper that got there first changes it, and this run steps aside. The
+    // increment is also what makes the attempt limit real for sweeper retries.
+    const claimed = await db.webhookEvent.updateMany({
+      where: { id: event.id, status: event.status, attempts: event.attempts },
+      data: { status: "PROCESSING", attempts: { increment: 1 }, lastAttemptedAt: new Date() },
+    });
+    if (claimed.count !== 1) continue;
+
+    // The stored body is the signed bytes; it is parsed and validated again here.
+    let body: unknown;
+    try {
+      body = JSON.parse(event.rawBody);
+    } catch {
+      body = undefined;
+    }
+    const parsed =
+      body === undefined
+        ? ({ ok: false, reason: "body is not JSON" } as const)
+        : parseRazorpayEvent(body);
+    if (!parsed.ok) {
+      await markSkipped(event.id, parsed.reason);
+      continue;
+    }
+    const outcome = await runRazorpayEvent(event.id, parsed.payload, {
+      attempts: event.attempts + 1,
+    });
+    if (outcome.ok) tally.recovered += 1;
+    else tally.stillFailing += 1;
+  }
+  return tally;
+}
+
+const PERMANENT_PREFIX = "PERMANENT: ";
+
+/** Recorded, never processed, never retried. */
+export async function markSkipped(eventId: string, reason: string) {
+  await db.webhookEvent.update({
+    where: { id: eventId },
+    data: { status: "SKIPPED", processedAt: new Date(), error: reason },
+  });
+}
+
+/**
+ * Processes one stored event and records the outcome on its WebhookEvent row.
+ * `retryable` tells the route whether to answer 5xx (ask Razorpay to redeliver)
+ * or 2xx (do not). `attempts` is the row's count including this attempt.
+ */
+export async function runRazorpayEvent(
+  eventId: string,
+  payload: RazorpayEventPayload,
+  opts: { attempts: number },
+): Promise<{ ok: true } | { ok: false; retryable: boolean }> {
+  const eventType = payload.event;
+  try {
+    const result = await processRazorpayEvent(payload);
+    await db.webhookEvent.update({
+      where: { id: eventId },
+      data: {
+        status: result.status === "processed" ? "PROCESSED" : "SKIPPED",
+        processedAt: new Date(),
+        error: result.status === "skipped" ? result.reason : null,
+      },
+    });
+    return { ok: true };
+  } catch (err) {
+    const permanent = err instanceof PermanentEventError;
+    const context = {
+      level: "error" as const,
+      tags: { webhook: "razorpay", eventType, permanent: String(permanent) },
+      extra: { webhookEventId: eventId, attempts: opts.attempts },
+    };
+    if (permanent) {
+      // Each permanent failure is its own money problem (a capture we cannot
+      // apply), so it is keyed per event. The key is our row id for a
+      // signature-verified event, which an outsider cannot mint.
+      captureExceptionThrottled(`razorpay-event:permanent:${eventId}`, err, context);
+    } else {
+      // A retryable failure usually has one cause shared by every event of the
+      // type (a database outage, a bug), so one report per type per window.
+      captureExceptionThrottled(`razorpay-event:failed:${eventType}`, err, context);
+    }
+    const message = err instanceof Error ? err.message : String(err);
+    await db.webhookEvent.update({
+      where: { id: eventId },
+      data: { status: "FAILED", error: permanent ? PERMANENT_PREFIX + message : message },
+    });
+    if (!permanent && isExhausted(opts.attempts)) {
+      // Nothing retries it after this; it needs a person.
+      captureMessageThrottled(
+        "razorpay-event:exhausted",
+        `razorpay webhook event failed ${MAX_EVENT_ATTEMPTS} times and will not be retried again`,
+        {
+          level: "error",
+          tags: { webhook: "razorpay", eventType },
+          extra: { webhookEventId: eventId, attempts: opts.attempts, error: message },
+        },
+      );
+    }
+    return { ok: false, retryable: !permanent };
+  }
+}

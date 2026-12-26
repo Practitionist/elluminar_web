@@ -1,0 +1,141 @@
+---
+title: Async and reliability
+type: explanation
+status: partial
+last-reviewed: 2026-12-26
+---
+
+# Async and reliability
+
+**Status:** describes `dev` after pull request #93 (2026-11-11) and the hardening follow-ups
+after it. Decision:
+[ADR 0007](../decisions/0007-postgres-as-the-queue.md). Both jobs are Vercel Schedules, declared in
+`vercel.ts`; they run on production and not on previews.
+
+## What runs outside a user request
+
+| Work | Trigger | File |
+|---|---|---|
+| Payment, refund and subscription events | Razorpay webhook | `src/app/api/webhooks/razorpay/route.ts`, `src/lib/commerce/razorpay-events.ts` |
+| Video and live-session events | Fermion webhook | `src/app/api/webhooks/fermion/route.ts` |
+| Daily maintenance | Vercel Schedule calling `/api/cron/maintenance` with a bearer secret | `vercel.ts`, `src/app/api/cron/maintenance/route.ts` |
+| Money-path sweeper, every 15 minutes on Hobby, 10 on Pro | Vercel Schedule calling `/api/cron/sweep` with the same secret | `vercel.ts`, `src/app/api/cron/sweep/route.ts` |
+| Report export | `after()` in the action, with the daily job as backstop | `src/actions/reports.ts` |
+| Email | Inline, awaited, after the transaction commits; one choke point, `sendEmail` | `src/lib/email/` |
+
+There is no queue, worker or retry service. Postgres is the only durable store.
+
+## Webhook inbox
+
+Both webhook routes refuse a body over 256 KB with 413 before buffering it
+(`readBodyCapped` in `src/lib/http-guards.ts`). Every incoming event is written to
+`WebhookEvent`, unique on `(provider, eventRef)`, before it is processed. The Razorpay handler
+verifies the signature (failing closed, against the current or the previous secret), skips
+events already `PROCESSED` or `SKIPPED`, validates the payload against a schema, processes
+inline, and returns 500 on failure so Razorpay retries. A signed payload of a shape we do not
+recognise, or a body that is not JSON, is stored as `SKIPPED` with the reason in `error` and
+answered 2xx; so is a well-formed event we do not act on. A failure no retry can fix (the provider's amount contradicts ours) is answered with
+2xx and kept as `FAILED` with an error starting `PERMANENT:`, because Razorpay disables a webhook
+whose deliveries fail for 24 hours. The Fermion handler refuses every request when its secret is
+unset, and returns 5xx when processing fails.
+
+Processing stays inline on purpose. Razorpay's retries are the first line of recovery;
+acknowledging before processing would throw them away. Razorpay treats a response slower than five
+seconds as a failure. Answering inside that is a target, not a guarantee: running compute next
+to the database ([ADR 0002](../decisions/0002-host-on-vercel-mumbai.md)) removes
+most of the latency, but the handler still awaits the receipt email after fulfilment. A slow
+answer costs a redelivery, which the idempotent handler absorbs.
+
+## The sweeper
+
+`/api/cron/sweep` is the second net under the webhook. Each step is idempotent and bounded, and
+one step failing does not skip the others:
+
+1. **Webhook events** that failed, or were left in `PROCESSING` because the function died, are
+   reprocessed (`retryFailedRazorpayEvents`). The sweeper claims an event by a compare-and-swap
+   that increments `attempts`, so its retries count towards the limit like Razorpay's
+   redeliveries do. An event with N attempts is retried once its age since first receipt
+   reaches the N-th step of the schedule in `src/lib/commerce/event-retry.ts`: 10 minutes after
+   one attempt, rising to 36 hours after eleven. The table is keyed on age because the row has
+   no "last attempted" column. After 12 attempts it is left alone and one error is sent to Sentry.
+   Permanent failures are never retried.
+2. **Refunds** stuck in `PROCESSING` for more than 10 minutes are finished or failed
+   (`sweepStuckRefunds`): the provider is asked whether it already holds a refund for that id
+   before a new one is requested. Twenty are tried per run, the one tried longest ago first, so
+   refunds that stay open cannot hold back the rest.
+3. **Orders that expired in the last 24 hours** are checked with the provider and fulfilled if
+   they were paid (`reconcileUnpaidOrders`), which covers a webhook that never landed and a
+   browser that loaded an older build mid-payment. An order is asked about at most every 10
+   minutes in its first hour, every 2 hours until the sixth and every 6 hours after that, about
+   ten times in all. A run asks about at most 25 just-expired and 15 older orders, the one asked
+   about longest ago first. `Payment.updatedAt` records the last check, so a late or missed run
+   delays a check but does not lose it. An order paid later than that needs a manual check.
+
+The sweep reports to the Sentry cron monitor `money-sweep`; a step that fails makes the check-in
+an error.
+
+## Daily maintenance
+
+One endpoint, wrapped in the Sentry cron monitor `daily-maintenance`, runs the steps in
+`src/lib/maintenance.ts`, cheapest first. The single-statement updates abandon stale carts,
+expire pending orders, expire licences and the enrolments they granted, and expire enrolments
+that are past their date or whose subscription lapsed. Then it counts unrecovered webhook events
+and licence renewals into the audit log, retries stuck report exports, and re-grants subscription
+credits in batches of 200. A failing step or subscription is reported and the rest still run;
+the response is then 500 and names the steps. Expiring an order is bookkeeping only: a capture
+that arrives later is still fulfilled.
+
+Both cron routes accept `GET` only, and compare the bearer secret in constant time,
+byte lengths first (`bearerMatches` in `src/lib/http-guards.ts`).
+
+## Error reporting budget
+
+A failure that repeats must not cost one Sentry event per repetition: the sibling Familiarise
+app lost Sentry for four weeks to a single failing job. `src/lib/observability/throttled-capture.ts`
+holds two tools, both in memory per server instance (enough to bound volume; N warm instances
+can each send one event per window):
+
+- **One event per key per window** (`captureExceptionThrottled`, `captureMessageThrottled`),
+  default ten minutes, carrying the number suppressed since the last one. Used for bad webhook
+  signatures, retryable Razorpay event failures (per event type), unrecognised payloads, an
+  event reaching its attempt limit, a missing or failing email provider and an unavailable rate
+  limiter. A permanent Razorpay failure is keyed per event, because each is its own money
+  problem.
+- **One report per run** (`createRunReporter`) for the refund and reconciliation sweeps: the
+  failures of a run are counted and sampled into one event per operation.
+
+## Email delivery
+
+Every message goes through `sendEmail` (`src/lib/email/index.ts`), which applies the rules in
+`src/lib/email/delivery-guard.ts`:
+
+| `EMAIL_DELIVERY_MODE` | Behaviour |
+|---|---|
+| `live` | Sends to any address. The default on the production deploy. |
+| `allowlist` | Sends only to `EMAIL_ALLOWLIST` (exact addresses or `@domain`); others are held and logged by domain only. The default everywhere else, because preview databases can hold real addresses. |
+| `log` | Never sends; logs recipient and subject. The body is logged only under `next dev`, and is the default there when no key is set. |
+
+A message that should be sent and cannot be, because `RESEND_API_KEY` is unset on a deploy,
+throws `EmailNotConfiguredError` and is reported once per window; its body is never logged.
+Password-reset, verification and invitation mail therefore fail visibly to the user. The
+receipt after a purchase is sent after the fulfilment transaction commits, and a failure there
+is logged and swallowed: it never undoes the purchase.
+
+## Why Postgres is the queue
+
+No Inngest, QStash or Vercel Queues for now: each would be a second system whose state must be
+reconciled with the database, and today's volume does not need it. Every handler is idempotent by
+construction (every state change is a compare-and-swap, every ledger entry and invoice has a
+unique key), so the provider's retries and the sweeper are both safe. Revisit when the AI
+pre-grader planned for Horizon 2 needs durable multi-step runs.
+
+## Transactions
+
+- Interactive transactions use the callback form of `db.$transaction` with the `tx` handle.
+- Network calls happen before or after a transaction, never inside one.
+- The fulfilment transaction makes many round trips; its timeout is 15 seconds.
+- The runtime pool has five connections through Supabase's transaction-mode pooler
+  (`src/lib/db.ts`). A caller waits at most 10 seconds for a connection and 40 for a statement
+  (`src/lib/db-pool-config.ts`); the server's own limits are set on the database role
+  ([Deployment runbook](../deployment/01-deployment-runbook.md), section 1). Session-level features such as advisory locks held across statements and
+  `SET` outside a transaction do not work through that pooler.

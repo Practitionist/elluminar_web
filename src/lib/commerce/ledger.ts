@@ -1,0 +1,192 @@
+import "server-only";
+
+import type { Prisma } from "@/generated/prisma/client";
+import type { LedgerTransactionKind } from "@/generated/prisma/enums";
+import {
+  creditNormalBalance,
+  type LedgerAccountRef,
+  type LedgerLine,
+} from "@/lib/commerce/ledger-recipes";
+
+type Tx = Prisma.TransactionClient;
+
+function accountRow(ref: LedgerAccountRef, currency: string) {
+  switch (ref.owner) {
+    case "PLATFORM":
+      return { ownerKind: "PLATFORM" as const, kind: ref.kind, currency };
+    case "ORGANIZATION":
+      return {
+        ownerKind: "ORGANIZATION" as const,
+        kind: ref.kind,
+        currency,
+        organizationId: ref.organizationId,
+      };
+    case "MENTOR":
+      return {
+        ownerKind: "MENTOR" as const,
+        kind: ref.kind,
+        currency,
+        mentorProfileId: ref.mentorProfileId,
+      };
+    case "USER":
+      return { ownerKind: "USER" as const, kind: ref.kind, currency, userId: ref.userId };
+  }
+}
+
+function accountUnique(
+  ref: LedgerAccountRef,
+  currency: string,
+): Prisma.LedgerAccountWhereUniqueInput {
+  switch (ref.owner) {
+    case "PLATFORM":
+      return { kind_currency: { kind: ref.kind, currency }, ownerKind: "PLATFORM" };
+    case "ORGANIZATION":
+      return {
+        organizationId_kind_currency: {
+          organizationId: ref.organizationId,
+          kind: ref.kind,
+          currency,
+        },
+        ownerKind: "ORGANIZATION",
+      };
+    case "MENTOR":
+      return {
+        mentorProfileId_kind_currency: {
+          mentorProfileId: ref.mentorProfileId,
+          kind: ref.kind,
+          currency,
+        },
+        ownerKind: "MENTOR",
+      };
+    case "USER":
+      return {
+        userId_kind_currency: { userId: ref.userId, kind: ref.kind, currency },
+        ownerKind: "USER",
+      };
+  }
+}
+
+/**
+ * Finds or creates the account on its partial unique. The insert skips on conflict instead of
+ * raising, so two first postings for one owner never abort the surrounding transaction.
+ */
+export async function ensureLedgerAccount(tx: Tx, ref: LedgerAccountRef, currency = "INR") {
+  const where = accountUnique(ref, currency);
+  const existing = await tx.ledgerAccount.findUnique({ where, select: { id: true } });
+  if (existing) return existing.id;
+  await tx.ledgerAccount.createMany({ data: [accountRow(ref, currency)], skipDuplicates: true });
+  return (await tx.ledgerAccount.findUniqueOrThrow({ where, select: { id: true } })).id;
+}
+
+export type LedgerPosting = {
+  kind: LedgerTransactionKind;
+  /** Natural key of the business event (see `ledgerKeys`); a second posting with it is a no-op. */
+  idempotencyKey: string;
+  lines: LedgerLine[];
+  currency?: string;
+  memo?: string;
+  paymentId?: string;
+  orderItemId?: string;
+  refundId?: string;
+  payoutId?: string;
+  projectInstanceId?: string;
+  subscriptionId?: string;
+  createdById?: string;
+};
+
+/**
+ * Posts one balanced transaction, or nothing when its idempotency key is already posted. The
+ * header insert skips on the unique key, so a replay neither duplicates nor aborts `tx`; balance
+ * is enforced at COMMIT by the database.
+ */
+export async function postLedgerTransaction(
+  tx: Tx,
+  posting: LedgerPosting,
+): Promise<{ posted: boolean; transactionId: string | null }> {
+  if (posting.lines.length === 0) return { posted: false, transactionId: null };
+  const currency = posting.currency ?? "INR";
+  const accountIds: string[] = [];
+  for (const line of posting.lines)
+    accountIds.push(await ensureLedgerAccount(tx, line.account, currency));
+
+  const [header] = await tx.ledgerTransaction.createManyAndReturn({
+    data: [
+      {
+        kind: posting.kind,
+        idempotencyKey: posting.idempotencyKey,
+        currency,
+        memo: posting.memo,
+        paymentId: posting.paymentId,
+        orderItemId: posting.orderItemId,
+        refundId: posting.refundId,
+        payoutId: posting.payoutId,
+        projectInstanceId: posting.projectInstanceId,
+        subscriptionId: posting.subscriptionId,
+        createdById: posting.createdById,
+      },
+    ],
+    skipDuplicates: true,
+    select: { id: true },
+  });
+  if (!header) return { posted: false, transactionId: null };
+
+  await tx.ledgerEntry.createMany({
+    data: posting.lines.map((line, i) => ({
+      transactionId: header.id,
+      accountId: accountIds[i]!,
+      direction: line.direction,
+      amountMinor: line.amountMinor,
+    })),
+  });
+  return { posted: true, transactionId: header.id };
+}
+
+/** Σ credit − Σ debit for one account; read under the account's row lock where it guards a debit. */
+export async function ledgerAccountBalance(tx: Tx, accountId: string): Promise<bigint> {
+  const sums = await tx.ledgerEntry.groupBy({
+    by: ["direction"],
+    where: { accountId },
+    _sum: { amountMinor: true },
+  });
+  const sum = (direction: "DEBIT" | "CREDIT") =>
+    sums.find((s) => s.direction === direction)?._sum.amountMinor ?? 0n;
+  return creditNormalBalance({ debitMinor: sum("DEBIT"), creditMinor: sum("CREDIT") });
+}
+
+/** Credit-normal balances for many accounts at once, for read-only pages. */
+export async function ledgerAccountBalances(
+  db: Pick<Tx, "ledgerEntry">,
+  accountIds: string[],
+): Promise<Map<string, bigint>> {
+  const balances = new Map<string, bigint>(accountIds.map((id) => [id, 0n]));
+  if (accountIds.length === 0) return balances;
+  const sums = await db.ledgerEntry.groupBy({
+    by: ["accountId", "direction"],
+    where: { accountId: { in: accountIds } },
+    _sum: { amountMinor: true },
+  });
+  for (const s of sums) {
+    const amount = s._sum.amountMinor ?? 0n;
+    balances.set(
+      s.accountId,
+      (balances.get(s.accountId) ?? 0n) + (s.direction === "CREDIT" ? amount : -amount),
+    );
+  }
+  return balances;
+}
+
+/**
+ * Gapless numbering through the series row lock: the one source of tax invoice (`INV`) and credit
+ * note (`CN`) numbers. A missing series throws rather than reuse a number.
+ */
+export async function nextInvoiceNumber(tx: Tx, series: "INV" | "CN") {
+  const rows = await tx.$queryRaw<Array<{ issued: number }>>`
+    UPDATE "invoice_series" SET "next_number" = "next_number" + 1, "updated_at" = now()
+    WHERE "series" = ${series}
+    RETURNING "next_number" - 1 AS "issued"
+  `;
+  const n = rows[0]?.issued;
+  if (n == null) throw new Error(`Invoice series ${series} missing`);
+  const year = new Date().getFullYear();
+  return `${series}-${year}-${String(n).padStart(6, "0")}`;
+}

@@ -1,0 +1,144 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+# AGENTS.md owns the shared rules; path instructions restate the ones a reviewer must check.
+language: en-US
+# Keep the tone under 250 characters or schema validation rejects the config.
+tone_instructions: >-
+  Be concise and evidence-based. Name the concrete failure and who it affects.
+  Prioritise authorisation, tenant isolation, money and data integrity.
+  Avoid speculative refactors and style-only churn.
+reviews:
+  profile: chill
+  request_changes_workflow: false # findings are triaged with .claude/skills/pr-comment-triage
+  high_level_summary: true
+  high_level_summary_in_walkthrough: true
+  review_details: true
+  changed_files_summary: true
+  sequence_diagrams: true
+  estimate_code_review_effort: true
+  assess_linked_issues: true
+  related_issues: true
+  related_prs: true
+  suggested_labels: true
+  poem: false
+  abort_on_close: true
+  auto_review:
+    enabled: true
+    auto_incremental_review: false # one automatic review; ask for more with @coderabbitai review
+    drafts: false
+    # Empty: only pull requests into the default branch (dev) are reviewed automatically.
+    # Release pull requests into prod are reviewed on request.
+    base_branches: []
+    ignore_title_keywords: ["WIP", "[skip review]", "DO NOT MERGE"]
+    labels: ["!do-not-review"]
+  path_instructions:
+    - path: "src/actions/**"
+      instructions: |
+        Every export of a "use server" file is a public endpoint: it must be built
+        with a client from src/lib/safe-action.ts and validate input with Zod.
+        Any id from the caller must be proven to belong to the caller's scope in
+        the SAME statement that uses it: the ownership predicate goes in the
+        where (e.g. { id: sectionId, course: { tenantId } }) and the row count is
+        checked. Checking the parent first and then writing the child by bare id
+        is a defect. Status changes are compare-and-swap: updateMany on the
+        expected status, requiring count === 1. Never fulfil, activate or refund
+        from a caller-supplied order or subscription id; resolve it from a
+        verified provider reference. Pages need their own guard, not only the
+        layout's.
+    - path: "src/lib/commerce/**"
+      instructions: |
+        Money paths. Fulfilment goes only through fulfillCapturedPayment, which
+        resolves the order from the Payment row by provider order reference and
+        requires the paid amount to equal Payment.amountMinor and
+        Order.totalMinor; never take the order from caller input. Every status
+        transition (orders, items, refunds, subscriptions) is compare-and-swap
+        with a row-count check. Webhook, browser and sweeper share these
+        functions, so each must be idempotent. Provider calls stay outside
+        db.$transaction, carry an idempotency key and have a defined failure
+        state; email is sent after commit. Amounts are BigInt paise and basis
+        points, never float rupees. The ledger is append-only with idempotency
+        keys. Ask for an integration test that fails without the fix.
+    - path: "src/lib/payments/**"
+      instructions: |
+        Provider boundary: Razorpay types and the SDK must not leak past this
+        directory; callers use PaymentProvider. Webhook signatures are HMAC of
+        the raw body with the webhook secret; checkout and subscription
+        signatures use the API key secret; comparisons are constant-time with a
+        byte-length check. Refunds use X-Refund-Idempotency over plain HTTPS
+        because the SDK drops that header. ProviderRejectedError means a definite
+        refusal only; a timeout, 5xx, 409 or 429 is an unknown outcome. Amounts
+        are BigInt paise until the request body.
+    - path: "src/app/api/webhooks/**"
+      instructions: |
+        Verify the signature over the raw body before parsing or storing
+        anything. Preserve WebhookEvent deduplication, the 5xx-to-retry and
+        2xx-for-permanent-failure contract, and idempotent handlers. Never look
+        the order up from notes or other unsigned fields.
+    - path: "src/lib/auth/**"
+      instructions: |
+        Authorisation is decided on the server from the session and the
+        database, never from a client role, an email domain or the deploy
+        context (src/lib/deploy-context.ts is a label, not a permission).
+        Tenant access must check membership, role and tenant status together;
+        a non-member and a missing tenant get the same answer. Preserve the
+        auth rate limits and keep sessions and verification tokens in Postgres.
+    - path: "prisma/**"
+      instructions: |
+        The schema is frozen: a change here needs the schema-approved label and
+        must be additive only (new tables, columns or constraints). Flag any
+        rename, type change, drop or destructive data migration. Migrations are
+        applied with prisma migrate deploy; never suggest db push or migrate
+        reset (one database serves production, staging and previews). New
+        tables need row-level security enabled. Money columns are BigInt paise.
+        Never seed demo data into a remote database.
+    - path: "tests/**"
+      instructions: |
+        A fix needs a test that fails without it. Rules that depend on SQL,
+        constraints or row locks belong in tests/integration (real Postgres in
+        CI), not in mocked unit tests. Tests must never reach a database that is
+        not localhost.
+    - path: ".github/workflows/**"
+      instructions: |
+        Keep least-privilege permissions, pinned action SHAs, a concurrency
+        group and the schema-freeze gate. A new job needs timeout-minutes and a
+        stated trigger; check its cost in minutes.
+    - path: "docs/**"
+      instructions: |
+        Verify every cited path, command and behavioural claim against the
+        current code. Pages carry front matter (title, type, status,
+        last-reviewed). Behaviour not on dev must be labelled "Decided, not yet
+        landed" or "(planned)", never in the present tense. Files under
+        docs/start-here/ cite files and functions, never line numbers. No
+        prices, splits, margins, competitor figures, customer names or legal
+        identifiers: those are Notion pointers. Document numbers never move.
+    - path: "{AGENTS.md,**/AGENTS.md,.claude/**,.coderabbit.yaml}"
+      instructions: |
+        Agent instructions must name real commands, paths and scripts, stay
+        consistent with root AGENTS.md, and never weaken its rules (no local
+        build, dev server, Playwright or integration tests; owner approval
+        before commit or push; schema freeze).
+  tools:
+    eslint: { enabled: true }
+    reactDoctor: { enabled: true }
+    semgrep: { enabled: true }
+    gitleaks: { enabled: true }
+    trufflehog: { enabled: true }
+    presidio: { enabled: true } # PII detector
+    actionlint: { enabled: true }
+    zizmor: { enabled: true } # GitHub Actions security
+    yamllint: { enabled: true }
+    squawk: { enabled: true } # unsafe-Postgres-migration detection for prisma/migrations
+    sqlfluff: { enabled: true }
+    prismaLint: { enabled: true }
+    ast-grep: { essential_rules: true }
+    github-checks: { enabled: true }
+  path_filters:
+    - "!pnpm-lock.yaml"
+    - "!src/generated/**"
+chat:
+  auto_reply: true
+knowledge_base:
+  opt_out: false
+  code_guidelines:
+    enabled: true # picks up root AGENTS.md
+  learnings:
+    scope: local

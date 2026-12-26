@@ -1,0 +1,273 @@
+---
+title: Tenancy and authorisation
+type: explanation
+status: live
+last-reviewed: 2026-11-11
+---
+
+# Tenancy and authorisation
+
+**Status:** describes the code after the schema rewrite ([ADR 0014](../decisions/0014-single-file-schema-rewrite.md),
+[ADR 0015](../decisions/0015-organization-and-typed-membership.md)). It replaces the earlier
+description of a better-auth organisation paired with a `Tenant` row. Decisions:
+[ADR 0004](../decisions/0004-tenant-isolation.md), [ADR 0005](../decisions/0005-authorisation-policy.md),
+both amended by ADR 0015. The session-cookie section at the end describes `src/lib/auth/index.ts`
+as it is today; a later authentication pull request changes it.
+
+## Model
+
+- A **tenant** is one `Organization` row (`prisma/schema.prisma`). There is no second table
+  behind it and no vendor organisation table. Its `type` (`OrgType`: CREATOR, ENTERPRISE,
+  UNIVERSITY) decides its surface: CREATOR uses `/studio/[tenantSlug]` and the public storefront
+  `/c/[tenantSlug]`; ENTERPRISE and UNIVERSITY use `/org/[tenantSlug]`. Its `status`
+  (`OrgStatus`) is APPLIED, IN_REVIEW, APPROVED, SUSPENDED or CLOSED. The same row carries the
+  branding, the GSTIN, a per-organisation `commissionBps` override and the approval record. The
+  platform itself is not an organisation: it is the `PLATFORM` owner in the ledger
+  ([Commerce and ledger](04-commerce-and-ledger.md)).
+- A **member** is a `Membership` row: one user, one organisation, one `role`
+  (`MemberRole` enum: OWNER, ADMIN, INSTRUCTOR, MEMBER) and a `status`
+  (`MemberStatus`: ACTIVE, SUSPENDED, REMOVED). `(organizationId, userId)` is unique, so a
+  person holds exactly one role per organisation. A role is one enum value, not a
+  comma-separated string, so a typo cannot be stored.
+- A **platform role** is `User.role` (`PlatformRole` enum: USER, SUPPORT, ADMIN), read and
+  written by better-auth's admin plugin. Only ADMIN is checked anywhere. `isPlatformAdmin` in
+  `src/lib/auth/roles.ts` is the one predicate to use. SUPPORT exists in the enum and grants
+  nothing yet.
+- A **mentor** is a user with a `MentorProfile`; access to a project instance comes from a
+  `MentorAssignment`, not from membership.
+- A **learner** needs no membership. Access to a course is an `Enrollment`, resolved by
+  `resolveCourseAccess` in `src/lib/commerce/entitlements.ts`.
+
+Isolation is **logical**: one database, one schema, tenant scoping in application queries,
+backed by composite foreign keys (below). There is no per-tenant row-level security. Row-level
+security with no policies is enabled on every table only to close Supabase's Data API
+([Security](06-security.md)).
+
+## The role matrix
+
+What each role may act as is `ORG_ROLE_GRANTS` in `src/lib/auth/roles.ts`. A caller passes the
+roles an action needs; `hasOrgRole` passes if the caller's role grants any of them.
+
+| Membership role | May act as |
+|---|---|
+| OWNER | OWNER, ADMIN, INSTRUCTOR, MEMBER |
+| ADMIN | ADMIN, INSTRUCTOR, MEMBER |
+| INSTRUCTOR | INSTRUCTOR, MEMBER |
+| MEMBER | MEMBER |
+
+`CONTENT_TEAM_ROLES` (OWNER, ADMIN, INSTRUCTOR) is the default for studio actions.
+`canGrade` lets platform admins and the content team grade learner work; a plain MEMBER never
+grades, because enterprise and university learners are provisioned as MEMBER. The matrix is
+pinned by `tests/unit/org-roles.test.ts`. Nothing else defines roles: the former second system
+of better-auth access-control statements is gone.
+
+## Where checks run
+
+| Layer | File | What it checks |
+|---|---|---|
+| Proxy | `src/proxy.ts` | Only that a session cookie exists on protected prefixes |
+| Decision | `resolveTenantAccess` in `src/lib/auth/session.ts` | Membership, tenant type, tenant status, role. Returns a decision; has no side effect |
+| Pure predicates | `src/lib/auth/tenant-access.ts` | `canAccessTenantType`, `tenantStatusDenial`, `tenantHomePath`, and the `STUDIO_TENANT_TYPES` and `ORG_TENANT_TYPES` lists |
+| Layouts and pages | `src/lib/auth/session.ts` | `requireUser`, `requirePlatformAdmin`, `requireStudioTenant`, `requireOrgTenant`: turn a denial into a redirect |
+| Server actions | `src/lib/safe-action.ts` | `authActionClient`, `adminActionClient`, `studioActionClient(roles, opts)`, `orgActionClient(roles, opts)`: turn a denial into an error |
+| Rate limits | `rateLimit(policy)` in `src/lib/safe-action.ts`, `src/lib/rate-limit.ts` | Per-action sliding window, keyed by user or client IP ([Security](06-security.md)) |
+
+Pages and actions share one decision function, `resolveTenantAccess`, so they cannot drift. It
+checks in this order, and the order matters:
+
+1. Unknown slug: denied as `not-found`.
+2. Not an ACTIVE member and not a platform admin: also `not-found`. A non-member must learn
+   nothing about the tenant, so this is checked before type or status.
+3. Wrong surface for the tenant type (`wrong-surface`). A university owner cannot open the
+   creator studio just because the membership and role would otherwise pass.
+4. Status (`inactive` or `not-approved`, below).
+5. Role missing from the allowed list (`role`).
+
+Pages turn a denial into a redirect to the tenant's own home (`tenantHomePath`); actions throw
+an `ActionError` with a message from `TENANT_DENIAL_MESSAGE` in `src/lib/safe-action.ts`.
+`studioActionClient` allows CREATOR tenants only and defaults to the content team.
+`orgActionClient` allows ENTERPRISE and UNIVERSITY only and has no default role list: every
+caller states its roles, so INSTRUCTOR is never granted licence and roster work by accident.
+Platform admins pass every membership, surface and status check.
+
+## Creating organisations and inviting people
+
+Every organisation, membership and invitation write goes through our own code. Better-auth's
+organisation and SSO plugins are removed (ADR 0015), so there is no vendor endpoint under
+`/api/auth/*` that can create an organisation or add a member. SSO is planned again on typed
+organisations in issue #97; nothing of it exists today.
+
+**Creating an organisation** is `createOrganizationWithOwner` in `src/lib/auth/organizations.ts`.
+It inserts the `Organization` and the creator's OWNER `Membership` in one statement, so an
+organisation never exists without an owner. Non-staff users may own at most
+`OWNED_ORGANIZATION_LIMIT` (3) organisations; a taken slug is caught as a unique violation
+(`slug-taken`). It has three callers:
+
+- `applyAsCreator` in `src/actions/tenant.ts` and `applyAsOrganization` in
+  `src/actions/enterprise-tenant.ts`: self-service, rate-limited, status APPLIED.
+- `adminCreateEnterpriseTenant` in `src/actions/enterprise-tenant.ts`: the sales-led path. A
+  platform admin creates an APPROVED ENTERPRISE or UNIVERSITY organisation (recording
+  `approvedById` and `approvedAt`) and invites the customer's first admin as OWNER.
+
+`reviewTenant` in `src/actions/tenant.ts` is the approval step: platform admins only, and a
+compare-and-swap on the status the admin saw, so two reviews cannot both apply.
+
+**Invitations** are `Invitation` rows. `createOrgInvitation` generates a random 32-byte token and
+stores only its SHA-256 (`tokenHash`, unique); the plain token exists only in the emailed link
+(`/accept-invitation/<token>`), so a database read cannot be turned into a membership. Rules it
+enforces: the email is lower-cased, an ACTIVE member cannot be invited again, a lapsed PENDING
+invitation (72-hour `INVITATION_TTL_MS`) is first moved to EXPIRED, and a second PENDING
+invitation for the same organisation and email is refused. The last rule is also held by the
+partial unique index `invitations_pending_per_org_email_key` in
+`prisma/migrations/0_init/migration.sql`.
+
+`acceptOrgInvitation` looks the invitation up by hash and then, in one transaction, claims it
+with `updateMany({ id, status: PENDING, expiresAt > now })` and requires one row changed, so two
+tabs cannot both accept. The signed-in user's email must equal the invited address
+(`wrong-recipient` otherwise). It then creates the `Membership` with the invited role, or
+restores a REMOVED one; if the person is already an ACTIVE or SUSPENDED member the whole
+transaction rolls back, claim included (`already-member`).
+
+Callers: `inviteMember` and `acceptInvitation` in `src/actions/tenant.ts` (studio invitations
+are offered only to ADMIN, INSTRUCTOR and MEMBER; nobody invites an OWNER through the form),
+`adminCreateEnterpriseTenant` (OWNER), and the roster actions in `src/actions/roster.ts`, which
+send MEMBER invitations to newly seated learners as a notification only, because the seat itself
+is matched by verified email at sign-in.
+
+## The ownership rule
+
+Every id that arrives from a caller is proven to belong to the caller's scope **in the same
+statement that uses it**.
+
+```ts
+// wrong: parent checked, child written by bare id
+await assertCourseInTenant(courseId, tenant.id);
+await db.courseSection.delete({ where: { id: sectionId } });
+
+// right: the predicate travels with the write, and the row count is checked
+const { count } = await db.courseSection.deleteMany({
+  where: { id: sectionId, courseId, organizationId: tenant.id },
+});
+if (count !== 1) throw new ActionError("Not found.");
+```
+
+Missing and not-yours return the same message so the error cannot be used to probe ids.
+
+Three things enforce the rule:
+
+- An ESLint rule (`eslint.config.mjs`) fails any `update`, `delete` or `upsert` in
+  `src/actions/**` whose `where` is only a caller-supplied id.
+- `tests/unit/actions-are-actions.test.ts` enumerates every export of every file in
+  `src/actions/` and fails if one is not an action built with the clients in
+  `src/lib/safe-action.ts`.
+- `tests/integration/tenancy.test.ts` calls the course-authoring actions with another tenant's
+  ids and expects a refusal with nothing changed ([Testing](07-testing.md)).
+
+## The database backs the rule for parent and child links
+
+Tenant-owned rows carry `organizationId`, and a child reaches its parent through the pair
+`(organizationId, parentId)`. The parent declares `@@unique([organizationId, id])` and the child
+declares a relation over both columns, for example `Lesson` to `Course` and `QuizQuestion` to
+`Quiz` in `prisma/schema.prisma`. Postgres therefore rejects a child whose parent belongs to
+another organisation, even if an action forgot its `where`. Two links are deliberately plain
+foreign keys because they cross tenants by design: a programme that includes another
+organisation's course, and a credit-pool licence spent on another organisation's catalogue.
+
+This is a backstop, not the decision. The key stops a cross-tenant reference; it does not say who
+may act. The ownership predicate in every statement stays mandatory. The earlier rejection of
+adding `organizationId` to every child table (ADR 0004) was written for a frozen schema and no
+longer applies. `tests/integration/schema.test.ts` holds one case: a course section cannot point at
+another organisation's course.
+
+We still reject per-request row-level security with a tenant setting: it means wrapping every
+Prisma query in a transaction, which conflicts with the existing transactions and the
+transaction-mode pooler.
+
+## One policy, used everywhere
+
+- **Organisation status is a capability requirement**, not a blanket gate (`tenantStatusDenial`
+  in `src/lib/auth/tenant-access.ts`). APPLIED and IN_REVIEW organisations may draft (the layouts
+  show them a banner on purpose). SUSPENDED and CLOSED organisations are blocked from everything.
+  A capability that needs the platform's approval passes `requireApproved`; today that is minting
+  coupons (`createTenantCoupon` in `src/actions/ops.ts`). Buying is gated separately: only
+  published, non-private items from APPROVED organisations can be sold
+  (`src/lib/commerce/pricing.ts`). Platform admins are never blocked, so they can open a
+  suspended organisation.
+- **There is no preview bypass.** Authorisation is the same in every environment. Dashboards are
+  reviewed with seeded accounts, one per role.
+- **Every page calls its own guard.** Admin pages call `requirePlatformAdmin()`; studio and org
+  pages pass the role list they need.
+- **`isPlatformAdmin` is the only admin predicate**, including in `adminActionClient`.
+
+## Gaps closed after pull request #93 (hardening follow-ups)
+
+Each is held by a case in `tests/integration/state-gaps.test.ts`.
+
+1. `reviewMilestoneSubmission` (`src/actions/project-work.ts`) moved the project instance
+   unconditionally, so a checkpoint completed after the final verdict pulled a PASSED instance
+   back into progress. The move is now a compare-and-swap from IN_PROGRESS, IN_REVIEW or
+   CHANGES_REQUESTED, and the whole review rolls back otherwise. Rubric scores are checked
+   against the criterion's weight, which is also stored as the maximum (the caller's value is
+   ignored). The mentor check is part of the review lookup, so a review on someone else's
+   instance gets the same message as one that does not exist.
+2. Learner actions answered "enrolled?" differently from the pages. One rule now serves both,
+   `accessGrantingEnrollmentWhere` in `src/lib/learning/enrollment.ts`: an enrolment that is
+   ACTIVE or COMPLETED and not past `expiresAt`. A finished course stays usable (rewatch, retake
+   a quiz within its attempt limit, discuss); a refunded, expired or lapsed-but-unswept one does
+   not. `resolveCourseAccess`, `requireActiveEnrollment` and the discussion actions all use it.
+3. `submitQuizAttempt` wrote progress against the enrolment recorded when the attempt started.
+   It now re-checks that the enrolment still grants access and belongs to the quiz lesson's
+   course, and grades an attempt once (compare-and-swap on `submittedAt`).
+4. Drip release (`isLessonUnlocked`) was enforced only by the course player. `markLessonProgress`,
+   `startQuizAttempt` and the quiz page now enforce it too.
+5. `recordLicensePayment` took a payment on a CANCELLED or EXPIRED licence. Its first statement
+   is now a compare-and-swap that accepts only DRAFT or ACTIVE and holds the licence's row lock.
+6. `bulkEnrollSeats` accepted any activated seat of the organisation. A seat must now be on an
+   ACTIVE PROGRAM licence for the cohort's programme, the same set the cohort panel offers.
+7. `acceptAnswer` could accept a removed or flagged post and worked on LOCKED or REMOVED
+   threads; the thread page showed a REMOVED thread by direct URL. All three are closed.
+8. `submitCourseForReview` could move a PUBLISHED course back to IN_REVIEW; it is now a
+   compare-and-swap from DRAFT, UNLISTED or ARCHIVED. `upsertQuiz` and `upsertAssignment` attach
+   only to a lesson of the matching type.
+9. `finalizeProjectInstance` read the instance status and then wrote it unconditionally, so two
+   final verdicts submitted together both applied. The final-verdict action in
+   `src/actions/project-work.ts` now moves the instance by compare-and-swap, and the partial
+   unique index `project_reviews_one_terminal_verdict_key` allows one PASS or FAIL per instance
+   and review kind.
+
+## Gaps closed on 2026-11-11 (pull request #93)
+
+Kept so that anyone who finds a remnant of the old behaviour recognises it.
+
+1. Course-authoring actions checked the course and then updated or deleted a section, lesson,
+   cohort, quiz, question or assignment by a bare caller-supplied id. Because any signed-in user
+   can create a CREATOR organisation (`applyAsCreator`), this was reachable by anyone with an
+   account.
+2. Organisation status was not enforced: a suspended tenant kept full access.
+3. Deploy previews and the `dev` branch deploy let any signed-in user past role and membership
+   checks, against the shared database.
+4. Admin pages relied on the layout guard alone, and several studio pages passed no role list.
+5. Other unbound ids: quiz attempts on lessons outside the enrolled course, accepted answers
+   from another thread, milestone and review ids not tied to the project, certificate templates
+   and catalogue scopes naming another tenant's rows, tenant coupons applied to other tenants'
+   items, programme unlock rules on another programme's items.
+
+## Session behaviour worth knowing
+
+Describes `src/lib/auth/index.ts` today.
+
+- Sessions and verification values (email verification, password reset) are stored in Postgres
+  and nowhere else. There is no cookie cache and no `secondaryStorage`, so a role change, a ban
+  or a revoked session applies on the next request. The cost is two indexed lookups, session
+  then user, each time a session is read; within one page render the read is shared.
+- A password reset ends every session of that user (`revokeSessionsOnPasswordReset`).
+- Upstash Redis holds only the rate-limit counters (`src/lib/auth/rate-limit-storage.ts`), so an
+  outage there cannot stop a sign-in or log anyone out.
+- A name typed at sign-up or in the account is checked on the server (`src/lib/names.ts`); a name
+  from a Google profile is cleaned instead of refused.
+- The configured plugins are `admin` (default role USER, admin role ADMIN), `twoFactor` and
+  `nextCookies`. There is no organisation or SSO plugin; `src/lib/auth/client.ts` mirrors this.
+- Every sign-in runs the seat auto-match (`activateSeatsForUser`) for verified emails; a failure
+  there is logged and never blocks sign-in.
+- `DEV_DISABLE_AUTH=true` impersonates a seeded admin (`getSession` in `src/lib/auth/session.ts`).
+  It is ignored when `NODE_ENV` is `production`.

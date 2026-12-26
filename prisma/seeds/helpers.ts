@@ -1,0 +1,143 @@
+// Shared building blocks for the seed. Everything here is idempotent: rows are found by a natural key
+// (slug, email, idempotency key) before they are created, so re-running never duplicates.
+
+import type {
+  LedgerAccountKind,
+  LedgerOwnerKind,
+  MemberRole,
+  OrgStatus,
+  OrgType,
+  PlatformRole,
+  Prisma,
+  PrismaClient,
+} from "../../src/generated/prisma/client";
+
+/** Either the client or an interactive-transaction client. */
+export type Db = PrismaClient | Prisma.TransactionClient;
+
+export const INR = "INR";
+export const SEED_EMAIL_DOMAIN = "seed.elluminar.invalid";
+
+export const paise = (rupees: number) => BigInt(Math.round(rupees * 100));
+export const daysAgo = (n: number) => new Date(Date.now() - n * 86_400_000);
+export const daysFromNow = (n: number) => new Date(Date.now() + n * 86_400_000);
+
+export async function ensureUser(
+  db: PrismaClient,
+  email: string,
+  name: string,
+  role: PlatformRole = "USER",
+) {
+  return db.user.upsert({
+    where: { email },
+    update: { role },
+    create: { email, name, role, emailVerified: true, onboardedAt: new Date() },
+  });
+}
+
+export async function ensureOrg(
+  db: PrismaClient,
+  opts: {
+    slug: string;
+    displayName: string;
+    type: OrgType;
+    status: OrgStatus;
+    about?: string;
+    commissionBps?: number | null;
+  },
+) {
+  const approved = opts.status === "APPROVED" ? { approvedAt: new Date() } : {};
+  return db.organization.upsert({
+    where: { slug: opts.slug },
+    update: { type: opts.type, status: opts.status },
+    create: {
+      slug: opts.slug,
+      displayName: opts.displayName,
+      type: opts.type,
+      status: opts.status,
+      about: opts.about ?? null,
+      commissionBps: opts.commissionBps ?? null,
+      ...approved,
+    },
+  });
+}
+
+export async function ensureMember(
+  db: PrismaClient,
+  organizationId: string,
+  userId: string,
+  role: MemberRole,
+) {
+  return db.membership.upsert({
+    where: { organizationId_userId: { organizationId, userId } },
+    update: { role, status: "ACTIVE" },
+    create: { organizationId, userId, role },
+  });
+}
+
+type Owner = { organizationId?: string; mentorProfileId?: string };
+
+/** One ledger account per (owner, kind, currency); created on first use. */
+export async function ensureLedgerAccount(db: Db, kind: LedgerAccountKind, owner: Owner = {}) {
+  const ownerKind: LedgerOwnerKind = owner.organizationId
+    ? "ORGANIZATION"
+    : owner.mentorProfileId
+      ? "MENTOR"
+      : "PLATFORM";
+  const where = {
+    ownerKind,
+    kind,
+    currency: INR,
+    organizationId: owner.organizationId ?? null,
+    mentorProfileId: owner.mentorProfileId ?? null,
+  };
+  const existing = await db.ledgerAccount.findFirst({ where });
+  if (existing) return existing;
+  return db.ledgerAccount.create({ data: where });
+}
+
+/**
+ * Tax-inclusive split of one order line: tax out of the gross, then the platform fee out of the base.
+ * Integer paise only; the three parts always add back to the gross.
+ */
+export function splitSale(grossMinor: bigint, taxRateBps: number, commissionBps: number) {
+  const base = (grossMinor * 10_000n) / (10_000n + BigInt(taxRateBps));
+  const tax = grossMinor - base;
+  const platformFee = (base * BigInt(commissionBps)) / 10_000n;
+  const sellerEarnings = base - platformFee;
+  return { base, tax, platformFee, sellerEarnings };
+}
+
+type Posting = { accountId: string; direction: "DEBIT" | "CREDIT"; amountMinor: bigint };
+
+/** Posts one balanced ledger transaction; a repeat of the same idempotency key is a no-op. */
+export async function postLedger(
+  db: Db,
+  txn: {
+    kind: "SALE" | "REFUND" | "MENTOR_FEE" | "PAYOUT";
+    idempotencyKey: string;
+    paymentId?: string;
+    orderItemId?: string;
+    refundId?: string;
+    payoutId?: string;
+    projectInstanceId?: string;
+    memo?: string;
+  },
+  entries: Posting[],
+) {
+  const existing = await db.ledgerTransaction.findUnique({
+    where: { idempotencyKey: txn.idempotencyKey },
+  });
+  if (existing) return existing;
+
+  const live = entries.filter((e) => e.amountMinor > 0n);
+  const debit = live.filter((e) => e.direction === "DEBIT").reduce((s, e) => s + e.amountMinor, 0n);
+  const credit = live
+    .filter((e) => e.direction === "CREDIT")
+    .reduce((s, e) => s + e.amountMinor, 0n);
+  if (debit !== credit) throw new Error(`Seed ledger ${txn.idempotencyKey} is unbalanced`);
+
+  return db.ledgerTransaction.create({
+    data: { ...txn, currency: INR, entries: { create: live } },
+  });
+}

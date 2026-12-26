@@ -1,0 +1,162 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { z } from "zod";
+
+import { amountInputToMinor } from "@/lib/commerce/amounts";
+import { db } from "@/lib/db";
+import { ledgerAccountBalance, postLedgerTransaction } from "@/lib/commerce/ledger";
+import { ledgerKeys, payoutRecipe } from "@/lib/commerce/ledger-recipes";
+import { ActionError, adminActionClient, studioActionClient, rateLimit } from "@/lib/safe-action";
+import { slugSchema } from "@/lib/validation/tenant";
+
+/** Manual payout recording (bank/UPI executed outside; RazorpayX automation is issue #14). */
+export const recordPayout = adminActionClient
+  .inputSchema(
+    z.object({
+      ledgerAccountId: z.uuid(),
+      amountRupees: z.number().positive(),
+      reference: z.string().max(120).optional(),
+    }),
+  )
+  .action(async ({ parsedInput, ctx }) => {
+    // Only earnings accounts are paid out.
+    const account = await db.ledgerAccount.findFirst({
+      where: {
+        id: parsedInput.ledgerAccountId,
+        kind: "EARNINGS_PAYABLE",
+        ownerKind: { in: ["ORGANIZATION", "MENTOR"] },
+      },
+    });
+    if (!account) throw new ActionError("Account not found.");
+    const owner =
+      account.ownerKind === "ORGANIZATION" && account.organizationId
+        ? { owner: "ORGANIZATION" as const, organizationId: account.organizationId, kind: "EARNINGS_PAYABLE" as const }
+        : account.ownerKind === "MENTOR" && account.mentorProfileId
+          ? { owner: "MENTOR" as const, mentorProfileId: account.mentorProfileId, kind: "EARNINGS_PAYABLE" as const }
+          : null;
+    if (!owner) throw new ActionError("Account not found.");
+    const amountMinor = amountInputToMinor(parsedInput.amountRupees);
+
+    await db.$transaction(async (tx) => {
+      // The account row lock serialises payouts from one account; the balance is
+      // then summed from its entries inside the transaction that spends it.
+      await tx.$queryRaw`SELECT "id" FROM "ledger_accounts" WHERE "id" = ${account.id}::uuid FOR UPDATE`;
+      if (amountMinor > (await ledgerAccountBalance(tx, account.id))) {
+        throw new ActionError("Amount exceeds the account balance.");
+      }
+
+      const payout = await tx.payout.create({
+        data: {
+          accountId: account.id,
+          amountMinor,
+          currency: account.currency,
+          status: "PAID",
+          method: "MANUAL",
+          providerRef: parsedInput.reference,
+          initiatedById: ctx.session.user.id,
+          approvedById: ctx.session.user.id,
+          processedAt: new Date(),
+        },
+      });
+      await postLedgerTransaction(tx, {
+        kind: "PAYOUT",
+        idempotencyKey: ledgerKeys.payout(payout.id),
+        currency: account.currency,
+        lines: payoutRecipe({ account: owner, amountMinor }),
+        payoutId: payout.id,
+        createdById: ctx.session.user.id,
+        memo: parsedInput.reference ?? "Manual payout",
+      });
+    });
+
+    revalidatePath("/admin/payouts");
+    return { ok: true };
+  });
+
+export const toggleFeatureFlag = adminActionClient
+  .inputSchema(z.object({ key: z.string().min(1), enabled: z.boolean() }))
+  .action(async ({ parsedInput, ctx }) => {
+    await db.featureFlag.update({
+      where: { key: parsedInput.key },
+      data: { enabled: parsedInput.enabled, updatedById: ctx.session.user.id },
+    });
+    revalidatePath("/admin/flags");
+    return { ok: true };
+  });
+
+const couponBase = {
+  code: z
+    .string()
+    .min(3)
+    .max(40)
+    .regex(/^[A-Za-z0-9_-]+$/, "Letters, numbers, - and _ only"),
+  name: z.string().min(2).max(120),
+  discountType: z.enum(["PERCENT", "FIXED_AMOUNT"]),
+  percentOff: z.number().min(1).max(100).optional(),
+  amountOffRupees: z.number().positive().optional(),
+  maxRedemptions: z.number().int().positive().optional(),
+  endsAt: z.coerce.date().optional().nullable(),
+};
+
+export const createPlatformCoupon = adminActionClient
+  .use(rateLimit("coupon-create"))
+  .inputSchema(z.object(couponBase))
+  .action(async ({ parsedInput, ctx }) => {
+    await createCouponRow({ ...parsedInput, organizationId: null, createdById: ctx.session.user.id });
+    revalidatePath("/admin/coupons");
+    return { ok: true };
+  });
+
+// A coupon discounts real sales, so only an approved seller may mint one.
+export const createTenantCoupon = studioActionClient(["OWNER", "ADMIN"], { requireApproved: true })
+  .use(rateLimit("coupon-create"))
+  .inputSchema(z.object({ tenantSlug: slugSchema, ...couponBase }))
+  .action(async ({ parsedInput, ctx }) => {
+    await createCouponRow({
+      ...parsedInput,
+      organizationId: ctx.tenant.id,
+      createdById: ctx.session.user.id,
+    });
+    revalidatePath(`/studio/${ctx.tenant.slug}/coupons`);
+    return { ok: true };
+  });
+
+async function createCouponRow(input: {
+  code: string;
+  name: string;
+  discountType: "PERCENT" | "FIXED_AMOUNT";
+  percentOff?: number;
+  amountOffRupees?: number;
+  maxRedemptions?: number;
+  endsAt?: Date | null;
+  organizationId: string | null;
+  createdById: string;
+}) {
+  if (input.discountType === "PERCENT" && !input.percentOff) {
+    throw new ActionError("Set a percent discount.");
+  }
+  if (input.discountType === "FIXED_AMOUNT" && !input.amountOffRupees) {
+    throw new ActionError("Set an amount off.");
+  }
+  const existing = await db.coupon.findFirst({
+    where: { code: { equals: input.code, mode: "insensitive" } },
+  });
+  if (existing) throw new ActionError("That code is taken.");
+
+  await db.coupon.create({
+    data: {
+      code: input.code.toUpperCase(),
+      organizationId: input.organizationId,
+      name: input.name,
+      discountType: input.discountType,
+      percentBps: input.percentOff ? input.percentOff * 100 : null,
+      amountMinor: input.amountOffRupees ? amountInputToMinor(input.amountOffRupees) : null,
+      currency: input.discountType === "FIXED_AMOUNT" ? "INR" : null,
+      maxRedemptions: input.maxRedemptions,
+      endsAt: input.endsAt,
+      // An organization's coupon applies only to its own catalog (Coupon.organizationId).
+      createdById: input.createdById,
+    },
+  });
+}

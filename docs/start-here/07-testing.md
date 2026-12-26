@@ -1,0 +1,109 @@
+---
+title: Testing
+type: explanation
+status: live
+last-reviewed: 2026-11-12
+---
+
+# Testing
+
+**Status:** describes `dev` after pull request #93 (2026-11-11) and the hardening follow-ups
+after it. Decision:
+[ADR 0008](../decisions/0008-integration-tests-on-postgres.md).
+
+## What exists
+
+| Kind | Where | Runs in CI |
+|---|---|---|
+| Unit (Vitest project `unit`): about 300 cases | `tests/unit/`, `src/lib/money.test.ts` | Yes, in `verify` |
+| Integration (Vitest project `integration`): 67 cases | `tests/integration/` | Yes, in `integration` |
+| End-to-end (Playwright): 2 files | `tests/e2e/` | No |
+
+Unit tests cover pure helpers (totals, coupon scope, money conversion, tenant access and status,
+roles, unlock rules; the Sentry throttle, webhook body cap and bearer check, Razorpay payload
+schema, refund 409 classification and plan-id cache key, provider timeout, webhook retry
+schedule, email delivery rules, seed guard, client IP and rate-limit verdicts) and two
+structural rules: every export of `src/actions/*.ts` is a guarded
+action, and `src/lib/deploy-context.ts` exports nothing that could widen access.
+
+Integration tests cover the rules that are properties of SQL statements, constraints and row
+locks, so they run against a real database, not mocks.
+
+## CI
+
+`.github/workflows/ci.yml` runs on pull requests and on pushes to `dev` and `prod`:
+
+- `schema-freeze`: fails a pull request that touches `prisma/` without the `schema-approved`
+  label.
+- `verify`: Prisma validate → generate → docs drift check → typecheck → lint → unit tests → build.
+- `integration`: a `postgres:17` service container (Postgres 15 or later is required for the
+  `NULLS NOT DISTINCT` uniques) → create Supabase's `anon`, `authenticated` and `service_role`
+  roles with its default grants, so the migration's revoke block runs → `prisma migrate deploy` → a drift check that the migrations
+  produce exactly `prisma/schema.prisma` (`prisma migrate diff --exit-code`) →
+  `pnpm test:integration`.
+
+## Local
+
+An agent runs `pnpm typecheck && pnpm lint && pnpm test` (`test` is the unit project only) and
+`pnpm docs:check`. The build, the dev server, Playwright and the integration tests are not run
+locally: the integration tests need a throwaway Postgres 15 or later, and their setup refuses to
+start unless the database host is `localhost`, because they truncate every table. For agents,
+`.claude/settings.json` denies those commands outright, along with `prisma migrate dev`,
+`prisma migrate reset`, `prisma db push` and the seed. A user interface change is checked on the
+pull request's deploy preview (the `qa-preview` agent in `.claude/agents/`), not on a local server.
+
+## How the integration harness works
+
+- Tests run serially and truncate between cases (`tests/integration/setup.ts`).
+- Server actions are imported and called directly. The real guards and action clients run.
+- Mocked: `@/lib/auth` (so `getSession` returns the acting user), `next/headers`, `next/cache`,
+  `next/navigation`, `@sentry/nextjs`, `@/lib/email`. Upstash is not configured in CI, so rate
+  limits let every call through.
+- Razorpay is replaced by an in-memory `PaymentProvider`
+  (`tests/integration/support/fake-provider.ts`) that signs with test secrets (a current and a
+  previous webhook secret), so signature checks are real. It can be told to time out, refuse,
+  answer either refund 409, or miss a refund on lookup.
+- Webhook tests build a request and call the route's handler.
+
+## What the integration tests prove
+
+- **Payments** (`checkout.test.ts`): fulfilment follows the provider order, not a caller's order
+  id; a genuine signature for someone else's order, a forged signature and an amount mismatch
+  are refused; webhook and browser racing produce one invoice and one enrolment; a redelivered
+  event changes nothing; a capture on an expired order still fulfils; a second capture on a
+  settled order is recorded as an orphan; a cohort seat can be bought; draft and
+  suspended-seller items are dropped.
+- **Refunds** (`refunds.test.ts`): two approvals reach the provider once; a provider timeout is
+  finished by the sweeper; a refusal reverses nothing; the `refund.processed` webhook completes
+  a half-done refund; an event for another payment settles nothing; one live refund per item;
+  a 409 "still in progress" stays pending; a 409 "already processed" fails the refund unless a
+  refund for it exists, which is adopted; the sweeper adopts a refund the provider already holds.
+- **Webhooks and cron** (`webhooks.test.ts`): an event signed with the previous secret is
+  processed and a foreign signature is refused, recorded nowhere and reported once; a signed
+  payload of the wrong shape, or not JSON, is SKIPPED with its reason and answered 2xx; an
+  oversized body gets 413; the sweeper retries a due event and counts the attempt, waits out the
+  backoff, alerts once at the attempt limit and then stops; the cron bearer must match exactly.
+- **State and authorisation gaps** (`state-gaps.test.ts`): learner actions follow the
+  page's enrolment rule (completed works, lapsed does not); drip-locked lessons and quizzes are
+  refused; a quiz passed after a refund writes no progress; an attempt is graded once; a late
+  checkpoint review cannot move a passed project, scores are bounded by the criterion, and a
+  non-mentor gets the not-found answer; licence payments and seat enrolment respect licence
+  state and programme; removed posts and closed threads cannot take an accepted answer; a live
+  course is not pulled back into review; quizzes and assignments attach to their own lesson type.
+- **Tenancy** (`tenancy.test.ts`): each course-authoring action refuses another tenant's child
+  id and changes nothing; a non-member gets the same answer as a missing tenant; a suspended
+  tenant can do nothing; an applicant may draft but not mint coupons; a tenant coupon never
+  discounts another tenant's line.
+- **Schema** (`schema.test.ts`): every `public` table has row-level security; invoice series
+  exist without the seed; one payment row per provider order; concurrent payouts cannot
+  overdraw.
+
+Not yet covered: subscriptions, the full project and mentor flows (only the checkpoint review
+is), and email delivery as configured on a deploy (its rules are unit-tested).
+
+**Standard for a fix:** a test that fails without it.
+
+## Not decided
+
+Whether Playwright runs in CI (issue #65 asks for it; the unmerged auth pull request #79
+removes it). It belongs with the frontend pass.

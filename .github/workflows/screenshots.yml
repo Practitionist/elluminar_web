@@ -1,0 +1,86 @@
+name: Screenshots
+
+# Builds the app against a throwaway, demo-seeded Postgres and screenshots every
+# page. No real secrets and no hosted database. Manual runs only: the artifact of
+# a public repository can be downloaded by any signed-in GitHub user, so it holds
+# seeded demo data only and expires quickly.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: screenshots-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  screenshots:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ci -d ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      DATABASE_URL: "postgresql://ci:ci@localhost:5432/ci"
+      DIRECT_URL: "postgresql://ci:ci@localhost:5432/ci"
+      NEXT_PUBLIC_APP_URL: "http://localhost:3000"
+      EMAIL_DELIVERY_MODE: log
+      # The seed refuses to run without these. Deliberately fake: real rates are not in git.
+      SEED_COMMISSION_BPS: "100"
+      SEED_PRO_COMMISSION_BPS: "100"
+      SEED_MENTOR_PAYOUT_BPS: "100"
+      SEED_MENTOR_ATTRIBUTABLE_BPS: "100"
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Generate a throwaway auth secret
+        run: echo "BETTER_AUTH_SECRET=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Apply migrations
+        run: pnpm db:deploy
+
+      - name: Seed demo data
+        run: pnpm db:seed
+
+      - name: Build
+        run: pnpm build
+
+      - name: Install Chromium
+        run: pnpm exec playwright install --with-deps chromium
+
+      - name: Start the app and take screenshots
+        run: |
+          mkdir -p screenshots
+          pnpm start > screenshots/server.log 2>&1 &
+          timeout 90 bash -c 'until curl -sf -o /dev/null http://localhost:3000/sign-in; do sleep 2; done'
+          pnpm exec tsx scripts/ci/screenshots.ts
+
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screenshots
+          path: screenshots/
+          retention-days: 3

@@ -1,0 +1,113 @@
+---
+title: Product direction
+type: explanation
+status: live
+last-reviewed: 2026-12-26
+---
+
+# Product direction
+
+**Status:** direction of record as confirmed by the founder on 2026-11-11. It adopts the
+"dual engine" strategy drafted in October 2026 and supersedes the B2B-only rule of issue #83.
+Prices, revenue splits, unit economics, competitor analysis and named leads are in the
+Notion (Elluminar / Business Model & Pricing, Strategy & Competition, Growth & Sales).
+
+Both courses and mentor-reviewed projects are being built. Horizon 1 comes first; the later
+horizons are hypotheses.
+
+## What Elluminar is
+
+A learning platform where the outcome is **work that has been reviewed**, not a video watched.
+It combines three things:
+
+1. **Courses** by practitioners, run live as cohorts and then kept as self-paced versions.
+2. **Role tracks**: ordered sets of courses and projects aimed at a job.
+3. **Mentor-guided projects** in three sizes (Sprint, Capstone, Flagship), graded against a
+   rubric by a vetted mentor, ending in a verifiable credential and a public portfolio.
+
+The parent company runs two products. **Familiarise** sells live one-to-one time: consultations,
+trials, retainers, webinars, classes. **Elluminar** sells graded learning: courses, workshops,
+projects, fellowships, credentials. The rules that keep them apart:
+
+- Stand-alone one-to-one calls belong to Familiarise. In Elluminar, mentors meet learners only
+  inside a course or project.
+- If learners must submit graded work to earn a credential, it is an Elluminar course or
+  workshop. If the value is the live room, it is a Familiarise class.
+- Familiarise issues attendance receipts. Only Elluminar issues skill credentials.
+- Consequently Elluminar does not build mentor booking or webinars (issue #19 is closed by
+  this boundary).
+
+## Who pays: two engines
+
+**Individuals (B2C).** A ladder with four rungs: free diagnostics and a public portfolio;
+single courses and projects bought one at a time; an optional pass; a high-touch fellowship.
+Instructors have their own storefronts (`/c/[tenantSlug]`). How we reach learners is kept in
+Notion (Elluminar / Growth & Sales).
+
+**Institutions (B2B and B2B2C).** Three loops through the `/org/[tenantSlug]` portal:
+
+- **A. Readiness cohorts and seat licences** for companies and colleges (built: licences,
+  rosters, programmes, credit pools).
+- **B. Sponsored problem statements**: a company funds a real project brief (not built).
+- **C. Verified talent and compliance exports** for universities (not built).
+
+Enterprises are buyers and sponsors, never course sellers.
+
+## Who supplies
+
+- **Instructors** author a course or project blueprint once.
+- **Pooled mentors** (and creators' own assistants) do the grading, so an instructor's time is
+  not the limit on how many learners a project can serve.
+- Revenue is split between author, grading mentor and platform. The percentages are kept in Notion (Elluminar / Business Model & Pricing).
+
+## Horizon 1 (committed): make it safe to take money
+
+Goal: the existing product becomes production-safe and can take real payments.
+
+- Close the trust-boundary and money-path defects (see `docs/start-here/06-security.md`).
+- Legal and brand: real entity details in `src/lib/brand.ts`, invented testimonials and
+  statistics removed, policies in place (issues #36, #37).
+- GST-compliant tax invoices for institutional sales (issue #46).
+- Live payments (issue #38), a separate production database and backups (issues #35, #39).
+
+**Exit gate:** every launch blocker closed. The commercial target, supply and demand plan are
+kept in Notion (Elluminar / Growth & Sales).
+
+Projects that require a defense (every size except Sprint) cannot currently be passed,
+because nothing in the application records a defense review. Capstone and Flagship cannot
+be sold until that flow exists.
+
+## Horizons 2 to 4 (hypotheses)
+
+| Horizon | Idea | Depends on |
+|---|---|---|
+| 2 | Interactive workspaces inside lessons and projects (architecture canvas, in-browser code runners); AI first-pass review of submissions; recorded mentor walkthroughs; the optional pass | Horizon 1 gate; evidence that learners finish graded projects |
+| 3 | Live and recorded project defenses with generated questions; a second vertical beyond technology; sponsored problem statements; university compliance exports; automated payouts | Institutions using the product; mentor turnaround under a day |
+| 4 | Further verticals; hiring-partner talent search; international payments and pricing; custom domains | Two verticals established |
+
+These are recorded so the architecture does not block them, not because they are scheduled.
+Each needs its own decision when its gate is met.
+
+## Explicitly not doing
+
+- School and entrance-exam content.
+- Mentor booking and webinars (Familiarise).
+- Income-share or success-fee financing (issue #25).
+- Low-priced digital downloads (issue #26) and scholarship-quiz discounting (issue #27).
+- A native mobile app (issue #29).
+- Embedded community chat (issue #61); discussions exist and cohorts use external chat.
+- A free multi-stage acquisition funnel that needs an operations team (issue #7).
+
+## Dates that constrain the plan
+
+- **About 13 May 2027:** the main obligations of India's Digital Personal Data Protection
+  Rules apply (notice, safeguards, breach intimation, erasure, data-principal rights).
+- **Before the first invoice:** GST registration status and invoice format confirmed with the
+  company's accountant.
+
+## Where decisions are recorded
+
+- Business decisions: Notion (Elluminar / Decision Log).
+- Technical decisions: `docs/decisions/`.
+- The backlog and its triage: GitHub issues. Issue #83 remains as history; its B2B-only clause
+  is superseded by this page.

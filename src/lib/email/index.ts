@@ -1,0 +1,117 @@
+import { Resend } from "resend";
+
+import { env } from "@/env";
+import { deployContext } from "@/lib/deploy-context";
+import { defaultDeliveryMode, parseAllowlist, planDelivery } from "@/lib/email/delivery-guard";
+import {
+  captureExceptionThrottled,
+  captureMessageThrottled,
+} from "@/lib/observability/throttled-capture";
+
+type SendEmailInput = {
+  to: string;
+  subject: string;
+  html?: string;
+  text?: string;
+};
+
+/** A message that should have been sent could not be: no Resend key on a deploy. */
+export class EmailNotConfiguredError extends Error {
+  constructor() {
+    super("Email is not configured (RESEND_API_KEY is unset).");
+    this.name = "EmailNotConfiguredError";
+  }
+}
+
+const HTML_ENTITIES: Record<string, string> = {
+  "&": "&amp;",
+  "<": "&lt;",
+  ">": "&gt;",
+  '"': "&quot;",
+  "'": "&#39;",
+};
+
+function escapeHtml(text: string) {
+  return text.replace(/[&<>"']/g, (char) => HTML_ENTITIES[char]!);
+}
+
+/** A line break in a subject would start a new mail header. */
+function singleLine(subject: string) {
+  return subject.replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, " ").trim();
+}
+
+const resend = env.RESEND_API_KEY ? new Resend(env.RESEND_API_KEY) : null;
+
+function deliveryMode() {
+  return (
+    env.EMAIL_DELIVERY_MODE ??
+    defaultDeliveryMode({
+      isProductionDeploy: deployContext() === "production",
+      nodeEnv: env.NODE_ENV,
+      hasApiKey: Boolean(resend),
+    })
+  );
+}
+
+/**
+ * Transactional email — the one choke point every message goes through, so
+ * the delivery rules in `./delivery-guard.ts` hold for all of them.
+ *
+ * Throws when a message should go out and cannot (no key on a deploy, or
+ * Resend refuses). Callers that send after a committed transaction catch and
+ * carry on: a mail failure never rolls back money or access.
+ */
+export async function sendEmail(input: SendEmailInput) {
+  const subject = singleLine(input.subject);
+  const plan = planDelivery({
+    mode: deliveryMode(),
+    to: input.to,
+    allowlist: parseAllowlist(env.EMAIL_ALLOWLIST),
+    hasApiKey: Boolean(resend),
+    nodeEnv: env.NODE_ENV,
+  });
+
+  switch (plan.action) {
+    case "hold":
+      // The address is personal data; the domain is enough to see what happened.
+      console.info(`[email:held] to=*@${plan.recipientDomain} subject="${subject}"`);
+      return { id: "held" };
+    case "log":
+      // Bodies carry password-reset and verification links: only a developer's
+      // own machine may print them.
+      console.info(
+        `[email:log] to=${input.to} subject="${subject}"` +
+          (plan.includeBody ? `\n${input.text ?? input.html ?? ""}` : ""),
+      );
+      return { id: "logged" };
+    case "refuse-not-configured": {
+      const error = new EmailNotConfiguredError();
+      captureExceptionThrottled("email:not-configured", error, {
+        level: "error",
+        tags: { vendor: "resend" },
+      });
+      throw error;
+    }
+    case "send":
+      break;
+  }
+
+  const { data, error } = await resend!.emails.send({
+    from: env.EMAIL_FROM,
+    to: input.to,
+    subject,
+    // `text` holds names and titles people typed, so it is text in the HTML part too.
+    html: input.html ?? `<pre>${escapeHtml(input.text ?? "")}</pre>`,
+    text: input.text,
+  });
+  if (error) {
+    const sendError = new Error(`Email send failed: ${error.message}`);
+    // One cause (a revoked key, an unverified domain) fails every send alike.
+    captureMessageThrottled("email:send-failed", sendError.message, {
+      level: "error",
+      tags: { vendor: "resend", resendError: error.name },
+    });
+    throw sendError;
+  }
+  return data!;
+}

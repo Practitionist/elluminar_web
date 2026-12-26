@@ -1,0 +1,204 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+
+import type { SocialLinkKind } from "@/generated/prisma/enums";
+import {
+  acceptOrgInvitation,
+  createOrganizationWithOwner,
+  createOrgInvitation,
+  sendInvitationEmail,
+} from "@/lib/auth/organizations";
+import { isPlatformAdmin } from "@/lib/auth/roles";
+import { db } from "@/lib/db";
+import {
+  ActionError,
+  adminActionClient,
+  authActionClient,
+  studioActionClient,
+  rateLimit,
+} from "@/lib/safe-action";
+import {
+  acceptInvitationSchema,
+  createCreatorApplicationSchema,
+  inviteMemberSchema,
+  reviewTenantSchema,
+  updateTenantSettingsSchema,
+} from "@/lib/validation/tenant";
+
+const ORG_LIMIT_MESSAGE = "You already own the maximum number of organisations.";
+
+/** Creator application: an APPLIED CREATOR organization owned by the caller. */
+export const applyAsCreator = authActionClient
+  .use(rateLimit("tenant-application"))
+  .inputSchema(createCreatorApplicationSchema)
+  .action(async ({ parsedInput, ctx }) => {
+    const created = await createOrganizationWithOwner({
+      ownerId: ctx.session.user.id,
+      ownerIsPlatformAdmin: isPlatformAdmin(ctx.session.user.role),
+      slug: parsedInput.slug,
+      displayName: parsedInput.name,
+      type: "CREATOR",
+      status: "APPLIED",
+      about: parsedInput.about,
+      supportEmail: parsedInput.supportEmail,
+    });
+    if (!created.ok) {
+      throw new ActionError(
+        created.reason === "slug-taken" ? "That handle is already taken." : ORG_LIMIT_MESSAGE,
+      );
+    }
+    const tenant = created.organization;
+
+    await db.auditLog.create({
+      data: {
+        actorUserId: ctx.session.user.id,
+        actorKind: "USER",
+        organizationId: tenant.id,
+        action: "tenant.applied",
+        entityType: "Organization",
+        entityId: tenant.id,
+      },
+    });
+
+    revalidatePath("/studio");
+    return { tenantSlug: tenant.slug };
+  });
+
+const SOCIAL_KINDS = {
+  website: "WEBSITE",
+  youtube: "YOUTUBE",
+  x: "X",
+  linkedin: "LINKEDIN",
+} as const satisfies Record<string, SocialLinkKind>;
+
+export const updateTenantSettings = studioActionClient(["OWNER", "ADMIN"])
+  .inputSchema(updateTenantSettingsSchema)
+  .action(async ({ parsedInput, ctx }) => {
+    const organizationId = ctx.tenant.id;
+    const socials = parsedInput.socials;
+    await db.$transaction(async (tx) => {
+      await tx.organization.update({
+        where: { id: organizationId },
+        data: {
+          displayName: parsedInput.displayName,
+          about: parsedInput.about || undefined,
+          supportEmail: parsedInput.supportEmail || null,
+        },
+      });
+      if (socials) {
+        // The form owns these four kinds: a blank value removes the link.
+        await tx.orgSocialLink.deleteMany({
+          where: { organizationId, kind: { in: Object.values(SOCIAL_KINDS) } },
+        });
+        const links = (Object.keys(SOCIAL_KINDS) as (keyof typeof SOCIAL_KINDS)[])
+          .filter((key) => socials[key])
+          .map((key) => ({ organizationId, kind: SOCIAL_KINDS[key], url: socials[key]! }));
+        if (links.length > 0) await tx.orgSocialLink.createMany({ data: links });
+      }
+    });
+    revalidatePath(`/studio/${ctx.tenant.slug}`);
+    revalidatePath(`/c/${ctx.tenant.slug}`);
+    return { ok: true };
+  });
+
+/** Studio team invitation; owners and admins invite, nobody invites an owner. */
+export const inviteMember = studioActionClient(["OWNER", "ADMIN"])
+  .inputSchema(inviteMemberSchema)
+  .action(async ({ parsedInput, ctx }) => {
+    const invited = await createOrgInvitation({
+      organizationId: ctx.tenant.id,
+      email: parsedInput.email,
+      role: parsedInput.role,
+      inviterId: ctx.session.user.id,
+    });
+    if (!invited.ok) {
+      throw new ActionError(
+        invited.reason === "already-member"
+          ? "That person is already on the team."
+          : "That email already has a pending invitation.",
+      );
+    }
+    try {
+      await sendInvitationEmail({
+        to: parsedInput.email,
+        token: invited.token,
+        organizationName: ctx.tenant.displayName,
+        inviterName: ctx.session.user.name,
+      });
+    } catch (err) {
+      console.error("[invite-member] email", err);
+      throw new ActionError("The invitation was saved but the email could not be sent.");
+    }
+    revalidatePath(`/studio/${ctx.tenant.slug}/members`);
+    return { ok: true };
+  });
+
+export const acceptInvitation = authActionClient
+  .inputSchema(acceptInvitationSchema)
+  .action(async ({ parsedInput, ctx }) => {
+    const result = await acceptOrgInvitation({
+      token: parsedInput.token,
+      userId: ctx.session.user.id,
+      userEmail: ctx.session.user.email,
+    });
+    if (!result.ok) {
+      throw new ActionError(
+        result.reason === "wrong-recipient"
+          ? "This invitation was sent to a different email address."
+          : result.reason === "already-member"
+            ? "You are already a member of this organisation."
+            : result.reason === "unverified"
+              ? "Verify your email address before accepting this invitation."
+              : result.reason === "org-unavailable"
+                ? "This organisation isn't accepting new members right now."
+                : "This invitation is invalid or has expired.",
+      );
+    }
+    // Creator teams author in the studio. In enterprise and university orgs, owners and
+    // admins run the org portal; everyone else is a learner.
+    const destination =
+      result.organizationType === "CREATOR"
+        ? "/studio"
+        : result.role === "OWNER" || result.role === "ADMIN"
+          ? `/org/${result.organizationSlug}`
+          : "/learn/org";
+    return { ok: true, destination };
+  });
+
+/** Platform admin: approve or suspend a tenant application. */
+export const reviewTenant = adminActionClient
+  .inputSchema(reviewTenantSchema)
+  .action(async ({ parsedInput, ctx }) => {
+    const tenant = await db.organization.findUnique({ where: { id: parsedInput.tenantId } });
+    if (!tenant) throw new ActionError("Tenant not found.");
+
+    const approved = parsedInput.decision === "APPROVED";
+    const changed = await db.organization.updateMany({
+      where: { id: tenant.id, status: tenant.status },
+      data: {
+        status: parsedInput.decision,
+        approvedById: approved ? ctx.session.user.id : null,
+        approvedAt: approved ? new Date() : null,
+      },
+    });
+    if (changed.count !== 1) throw new ActionError("The tenant changed meanwhile. Reload and retry.");
+
+    await db.auditLog.create({
+      data: {
+        actorUserId: ctx.session.user.id,
+        actorKind: "ADMIN",
+        organizationId: tenant.id,
+        action: `tenant.${parsedInput.decision.toLowerCase()}`,
+        entityType: "Organization",
+        entityId: tenant.id,
+        changes: {
+          create: [{ field: "status", before: tenant.status, after: parsedInput.decision }],
+        },
+      },
+    });
+
+    revalidatePath("/admin/tenants");
+    revalidatePath(`/studio/${tenant.slug}`);
+    return { ok: true };
+  });

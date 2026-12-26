@@ -1,0 +1,81 @@
+{
+  "permissions": {
+    "ask": [
+      "mcp__*supabase*__apply_migration",
+      "mcp__*supabase*__create_branch",
+      "mcp__*supabase*__create_project",
+      "mcp__*supabase*__delete_branch",
+      "mcp__*supabase*__deploy_edge_function",
+      "mcp__*supabase*__merge_branch",
+      "mcp__*supabase*__pause_project",
+      "mcp__*supabase*__rebase_branch",
+      "mcp__*supabase*__reset_branch",
+      "mcp__*supabase*__restore_project"
+    ],
+    "deny": [
+      "Bash(pnpm build*)",
+      "Bash(pnpm run build*)",
+      "Bash(pnpm dev*)",
+      "Bash(pnpm run dev*)",
+      "Bash(next build*)",
+      "Bash(next dev*)",
+      "Bash(npx next build*)",
+      "Bash(npx next dev*)",
+      "Bash(pnpm next build*)",
+      "Bash(pnpm next dev*)",
+      "Bash(pnpm exec next build*)",
+      "Bash(pnpm exec next dev*)",
+      "Bash(pnpm e2e*)",
+      "Bash(pnpm run e2e*)",
+      "Bash(playwright *)",
+      "Bash(npx playwright *)",
+      "Bash(pnpm playwright *)",
+      "Bash(pnpm exec playwright *)",
+      "Bash(pnpm dlx playwright *)",
+      "Bash(pnpm test:integration*)",
+      "Bash(pnpm run test:integration*)",
+      "Bash(vitest *integration*)",
+      "Bash(npx vitest *integration*)",
+      "Bash(pnpm vitest *integration*)",
+      "Bash(pnpm exec vitest *integration*)",
+      "Bash(prisma migrate dev*)",
+      "Bash(npx prisma* migrate dev*)",
+      "Bash(pnpm prisma migrate dev*)",
+      "Bash(pnpm exec prisma migrate dev*)",
+      "Bash(prisma migrate reset*)",
+      "Bash(npx prisma* migrate reset*)",
+      "Bash(pnpm prisma migrate reset*)",
+      "Bash(pnpm exec prisma migrate reset*)",
+      "Bash(prisma db push*)",
+      "Bash(npx prisma* db push*)",
+      "Bash(pnpm prisma db push*)",
+      "Bash(pnpm exec prisma db push*)",
+      "Bash(prisma db seed*)",
+      "Bash(npx prisma* db seed*)",
+      "Bash(pnpm prisma db seed*)",
+      "Bash(pnpm exec prisma db seed*)",
+      "Bash(pnpm db:migrate*)",
+      "Bash(pnpm run db:migrate*)",
+      "Bash(pnpm db:seed*)",
+      "Bash(pnpm run db:seed*)",
+      "Bash(pnpm db:studio*)",
+      "Bash(pnpm run db:studio*)",
+      "Bash(*tsx *prisma/seed.ts*)"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "mcp__.*supabase.*__execute_sql",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node --experimental-strip-types --no-warnings \"$CLAUDE_PROJECT_DIR/.claude/hooks/supabase-sql-gate.ts\" || exit 2",
+            "timeout": 10,
+            "onFailure": "block"
+          }
+        ]
+      }
+    ]
+  }
+}

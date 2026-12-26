@@ -1,0 +1,31 @@
+# Resend
+
+## Limits
+
+Read 2026-10-17 from [resend.com/pricing](https://resend.com/pricing): Free is 3,000 emails a
+month and 100 a day; Pro is $20 a month for 50,000 (or $35 for 100,000), with no daily limit and
+overage at $0.90 per 1,000.
+
+## What bites
+
+- The free plan blocks rather than bills: past 100 in a day, sends fail.
+- A retry after a failure that actually went out is a second send.
+- Bounces and complaints hurt the sending domain's reputation.
+
+## Exposure here
+
+- Every send goes through `src/lib/email/index.ts`. Without `RESEND_API_KEY` nothing is sent and
+  the text is written to the console; a failed send is captured to Sentry.
+- Senders today are `src/lib/auth/index.ts` (verification, password reset) and
+  `src/lib/commerce/fulfillment.ts` (order mail). They share one allowance, so a bulk send could
+  block verification mail for the rest of the day.
+
+## Guardrails
+
+Resend dashboard, Usage: check the daily count before any bulk send. Move off the free plan
+before launch traffic; the trigger is the owner's, kept in Notion (Elluminar / Infrastructure &
+Vendors).
+
+## Monitor
+
+Resend dashboard, Usage and the sending log.
