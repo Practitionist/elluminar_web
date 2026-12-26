@@ -14,6 +14,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { parseIstDayEnd } from "@/lib/ist";
 
 export type CouponFormValues = {
   code: string;
@@ -62,7 +63,7 @@ export function CouponForm({
               maxRedemptions: form.get("maxRedemptions")
                 ? Number(form.get("maxRedemptions"))
                 : undefined,
-              endsAt: form.get("endsAt") ? new Date(String(form.get("endsAt"))) : null,
+              endsAt: form.get("endsAt") ? parseIstDayEnd(String(form.get("endsAt"))) : null,
             });
           }}
           className="grid gap-4 sm:grid-cols-2"

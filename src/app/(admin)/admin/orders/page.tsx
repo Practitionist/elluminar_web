@@ -9,6 +9,7 @@ import {
 } from "@/components/ui/table";
 import { requirePlatformAdmin } from "@/lib/auth/session";
 import { db } from "@/lib/db";
+import { formatIstDate } from "@/lib/ist";
 import { formatMoney } from "@/lib/money";
 
 export const metadata = { title: "Orders" };
@@ -85,7 +86,7 @@ export default async function AdminOrdersPage() {
                 </TableCell>
                 <TableCell className="font-medium">{formatMoney(o.totalMinor)}</TableCell>
                 <TableCell className="text-sm text-muted-foreground">
-                  {o.createdAt.toLocaleDateString("en-IN", { dateStyle: "medium" })}
+                  {formatIstDate(o.createdAt)}
                 </TableCell>
               </TableRow>
             ))}

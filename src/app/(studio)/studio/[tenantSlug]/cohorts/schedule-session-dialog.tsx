@@ -16,6 +16,8 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { parseIstDateTime } from "@/lib/ist";
+import { FREE_MEET_HINT } from "@/lib/meeting-link";
 
 export function ScheduleSessionDialog({
   tenantSlug,
@@ -30,7 +32,10 @@ export function ScheduleSessionDialog({
       toast.success("Session scheduled — learners have been notified.");
       setOpen(false);
     },
-    onError: ({ error }) => toast.error(error.serverError ?? "Failed"),
+    onError: ({ error }) =>
+      toast.error(
+        error.serverError ?? error.validationErrors?.joinUrl?._errors?.[0] ?? "Failed",
+      ),
   });
 
   return (
@@ -55,7 +60,7 @@ export function ScheduleSessionDialog({
               tenantSlug,
               cohortId,
               title: String(form.get("title")),
-              scheduledStartAt: new Date(String(form.get("startsAt"))),
+              scheduledStartAt: parseIstDateTime(String(form.get("startsAt"))),
               durationMin: Number(form.get("durationMin") || 90),
               joinUrl: String(form.get("joinUrl") || ""),
             });
@@ -68,7 +73,7 @@ export function ScheduleSessionDialog({
           </div>
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-2">
-              <Label htmlFor="startsAt">Starts</Label>
+              <Label htmlFor="startsAt">Starts (IST)</Label>
               <Input id="startsAt" name="startsAt" type="datetime-local" required />
             </div>
             <div className="space-y-2">
@@ -78,7 +83,8 @@ export function ScheduleSessionDialog({
           </div>
           <div className="space-y-2">
             <Label htmlFor="joinUrl">Meeting link</Label>
-            <Input id="joinUrl" name="joinUrl" type="url" placeholder="https:// link learners will join with" />
+            <Input id="joinUrl" name="joinUrl" type="url" placeholder="Google Meet, Zoom or Teams link" />
+            <p className="text-xs text-muted-foreground">{FREE_MEET_HINT}</p>
           </div>
           <Button type="submit" disabled={isPending} className="w-full rounded-full">
             {isPending ? "Scheduling…" : "Schedule"}

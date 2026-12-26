@@ -23,6 +23,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { parseIstDayEnd, parseIstDayStart } from "@/lib/ist";
 
 type Kind = "CATALOG" | "PROGRAM" | "CREDIT_POOL";
 
@@ -53,8 +54,8 @@ export function CreateLicenseDialog({
     const form = new FormData(e.currentTarget);
     const base = {
       tenantSlug,
-      startsAt: new Date(String(form.get("startsAt"))),
-      endsAt: new Date(String(form.get("endsAt"))),
+      startsAt: parseIstDayStart(String(form.get("startsAt"))),
+      endsAt: parseIstDayEnd(String(form.get("endsAt"))),
       contractRef: String(form.get("contractRef") || "") || undefined,
       notes: undefined,
     };

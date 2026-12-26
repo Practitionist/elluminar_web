@@ -6,6 +6,7 @@ import { Pill } from "@/components/shared";
 import { requireUser } from "@/lib/auth/session";
 import { resolveCourseAccess } from "@/lib/commerce/entitlements";
 import { db } from "@/lib/db";
+import { formatIstDate } from "@/lib/ist";
 import { parseUuidParam } from "@/lib/route-params";
 
 import { ReplyForm } from "./reply-form";
@@ -71,7 +72,7 @@ export default async function ThreadPage({
           </div>
           <p className="mt-1 text-xs font-semibold text-muted-foreground">
             {thread.author.name} ·{" "}
-            {thread.createdAt.toLocaleDateString("en-IN", { dateStyle: "medium" })}
+            {formatIstDate(thread.createdAt)}
           </p>
           <p className="mt-3 text-sm whitespace-pre-line">{thread.body}</p>
         </div>
@@ -87,7 +88,7 @@ export default async function ThreadPage({
               <div className="flex items-center justify-between gap-2">
                 <p className="text-xs font-semibold text-muted-foreground">
                   {post.author.name} ·{" "}
-                  {post.createdAt.toLocaleDateString("en-IN", { dateStyle: "medium" })}
+                  {formatIstDate(post.createdAt)}
                 </p>
                 {post.id === thread.acceptedPostId && <Pill tone="success">accepted answer ✓</Pill>}
               </div>

@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { requireUser } from "@/lib/auth/session";
 import { getActiveSubscriptionWithPlan } from "@/lib/commerce/entitlements";
 import { db } from "@/lib/db";
+import { formatIstDate } from "@/lib/ist";
 import { formatMoney } from "@/lib/money";
 
 import { CancelSubscriptionButton } from "./cancel-subscription-button";
@@ -63,7 +64,7 @@ export default async function BillingPage() {
               <p className="text-sm text-muted-foreground">
                 {sub.interval === "MONTHLY" ? "Monthly" : "Annual"} billing
                 {sub.currentPeriodEnd
-                  ? ` · renews ${sub.currentPeriodEnd.toLocaleDateString("en-IN", { dateStyle: "medium" })}`
+                  ? ` · renews ${formatIstDate(sub.currentPeriodEnd)}`
                   : ""}
               </p>
               {sub.credits.length > 0 && (
@@ -118,7 +119,7 @@ export default async function BillingPage() {
                         : `${p.subscription?.plan.name ?? "Membership"} renewal`}
                     </div>
                     <div className="text-xs text-muted-foreground">
-                      {p.capturedAt?.toLocaleDateString("en-IN", { dateStyle: "medium" })}
+                      {p.capturedAt && formatIstDate(p.capturedAt)}
                     </div>
                     <div className="flex flex-wrap gap-x-4">
                       <InvoiceLinks invoices={p.invoices} />
