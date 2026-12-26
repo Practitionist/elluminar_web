@@ -23,7 +23,7 @@ export default async function ModerationPage() {
       orderBy: { updatedAt: "asc" },
       include: {
         organization: { select: { displayName: true, slug: true } },
-        _count: { select: { lessons: true } },
+        _count: { select: { lessons: { where: { archivedAt: null } } } },
         prices: { where: { active: true, currency: "INR", cohortId: null } },
       },
     }),

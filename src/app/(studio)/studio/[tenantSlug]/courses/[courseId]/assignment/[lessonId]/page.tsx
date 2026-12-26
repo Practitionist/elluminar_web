@@ -20,7 +20,7 @@ export default async function AssignmentEditorPage({
   const { tenant } = await requireStudioTenant(tenantSlug, ["OWNER", "ADMIN", "INSTRUCTOR"]);
 
   const lesson = await db.lesson.findFirst({
-    where: { id: lessonId, courseId, organizationId: tenant.id },
+    where: { id: lessonId, courseId, organizationId: tenant.id, archivedAt: null },
     include: { assignment: true },
   });
   if (!lesson) notFound();

@@ -26,7 +26,7 @@ export default async function QuizEditorPage({
   // Only a QUIZ lesson takes a quiz (same rule as `upsertQuiz`): opening this
   // page on another lesson type must not create one.
   const lesson = await db.lesson.findFirst({
-    where: { id: lessonId, courseId, organizationId: tenant.id, type: "QUIZ" },
+    where: { id: lessonId, courseId, organizationId: tenant.id, type: "QUIZ", archivedAt: null },
     include: { quiz: { include: { questions: questionArgs } } },
   });
   if (!lesson) notFound();

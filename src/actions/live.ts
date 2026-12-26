@@ -6,6 +6,7 @@ import { z } from "zod";
 import { db } from "@/lib/db";
 import { isFermionConfigured } from "@/lib/fermion/client";
 import { provisionFermionLiveSession } from "@/lib/fermion/live";
+import { accessGrantingEnrollmentWhere } from "@/lib/learning/enrollment";
 import { ActionError, studioActionClient } from "@/lib/safe-action";
 import { slugSchema } from "@/lib/validation/tenant";
 
@@ -17,7 +18,10 @@ export const scheduleLiveSession = studioActionClient(["OWNER", "ADMIN", "INSTRU
       title: z.string().min(2).max(160),
       scheduledStartAt: z.coerce.date(),
       durationMin: z.number().int().min(15).max(480).default(90),
-      joinUrl: z.url().optional().or(z.literal("")),
+      joinUrl: z
+        .url({ protocol: /^https?$/, error: "Enter a link that starts with https://." })
+        .optional()
+        .or(z.literal("")),
     }),
   )
   .action(async ({ parsedInput, ctx }) => {
@@ -30,6 +34,9 @@ export const scheduleLiveSession = studioActionClient(["OWNER", "ADMIN", "INSTRU
     }
 
     const useFermion = isFermionConfigured() && !parsedInput.joinUrl;
+    if (!useFermion && !parsedInput.joinUrl) {
+      throw new ActionError("Add the meeting link learners will join with.");
+    }
     const session = await db.liveSession.create({
       data: {
         organizationId: ctx.tenant.id,
@@ -53,7 +60,7 @@ export const scheduleLiveSession = studioActionClient(["OWNER", "ADMIN", "INSTRU
 
     // Notify enrolled learners (in-app; email fan-out arrives with Novu, issue #10).
     const enrollments = await db.enrollment.findMany({
-      where: { cohortId: cohort.id, status: "ACTIVE" },
+      where: { cohortId: cohort.id, ...accessGrantingEnrollmentWhere() },
       select: { userId: true },
     });
     if (enrollments.length > 0) {
