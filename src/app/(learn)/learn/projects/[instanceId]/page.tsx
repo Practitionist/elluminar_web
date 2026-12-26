@@ -2,13 +2,13 @@ import { Award, ChevronLeft } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
-import { CalendarLinks } from "@/components/learning/calendar-links";
+import { KickoffCall } from "@/components/learning/kickoff-call";
 import { Pill, type PillTone } from "@/components/shared";
 import { requireUser } from "@/lib/auth/session";
-import { kickoffEvent } from "@/lib/calendar";
 import { PROJECT_REFUND_SHORT } from "@/lib/commerce/refund-terms";
 import { db } from "@/lib/db";
 import { formatIstDate, formatIstDateTime } from "@/lib/ist";
+import { kickoffState } from "@/lib/learning/kickoff-call";
 import { vacancyOptionText } from "@/lib/learning/mentor-assignments";
 import {
   hasOpenRefund,
@@ -113,7 +113,8 @@ export default async function ProjectWorkspacePage({
   });
   if (!instance || instance.userId !== session.user.id) notFound();
 
-  const mentor = instance.mentorAssignments.find((a) => a.unassignedAt === null)?.mentorProfile;
+  const assignment = instance.mentorAssignments.find((a) => a.unassignedAt === null);
+  const mentor = assignment?.mentorProfile;
   const now = new Date();
   const since = vacantSince(instance);
   // Only something that was paid for can be refunded.
@@ -142,6 +143,13 @@ export default async function ProjectWorkspacePage({
   const open = !refundOpen && !notOpen;
   const canSubmit = open && ["IN_PROGRESS", "CHANGES_REQUESTED"].includes(instance.status);
   const canSelfCheck = open && (canSubmit || instance.status === "IN_REVIEW");
+
+  // Until the call is over, and after it only when it was missed. An open refund stops the call too.
+  const missed = instance.kickoffOutcome !== null && instance.kickoffOutcome !== "HELD";
+  const showKickoff =
+    isStartedRun(instance.status) &&
+    !refundOpen &&
+    (missed || (assignment !== undefined && kickoffState(instance, now) !== "over"));
 
   const storageReady = isStorageConfigured();
 
@@ -173,13 +181,6 @@ export default async function ProjectWorkspacePage({
               : ""}
           </p>
           {statusHint ? <p className="mt-3 text-sm font-semibold">{statusHint}</p> : null}
-          {isStartedRun(instance.status) && instance.mentorKickoffAt && instance.mentorKickoffAt > now ? (
-            <CalendarLinks
-              event={kickoffEvent({ ...instance, mentorKickoffAt: instance.mentorKickoffAt })}
-              downloadHref={`/api/calendar/kickoff/${instance.id}`}
-              className="text-muted-foreground mt-2"
-            />
-          ) : null}
           {since && !refundOpen ? (
             <div className="border-border bg-muted/30 mt-3 rounded-2xl border p-4 text-sm">
               <p className="font-bold">Your mentor is no longer available</p>
@@ -220,6 +221,18 @@ export default async function ProjectWorkspacePage({
             </Link>
           )}
         </div>
+
+        {showKickoff ? (
+          <div className="border-border bg-card space-y-3 rounded-2xl border p-5 text-sm">
+            <p className="font-extrabold">Your kickoff</p>
+            <KickoffCall
+              run={instance}
+              hasLink={Boolean(assignment?.kickoffUrl)}
+              now={now}
+              viewer="student"
+            />
+          </div>
+        ) : null}
 
         <div className="border-border bg-card rounded-2xl border p-5 text-sm">
           <p className="font-extrabold">

@@ -28,7 +28,18 @@ export function parseMeetingLink(value: string): string | null {
   return allowed ? url.href : null;
 }
 
-/** For every action that saves a meeting link. An empty form field arrives as "". */
+/** For an action whose only job is to save a meeting link. */
+export const meetingLinkSchema = z
+  .string()
+  .max(2000)
+  .transform((value, ctx) => {
+    const link = parseMeetingLink(value);
+    if (link) return link;
+    ctx.addIssue({ code: "custom", message: MEETING_LINK_MESSAGE });
+    return z.NEVER;
+  });
+
+/** For a form where the meeting link may be left out. An empty form field arrives as "". */
 export const optionalMeetingLinkSchema = z
   .string()
   .max(2000)

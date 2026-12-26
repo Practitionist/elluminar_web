@@ -11,6 +11,26 @@ export const KICKOFF_CANCELLED = "project.kickoff.cancelled";
 export const KICKOFF_RESCHEDULED = "project.kickoff.rescheduled";
 
 /**
+ * A mentor can set a kickoff at most this far ahead: it only ever moves later, so a mistyped year
+ * could not be put right. Staff have no limit.
+ */
+export const MENTOR_KICKOFF_MAX_DAYS = 30;
+
+/** The mentor whose call the kickoff is: the primary one, still assigned and still active. */
+export const kickoffMentorWhere = (userId?: string) =>
+  ({
+    role: "PRIMARY",
+    unassignedAt: null,
+    mentorProfile: { userId, status: "ACTIVE" },
+  }) satisfies Prisma.MentorAssignmentWhereInput;
+
+/** Runs whose kickoff this person arranges: staff every run, a mentor the ones they are assigned to. */
+export const kickoffManagerWhere = (user: { id: string; isStaff: boolean }) =>
+  (user.isStaff
+    ? {}
+    : { mentorAssignments: { some: kickoffMentorWhere(user.id) } }) satisfies Prisma.ProjectInstanceWhereInput;
+
+/**
  * The kickoff time the learner was last given: the scheduled one, or after a cancellation the one
  * that was cancelled, which the audit log keeps.
  */

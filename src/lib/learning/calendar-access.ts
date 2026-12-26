@@ -5,6 +5,7 @@ import { STUDIO_TENANT_TYPES } from "@/lib/auth/tenant-access";
 import { kickoffEvent, liveClassEvent, type CalendarEvent } from "@/lib/calendar";
 import { db } from "@/lib/db";
 import { accessGrantingEnrollmentWhere } from "@/lib/learning/enrollment";
+import { kickoffJoinUrl } from "@/lib/learning/kickoff-call";
 import { STARTED_RUN_STATUSES } from "@/lib/learning/project-runs";
 
 /**
@@ -59,7 +60,7 @@ export async function findCalendarEvent(
       include: { project: { select: { title: true } } },
     });
     return run?.mentorKickoffAt
-      ? kickoffEvent({ ...run, mentorKickoffAt: run.mentorKickoffAt })
+      ? kickoffEvent({ ...run, mentorKickoffAt: run.mentorKickoffAt }, kickoffJoinUrl(run.id))
       : null;
   }
   return null;

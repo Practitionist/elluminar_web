@@ -5,12 +5,15 @@ import { z } from "zod";
 
 import type { Prisma } from "@/generated/prisma/client";
 import { writeAudit } from "@/lib/audit";
+import { isPlatformAdmin } from "@/lib/auth/roles";
 import { db } from "@/lib/db";
 import { lockLicenses } from "@/lib/enterprise/fanout";
 import { formatIstDate, formatIstDateTime } from "@/lib/ist";
 import {
   KICKOFF_CANCELLED,
   KICKOFF_RESCHEDULED,
+  kickoffManagerWhere,
+  MENTOR_KICKOFF_MAX_DAYS,
   newKickoffBlocker,
   promisedKickoffAt,
 } from "@/lib/learning/kickoff";
@@ -44,6 +47,7 @@ import {
   REVIEW_ROUND_GRANTED,
   stepsOutOfReviews,
 } from "@/lib/learning/review-rounds";
+import { optionalMeetingLinkSchema } from "@/lib/meeting-link";
 import { ActionError, adminActionClient, authActionClient } from "@/lib/safe-action";
 import { mentorChangeReasonSchema } from "@/lib/validation/mentor";
 
@@ -185,6 +189,8 @@ export const assignMentorToInstance = adminActionClient
       projectInstanceId: z.uuid(),
       mentorProfileId: z.uuid(),
       kickoffAt: z.coerce.date(),
+      /** The meeting link. Left out, the mentor adds it. */
+      joinUrl: optionalMeetingLinkSchema,
     }),
   )
   .action(async ({ parsedInput, ctx }) => {
@@ -227,6 +233,7 @@ export const assignMentorToInstance = adminActionClient
         mentorProfileId: profile.id,
         project: run.project,
         assignedById: actorUserId,
+        kickoffUrl: parsedInput.joinUrl || null,
       });
       await writeAudit(tx, {
         actorUserId,
@@ -254,7 +261,7 @@ export const assignMentorToInstance = adminActionClient
             userId: profile.userId,
             category: "MENTOR",
             title: "New project assignment",
-            body: `You're the primary mentor for “${run.project.title}”.`,
+            body: `You're the primary mentor for “${run.project.title}”. The kickoff is ${formatIstDateTime(kickoffAt)}.${parsedInput.joinUrl ? "" : " Add a meeting link for it."}`,
             actionUrl: `/mentor/instances/${run.id}`,
           },
         ],
@@ -404,6 +411,7 @@ export const replaceMentor = adminActionClient
       if (updated.count !== 1)
         throw new ActionError("The project changed meanwhile. Reload and retry.");
 
+      const kickoffAhead = newKickoffAt ?? (kickoffNotHeld ? run.mentorKickoffAt : null);
       // Someone taken off earlier was told then.
       const former = current ?? primary[0];
       const learnerNotes = [
@@ -426,7 +434,7 @@ export const replaceMentor = adminActionClient
             userId: profile.userId,
             category: "MENTOR",
             title: "New project assignment",
-            body: `You're now the primary mentor for “${run.project.title}”.${moved.count > 0 ? ` Submissions waiting for your review: ${moved.count}.` : ""}`,
+            body: `You're now the primary mentor for “${run.project.title}”.${moved.count > 0 ? ` Submissions waiting for your review: ${moved.count}.` : ""}${kickoffAhead ? ` The kickoff is ${formatIstDateTime(kickoffAhead)}. Add a meeting link for it.` : ""}`,
             actionUrl: `/mentor/instances/${run.id}`,
           },
           ...(current
@@ -476,10 +484,14 @@ export const replaceMentor = adminActionClient
   });
 
 /** What moving or cancelling a kickoff reads. Take the run's lock first. */
-async function runAwaitingKickoff(tx: Prisma.TransactionClient, projectInstanceId: string) {
+async function runAwaitingKickoff(
+  tx: Prisma.TransactionClient,
+  projectInstanceId: string,
+  user: { id: string; isStaff: boolean },
+) {
   await lockRun(tx, projectInstanceId);
-  const run = await tx.projectInstance.findUnique({
-    where: { id: projectInstanceId },
+  const run = await tx.projectInstance.findFirst({
+    where: { id: projectInstanceId, ...kickoffManagerWhere(user) },
     include: {
       project: { select: { title: true, durationWeeksMax: true } },
       orderItem: { select: { totalMinor: true } },
@@ -536,13 +548,26 @@ function kickoffNotices(
   ];
 }
 
-/** Staff move a kickoff that has not been held, or set one again after a cancellation. */
-export const rescheduleKickoff = adminActionClient
+/**
+ * Staff or the assigned mentor move a kickoff that has not been held, or set one again after a
+ * cancellation. The same rules hold for both, and a mentor cannot set one very far ahead.
+ */
+export const rescheduleKickoff = authActionClient
   .inputSchema(z.object({ projectInstanceId: z.uuid(), kickoffAt: z.coerce.date() }))
   .action(async ({ parsedInput, ctx }) => {
     const { projectInstanceId, kickoffAt } = parsedInput;
+    const actorUserId = ctx.session.user.id;
+    const isStaff = isPlatformAdmin(ctx.session.user.role);
     await db.$transaction(async (tx) => {
-      const { run, paid, mentorUserId } = await runAwaitingKickoff(tx, projectInstanceId);
+      const { run, paid, mentorUserId } = await runAwaitingKickoff(tx, projectInstanceId, {
+        id: actorUserId,
+        isStaff,
+      });
+      if (!isStaff && kickoffAt.getTime() > Date.now() + MENTOR_KICKOFF_MAX_DAYS * DAY_MS) {
+        throw new ActionError(
+          `Choose a time in the next ${MENTOR_KICKOFF_MAX_DAYS} days, or ask our team to set a later one.`,
+        );
+      }
       const promised = await promisedKickoffAt(tx, run);
       const blocked = newKickoffBlocker(kickoffAt, promised, new Date());
       if (blocked) throw new ActionError(blocked);
@@ -566,15 +591,16 @@ export const rescheduleKickoff = adminActionClient
       await tx.notification.createMany({
         data: kickoffNotices(
           run,
-          mentorUserId,
+          // Whoever moved it knows.
+          mentorUserId === actorUserId ? undefined : mentorUserId,
           "Kickoff rescheduled",
           `${news}${paid ? " You can ask for a full refund until then." : ""}`,
           news,
         ),
       });
       await writeAudit(tx, {
-        actorUserId: ctx.session.user.id,
-        actorKind: "ADMIN",
+        actorUserId,
+        actorKind: isStaff ? "ADMIN" : "USER",
         organizationId: run.organizationId,
         action: KICKOFF_RESCHEDULED,
         entityType: "ProjectInstance",
@@ -590,6 +616,7 @@ export const rescheduleKickoff = adminActionClient
     }, MENTOR_TX_OPTIONS);
     revalidatePath("/admin/projects");
     revalidatePath(`/learn/projects/${projectInstanceId}`);
+    revalidatePath(`/mentor/instances/${projectInstanceId}`);
     return { ok: true };
   });
 
@@ -602,7 +629,10 @@ export const cancelKickoff = adminActionClient
   .action(async ({ parsedInput, ctx }) => {
     const { projectInstanceId } = parsedInput;
     await db.$transaction(async (tx) => {
-      const { run, paid, mentorUserId } = await runAwaitingKickoff(tx, projectInstanceId);
+      const { run, paid, mentorUserId } = await runAwaitingKickoff(tx, projectInstanceId, {
+        id: ctx.session.user.id,
+        isStaff: true,
+      });
       const cancelledAt = run.mentorKickoffAt;
       if (!cancelledAt) {
         throw new ActionError("This project has no kickoff to cancel.");

@@ -68,6 +68,7 @@ export async function createPrimaryAssignment(
     mentorProfileId: string;
     project: { tier: ProjectTier; defenseRequired: boolean };
     assignedById: string;
+    kickoffUrl?: string | null;
   },
 ) {
   const fees = await loadMentorFeeSnapshot(tx, input.project).catch((err) => {
@@ -83,6 +84,7 @@ export async function createPrimaryAssignment(
       role: "PRIMARY",
       ...fees,
       assignedById: input.assignedById,
+      kickoffUrl: input.kickoffUrl,
     },
   });
 }

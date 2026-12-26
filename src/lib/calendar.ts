@@ -114,8 +114,8 @@ export function googleCalendarUrl(event: CalendarEvent): string {
   return `https://calendar.google.com/calendar/render?${params}`;
 }
 
-/** No end is stored for a kickoff call. */
-const KICKOFF_MS = 60 * 60 * 1000;
+/** No end is stored for a kickoff call: it can be joined, and is in the calendar, for this long. */
+export const KICKOFF_MS = 60 * 60 * 1000;
 
 /** Seconds from creation to the last change: 0 at first, larger after every reschedule. */
 const sequenceOf = (row: { createdAt: Date; updatedAt: Date }) =>
@@ -140,18 +140,23 @@ export function liveClassEvent(session: {
   };
 }
 
-export function kickoffEvent(run: {
-  id: string;
-  mentorKickoffAt: Date;
-  createdAt: Date;
-  updatedAt: Date;
-  project: { title: string };
-}): CalendarEvent {
+/** `joinUrl` is our join address (`kickoffJoinUrl`), so an old or shared entry never holds the meeting link. */
+export function kickoffEvent(
+  run: {
+    id: string;
+    mentorKickoffAt: Date;
+    createdAt: Date;
+    updatedAt: Date;
+    project: { title: string };
+  },
+  joinUrl: string,
+): CalendarEvent {
   return {
     uid: `kickoff-${run.id}`,
     sequence: sequenceOf(run),
     title: `Kickoff: ${run.project.title}`,
     startsAt: run.mentorKickoffAt,
     endsAt: new Date(run.mentorKickoffAt.getTime() + KICKOFF_MS),
+    url: joinUrl,
   };
 }

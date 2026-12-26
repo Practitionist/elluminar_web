@@ -1,16 +1,21 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
-import { CalendarLinks } from "@/components/learning/calendar-links";
+import {
+  KickoffActions,
+  KickoffLinkDialog,
+  KickoffOutcomeButtons,
+} from "@/components/learning/kickoff-actions";
+import { KickoffCall } from "@/components/learning/kickoff-call";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { requireUser } from "@/lib/auth/session";
-import { kickoffEvent } from "@/lib/calendar";
 import { db } from "@/lib/db";
 import { formatIstDate, formatIstDateTime } from "@/lib/ist";
-import { workNotOpenReason } from "@/lib/learning/project-runs";
+import { KICKOFF_WAIT_MINUTES, kickoffState } from "@/lib/learning/kickoff-call";
+import { isStartedRun, workNotOpenReason } from "@/lib/learning/project-runs";
 import { isStepDone, loadRunProgress } from "@/lib/learning/review-rounds";
-import { FREE_MEET_HINT } from "@/lib/meeting-link";
+import { KICKOFF_OUTCOMES } from "@/lib/validation/mentor";
 import { getSignedReadUrl, isStorageConfigured } from "@/lib/storage";
 import { parseUuidParam } from "@/lib/route-params";
 
@@ -70,7 +75,17 @@ export default async function MentorInstancePage({
   const submissionById = new Map(instance.milestoneSubmissions.map((s) => [s.id, s]));
   const finalized = ["PASSED", "FAILED", "REFUNDED", "WITHDRAWN"].includes(instance.status);
 
-  const notOpen = workNotOpenReason(instance, new Date());
+  const now = new Date();
+  const notOpen = workNotOpenReason(instance, now);
+  const kickoff = kickoffState(instance, now);
+  const hasLink = Boolean(assignment.kickoffUrl);
+  // The same rules `recordKickoffOutcome` applies.
+  const canReport =
+    assignment.role === "PRIMARY" &&
+    !instance.kickoffOutcome &&
+    instance.mentorKickoffAt !== null &&
+    instance.mentorKickoffAt <= now &&
+    assignment.assignedAt <= instance.mentorKickoffAt;
   const stepsLeft = steps.filter((s) => !isStepDone(s)).map((s) => s.title);
 
   const storageReady = isStorageConfigured();
@@ -116,17 +131,63 @@ export default async function MentorInstancePage({
             ? ` · kickoff ${formatIstDateTime(instance.mentorKickoffAt)}`
             : ""}
         </p>
-        {instance.mentorKickoffAt && instance.mentorKickoffAt > new Date() && !finalized ? (
-          <div className="mt-2 space-y-1">
-            <CalendarLinks
-              event={kickoffEvent({ ...instance, mentorKickoffAt: instance.mentorKickoffAt })}
-              downloadHref={`/api/calendar/kickoff/${instance.id}`}
-              className="text-muted-foreground"
-            />
-            <p className="text-xs text-muted-foreground">{FREE_MEET_HINT}</p>
-          </div>
-        ) : null}
       </div>
+
+      {isStartedRun(instance.status) ? (
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">The kickoff</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-4 text-sm">
+            <KickoffCall run={instance} hasLink={hasLink} now={now} viewer="mentor" />
+            <div className="flex flex-wrap gap-2">
+              {kickoff !== "over" ? (
+                <KickoffLinkDialog projectInstanceId={instance.id} hasLink={hasLink} />
+              ) : null}
+              {!instance.mentorKickoffAt || instance.mentorKickoffAt > now ? (
+                <KickoffActions
+                  projectInstanceId={instance.id}
+                  scheduled={instance.mentorKickoffAt !== null}
+                />
+              ) : null}
+            </div>
+            {canReport ? (
+              <div className="space-y-2">
+                <p className="font-medium">What happened?</p>
+                <p className="text-muted-foreground">
+                  Wait {KICKOFF_WAIT_MINUTES} minutes before you report that the student did not come. The
+                  report changes no review, fee or refund.
+                </p>
+                <KickoffOutcomeButtons projectInstanceId={instance.id} recorded={null} />
+              </div>
+            ) : null}
+            {instance.kickoffOutcome ? (
+              <p>On record: {KICKOFF_OUTCOMES[instance.kickoffOutcome].toLowerCase()}.</p>
+            ) : null}
+            {kickoff !== "over" ? (
+              <div>
+                <p className="font-medium">Agenda</p>
+                <ol className="text-muted-foreground mt-1 list-decimal space-y-1 pl-5">
+                  <li>Goal: agree in one sentence what the finished project does.</li>
+                  <li>
+                    Steps: go through {steps.map((s) => s.title).join(", ") || "the steps"}. You review{" "}
+                    {steps.filter((s) => s.isReviewCheckpoint).map((s) => s.title).join(", ") || "none"};
+                    the student checks the rest.
+                  </li>
+                  <li>
+                    Reviews: there are {plan.allowed} in all, and the last one is always the final
+                    marking. Agree when each is worth using.
+                  </li>
+                  <li>
+                    Dates: {instance.dueAt ? `the project is due ${formatIstDate(instance.dueAt)}` : "the due date is not set yet"}.
+                    Agree when each step is handed in.
+                  </li>
+                </ol>
+              </div>
+            ) : null}
+          </CardContent>
+        </Card>
+      ) : null}
 
       {pendingReviews.map((review) => {
         const submission = review.milestoneSubmissionId
