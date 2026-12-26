@@ -83,8 +83,8 @@ reviews:
         auth rate limits and keep sessions and verification tokens in Postgres.
     - path: "prisma/**"
       instructions: |
-        The schema is frozen: a change here needs the schema-approved label and
-        must be additive only (new tables, columns or constraints). Flag any
+        A change here must be a new migration folder, never an edit to an
+        existing one, and should only add tables, columns or constraints. Flag any
         rename, type change, drop or destructive data migration. Migrations are
         applied with prisma migrate deploy; never suggest db push or migrate
         reset (one database serves production, staging and previews). New

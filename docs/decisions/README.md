@@ -14,7 +14,7 @@ would make us revisit it. Business decisions are kept in Notion (Elluminar / Dec
 | [0007](0007-postgres-as-the-queue.md) | Postgres is the queue; webhooks process inline | Yes (pull request old#93) |
 | [0008](0008-integration-tests-on-postgres.md) | Integration tests on real Postgres in CI | Yes (pull request old#93) |
 | [0009](0009-schema-freeze-stays.md) | Schema freeze stays; no table drops. Superseded by 0014 | Superseded |
-| [0010](0010-stay-on-better-auth.md) | Stay on better-auth 1.6 | Yes |
+| [0010](0010-stay-on-better-auth.md) | Stay on better-auth, now on 1.7 | Yes |
 | [0011](0011-fermion-parked.md) | Fermion stays parked | Yes |
 | [0012](0012-credentials-verify-page-first.md) | Credentials: hosted verification page first | Yes |
 | [0013](0013-docs-in-repo-confidential-in-notion.md) | Design in the repository; confidential material in Notion | Yes |
@@ -24,6 +24,7 @@ would make us revisit it. Business decisions are kept in Notion (Elluminar / Dec
 | [0017](0017-new-supabase-project.md) | A new Supabase project in Mumbai with one baseline migration | Partly: the baseline exists; the owner creates the project |
 | [0018](0018-access-grants.md) | Course access is a set of independent grants, not a status | Yes |
 | [0019](0019-mentor-fee-per-review.md) | Mentors are paid a fixed fee per completed review, by the platform | Yes |
+| [0020](0020-merge-and-migration-rules.md) | Who merges, and how a database change is approved and applied | Merging yes; the apply workflow is planned |
 
 New records take the next number and are never renumbered. A superseded record stays and
 links to its replacement.

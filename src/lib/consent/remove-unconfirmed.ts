@@ -87,7 +87,7 @@ export async function removeUnconfirmedAccount(userId: string): Promise<boolean>
       }
       await tx.cart.deleteMany({ where: { userId } });
       await tx.verification.deleteMany({
-        where: { OR: [{ identifier: user.email }, { value: userId }] },
+        where: { OR: [{ identifier: { in: [user.email, `email-verification-otp-${user.email}`] } }, { value: userId }] },
       });
       // Sessions, linked accounts, two-factor secrets and notifications go with the row (cascade).
       const { count } = await tx.user.deleteMany({ where: unconfirmed });

@@ -33,7 +33,7 @@ test. Horizon 1 rows are commitments; later rows are hypotheses (see
 
 | Id | Requirement | Horizon | State |
 |---|---|---|---|
-| AUTH-01 | Email and password with verification, Google sign-in, two-factor | 1 | Built |
+| AUTH-01 | Email and password with a code to confirm the address, Google sign-in, two-factor | 1 | Built |
 | AUTH-02 | Organisation single sign-on with verified domains (OIDC first; SAML and SCIM on demand) | 1–2 | Not built: the earlier half was removed with the schema rewrite (old#97) |
 | AUTH-03 | Each surface enforces tenant type, tenant status and role, on pages and on actions | 1 | Built (pull request old#93) |
 | AUTH-04 | Every caller-supplied id is proven to belong to the caller's scope | 1 | Met for the audited actions (pull request old#93); held by a lint rule and tests |

@@ -3,10 +3,19 @@ import { betterAuth } from "better-auth";
 import { prismaAdapter } from "better-auth/adapters/prisma";
 import { APIError, createAuthMiddleware } from "better-auth/api";
 import { nextCookies } from "better-auth/next-js";
-import { admin, twoFactor } from "better-auth/plugins";
+import { admin, emailOTP, twoFactor } from "better-auth/plugins";
 
 import { env } from "@/env";
 import { platformRoles } from "@/lib/auth/admin-access";
+import {
+  carriesAccountPassword,
+  EMAIL_CODE,
+  resendCounterKey,
+  SEND_CODE_PATH,
+  VERIFY_CODE_PATH,
+} from "@/lib/auth/email-code";
+import { newPasswordProblem } from "@/lib/auth/password-policy";
+import { MIN_PASSWORD_LENGTH } from "@/lib/auth/password-rules";
 import { recordAdultAcceptance } from "@/lib/consent";
 import { ACCEPT_REQUIRED_MESSAGE, UNDER_AGE_MESSAGE } from "@/lib/consent/notices";
 import { db } from "@/lib/db";
@@ -17,6 +26,9 @@ import { vercelPreviewOrigins } from "@/lib/vercel-build-env";
 
 /** Endpoints where a person types their own name, so a bad one can be refused with a reason. */
 const NAME_ENDPOINTS = ["/sign-up/email", "/update-user"];
+
+/** Endpoints where a person chooses a password. Sign-in is not one: older, shorter ones still work. */
+const NEW_PASSWORD_ENDPOINTS = ["/sign-up/email", "/reset-password", "/change-password"];
 
 const FALLBACK_NAME = "Member";
 
@@ -45,6 +57,45 @@ const ADMIN_PLUGIN_ENDPOINTS = [
   "/admin/update-user",
 ];
 
+/**
+ * Ways to confirm an address or sign in that we do not offer: the emailed link, and every endpoint
+ * of the code plugin except the one that checks a new address. A unit test fails when an upgrade
+ * adds one.
+ */
+const UNUSED_EMAIL_ENDPOINTS = [
+  "/verify-email",
+  "/sign-in/email-otp",
+  "/forget-password/email-otp",
+  "/email-otp/change-email",
+  "/email-otp/check-verification-otp",
+  "/email-otp/request-email-change",
+  "/email-otp/request-password-reset",
+  "/email-otp/reset-password",
+  "/email-otp/send-verification-otp",
+];
+
+const rateLimitStorage = createAuthRateLimitStorage();
+
+async function sendEmailCode(user: { email: string; name: string }): Promise<void> {
+  const code = await auth.api.createVerificationOTP({
+    body: { email: user.email, type: "email-verification" },
+  });
+  await sendEmail({
+    to: user.email,
+    // No code here: subjects are logged where mail is not delivered.
+    subject: "Your code to confirm your email",
+    // The address was typed by whoever signed up, who may not own it, so the mail must tell
+    // the owner what to do when it was not them.
+    text: [
+      `Hi ${sanitizeName(user.name, "there")},`,
+      "Someone used this email address to create an elluminar account.",
+      `If it was you, type this code on the page where you signed up: ${code}`,
+      `It works for ${EMAIL_CODE.expiresInSeconds / 60} minutes. Only the newest code works.`,
+      "If it was not you, ignore this email and do not share the code. Nothing is active until the address is confirmed.",
+    ].join("\n\n"),
+  });
+}
+
 /** Names written by any other route (a Google profile, an admin) are cleaned, not refused. */
 async function withSafeName<T extends { name?: unknown }>(user: T) {
   if (typeof user.name !== "string") return;
@@ -56,7 +107,7 @@ export const auth = betterAuth({
   baseURL: env.NEXT_PUBLIC_APP_URL,
   trustedOrigins: vercelPreviewOrigins(process.env),
   secret: env.BETTER_AUTH_SECRET,
-  disabledPaths: ADMIN_PLUGIN_ENDPOINTS,
+  disabledPaths: [...ADMIN_PLUGIN_ENDPOINTS, ...UNUSED_EMAIL_ENDPOINTS],
   database: prismaAdapter(db, { provider: "postgresql" }),
 
   // Ids are uuid columns. Better Auth sends none, so the Prisma client fills them
@@ -77,6 +128,7 @@ export const auth = betterAuth({
   emailAndPassword: {
     enabled: true,
     requireEmailVerification: true,
+    minPasswordLength: MIN_PASSWORD_LENGTH,
     // A reset is often the answer to a stolen account: it signs out every device.
     revokeSessionsOnPasswordReset: true,
     sendResetPassword: async ({ user, url }) => {
@@ -91,20 +143,7 @@ export const auth = betterAuth({
   emailVerification: {
     sendOnSignUp: true,
     autoSignInAfterVerification: true,
-    sendVerificationEmail: async ({ user, url }) => {
-      await sendEmail({
-        to: user.email,
-        subject: "Verify your email",
-        // The address was typed by whoever signed up, who may not own it, so the mail must tell
-        // the owner what to do when it was not them.
-        text: [
-          `Hi ${sanitizeName(user.name, "there")},`,
-          "Someone used this email address to create an elluminar account.",
-          `If it was you, confirm your email to activate the account: ${url}`,
-          "If it was not you, ignore this email and do not open the link. Nothing is active until the address is confirmed.",
-        ].join("\n\n"),
-      });
-    },
+    sendVerificationEmail: ({ user }) => sendEmailCode(user),
   },
 
   socialProviders: {
@@ -128,7 +167,7 @@ export const auth = betterAuth({
   // `createAuthRateLimitStorage`.
   rateLimit: {
     enabled: true,
-    customStorage: createAuthRateLimitStorage(),
+    customStorage: rateLimitStorage,
     window: 60,
     max: 60,
     customRules: {
@@ -136,6 +175,8 @@ export const auth = betterAuth({
       "/sign-up/email": { window: 60, max: 3 },
       "/request-password-reset": { window: 300, max: 3 },
       "/two-factor/verify-totp": { window: 60, max: 5 },
+      [SEND_CODE_PATH]: { window: 300, max: 3 },
+      [VERIFY_CODE_PATH]: { window: 60, max: 5 },
     },
   },
 
@@ -150,29 +191,52 @@ export const auth = betterAuth({
           throw new APIError("BAD_REQUEST", { message: ACCEPT_REQUIRED_MESSAGE });
         }
       }
-      if (!NAME_ENDPOINTS.includes(ctx.path)) return;
-      const name: unknown = ctx.body?.name;
-      const problem = typeof name === "string" ? nameProblem(name) : null;
-      if (problem) throw new APIError("BAD_REQUEST", { message: problem });
+      if (NAME_ENDPOINTS.includes(ctx.path)) {
+        const name: unknown = ctx.body?.name;
+        const problem = typeof name === "string" ? nameProblem(name) : null;
+        if (problem) throw new APIError("BAD_REQUEST", { message: problem });
+      }
+      // Here and not where the password is hashed, so a refusal does not use up a reset link.
+      if (NEW_PASSWORD_ENDPOINTS.includes(ctx.path)) {
+        const password: unknown = ctx.body?.newPassword ?? ctx.body?.password;
+        const problem = typeof password === "string" ? await newPasswordProblem(password) : null;
+        if (problem) throw new APIError("BAD_REQUEST", { message: problem });
+      }
+      if (ctx.path === VERIFY_CODE_PATH && !(await carriesAccountPassword(ctx.context, ctx.body))) {
+        // The answer a wrong code gets, so it does not tell whether the account exists.
+        throw new APIError("BAD_REQUEST", { code: "INVALID_OTP", message: "Invalid OTP" });
+      }
+      if (ctx.path === SEND_CODE_PATH) {
+        if (!(await carriesAccountPassword(ctx.context, ctx.body))) return ctx.json({ status: true });
+        const { allowed } = await rateLimitStorage.consume(resendCounterKey(ctx.body.email), {
+          window: 24 * 60 * 60,
+          max: EMAIL_CODE.resendsPerDay,
+        });
+        if (!allowed) {
+          throw new APIError("TOO_MANY_REQUESTS", {
+            message: "You have asked for too many codes today. Try again tomorrow.",
+          });
+        }
+      }
+    }),
+    // The answers given at sign-up count once the address is proven. They come again with the code,
+    // because nothing is stored about them before. Everyone else (Google, a code typed after
+    // signing in, a record that could not be written here) meets the gate page instead.
+    after: createAuthMiddleware(async (ctx) => {
+      if (ctx.path !== VERIFY_CODE_PATH || !ctx.context.newSession) return;
+      if (ctx.body?.isAdult !== true || ctx.body?.acceptTerms !== true) return;
+      try {
+        await recordAdultAcceptance(ctx.context.newSession.user.id);
+      } catch (err) {
+        console.error("[sign-up consent]", err);
+        Sentry.captureException(err);
+      }
     }),
   },
 
   databaseHooks: {
     user: {
-      create: {
-        before: withSafeName,
-        // Only an email sign-up has answered (the check above). Google and admin-made accounts
-        // meet the gate page instead, and so does anyone whose record could not be written here.
-        after: async (user, context) => {
-          if (context?.path !== "/sign-up/email") return;
-          try {
-            await recordAdultAcceptance(user.id);
-          } catch (err) {
-            console.error("[sign-up consent]", err);
-            Sentry.captureException(err);
-          }
-        },
-      },
+      create: { before: withSafeName },
       update: { before: withSafeName },
     },
     session: {
@@ -207,6 +271,16 @@ export const auth = betterAuth({
     }),
     twoFactor({
       issuer: "elluminar",
+    }),
+    // Only the code and its checks; `sendEmailCode` sends it.
+    emailOTP({
+      otpLength: EMAIL_CODE.length,
+      expiresIn: EMAIL_CODE.expiresInSeconds,
+      allowedAttempts: EMAIL_CODE.attempts,
+      storeOTP: "encrypted",
+      sendVerificationOTP: async () => {
+        throw new Error("codes are sent by sendEmailCode");
+      },
     }),
     // Must be last: applies Set-Cookie handling for Next.js server actions.
     nextCookies(),

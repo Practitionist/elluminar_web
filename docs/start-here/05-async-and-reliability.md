@@ -129,7 +129,9 @@ Every message goes through `sendEmail` (`src/lib/email/index.ts`), which applies
 
 A message that should be sent and cannot be, because `RESEND_API_KEY` is unset on a deploy,
 throws `EmailNotConfiguredError` and is reported once per window; its body is never logged.
-Password-reset, verification and invitation mail therefore fail visibly to the user. The
+Invitation mail and a new email code asked for by hand therefore fail visibly to the user. The
+code sent at sign-up and password-reset mail do not: better-auth logs the failure and answers as
+usual, so the person has to ask again. The
 receipt after a purchase is sent after the fulfilment transaction commits, and a failure there
 is logged and swallowed: it never undoes the purchase.
 

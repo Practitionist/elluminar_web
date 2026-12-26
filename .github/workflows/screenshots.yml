@@ -1,23 +1,43 @@
 name: Screenshots
 
-# Builds the app against a throwaway, demo-seeded Postgres and screenshots every
-# page. No real secrets and no hosted database. Manual runs only: the artifact of
-# a public repository can be downloaded by any signed-in GitHub user, so it holds
-# seeded demo data only and expires quickly.
+# Builds the app against a throwaway, demo-seeded Postgres, screenshots every page and shows the
+# pictures in one pull request comment. No real secrets and no hosted database. Runs on pull
+# requests that touch what users see, and by hand; never on a push to dev (runner minutes).
+# Seeded demo data only: the artifacts and the `qa-screenshots` branch can be read by anyone who
+# can read the repository.
+#
+# Two jobs, because the first one runs the pull request's code:
+#   screenshots  read-only token, no secrets; builds, photographs, compresses.
+#   comment      write token; same-repository pull requests only; runs the base branch's publisher
+#                and treats the artifact as untrusted data (scripts/ci/pr-screenshots.mts).
+# Never switch this to `pull_request_target`.
 on:
   workflow_dispatch:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
+    paths:
+      - "src/app/**"
+      - "src/components/**"
+      - "public/**"
+      - ".github/workflows/screenshots.yml"
+      - "scripts/ci/screenshots.ts"
+      - "scripts/ci/pr-screenshots.mts"
 
 permissions:
   contents: read
 
 concurrency:
-  group: screenshots-${{ github.ref }}
+  group: screenshots-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
   screenshots:
+    # A draft is skipped; `converted_to_draft` still starts a run, which cancels the one going.
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    permissions:
+      contents: read
     services:
       postgres:
         image: pgvector/pgvector:pg17
@@ -50,6 +70,8 @@ jobs:
       SEED_MENTOR_FEE_FLAGSHIP_DEFENSE_MINOR: "100"
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
 
       - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
 
@@ -90,3 +112,65 @@ jobs:
           name: screenshots
           path: screenshots/
           retention-days: 3
+
+      - name: Compress the pictures for the comment
+        if: always()
+        run: |
+          [ -f screenshots/results.json ] || exit 0
+          # The runner image has no ImageMagick.
+          sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends imagemagick webp
+          mkdir -p screenshots-web
+          cp screenshots/results.json screenshots-web/
+          for f in screenshots/*.png; do
+            convert "$f" -resize '900x>' -crop x5000+0+0 +repage -quality 72 \
+              "screenshots-web/$(basename "$f" .png).webp" || echo "::warning::could not compress $f"
+          done
+
+      - name: Upload compressed pictures
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: screenshots-web
+          path: screenshots-web/
+          retention-days: 3
+
+  comment:
+    needs: screenshots
+    if: >-
+      ${{ !cancelled() && needs.screenshots.result != 'skipped' &&
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read # download this run's artifact
+      contents: write # push the qa-screenshots branch
+      pull-requests: write # create or update the comment
+    steps:
+      # The base branch, never the pull request: this job holds a write token.
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          sparse-checkout: scripts/ci
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+
+      - name: Publish the pictures and update the comment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          ARTIFACT_DIR: ${{ runner.temp }}/shots
+        run: |
+          if [ ! -f scripts/ci/pr-screenshots.mts ]; then
+            echo "::notice::The base branch has no publisher yet, so there is no comment."
+            exit 0
+          fi
+          mkdir -p "$ARTIFACT_DIR"
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name screenshots-web \
+            --dir "$ARTIFACT_DIR" || echo "::warning::no pictures to download"
+          gh auth setup-git
+          node scripts/ci/pr-screenshots.mts
