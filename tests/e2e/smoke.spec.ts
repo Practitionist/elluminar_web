@@ -30,7 +30,7 @@ test("pricing page shows the full tier ladder", async ({ page }) => {
     "Explore the marketplace",
     "The full self-paced library",
     "Guided practice with real mentors",
-    "Our most mentor-guided plan",
+    "For learners who want to go further",
   ]) {
     await expect(page.getByText(tagline)).toBeVisible();
   }

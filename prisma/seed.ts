@@ -158,7 +158,7 @@ async function seedPlans(c: SeedCommercials, withDemo: boolean) {
       code: "CAREER",
       audience: "LEARNER",
       name: "Career",
-      tagline: "Our most mentor-guided plan",
+      tagline: "For learners who want to go further",
       sort: 3,
       features: {
         libraryAccess: true,
