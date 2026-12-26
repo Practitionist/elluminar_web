@@ -1,15 +1,13 @@
 "use server";
 
-import * as Sentry from "@sentry/nextjs";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
 import { db } from "@/lib/db";
 import { Prisma } from "@/generated/prisma/client";
-import { postLedgerTransaction } from "@/lib/commerce/ledger";
-import { ledgerKeys, mentorFeeRecipe } from "@/lib/commerce/ledger-recipes";
+import { postMentorFee } from "@/lib/commerce/mentor-fees";
 import { issueProjectCredential } from "@/lib/credentials/issue";
-import { applyBps } from "@/lib/money";
+import { currentVerdictWhere } from "@/lib/learning/verdict";
 import { MAX_SUBMISSION_FILES } from "@/lib/learning/uploads";
 import { STORAGE_BUCKETS } from "@/lib/storage";
 import { ActionError, authActionClient } from "@/lib/safe-action";
@@ -88,6 +86,7 @@ export const submitMilestone = authActionClient
       const submission = await tx.milestoneSubmission.create({
         data: {
           projectInstanceId: instance.id,
+          projectId: instance.projectId,
           milestoneId: milestone.id,
           attemptNo: prior + 1,
           notes: parsedInput.notes || undefined,
@@ -99,10 +98,14 @@ export const submitMilestone = authActionClient
             : {}),
         },
       });
-      await tx.projectInstance.update({
-        where: { id: instance.id },
+      // Compare-and-swap, so work submitted while the run is withdrawn or decided cannot reopen it.
+      const moved = await tx.projectInstance.updateMany({
+        where: { id: instance.id, status: { in: ["IN_PROGRESS", "CHANGES_REQUESTED"] } },
         data: { status: "IN_REVIEW" },
       });
+      if (moved.count !== 1) {
+        throw new ActionError("This project isn't accepting submissions right now.");
+      }
 
       // Open a mentor review with an SLA target from the tier's settings row.
       const tierSetting = await tx.projectTierSetting.findUnique({
@@ -120,6 +123,7 @@ export const submitMilestone = authActionClient
           milestoneSubmissionId: submission.id,
           kind: "MENTOR_CHECKPOINT",
           reviewerId: assignment?.mentorProfile.userId ?? null,
+          mentorAssignmentId: assignment?.id ?? null,
           status: "PENDING",
           turnaroundTargetAt: new Date(Date.now() + slaHours * 3600_000),
         },
@@ -142,6 +146,9 @@ export const submitMilestone = authActionClient
     return { submissionId: submission.id };
   });
 
+/** Mentor time on a review, as they report it. */
+const reviewMinutesSchema = z.number().int().min(1).max(24 * 60).optional();
+
 const rubricScoreSchema = z.object({
   rubricCriterionId: z.uuid(),
   score: z.number().min(0),
@@ -163,7 +170,7 @@ async function requireMentorOfInstance(userId: string, projectInstanceId: string
   return assignment;
 }
 
-/** Mentor completes a checkpoint review: approve or request changes. */
+/** Mentor completes a checkpoint review: approve or request changes. Either way it earns its fee. */
 export const reviewMilestoneSubmission = authActionClient
   .inputSchema(
     z.object({
@@ -171,6 +178,7 @@ export const reviewMilestoneSubmission = authActionClient
       decision: z.enum(["APPROVED", "CHANGES_REQUESTED"]),
       summary: z.string().min(10).max(10000),
       overallScore: z.number().min(0).max(100).optional(),
+      minutesSpent: reviewMinutesSchema,
       rubricScores: z.array(rubricScoreSchema).default([]),
     }),
   )
@@ -185,7 +193,7 @@ export const reviewMilestoneSubmission = authActionClient
       where: {
         id: parsedInput.projectReviewId,
         kind: "MENTOR_CHECKPOINT",
-        status: { not: "COMPLETED" },
+        status: { in: ["PENDING", "IN_PROGRESS"] },
         projectInstance: {
           mentorAssignments: {
             some: {
@@ -201,6 +209,10 @@ export const reviewMilestoneSubmission = authActionClient
       },
     });
     if (!review) throw new ActionError(notFound);
+    const assignment = await requireMentorOfInstance(
+      ctx.session.user.id,
+      review.projectInstanceId,
+    );
 
     // Scores are stored against the criterion id as given, so every one has to
     // be a criterion of this project's rubric — and the scale is the
@@ -225,19 +237,18 @@ export const reviewMilestoneSubmission = authActionClient
     }
 
     await db.$transaction(async (tx) => {
+      // The run is locked before the review, the order in which a withdrawal takes them.
+      await tx.$queryRaw`SELECT "id" FROM "project_instances" WHERE "id" = ${review.projectInstanceId}::uuid FOR UPDATE`;
       // Compare-and-swap on kind and status, so a second submit (or a review
-      // completed since the read) can't apply its side effects twice.
+      // completed since the read) can't apply its side effects twice. The scores
+      // go in before the review completes: a completed review is final.
       const { count } = await tx.projectReview.updateMany({
-        where: { id: review.id, kind: "MENTOR_CHECKPOINT", status: { not: "COMPLETED" } },
-        data: {
-          status: "COMPLETED",
-          decision: parsedInput.decision,
-          reviewerId: ctx.session.user.id,
-          overallScoreBps:
-            parsedInput.overallScore != null ? Math.round(parsedInput.overallScore * 100) : undefined,
-          summary: parsedInput.summary,
-          completedAt: new Date(),
+        where: {
+          id: review.id,
+          kind: "MENTOR_CHECKPOINT",
+          status: { in: ["PENDING", "IN_PROGRESS"] },
         },
+        data: { status: "IN_PROGRESS" },
       });
       if (count !== 1) throw new ActionError(notFound);
       for (const s of parsedInput.rubricScores) {
@@ -259,6 +270,31 @@ export const reviewMilestoneSubmission = authActionClient
           },
         });
       }
+      const completed = await tx.projectReview.updateMany({
+        where: { id: review.id, status: "IN_PROGRESS" },
+        data: {
+          status: "COMPLETED",
+          decision: parsedInput.decision,
+          reviewerId: ctx.session.user.id,
+          mentorAssignmentId: assignment.id,
+          overallScoreBps:
+            parsedInput.overallScore != null ? Math.round(parsedInput.overallScore * 100) : undefined,
+          minutesSpent: parsedInput.minutesSpent,
+          summary: parsedInput.summary,
+          completedAt: new Date(),
+        },
+      });
+      if (completed.count !== 1) throw new ActionError(notFound);
+      await postMentorFee(tx, {
+        review: {
+          id: review.id,
+          kind: "MENTOR_CHECKPOINT",
+          projectInstanceId: review.projectInstanceId,
+        },
+        assignment,
+        projectTitle: review.projectInstance.project.title,
+        createdById: ctx.session.user.id,
+      });
       if (review.milestoneSubmissionId) {
         await tx.milestoneSubmission.update({
           where: { id: review.milestoneSubmissionId },
@@ -293,15 +329,15 @@ export const reviewMilestoneSubmission = authActionClient
           actionUrl: `/learn/projects/${review.projectInstanceId}`,
         },
       });
-    });
+    }, FINALIZE_TX_OPTIONS);
 
     revalidatePath(`/mentor/instances/${review.projectInstanceId}`);
     return { ok: true };
   });
 
 /**
- * Mentor's final verdict. PASS → credential + a balanced mentor fee ledger
- * transaction (fee moves from the seller's earnings to the mentor).
+ * Mentor's final verdict. PASS issues the credential. The review earns its fixed
+ * fee whichever way it goes, so a mentor is never paid for passing someone.
  */
 export const finalizeProjectInstance = authActionClient
   .inputSchema(
@@ -310,6 +346,7 @@ export const finalizeProjectInstance = authActionClient
       decision: z.enum(["PASS", "FAIL"]),
       summary: z.string().min(20).max(10000),
       finalScore: z.number().min(0).max(100),
+      minutesSpent: reviewMinutesSchema,
     }),
   )
   .action(async ({ parsedInput, ctx }) => {
@@ -319,7 +356,7 @@ export const finalizeProjectInstance = authActionClient
     );
     const instance = await db.projectInstance.findUniqueOrThrow({
       where: { id: parsedInput.projectInstanceId },
-      include: { project: true, orderItem: true },
+      include: { project: true },
     });
     if (["PASSED", "FAILED", "REFUNDED", "WITHDRAWN"].includes(instance.status)) {
       throw new ActionError("This project is already finalized.");
@@ -346,16 +383,14 @@ export const finalizeProjectInstance = authActionClient
         }
       }
 
-      // A credential is the product; `defenseRequired` must mean something.
-      // Until now the flag was decorative — a project seeded defenceRequired
-      // could be PASSed with no defense ever held, so the credential would
-      // assert a review step that never happened.
+      // The credential says a live defense was passed, so one must have been: the
+      // current verdict of a DEFENSE review, after any appeal, is PASS.
       if (instance.project.defenseRequired) {
         const defense = await db.projectReview.findFirst({
           where: {
             projectInstanceId: instance.id,
-            kind: "DEFENSE",
-            decision: { in: ["PASS", "APPROVED"] },
+            decision: "PASS",
+            ...currentVerdictWhere("DEFENSE"),
           },
           select: { id: true },
         });
@@ -367,74 +402,24 @@ export const finalizeProjectInstance = authActionClient
       }
     }
 
-    // Mentor fee: payoutBps of the tier's mentor-attributable share of the item's taxable revenue,
-    // moved from the seller's earnings (platform revenue for a platform-owned project) to the mentor.
-    let mentorFeePosting: { amountMinor: bigint; orderItemId: string; sellerOrganizationId: string | null } | null =
-      null;
-    if (parsedInput.decision === "PASS" && instance.orderItem) {
-      const item = instance.orderItem;
-      const [tierSetting, platform] = await Promise.all([
-        db.projectTierSetting.findUnique({
-          where: { tier: instance.project.tier },
-          select: { mentorAttributableBps: true },
-        }),
-        db.platformSettings.findUnique({
-          where: { id: 1 },
-          select: { defaultMentorPayoutBps: true },
-        }),
-      ]);
-      if (!tierSetting || !platform) {
-        throw new ActionError("Platform settings are not configured; cannot settle the mentor fee.");
-      }
-      const taxable = item.totalMinor - item.taxMinor;
-      const mentorAttributable = applyBps(taxable, tierSetting.mentorAttributableBps);
-      const payoutBps =
-        assignment.payoutBpsOverride ??
-        assignment.mentorProfile.payoutBps ??
-        platform.defaultMentorPayoutBps;
-      const mentorFee = applyBps(mentorAttributable, payoutBps);
-      // The fee is taken from the seller's earnings on this item, so it can
-      // never exceed them; a configuration that asks for more is clamped and
-      // reported rather than driving the seller's payable negative.
-      const sellerEarnings = item.sellerEarningsMinor ?? 0n;
-      const cappedFee =
-        item.sellerOrganizationId && mentorFee > sellerEarnings ? sellerEarnings : mentorFee;
-      if (cappedFee < mentorFee) {
-        Sentry.captureMessage("mentor fee clamped to the seller's earnings on the item", {
-          level: "warning",
-          tags: { area: "mentor-fee" },
-          extra: {
-            projectInstanceId: instance.id,
-            orderItemId: item.id,
-            mentorFeeMinor: mentorFee.toString(),
-            sellerEarningsMinor: sellerEarnings.toString(),
-          },
-        });
-      }
-      if (cappedFee > 0n) {
-        mentorFeePosting = {
-          amountMinor: cappedFee,
-          orderItemId: item.id,
-          sellerOrganizationId: item.sellerOrganizationId ?? null,
-        };
-      }
-    }
-
     try {
       await db.$transaction(async (tx) => {
-        // The partial unique on (instance, kind) for terminal verdicts rejects a second
+        // The partial unique on the original verdict of (instance, kind) rejects a second
         // PASS/FAIL; the status swap below also refuses an already-finalised instance.
-        await tx.projectReview.create({
+        const verdict = await tx.projectReview.create({
           data: {
             projectInstanceId: instance.id,
             kind: "MENTOR_FINAL",
             reviewerId: ctx.session.user.id,
+            mentorAssignmentId: assignment.id,
             status: "COMPLETED",
             decision: parsedInput.decision,
             overallScoreBps: Math.round(parsedInput.finalScore * 100),
+            minutesSpent: parsedInput.minutesSpent,
             summary: parsedInput.summary,
             completedAt: new Date(),
           },
+          select: { id: true },
         });
         const moved = await tx.projectInstance.updateMany({
           where: {
@@ -453,8 +438,7 @@ export const finalizeProjectInstance = authActionClient
 
         // Read after the swap above holds the instance row lock, which refund
         // approval also takes: a refund the learner has open (or an admin is
-        // processing) must settle first, or the refund would reverse a passed
-        // project's sale on top of the mentor fee.
+        // processing) must settle first, or a decided project would be refunded.
         if (instance.orderItemId) {
           const openRefund = await tx.refund.findFirst({
             where: {
@@ -470,21 +454,12 @@ export const finalizeProjectInstance = authActionClient
           }
         }
 
-        if (mentorFeePosting) {
-          await postLedgerTransaction(tx, {
-            kind: "MENTOR_FEE",
-            idempotencyKey: ledgerKeys.mentorFee(instance.id),
-            lines: mentorFeeRecipe({
-              amountMinor: mentorFeePosting.amountMinor,
-              mentorProfileId: assignment.mentorProfileId,
-              sellerOrganizationId: mentorFeePosting.sellerOrganizationId,
-            }),
-            memo: `Mentor fee: ${instance.project.title}`,
-            orderItemId: mentorFeePosting.orderItemId,
-            projectInstanceId: instance.id,
-            createdById: ctx.session.user.id,
-          });
-        }
+        await postMentorFee(tx, {
+          review: { id: verdict.id, kind: "MENTOR_FINAL", projectInstanceId: instance.id },
+          assignment,
+          projectTitle: instance.project.title,
+          createdById: ctx.session.user.id,
+        });
       }, FINALIZE_TX_OPTIONS);
     } catch (err) {
       if (isUniqueViolation(err)) throw new ActionError(TERMINAL_VERDICT_CONFLICT);
