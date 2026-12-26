@@ -13,9 +13,7 @@ import { formatIstDate } from "@/lib/ist";
 import { appealBeingMarked } from "@/lib/learning/appeals";
 import {
   addDays,
-  countDays,
-  daysGivenBack,
-  daysNotGiven,
+  dueDateMoved,
   giveDaysBack,
   lateNow,
   reviewDueAt,
@@ -190,6 +188,15 @@ export const submitMilestone = authActionClient
         },
       });
       if (moved.count !== 1) throw new ActionError(notAccepting);
+      if (lateDays > 0 && run.dueAt) {
+        await tx.notification.create({
+          data: dueDateMoved(
+            { ...run, project: instance.project },
+            `The final marking took longer than 3 days, so you get the extra days back: ${lateDays}.`,
+            addDays(run.dueAt, lateDays),
+          ),
+        });
+      }
       const submission = await tx.milestoneSubmission.create({
         data: {
           projectInstanceId: instance.id,
@@ -453,7 +460,10 @@ export const reviewMilestoneSubmission = authActionClient
         userId: ctx.session.user.id,
         kind: "USER",
       });
-      const newDueAt = dueAt && addDays(dueAt, lateDays);
+      const withLateDays = dueAt && addDays(dueAt, lateDays);
+      // Whoever has to change something gets at least 3 full days for it, also when the date is near or past.
+      const toFix = parsedInput.decision === "CHANGES_REQUESTED" ? reviewDueAt(now) : null;
+      const newDueAt = withLateDays && toFix && toFix > withLateDays ? toFix : withLateDays;
       const steps = await loadRunSteps(tx, review.projectInstance);
       // Only a project still being worked on moves. A checkpoint left pending
       // and completed after the final verdict must not pull a PASSED (or
@@ -472,15 +482,14 @@ export const reviewMilestoneSubmission = authActionClient
         },
       });
       if (moved.count !== 1) throw new ActionError("This project is already finalised.");
-      if (lateDays > 0 && newDueAt) {
+      if (dueAt && newDueAt && newDueAt > dueAt) {
+        const late =
+          lateDays > 0
+            ? `The review took longer than 3 days, so you get the extra days back: ${lateDays}. `
+            : "";
+        const fix = newDueAt === toFix ? "You have at least 3 days to make the changes. " : "";
         await tx.notification.create({
-          data: {
-            userId: review.projectInstance.userId,
-            category: "PROJECT",
-            title: "Your due date has moved",
-            body: `The review of “${review.projectInstance.project.title}” took longer than 3 days, so you get the extra days back: ${lateDays}. It is now due on ${formatIstDate(newDueAt)}.`,
-            actionUrl: `/learn/projects/${review.projectInstanceId}`,
-          },
+          data: dueDateMoved(review.projectInstance, `${late}${fix}`.trim(), newDueAt),
         });
       }
       await tx.notification.create({
@@ -507,11 +516,6 @@ async function passBlocker(
   run: { id: string; project: { defenseRequired: boolean } },
   steps: RunStep[],
 ): Promise<string | null> {
-  const waiting = await tx.projectReview.count({
-    where: { projectInstanceId: run.id, status: { in: OPEN_REVIEW_STATUSES } },
-  });
-  if (waiting > 0) return "Finish the reviews that are still waiting before a PASS.";
-
   // The latest attempt decides. Work handed in after the last step review is judged by this verdict.
   // Self-checks are the student's own, so they never stand in the way of a PASS.
   const missing = steps.filter((s) => s.isReviewCheckpoint && !isStepDone(s));
@@ -629,28 +633,38 @@ export const finalizeProjectInstance = authActionClient
         const run = await tx.projectInstance.findUniqueOrThrow({ where: { id: instance.id } });
         const { steps, plan } = await loadRunProgress(tx, run);
         const now = new Date();
-        const late = await lateNow(tx, run.id, now);
         let dueAt = run.dueAt;
+        const waiting = await tx.projectReview.count({
+          where: { projectInstanceId: run.id, status: { in: OPEN_REVIEW_STATUSES } },
+        });
+        if (waiting > 0) {
+          throw new ActionError("Finish the reviews that are still waiting before the final marking.");
+        }
         if (decision === "PASS") {
           const blocked = await passBlocker(tx, instance, steps);
           if (blocked) throw new ActionError(blocked);
         } else {
           const stepsLeft = steps.filter((s) => !isStepDone(s)).map((s) => s.title);
           // An appeal is about work that was already failed, and the student cannot change it meanwhile.
-          const owed = countDays(daysNotGiven(late, await daysGivenBack(tx, run.id)));
-          dueAt = dueAt && addDays(dueAt, owed);
           const tooEarly = appeal ? null : failNotAllowedReason({ dueAt, stepsLeft }, now);
           if (tooEarly) throw new ActionError(tooEarly);
           // Staff can open the run again, and the date then counts from this one.
-          await giveDaysBack(tx, run, { LATE_REVIEW: late }, {
-            userId: ctx.session.user.id,
-            kind: "USER",
-          });
-          // Work still waiting for a review gets none: the run is over, and no fee is earned for it.
-          await tx.projectReview.updateMany({
-            where: { projectInstanceId: instance.id, status: { in: OPEN_REVIEW_STATUSES } },
-            data: { status: "CANCELLED" },
-          });
+          const lateDays = await giveDaysBack(
+            tx,
+            run,
+            { LATE_REVIEW: await lateNow(tx, run.id, now) },
+            { userId: ctx.session.user.id, kind: "USER" },
+          );
+          dueAt = dueAt && addDays(dueAt, lateDays);
+          if (lateDays > 0 && dueAt) {
+            await tx.notification.create({
+              data: dueDateMoved(
+                { ...run, project: instance.project },
+                `The final marking took longer than 3 days, so you get the extra days back: ${lateDays}. They count if our team opens the project again.`,
+                dueAt,
+              ),
+            });
+          }
         }
         await tx.projectInstance.updateMany({
           where: { id: run.id, status: run.status },

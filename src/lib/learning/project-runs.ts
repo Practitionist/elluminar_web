@@ -168,8 +168,8 @@ export const isPastDue = (dueAt: Date | null, now: Date): boolean =>
 
 /**
  * Why a FAIL cannot be given yet, or null. The final marking comes after the student has fixed the work,
- * so it waits until every step is done (`isStepDone`) or the due date has passed. `dueAt` includes the days
- * the student is still owed for a late review, so a mentor cannot let the date pass by not reviewing.
+ * so it waits until every step is done (`isStepDone`) or the due date has passed.
+ * No review may be open: its step is not finished because of the mentor.
  */
 export function failNotAllowedReason(
   run: { dueAt: Date | null; stepsLeft: string[] },

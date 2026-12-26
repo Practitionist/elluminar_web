@@ -23,19 +23,21 @@ A project had a due date that nobody was reminded of. The day after it the mento
 
 **The final marking is a review.** It has no row until it is given, so the run keeps when it is due (`ProjectInstance.finalMarkingDueAt`): 3 days after the last step was done, a new mentor took over or an appeal was accepted. Handing in a finished step again does not restart it. Steps the student checks alone are never waited for.
 
-**A day is given back once.** Late reviews, a time without a mentor and a missed kickoff all move the due date and can cover the same days. Each writes the days it gave to the audit log, which cannot be changed, and only gives days that are not there yet (`giveDaysBack` in `src/lib/learning/due-dates.ts`). The days of a late review are given when it is completed, or when its mentor is replaced or leaves.
+**A day is given back once.** Late reviews, a time without a mentor and a missed kickoff all move the due date and can cover the same days. Each reason writes its days to the audit log, which cannot be changed, and the date moves only by days that no reason had yet (`giveDaysBack` in `src/lib/learning/due-dates.ts`). When staff correct a wrong report of a missed kickoff, the days given for it are taken away again, but not those lost for another reason too. The days of a late review are given when it is completed, when its mentor is replaced or leaves, and before staff add time counted from today.
 
 **Example.** Asha's project is due on 20 January. She hands in a step on Monday 4 January. Ravi's review is due by Thursday 7 January and comes on Saturday 9 January, two days late: she is now due on 22 January and is told why. On 23 January she still has a step to do and adds 14 days: 5 February. She cannot do that again.
 
-**A mentor cannot wait for the date to pass.** Before a FAIL of unfinished work, the days a waiting review is late are added to the date first.
+**A mentor cannot wait for the date to pass.** No final marking is given while a review is open, a FAIL no more than a PASS. A review that asks for changes leaves the student at least 3 full days: the due date becomes the end of the third day after it, if it was earlier. The student is told the date.
+
+**A refund request stops the clock for both.** Nobody can work while it is open, or while a refund that failed is still owed. If the student then keeps the project, they get those days back and the mentor has 3 days from then.
 
 ## Decided by engineering, waiting for the owner
 
-1. **The extension can also be taken after the due date**, until the mentor has marked the work or the new date would be past too. It always counts from the old date. It is refused before the project starts, while a kickoff is owed, during a refund, without a mentor, while an appeal is marked and when everything is handed in: it would be wasted or the date moves anyway.
-2. **Staff can add 1 to 90 days** on the projects page, from the due date or, if that has passed, from today.
-3. **Days spent on a refund request count as waiting** if it is rejected while a review is open. The student could not work either. The mentor is not listed as late meanwhile.
+1. **The extension can also be taken after the due date**, until the mentor has marked the work or the new date would be past too. It always counts from the old date. It is refused before the project starts, while a kickoff is owed, during a refund request, without a mentor, while an appeal is marked and when everything is handed in: it would be wasted or the date moves anyway.
+2. **Staff can add 1 to 90 days** on the projects page, from the due date or, if that has passed, from today. Not for a project of their own.
+3. **A refund request decided on the day it was made gives no days.** Otherwise asking would be a way to get time.
 4. **One period for every size of project.** `ProjectTierSetting.reviewSlaHours` is no longer read.
-5. **Email only where it matters**: the student a day before and a day after, the mentor a day before a review is due. All else is in the app.
+5. **Email only where it matters**: the student a day before and a day after, the mentor a day before a review is due. All else is in the app. They use at most 30 of the 60 emails a day that reminders have.
 
 Projects from a licence or a programme follow the same rules. More time does not outlast the licence that pays for the project.
 

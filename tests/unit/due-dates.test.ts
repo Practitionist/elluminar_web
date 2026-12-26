@@ -9,7 +9,9 @@ import {
   lateSpan,
   mentorShouldChange,
   reviewDaysLate,
+  replayDays,
   reviewDueAt,
+  reviewsCanStart,
   spanFromText,
   spanToText,
   waitSpan,
@@ -73,6 +75,45 @@ describe("the days a student gets back", () => {
   });
 });
 
+describe("the days on record", () => {
+  const on = (reason: string, from: number, days: number, field: "days" | "daysTakenBack" = "days") => ({
+    reason,
+    field,
+    span: waitSpan(jan(from), days),
+  });
+
+  it("are kept per reason, so a wrong kickoff report can be undone and a late review stays", () => {
+    const after = replayDays([
+      on("MISSED_KICKOFF", 3, 10),
+      on("LATE_REVIEW", 5, 2),
+      on("MISSED_KICKOFF", 3, 10, "daysTakenBack"),
+    ]);
+    expect(countDays(after.get("MISSED_KICKOFF")!)).toBe(0);
+    expect(countDays(after.get("LATE_REVIEW")!)).toBe(2);
+  });
+
+  it("can be given again for the same reason after they were taken away", () => {
+    const rows = [on("MISSED_KICKOFF", 3, 4), on("MISSED_KICKOFF", 3, 4, "daysTakenBack")];
+    expect(countDays(replayDays([...rows, on("MISSED_KICKOFF", 3, 4)]).get("MISSED_KICKOFF")!)).toBe(4);
+  });
+});
+
+describe("when a review that waits can be given", () => {
+  const kickoff = {
+    mentorKickoffAt: jan(12),
+    kickoffOutcome: null,
+    mentorMissedKickoffAt: null,
+    studentMissedKickoffAt: null,
+  };
+
+  it("is not before a kickoff that is owed, and at once while a free call is ahead", () => {
+    expect(reviewsCanStart({ ...kickoff, mentorMissedKickoffAt: jan(3) }, jan(5))).toEqual(jan(12));
+    expect(reviewsCanStart(kickoff, jan(5))).toEqual(jan(12));
+    expect(reviewsCanStart({ ...kickoff, studentMissedKickoffAt: jan(3) }, jan(5))).toEqual(jan(5));
+    expect(reviewsCanStart(kickoff, jan(14))).toEqual(jan(14));
+  });
+});
+
 describe("the student's one extension", () => {
   const run = {
     status: "IN_PROGRESS" as const,
@@ -88,8 +129,9 @@ describe("the student's one extension", () => {
   it("can be taken before the due date, and after it until the new date is past too", () => {
     expect(extensionBlocker(run, jan(2))).toBeNull();
     expect(extensionBlocker({ ...run, status: "IN_REVIEW" }, jan(12))).toBeNull();
-    expect(extensionBlocker(run, jan(24, "09:59"))).toBeNull();
-    expect(extensionBlocker(run, jan(24, "10:00"))).toContain("too long ago");
+    // The 24th is the new date, and good until its end.
+    expect(extensionBlocker(run, jan(24, "23:59"))).toBeNull();
+    expect(extensionBlocker(run, jan(25, "00:00"))).toContain("too long ago");
   });
 
   it("is refused in every state where it would be wasted, doubled or unfair", () => {
@@ -137,10 +179,13 @@ describe("what people are told", () => {
   });
 
   it("is one summary for staff, and nothing when nothing is late", () => {
-    expect(staffSummary([], 0, jan(20))).toBeNull();
-    expect(staffSummary([{ dueAt: jan(10) }, { dueAt: jan(19) }], 3, jan(20))?.body).toBe(
+    const none = { reviewsLate: 0, longestDays: 0, toChange: 0, projectsPastDue: 0 };
+    expect(staffSummary(none)).toBeNull();
+    expect(
+      staffSummary({ reviewsLate: 2, longestDays: 10, toChange: 1, projectsPastDue: 3 })?.body,
+    ).toBe(
       "Reviews that took longer than 3 days: 2. The longest is 10 days late. Waiting 7 days or more: 1. Change the mentor. Projects past their due date: 3.",
     );
-    expect(staffSummary([], 1, jan(20))?.body).toBe("Projects past their due date: 1.");
+    expect(staffSummary({ ...none, projectsPastDue: 1 })?.body).toBe("Projects past their due date: 1.");
   });
 });

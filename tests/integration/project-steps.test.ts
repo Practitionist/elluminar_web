@@ -238,14 +238,19 @@ describe("the reviews a project includes", () => {
   });
 
   it("a run opened again long after its due date cannot be failed again at once", async () => {
-    const ctx = await running({ dueAt: new Date(Date.now() - 30 * DAY) });
+    const ctx = await running();
     await submit(ctx);
+    await review(ctx, "CHANGES_REQUESTED");
+    await db.projectInstance.update({
+      where: { id: ctx.instance.id },
+      data: { dueAt: new Date(Date.now() - 30 * DAY) },
+    });
     expect((await verdict(ctx, "FAIL"))?.serverError).toBeUndefined();
     expect((await grant(ctx, 0))?.serverError).toBeUndefined();
     const { dueAt } = await reload(ctx);
     expect(dueAt!.getTime()).toBeGreaterThan(Date.now() + 13.9 * DAY);
     expect((await verdict(ctx, "FAIL"))?.serverError).toContain("not finished yet");
-    expect(await feesPaid()).toBe(1);
+    expect(await feesPaid()).toBe(2);
   });
 
   it("a full mentor's failed run opens only with a free place, or for another mentor", async () => {

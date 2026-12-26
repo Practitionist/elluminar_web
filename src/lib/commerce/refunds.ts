@@ -11,6 +11,7 @@ import { ledgerKeys, splitSale } from "@/lib/commerce/ledger-recipes";
 import { halfRefundMinor } from "@/lib/commerce/project-refund";
 import { itemLine, restateOrder, reverseOrderItem } from "@/lib/commerce/sale-reversal";
 import { db } from "@/lib/db";
+import { resumeAfterRefund } from "@/lib/learning/due-dates";
 import {
   isBeforeKickoff,
   lockRun,
@@ -600,6 +601,10 @@ export async function closeFailedRefund(
           data: { unassignedAt: now },
         });
       }
+    }
+    if (runId) {
+      const actor = { userId: staffUserId, kind: "ADMIN" as const };
+      await resumeAfterRefund(tx, runId, refund.createdAt, actor, now);
     }
     await writeAudit(tx, {
       actorUserId: staffUserId,

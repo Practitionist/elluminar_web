@@ -4,7 +4,7 @@ import { env } from "@/env";
 import type { OutboxEmail } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
 import { queueEmails, sendDueEmails, type NewOutboxEmail } from "@/lib/email/outbox";
-import { formatIstDateTime, istDay, istDayStart } from "@/lib/ist";
+import { formatIstDate, formatIstDateTime, istDay, istDayStart } from "@/lib/ist";
 import { mentorNotice, studentNotice } from "@/lib/learning/due-date-reminders";
 import { dayFromToday, loadOwedReviews, loadRunsWithWorkLeft } from "@/lib/learning/due-dates";
 import { accessGrantingEnrollmentWhere } from "@/lib/learning/enrollment";
@@ -143,36 +143,44 @@ const kickoff: FindReminders = async (now, only) => {
   });
 };
 
-/** Email about a due date goes out from this hour in India until the end of that day. */
+/**
+ * Email about a due date belongs to a day in India that begins at 9 in the morning, and can be sent until 9 the next
+ * day. So what the day's share of email left over goes out after the share is renewed, at 5:30.
+ */
 const MORNING = 9;
 
-/** The part of a reminder that is due today, or null before the morning. */
-function thisMorning(now: Date) {
-  const today = istDay(now);
-  const dueAt = istDayStart(today, MORNING);
-  return now < dueAt ? null : { dueAt, usefulUntil: istDayStart(today + 1) };
+/** The day `now` belongs to, and when its email can be sent. */
+function mailDay(now: Date) {
+  const at = before(now, MORNING * 60 * MINUTE);
+  return {
+    at,
+    window: {
+      dueAt: istDayStart(istDay(at), MORNING),
+      usefulUntil: istDayStart(istDay(at) + 1, MORNING),
+    },
+  };
 }
 
 /** A project's due date, to its student: the day before it, or the day after when work is still missing. */
 const projectDue =
   (when: "tomorrow" | "past"): FindReminders =>
   async (now, only) => {
-    const today = thisMorning(now);
-    if (!today) return [];
+    const { at, window } = mailDay(now);
     const runs = await loadRunsWithWorkLeft(now, {
-      due: dayFromToday(now, when === "tomorrow" ? 1 : -1),
+      due: dayFromToday(at, when === "tomorrow" ? 1 : -1),
       projectInstanceId: only?.aboutId,
     });
     return runs
       .filter(({ user }) => !user.erasedAt && !user.banned && (!only || user.id === only.userId))
       .map((run) => {
-        const { title, body } = studentNotice(run, when);
+        const { body } = studentNotice(run, when);
+        const day = formatIstDate(run.dueAt);
         return {
           aboutId: run.id,
           aboutAt: run.dueAt,
           userId: run.user.id,
-          ...today,
-          subject: `${title}: ${run.project.title}`,
+          ...window,
+          subject: `${when === "past" ? "Was due on" : "Due on"} ${day}: ${run.project.title}`,
           text: `${body}\n\nOpen the project: ${env.NEXT_PUBLIC_APP_URL}/learn/projects/${run.id}`,
         };
       });
@@ -180,23 +188,22 @@ const projectDue =
 
 /** A review or a final marking due tomorrow, to the mentor who owes it. */
 const reviewDue: FindReminders = async (now, only) => {
-  const today = thisMorning(now);
-  if (!today) return [];
+  const { at, window } = mailDay(now);
   const owed = await loadOwedReviews(now, {
-    due: dayFromToday(now, 1),
+    due: dayFromToday(at, 1),
     mentorUserId: only?.userId,
     projectInstanceId: only?.aboutId,
   });
   return owed
     .filter(({ mentor }) => !mentor.erasedAt && !mentor.banned)
     .map((review) => {
-      const { title, body } = mentorNotice(review);
+      const { body } = mentorNotice(review);
       return {
         aboutId: review.projectInstanceId,
         aboutAt: review.dueAt,
         userId: review.mentor.id,
-        ...today,
-        subject: `${title}: ${review.title}`,
+        ...window,
+        subject: `Review due on ${formatIstDate(review.dueAt)}: ${review.title}`,
         text: `${body}\n\nOpen the project: ${env.NEXT_PUBLIC_APP_URL}/mentor/instances/${review.projectInstanceId}`,
       };
     });

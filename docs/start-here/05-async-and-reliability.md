@@ -176,7 +176,8 @@ the instant between the check and the send is still announced.
 ## Due dates
 
 The rules are in [ADR 0024](../decisions/0024-due-dates.md). In-app notices come from the daily job, at 5:30 am
-IST. Email comes from the sweep, from 9 am until midnight IST of the day it is for.
+IST. Email comes from the sweep, from 9 am IST until 9 am the next day. At most `PATIENT_DAILY_LIMIT` of them go out a day, so
+that a class in the evening still gets its reminder; what is left goes out after the count starts again at 5:30 am.
 
 | Who | When | In the app | Email |
 |---|---|---|---|

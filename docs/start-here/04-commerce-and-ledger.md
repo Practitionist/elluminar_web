@@ -442,7 +442,7 @@ is then refunded for free. A run has the number of paid reviews its project incl
 default for the whole project, counted on the run, so a new mentor does not start the count again. The last
 one is always the final marking; the others are for the steps a mentor reviews, each of which is sure of its
 first (`reviewPlan`). Work handed in after that waits for the final marking. Steps that the student checks
-alone open no review and earn no fee. A FAIL needs every step done, or a due date that passed, with the days a review was late added first. Staff can
+alone open no review and earn no fee. A FAIL needs every step done, or a due date that passed, and no review waiting. Staff can
 allow one more review on the admin projects page (`grantReviewRound`): for a step, or after a FAIL, which
 opens the run again. `ProjectInstance.extraReviews` counts them and the audit log keeps who and when. Why:
 [ADR 0021](../decisions/0021-project-reviews-and-frozen-runs.md).
@@ -493,6 +493,9 @@ correct a report also after the new time is set, until that time comes (`earlier
   until a kickoff is reported as held. The due date moves by the days from each time to the next.
 - *The student did not come* (`studentMissedKickoffAt`): one free new call. The project stays started, so the
   refund, the due date and the work go on as they were.
+
+When a request is rejected, or a failed refund is closed because the student keeps the project, the due date moves by the
+days it was on hold and waiting reviews are due 3 days from then (`resumeAfterRefund`).
 
 **When a course can be refunded.** `courseRefundBlocker` decides, when the learner asks and again at
 approval as of the moment they asked: inside the window, at most 30 percent of the lessons completed, the

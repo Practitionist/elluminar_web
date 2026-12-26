@@ -334,7 +334,7 @@ export default async function MentorInstancePage({
               <p className="text-sm">
                 Not finished yet: {stepsLeft.join(", ")}. A PASS needs every step you review approved
                 or handed in for the final marking. A FAIL needs every step finished, or a due date
-                that has passed. Days a review was late are added to that date first.
+                that has passed. Neither can be given while a review is waiting.
               </p>
             ) : (
               <p className="text-sm">Every step is done, so you can give the final marking.</p>

@@ -154,8 +154,8 @@ on a local server.
   private and follows the student's and the mentor's choices; an appeal is asked once, decided by staff, marked
   by a different mentor and paid once.
 - **Due dates** (`due-dates.test.ts`): the extension and time from staff are added once by two clicks; a late review
-  moves the due date once, and never for a day that a vacancy or a missed kickoff gave back; a mentor who does not
-  review cannot fail the student for being late; each reminder is sent once and stops when its reason is gone.
+  moves the due date once, and never for a day that a vacancy or a missed kickoff gave back; no FAIL is given
+  while a review waits; days on hold for a refund are given back; each reminder is sent once and stops when its reason is gone.
 - **Schema** (`schema.test.ts`): every `public` table has row-level security; one payment
   row per provider order; concurrent payouts cannot overdraw.
 

@@ -20,6 +20,8 @@ import { formatIstDate, formatIstDateTime, istDay, istDayStart } from "@/lib/ist
 import { daysText } from "@/lib/learning/due-date-reminders";
 import {
   CHANGE_MENTOR_AFTER_DAYS,
+  countOwedReviews,
+  countRunsWithWorkLeft,
   loadOwedReviews,
   loadRunsWithWorkLeft,
   mentorShouldChange,
@@ -67,8 +69,8 @@ const LATE_ROW =
 const HEAD = "text-xs font-bold uppercase text-muted-foreground";
 
 const FAILED_PER_PAGE = 20;
-/** How many late reviews, and how many late projects, are listed at the top. The table marks them all. */
-const LATE_SHOWN = 10;
+/** How many late reviews, and how many late projects, are listed at the top. */
+const LATE_SHOWN = 20;
 
 export default async function AdminProjectsPage({
   searchParams,
@@ -80,7 +82,7 @@ export default async function AdminProjectsPage({
   const failedPage = Number.isInteger(asked) && asked > 1 && asked <= 10_000 ? asked : 1;
   const now = new Date();
   const beforeToday = { due: { lt: istDayStart(istDay(now)) } };
-  const [runs, failedRows, mentors, appeals, lateReviews, lateProjects] = await Promise.all([
+  const [runs, failedRows, mentors, appeals, lateReviews, lateProjects, reviewsLate, projectsLate] = await Promise.all([
     db.projectInstance.findMany({
       where: { status: { in: UNFINISHED_RUN_STATUSES } },
       orderBy: { createdAt: "asc" },
@@ -179,8 +181,10 @@ export default async function AdminProjectsPage({
         },
       },
     }),
-    loadOwedReviews(now, beforeToday),
-    loadRunsWithWorkLeft(now, beforeToday),
+    loadOwedReviews(now, beforeToday, LATE_SHOWN),
+    loadRunsWithWorkLeft(now, beforeToday, LATE_SHOWN),
+    countOwedReviews(now, beforeToday),
+    countRunsWithWorkLeft(now, beforeToday),
   ]);
 
   const mentorLabel = (m: (typeof mentors)[number]) =>
@@ -247,8 +251,6 @@ export default async function AdminProjectsPage({
   rows.sort((a, b) => a.order - b.order || a.waitingFrom.getTime() - b.waitingFrom.getTime());
   const vacancies = rows.filter((r) => r.since).length;
   const rowOf = new Map(rows.map((row) => [row.run.id, row]));
-  const reviewLate = new Map(lateReviews.map((r) => [r.projectInstanceId, r]));
-  const projectLate = new Set(lateProjects.map((r) => r.id));
 
   return (
     <div className="space-y-6">
@@ -314,13 +316,13 @@ export default async function AdminProjectsPage({
       ) : null}
       {lateReviews.length > 0 ? (
         <section>
-          <h2 className="text-base font-extrabold">Late reviews: {lateReviews.length}</h2>
+          <h2 className="text-base font-extrabold">Late reviews: {reviewsLate}</h2>
           <p className="text-muted-foreground mt-1 text-sm">
             Not given within {REVIEW_DUE_DAYS} days, the longest wait first. From day{" "}
             {CHANGE_MENTOR_AFTER_DAYS} on, change the mentor.
           </p>
           <div className="mt-3 space-y-2">
-            {lateReviews.slice(0, LATE_SHOWN).map((late) => {
+            {lateReviews.map((late) => {
               const row = rowOf.get(late.projectInstanceId);
               return (
                 <div key={late.projectInstanceId} className={LATE_ROW}>
@@ -349,19 +351,19 @@ export default async function AdminProjectsPage({
               );
             })}
           </div>
-          <MoreBelow count={lateReviews.length - LATE_SHOWN} />
+          <MoreBelow count={reviewsLate - lateReviews.length} />
         </section>
       ) : null}
       {lateProjects.length > 0 ? (
         <section>
           <h2 className="text-base font-extrabold">
-            Projects past their due date: {lateProjects.length}
+            Projects past their due date: {projectsLate}
           </h2>
           <p className="text-muted-foreground mt-1 text-sm">
             The student still has work to hand in. The mentor may mark it as it is, or you can add time.
           </p>
           <div className="mt-3 space-y-2">
-            {lateProjects.slice(0, LATE_SHOWN).map((late) => {
+            {lateProjects.map((late) => {
               const row = rowOf.get(late.id);
               return (
                 <div key={late.id} className={LATE_ROW}>
@@ -395,7 +397,7 @@ export default async function AdminProjectsPage({
               );
             })}
           </div>
-          <MoreBelow count={lateProjects.length - LATE_SHOWN} />
+          <MoreBelow count={projectsLate - lateProjects.length} />
         </section>
       ) : null}
       {rows.length === 0 ? (
@@ -453,10 +455,6 @@ export default async function AdminProjectsPage({
                     ) : null}
                     {mentorMissedKickoff(run) ? (
                       <Pill tone="destructive">mentor owes a kickoff</Pill>
-                    ) : null}
-                    {reviewLate.has(run.id) ? <Pill tone="destructive">review late</Pill> : null}
-                    {projectLate.has(run.id) ? (
-                      <Pill tone="destructive">past its due date</Pill>
                     ) : null}
                     {markedAgain ? <Pill tone="distinction">marked again after an appeal</Pill> : null}
                     {outOfReviews.map((m) => (
@@ -644,7 +642,7 @@ const daysLabel = (ms: number) => daysText(Math.floor(ms / DAY_MS));
 function MoreBelow({ count }: { count: number }) {
   return count > 0 ? (
     <p className="text-muted-foreground mt-2 text-sm">
-      {count} more, marked in the list of all projects below.
+      {count} more. They move up here as these are settled.
     </p>
   ) : null;
 }

@@ -4,15 +4,18 @@ import type { Prisma } from "@/generated/prisma/client";
 import type { ActorKind, ProjectInstanceStatus } from "@/generated/prisma/enums";
 import { writeAudit } from "@/lib/audit";
 import { db } from "@/lib/db";
-import { istDay, istDayStart } from "@/lib/ist";
+import { formatIstDate, istDay, istDayStart } from "@/lib/ist";
 import {
   DAY_MS,
   HOLDING_REFUND_WHERE,
   isStartedRun,
+  mentorMissedKickoff,
   OPEN_REVIEW_STATUSES,
+  runStateSelect,
   STARTED_RUN_STATUSES,
   vacancyDays,
-  workNotOpenReason,
+  vacantSince,
+  type KickoffFacts,
 } from "@/lib/learning/project-runs";
 
 /**
@@ -74,7 +77,8 @@ export function extensionBlocker(
   }
   if (run.notOpen) return run.notOpen;
   if (run.allDone) return "You have handed in everything, so you don't need more time.";
-  if (addDays(run.dueAt, EXTENSION_DAYS) <= now) {
+  // The new date is good until the end of its day, as every due date.
+  if (istDay(now) > istDay(run.dueAt) + EXTENSION_DAYS) {
     return "The due date passed too long ago for the extension. Contact support.";
   }
   return null;
@@ -83,9 +87,9 @@ export function extensionBlocker(
 /** Days from `from` to `to`, both included, as `istDay` numbers. Empty when `to` is before `from`. */
 export type DaySpan = { from: number; to: number };
 
-/** The days a review was late, up to and including today. */
-export const lateSpan = (dueAt: Date, now: Date): DaySpan => ({
-  from: istDay(dueAt) + 1,
+/** The days after `since`, up to and including today: how late a review is, or how long a refund held a run. */
+export const lateSpan = (since: Date, now: Date): DaySpan => ({
+  from: istDay(since) + 1,
   to: istDay(now),
 });
 
@@ -120,7 +124,7 @@ export const spanFromText = (text: string): DaySpan => {
 };
 
 /** Why a student lost days. A late review, a vacancy, a missed kickoff and a refund request can overlap. */
-export type LostReason = "LATE_REVIEW" | "NO_MENTOR" | "MISSED_KICKOFF";
+export type LostReason = "LATE_REVIEW" | "NO_MENTOR" | "MISSED_KICKOFF" | "REFUND_HOLD";
 export type LostDays = Partial<Record<LostReason, DaySpan[]>>;
 
 type Recorded = Array<{ reason: string; field: "days" | "daysTakenBack"; span: DaySpan }>;
@@ -160,7 +164,7 @@ const union = (byReason: Map<string, DaySpan[]>) => daysNotGiven([...byReason.va
 export const daysGivenBack = async (tx: Pick<Tx, "auditLog">, projectInstanceId: string) =>
   union(await loadDays(tx, projectInstanceId));
 
-/** The late days of what the mentor owes now: an open review, or the final marking. */
+/** The late days, until `now`, of what the mentor owes: an open review, or the final marking. */
 export async function lateNow(tx: Tx, projectInstanceId: string, now: Date): Promise<DaySpan[]> {
   const run = await tx.projectInstance.findUniqueOrThrow({
     where: { id: projectInstanceId },
@@ -279,106 +283,263 @@ export async function takeKickoffDaysBack(
   return countDays(daysNotGiven(spans, union(others)));
 }
 
-/** Runs that are going on: a mentor, no refund being decided. Ask `workNotOpenReason` as well. */
-const GOING_ON_WHERE = {
-  status: { in: STARTED_RUN_STATUSES },
-  mentorAssignments: { some: { role: "PRIMARY", unassignedAt: null } },
-  // Written so that a run nobody bought matches.
-  OR: [
-    { orderItemId: null },
-    { orderItem: { is: { refunds: { none: HOLDING_REFUND_WHERE } } } },
-  ],
-} satisfies Prisma.ProjectInstanceWhereInput;
+/**
+ * What the student has waited for until now, for a review or a mentor, is given back before staff add time
+ * counted from today. Whoever takes over later adds only the days after this.
+ */
+export async function giveWaitingBack(
+  tx: Tx,
+  run: RunRef,
+  actor: Actor,
+  now: Date,
+): Promise<number> {
+  const state = await tx.projectInstance.findUniqueOrThrow({
+    where: { id: run.id },
+    select: runStateSelect,
+  });
+  const since = vacantSince(state);
+  return giveDaysBack(
+    tx,
+    run,
+    {
+      LATE_REVIEW: await lateNow(tx, run.id, now),
+      NO_MENTOR: since ? [waitSpan(since, vacancyDays(since, now))] : [],
+    },
+    actor,
+  );
+}
+
+/** From when a review that waits can be given: now, or the kickoff that opens the work. */
+export function reviewsCanStart(run: KickoffFacts, now: Date): Date {
+  const opens = mentorMissedKickoff(run)
+    ? run.mentorKickoffAt
+    : (run.studentMissedKickoffAt ?? run.mentorKickoffAt);
+  return opens && opens > now ? opens : now;
+}
+
+/** The notice of a due date that moved. */
+export const dueDateMoved = (
+  run: { id: string; userId: string; project: { title: string } },
+  why: string,
+  dueAt: Date,
+) => ({
+  userId: run.userId,
+  category: "PROJECT" as const,
+  title: "Your due date has moved",
+  body: `${why} “${run.project.title}” is now due on ${formatIstDate(dueAt)}.`,
+  actionUrl: `/learn/projects/${run.id}`,
+});
+
+/**
+ * A refund request ended and the student keeps the project. Nobody could work since `heldSince`, so the student
+ * gets the days back, and what waits for the mentor is due 3 days from now. The caller holds the run's lock.
+ */
+export async function resumeAfterRefund(
+  tx: Tx,
+  projectInstanceId: string,
+  heldSince: Date,
+  actor: Actor,
+  now: Date,
+): Promise<void> {
+  const run = await tx.projectInstance.findUniqueOrThrow({
+    where: { id: projectInstanceId },
+    select: {
+      ...runStateSelect,
+      id: true,
+      userId: true,
+      organizationId: true,
+      dueAt: true,
+      project: { select: { title: true } },
+    },
+  });
+  if (!isStartedRun(run.status)) return;
+  // Before the start no time was running, and a new kickoff sets the date again.
+  const start = run.studentMissedKickoffAt ?? run.mentorKickoffAt;
+  const from = start && start > heldSince ? start : heldSince;
+  const days = await giveDaysBack(
+    tx,
+    run,
+    {
+      LATE_REVIEW: await lateNow(tx, run.id, heldSince),
+      REFUND_HOLD: start && start <= now ? [lateSpan(from, now)] : [],
+    },
+    actor,
+  );
+  await restartReviews(tx, run.id, reviewsCanStart(run, now));
+  if (days === 0 || !run.dueAt) return;
+  const dueAt = addDays(run.dueAt, days);
+  await tx.projectInstance.updateMany({
+    where: { id: run.id, status: run.status },
+    data: { dueAt },
+  });
+  await tx.notification.create({
+    data: dueDateMoved(
+      run,
+      `Your refund request is closed and your project goes on. You get the days you waited back: ${days}.`,
+      dueAt,
+    ),
+  });
+}
+
+/**
+ * Runs in which work can go on: a mentor, no refund that holds them, and a kickoff behind them. The last part is
+ * `workNotOpenReason` as a query, so that lists can be cut off in the database. The two must agree.
+ */
+const goingOnWhere = (now: Date) =>
+  ({
+    status: { in: STARTED_RUN_STATUSES },
+    mentorAssignments: { some: ON_DUTY },
+    AND: [
+      // Written so that a run nobody bought matches.
+      {
+        OR: [
+          { orderItemId: null },
+          { orderItem: { is: { refunds: { none: HOLDING_REFUND_WHERE } } } },
+        ],
+      },
+      {
+        OR: [
+          { kickoffOutcome: "HELD" },
+          { kickoffOutcome: null, mentorMissedKickoffAt: null },
+          { kickoffOutcome: "STUDENT_ABSENT", mentorMissedKickoffAt: null },
+        ],
+      },
+      {
+        OR: [
+          { studentMissedKickoffAt: { lte: now } },
+          { studentMissedKickoffAt: null, mentorKickoffAt: { lte: now } },
+        ],
+      },
+    ],
+  }) satisfies Prisma.ProjectInstanceWhereInput;
+
+const ON_DUTY = {
+  role: "PRIMARY",
+  unassignedAt: null,
+  mentorProfile: { status: "ACTIVE" },
+} satisfies Prisma.MentorAssignmentWhereInput;
 
 const person = { select: { id: true, name: true, erasedAt: true, banned: true } } as const;
 
-const goingOnSelect = {
-  id: true,
-  dueAt: true,
-  dueDateExtendedAt: true,
-  mentorKickoffAt: true,
-  kickoffOutcome: true,
-  mentorMissedKickoffAt: true,
-  studentMissedKickoffAt: true,
-  project: { select: { title: true } },
-  user: person,
-} satisfies Prisma.ProjectInstanceSelect;
+/** Which reviews to look at. `due` left out: all that are owed. */
+type OwedFilter = {
+  due?: Prisma.DateTimeFilter;
+  mentorUserId?: string;
+  projectInstanceId?: string;
+};
 
-/** Every review that a mentor owes and could give now, the one due first at the top. */
-export async function loadOwedReviews(
-  now: Date,
-  filter: { due?: Prisma.DateTimeFilter; mentorUserId?: string; projectInstanceId?: string } = {},
-) {
+/** A review that waits has a row; a final marking has only its date on the run. A run owes one or the other. */
+function owedWhere(now: Date, filter: OwedFilter) {
   const due = filter.due ?? { not: null };
-  const onDuty = {
-    role: "PRIMARY",
-    unassignedAt: null,
-    mentorProfile: { userId: filter.mentorUserId, status: "ACTIVE" },
-  } satisfies Prisma.MentorAssignmentWhereInput;
-  const review = {
-    status: { in: OPEN_REVIEW_STATUSES },
-    kind: { not: "AI_FIRST_PASS" },
-    turnaroundTargetAt: due,
-  } satisfies Prisma.ProjectReviewWhereInput;
-  const runs = await db.projectInstance.findMany({
-    where: {
-      ...GOING_ON_WHERE,
-      id: filter.projectInstanceId,
-      mentorAssignments: { some: onDuty },
-      AND: { OR: [{ finalMarkingDueAt: due }, { projectReviews: { some: review } }] },
+  const run = {
+    ...goingOnWhere(now),
+    id: filter.projectInstanceId,
+    mentorAssignments: {
+      some: { ...ON_DUTY, mentorProfile: { status: "ACTIVE", userId: filter.mentorUserId } },
     },
-    select: {
-      ...goingOnSelect,
-      finalMarkingDueAt: true,
-      projectReviews: { where: review, select: { turnaroundTargetAt: true } },
-      mentorAssignments: {
-        where: onDuty,
-        select: { mentorProfile: { select: { user: person } } },
-      },
+  } satisfies Prisma.ProjectInstanceWhereInput;
+  return {
+    review: {
+      status: { in: OPEN_REVIEW_STATUSES },
+      kind: { not: "AI_FIRST_PASS" },
+      turnaroundTargetAt: due,
+      projectInstance: run,
+    } satisfies Prisma.ProjectReviewWhereInput,
+    finalMarking: { ...run, finalMarkingDueAt: due } satisfies Prisma.ProjectInstanceWhereInput,
+  };
+}
+
+/** Reviews that a mentor owes and could give now, the one due first at the top. At most `take`. */
+export async function loadOwedReviews(now: Date, filter: OwedFilter = {}, take = 500) {
+  const where = owedWhere(now, filter);
+  const select = {
+    id: true,
+    project: { select: { title: true } },
+    user: person,
+    mentorAssignments: {
+      where: ON_DUTY,
+      select: { mentorProfile: { select: { user: person } } },
     },
-  });
-  return runs
-    .flatMap((run) => {
-      const step = run.projectReviews[0]?.turnaroundTargetAt;
-      const dueAt = step ?? run.finalMarkingDueAt;
-      const mentor = run.mentorAssignments[0]?.mentorProfile.user;
-      if (!dueAt || !mentor || workNotOpenReason(run, now)) return [];
-      return [
-        {
-          projectInstanceId: run.id,
-          title: run.project.title,
-          student: run.user,
-          mentor,
-          dueAt,
-          what: step ? ("review" as const) : ("final marking" as const),
-        },
-      ];
-    })
-    .sort((a, b) => a.dueAt.getTime() - b.dueAt.getTime());
+  } satisfies Prisma.ProjectInstanceSelect;
+  const [reviews, finalMarkings] = await Promise.all([
+    db.projectReview.findMany({
+      where: where.review,
+      orderBy: [{ turnaroundTargetAt: "asc" }, { id: "asc" }],
+      take,
+      select: { turnaroundTargetAt: true, projectInstance: { select } },
+    }),
+    db.projectInstance.findMany({
+      where: where.finalMarking,
+      orderBy: [{ finalMarkingDueAt: "asc" }, { id: "asc" }],
+      take,
+      select: { ...select, finalMarkingDueAt: true },
+    }),
+  ]);
+  return [
+    ...reviews.map((r) => ({
+      run: r.projectInstance,
+      dueAt: r.turnaroundTargetAt!,
+      what: "review" as const,
+    })),
+    ...finalMarkings.map((run) => ({
+      run,
+      dueAt: run.finalMarkingDueAt!,
+      what: "final marking" as const,
+    })),
+  ]
+    .map(({ run, dueAt, what }) => ({
+      projectInstanceId: run.id,
+      title: run.project.title,
+      student: run.user,
+      // The query asks for a run with one.
+      mentor: run.mentorAssignments[0]!.mentorProfile.user,
+      dueAt,
+      what,
+    }))
+    .sort((a, b) => a.dueAt.getTime() - b.dueAt.getTime())
+    .slice(0, take);
 }
 export type OwedReview = Awaited<ReturnType<typeof loadOwedReviews>>[number];
 
+export async function countOwedReviews(now: Date, filter: OwedFilter): Promise<number> {
+  const where = owedWhere(now, filter);
+  const counts = await Promise.all([
+    db.projectReview.count({ where: where.review }),
+    db.projectInstance.count({ where: where.finalMarking }),
+  ]);
+  return counts[0] + counts[1];
+}
+
+type WorkLeftFilter = { due: Prisma.DateTimeFilter; projectInstanceId?: string };
+const workLeftWhere = (now: Date, filter: WorkLeftFilter) =>
+  ({
+    ...goingOnWhere(now),
+    id: filter.projectInstanceId,
+    status: { in: ["IN_PROGRESS", "CHANGES_REQUESTED"] },
+    finalMarkingDueAt: null,
+    dueAt: filter.due,
+  }) satisfies Prisma.ProjectInstanceWhereInput;
+
 /** Projects going on in which the student has work to hand in and waits for no review, by due date. */
-export async function loadRunsWithWorkLeft(
-  now: Date,
-  filter: { due: Prisma.DateTimeFilter; projectInstanceId?: string },
-) {
+export async function loadRunsWithWorkLeft(now: Date, filter: WorkLeftFilter, take = 500) {
   const runs = await db.projectInstance.findMany({
-    where: {
-      ...GOING_ON_WHERE,
-      id: filter.projectInstanceId,
-      status: { in: ["IN_PROGRESS", "CHANGES_REQUESTED"] },
-      finalMarkingDueAt: null,
-      dueAt: filter.due,
+    where: workLeftWhere(now, filter),
+    orderBy: [{ dueAt: "asc" }, { id: "asc" }],
+    take,
+    select: {
+      id: true,
+      dueAt: true,
+      dueDateExtendedAt: true,
+      project: { select: { title: true } },
+      user: person,
     },
-    orderBy: { dueAt: "asc" },
-    select: goingOnSelect,
   });
-  return runs.flatMap(({ dueAt, ...run }) =>
-    dueAt && !workNotOpenReason(run, now) ? [{ ...run, dueAt }] : [],
-  );
+  return runs.map((run) => ({ ...run, dueAt: run.dueAt! }));
 }
 export type RunWithWorkLeft = Awaited<ReturnType<typeof loadRunsWithWorkLeft>>[number];
+
+export const countRunsWithWorkLeft = (now: Date, filter: WorkLeftFilter) =>
+  db.projectInstance.count({ where: workLeftWhere(now, filter) });
 
 /** The moments of one Indian day, `days` from today. */
 export const dayFromToday = (now: Date, days: number) => {

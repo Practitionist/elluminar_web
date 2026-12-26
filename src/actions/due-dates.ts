@@ -14,6 +14,7 @@ import {
   DUE_DATE_SET_BY_STAFF,
   EXTENSION_DAYS,
   extensionBlocker,
+  giveWaitingBack,
 } from "@/lib/learning/due-dates";
 import {
   hasOpenRefund,
@@ -116,7 +117,10 @@ export const extendDueDate = ownerActionClient
     return { dueOn: formatIstDate(newDueAt) };
   });
 
-/** Staff add days, counted from the due date or, once it has passed, from today. */
+/**
+ * Staff add days, counted from the due date or, once it has passed, from today. Days the student already waited
+ * for a review or a mentor are added to the date first, so they are not given again later.
+ */
 export const addProjectTime = adminActionClient
   .inputSchema(
     z.object({
@@ -135,6 +139,9 @@ export const addProjectTime = adminActionClient
       if (!run?.dueAt || !isStartedRun(run.status)) {
         throw new ActionError("Only a project in progress can get more time.");
       }
+      if (run.userId === ctx.session.user.id) {
+        throw new ActionError("Someone else on the team has to add time to your own project.");
+      }
       if (run.dueAt.getTime() !== parsedInput.dueAt.getTime()) {
         throw new ActionError("The due date changed meanwhile. Reload the page.");
       }
@@ -143,7 +150,9 @@ export const addProjectTime = adminActionClient
       }
       const notOpen = workNotOpenReason(run, now);
       if (notOpen) throw new ActionError(notOpen);
-      const dueAt = addDays(run.dueAt > now ? run.dueAt : now, days);
+      const actor = { userId: ctx.session.user.id, kind: "ADMIN" as const };
+      const owed = addDays(run.dueAt, await giveWaitingBack(tx, run, actor, now));
+      const dueAt = addDays(owed > now ? owed : now, days);
       const moved = await tx.projectInstance.updateMany({
         where: { id: run.id, status: run.status, dueAt: run.dueAt },
         data: { dueAt },

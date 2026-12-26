@@ -10,10 +10,13 @@ import { db } from "@/lib/db";
 import { formatIstDate, formatIstDateTime } from "@/lib/ist";
 import { appealBeingMarked, loadVerdict } from "@/lib/learning/appeals";
 import {
+  addDays,
   giveDaysBack,
   giveMissedKickoffBack,
+  giveWaitingBack,
   lateNow,
   reviewDueAt,
+  reviewsCanStart,
   waitSpan,
 } from "@/lib/learning/due-dates";
 import {
@@ -427,7 +430,12 @@ export const replaceMentor = adminActionClient
         assignedById: actorUserId,
       });
       // Work that waits for a kickoff can only be reviewed after it.
-      const reviewsDueAt = reviewDueAt(newKickoffAt && mentorMissedKickoff(run) ? newKickoffAt : now);
+      const reviewsDueAt = reviewDueAt(
+        reviewsCanStart(
+          newKickoffAt ? { ...run, mentorKickoffAt: newKickoffAt, ...newCallData(run) } : run,
+          now,
+        ),
+      );
       const moved = await tx.projectReview.updateMany({
         where: {
           projectInstanceId: run.id,
@@ -628,14 +636,16 @@ export const rescheduleKickoff = authActionClient
         throw new ActionError("That is already the kickoff time.");
       }
       const missed = mentorMissedKickoff(run);
+      const shift = dueDateShift(run, kickoffAt, promised, now);
       const dueAt = dueDateAfterReplacement({
         dueAt: run.dueAt,
-        ...dueDateShift(run, kickoffAt, promised, now),
-        vacancyDays: missed
+        newKickoffAt: shift.newKickoffAt,
+        // Work is closed until the new time, unless this is a free call in a project that has started.
+        vacancyDays: missed || shift.newKickoffAt
           ? await giveMissedKickoffBack(
               tx,
               run,
-              promised,
+              missed ? promised : null,
               kickoffAt,
               { userId: actorUserId, kind: isStaff ? "ADMIN" : "USER" },
               now,
@@ -887,8 +897,15 @@ export const grantReviewRound = adminActionClient
         throw new ActionError("No step is waiting for another review.");
       }
 
-      const reopenedDueAt = dueDateAfterReopening(run, now);
       const pastDue = !failed && isPastDue(run.dueAt, now);
+      // Days the student already waited come first, so they are not given again on top of these 14.
+      const waited = pastDue
+        ? await giveWaitingBack(tx, run, { userId: actorUserId, kind: "ADMIN" }, now)
+        : 0;
+      const reopenedDueAt = dueDateAfterReopening(
+        { ...run, dueAt: run.dueAt && addDays(run.dueAt, waited) },
+        now,
+      );
       const allowed = await tx.projectInstance.updateMany({
         where: { id: run.id, status: run.status, extraReviews: run.extraReviews },
         data: {

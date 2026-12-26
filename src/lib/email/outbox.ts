@@ -17,6 +17,13 @@ export const DAILY_EMAIL_LIMIT = 100;
 /** The part of it the outbox leaves for sign-up, password and receipt mail. */
 export const DIRECT_MAIL_RESERVE = 40;
 
+/**
+ * Email that can wait for tomorrow's share, by its key in REMINDERS. It gets a part of the outbox's share, so that a
+ * busy day of due dates leaves room for a class in the evening.
+ */
+export const PATIENT_KINDS = ["project-due", "project-past-due", "review-due"];
+export const PATIENT_DAILY_LIMIT = 30;
+
 const MINUTE = 60_000;
 /**
  * The wait after attempt N, at index N - 1. The first is longer than a function can live (5 minutes),
@@ -61,6 +68,7 @@ export async function sendDueEmails(
   const results = { sent: 0, held: 0, notSent: await closeOverdue(now), limitReached: false };
 
   let failuresInARow = 0;
+  let patientDone = false;
   while (Date.now() - startedAt < RUN_BUDGET_MS && failuresInARow < STOP_AFTER_FAILURES) {
     const at = clock();
     const email = await db.outboxEmail.findFirst({
@@ -69,6 +77,7 @@ export async function sendDueEmails(
         attempts: { lt: RETRY_AFTER_MINUTES.length },
         nextAttemptAt: { lte: at },
         usefulUntil: { gt: at },
+        ...(patientDone ? { kind: { notIn: PATIENT_KINDS } } : {}),
       },
       orderBy: [{ usefulUntil: "asc" }, { id: "asc" }],
       include: { user: { select: { email: true } } },
@@ -83,6 +92,10 @@ export async function sendDueEmails(
     }
     const claim = await claimForSending(email, at);
     if (claim === "taken") continue;
+    if (claim === "patient-limit") {
+      patientDone = true;
+      continue;
+    }
     if (claim === "limit") {
       results.limitReached = true;
       await reportLimit(at);
@@ -136,17 +149,22 @@ const unchanged = (email: OutboxEmail) =>
 async function claimForSending(
   email: OutboxEmail,
   at: Date,
-): Promise<"claimed" | "taken" | "limit"> {
+): Promise<"claimed" | "taken" | "limit" | "patient-limit"> {
   return db.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(${CLAIM_LOCK}::bigint)`;
-    const usedToday = await tx.outboxEmail.count({
-      where: {
-        id: { not: email.id },
-        status: { not: "HELD" },
-        lastAttemptAt: { gte: new Date(new Date(at).setUTCHours(0, 0, 0, 0)) },
-      },
-    });
+    const today = {
+      id: { not: email.id },
+      status: { not: "HELD" },
+      lastAttemptAt: { gte: new Date(new Date(at).setUTCHours(0, 0, 0, 0)) },
+    } satisfies Prisma.OutboxEmailWhereInput;
+    const usedToday = await tx.outboxEmail.count({ where: today });
     if (usedToday >= DAILY_EMAIL_LIMIT - DIRECT_MAIL_RESERVE) return "limit";
+    if (PATIENT_KINDS.includes(email.kind)) {
+      const patient = await tx.outboxEmail.count({
+        where: { ...today, kind: { in: PATIENT_KINDS } },
+      });
+      if (patient >= PATIENT_DAILY_LIMIT) return "patient-limit";
+    }
     const { count } = await tx.outboxEmail.updateMany({
       where: unchanged(email),
       data: {

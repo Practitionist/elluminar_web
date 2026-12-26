@@ -13,9 +13,11 @@ import {
   reviewMilestoneSubmission,
   submitMilestone,
 } from "@/actions/project-work";
+import { decideRefund, settleFailedRefund } from "@/actions/refunds";
 import type { Prisma } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
 import { sendEmail } from "@/lib/email";
+import { PATIENT_DAILY_LIMIT } from "@/lib/email/outbox";
 import { istDay, istDayStart } from "@/lib/ist";
 import { remindAboutDueDates } from "@/lib/learning/due-date-reminders";
 import { loadOwedReviews, reviewDueAt } from "@/lib/learning/due-dates";
@@ -191,16 +193,23 @@ describe("a late review", () => {
     expect(await told(ctx.learner.id, "Your due date has moved")).toBe(0);
   });
 
-  it("does not let the mentor wait for the due date and then fail the project", async () => {
-    const ctx = await running({ dueAt: inDays(-1) });
-    await waitingFor(ctx, 6);
+  it("cannot be waited out: no FAIL while it is open, and 3 full days to make the changes", async () => {
+    // Handed in on the last day, five days ago.
+    const ctx = await running({ dueAt: inDays(-5) });
+    await waitingFor(ctx, 5);
+    expect((await fail(ctx))?.serverError).toContain("still waiting");
+    expect((await review(ctx, "CHANGES_REQUESTED"))?.serverError).toBeUndefined();
+    expect((await reload(ctx)).dueAt).toEqual(reviewDueAt(new Date()));
+    const notice = await db.notification.findFirstOrThrow({
+      where: { userId: ctx.learner.id, title: "Your due date has moved" },
+    });
+    expect(notice.body).toMatch(/at least 3 days/);
     expect((await fail(ctx))?.serverError).toContain("not finished yet");
-    expect(await daysMoved(ctx)).toBe(0);
-    // Handed in on the last day: three days were given, and the date is past.
-    const last = await running({ dueAt: inDays(-5) });
-    await waitingFor(last, 5);
-    expect((await fail(last))?.serverError).toBeUndefined();
-    expect(await daysMoved(last)).toBe(2);
+    // An approval asks for nothing, so it leaves the date.
+    const approved = await running({ dueAt: inDays(-1) });
+    await waitingFor(approved, 1);
+    await review(approved, "APPROVED");
+    expect(await daysMoved(approved)).toBe(0);
   });
 
   it("is given back when the mentor is replaced, and the new one gets 3 days", async () => {
@@ -292,9 +301,10 @@ describe("the final marking", () => {
 describe("time that staff give", () => {
   it("comes with another review on a project that is past its due date, and only then", async () => {
     const outOfReviews = async (dueAt: Date) => {
-      const ctx = await running({ dueAt });
+      const ctx = await running();
       await waitingFor(ctx, 1);
       await review(ctx, "CHANGES_REQUESTED");
+      await db.projectInstance.update({ where: { id: ctx.id }, data: { dueAt } });
       actAs(ctx.admin);
       const allowed = await grantReviewRound({ projectInstanceId: ctx.id, extraReviews: 0 });
       expect(allowed?.serverError).toBeUndefined();
@@ -302,7 +312,42 @@ describe("time that staff give", () => {
     };
     const late = await outOfReviews(inDays(-6));
     expect((await reload(late)).dueAt!.getTime()).toBeGreaterThan(Date.now() + 13.9 * DAY);
-    expect(await daysMoved(await outOfReviews(inDays(3)))).toBe(0);
+    const near = inDays(3);
+    expect((await reload(await outOfReviews(near))).dueAt).toEqual(near);
+  });
+
+  it("does not give again the days of a vacancy or a late review that are already in it", async () => {
+    const vacant = await running({ dueAt: inDays(-1) });
+    await db.mentorAssignment.update({
+      where: { id: vacant.assignment.id },
+      data: { unassignedAt: new Date(Date.now() - 3 * DAY + 60_000) },
+    });
+    const late = await running({ dueAt: inDays(-1) });
+    await waitingFor(late, 6);
+    for (const ctx of [vacant, late]) {
+      actAs(ctx.admin);
+      const added = await addProjectTime({
+        projectInstanceId: ctx.id,
+        days: 5,
+        dueAt: ctx.instance.dueAt!,
+      });
+      expect(added?.serverError).toBeUndefined();
+      // Three days waited, then five: from the date, which is ahead again.
+      expect(await daysMoved(ctx)).toBe(8);
+      await replace(ctx);
+      expect(await daysMoved(ctx)).toBe(8);
+    }
+  });
+
+  it("is not for staff to give to themselves", async () => {
+    const ctx = await running();
+    actAs({ ...ctx.learner, role: ctx.admin.role });
+    const own = await addProjectTime({
+      projectInstanceId: ctx.id,
+      days: 5,
+      dueAt: ctx.instance.dueAt!,
+    });
+    expect(own?.serverError).toContain("Someone else");
   });
 
   it("is added once by two clicks, and only by staff", async () => {
@@ -316,6 +361,66 @@ describe("time that staff give", () => {
     expect(clicks.filter((c) => c?.serverError)).toHaveLength(1);
     expect(await daysMoved(ctx)).toBe(5);
     expect(await told(ctx.learner.id, "You have more time")).toBe(1);
+  });
+});
+
+describe("a refund request that ends with the project going on", () => {
+  /** Handed in eight days ago, and asked for a refund four days ago. */
+  async function held() {
+    const ctx = await running();
+    await waitingFor(ctx, 8);
+    await askRefund(ctx);
+    const refund = await db.refund.findFirstOrThrow({ where: { orderItemId: ctx.item.id } });
+    await db.refund.update({ where: { id: refund.id }, data: { createdAt: inDays(-4) } });
+    return { ctx, refundId: refund.id };
+  }
+  const afterwards = async (ctx: Run) => {
+    // One day late before the request, then four on hold.
+    expect(await daysMoved(ctx)).toBe(5);
+    const open = await db.projectReview.findFirstOrThrow({ where: { projectInstanceId: ctx.id } });
+    expect(open.turnaroundTargetAt).toEqual(reviewDueAt(new Date()));
+    expect(await told(ctx.learner.id, "Your due date has moved")).toBe(1);
+    expect((await review(ctx, "APPROVED"))?.serverError).toBeUndefined();
+    expect(await daysMoved(ctx)).toBe(5);
+  };
+
+  it("gives the held days back once and the mentor 3 fresh days, when it is rejected", async () => {
+    const { ctx, refundId } = await held();
+    actAs(ctx.admin);
+    const reject = () => decideRefund({ refundId, decision: "REJECTED" });
+    const clicks = await Promise.all([reject(), reject()]);
+    expect(clicks.filter((c) => c?.serverError)).toHaveLength(1);
+    await afterwards(ctx);
+  });
+
+  it("does the same when a refund that failed is closed, and holds everything until then", async () => {
+    const { ctx, refundId } = await held();
+    await db.refund.update({
+      where: { id: refundId },
+      data: { status: "FAILED", failureReason: "Refused" },
+    });
+    expect((await extend(ctx))?.serverError).toContain("refund open");
+    expect(await loadOwedReviews(new Date(), { mentorUserId: ctx.mentor.id })).toEqual([]);
+    expect(await remindAboutDueDates()).toMatchObject({ reviewsLate: 0 });
+    actAs(ctx.admin);
+    const closed = await settleFailedRefund({ refundId, step: "CLOSE" });
+    expect(closed?.serverError).toBeUndefined();
+    await afterwards(ctx);
+  });
+});
+
+describe("a new mentor while a kickoff is owed", () => {
+  it("has 3 days from that kickoff, also when its time was set before they came", async () => {
+    const ctx = await running();
+    await waitingFor(ctx, 1);
+    const kickoffAt = inDays(6);
+    await db.projectInstance.update({
+      where: { id: ctx.id },
+      data: { mentorKickoffAt: kickoffAt, mentorMissedKickoffAt: inDays(-10) },
+    });
+    await replace(ctx);
+    const open = await db.projectReview.findFirstOrThrow({ where: { projectInstanceId: ctx.id } });
+    expect(open.turnaroundTargetAt).toEqual(reviewDueAt(kickoffAt));
   });
 });
 
@@ -341,11 +446,12 @@ describe("reminders", () => {
     expect(mail).not.toHaveBeenCalled();
     await sweepReminders(morning());
     await sweepReminders(morning());
+    expect(subjects()).toHaveLength(2);
     expect(subjects()).toEqual(
-      [
-        `${tomorrow.learner.email}|Your project is due tomorrow`,
-        `${past.learner.email}|Your project is past its due date`,
-      ].sort(),
+      expect.arrayContaining([
+        expect.stringContaining(`${tomorrow.learner.email}|Due on`),
+        expect.stringContaining(`${past.learner.email}|Was due on`),
+      ]),
     );
   });
 
@@ -370,6 +476,30 @@ describe("reminders", () => {
     }
   });
 
+  it("leave room for a class in the evening, and are sent the next morning instead", async () => {
+    const ctx = await running({ dueAt: on(1) });
+    const now = morning();
+    await db.outboxEmail.createMany({
+      data: Array.from({ length: PATIENT_DAILY_LIMIT }, () => ({
+        kind: "review-due",
+        aboutId: crypto.randomUUID(),
+        aboutAt: now,
+        userId: ctx.mentor.id,
+        subject: "Earlier today",
+        text: "",
+        dueAt: now,
+        usefulUntil: on(1, 9),
+        nextAttemptAt: now,
+        status: "SENT" as const,
+        attempts: 1,
+        lastAttemptAt: now,
+        sentAt: now,
+      })),
+    });
+    expect(await sweepReminders(now)).toMatchObject({ queued: 1, sent: 0, limitReached: false });
+    expect(await sweepReminders(on(1, 6))).toMatchObject({ sent: 1 });
+  });
+
   it("tell the mentor the day before a review is due, unless it is done", async () => {
     const ctx = await running({ dueAt: on(20) });
     await waitingFor(ctx, 2);
@@ -380,7 +510,7 @@ describe("reminders", () => {
     await remindAboutDueDates(morning());
     await sweepReminders(morning());
     expect(await told(ctx.mentor.id, "A review is due tomorrow")).toBe(1);
-    expect(subjects()).toEqual([`${ctx.mentor.email}|A review is due tomorrow`]);
+    expect(subjects()).toEqual([expect.stringContaining(`${ctx.mentor.email}|Review due on`)]);
   });
 
   it("give staff one summary a day", async () => {

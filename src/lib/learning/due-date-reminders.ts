@@ -5,11 +5,12 @@ import { db } from "@/lib/db";
 import { formatIstDate, istDay, istDayStart } from "@/lib/ist";
 import {
   CHANGE_MENTOR_AFTER_DAYS,
+  countOwedReviews,
+  countRunsWithWorkLeft,
   dayFromToday,
   EXTENSION_DAYS,
   loadOwedReviews,
   loadRunsWithWorkLeft,
-  mentorShouldChange,
   REVIEW_DUE_DAYS,
   reviewDaysLate,
   type OwedReview,
@@ -58,13 +59,14 @@ export const mentorNotice = (owed: Pick<OwedReview, "title" | "dueAt" | "what">)
 /** The daily look at due dates: students and mentors are reminded, and staff get one summary. */
 export async function remindAboutDueDates(now = new Date()) {
   const today = istDay(now);
-  const [dueSoon, pastDue, reviewsTomorrow, lateReviews] = await Promise.all([
+  const [dueSoon, justPast, reviewsTomorrow] = await Promise.all([
     loadRunsWithWorkLeft(now, {
       due: { gte: istDayStart(today + 1), lt: istDayStart(today + FIRST_REMINDER_DAYS + 1) },
     }),
-    loadRunsWithWorkLeft(now, { due: { lt: istDayStart(today) } }),
+    loadRunsWithWorkLeft(now, {
+      due: { gte: istDayStart(today - OVERDUE_NOTICE_DAYS), lt: istDayStart(today) },
+    }),
     loadOwedReviews(now, { due: dayFromToday(now, 1) }),
-    loadOwedReviews(now, { due: { lt: istDayStart(today) } }),
   ]);
 
   const toStudent = (run: RunWithWorkLeft, when: "soon" | "tomorrow" | "past") => ({
@@ -75,9 +77,7 @@ export async function remindAboutDueDates(now = new Date()) {
   });
   const dueDateNotices = await notifyOnce([
     ...dueSoon.map((run) => toStudent(run, istDay(run.dueAt) === today + 1 ? "tomorrow" : "soon")),
-    ...pastDue
-      .filter((run) => today - istDay(run.dueAt) <= OVERDUE_NOTICE_DAYS)
-      .map((run) => toStudent(run, "past")),
+    ...justPast.map((run) => toStudent(run, "past")),
     ...reviewsTomorrow.map((owed) => ({
       userId: owed.mentor.id,
       category: "MENTOR" as const,
@@ -86,31 +86,46 @@ export async function remindAboutDueDates(now = new Date()) {
     })),
   ]);
 
-  const summary = staffSummary(lateReviews, pastDue.length, now);
+  const beforeToday = { due: { lt: istDayStart(today) } };
+  const longestLate = CHANGE_MENTOR_AFTER_DAYS - REVIEW_DUE_DAYS - 1;
+  const [reviewsLate, toChange, [longest], projectsPastDue] = await Promise.all([
+    countOwedReviews(now, beforeToday),
+    countOwedReviews(now, { due: { lt: istDayStart(today - longestLate) } }),
+    loadOwedReviews(now, beforeToday, 1),
+    countRunsWithWorkLeft(now, beforeToday),
+  ]);
+  const summary = staffSummary({
+    reviewsLate,
+    longestDays: longest ? reviewDaysLate(longest.dueAt, now) : 0,
+    toChange,
+    projectsPastDue,
+  });
   if (summary) {
     await notifyStaffDaily({ category: "MENTOR", ...summary, actionUrl: "/admin/projects" }, now);
   }
-  return { dueDateNotices, reviewsLate: lateReviews.length, projectsPastDue: pastDue.length };
+  return { dueDateNotices, reviewsLate, projectsPastDue };
 }
 
-/** One notice for all of it, or null when nothing is late. `late` has the longest wait first. */
-export function staffSummary(
-  late: Array<Pick<OwedReview, "dueAt">>,
-  pastDue: number,
-  now: Date,
-): Notice | null {
-  if (late.length === 0 && pastDue === 0) return null;
-  const toChange = late.filter((owed) => mentorShouldChange(owed.dueAt, now)).length;
+/** One notice for all of it, or null when nothing is late. */
+export function staffSummary(late: {
+  reviewsLate: number;
+  longestDays: number;
+  /** Late for so long that staff should change the mentor. */
+  toChange: number;
+  projectsPastDue: number;
+}): Notice | null {
+  const { reviewsLate, longestDays, toChange, projectsPastDue } = late;
+  if (reviewsLate === 0 && projectsPastDue === 0) return null;
   const lines = [
-    ...(late.length > 0
+    ...(reviewsLate > 0
       ? [
-          `Reviews that took longer than ${REVIEW_DUE_DAYS} days: ${late.length}. The longest is ${daysText(reviewDaysLate(late[0]!.dueAt, now))} late.`,
+          `Reviews that took longer than ${REVIEW_DUE_DAYS} days: ${reviewsLate}. The longest is ${daysText(longestDays)} late.`,
         ]
       : []),
     ...(toChange > 0
       ? [`Waiting ${CHANGE_MENTOR_AFTER_DAYS} days or more: ${toChange}. Change the mentor.`]
       : []),
-    ...(pastDue > 0 ? [`Projects past their due date: ${pastDue}.`] : []),
+    ...(projectsPastDue > 0 ? [`Projects past their due date: ${projectsPastDue}.`] : []),
   ];
   return { title: "Late reviews and projects", body: lines.join(" ") };
 }
