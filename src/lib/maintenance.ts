@@ -9,6 +9,7 @@ import { issueMissingProjectCredentials } from "@/lib/credentials/retry";
 import { db } from "@/lib/db";
 import { endLicensedAccess } from "@/lib/enterprise/licensed-access";
 import { revokeLapsedSubscriptionAccess } from "@/lib/learning/access-grants";
+import { finalizeExpiredQuizAttempts } from "@/lib/learning/quiz-attempts";
 import { remindAboutVacancies } from "@/lib/learning/vacancy-reminders";
 import { createRunReporter } from "@/lib/observability/throttled-capture";
 
@@ -138,6 +139,11 @@ const STEPS: Record<string, Step> = {
   /** Projects in progress without a mentor: staff are reminded, and the refund option is announced. */
   async mentorVacancies(now) {
     return remindAboutVacancies(now);
+  },
+
+  /** Timed quiz attempts that ran out and were never opened again: graded on what was saved. */
+  async expiredQuizAttempts(now) {
+    return finalizeExpiredQuizAttempts({}, now);
   },
 
   /** Projects that passed but whose credential could not be issued at the time. */

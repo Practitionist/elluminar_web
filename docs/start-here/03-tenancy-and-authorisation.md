@@ -270,7 +270,8 @@ Each is held by a case in `tests/integration/state-gaps.test.ts`.
    does; a refunded or expired one does not. `resolveCourseAccess`, `requireActiveEnrollment` and the discussion actions all use it.
 3. `submitQuizAttempt` wrote progress against the enrolment recorded when the attempt started.
    It now re-checks that the enrolment still grants access and belongs to the quiz lesson's
-   course, and grades an attempt once (compare-and-swap on `submittedAt`).
+   course, and grades an attempt once (compare-and-swap on `submittedAt`). The grading is in
+   `src/lib/learning/quiz-attempts.ts`, which also closes attempts that ran out of time.
 4. Drip release (`isLessonUnlocked`) was enforced only by the course player. `markLessonProgress`,
    `startQuizAttempt` and the quiz page now enforce it too.
 5. `recordLicensePayment` took a payment on a CANCELLED or EXPIRED licence. Its first statement

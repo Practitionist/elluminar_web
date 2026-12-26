@@ -1,7 +1,7 @@
 /**
  * Pure authoring rules for quiz questions, kept free of db imports so they are
  * unit-testable (same shape as `lesson-fields.ts`). Grading in
- * `submitQuizAttempt` (`src/actions/learning.ts`) is the other half of these
+ * `gradeQuiz` (`src/lib/learning/quiz-grading.ts`) is the other half of these
  * rules: a key it can never match is a question nobody can get right.
  */
 

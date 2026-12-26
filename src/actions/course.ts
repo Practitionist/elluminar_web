@@ -7,6 +7,7 @@ import { amountInputToMinor } from "@/lib/commerce/amounts";
 import { saveListPrice } from "@/lib/commerce/list-price";
 import { db } from "@/lib/db";
 import { lessonBodyForType, videoAssetIdForLessonType } from "@/lib/learning/lesson-fields";
+import { findEmptyQuizLesson } from "@/lib/learning/quiz";
 import { answerKeyChanged, correctIndexesProblem } from "@/lib/learning/quiz-authoring";
 import { isForeignKeyViolation } from "@/lib/prisma-error";
 import { ActionError, adminActionClient, studioActionClient } from "@/lib/safe-action";
@@ -58,6 +59,11 @@ const lessonInCourse = (courseId: string, organizationId: string) => ({
   archivedAt: null,
 });
 
+
+async function assertNoEmptyQuiz(courseId: string) {
+  const empty = await findEmptyQuizLesson(courseId);
+  if (empty) throw new ActionError(`Add at least one question to the quiz “${empty.title}” first.`);
+}
 
 export const createCourse = editorClient
   .inputSchema(createCourseSchema)
@@ -440,6 +446,7 @@ export const submitCourseForReview = editorClient
     ]);
     if (lessonCount === 0) throw new ActionError("Add at least one lesson first.");
     if (!price) throw new ActionError("Set a price first (₹0 is allowed for free courses).");
+    await assertNoEmptyQuiz(course.id);
 
     // Compare-and-swap: a course already live or awaiting review stays where it
     // is. Unconditionally, a stale submit would pull a PUBLISHED course out of
@@ -463,6 +470,8 @@ export const reviewCourse = adminActionClient
   .action(async ({ parsedInput, ctx }) => {
     const course = await db.course.findUnique({ where: { id: parsedInput.courseId } });
     if (!course) throw new ActionError("Course not found.");
+    // Checked again: the last question can be deleted while the course waits for review.
+    if (parsedInput.decision === "PUBLISHED") await assertNoEmptyQuiz(course.id);
     await db.$transaction(async (tx) => {
       const { count } = await tx.course.updateMany({
         where: { id: course.id, status: course.status },
