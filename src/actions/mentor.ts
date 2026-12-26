@@ -3,9 +3,44 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
-import { loadMentorFeeSnapshot, MentorFeeRateMissingError } from "@/lib/commerce/mentor-fees";
+import { writeAudit } from "@/lib/audit";
 import { db } from "@/lib/db";
+import {
+  createPrimaryAssignment,
+  dueDateAfterReplacement,
+  FEES_STAY,
+  FORMER_MENTOR_TITLE,
+  lockMentor,
+  mentorBlocker,
+  startVacancy,
+} from "@/lib/learning/mentor-assignments";
+import {
+  DAY_MS,
+  endRunWork,
+  hasOpenRefund,
+  isStartedRun,
+  isUnfinishedRun,
+  lockRun,
+  MENTOR_VACANCY_REFUND_DAYS,
+  OPEN_REVIEW_STATUSES,
+  runStateSelect,
+  UNFINISHED_RUN_STATUSES,
+  vacancyDays,
+  vacancyIsOverdue,
+  vacantSince,
+} from "@/lib/learning/project-runs";
 import { ActionError, adminActionClient, authActionClient } from "@/lib/safe-action";
+import { mentorChangeReasonSchema } from "@/lib/validation/mentor";
+
+/** Changing a mentor writes the run, the assignment, its reviews, notices and the audit log. */
+const MENTOR_TX_OPTIONS = { timeout: 15_000, maxWait: 5_000 };
+
+const RUN_NOT_STARTED = "Only a project in progress can change mentor.";
+
+const kickoffLabel = (at: Date) =>
+  at.toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kolkata" });
+const dateLabel = (at: Date) =>
+  at.toLocaleDateString("en-IN", { dateStyle: "medium", timeZone: "Asia/Kolkata" });
 
 export const applyAsMentor = authActionClient
   .inputSchema(
@@ -36,6 +71,10 @@ export const applyAsMentor = authActionClient
     return { ok: true };
   });
 
+/**
+ * Staff decide on an application, or suspend a working mentor. A suspended mentor can do no more
+ * reviews, so every run in their hands loses its mentor in the same transaction.
+ */
 export const vetMentor = adminActionClient
   .inputSchema(
     z.object({
@@ -45,42 +84,90 @@ export const vetMentor = adminActionClient
     }),
   )
   .action(async ({ parsedInput, ctx }) => {
-    const profile = await db.mentorProfile.findUnique({
-      where: { id: parsedInput.mentorProfileId },
-    });
-    if (!profile) throw new ActionError("Mentor not found.");
-    const vetted = await db.mentorProfile.updateMany({
-      where: { id: profile.id, status: profile.status },
-      data: {
-        status: parsedInput.decision,
-        level: parsedInput.level ?? profile.level,
-        vettedById: ctx.session.user.id,
-        vettedAt: new Date(),
-      },
-    });
-    if (vetted.count !== 1) throw new ActionError("The mentor changed meanwhile. Reload and retry.");
-    await db.notification.create({
-      data: {
-        userId: profile.userId,
-        category: "MENTOR",
-        title:
-          parsedInput.decision === "ACTIVE"
-            ? "You're approved as a mentor 🎉"
-            : "Mentor application update",
-        body:
-          parsedInput.decision === "ACTIVE"
-            ? "Your mentor workspace is live — assignments will start flowing."
-            : "Your application wasn't approved at this time.",
-        actionUrl: "/mentor",
-      },
-    });
+    const now = new Date();
+    const actorUserId = ctx.session.user.id;
+    await db.$transaction(async (tx) => {
+      const profile = await tx.mentorProfile.findUnique({
+        where: { id: parsedInput.mentorProfileId },
+      });
+      if (!profile) throw new ActionError("Mentor not found.");
+      const level = parsedInput.level ?? profile.level;
+      // Holds the mentor's row, so no run can be assigned to them until this commits.
+      const vetted = await tx.mentorProfile.updateMany({
+        where: { id: profile.id, status: profile.status },
+        data: { status: parsedInput.decision, level, vettedById: actorUserId, vettedAt: now },
+      });
+      if (vetted.count !== 1) {
+        throw new ActionError("The mentor changed meanwhile. Reload and retry.");
+      }
+      await writeAudit(tx, {
+        actorUserId,
+        actorKind: "ADMIN",
+        action: "mentor.vetted",
+        entityType: "MentorProfile",
+        entityId: profile.id,
+        changes: [
+          { field: "status", before: profile.status, after: parsedInput.decision },
+          { field: "level", before: profile.level, after: level },
+        ],
+      });
+
+      const wasActive = profile.status === "ACTIVE";
+      await tx.notification.create({
+        data: {
+          userId: profile.userId,
+          category: "MENTOR",
+          title:
+            parsedInput.decision === "ACTIVE"
+              ? "You're approved as a mentor 🎉"
+              : wasActive
+                ? "Your mentor access is suspended"
+                : "Mentor application update",
+          body:
+            parsedInput.decision === "ACTIVE"
+              ? "Your mentor workspace is live — assignments will start flowing."
+              : wasActive
+                ? `Your projects are moving to other mentors. ${FEES_STAY}`
+                : "Your application wasn't approved at this time.",
+          actionUrl: "/mentor",
+        },
+      });
+
+      if (parsedInput.decision !== "SUSPENDED") return;
+      const runs = await tx.mentorAssignment.findMany({
+        where: {
+          mentorProfileId: profile.id,
+          unassignedAt: null,
+          projectInstance: { status: { in: UNFINISHED_RUN_STATUSES } },
+        },
+        orderBy: { projectInstanceId: "asc" },
+        select: { projectInstanceId: true },
+      });
+      for (const { projectInstanceId } of runs) {
+        await lockRun(tx, projectInstanceId);
+        // A verdict may have finished the run while this waited for it.
+        const run = await tx.projectInstance.findUniqueOrThrow({
+          where: { id: projectInstanceId },
+          select: { status: true },
+        });
+        if (!isUnfinishedRun(run.status)) continue;
+        await startVacancy(tx, {
+          projectInstanceId,
+          mentorProfileId: profile.id,
+          reason: "SUSPENDED",
+          actorUserId,
+          now,
+        });
+      }
+    }, MENTOR_TX_OPTIONS);
     revalidatePath("/admin/mentors");
+    revalidatePath("/admin/projects");
     return { ok: true };
   });
 
 /**
- * Admin assigns a mentor and schedules kickoff — setting mentorKickoffAt,
- * which is the project refund cutoff.
+ * Admin assigns a mentor and schedules kickoff. `mentorKickoffAt` is the refund cutoff: the project
+ * stays refundable until that time passes (`projectRefundOption`).
  */
 export const assignMentorToInstance = adminActionClient
   .inputSchema(
@@ -91,97 +178,352 @@ export const assignMentorToInstance = adminActionClient
     }),
   )
   .action(async ({ parsedInput, ctx }) => {
-    const [instance, mentor] = await Promise.all([
-      db.projectInstance.findUnique({
-        where: { id: parsedInput.projectInstanceId },
-        include: { project: true },
-      }),
-      db.mentorProfile.findUnique({
-        where: { id: parsedInput.mentorProfileId },
-        include: {
-          assignments: { where: { unassignedAt: null } },
-        },
-      }),
-    ]);
-    if (!instance || instance.status !== "PENDING_KICKOFF") {
-      throw new ActionError("Instance not found or already kicked off.");
-    }
-    if (!mentor || mentor.status !== "ACTIVE") {
-      throw new ActionError("Mentor not available.");
-    }
-    if (mentor.assignments.length >= mentor.maxActiveInstances) {
-      throw new ActionError("Mentor is at capacity.");
-    }
-    if (parsedInput.kickoffAt < new Date()) {
-      throw new ActionError("Kickoff must be in the future.");
-    }
+    const { projectInstanceId, mentorProfileId, kickoffAt } = parsedInput;
+    const actorUserId = ctx.session.user.id;
+    const now = new Date();
+    if (kickoffAt <= now) throw new ActionError("Kickoff must be in the future.");
 
     await db.$transaction(async (tx) => {
+      const { profile, activeRuns } = await lockMentor(tx, mentorProfileId);
+      await lockRun(tx, projectInstanceId);
+      const run = await tx.projectInstance.findUnique({
+        where: { id: projectInstanceId },
+        include: { project: true },
+      });
+      if (!run || run.status !== "PENDING_KICKOFF") {
+        throw new ActionError("Instance not found or already kicked off.");
+      }
+      const blocked = mentorBlocker({ mentor: profile, activeRuns, run });
+      if (blocked) throw new ActionError(blocked);
+      // Refund approval takes the same lock: a refund that is open or being processed must settle
+      // before the mentor starts work.
+      if (await hasOpenRefund(tx, run.orderItemId)) {
+        throw new ActionError(
+          "The learner has a refund open for this project. It must be decided before kickoff.",
+        );
+      }
       const kicked = await tx.projectInstance.updateMany({
-        where: { id: instance.id, status: "PENDING_KICKOFF" },
+        where: { id: run.id, status: "PENDING_KICKOFF" },
         data: {
           status: "IN_PROGRESS",
-          mentorKickoffAt: parsedInput.kickoffAt,
-          startedAt: new Date(),
-          dueAt: new Date(
-            parsedInput.kickoffAt.getTime() +
-              instance.project.durationWeeksMax * 7 * 86400_000,
-          ),
+          mentorKickoffAt: kickoffAt,
+          startedAt: now,
+          dueAt: new Date(kickoffAt.getTime() + run.project.durationWeeksMax * 7 * DAY_MS),
         },
       });
       if (kicked.count !== 1) throw new ActionError("Instance not found or already kicked off.");
-      // Read after the swap (which holds the instance row lock refund approval also takes): a
-      // refund that is open or being processed must settle before the mentor starts work.
-      if (instance.orderItemId) {
-        const openRefund = await tx.refund.findFirst({
-          where: {
-            orderItemId: instance.orderItemId,
-            status: { in: ["REQUESTED", "APPROVED", "PROCESSING"] },
-          },
-          select: { id: true },
-        });
-        if (openRefund) {
-          throw new ActionError(
-            "The learner has a refund open for this project. It must be decided before kickoff.",
-          );
-        }
-      }
-      // The fees agreed for this run are fixed now; a later rate change applies to later assignments.
-      const fees = await loadMentorFeeSnapshot(tx, instance.project).catch((err) => {
-        if (err instanceof MentorFeeRateMissingError) {
-          throw new ActionError(`${err.message}. Set it before assigning a mentor.`);
-        }
-        throw err;
+      await createPrimaryAssignment(tx, {
+        projectInstanceId: run.id,
+        mentorProfileId: profile.id,
+        project: run.project,
+        assignedById: actorUserId,
       });
-      await tx.mentorAssignment.create({
-        data: {
-          projectInstanceId: instance.id,
-          mentorProfileId: mentor.id,
-          role: "PRIMARY",
-          ...fees,
-          assignedById: ctx.session.user.id,
-        },
+      await writeAudit(tx, {
+        actorUserId,
+        actorKind: "ADMIN",
+        organizationId: run.organizationId,
+        action: "project.mentor.assigned",
+        entityType: "ProjectInstance",
+        entityId: run.id,
+        changes: [
+          { field: "mentorProfileId", before: null, after: profile.id },
+          { field: "status", before: "PENDING_KICKOFF", after: "IN_PROGRESS" },
+          { field: "mentorKickoffAt", before: null, after: kickoffAt.toISOString() },
+        ],
       });
       await tx.notification.createMany({
         data: [
           {
-            userId: instance.userId,
+            userId: run.userId,
             category: "PROJECT",
             title: "Your mentor is assigned 🚀",
-            body: `Kickoff for “${instance.project.title}” is ${parsedInput.kickoffAt.toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}. Refunds close at kickoff.`,
-            actionUrl: `/learn/projects/${instance.id}`,
+            body: `Kickoff for “${run.project.title}” is ${kickoffLabel(kickoffAt)}.${run.orderItemId ? " You can ask for a full refund until then." : ""}`,
+            actionUrl: `/learn/projects/${run.id}`,
           },
           {
-            userId: mentor.userId,
+            userId: profile.userId,
             category: "MENTOR",
             title: "New project assignment",
-            body: `You're the primary mentor for “${instance.project.title}”.`,
-            actionUrl: `/mentor/instances/${instance.id}`,
+            body: `You're the primary mentor for “${run.project.title}”.`,
+            actionUrl: `/mentor/instances/${run.id}`,
           },
         ],
       });
-    });
+    }, MENTOR_TX_OPTIONS);
 
+    revalidatePath("/admin/projects");
+    return { ok: true };
+  });
+
+/** Staff take a mentor off a run before a replacement is found. The learner's wait counts from now. */
+export const markMentorUnavailable = adminActionClient
+  .inputSchema(z.object({ projectInstanceId: z.uuid(), reason: mentorChangeReasonSchema }))
+  .action(async ({ parsedInput, ctx }) => {
+    const { projectInstanceId, reason } = parsedInput;
+    await db.$transaction(async (tx) => {
+      await lockRun(tx, projectInstanceId);
+      const current = await tx.mentorAssignment.findFirst({
+        where: { projectInstanceId, role: "PRIMARY", unassignedAt: null },
+        select: { mentorProfileId: true, projectInstance: { select: { status: true } } },
+      });
+      if (!current) throw new ActionError("This project has no mentor to take off.");
+      if (!isStartedRun(current.projectInstance.status)) throw new ActionError(RUN_NOT_STARTED);
+      const started = await startVacancy(tx, {
+        projectInstanceId,
+        mentorProfileId: current.mentorProfileId,
+        reason,
+        actorUserId: ctx.session.user.id,
+        now: new Date(),
+      });
+      if (!started) throw new ActionError("This project has no mentor to take off.");
+    }, MENTOR_TX_OPTIONS);
+    revalidatePath("/admin/projects");
+    return { ok: true };
+  });
+
+/**
+ * Staff put a new mentor on a run in progress, in place of the current one or after a vacancy. The
+ * old assignment, its completed reviews and the fees they paid stay as they are; open reviews move to
+ * the new mentor with a fresh target, and the due date moves by the days without a mentor.
+ */
+export const replaceMentor = adminActionClient
+  .inputSchema(
+    z.object({
+      projectInstanceId: z.uuid(),
+      mentorProfileId: z.uuid(),
+      /** Why the current mentor leaves. A mentor taken off earlier has theirs on record. */
+      reason: mentorChangeReasonSchema.optional(),
+      /** Only while the kickoff has not been held. Required once its time has passed. */
+      kickoffAt: z.coerce.date().optional(),
+    }),
+  )
+  .action(async ({ parsedInput, ctx }) => {
+    const { projectInstanceId, reason } = parsedInput;
+    const actorUserId = ctx.session.user.id;
+    const now = new Date();
+    if (parsedInput.kickoffAt && parsedInput.kickoffAt <= now) {
+      throw new ActionError("Kickoff must be in the future.");
+    }
+
+    await db.$transaction(async (tx) => {
+      const { profile, activeRuns } = await lockMentor(tx, parsedInput.mentorProfileId);
+      await lockRun(tx, projectInstanceId);
+      const run = await tx.projectInstance.findUnique({
+        where: { id: projectInstanceId },
+        include: {
+          project: true,
+          mentorAssignments: {
+            orderBy: { assignedAt: "desc" },
+            include: { mentorProfile: { select: { userId: true } } },
+          },
+        },
+      });
+      if (!run || !isStartedRun(run.status)) throw new ActionError(RUN_NOT_STARTED);
+      const primary = run.mentorAssignments.filter((a) => a.role === "PRIMARY");
+      const current = primary.find((a) => a.unassignedAt === null);
+      if (current?.mentorProfileId === profile.id) {
+        throw new ActionError("That mentor is already on this project.");
+      }
+      if (current && !reason) throw new ActionError("Say why the current mentor leaves.");
+      const blocked = mentorBlocker({ mentor: profile, activeRuns, run });
+      if (blocked) throw new ActionError(blocked);
+      if (await hasOpenRefund(tx, run.orderItemId)) {
+        throw new ActionError(
+          "The learner has a refund open for this project. It must be decided before a new mentor is assigned.",
+        );
+      }
+
+      const since = vacantSince(run) ?? now;
+      const kickoffNotHeld = run.mentorKickoffAt !== null && since < run.mentorKickoffAt;
+      if (!kickoffNotHeld && parsedInput.kickoffAt) {
+        throw new ActionError("The kickoff has already been held, so it can't be rescheduled.");
+      }
+      if (kickoffNotHeld && !parsedInput.kickoffAt && run.mentorKickoffAt! <= now) {
+        throw new ActionError("The kickoff was missed. Choose a new kickoff time.");
+      }
+      const newKickoffAt = parsedInput.kickoffAt ?? null;
+      const days = vacancyDays(since, now);
+      const dueAt = dueDateAfterReplacement({
+        dueAt: run.dueAt,
+        vacancyDays: days,
+        newKickoffAt,
+        durationWeeksMax: run.project.durationWeeksMax,
+      });
+
+      if (current) {
+        const closed = await tx.mentorAssignment.updateMany({
+          where: { id: current.id, unassignedAt: null },
+          data: { unassignedAt: now },
+        });
+        if (closed.count !== 1)
+          throw new ActionError("The mentor changed meanwhile. Reload and retry.");
+      }
+      const assignment = await createPrimaryAssignment(tx, {
+        projectInstanceId: run.id,
+        mentorProfileId: profile.id,
+        project: run.project,
+        assignedById: actorUserId,
+      });
+      const { reviewSlaHours } = await tx.projectTierSetting.findUniqueOrThrow({
+        where: { tier: run.project.tier },
+        select: { reviewSlaHours: true },
+      });
+      const moved = await tx.projectReview.updateMany({
+        where: {
+          projectInstanceId: run.id,
+          status: { in: OPEN_REVIEW_STATUSES },
+          kind: { not: "AI_FIRST_PASS" },
+        },
+        data: {
+          status: "PENDING",
+          reviewerId: profile.userId,
+          mentorAssignmentId: assignment.id,
+          turnaroundTargetAt: new Date(now.getTime() + reviewSlaHours * 3_600_000),
+        },
+      });
+      const updated = await tx.projectInstance.updateMany({
+        where: { id: run.id, status: run.status },
+        data: { dueAt, ...(newKickoffAt ? { mentorKickoffAt: newKickoffAt } : {}) },
+      });
+      if (updated.count !== 1)
+        throw new ActionError("The project changed meanwhile. Reload and retry.");
+
+      // Someone taken off earlier was told then.
+      const former = current ?? primary[0];
+      const learnerNotes = [
+        `A new mentor has taken over “${run.project.title}”.`,
+        ...(newKickoffAt ? [`Your kickoff is ${kickoffLabel(newKickoffAt)}.`] : []),
+        ...(dueAt && dueAt.getTime() !== run.dueAt?.getTime()
+          ? [`Your new due date is ${dateLabel(dueAt)}.`]
+          : []),
+      ];
+      await tx.notification.createMany({
+        data: [
+          {
+            userId: run.userId,
+            category: "PROJECT",
+            title: "You have a new mentor",
+            body: learnerNotes.join(" "),
+            actionUrl: `/learn/projects/${run.id}`,
+          },
+          {
+            userId: profile.userId,
+            category: "MENTOR",
+            title: "New project assignment",
+            body: `You're now the primary mentor for “${run.project.title}”.${moved.count > 0 ? ` Submissions waiting for your review: ${moved.count}.` : ""}`,
+            actionUrl: `/mentor/instances/${run.id}`,
+          },
+          ...(current
+            ? [
+                {
+                  userId: current.mentorProfile.userId,
+                  category: "MENTOR" as const,
+                  title: FORMER_MENTOR_TITLE,
+                  body: `“${run.project.title}” has moved to another mentor. ${FEES_STAY}`,
+                  actionUrl: "/mentor",
+                },
+              ]
+            : []),
+        ],
+      });
+      await writeAudit(tx, {
+        actorUserId,
+        actorKind: "ADMIN",
+        organizationId: run.organizationId,
+        action: "project.mentor.replaced",
+        entityType: "ProjectInstance",
+        entityId: run.id,
+        changes: [
+          { field: "mentorProfileId", before: former?.mentorProfileId ?? null, after: profile.id },
+          ...(current ? [{ field: "reason", after: reason }] : []),
+          { field: "daysWithoutMentor", after: String(days) },
+          {
+            field: "dueAt",
+            before: run.dueAt?.toISOString() ?? null,
+            after: dueAt?.toISOString() ?? null,
+          },
+          ...(newKickoffAt
+            ? [
+                {
+                  field: "mentorKickoffAt",
+                  before: run.mentorKickoffAt?.toISOString() ?? null,
+                  after: newKickoffAt.toISOString(),
+                },
+              ]
+            : []),
+        ],
+      });
+    }, MENTOR_TX_OPTIONS);
+
+    revalidatePath("/admin/projects");
+    return { ok: true };
+  });
+
+/**
+ * Staff end a run that has waited too long for a mentor and has nothing to refund (a licence, a
+ * programme, a staff grant, a line discounted to zero). A paid run is refunded instead.
+ */
+export const withdrawInstance = adminActionClient
+  .inputSchema(z.object({ projectInstanceId: z.uuid() }))
+  .action(async ({ parsedInput, ctx }) => {
+    const { projectInstanceId } = parsedInput;
+    const now = new Date();
+    await db.$transaction(async (tx) => {
+      await lockRun(tx, projectInstanceId);
+      const run = await tx.projectInstance.findUnique({
+        where: { id: projectInstanceId },
+        select: {
+          ...runStateSelect,
+          id: true,
+          userId: true,
+          organizationId: true,
+          orderItem: { select: { totalMinor: true } },
+          project: { select: { title: true } },
+        },
+      });
+      if (!run || !isStartedRun(run.status)) {
+        throw new ActionError("Only a project in progress can be withdrawn.");
+      }
+      if (run.orderItem && run.orderItem.totalMinor > 0n) {
+        throw new ActionError(
+          "The learner bought this project. Refund it instead of withdrawing it.",
+        );
+      }
+      if (!vacancyIsOverdue(vacantSince(run), now)) {
+        throw new ActionError(
+          `A project can be withdrawn only after ${MENTOR_VACANCY_REFUND_DAYS} days without a mentor.`,
+        );
+      }
+      const withdrawn = await tx.projectInstance.updateMany({
+        where: { id: run.id, status: run.status },
+        data: { status: "WITHDRAWN" },
+      });
+      if (withdrawn.count !== 1) {
+        throw new ActionError("The project changed meanwhile. Reload and retry.");
+      }
+      await endRunWork(tx, [run.id], now);
+      await tx.notification.create({
+        data: {
+          userId: run.userId,
+          category: "PROJECT",
+          title: "Your project has been withdrawn",
+          body: `“${run.project.title}” was withdrawn because we couldn't find a new mentor. Your other courses and projects are not affected.`,
+          actionUrl: `/learn/projects/${run.id}`,
+        },
+      });
+      await writeAudit(tx, {
+        actorUserId: ctx.session.user.id,
+        actorKind: "ADMIN",
+        organizationId: run.organizationId,
+        action: "project.withdrawn",
+        entityType: "ProjectInstance",
+        entityId: run.id,
+        changes: [
+          { field: "status", before: run.status, after: "WITHDRAWN" },
+          { field: "reason", after: "NO_MENTOR" },
+        ],
+      });
+    }, MENTOR_TX_OPTIONS);
     revalidatePath("/admin/projects");
     return { ok: true };
   });

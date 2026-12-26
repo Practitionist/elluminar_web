@@ -7,6 +7,7 @@ import { grantPeriodCredits } from "@/lib/commerce/subscriptions";
 import { db } from "@/lib/db";
 import { endLicensedAccess } from "@/lib/enterprise/licensed-access";
 import { revokeLapsedSubscriptionAccess } from "@/lib/learning/access-grants";
+import { remindAboutVacancies } from "@/lib/learning/vacancy-reminders";
 import { createRunReporter } from "@/lib/observability/throttled-capture";
 
 /** Audit rows about a count rather than one row. */
@@ -125,6 +126,11 @@ const STEPS: Record<string, Step> = {
     }
     failures.flush();
     return results;
+  },
+
+  /** Projects in progress without a mentor: staff are reminded, and the refund option is announced. */
+  async mentorVacancies(now) {
+    return remindAboutVacancies(now);
   },
 
   // Exports whose `after()` was cut short. Staleness is judged by last activity, so a
