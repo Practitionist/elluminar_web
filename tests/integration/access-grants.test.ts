@@ -487,7 +487,13 @@ describe("project refunds and final verdicts", () => {
     const ctx = await boughtProject();
     await db.orderItem.update({
       where: { id: ctx.item.id },
-      data: { discountMinor: 118_000n, taxMinor: 0n, totalMinor: 0n },
+      data: {
+        discountMinor: 118_000n,
+        taxMinor: 0n,
+        totalMinor: 0n,
+        platformFeeMinor: 0n,
+        sellerEarningsMinor: 0n,
+      },
     });
     actAs(ctx.learner);
     const result = await requestRefund({ orderItemId: ctx.item.id });

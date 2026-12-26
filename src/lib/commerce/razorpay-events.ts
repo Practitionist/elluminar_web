@@ -273,6 +273,8 @@ export async function retryFailedRazorpayEvents(now = new Date()) {
         {
           OR: [
             { status: "PROCESSING" },
+            // A null error is matched by name: in SQL, `NOT (error LIKE …)` is unknown for it.
+            { status: "FAILED", error: null },
             { status: "FAILED", NOT: { error: { startsWith: PERMANENT_PREFIX } } },
           ],
         },
