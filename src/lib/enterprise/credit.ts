@@ -4,15 +4,17 @@ import { db } from "@/lib/db";
 import { postLedgerTransaction } from "@/lib/commerce/ledger";
 import { ledgerKeys, poolRedemptionRecipe } from "@/lib/commerce/ledger-recipes";
 import { getPlatformSettings } from "@/lib/commerce/pricing";
-import { canAfford, computeConsumptionEconomics } from "@/lib/enterprise/credit-math";
+import { canAfford, computeConsumptionEconomics, poolFundsMinor } from "@/lib/enterprise/credit-math";
+import { capturedLicensePaymentsMinor } from "@/lib/enterprise/license-funding";
+import { grantCourseAccess } from "@/lib/learning/access-grants";
 import { Prisma } from "@/generated/prisma/client";
 
 export class RedemptionError extends Error {}
 
 /**
  * Credit-pool redemption — the flagged concurrency hot spot. One transaction:
- * FOR UPDATE lock on the license row → Σ consumption → balance check at the
- * current catalog price → consumption insert (uniques absorb double-submit)
+ * FOR UPDATE lock on the license row → Σ consumption against the money received for
+ * the pool (plus any allowance staff set) → balance check at the current catalog price → consumption insert (uniques absorb double-submit)
  * → enrollment/instance → ledger postings identical to a retail sale.
  */
 export async function redeemFromCreditPool(input: {
@@ -35,7 +37,7 @@ export async function redeemFromCreditPool(input: {
       license.kind !== "CREDIT_POOL" ||
       license.status !== "ACTIVE" ||
       license.startsAt > now ||
-      license.endsAt < now
+      license.endsAt <= now
     ) {
       throw new RedemptionError("This credit pool isn't active.");
     }
@@ -97,7 +99,11 @@ export async function redeemFromCreditPool(input: {
       _sum: { amountMinor: true },
     });
     const consumed = consumptions._sum.amountMinor ?? 0n;
-    if (!canAfford(license.contractValueMinor ?? 0n, consumed, grossMinor)) {
+    const funds = poolFundsMinor(
+      await capturedLicensePaymentsMinor(tx, license.id),
+      license.creditAllowanceMinor,
+    );
+    if (!canAfford(funds, consumed, grossMinor)) {
       throw new RedemptionError(
         "Insufficient pool balance for this item — contact your admin.",
       );
@@ -129,51 +135,15 @@ export async function redeemFromCreditPool(input: {
     let enrollmentId: string | null = null;
     let projectInstanceId: string | null = null;
     if (input.itemType === "COURSE") {
-      const existing = await tx.enrollment.findFirst({
-        where: { userId: input.userId, courseId: input.courseId!, cohortId: null },
+      // The licence's own grant, beside any the learner already holds: it ends with the licence and
+      // takes nothing else with it.
+      const enrollment = await grantCourseAccess(tx, {
+        userId: input.userId,
+        courseId: input.courseId!,
+        grant: { source: "ORG_LICENSE", orgLicenseId: license.id },
+        expiresAt: license.endsAt,
       });
-      const lastsThroughLicense =
-        existing &&
-        (existing.status === "ACTIVE" || existing.status === "COMPLETED") &&
-        (existing.expiresAt === null || existing.expiresAt >= license.endsAt);
-      if (existing && lastsThroughLicense) {
-        // Already enrolled for at least the licence window (e.g. a personal
-        // purchase) — keep it; a second redemption is stopped by the unique above.
-        enrollmentId = existing.id;
-      } else if (existing) {
-        // The one self-paced row ((user, course, cohort) is unique with NULLS NOT
-        // DISTINCT) is expired, revoked, or ends before the licence does: the
-        // pool pays for it, so it becomes this licence's grant. Compare-and-swap
-        // on what we read; progress and completion stay.
-        const granted = await tx.enrollment.updateMany({
-          where: { id: existing.id, status: existing.status, expiresAt: existing.expiresAt },
-          data: {
-            status: existing.completedAt ? "COMPLETED" : "ACTIVE",
-            source: "ORG_LICENSE",
-            orgLicenseId: license.id,
-            expiresAt: license.endsAt,
-            subscriptionId: null,
-            orderItemId: null,
-            activatedAt: now,
-          },
-        });
-        if (granted.count !== 1) {
-          throw new RedemptionError("Your enrollment changed while redeeming — please try again.");
-        }
-        enrollmentId = existing.id;
-      } else {
-        const enrollment = await tx.enrollment.create({
-          data: {
-            organizationId: sellerOrganizationId,
-            userId: input.userId,
-            courseId: input.courseId!,
-            source: "ORG_LICENSE",
-            orgLicenseId: license.id,
-            expiresAt: license.endsAt,
-          },
-        });
-        enrollmentId = enrollment.id;
-      }
+      enrollmentId = enrollment.id;
     } else {
       const instance = await tx.projectInstance.create({
         data: {
@@ -181,6 +151,7 @@ export async function redeemFromCreditPool(input: {
           projectId: input.projectId!,
           userId: input.userId,
           source: "ORG_LICENSE",
+          orgLicenseId: license.id,
           requestedMentorLevel: null,
         },
       });

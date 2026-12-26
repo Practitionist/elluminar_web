@@ -5,7 +5,7 @@ import { StatCard } from "@/components/dashboard/stat-card";
 import { Pill, type PillTone } from "@/components/shared";
 import { requireOrgTenant } from "@/lib/auth/session";
 import { db } from "@/lib/db";
-import { poolBalanceMinor } from "@/lib/enterprise/credit-math";
+import { licenseFundsMinor, poolBalanceMinor } from "@/lib/enterprise/credit-math";
 import { formatMoney } from "@/lib/money";
 import { parseUuidParam } from "@/lib/route-params";
 
@@ -49,6 +49,10 @@ export default async function LicenseDetailPage({
   });
   if (!license) notFound();
 
+  const funds = licenseFundsMinor({
+    ...license,
+    payments: license.payments.filter((p) => p.status === "CAPTURED"),
+  });
   const consumed = license.consumptions.reduce((s, c) => s + c.amountMinor, 0n);
 
   return (
@@ -84,8 +88,8 @@ export default async function LicenseDetailPage({
           <>
             <StatCard
               icon="earnings"
-              label="Pool"
-              value={formatMoney(license.contractValueMinor ?? 0n)}
+              label="Received"
+              value={formatMoney(funds)}
               tone="primary"
             />
             <StatCard
@@ -97,7 +101,7 @@ export default async function LicenseDetailPage({
             <StatCard
               icon="earnings"
               label="Balance"
-              value={formatMoney(poolBalanceMinor(license.contractValueMinor ?? 0n, consumed))}
+              value={formatMoney(poolBalanceMinor(funds, consumed))}
               tone="success"
             />
           </>

@@ -1,22 +1,27 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { z } from "zod";
 
 import { writeAudit } from "@/lib/audit";
-import { amountInputToMinor } from "@/lib/commerce/amounts";
 import { LISTED_WHERE } from "@/lib/catalog-visibility";
+import { amountInputToMinor } from "@/lib/commerce/amounts";
+import { chargeLine, issueTaxInvoice } from "@/lib/commerce/invoices";
 import { db } from "@/lib/db";
 import { postLedgerTransaction } from "@/lib/commerce/ledger";
 import { ledgerKeys, platformChargeRecipe } from "@/lib/commerce/ledger-recipes";
 import { getGstRateBps } from "@/lib/commerce/pricing";
+import { activateLicenseIfPaid } from "@/lib/enterprise/license-funding";
+import { endLicensedAccess } from "@/lib/enterprise/licensed-access";
 import { activateSeatsOnLicense } from "@/lib/enterprise/roster";
 import { isUniqueViolationOn } from "@/lib/prisma-error";
 import { ActionError, adminActionClient, orgActionClient } from "@/lib/safe-action";
 import {
+  activateLicenseSchema,
+  confirmLicenseValueSchema,
   createLicenseSchema,
   licenseIdInput,
   recordLicensePaymentSchema,
+  setCreditAllowanceSchema,
 } from "@/lib/validation/enterprise";
 
 const orgAdminClient = orgActionClient(["OWNER", "ADMIN"], { requireApproved: true });
@@ -31,9 +36,16 @@ async function activateWaitingSeats(licenseId: string) {
   );
 }
 
+/** The audit line of a licence becoming active, by payment or by override. */
+const ACTIVATED = { field: "status", before: "DRAFT", after: "ACTIVE" };
+
+/** Ending a licence or booking its payment takes more round trips than Prisma's 5 s default allows. */
+const LICENSE_TX_OPTIONS = { timeout: 15_000, maxWait: 5_000 };
+
 /**
- * Creates a license as DRAFT. Activation happens when the platform records
- * the contract payment (sales-led) or via the explicit admin activate action.
+ * Creates a license as DRAFT. The value entered here is the buyer's proposal. The licence
+ * activates when captured payments reach the value platform staff confirmed, or when staff
+ * override that with a reason.
  */
 export const createLicense = orgAdminClient
   .inputSchema(createLicenseSchema)
@@ -131,16 +143,13 @@ export const cancelLicense = orgAdminClient
         entityId: parsedInput.licenseId,
         changes: [{ field: "status", after: "CANCELLED" }],
       });
-      await tx.enrollment.updateMany({
-        where: { orgLicenseId: parsedInput.licenseId, status: "ACTIVE" },
-        data: { status: "EXPIRED", expiresAt: new Date() },
-      });
-    });
+      await endLicensedAccess(tx, { orgLicenseId: parsedInput.licenseId }, "LICENSE_ENDED");
+    }, LICENSE_TX_OPTIONS);
     revalidatePath(`/org/${ctx.tenant.slug}/licenses`);
     return { ok: true };
   });
 
-/** Platform admin: record the contract payment — activates a DRAFT license. */
+/** Platform admin: record a contract payment. A DRAFT licence activates once the confirmed value is paid. */
 export const recordLicensePayment = adminActionClient
   .inputSchema(recordLicensePaymentSchema)
   .action(async ({ parsedInput, ctx }) => {
@@ -157,14 +166,13 @@ export const recordLicensePayment = adminActionClient
     const ref = parsedInput.reference;
     const gstRateBps = await getGstRateBps();
 
-    await db.$transaction(async (tx) => {
+    const activated = await db.$transaction(async (tx) => {
       // First statement on purpose: it takes the licence's row lock, so a
       // cancellation racing this payment waits for it, and a licence already
-      // cancelled or expired takes no money. DRAFT activates; ACTIVE (a later
-      // instalment) stays ACTIVE.
+      // cancelled or expired takes no money.
       const open = await tx.orgLicense.updateMany({
         where: { id: license.id, status: { in: ["DRAFT", "ACTIVE"] }, ...APPROVED_ORG },
-        data: { status: "ACTIVE" },
+        data: { updatedAt: new Date() },
       });
       if (open.count !== 1) {
         throw new ActionError(
@@ -201,6 +209,24 @@ export const recordLicensePayment = adminActionClient
         createdById: ctx.session.user.id,
         memo: `Enterprise contract: ${license.organization.displayName} (${license.kind})`,
       });
+      await issueTaxInvoice(tx, {
+        target: { orgLicenseId: license.id },
+        paymentId: payment.id,
+        currency: license.currency,
+        buyer: {
+          name: license.organization.displayName,
+          gstin: license.organization.gstin,
+          stateCode: license.organization.stateCode ?? license.organization.gstin?.slice(0, 2) ?? null,
+        },
+        lines: [
+          chargeLine(
+            `Enterprise licence (${license.kind.toLowerCase().replace("_", " ")})`,
+            amountMinor,
+            gstRateBps,
+          ),
+        ],
+      });
+      const becameActive = await activateLicenseIfPaid(tx, license.id);
       await writeAudit(tx, {
         actorUserId: ctx.session.user.id,
         actorKind: "ADMIN",
@@ -210,45 +236,136 @@ export const recordLicensePayment = adminActionClient
         entityId: license.id,
         changes: [
           { field: "amountMinor", after: amountMinor.toString() },
-          { field: "reference", after: ref },
-          { field: "status", before: license.status, after: "ACTIVE" },
+          { field: "paymentId", after: payment.id },
+          ...(becameActive ? [ACTIVATED] : []),
+        ],
+      });
+      return becameActive;
+    }, LICENSE_TX_OPTIONS);
+    if (activated) await activateWaitingSeats(license.id);
+
+    revalidatePath("/admin/licenses");
+    return { ok: true, activated };
+  });
+
+/**
+ * Platform admin: state what the contract is worth. This, not the figure the buyer typed, is what
+ * captured payments must reach. Confirming a value already paid activates the licence.
+ */
+export const confirmLicenseValue = adminActionClient
+  .inputSchema(confirmLicenseValueSchema)
+  .action(async ({ parsedInput, ctx }) => {
+    const confirmedValueMinor = amountInputToMinor(parsedInput.valueRupees);
+    const activated = await db.$transaction(async (tx) => {
+      const before = await tx.orgLicense.findUnique({ where: { id: parsedInput.licenseId } });
+      const { count } = await tx.orgLicense.updateMany({
+        where: {
+          id: parsedInput.licenseId,
+          status: "DRAFT",
+          confirmedValueMinor: before?.confirmedValueMinor ?? null,
+        },
+        data: { confirmedValueMinor },
+      });
+      if (!before || count !== 1) throw new ActionError("License not found or no longer a draft.");
+      const becameActive = await activateLicenseIfPaid(tx, before.id);
+      await writeAudit(tx, {
+        actorUserId: ctx.session.user.id,
+        actorKind: "ADMIN",
+        organizationId: before.organizationId,
+        action: "license.value.confirmed",
+        entityType: "OrgLicense",
+        entityId: before.id,
+        changes: [
+          {
+            field: "confirmedValueMinor",
+            before: before.confirmedValueMinor?.toString(),
+            after: confirmedValueMinor.toString(),
+          },
+          ...(becameActive ? [ACTIVATED] : []),
+        ],
+      });
+      return becameActive;
+    });
+    if (activated) await activateWaitingSeats(parsedInput.licenseId);
+    revalidatePath("/admin/licenses");
+    return { ok: true, activated };
+  });
+
+/**
+ * Platform admin: how much a credit pool may spend on top of the money received for it, for example
+ * while a purchase order is being paid. Every other rupee a pool spends has been captured first.
+ */
+export const setLicenseCreditAllowance = adminActionClient
+  .inputSchema(setCreditAllowanceSchema)
+  .action(async ({ parsedInput, ctx }) => {
+    const creditAllowanceMinor = amountInputToMinor(parsedInput.allowanceRupees);
+    await db.$transaction(async (tx) => {
+      const before = await tx.orgLicense.findFirst({
+        where: { id: parsedInput.licenseId, kind: "CREDIT_POOL" },
+      });
+      const { count } = await tx.orgLicense.updateMany({
+        where: {
+          id: parsedInput.licenseId,
+          kind: "CREDIT_POOL",
+          status: { in: ["DRAFT", "ACTIVE"] },
+          creditAllowanceMinor: before?.creditAllowanceMinor,
+        },
+        data: { creditAllowanceMinor },
+      });
+      if (!before || count !== 1) throw new ActionError("Credit pool not found or already ended.");
+      await writeAudit(tx, {
+        actorUserId: ctx.session.user.id,
+        actorKind: "ADMIN",
+        organizationId: before.organizationId,
+        action: "license.credit_allowance.set",
+        entityType: "OrgLicense",
+        entityId: before.id,
+        changes: [
+          {
+            field: "creditAllowanceMinor",
+            before: before.creditAllowanceMinor.toString(),
+            after: creditAllowanceMinor.toString(),
+          },
+          { field: "reason", after: parsedInput.reason },
         ],
       });
     });
-    await activateWaitingSeats(license.id);
-
     revalidatePath("/admin/licenses");
     return { ok: true };
   });
 
-/** Platform admin: activate without payment (e.g. pilot/POC). */
+/** Platform admin: activate before the contract is paid (a pilot), with a recorded reason. */
 export const activateLicense = adminActionClient
-  .inputSchema(z.object({ licenseId: z.uuid() }))
+  .inputSchema(activateLicenseSchema)
   .action(async ({ parsedInput, ctx }) => {
     await db.$transaction(async (tx) => {
       // DRAFT is the only state a pilot activation starts from. An unconditional
       // write would also revive a CANCELLED or EXPIRED license.
-      const { count } = await tx.orgLicense.updateMany({
+      const [license] = await tx.orgLicense.updateManyAndReturn({
         where: { id: parsedInput.licenseId, status: "DRAFT", ...APPROVED_ORG },
-        data: { status: "ACTIVE" },
+        data: {
+          status: "ACTIVE",
+          activatedAt: new Date(),
+          activationOverrideReason: parsedInput.reason,
+        },
+        select: { id: true, organizationId: true },
       });
-      if (count !== 1) {
+      if (!license) {
         throw new ActionError(
           "License not found, no longer a draft, or its organisation isn't approved.",
         );
       }
-      const { organizationId } = await tx.orgLicense.findUniqueOrThrow({
-        where: { id: parsedInput.licenseId },
-        select: { organizationId: true },
-      });
       await writeAudit(tx, {
         actorUserId: ctx.session.user.id,
         actorKind: "ADMIN",
-        organizationId,
+        organizationId: license.organizationId,
         action: "license.activated_without_payment",
         entityType: "OrgLicense",
-        entityId: parsedInput.licenseId,
-        changes: [{ field: "status", before: "DRAFT", after: "ACTIVE" }],
+        entityId: license.id,
+        changes: [
+          ACTIVATED,
+          { field: "reason", after: parsedInput.reason },
+        ],
       });
     });
     await activateWaitingSeats(parsedInput.licenseId);
