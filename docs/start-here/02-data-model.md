@@ -147,6 +147,18 @@ cancelled or expires, `endLicensedAccess` (`src/lib/enterprise/licensed-access.t
 licence's grants and withdraws its unfinished runs, with their open reviews and booked calls.
 Finished runs and credentials stay.
 
+**A run without a mentor.** No column records a vacancy. A run is vacant when it has started, is not
+finished and has no open `PRIMARY` `MentorAssignment`; the vacancy began when the last one ended
+(`unassignedAt`). `vacantSince` in `src/lib/learning/project-runs.ts` is the only reader of that rule.
+Suspending a mentor ends their assignments on unfinished runs, so a suspended mentor never hides a
+vacancy. Why a mentor left is in the audit row of the run (`project.mentor.unassigned`,
+`project.mentor.replaced`).
+
+For example, Arjun reviews two of Meera's checkpoints and then stops answering on 1 March. Staff take
+him off that day and assign Tara on 4 March. Arjun's assignment ends on 1 March with his two reviews and
+fees unchanged, Tara's starts with the current fee rates, the review that was waiting becomes hers, and
+Meera's due date moves by three days.
+
 ## Reviews and verdicts
 
 - A review has a decision exactly when it is COMPLETED, and only one its kind allows: APPROVED or

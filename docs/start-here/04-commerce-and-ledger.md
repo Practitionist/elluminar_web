@@ -34,6 +34,9 @@ Every number in the worked example below is invented for illustration.
 | Enterprise licences, seats, credit pools | `src/actions/license.ts`, `src/actions/roster.ts`, `src/lib/enterprise/` |
 | Credit-pool redemption | `src/lib/enterprise/credit.ts` |
 | Mentor fee per completed review | `src/lib/commerce/mentor-fees.ts` |
+| Which projects can be bought yet | `src/lib/commerce/project-availability.ts` |
+| Project runs: refund rule, vacancies, locks | `src/lib/learning/project-runs.ts` |
+| Assigning, replacing and taking off a mentor | `src/actions/mentor.ts`, `src/lib/learning/mentor-assignments.ts` |
 | Payouts (manual) | `src/actions/ops.ts` |
 
 ## Money rules
@@ -241,6 +244,33 @@ row:
 The row lock taken by step 2 decides between the webhook and the browser: the second caller
 waits, sees the status has changed and gets zero rows. Both return success.
 
+**Projects that cannot be bought yet.** A project that needs a live defense (`hasDefense`: every
+Capstone and Flagship, and a Sprint that asks for one) is shown as "Coming soon", because nothing records
+a defense and its credential could never be issued. `isProjectComingSoon` is asked by every path that
+starts a run: adding to the cart, pricing and checkout, the credit pool, adding a programme item and the
+programme fan-out. Setting `LIVE_DEFENSE_AVAILABLE` to true in that module opens all of them. Runs that
+already exist carry on. A programme that already contains such a project still enrols its learners: they
+get everything else, and the person enrolling is told which project was left out. Enrolling them again
+once it is available fills it in. No path redeems a subscription credit for a project today.
+
+A project is priced at exactly the mentor level chosen. A level without an active price is refused at
+the cart and at checkout, never charged at the base price. A cart that already holds a project of either
+kind cannot check out until it is removed.
+
+**When a project can be refunded.** `projectRefundOption` decides, for the learner's button, for
+`requestRefund` and again at approval:
+
+1. Until the kickoff time passes. Assigning a mentor does not end it. If the kickoff time came while the
+   run had no mentor, the kickoff was not held and the refund stays open.
+2. After the kickoff, once the run has gone 7 days without a mentor, until a new one is assigned.
+
+Approval judges the request as of the moment it was made, so a learner who asked in time does not lose
+the refund while staff decide. While a request is open, no mentor can be assigned or replaced, no work can
+be handed in or reviewed and no verdict given. The refund is the full item; fees the mentor already
+earned stay paid, at the platform's cost. The run becomes REFUNDED and its open reviews and calls are
+cancelled. A run with nothing paid for it (a licence, a programme, a staff grant) has no refund: staff
+withdraw it after the same 7 days (`withdrawInstance`).
+
 **Refunds.** Whole items only. `requestRefund` always asks for the item's full `totalMinor`, and
 a partial unique index (`refunds_open_per_order_item_key`) allows one refund per order item in
 REQUESTED, APPROVED, PROCESSING or PROCESSED. PROCESSED is in the list on purpose: a refunded item has
@@ -312,6 +342,17 @@ for the project ([ADR 0019](../decisions/0019-mentor-fee-per-review.md)). `postM
 transaction that completes the review, at the rate copied to the assignment. Assigning a mentor fails
 with a message when a rate the project needs is missing: checkpoint and final always, and defense unless
 the project is a Sprint without one.
+
+**Who may mentor a run.** `mentorBlocker` refuses the learner, a mentor who is not ACTIVE, a level below
+the one the learner paid for, and a mentor at capacity. Capacity counts open assignments on unfinished
+runs, under the mentor's row lock, so two assignments cannot both take the last place. A replacement
+copies today's rates to a new assignment and leaves the old one, its completed reviews and its fees
+alone.
+
+**Final verdict.** `finalizeProjectInstance` locks the run first. A PASS needs the latest attempt of
+every checkpoint milestone approved and no review waiting; a FAIL cancels the reviews still waiting. A
+submission, a replacement or a refund request arriving at the same moment either came first and counts,
+or waits for the lock and is refused.
 
 **Recovery.** A sweeper (`/api/cron/sweep`) retries failed webhook events, finishes refunds left
 in PROCESSING, and asks Razorpay about orders about to expire
