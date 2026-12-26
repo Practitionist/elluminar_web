@@ -96,6 +96,10 @@ pull request's deploy preview (the `qa-preview` agent in `.claude/agents/`), not
   id and changes nothing; a non-member gets the same answer as a missing tenant; a suspended
   tenant can do nothing; an applicant may draft but not mint coupons; a tenant coupon never
   discounts another tenant's line.
+- **Files** (`uploads.test.ts`): a learner's submission, a course resource and a server-written
+  report are accepted by the database and end linked and READY; a storage fault leaves no READY row.
+  Only the calls to storage are faked. A row that the database refuses is invisible to a unit test
+  with a mocked database, so every new writer to a table with a CHECK needs a case here.
 - **Schema** (`schema.test.ts`): every `public` table has row-level security; invoice series
   exist without the seed; one payment row per provider order; concurrent payouts cannot
   overdraw.

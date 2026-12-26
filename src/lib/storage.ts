@@ -12,6 +12,7 @@ import {
   sameMediaType,
 } from "@/lib/learning/uploads";
 import { isForeignKeyViolation } from "@/lib/prisma-error";
+import { uuidv7 } from "@/lib/uuid";
 
 /**
  * Supabase Storage for non-video files (images, documents, submissions,
@@ -41,7 +42,11 @@ function storageClient() {
   });
 }
 
-/** Creates a MediaAsset row + a signed upload URL the browser PUTs to directly. */
+/**
+ * Creates a MediaAsset row and a signed upload URL the browser PUTs to directly. The address is
+ * signed first, so a storage fault leaves no row. The row names its object from the start: the
+ * database refuses a SUPABASE asset without a path (`media_assets_storage_location`).
+ */
 export async function createMediaUpload(input: {
   organizationId?: string;
   uploadedById: string;
@@ -51,21 +56,8 @@ export async function createMediaUpload(input: {
   sizeBytes: number;
   kind: "IMAGE" | "DOCUMENT" | "VIDEO_SOURCE" | "ARCHIVE" | "CERT_PDF" | "OTHER";
 }) {
-  const asset = await db.mediaAsset.create({
-    data: {
-      organizationId: input.organizationId,
-      uploadedById: input.uploadedById,
-      storage: "SUPABASE",
-      bucket: input.bucket,
-      filename: displayFilename(input.filename),
-      mime: input.mime,
-      sizeBytes: BigInt(input.sizeBytes),
-      kind: input.kind,
-      status: "UPLOADING",
-    },
-  });
-  const path = `${input.organizationId ?? "user"}/${asset.id}/${objectNameFor(input.filename)}`;
-
+  const id = uuidv7();
+  const path = `${input.organizationId ?? "user"}/${id}/${objectNameFor(input.filename)}`;
   const { data, error } = await storageClient()
     .storage.from(input.bucket)
     .createSignedUploadUrl(path);
@@ -74,8 +66,22 @@ export async function createMediaUpload(input: {
     throw new Error(`Storage presign failed: ${error.message}`);
   }
 
-  await db.mediaAsset.update({ where: { id: asset.id }, data: { path } });
-  return { assetId: asset.id, path, uploadUrl: data.signedUrl, token: data.token };
+  await db.mediaAsset.create({
+    data: {
+      id,
+      organizationId: input.organizationId,
+      uploadedById: input.uploadedById,
+      storage: "SUPABASE",
+      bucket: input.bucket,
+      path,
+      filename: displayFilename(input.filename),
+      mime: input.mime,
+      sizeBytes: BigInt(input.sizeBytes),
+      kind: input.kind,
+      status: "UPLOADING",
+    },
+  });
+  return { assetId: id, path, uploadUrl: data.signedUrl, token: data.token };
 }
 
 export type UploadCompletion =
@@ -223,7 +229,10 @@ export async function getSignedReadUrl(assetId: string, expiresInSeconds = 60 * 
   return data.signedUrl;
 }
 
-/** Server-side upload (generated PDFs: certificates, invoices, statements). */
+/**
+ * Server-side upload (generated PDFs: certificates, invoices, statements). The row is written
+ * first, so a stored object always has one, and is READY only once the object is stored.
+ */
 export async function uploadBufferAsAsset(input: {
   organizationId?: string;
   bucket: (typeof STORAGE_BUCKETS)[keyof typeof STORAGE_BUCKETS];
@@ -232,11 +241,15 @@ export async function uploadBufferAsAsset(input: {
   buffer: Buffer | Uint8Array;
   kind: "CERT_PDF" | "DOCUMENT" | "OTHER";
 }) {
-  const asset = await db.mediaAsset.create({
+  const id = uuidv7();
+  const path = `${input.organizationId ?? "platform"}/${id}/${objectNameFor(input.filename)}`;
+  await db.mediaAsset.create({
     data: {
+      id,
       organizationId: input.organizationId,
       storage: "SUPABASE",
       bucket: input.bucket,
+      path,
       filename: displayFilename(input.filename),
       mime: input.mime,
       sizeBytes: BigInt(input.buffer.byteLength),
@@ -244,17 +257,14 @@ export async function uploadBufferAsAsset(input: {
       status: "UPLOADING",
     },
   });
-  const path = `${input.organizationId ?? "platform"}/${asset.id}/${objectNameFor(input.filename)}`;
   const { error } = await storageClient()
     .storage.from(input.bucket)
     .upload(path, input.buffer, { contentType: input.mime, upsert: true });
   if (error) {
     Sentry.captureException(error, { tags: { vendor: "supabase-storage" } });
+    await db.mediaAsset.update({ where: { id }, data: { status: "FAILED" } });
     throw new Error(`Storage upload failed: ${error.message}`);
   }
 
-  return db.mediaAsset.update({
-    where: { id: asset.id },
-    data: { path, status: "READY" },
-  });
+  return db.mediaAsset.update({ where: { id }, data: { status: "READY" } });
 }

@@ -18,6 +18,7 @@ const bucket = vi.hoisted(() => ({
   getPublicUrl: vi.fn(),
   info: vi.fn(),
   remove: vi.fn(),
+  upload: vi.fn(),
 }));
 
 vi.mock("@/lib/db", () => ({ db }));
@@ -28,7 +29,12 @@ vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 vi.mock("@supabase/supabase-js", () => ({ createClient: () => ({ storage: { from: () => bucket } }) }));
 
 import { displayFilename, objectNameFor } from "@/lib/learning/uploads";
-import { completeMediaUpload, createMediaUpload, getSignedReadUrl } from "@/lib/storage";
+import {
+  completeMediaUpload,
+  createMediaUpload,
+  getSignedReadUrl,
+  uploadBufferAsAsset,
+} from "@/lib/storage";
 
 const CALLER = { assetId: "a1", uploadedById: "u1", bucket: "submissions" };
 
@@ -55,6 +61,7 @@ beforeEach(() => {
   });
   bucket.info.mockResolvedValue({ data: { size: 1000, contentType: "application/pdf" }, error: null });
   bucket.remove.mockResolvedValue({ error: null });
+  bucket.upload.mockResolvedValue({ error: null });
   bucket.createSignedUrl.mockResolvedValue({ data: { signedUrl: "https://signed" }, error: null });
   bucket.createSignedUploadUrl.mockResolvedValue({ data: { signedUrl: "https://put", token: "t" }, error: null });
 });
@@ -126,7 +133,6 @@ describe("file names", () => {
   });
 
   it("puts only the safe name in the object path", async () => {
-    db.mediaAsset.create.mockResolvedValue({ id: "a9" });
     const upload = await createMediaUpload({
       organizationId: "org",
       uploadedById: "u1",
@@ -136,7 +142,41 @@ describe("file names", () => {
       sizeBytes: 1,
       kind: "DOCUMENT",
     });
-    expect(upload.path).toBe("org/a9/file.pdf");
+    expect(upload.path).toBe(`org/${upload.assetId}/file.pdf`);
+  });
+});
+
+describe("the row of a new upload", () => {
+  const input = {
+    organizationId: "org",
+    bucket: "submissions" as const,
+    filename: "report.csv",
+    mime: "text/csv",
+    kind: "DOCUMENT" as const,
+  };
+  const fromBrowser = () => createMediaUpload({ ...input, uploadedById: "u1", sizeBytes: 3 });
+  const fromServer = () => uploadBufferAsAsset({ ...input, buffer: Buffer.from("a,b") });
+
+  it("names its stored object from the first write", async () => {
+    await fromBrowser();
+    await fromServer();
+    for (const [{ data }] of db.mediaAsset.create.mock.calls) {
+      expect(data).toMatchObject({ bucket: "submissions", path: `org/${data.id}/report.csv`, status: "UPLOADING" });
+    }
+    expect(bucket.createSignedUploadUrl).toHaveBeenCalledWith(db.mediaAsset.create.mock.calls[0]![0].data.path);
+    expect(bucket.upload.mock.calls[0]![0]).toBe(db.mediaAsset.create.mock.calls[1]![0].data.path);
+  });
+
+  it("is not written when the address cannot be signed", async () => {
+    bucket.createSignedUploadUrl.mockResolvedValue({ data: null, error: { message: "down" } });
+    await expect(fromBrowser()).rejects.toThrow("Storage presign failed");
+    expect(db.mediaAsset.create).not.toHaveBeenCalled();
+  });
+
+  it("ends FAILED, never READY, when the server's upload fails", async () => {
+    bucket.upload.mockResolvedValue({ error: { message: "down" } });
+    await expect(fromServer()).rejects.toThrow("Storage upload failed");
+    expect(db.mediaAsset.update.mock.calls.map(([c]) => c.data)).toEqual([{ status: "FAILED" }]);
   });
 });
 
