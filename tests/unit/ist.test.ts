@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest";
 import {
   formatIstDate,
   formatIstDateTime,
+  istDay,
+  istDayStart,
   parseIstDateTime,
   parseIstDayEnd,
   parseIstDayStart,
@@ -15,6 +17,15 @@ describe("Indian dates and times", () => {
   it("are printed in Indian time, and a time says so", () => {
     expect(formatIstDate(late)).toBe("12 Jan 2027");
     expect(formatIstDateTime(late)).toMatch(/^12 Jan 2027, 1:30\sam IST$/i);
+  });
+});
+
+describe("Indian days", () => {
+  it("change at midnight in India, whatever the server's zone", () => {
+    const midnight = new Date("2027-01-11T18:30:00Z");
+    expect(istDay(midnight) - istDay(new Date(midnight.getTime() - 1))).toBe(1);
+    expect(istDayStart(istDay(midnight))).toEqual(midnight);
+    expect(istDayStart(istDay(midnight), 9).toISOString()).toBe("2027-01-12T03:30:00.000Z");
   });
 });
 

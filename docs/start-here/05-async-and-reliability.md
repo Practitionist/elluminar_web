@@ -92,7 +92,8 @@ together with the access and unfinished project runs it paid for. It reminds sta
 whose reply is due within three days (`remindAboutDisputes`). It tells staff, weekly, when
 the year's sales near the GST registration limit (`src/lib/commerce/turnover.ts`). It looks for projects in progress
 without a mentor (`src/lib/learning/vacancy-reminders.ts`): staff get one in-app reminder a day, and a
-learner who paid is told once when the refund option opens after 7 days. It issues the credential of any
+learner who paid is told once when the refund option opens after 7 days. It looks at due dates
+(`src/lib/learning/due-date-reminders.ts`), see "Due dates" below. It issues the credential of any
 project that passed without one (`src/lib/credentials/retry.ts`), and tells staff when one is still missing
 after a day. Before that it grades timed quiz attempts that ran out and were never opened again, on the
 answers saved (`src/lib/learning/quiz-attempts.ts`); opening the course or the quiz does the same at once. Last, it retries stuck report
@@ -142,8 +143,8 @@ is logged and swallowed: it never undoes the purchase.
 
 ## Reminder email
 
-Two reminders exist: a live class, 45 to 75 minutes before it starts, to every learner with live access
-to the cohort; and a project kickoff, a day before, to the learner and the mentor. They link to our own
+These reminders exist: a live class, 45 to 75 minutes before it starts, to every learner with live access
+to the cohort; a project kickoff, a day before, to the learner and the mentor; and due dates, listed under "Due dates". They link to our own
 page, which checks access, never to the meeting. The mentor's says when the kickoff has no meeting link, and
 the daily maintenance run tells staff about such kickoffs in the next 2 days.
 
@@ -171,6 +172,26 @@ Resend remembers a key for 24 hours, and a CHECK keeps every attempt inside 24 h
 second email. The exceptions: if the recipient's address, our sender address or the mail template changes
 between an attempt that timed out and its retry, the key differs and both may arrive. A class cancelled in
 the instant between the check and the send is still announced.
+
+## Due dates
+
+The rules are in [ADR 0024](../decisions/0024-due-dates.md). In-app notices come from the daily job, at 5:30 am
+IST. Email comes from the sweep, from 9 am until midnight IST of the day it is for.
+
+| Who | When | In the app | Email |
+|---|---|---|---|
+| Student | 7 days before the due date | Yes | No |
+| Student | The day before | Yes | Yes |
+| Student | The day after, with work still missing | Yes | Yes |
+| Mentor | Work is handed in, or every step is done | Yes, at once | No |
+| Mentor | The day before a review is due (2 days after the hand-in) | Yes | Yes |
+| Staff | Daily, while a review or a project is late | One notice for all | No |
+
+A notice is sent once: it names the date, so only a date that moved makes a new one. None is sent while the student
+waits for a review, during a refund request, without a mentor or while a kickoff is owed. The day-after notice is caught up
+for a week, the first one until two days before the date.
+
+## Limits of reminder email
 
 **Daily limit.** Resend's free plan sends 100 emails a UTC day. The outbox uses at most
 `DAILY_EMAIL_LIMIT` less `DIRECT_MAIL_RESERVE`; the rest is for sign-up, password and receipt mail, which

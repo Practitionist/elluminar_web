@@ -6,9 +6,10 @@ import { ledgerAccountBalances } from "@/lib/commerce/ledger";
 import { hasConsent } from "@/lib/consent";
 import { MENTOR_NAME_NOTICE } from "@/lib/consent/notices";
 import { db } from "@/lib/db";
-import { formatIstDateTime } from "@/lib/ist";
+import { formatIstDate } from "@/lib/ist";
+import { loadOwedReviews, reviewDaysLate } from "@/lib/learning/due-dates";
 import { kickoffState } from "@/lib/learning/kickoff-call";
-import { isStartedRun, isUnfinishedRun } from "@/lib/learning/project-runs";
+import { isPastDue, isStartedRun, isUnfinishedRun } from "@/lib/learning/project-runs";
 import { formatMoney } from "@/lib/money";
 
 import { MentorNameChoice } from "./mentor-name-choice";
@@ -70,25 +71,8 @@ export default async function MentorDashboardPage() {
   }
 
   const nameShown = await hasConsent({ userId: profile.userId, purpose: "MENTOR_NAME_PUBLIC" });
-  const pendingReviews = await db.projectReview.findMany({
-    where: {
-      status: { in: ["PENDING", "IN_PROGRESS"] },
-      projectInstance: {
-        mentorAssignments: {
-          some: { mentorProfileId: profile.id, unassignedAt: null },
-        },
-      },
-    },
-    orderBy: { turnaroundTargetAt: "asc" },
-    include: {
-      projectInstance: {
-        include: {
-          project: { select: { title: true } },
-          user: { select: { name: true } },
-        },
-      },
-    },
-  });
+  const now = new Date();
+  const owed = await loadOwedReviews(now, { mentorUserId: profile.userId });
 
   const earningsAccount = profile.ledgerAccounts.find(
     (a) => a.kind === "EARNINGS_PAYABLE" && a.currency === "INR",
@@ -123,35 +107,36 @@ export default async function MentorDashboardPage() {
       </div>
 
       <section>
-        <h2 className="mb-3 text-base font-extrabold">Reviews waiting on you</h2>
-        {pendingReviews.length === 0 ? (
+        <h2 className="text-base font-extrabold">Reviews waiting on you</h2>
+        <p className="mb-3 mt-1 text-sm text-muted-foreground">
+          The one due first is at the top. Each is due 3 days after the work came in. After that the
+          student&apos;s due date moves by the days they wait.
+        </p>
+        {owed.length === 0 ? (
           <div className="rounded-2xl border border-border bg-card px-6 py-8 text-center text-sm text-muted-foreground">
             All caught up 🎉
           </div>
         ) : (
           <div className="space-y-2.5">
-            {pendingReviews.map((r) => {
-              const overdue =
-                r.turnaroundTargetAt && r.turnaroundTargetAt < new Date();
+            {owed.map((r) => {
+              const late = reviewDaysLate(r.dueAt, now) > 0;
               return (
                 <Link
-                  key={r.id}
+                  key={r.projectInstanceId}
                   href={`/mentor/instances/${r.projectInstanceId}`}
                   className="flex items-center justify-between gap-3 rounded-2xl border border-border bg-card px-5 py-4 text-sm transition-colors hover:border-primary/40"
                 >
                   <div>
                     <span className="font-extrabold">
-                      {r.projectInstance.project.title}
+                      {r.title}
                     </span>
                     <span className="text-muted-foreground">
                       {" "}
-                      · {r.projectInstance.user.name}
+                      · {r.student.name} · {r.what}
                     </span>
                   </div>
-                  <Pill tone={overdue ? "destructive" : "distinction"}>
-                    {r.turnaroundTargetAt
-                      ? `⏱ ${formatIstDateTime(r.turnaroundTargetAt)}`
-                      : "no target date"}
+                  <Pill tone={late ? "destructive" : "distinction"}>
+                    {late ? "late, was due" : "due"} {formatIstDate(r.dueAt)}
                   </Pill>
                 </Link>
               );
@@ -194,6 +179,9 @@ export default async function MentorDashboardPage() {
                 </div>
                 <p className="mt-0.5 text-xs text-muted-foreground">
                   Student: {a.projectInstance.user.name}
+                  {a.projectInstance.dueAt && isStartedRun(a.projectInstance.status)
+                    ? ` · ${isPastDue(a.projectInstance.dueAt, now) ? "past its due date," : "due"} ${formatIstDate(a.projectInstance.dueAt)}`
+                    : ""}
                 </p>
               </Link>
             ))}

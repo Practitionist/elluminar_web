@@ -49,9 +49,9 @@ async function seedPlatformSettings(c: SeedCommercials) {
   await db.platformSettings.upsert({ where: { id: 1 }, update: data, create: { id: 1, ...data } });
 
   const tiers = [
-    { tier: "SPRINT", reviewSlaHours: 48 },
+    { tier: "SPRINT", reviewSlaHours: 72 },
     { tier: "CAPSTONE", reviewSlaHours: 72 },
-    { tier: "FLAGSHIP", reviewSlaHours: 48 },
+    { tier: "FLAGSHIP", reviewSlaHours: 72 },
   ] as const;
   for (const t of tiers) {
     const row = { reviewSlaHours: t.reviewSlaHours };

@@ -1,0 +1,175 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { z } from "zod";
+
+import type { Prisma } from "@/generated/prisma/client";
+import { writeAudit } from "@/lib/audit";
+import { db } from "@/lib/db";
+import { formatIstDate } from "@/lib/ist";
+import { appealBeingMarked } from "@/lib/learning/appeals";
+import {
+  addDays,
+  DUE_DATE_EXTENDED,
+  DUE_DATE_SET_BY_STAFF,
+  EXTENSION_DAYS,
+  extensionBlocker,
+} from "@/lib/learning/due-dates";
+import {
+  hasOpenRefund,
+  isStartedRun,
+  lockRun,
+  runStateSelect,
+  vacantSince,
+  workNotOpenReason,
+} from "@/lib/learning/project-runs";
+import { isStepDone, loadRunSteps } from "@/lib/learning/review-rounds";
+import { ActionError, adminActionClient, ownerActionClient } from "@/lib/safe-action";
+
+const CHANGED = "The project changed meanwhile. Reload and retry.";
+
+const select = {
+  ...runStateSelect,
+  id: true,
+  userId: true,
+  organizationId: true,
+  projectId: true,
+  stepsVersion: true,
+  orderItemId: true,
+  dueAt: true,
+  dueDateExtendedAt: true,
+  project: { select: { title: true } },
+  mentorAssignments: {
+    select: {
+      role: true,
+      unassignedAt: true,
+      mentorProfile: { select: { userId: true } },
+    },
+  },
+} satisfies Prisma.ProjectInstanceSelect;
+
+function refresh(projectInstanceId: string) {
+  revalidatePath("/admin/projects");
+  revalidatePath(`/learn/projects/${projectInstanceId}`);
+  revalidatePath(`/mentor/instances/${projectInstanceId}`);
+}
+
+/** A student adds 14 days to the due date, once per project. It changes nothing about refunds. */
+export const extendDueDate = ownerActionClient
+  .inputSchema(z.object({ projectInstanceId: z.uuid() }))
+  .action(async ({ parsedInput, ctx }) => {
+    const { projectInstanceId } = parsedInput;
+    const userId = ctx.session.user.id;
+    const now = new Date();
+    const newDueAt = await db.$transaction(async (tx) => {
+      await lockRun(tx, projectInstanceId);
+      const run = await tx.projectInstance.findFirst({
+        where: { id: projectInstanceId, userId },
+        select,
+      });
+      if (!run) throw new ActionError("Project not found.");
+      const steps = await loadRunSteps(tx, run);
+      const blocked = extensionBlocker(
+        {
+          ...run,
+          notOpen: workNotOpenReason(run, now),
+          vacant: vacantSince(run) !== null,
+          refundOpen: await hasOpenRefund(tx, run.orderItemId),
+          markedAgain: (await appealBeingMarked(tx, run.id)) !== null,
+          allDone: steps.every(isStepDone),
+        },
+        now,
+      );
+      if (blocked || !run.dueAt) throw new ActionError(blocked ?? CHANGED);
+      const dueAt = addDays(run.dueAt, EXTENSION_DAYS);
+      const extended = await tx.projectInstance.updateMany({
+        where: { id: run.id, userId, status: run.status, dueDateExtendedAt: null, dueAt: run.dueAt },
+        data: { dueAt, dueDateExtendedAt: now },
+      });
+      if (extended.count !== 1) throw new ActionError(CHANGED);
+      const mentor = run.mentorAssignments.find((a) => a.role === "PRIMARY" && !a.unassignedAt);
+      if (mentor) {
+        await tx.notification.create({
+          data: {
+            userId: mentor.mentorProfile.userId,
+            category: "MENTOR",
+            title: "A student took more time",
+            body: `“${run.project.title}” is now due on ${formatIstDate(dueAt)}. The student used their one extension.`,
+            actionUrl: `/mentor/instances/${run.id}`,
+          },
+        });
+      }
+      await writeAudit(tx, {
+        actorUserId: userId,
+        actorKind: "USER",
+        organizationId: run.organizationId,
+        action: DUE_DATE_EXTENDED,
+        entityType: "ProjectInstance",
+        entityId: run.id,
+        changes: [
+          { field: "dueAt", before: run.dueAt.toISOString(), after: dueAt.toISOString() },
+        ],
+      });
+      return dueAt;
+    });
+    refresh(projectInstanceId);
+    return { dueOn: formatIstDate(newDueAt) };
+  });
+
+/** Staff add days, counted from the due date or, once it has passed, from today. */
+export const addProjectTime = adminActionClient
+  .inputSchema(
+    z.object({
+      projectInstanceId: z.uuid(),
+      days: z.number().int().min(1).max(90),
+      /** The due date staff saw, so two clicks add the days once. */
+      dueAt: z.coerce.date(),
+    }),
+  )
+  .action(async ({ parsedInput, ctx }) => {
+    const { projectInstanceId, days } = parsedInput;
+    const now = new Date();
+    await db.$transaction(async (tx) => {
+      await lockRun(tx, projectInstanceId);
+      const run = await tx.projectInstance.findUnique({ where: { id: projectInstanceId }, select });
+      if (!run?.dueAt || !isStartedRun(run.status)) {
+        throw new ActionError("Only a project in progress can get more time.");
+      }
+      if (run.dueAt.getTime() !== parsedInput.dueAt.getTime()) {
+        throw new ActionError("The due date changed meanwhile. Reload the page.");
+      }
+      if (await hasOpenRefund(tx, run.orderItemId)) {
+        throw new ActionError("The student has a refund open for this project. Decide it first.");
+      }
+      const notOpen = workNotOpenReason(run, now);
+      if (notOpen) throw new ActionError(notOpen);
+      const dueAt = addDays(run.dueAt > now ? run.dueAt : now, days);
+      const moved = await tx.projectInstance.updateMany({
+        where: { id: run.id, status: run.status, dueAt: run.dueAt },
+        data: { dueAt },
+      });
+      if (moved.count !== 1) throw new ActionError(CHANGED);
+      await tx.notification.create({
+        data: {
+          userId: run.userId,
+          category: "PROJECT",
+          title: "You have more time",
+          body: `Our team gave you more time for “${run.project.title}”. It is now due on ${formatIstDate(dueAt)}.`,
+          actionUrl: `/learn/projects/${run.id}`,
+        },
+      });
+      await writeAudit(tx, {
+        actorUserId: ctx.session.user.id,
+        actorKind: "ADMIN",
+        organizationId: run.organizationId,
+        action: DUE_DATE_SET_BY_STAFF,
+        entityType: "ProjectInstance",
+        entityId: run.id,
+        changes: [
+          { field: "dueAt", before: run.dueAt.toISOString(), after: dueAt.toISOString() },
+        ],
+      });
+    });
+    refresh(projectInstanceId);
+    return { ok: true };
+  });

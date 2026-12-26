@@ -132,8 +132,8 @@ export function ReplaceMentorDialog({
             </div>
           )}
           <p className="text-muted-foreground text-xs">
-            Waiting reviews move to the new mentor with a fresh target, and the due date moves by
-            the days without a mentor. Completed reviews and their fees stay as they are.
+            Waiting reviews move to the new mentor, who gets 3 days, and the due date moves by the
+            days without a mentor and the days a review was late. Completed reviews and their fees stay as they are.
           </p>
           <Button type="submit" disabled={isPending} className="w-full">
             {isPending ? "Saving…" : "Assign"}

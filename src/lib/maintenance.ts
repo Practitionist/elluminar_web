@@ -11,6 +11,7 @@ import { db } from "@/lib/db";
 import { purgeOutbox } from "@/lib/email/outbox";
 import { endLicensedAccess } from "@/lib/enterprise/licensed-access";
 import { revokeLapsedSubscriptionAccess } from "@/lib/learning/access-grants";
+import { remindAboutDueDates } from "@/lib/learning/due-date-reminders";
 import { finalizeExpiredQuizAttempts } from "@/lib/learning/quiz-attempts";
 import { remindAboutKickoffLinks } from "@/lib/learning/kickoff-call";
 import { remindAboutVacancies } from "@/lib/learning/vacancy-reminders";
@@ -157,6 +158,11 @@ const STEPS: Record<string, Step> = {
   /** Kickoffs in the next days that nobody could join: staff are reminded. */
   async kickoffLinks(now) {
     return remindAboutKickoffLinks(now);
+  },
+
+  /** Projects and reviews that are due soon or late: the student, the mentor and staff are told. */
+  async dueDates(now) {
+    return remindAboutDueDates(now);
   },
 
   /** Timed quiz attempts that ran out and were never opened again: graded on what was saved. */

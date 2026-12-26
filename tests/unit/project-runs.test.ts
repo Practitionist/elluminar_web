@@ -167,7 +167,11 @@ describe("when work can be handed in and judged", () => {
     );
     expect(failNotAllowedReason({ dueAt: null, stepsLeft }, before)).toContain("Load test");
     expect(failNotAllowedReason({ dueAt: kickoff, stepsLeft: [] }, before)).toBeNull();
-    expect(failNotAllowedReason({ dueAt: kickoff, stepsLeft }, kickoff)).toBeNull();
+    // The student is shown a day, so the whole day is theirs: until midnight in India.
+    const midnight = new Date("2027-01-12T18:30:00Z");
+    const lastMoment = new Date(midnight.getTime() - 1);
+    expect(failNotAllowedReason({ dueAt: kickoff, stepsLeft }, lastMoment)).toContain("Load test");
+    expect(failNotAllowedReason({ dueAt: kickoff, stepsLeft }, midnight)).toBeNull();
   });
 
   it("closes again after the mentor missed the kickoff, until a new one is held", () => {

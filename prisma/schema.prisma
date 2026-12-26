@@ -1206,6 +1206,10 @@ model ProjectInstance {
   studentMissedKickoffAt DateTime?             @map("student_missed_kickoff_at") @db.Timestamptz(3)
   startedAt              DateTime?             @map("started_at") @db.Timestamptz(3)
   dueAt                  DateTime?             @map("due_at") @db.Timestamptz(3)
+  /// When the student took their one extension.
+  dueDateExtendedAt      DateTime?             @map("due_date_extended_at") @db.Timestamptz(3)
+  /// When the final marking is due. Null while the student has work left, a review is open or there is no mentor.
+  finalMarkingDueAt      DateTime?             @map("final_marking_due_at") @db.Timestamptz(3)
   completedAt            DateTime?             @map("completed_at") @db.Timestamptz(3)
   finalScoreBps          Int?                  @map("final_score_bps")
   repoUrl                String?               @map("repo_url")
@@ -1229,6 +1233,7 @@ model ProjectInstance {
   @@unique([userId, id])
   @@index([projectId, status])
   @@index([userId, status])
+  @@index([status, dueAt])
   @@index([orgLicenseId])
   @@index([subscriptionCreditId])
   @@index([programEnrollmentId])
@@ -1419,7 +1424,7 @@ model ProjectReview {
   summary               String?              @db.Text
   /// Mentor time spent, as the mentor reports it.
   minutesSpent          Int?                 @map("minutes_spent")
-  /// When the review is due (the tier's review SLA).
+  /// When the review is due (`reviewDueAt`). Null while there is no mentor.
   turnaroundTargetAt    DateTime?            @map("turnaround_target_at") @db.Timestamptz(3)
   startedAt             DateTime?            @map("started_at") @db.Timestamptz(3)
   completedAt           DateTime?            @map("completed_at") @db.Timestamptz(3)
@@ -3380,6 +3385,7 @@ model PlatformSettings {
 /// Per-tier project settings: the review SLA.
 model ProjectTierSetting {
   tier           ProjectTier @id
+  /// Not read: every review is due in 3 days (ADR 0024).
   reviewSlaHours Int         @map("review_sla_hours")
   updatedAt      DateTime    @updatedAt @map("updated_at") @db.Timestamptz(3)
 

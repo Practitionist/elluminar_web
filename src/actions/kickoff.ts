@@ -7,6 +7,7 @@ import { writeAudit } from "@/lib/audit";
 import { isPlatformAdmin } from "@/lib/auth/roles";
 import { db } from "@/lib/db";
 import { formatIstDateTime } from "@/lib/ist";
+import { giveMissedKickoffBack } from "@/lib/learning/due-dates";
 import { kickoffManagerWhere, kickoffMentorWhere, promisedKickoffAt } from "@/lib/learning/kickoff";
 import { kickoffState, outcomeBlocker } from "@/lib/learning/kickoff-call";
 import {
@@ -17,7 +18,6 @@ import {
   lockRun,
   mentorMissedKickoff,
   runStateSelect,
-  vacancyDays,
 } from "@/lib/learning/project-runs";
 import { meetingLinkSchema } from "@/lib/meeting-link";
 import { notifyStaff } from "@/lib/observability/staff-notice";
@@ -165,6 +165,8 @@ export const recordKickoffOutcome = authActionClient
       }
       if (!earlier && run.kickoffOutcome === outcome) throw new ActionError("That is already on record.");
       const next = earlier ? await promisedKickoffAt(tx, run) : null;
+      const actor = { userId: user.id, kind: "ADMIN" as const };
+      const days = next ? await giveMissedKickoffBack(tx, run, earlier, next, actor, now) : 0;
       const saved = await tx.projectInstance.updateMany({
         where: {
           id: run.id,
@@ -177,10 +179,7 @@ export const recordKickoffOutcome = authActionClient
               mentorMissedKickoffAt: earlier,
               studentMissedKickoffAt: null,
               // The new time was set without giving the lost days back.
-              dueAt:
-                run.dueAt && next
-                  ? new Date(run.dueAt.getTime() + vacancyDays(earlier, next) * DAY_MS)
-                  : run.dueAt,
+              dueAt: run.dueAt && new Date(run.dueAt.getTime() + days * DAY_MS),
             }
           : { kickoffOutcome: outcome },
       });

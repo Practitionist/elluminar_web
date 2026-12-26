@@ -13,12 +13,22 @@ import {
   appealDeadline,
   loadVerdict,
 } from "@/lib/learning/appeals";
+import {
+  countDays,
+  daysGivenBack,
+  EXTENSION_DAYS,
+  addDays,
+  extensionBlocker,
+  REVIEW_DUE_DAYS,
+} from "@/lib/learning/due-dates";
 import { kickoffState } from "@/lib/learning/kickoff-call";
 import { vacancyOptionText } from "@/lib/learning/mentor-assignments";
 import {
   hasOpenRefund,
   isBeforeKickoff,
+  isPastDue,
   isStartedRun,
+  OPEN_REVIEW_STATUSES,
   vacantSince,
   workNotOpenReason,
 } from "@/lib/learning/project-runs";
@@ -30,6 +40,7 @@ import { RequestRefundButton } from "../../orders/request-refund-button";
 import { MarkingGuide } from "@/components/shared/marking-guide";
 
 import { AppealForm } from "./appeal-form";
+import { ExtendButton } from "./extend-button";
 import { ScoresChoice } from "./scores-choice";
 import { MilestoneSubmitForm } from "./milestone-submit-form";
 
@@ -158,6 +169,17 @@ export default async function ProjectWorkspacePage({
               ? "Every step is done. Your mentor gives the final marking next."
               : STATUS_HINT[instance.status]));
   const refundOpen = paidItem ? await hasOpenRefund(db, paidItem.id) : false;
+  const daysBack = countDays(await daysGivenBack(db, instance.id));
+  const openReview = await db.projectReview.findFirst({
+    where: { projectInstanceId: instance.id, status: { in: OPEN_REVIEW_STATUSES } },
+    select: { turnaroundTargetAt: true },
+  });
+  const reviewDue = openReview ? openReview.turnaroundTargetAt : instance.finalMarkingDueAt;
+  // The same rule `extendDueDate` applies.
+  const noExtension = extensionBlocker(
+    { ...instance, notOpen, vacant: since !== null, refundOpen, markedAgain, allDone },
+    now,
+  );
   const submissionsByMilestone = new Map<string, typeof instance.milestoneSubmissions>();
   for (const s of instance.milestoneSubmissions) {
     const list = submissionsByMilestone.get(s.milestoneId) ?? [];
@@ -284,6 +306,42 @@ export default async function ProjectWorkspacePage({
               now={now}
               viewer="student"
             />
+          </div>
+        ) : null}
+
+        {instance.dueAt && isStartedRun(instance.status) && !markedAgain ? (
+          <div className="border-border bg-card space-y-2 rounded-2xl border p-5 text-sm">
+            <p className="font-extrabold">
+              {isPastDue(instance.dueAt, now) && !allDone ? "Past its due date: " : "Due on "}
+              {formatIstDate(instance.dueAt)}
+            </p>
+            {isPastDue(instance.dueAt, now) && !allDone && !reviewDue && !refundOpen ? (
+              <p>You can still hand in work, but your mentor may now mark the project as it is.</p>
+            ) : null}
+            {reviewDue && !refundOpen && !notOpen ? (
+              <p className="text-muted-foreground">
+                Your mentor is asked to answer by {formatIstDate(reviewDue)}, {REVIEW_DUE_DAYS} days
+                after your work came in. If it takes longer, your due date moves by the extra days.
+              </p>
+            ) : null}
+            {daysBack > 0 ? (
+              <p className="text-muted-foreground">
+                Days you got back so far because you had to wait for a review, a mentor or a kickoff:{" "}
+                {daysBack}.
+              </p>
+            ) : null}
+            {noExtension === null ? (
+              <div className="flex flex-wrap items-center gap-3">
+                <ExtendButton projectInstanceId={instance.id} days={EXTENSION_DAYS} />
+                <span className="text-muted-foreground">
+                  You can do this once. Your new due date would be{" "}
+                  {formatIstDate(addDays(instance.dueAt, EXTENSION_DAYS))}. It doesn&apos;t change what
+                  you can get refunded.
+                </span>
+              </div>
+            ) : allDone || refundOpen || notOpen || since ? null : (
+              <p className="text-muted-foreground">{noExtension}</p>
+            )}
           </div>
         ) : null}
 

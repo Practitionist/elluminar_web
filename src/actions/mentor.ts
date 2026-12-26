@@ -10,6 +10,13 @@ import { db } from "@/lib/db";
 import { formatIstDate, formatIstDateTime } from "@/lib/ist";
 import { appealBeingMarked, loadVerdict } from "@/lib/learning/appeals";
 import {
+  giveDaysBack,
+  giveMissedKickoffBack,
+  lateNow,
+  reviewDueAt,
+  waitSpan,
+} from "@/lib/learning/due-dates";
+import {
   KICKOFF_CANCELLED,
   KICKOFF_RESCHEDULED,
   dueDateShift,
@@ -36,6 +43,7 @@ import {
   hasOpenRefund,
   isBeforeCall,
   isBeforeKickoff,
+  isPastDue,
   isStartedRun,
   isUnfinishedRun,
   lockRun,
@@ -50,6 +58,7 @@ import {
 } from "@/lib/learning/project-runs";
 import { lockRunForExtraReview, PAYMENT_ENDED, paymentEnded } from "@/lib/learning/reopen";
 import {
+  isStepDone,
   loadRunProgress,
   REVIEW_ROUND_GRANTED,
   stepsOutOfReviews,
@@ -308,7 +317,8 @@ export const markMentorUnavailable = adminActionClient
 /**
  * Staff put a new mentor on a run in progress, in place of the current one or after a vacancy. The
  * old assignment, its completed reviews and the fees they paid stay as they are; open reviews move to
- * the new mentor with a fresh target, and the due date moves by the days without a mentor.
+ * the new mentor with 3 fresh days, and the due date moves by the days without a mentor and the days the
+ * last one's review was late.
  */
 export const replaceMentor = adminActionClient
   .inputSchema(
@@ -380,9 +390,22 @@ export const replaceMentor = adminActionClient
       const newKickoffAt = parsedInput.kickoffAt ?? null;
       const days = vacancyDays(since, now);
       const shift = newKickoffAt ? dueDateShift(run, newKickoffAt, promised, now) : null;
+      // The same day can be lost in more than one way; it is given back once.
+      const lost = [
+        waitSpan(since, days),
+        ...(promised && shift ? [waitSpan(promised, shift.vacancyDays)] : []),
+        ...(current ? await lateNow(tx, run.id, now) : []),
+      ];
+      const daysBack = await giveDaysBack(
+        tx,
+        run,
+        lost,
+        shift?.vacancyDays ? "MISSED_KICKOFF" : current ? "LATE_REVIEW" : "NO_MENTOR",
+        { userId: actorUserId, kind: "ADMIN" },
+      );
       const dueAt = dueDateAfterReplacement({
         dueAt: run.dueAt,
-        vacancyDays: Math.max(days, shift?.vacancyDays ?? 0),
+        vacancyDays: daysBack,
         newKickoffAt: shift?.newKickoffAt ?? null,
         durationWeeksMax: run.project.durationWeeksMax,
       });
@@ -401,10 +424,8 @@ export const replaceMentor = adminActionClient
         project: run.project,
         assignedById: actorUserId,
       });
-      const { reviewSlaHours } = await tx.projectTierSetting.findUniqueOrThrow({
-        where: { tier: run.project.tier },
-        select: { reviewSlaHours: true },
-      });
+      // Work that waits for a kickoff can only be reviewed after it.
+      const reviewsDueAt = reviewDueAt(newKickoffAt && mentorMissedKickoff(run) ? newKickoffAt : now);
       const moved = await tx.projectReview.updateMany({
         where: {
           projectInstanceId: run.id,
@@ -415,13 +436,17 @@ export const replaceMentor = adminActionClient
           status: "PENDING",
           reviewerId: profile.userId,
           mentorAssignmentId: assignment.id,
-          turnaroundTargetAt: new Date(now.getTime() + reviewSlaHours * 3_600_000),
+          turnaroundTargetAt: reviewsDueAt,
         },
       });
+      const { steps } = await loadRunProgress(tx, run);
+      const finalMarkingOwed =
+        appeal !== null || (moved.count === 0 && steps.length > 0 && steps.every(isStepDone));
       const updated = await tx.projectInstance.updateMany({
         where: { id: run.id, status: run.status },
         data: {
           dueAt,
+          finalMarkingDueAt: finalMarkingOwed ? reviewsDueAt : null,
           ...(newKickoffAt ? { mentorKickoffAt: newKickoffAt, ...newCallData(run) } : {}),
         },
       });
@@ -435,7 +460,7 @@ export const replaceMentor = adminActionClient
         `A new mentor has taken over “${run.project.title}”.`,
         ...(newKickoffAt ? [`Your kickoff is ${formatIstDateTime(newKickoffAt)}.`] : []),
         ...(dueAt && dueAt.getTime() !== run.dueAt?.getTime()
-          ? [`Your new due date is ${formatIstDate(dueAt)}.`]
+          ? [`Your new due date is ${formatIstDate(dueAt)}, because of the time you waited.`]
           : []),
       ];
       await tx.notification.createMany({
@@ -451,7 +476,7 @@ export const replaceMentor = adminActionClient
             userId: profile.userId,
             category: "MENTOR",
             title: "New project assignment",
-            body: `You're now the primary mentor for “${run.project.title}”.${moved.count > 0 ? ` Submissions waiting for your review: ${moved.count}.` : ""}${kickoffAhead ? ` The kickoff is ${formatIstDateTime(kickoffAhead)}. Add a meeting link for it.` : ""}`,
+            body: `You're now the primary mentor for “${run.project.title}”.${moved.count > 0 ? ` Submissions waiting for your review: ${moved.count}. Please review by ${formatIstDate(reviewsDueAt)}.` : ""}${finalMarkingOwed ? ` It waits for the final marking. Please give it by ${formatIstDate(reviewsDueAt)}.` : ""}${kickoffAhead ? ` The kickoff is ${formatIstDateTime(kickoffAhead)}. Add a meeting link for it.` : ""}`,
             actionUrl: `/mentor/instances/${run.id}`,
           },
           ...(current
@@ -593,9 +618,20 @@ export const rescheduleKickoff = authActionClient
       if (run.mentorKickoffAt?.getTime() === kickoffAt.getTime()) {
         throw new ActionError("That is already the kickoff time.");
       }
+      const missed = mentorMissedKickoff(run);
       const dueAt = dueDateAfterReplacement({
         dueAt: run.dueAt,
         ...dueDateShift(run, kickoffAt, promised, now),
+        vacancyDays: missed
+          ? await giveMissedKickoffBack(
+              tx,
+              run,
+              promised,
+              kickoffAt,
+              { userId: actorUserId, kind: isStaff ? "ADMIN" : "USER" },
+              now,
+            )
+          : 0,
         durationWeeksMax: run.project.durationWeeksMax,
       });
       const moved = await tx.projectInstance.updateMany({
@@ -612,7 +648,7 @@ export const rescheduleKickoff = authActionClient
       }
       const news = `Kickoff for “${run.project.title}” is now ${formatIstDateTime(kickoffAt)}.`;
       const dueMoved = dueAt?.getTime() !== run.dueAt?.getTime();
-      const rights = mentorMissedKickoff(run)
+      const rights = missed
         ? `${paid ? " You can ask for a full refund until it has been held." : ""}${dueAt && dueMoved ? ` Your new due date is ${formatIstDate(dueAt)}.` : ""}`
         : !isBeforeKickoff(run, now)
           ? ` This is your one free new call. Your due date${paid ? " and your refund" : ""} stay as they were.`
@@ -843,6 +879,7 @@ export const grantReviewRound = adminActionClient
       }
 
       const reopenedDueAt = dueDateAfterReopening(run, now);
+      const pastDue = !failed && isPastDue(run.dueAt, now);
       const allowed = await tx.projectInstance.updateMany({
         where: { id: run.id, status: run.status, extraReviews: run.extraReviews },
         data: {
@@ -852,9 +889,10 @@ export const grantReviewRound = adminActionClient
                 status: "CHANGES_REQUESTED",
                 completedAt: null,
                 finalScoreBps: null,
-                dueAt: reopenedDueAt,
               }
             : {}),
+          // More work with no time for it would be no help.
+          ...(failed || pastDue ? { dueAt: reopenedDueAt } : {}),
         },
       });
       if (allowed.count !== 1) {
@@ -893,6 +931,15 @@ export const grantReviewRound = adminActionClient
             after: String(plan.allowed + 1),
           },
           ...(failed ? [{ field: "status", before: run.status, after: "CHANGES_REQUESTED" }] : []),
+          ...(failed || pastDue
+            ? [
+                {
+                  field: "dueAt",
+                  before: run.dueAt?.toISOString() ?? null,
+                  after: reopenedDueAt.toISOString(),
+                },
+              ]
+            : []),
         ],
       });
       await tx.notification.create({
@@ -902,7 +949,7 @@ export const grantReviewRound = adminActionClient
           title: "You have one more mentor review",
           body: failed
             ? `“${run.project.title}” is open again. Fix the work, hand in the steps your mentor reviews, and your mentor will mark it once more. It is now due on ${formatIstDate(reopenedDueAt)}.`
-            : `You can hand in a step of “${run.project.title}” for one more review.`,
+            : `You can hand in a step of “${run.project.title}” for one more review.${pastDue ? ` It is now due on ${formatIstDate(reopenedDueAt)}.` : ""}`,
           actionUrl: `/learn/projects/${projectInstanceId}`,
         },
       });

@@ -5,6 +5,7 @@ import type { MentorLevel, MentorStatus, ProjectTier } from "@/generated/prisma/
 import { writeAudit } from "@/lib/audit";
 import { loadMentorFeeSnapshot, MentorFeeRateMissingError } from "@/lib/commerce/mentor-fees";
 import { formatIstDate } from "@/lib/ist";
+import { addDays, giveDaysBack, lateNow } from "@/lib/learning/due-dates";
 import {
   DAY_MS,
   isBeforeKickoff,
@@ -141,8 +142,8 @@ export const FEES_STAY = "Your fees for the reviews you completed are not affect
 
 /**
  * Takes a mentor off a run without a replacement: the vacancy starts now. Open reviews wait for the
- * next mentor with no reviewer and no target. The caller holds the run's lock. False when that mentor
- * is not on the run.
+ * next mentor with no reviewer and no target. Days their review was already late are given back here; the wait
+ * from now on when someone takes over. The caller holds the run's lock. False when that mentor is not on the run.
  */
 export async function startVacancy(
   tx: Tx,
@@ -155,6 +156,10 @@ export async function startVacancy(
   },
 ): Promise<boolean> {
   const { projectInstanceId, mentorProfileId, now } = input;
+  const wasPrimary = await tx.mentorAssignment.count({
+    where: { projectInstanceId, mentorProfileId, role: "PRIMARY", unassignedAt: null },
+  });
+  const late = wasPrimary > 0 ? await lateNow(tx, projectInstanceId, now) : [];
   const closed = await tx.mentorAssignment.updateMany({
     where: { projectInstanceId, mentorProfileId, unassignedAt: null },
     data: { unassignedAt: now },
@@ -178,12 +183,25 @@ export async function startVacancy(
     where: { id: projectInstanceId },
     select: {
       ...runStateSelect,
+      id: true,
       userId: true,
       organizationId: true,
+      dueAt: true,
       orderItem: { select: { totalMinor: true } },
       project: { select: { title: true } },
     },
   });
+  const lateDays = await giveDaysBack(tx, run, late, "LATE_REVIEW", {
+    userId: input.actorUserId,
+    kind: "ADMIN",
+  });
+  const dueAt = run.dueAt && addDays(run.dueAt, lateDays);
+  if (wasPrimary > 0) {
+    await tx.projectInstance.updateMany({
+      where: { id: run.id, status: run.status },
+      data: { dueAt, finalMarkingDueAt: null },
+    });
+  }
   const mentor = await tx.mentorProfile.findUniqueOrThrow({
     where: { id: mentorProfileId },
     select: { userId: true },
@@ -203,7 +221,7 @@ export async function startVacancy(
               userId: run.userId,
               category: "PROJECT" as const,
               title: "Your mentor is no longer available",
-              body: `We're finding a new mentor for “${run.project.title}”. Your due date will move by the days you wait. ${options}`,
+              body: `We're finding a new mentor for “${run.project.title}”. ${lateDays > 0 && dueAt ? `Your last review was late, so your project is now due on ${formatIstDate(dueAt)}. ` : ""}Your due date will move by the days you wait. ${options}`,
               actionUrl: `/learn/projects/${projectInstanceId}`,
             },
           ]
