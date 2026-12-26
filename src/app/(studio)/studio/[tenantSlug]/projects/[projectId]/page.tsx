@@ -8,6 +8,9 @@ import { db } from "@/lib/db";
 import { taxFromInclusive } from "@/lib/money";
 import { parseUuidParam } from "@/lib/route-params";
 
+import { projectGaps } from "@/lib/learning/project-content";
+
+import { MarkingGuideEditor, StepsEditor } from "./project-content-editor";
 import { ProjectEditorForms } from "./project-editor-forms";
 
 export const metadata = { title: "Edit project" };
@@ -29,15 +32,34 @@ export default async function ProjectEditorPage({
   const projectId = parseUuidParam(rawProjectId);
   const { tenant } = await requireStudioTenant(tenantSlug, ["OWNER", "ADMIN", "INSTRUCTOR"]);
 
-  const project = await db.project.findFirst({
+  const found = await db.project.findFirst({
     where: { id: projectId, organizationId: tenant.id },
     include: {
-      milestones: { orderBy: { position: "asc" } },
-      rubric: { include: { criteria: { orderBy: { position: "asc" } } } },
+      milestones: {
+        orderBy: { position: "asc" },
+        include: { deliverables: { orderBy: { position: "asc" } } },
+      },
+      rubric: {
+        include: {
+          criteria: {
+            orderBy: { position: "asc" },
+            include: { levels: { orderBy: { position: "asc" } } },
+          },
+        },
+      },
       prices: { where: { currency: "INR", region: null, active: true } },
     },
   });
-  if (!project) notFound();
+  if (!found) notFound();
+  const project = {
+    ...found,
+    milestones: found.milestones.filter((m) => m.version === found.stepsVersion),
+  };
+  const gaps = projectGaps({
+    includedReviews: project.includedReviews,
+    steps: project.milestones,
+    criteria: project.rubric.criteria,
+  });
 
   const basePrice = project.prices.find((p) => p.mentorLevel === null);
   const seniorPrice = project.prices.find((p) => p.mentorLevel === "SENIOR");
@@ -73,6 +95,7 @@ export default async function ProjectEditorPage({
         projectId={project.id}
         status={project.status}
         blockedPrices={blockedPrices}
+        gaps={gaps}
         defaults={{
           title: project.title,
           summary: project.summary,
@@ -85,33 +108,39 @@ export default async function ProjectEditorPage({
         }}
       />
 
-      <div className="rounded-2xl border border-border bg-card p-6">
-        <div className="text-base font-extrabold">Milestones & rubric</div>
-        <div className="mt-4 space-y-2 text-sm">
-          {project.milestones.map((m, i) => (
-            <div
-              key={m.id}
-              className="flex items-center justify-between rounded-xl border border-border px-3 py-2.5"
-            >
-              <span className="font-semibold">
-                {i + 1}. {m.title}
-              </span>
-              <span className="flex gap-2">
-                {m.expectedWeek && <Pill tone="neutral">week {m.expectedWeek}</Pill>}
-                {m.isReviewCheckpoint && <Pill tone="primary">checkpoint</Pill>}
-              </span>
-            </div>
-          ))}
-        </div>
-        <div className="mt-3 grid gap-2 sm:grid-cols-3">
-          {project.rubric.criteria.map((c) => (
-            <div key={c.id} className="rounded-xl border border-border px-3 py-2.5">
-              <div className="text-sm font-bold">{c.name}</div>
-              <div className="text-xs text-muted-foreground">{c.weightBps / 100}% weight</div>
-            </div>
-          ))}
-        </div>
-      </div>
+      <StepsEditor
+        key={`steps-${project.stepsVersion}`}
+        tenantSlug={tenantSlug}
+        projectId={project.id}
+        status={project.status}
+        stepsVersion={project.stepsVersion}
+        includedReviews={project.includedReviews}
+        steps={project.milestones.map((m) => ({
+          title: m.title,
+          description: m.description,
+          expectedWeek: m.expectedWeek,
+          isReviewCheckpoint: m.isReviewCheckpoint,
+          deliverables: m.deliverables.map((d) => d.label),
+        }))}
+      />
+
+      <MarkingGuideEditor
+        key={`guide-${project.rubricId}`}
+        tenantSlug={tenantSlug}
+        projectId={project.id}
+        status={project.status}
+        rubricId={project.rubricId}
+        criteria={project.rubric.criteria.map((c) => ({
+          name: c.name,
+          description: c.description ?? "",
+          weightBps: c.weightBps,
+          levels: c.levels.map((l) => ({
+            label: l.label,
+            description: l.description ?? "",
+            scoreBps: l.scoreBps,
+          })),
+        }))}
+      />
     </div>
   );
 }
