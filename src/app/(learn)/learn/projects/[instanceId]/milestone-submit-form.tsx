@@ -39,11 +39,12 @@ export function MilestoneSubmitForm({
   const [uploading, setUploading] = useState(false);
 
   const { execute, isPending } = useAction(submitMilestone, {
-    onSuccess: () => {
+    onSuccess: ({ data }) => {
+      // The server decides: a review can have been spent or allowed since the page was opened.
       toast.success(
         mode === "self-check"
           ? "Marked as done"
-          : mode === "review"
+          : data?.inReview
             ? "Submitted for mentor review"
             : "Handed in for the final marking",
       );

@@ -12,7 +12,13 @@ export function ProjectReviewButtons({
 }: {
   projectId: string;
   /** What this page shows, so a decision never covers a later edit. */
-  seen: { stepsVersion: number; rubricId: string; includedReviews: number; updatedAt: Date };
+  seen: {
+    stepsVersion: number;
+    rubricId: string;
+    includedReviews: number;
+    updatedAt: Date;
+    licenceIds: string[];
+  };
 }) {
   const { execute, isPending } = useAction(reviewProject, {
     onSuccess: () => toast.success("Decision recorded"),
