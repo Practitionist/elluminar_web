@@ -41,6 +41,14 @@ describe("gradeQuiz", () => {
     expect(graded.results).toEqual({ m: true, s: false, t: true });
   });
 
+  it("compares choices by number when a question has more than ten options", () => {
+    const many: GradableQuestion = {
+      ...multi,
+      options: Array.from({ length: 12 }, (_, i) => ({ id: `o${i}`, isCorrect: i === 2 || i === 10 })),
+    };
+    expect(gradeQuiz([many], { m: [10, 2] }, 0).results).toEqual({ m: true });
+  });
+
   it("gives an unanswered question nothing, and never passes an empty draw", () => {
     expect(gradeQuiz([single], {}, 0).score).toBe(0);
     expect(gradeQuiz([], {}, 0).passed).toBe(false);

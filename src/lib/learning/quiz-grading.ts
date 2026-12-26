@@ -59,7 +59,7 @@ export function gradeQuiz(questions: GradableQuestion[], answers: QuizAnswers, p
       ok =
         Array.isArray(given) &&
         correct.length > 0 &&
-        [...indexes].sort().join(",") === correct.join(",");
+        [...indexes].sort((a, b) => a - b).join(",") === correct.join(",");
     } else if (q.type === "SHORT_TEXT") {
       ok =
         typeof given === "string" &&
