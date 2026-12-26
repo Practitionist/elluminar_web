@@ -4,7 +4,7 @@ import { db } from "@/lib/db";
 import { isForeignKeyViolation } from "@/lib/prisma-error";
 
 /**
- * Relations that go with the account: sign-in data, notifications and carts. Every other relation
+ * Relations that go with the account: sign-in data, notifications, unsent email and carts. Every other relation
  * of `User` holds something that must be kept, and is counted below.
  * `tests/unit/remove-unconfirmed.test.ts` reads the schema and fails when one is in neither list.
  */
@@ -13,6 +13,7 @@ export const DISPOSABLE_RELATIONS = [
   "accounts",
   "twoFactors",
   "notifications",
+  "outboxEmails",
   "carts",
 ];
 
@@ -90,7 +91,7 @@ export async function removeUnconfirmedAccount(userId: string): Promise<boolean>
       await tx.verification.deleteMany({
         where: { OR: [{ identifier: { in: [user.email, `email-verification-otp-${user.email}`] } }, { value: userId }] },
       });
-      // Sessions, linked accounts, two-factor secrets and notifications go with the row (cascade).
+      // Sessions, linked accounts, two-factor secrets, notifications and outbox email go with the row (cascade).
       const { count } = await tx.user.deleteMany({ where: unconfirmed });
       if (count !== 1) throw new Error("account changed while it was being removed");
       return true;

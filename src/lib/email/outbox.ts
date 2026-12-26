@@ -1,0 +1,198 @@
+import "server-only";
+
+import type { OutboxEmail, Prisma } from "@/generated/prisma/client";
+import { db } from "@/lib/db";
+import { sendEmail } from "@/lib/email";
+import { notifyStaffDaily } from "@/lib/observability/staff-notice";
+import { createRunReporter } from "@/lib/observability/throttled-capture";
+
+/**
+ * Email that waits for its time in `OutboxEmail` and is sent by the 15-minute sweep. Sign-up,
+ * password and receipt mail does not pass through here: it goes out at once with `sendEmail`.
+ * How a message is sent once: docs/start-here/05-async-and-reliability.md, "Reminder email".
+ */
+
+/** What Resend's free plan sends in a UTC day. */
+export const DAILY_EMAIL_LIMIT = 100;
+/** The part of it the outbox leaves for sign-up, password and receipt mail. */
+export const DIRECT_MAIL_RESERVE = 40;
+
+const MINUTE = 60_000;
+/**
+ * The wait after attempt N, at index N - 1. The first is longer than a function can live (5 minutes),
+ * so a claim whose run died is never tried while that run might still be sending. After the last
+ * wait the email has failed.
+ */
+export const RETRY_AFTER_MINUTES = [10, 30, 120, 360, 10] as const;
+/** An email nobody should get now is asked about again, in case a moved class moves back. */
+const RECHECK_MS = 10 * MINUTE;
+
+const RUN_BUDGET_MS = 60_000;
+const SEND_TIMEOUT_MS = 10_000;
+/** So many failures in a row are the provider's, not one address's: the rest wait for the next run. */
+const STOP_AFTER_FAILURES = 3;
+const RETENTION_MS = 30 * 24 * 60 * MINUTE;
+
+/** Any constant: it only has to be the same for every claim. */
+const CLAIM_LOCK = 26_001;
+
+export type NewOutboxEmail = Pick<
+  OutboxEmail,
+  "kind" | "aboutId" | "aboutAt" | "userId" | "subject" | "text" | "dueAt" | "usefulUntil"
+>;
+
+/** Stores each email once: one whose kind, subject matter, time and recipient are known is skipped. */
+export async function queueEmails(emails: NewOutboxEmail[]): Promise<number> {
+  if (emails.length === 0) return 0;
+  const { count } = await db.outboxEmail.createMany({
+    data: emails.map((email) => ({ ...email, nextAttemptAt: email.dueAt })),
+    skipDuplicates: true,
+  });
+  return count;
+}
+
+/** Sends what is due, the most urgent first, asking `stillWanted` right before each one. */
+export async function sendDueEmails(
+  stillWanted: (email: OutboxEmail, at: Date) => Promise<boolean>,
+  now = new Date(),
+) {
+  const startedAt = Date.now();
+  const clock = () => new Date(now.getTime() + Date.now() - startedAt);
+  const results = { sent: 0, held: 0, notSent: await closeOverdue(now), limitReached: false };
+
+  let failuresInARow = 0;
+  while (Date.now() - startedAt < RUN_BUDGET_MS && failuresInARow < STOP_AFTER_FAILURES) {
+    const at = clock();
+    const email = await db.outboxEmail.findFirst({
+      where: {
+        status: "PENDING",
+        attempts: { lt: RETRY_AFTER_MINUTES.length },
+        nextAttemptAt: { lte: at },
+        usefulUntil: { gt: at },
+      },
+      orderBy: [{ usefulUntil: "asc" }, { id: "asc" }],
+      include: { user: { select: { email: true } } },
+    });
+    if (!email) break;
+    if (!(await stillWanted(email, at))) {
+      await db.outboxEmail.updateMany({
+        where: unchanged(email),
+        data: { nextAttemptAt: new Date(at.getTime() + RECHECK_MS) },
+      });
+      continue;
+    }
+    const claim = await claimForSending(email, at);
+    if (claim === "taken") continue;
+    if (claim === "limit") {
+      results.limitReached = true;
+      await reportLimit(at);
+      break;
+    }
+
+    let id: string;
+    try {
+      ({ id } = await sendEmail(
+        { to: email.user.email, subject: email.subject, text: email.text },
+        { key: `outbox/${email.id}`, timeoutMs: SEND_TIMEOUT_MS },
+      ));
+    } catch {
+      // `sendEmail` has reported the cause. The claim has already set the time of the next attempt.
+      failuresInARow += 1;
+      continue;
+    }
+    failuresInARow = 0;
+    // What `sendEmail` answers when the delivery guard kept the message back.
+    const held = id === "held" || id === "logged";
+    await db.outboxEmail.updateMany({
+      where: { id: email.id, status: "PENDING" },
+      data: held ? { status: "HELD" } : { status: "SENT", sentAt: clock(), providerRef: id },
+    });
+    results[held ? "held" : "sent"] += 1;
+  }
+  return results;
+}
+
+/** Deletes emails whose time passed 30 days ago. */
+export async function purgeOutbox(now = new Date()): Promise<number> {
+  const { count } = await db.outboxEmail.deleteMany({
+    where: { usefulUntil: { lt: new Date(now.getTime() - RETENTION_MS) } },
+  });
+  return count;
+}
+
+/** The row as it was read: a run that got to it first has changed one of these. */
+const unchanged = (email: OutboxEmail) =>
+  ({
+    id: email.id,
+    status: "PENDING",
+    attempts: email.attempts,
+    nextAttemptAt: email.nextAttemptAt,
+  }) satisfies Prisma.OutboxEmailWhereInput;
+
+/**
+ * Takes the email for this run, unless another run has it or the day's allowance is used up. Claims
+ * happen one at a time, so two runs cannot both take the last place.
+ */
+async function claimForSending(
+  email: OutboxEmail,
+  at: Date,
+): Promise<"claimed" | "taken" | "limit"> {
+  return db.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(${CLAIM_LOCK}::bigint)`;
+    const usedToday = await tx.outboxEmail.count({
+      where: {
+        id: { not: email.id },
+        status: { not: "HELD" },
+        lastAttemptAt: { gte: new Date(new Date(at).setUTCHours(0, 0, 0, 0)) },
+      },
+    });
+    if (usedToday >= DAILY_EMAIL_LIMIT - DIRECT_MAIL_RESERVE) return "limit";
+    const { count } = await tx.outboxEmail.updateMany({
+      where: unchanged(email),
+      data: {
+        attempts: { increment: 1 },
+        lastAttemptAt: at,
+        nextAttemptAt: new Date(at.getTime() + RETRY_AFTER_MINUTES[email.attempts]! * MINUTE),
+      },
+    });
+    return count === 1 ? "claimed" : "taken";
+  });
+}
+
+/** Closes what can no longer be sent. What was tried in vain is a failure, and is reported. */
+async function closeOverdue(now: Date): Promise<number> {
+  await db.outboxEmail.updateMany({
+    where: { status: "PENDING", attempts: 0, usefulUntil: { lte: now } },
+    data: { status: "EXPIRED" },
+  });
+  const failed = await db.outboxEmail.updateManyAndReturn({
+    where: {
+      status: "PENDING",
+      attempts: { gt: 0 },
+      // The last attempt is over.
+      nextAttemptAt: { lte: now },
+      OR: [{ usefulUntil: { lte: now } }, { attempts: { gte: RETRY_AFTER_MINUTES.length } }],
+    },
+    data: { status: "FAILED" },
+    select: { id: true, kind: true, attempts: true },
+  });
+  const report = createRunReporter("email");
+  for (const email of failed) report.add("outbox-email-failed", new Error("email not sent"), email);
+  report.flush();
+  return failed.length;
+}
+
+async function reportLimit(at: Date) {
+  const waiting = await db.outboxEmail.count({
+    where: { status: "PENDING", nextAttemptAt: { lte: at }, usefulUntil: { gt: at } },
+  });
+  await notifyStaffDaily(
+    {
+      category: "LIVE",
+      title: "Daily email limit reached",
+      body: `Reminder emails waiting: ${waiting}. Sending goes on after 5:30 am IST; a reminder whose class or kickoff has started by then is not sent. Sign-up and password mail still goes out.`,
+      actionUrl: "/admin",
+    },
+    at,
+  );
+}

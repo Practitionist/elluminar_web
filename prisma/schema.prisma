@@ -132,6 +132,7 @@ model User {
   mediaUploaded         MediaAsset[]    @relation("MediaUploadedBy")
   videosUploaded        VideoAsset[]    @relation("VideoUploadedBy")
   notifications         Notification[]
+  outboxEmails          OutboxEmail[]
   auditLogs             AuditLog[]
   consentRecords        ConsentRecord[]
   featureFlagsUpdated   FeatureFlag[]
@@ -3066,6 +3067,52 @@ enum WebhookStatus {
   PROCESSED
   FAILED
   SKIPPED
+}
+
+/// Email waiting to be sent by the sweep, so far only reminders. The finished text is kept so that a retry sends the
+/// same message. Holds personal data: the daily job deletes rows after 30 days, and they go with the account. Written
+/// by src/lib/email/outbox.ts.
+model OutboxEmail {
+  id            String            @id @default(uuid(7)) @db.Uuid
+  userId        String            @map("user_id") @db.Uuid
+  user          User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// A key of REMINDERS in src/lib/reminders.ts.
+  kind          String
+  /// What it is about (a class, a project run) and the time it announces. With kind and user they are the message's key.
+  aboutId       String            @map("about_id") @db.Uuid
+  aboutAt       DateTime          @map("about_at") @db.Timestamptz(3)
+  subject       String
+  text          String            @db.Text
+  dueAt         DateTime          @map("due_at") @db.Timestamptz(3)
+  /// Never sent from this moment on. At most 24 hours after dueAt, as long as Resend remembers a key (SQL CHECK).
+  usefulUntil   DateTime          @map("useful_until") @db.Timestamptz(3)
+  status        OutboxEmailStatus @default(PENDING)
+  attempts      Int               @default(0)
+  /// Starts at dueAt. A claim moves it forward, so it is also the claim's lease.
+  nextAttemptAt DateTime          @map("next_attempt_at") @db.Timestamptz(3)
+  lastAttemptAt DateTime?         @map("last_attempt_at") @db.Timestamptz(3)
+  sentAt        DateTime?         @map("sent_at") @db.Timestamptz(3)
+  providerRef   String?           @map("provider_ref")
+  createdAt     DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@unique([kind, aboutId, aboutAt, userId])
+  @@index([status, nextAttemptAt])
+  @@index([lastAttemptAt])
+  @@index([userId])
+  @@map("outbox_emails")
+}
+
+enum OutboxEmailStatus {
+  /// Waiting, being sent, or waiting for a retry.
+  PENDING
+  SENT
+  /// Kept back by the delivery guard (src/lib/email/delivery-guard.ts).
+  HELD
+  /// Its time passed and it was never tried: no longer wanted, over the daily limit, or the sweep was down.
+  EXPIRED
+  /// Tried and not sent, and reported.
+  FAILED
 }
 
 /// In-app notification inbox.

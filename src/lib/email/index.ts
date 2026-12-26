@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 import { Resend } from "resend";
 
 import { env } from "@/env";
@@ -54,6 +56,12 @@ function deliveryMode() {
 }
 
 /**
+ * For a message that may be sent again after an unclear result. Resend sends one message per key for
+ * 24 hours, and refuses a key that comes back with other content; so the content is part of the key.
+ */
+type RetrySafety = { key: string; timeoutMs: number };
+
+/**
  * Transactional email — the one choke point every message goes through, so
  * the delivery rules in `./delivery-guard.ts` hold for all of them.
  *
@@ -61,7 +69,7 @@ function deliveryMode() {
  * Resend refuses). Callers that send after a committed transaction catch and
  * carry on: a mail failure never rolls back money or access.
  */
-export async function sendEmail(input: SendEmailInput) {
+export async function sendEmail(input: SendEmailInput, retry?: RetrySafety) {
   const subject = singleLine(input.subject);
   const plan = planDelivery({
     mode: deliveryMode(),
@@ -96,14 +104,21 @@ export async function sendEmail(input: SendEmailInput) {
       break;
   }
 
-  const { data, error } = await resend!.emails.send({
+  const message = {
     from: env.EMAIL_FROM,
     to: input.to,
     subject,
     // `text` holds names and titles people typed, so it is text in the HTML part too.
     html: input.html ?? `<pre>${escapeHtml(input.text ?? "")}</pre>`,
     text: input.text,
-  });
+  };
+  const { data, error } = await resend!.emails.send(
+    message,
+    retry && {
+      idempotencyKey: `${retry.key}/${createHash("sha256").update(JSON.stringify(message)).digest("hex")}`,
+      signal: AbortSignal.timeout(retry.timeoutMs),
+    },
+  );
   if (error) {
     const sendError = new Error(`Email send failed: ${error.message}`);
     // One cause (a revoked key, an unverified domain) fails every send alike.

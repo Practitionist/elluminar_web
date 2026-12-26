@@ -43,6 +43,28 @@ describe("sendEmail", () => {
   });
 });
 
+describe("sendEmail with a retry key", () => {
+  const retry = { key: "outbox/1", timeoutMs: 1_000 };
+  const message = { to: "a@example.test", subject: "Hi", text: "Hello" };
+  const keyOf = (call: number) => send.mock.calls[call]![1].idempotencyKey as string;
+
+  it("repeats the key for the same message, and never for another one", async () => {
+    await sendEmail(message, retry);
+    await sendEmail(message, retry);
+    await sendEmail({ ...message, to: "b@example.test" }, retry);
+    expect(send.mock.calls[1]![0]).toEqual(send.mock.calls[0]![0]);
+    expect(keyOf(1)).toBe(keyOf(0));
+    expect(keyOf(2)).not.toBe(keyOf(0));
+    expect(keyOf(0)).toMatch(/^outbox\/1\/[0-9a-f]{64}$/);
+    expect(send.mock.calls[0]![1].signal).toBeInstanceOf(AbortSignal);
+  });
+
+  it("is only used when asked for", async () => {
+    await sendEmail(message);
+    expect(send.mock.calls[0]![1]).toBeUndefined();
+  });
+});
+
 describe("sendInvitationEmail", () => {
   it("carries no link other than the invitation, whatever the stored names say", async () => {
     await sendInvitationEmail({

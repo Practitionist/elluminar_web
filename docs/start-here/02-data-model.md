@@ -12,7 +12,7 @@ last-reviewed: 2026-12-26
 from the first real customer data; until then the baseline may still be corrected in place
 ([ADR 0014](../decisions/0014-single-file-schema-rewrite.md)).
 
-The schema has 90 models and 90 enums in one file. It is applied to a new, empty Supabase project;
+The schema has 92 models and 94 enums in one file. It is applied to a new, empty Supabase project;
 no data is carried over from the old database, which held seed data only.
 
 ## Conventions
@@ -83,7 +83,7 @@ erDiagram
 | Enterprise | Program, ProgramItem, ProgramCohort, OrgLicense, LicenseScopeItem, LicenseConsumption, LicenseSeat, ProgramEnrollment, ReportExport |
 | Credentials and portfolio | CertificateTemplate, Credential, PortfolioProfile, PortfolioLink, PortfolioFeaturedItem |
 | Community | DiscussionThread, DiscussionPost |
-| Platform | MediaAsset, VideoAsset, WebhookEvent, Notification, AuditLog, AuditLogChange, AuditRequestContext, NoticeVersion, ConsentRecord, FeatureFlag, PlatformSettings, ProjectTierSetting, MentorFeeRate |
+| Platform | MediaAsset, VideoAsset, WebhookEvent, Notification, OutboxEmail, AuditLog, AuditLogChange, AuditRequestContext, NoticeVersion, ConsentRecord, FeatureFlag, PlatformSettings, ProjectTierSetting, MentorFeeRate |
 
 ## Identity, organizations and roles
 
@@ -248,6 +248,7 @@ Unique and partial-unique indexes on plain columns are declared in `prisma/schem
 | Tables whose rows are final also refuse `TRUNCATE` | Triggers `*_no_truncate` (SQL) |
 | A ledger account never changes owner, kind or currency and is never deleted | Trigger `ledger_accounts_identity_immutable` (SQL) |
 | A lesson belongs to a section of its own course, in its own organization | Composite foreign keys (schema) |
+| An outbox email is unique per kind, subject, time and recipient, and is only tried within 24 hours | Unique on `outbox_emails` (schema), `outbox_emails_useful_within_a_day` (SQL) |
 | The Supabase Data API can read and write nothing | Row-level security on every table with no policies; `REVOKE` from `anon`, `authenticated` and `service_role`, including default privileges; function execution revoked from `PUBLIC`; every function pins `search_path` (SQL) |
 
 ## Dropped in the rewrite

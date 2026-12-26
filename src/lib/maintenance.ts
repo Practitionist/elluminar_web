@@ -8,6 +8,7 @@ import { grantPeriodCredits } from "@/lib/commerce/subscriptions";
 import { remindAboutGstLimit } from "@/lib/commerce/turnover";
 import { issueMissingProjectCredentials } from "@/lib/credentials/retry";
 import { db } from "@/lib/db";
+import { purgeOutbox } from "@/lib/email/outbox";
 import { endLicensedAccess } from "@/lib/enterprise/licensed-access";
 import { revokeLapsedSubscriptionAccess } from "@/lib/learning/access-grants";
 import { remindAboutVacancies } from "@/lib/learning/vacancy-reminders";
@@ -70,6 +71,11 @@ const STEPS: Record<string, Step> = {
   /** Addresses and user agents behind old audit rows. */
   async auditContexts(now) {
     return { auditContextsPurged: await purgeAuditRequestContext(now) };
+  },
+
+  /** Reminder emails, which hold personal data. */
+  async outboxEmails(now) {
+    return { outboxEmailsPurged: await purgeOutbox(now) };
   },
 
   /** Webhooks the sweeper could not recover: surfaced, not retried. */
