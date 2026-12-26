@@ -10,20 +10,26 @@ researched, built and recorded. Update the board when you finish.
 ## Hard rules
 
 1. **Branches.** There is no `main`. Pull requests target `dev`; releases merge `dev` → `prod`.
-   One pull request per concern, branched from a fresh `dev`. Do not stack pull requests.
-2. **Schema freeze.** Any change under `prisma/` fails CI unless the pull request carries the
-   `schema-approved` label (old#43). The schema is frozen from the first real customer data
-   ([ADR 0014](docs/decisions/0014-single-file-schema-rewrite.md)): from then on additive only,
-   meaning new constraints, columns or tables, each in a new migration, and never a restructured
-   or dropped core table. Before that, `0_init` may still be corrected in place.
+   One pull request per concern, branched from a fresh `dev`. Avoid stacking; when a pull request
+   must build on an open one, say "Merge #N first" and follow the steps in the
+   `elluminar-workflow` skill.
+2. **Every schema change is a new migration folder** in the same pull request as the code. A
+   migration already on `dev` is never edited: CI fails, unless the pull request carries the
+   `schema-approved` label, which is only for correcting `0_init` before any hosted database
+   exists. Merging a migration applies nothing: the owner approves each run against a hosted
+   database ([ADR 0020](docs/decisions/0020-merge-and-migration-rules.md)). From the first real
+   customer data, changes are additive only.
 3. **No heavy local processes.** An agent never starts `pnpm build`, `pnpm dev` or Playwright:
    they exhaust the owner's machine. An agent runs only `pnpm typecheck && pnpm lint && pnpm test`;
    CI runs the build and the integration tests. If a check needs a running app, ask the person
    to start it. A person setting up their own machine may run `pnpm dev` as in the README.
-4. **The owner approves at the pull request.** An agent may commit and push to its own branch and
-   open a draft pull request against `dev`. It never merges, never pushes to `dev` or `prod`,
-   and never adds `schema-approved`. A pull request that touches money, auth or `prisma/` opens
-   with a plain-English walkthrough: what changes, how to try it, what could go wrong.
+4. **Who merges.** The agent that built a change never merges it. The orchestrating session
+   squash-merges into `dev` once it has read the diff, every CI check is green, no review thread
+   is open, and screenshots are on the pull request if a screen changed. A question about prices,
+   refunds, access or legal wording that the owner has not decided goes to the owner first.
+   Nobody pushes to `dev` or `prod` directly, and a release to `prod` needs the owner's go-ahead
+   each time. A pull request that touches money, auth or `prisma/` opens with a plain-English
+   walkthrough: what changes, how to try it, what could go wrong.
 5. **Nothing confidential in git.** Prices, margins, revenue splits, competitor financials, lead
    or customer names and legal identifiers live in the owner's Notion workspace ("Elluminar"),
    not here. Write a pointer instead, naming the page without its outline number:

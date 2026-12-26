@@ -207,6 +207,6 @@ Each environment gets its own database: the dev Supabase project now, and a sepa
 - **Fulfillment links are reverse-only**: `Enrollment.orderItemId`, `ProjectInstance.orderItemId`, etc. — one order item can fan out to several fulfillments.
 - **Vendor boundaries**: no Fermion/Razorpay types outside `src/lib/fermion` / `src/lib/payments`.
 - **Webhooks are idempotent**: every provider event lands in `WebhookEvent` (unique per provider+eventRef) before processing.
-- **The schema is frozen from the first real customer data.** Until then `0_init` may still be corrected in place. From then on changes are additive only. At all times CI fails a change under `prisma/` without the `schema-approved` label (old#43, [decision 0014](docs/decisions/0014-single-file-schema-rewrite.md)). See `prisma/schema.prisma` (one file) and [`docs/start-here/02-data-model.md`](docs/start-here/02-data-model.md).
+- **The schema is frozen from the first real customer data.** Every change is a new migration folder; CI fails an edit to one already on `dev` ([decision 0020](docs/decisions/0020-merge-and-migration-rules.md)). See `prisma/schema.prisma` (one file) and [`docs/start-here/02-data-model.md`](docs/start-here/02-data-model.md).
 - **Closed security findings** are listed in [`docs/start-here/06-security.md`](docs/start-here/06-security.md).
 - **Tests**: `pnpm test` runs the unit project; `pnpm test:integration` needs a throwaway local Postgres 15 or later and runs in CI.

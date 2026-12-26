@@ -1,6 +1,7 @@
 /**
  * CI-only: screenshots every page of a running app backed by a throwaway,
- * demo-seeded local database. Run by `.github/workflows/screenshots.yml`.
+ * demo-seeded local database. Run by `.github/workflows/screenshots.yml`; `pr-screenshots.mts` turns its
+ * `results.json` into the pull request comment.
  *
  * Signed-in pages use real session rows with a signed better-auth cookie, so
  * each role sees its own view. Staff pages have no shortcut: the admin sets two-factor up through
