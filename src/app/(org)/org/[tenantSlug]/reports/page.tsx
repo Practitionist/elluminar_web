@@ -38,7 +38,7 @@ const EXPORT_STATUS_LABEL: Record<string, string> = {
   QUEUED: "queued",
   RUNNING: "running",
   READY: "ready",
-  FAILED: "could not be made",
+  FAILED: "not available, request it again",
 };
 
 const EXPORT_STATUS_TONE: Record<string, PillTone> = {

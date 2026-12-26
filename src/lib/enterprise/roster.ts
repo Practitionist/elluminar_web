@@ -299,7 +299,9 @@ export async function activateSeatsForUser(userId: string, email: string) {
       });
       activated += count;
       // Someone who comes back is shown as they are now.
-      if (count === 1) await recordDepartures(db, seat.organizationId, userId);
+      if (count === 1) {
+        await db.$transaction((tx) => recordDepartures(tx, seat.organizationId, userId));
+      }
     } catch (err) {
       // The user already has a seat row on this licence under a former email address.
       if (!isUniqueViolationOn(err, "licenseId", "userId")) throw err;
@@ -367,7 +369,9 @@ export async function activateSeatsOnLicense(licenseId: string) {
     select: { organizationId: true, kind: true, status: true },
   });
   // A credit pool is open to every member, so it brings back those whose last licence had ended.
-  if (kind === "CREDIT_POOL" && status === "ACTIVE") await recordDepartures(db, organizationId);
+  if (kind === "CREDIT_POOL" && status === "ACTIVE") {
+    await db.$transaction((tx) => recordDepartures(tx, organizationId));
+  }
   const seats = await db.licenseSeat.findMany({
     where: { licenseId, status: "INVITED", inviteEmail: { not: null } },
     select: { inviteEmail: true, userId: true },

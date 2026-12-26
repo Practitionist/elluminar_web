@@ -209,7 +209,7 @@ link that stops them. Sending an invitation again starts its days again.
   opens the invitation also stops working when the invitation is sent again.
 - **Stopping** needs no sign-in: the link opens a page, and only its button, a POST to
   `/api/invitation-reminders`, acts, because link scanners open links. It covers this address and this
-  organisation for good, later invitations included. The answer never depends on whether an account exists.
+  organisation for good, later invitations included: those are sent once, when the organisation makes them, without reminders. The answer never depends on whether an account exists.
 - **Bounces are not known here.** No Resend webhook is handled, so a bounced address can get the second reminder.
 
 ## Limits of reminder email

@@ -10,7 +10,8 @@ export default function RemindersStoppedPage() {
           No more reminders
         </CardTitle>
         <CardDescription>
-          We won&apos;t remind you about this again. You can close this page.
+          This address gets no more reminders about invitations from this college or company. If they
+          invite it again, it gets that one email. You can close this page.
         </CardDescription>
       </CardHeader>
     </Card>

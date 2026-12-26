@@ -1,8 +1,10 @@
+import { readFileSync } from "node:fs";
+
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { confirmOrganizationNotice } from "@/actions/account";
 import { cancelLicense } from "@/actions/license";
-import { removeMember, resendInvitation } from "@/actions/members";
+import { changeMemberRole, removeMember, resendInvitation } from "@/actions/members";
 import { importRoster, revokeSeat, transferSeat } from "@/actions/roster";
 import { acceptInvitation, declineInvitation } from "@/actions/tenant";
 import { POST as stopReminders } from "@/app/api/invitation-reminders/route";
@@ -12,7 +14,7 @@ import { ORGANIZATION_NOTICE_BODY, ORGANIZATION_NOTICE_KEY } from "@/lib/consent
 import { db } from "@/lib/db";
 import { sendEmail } from "@/lib/email";
 import { INVITATION_DAILY_LIMIT } from "@/lib/email/outbox";
-import { DECLINED_REASON, STOPPED_REASON } from "@/lib/enterprise/person-invitations";
+import { DECLINED_REASON } from "@/lib/enterprise/person-invitations";
 import { generateReport } from "@/lib/enterprise/reports";
 import { activateSeatsForUser, keepSeatsAfterEmailChange } from "@/lib/enterprise/roster";
 import { stopLinkToken } from "@/lib/enterprise/invitation-links";
@@ -234,13 +236,12 @@ describe("reminders of an invitation", () => {
     actAs(owner);
     await revokeSeat({ tenantSlug: tenant.slug, seatId: seat.id });
     mail.mockClear();
-    expect(await invite("stop@example.test")).toMatchObject({
-      invited: 0,
-      rejected: [{ email: "stop@example.test", reason: STOPPED_REASON }],
-    });
+    // Whoever pressed it, the college can still invite the address: one email, and no reminders.
+    expect(await invite("stop@example.test")).toMatchObject({ invited: 1, rejected: [] });
+    expect(mailTo("stop@example.test")).toHaveLength(1);
     await sweepReminders(on(3));
     await sweepReminders(on(10));
-    expect(mailTo("stop@example.test")).toHaveLength(0);
+    expect(mailTo("stop@example.test")).toHaveLength(1);
     expect(mailTo("other@example.test")).toHaveLength(1);
   });
 
@@ -594,6 +595,51 @@ describe("the files of an organization", () => {
       leftName: null,
       leftEmail: null,
     });
+  });
+
+  it("show a member who gets a role with powers as they are now", async () => {
+    const { tenant, owner, licence, person, rename } = await seated();
+    actAs(owner);
+    await cancelLicense({ tenantSlug: tenant.slug, licenseId: licence.id });
+    await rename();
+    const mine = () => db.membership.findFirstOrThrow({ where: { userId: person.id } });
+    const { id: membershipId, leftEmail } = await mine();
+    expect(leftEmail).toBe(person.email);
+    const result = await changeMemberRole({ tenantSlug: tenant.slug, membershipId, role: "ADMIN" });
+    expect(result?.serverError).toBeUndefined();
+    expect(await mine()).toMatchObject({ role: "ADMIN", leftName: null, leftEmail: null });
+  });
+
+  it("made before the change are withdrawn, and people who had left are kept as they are", async () => {
+    const { tenant, owner, licence, person, csv } = await seated();
+    await csv();
+    const staying = await createUser();
+    await db.membership.create({
+      data: { organizationId: tenant.id, userId: staying.id, role: "MEMBER" },
+    });
+    /** Runs the data changes of the migration again; each can be repeated. */
+    const migrate = async () => {
+      const file =
+        "prisma/migrations/20261227010000_organization_notice_and_seat_reminders/migration.sql";
+      const updates = readFileSync(file, "utf8").match(/^UPDATE [^;]*;/gm)!;
+      expect(updates).toHaveLength(5);
+      for (const sql of updates) await db.$executeRawUnsafe(sql);
+    };
+    const left = (userId: string) =>
+      db.membership.findFirstOrThrow({ where: { userId }, select: { leftEmail: true } });
+
+    await migrate();
+    expect(await db.reportExport.findMany()).toMatchObject([
+      { status: "FAILED", inlineCsv: null, fileAssetId: null },
+    ]);
+    expect(await left(person.id)).toEqual({ leftEmail: null });
+
+    await db.orgLicense.update({ where: { id: licence.id }, data: { status: "EXPIRED" } });
+    await migrate();
+    expect(await left(person.id)).toEqual({ leftEmail: person.email });
+    // Never had a seat, and staff leave with their membership.
+    expect(await left(staying.id)).toEqual({ leftEmail: null });
+    expect(await left(owner.id)).toEqual({ leftEmail: null });
   });
 
   it("leave out what a second organization paid for after the first one's access ended", async () => {

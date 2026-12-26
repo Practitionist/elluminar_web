@@ -122,7 +122,7 @@ export async function changeMemberRole(input: {
     await lockOrganization(tx, organizationId);
     const member = await tx.membership.findFirst({
       where: { id: membershipId, organizationId, status: "ACTIVE" },
-      select: { role: true },
+      select: { role: true, userId: true },
     });
     if (!member) throw new MemberError("Member not found.");
     if (member.role === role) return;
@@ -134,6 +134,8 @@ export async function changeMemberRole(input: {
     });
     if (changed.count !== 1)
       throw new MemberError("The member changed meanwhile. Reload and retry.");
+    // Someone on the staff is in the organization without a seat, so they are shown as they are now.
+    if (role !== "MEMBER") await recordDepartures(tx, organizationId, member.userId);
     await writeAudit(tx, {
       actorUserId: actor.userId,
       actorKind: actor.kind,

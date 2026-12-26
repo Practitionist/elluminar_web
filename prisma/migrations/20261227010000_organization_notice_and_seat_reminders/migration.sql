@@ -54,12 +54,37 @@ ALTER TABLE "consent_records" ADD CONSTRAINT "consent_records_organization_match
   CHECK (("purpose"::text = 'ORGANIZATION_ACCESS') = ("organization_id" IS NOT NULL));
 
 -- The name and email an organization keeps of someone who left: both or neither. People who left before this keep what
--- they have today.
+-- they have today: the same rule as `recordDepartures`, for those whose last licence has ended.
 ALTER TABLE "memberships" ADD CONSTRAINT "memberships_left_name_with_email"
   CHECK (("left_name" IS NULL) = ("left_email" IS NULL));
 UPDATE "memberships" m SET "left_name" = u."name", "left_email" = u."email"
-  FROM "users" u WHERE u."id" = m."user_id" AND m."status" = 'REMOVED';
+  FROM "users" u
+ WHERE u."id" = m."user_id" AND m."left_email" IS NULL AND (
+   m."status" = 'REMOVED' OR (
+     m."role" = 'MEMBER'
+     AND NOT EXISTS (
+       SELECT 1 FROM "org_licenses" l
+        WHERE l."organization_id" = m."organization_id" AND l."status" = 'ACTIVE' AND (
+          l."kind" = 'CREDIT_POOL' OR EXISTS (
+            SELECT 1 FROM "license_seats" s
+             WHERE s."license_id" = l."id" AND s."user_id" = m."user_id" AND s."status" = 'ACTIVATED')))
+     AND EXISTS (
+       SELECT 1 FROM "org_licenses" l
+        WHERE l."organization_id" = m."organization_id" AND l."status" IN ('EXPIRED', 'CANCELLED') AND (
+          l."kind" = 'CREDIT_POOL' OR EXISTS (
+            SELECT 1 FROM "license_seats" s
+             WHERE s."license_id" = l."id" AND s."user_id" = m."user_id" AND s."status" = 'ACTIVATED')))));
 
--- Seats are found by comparing addresses exactly.
+-- Report files made before this say "failed" and give exact times. They are no longer offered; a new one can be made.
+-- The bytes stay in storage until somebody removes the files of these assets.
+UPDATE "media_assets" a SET "status" = 'DELETED', "updated_at" = now()
+  FROM "report_exports" r WHERE r."file_asset_id" = a."id";
+UPDATE "report_exports" SET "status" = 'FAILED', "file_asset_id" = NULL, "inline_csv" = NULL,
+       "error" = 'Expired: made before the reports were changed.', "updated_at" = now()
+ WHERE "status" <> 'QUEUED';
+
+-- Seats and invitations are found by comparing addresses exactly.
+UPDATE "license_seats" SET "invite_email" = lower("invite_email") WHERE "invite_email" <> lower("invite_email");
+UPDATE "invitations" SET "email" = lower("email") WHERE "email" <> lower("email");
 ALTER TABLE "license_seats" ADD CONSTRAINT "license_seats_invite_email_lower_case"
   CHECK ("invite_email" = lower("invite_email"));

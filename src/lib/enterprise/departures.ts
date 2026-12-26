@@ -1,10 +1,6 @@
 import "server-only";
 
 import type { Prisma } from "@/generated/prisma/client";
-import type { db } from "@/lib/db";
-
-type Client = Prisma.TransactionClient | typeof db;
-
 /**
  * Keeps an organization's view of a person's name and email as it was on the day they left it
  * (`Membership.leftName` and `leftEmail`), and lets it follow them again once they are back.
@@ -13,8 +9,18 @@ type Client = Prisma.TransactionClient | typeof db;
  * the organization has no active credit pool. Staff of the organization leave with their membership.
  * Call it in the transaction that ends or starts one of these; repeating it changes nothing.
  */
-export async function recordDepartures(client: Client, organizationId: string, userId?: string) {
-  await client.$executeRaw`
+export async function recordDepartures(
+  tx: Prisma.TransactionClient,
+  organizationId: string,
+  userId?: string,
+) {
+  // First and on its own, so that the next statement sees what another change to them has committed.
+  await tx.$queryRaw`
+    SELECT "id" FROM "memberships"
+     WHERE "organization_id" = ${organizationId}::uuid
+       AND (${userId ?? null}::uuid IS NULL OR "user_id" = ${userId ?? null}::uuid)
+     ORDER BY "id" FOR UPDATE`;
+  await tx.$executeRaw`
     UPDATE "memberships" m
        SET "left_name" = CASE WHEN p."here" THEN NULL ELSE p."name" END,
            "left_email" = CASE WHEN p."here" THEN NULL ELSE p."email" END,

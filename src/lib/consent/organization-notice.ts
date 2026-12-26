@@ -16,9 +16,9 @@ import type { OrgType } from "@/generated/prisma/enums";
 export const ORGANIZATION_NOTICE = {
   sees: [
     "Your name, the email address of your account (the new one too, if you change it while you are in it), your role, and the day your seat became active.",
-    "The programs and groups it puts you in, and whether and on which day you finished a program.",
-    "For each project in its programs: not started, in progress, passed or not completed. Not completed means that you did not pass or that the project was stopped; it isn't told which. While you can still appeal, or a project is open again, it shows as in progress.",
-    "For each course it pays for: how far you are, in percent, whether you finished it, whether your access is open or has ended, and whether you were active this week, this month or not. Never the exact time. If another college or company pays for the same course at the same time, both see the same progress.",
+    "The programs and groups it puts you in, and how you stand in each program: enrolled, in progress, completed, and on which day, or dropped.",
+    "For each project in its programs: not started, in progress, passed or not completed. Not completed means that you did not pass or that the project was stopped; it isn't told which. While you can still appeal, or a project is open again, it shows as in progress. When your seat or its licence ends, every project you have not passed shows as not completed.",
+    "For each course it pays for: how far you are, in percent, whether you finished it, whether your access is open or has ended, and whether you were active this week, this month or not. Never the exact time. This includes what you did in the course before it paid, also through another college or company. If another college or company pays for the same course at the same time, both see the same progress.",
     "What you chose with its credit, on which day, and what it cost.",
   ],
   hidden: [
@@ -27,7 +27,7 @@ export const ORGANIZATION_NOTICE = {
     "Your credentials, unless you share them.",
   ],
   ifNot:
-    "If you don't accept, you don't get what it pays for, and nothing else changes: you can use an account of your own as before. It sees the address it typed and that you have not accepted. If you decline, or ask for no more email about the invitation, it sees that too.",
+    "If you don't accept, you don't get what it pays for, and nothing else changes: you can use an account of your own as before. It sees the address it typed and that you have not accepted. If you decline, it sees that. It also sees when the reminders to that address were stopped.",
   leaving:
     "If you leave, or it ends your place, the access that came with your seat ends and unfinished projects from it stop. What you chose with its credit stays open until its credit ends, and until then it sees your progress in it. Finished projects and credentials stay yours. It can still download the record of what it paid for, with your name and email address as they were on the day you left; later changes are not shown.",
 } as const;

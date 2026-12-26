@@ -142,7 +142,7 @@ export default async function RosterPage({ params }: { params: Promise<{ tenantS
                                     : declined.has(typed)
                                       ? "invitation declined; revoke the seat to give it to someone else"
                                       : stopped.has(typed)
-                                        ? "invitation not accepted yet; asked for no more email"
+                                        ? "invitation not accepted yet; reminders stopped"
                                         : "invitation not accepted yet")}
                               </div>
                               {holder && typed && typed !== holder.email.toLowerCase() ? (

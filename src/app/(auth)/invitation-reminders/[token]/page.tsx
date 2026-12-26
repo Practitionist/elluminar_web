@@ -20,7 +20,7 @@ export default async function StopRemindersPage({ params }: { params: Promise<{ 
         </CardTitle>
         <CardDescription>
           {valid
-            ? "We won't remind this address again about invitations from this college or company. The invitation itself stays open until it expires; if it isn't for you, you can ignore it."
+            ? "This stops the reminders, and nothing else. This address gets no more of them about invitations from this college or company. The invitation stays open until it expires; if it isn't for you, you can ignore it. If they invite this address again, it gets that one email and no reminders."
             : "Copy the whole link from the email and try again."}
         </CardDescription>
       </CardHeader>

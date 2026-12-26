@@ -146,8 +146,8 @@ restores a REMOVED one; if the person is already an ACTIVE or SUSPENDED member t
 transaction rolls back, claim included (`already-member`). `declineOrgInvitation` turns one down; the
 roster and the list of people then say so, and the seat stays reserved until an admin revokes it. Accepting, declining
 or ending a seat also closes the person's other open learner invitations there (`closeInvitationsOf`).
-An import or a transfer never writes again to an address that declined, or that asked for no more email; it
-answers why (`addressesNotToInvite`). Only an owner can send a declined one again, one at a time.
+An import or a transfer never writes again to an address that declined, and
+answers why (`addressesNotToInvite`). Stopping the reminders is no refusal: anyone who holds the email can do it. Only an owner can send a declined one again, one at a time.
 
 Callers: `inviteMember` and `acceptInvitation` in `src/actions/tenant.ts` (studio invitations
 are offered only to ADMIN, INSTRUCTOR and MEMBER; nobody invites an OWNER through the form),

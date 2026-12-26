@@ -13,7 +13,14 @@ const DAY = 86_400_000;
 const now = new Date("2027-01-31T10:00:00Z");
 const ago = (days: number) => new Date(now.getTime() - days * DAY);
 
+const paid = {
+  orderItem: null,
+  orgLicense: { status: "ACTIVE" as const, endsAt: ago(-30) },
+  programEnrollment: { status: "IN_PROGRESS" as const, licenseSeat: { status: "ACTIVATED" as const } },
+};
+
 const failed = (daysAgo: number, appeal: AppealableVerdict["appeal"] = null, answered = false) => ({
+  ...paid,
   status: "FAILED" as const,
   projectReviews: [
     {
@@ -37,7 +44,7 @@ describe("projectResult", () => {
     ["WITHDRAWN", "not completed"],
     ["REFUNDED", "not completed"],
   ])("%s shows as %s", (status, shown) => {
-    expect(projectResult({ status, projectReviews: [] }, now)).toBe(shown);
+    expect(projectResult({ ...paid, status, projectReviews: [] }, now)).toBe(shown);
   });
 
   it("a project that did not pass is in progress while it can be appealed or the appeal is open", () => {
@@ -47,6 +54,24 @@ describe("projectResult", () => {
     expect(projectResult(failed(3, { status: "DECLINED" }), now)).toBe("not completed");
     // The result of an appeal is final.
     expect(projectResult(failed(3, null, true), now)).toBe("not completed");
+  });
+});
+
+describe("projectResult once what paid for the project has ended", () => {
+  it.each([
+    ["the seat", { programEnrollment: { ...paid.programEnrollment, licenseSeat: { status: "REVOKED" as const } } }],
+    ["the licence", { orgLicense: { ...paid.orgLicense, status: "EXPIRED" as const } }],
+    // The daily job has not come round yet.
+    ["the licence's time", { orgLicense: { ...paid.orgLicense, endsAt: ago(0.1) } }],
+  ])("%s: a failed project looks like every other that was not passed", (_what, ended) => {
+    const of = (status: ProjectInstanceStatus) =>
+      projectResult({ ...paid, ...ended, status, projectReviews: [] }, now);
+    expect(projectResult({ ...failed(1), ...ended }, now)).toBe("not completed");
+    expect(projectResult({ ...failed(1, { status: "OPEN" }), ...ended }, now)).toBe("not completed");
+    expect([of("PENDING_KICKOFF"), of("IN_PROGRESS"), of("WITHDRAWN")]).toEqual(
+      Array(3).fill("not completed"),
+    );
+    expect(of("PASSED")).toBe("passed");
   });
 });
 

@@ -84,12 +84,13 @@ export async function closeInvitationsOfSeat(
 
 export const DECLINED_REASON =
   "Declined your invitation, so we did not write again. If they change their mind, an owner can send it again under People and invitations.";
-export const STOPPED_REASON =
-  "Asked for no more email about your invitations, so we did not write again.";
 
 /**
- * Which of these addresses an import must not write to, and why. Someone already in the
- * organization needs no invitation, and one that is still open is not sent twice anyway.
+ * Which of these addresses an import must not write to, and why: those that declined. Someone already
+ * in the organization needs no invitation, and one that is still open is not sent twice anyway.
+ *
+ * Stopping the reminders is not a refusal. Anyone who holds the email can press it, so it ends the
+ * reminders and nothing else.
  */
 export async function addressesNotToInvite(
   tx: Tx,
@@ -101,27 +102,20 @@ export async function addressesNotToInvite(
       organizationId,
       role: "MEMBER",
       email: { in: emails },
-      OR: [{ status: "DECLINED" }, { status: "PENDING" }, { remindersStoppedAt: { not: null } }],
+      OR: [{ status: "DECLINED" }, { status: "PENDING", expiresAt: { gt: new Date() } }],
     },
-    select: { email: true, status: true, expiresAt: true, remindersStoppedAt: true },
+    select: { email: true, status: true },
   });
-  if (answers.length === 0) return new Map();
+  const declined = answers.filter((a) => a.status === "DECLINED").map((a) => a.email);
+  if (declined.length === 0) return new Map();
   const members = await tx.user.findMany({
-    where: { email: { in: emails }, memberships: { some: { organizationId, status: "ACTIVE" } } },
+    where: { email: { in: declined }, memberships: { some: { organizationId, status: "ACTIVE" } } },
     select: { email: true },
   });
-  const now = new Date();
-  const needsNone = new Set([
-    ...members.map((m) => m.email),
-    ...answers.filter((a) => a.status === "PENDING" && a.expiresAt > now).map((a) => a.email),
-  ]);
-  const reasons = new Map<string, string>();
-  for (const { email, status, remindersStoppedAt } of answers) {
-    if (needsNone.has(email)) continue;
-    if (status === "DECLINED") reasons.set(email, DECLINED_REASON);
-    else if (remindersStoppedAt && status !== "ACCEPTED" && !reasons.has(email)) {
-      reasons.set(email, STOPPED_REASON);
-    }
-  }
-  return reasons;
+  const needsNone = new Set(
+    [...members, ...answers.filter((a) => a.status === "PENDING")].map((a) => a.email),
+  );
+  return new Map(
+    declined.filter((email) => !needsNone.has(email)).map((email) => [email, DECLINED_REASON]),
+  );
 }
