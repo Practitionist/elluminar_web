@@ -110,14 +110,23 @@ seller's payout for it are held by themselves.
    learner's progress or reviews, the refund policy and any messages. The status becomes "with the bank".
 3. **To accept it**, accept it in the Razorpay dashboard. Do not also refund it, or the customer may be paid
    twice. The exception is a dispute in the `fraud` phase, where Razorpay asks the merchant to make the
-   refund. The app cannot refund a disputed payment, and a refund made in the dashboard does not reach
-   our books, so tell a developer.
-4. **Won or closed**: nothing to do; the holds end.
-5. **Lost**: nothing to do; the sale is reversed, access ends, the credit note is issued and the seller's
-   share comes out of later payouts.
-6. **"A dispute needs a person"**: the page says why. Compare the payment, its refunds and the dispute in the
-   Razorpay dashboard. Nothing was reversed and the hold stays. There is no screen to record the outcome
-   yet, so take it to a developer; never edit the ledger by hand.
+   refund: make it in the Razorpay dashboard, for the whole amount, because the app does not refund a
+   disputed payment. Razorpay then closes the dispute; continue with step 6.
+4. **Won**: nothing to do; the hold ends.
+5. **Lost**: usually nothing to do; the sale is reversed, access ends, the credit note is issued and the
+   seller's share comes out of later payouts. If it was a membership, check the next day that `/admin/disputes`
+   no longer shows its mandate; if it does, cancel the mandate in the Razorpay dashboard.
+6. **Closed**, or "A dispute needs a person": refunds and the payout stay on hold until you record what
+   happened. Razorpay does not say whether a closed dispute ended with a refund. On `/admin/disputes` press
+   **Settle**, compare what it shows with the payment in the Razorpay dashboard, and choose:
+   - *The customer did not get this money back*: the hold ends and the sale stands.
+   - *The customer got all of it back*: the sale is reversed for good. This cannot be undone.
+
+   Write how you know. If neither can be chosen, for example when only a part went back, the payment stays on
+   hold until a developer corrects the books. Never edit the ledger by hand.
+
+If a payout was sent before the sale went on hold but is not recorded yet, record it on `/admin/payouts` with
+"I have already sent this money", so that it is not paid twice.
 
 ## 3. Fermion (parked)
 

@@ -15,6 +15,8 @@ import { db } from "@/lib/db";
 import { formatIstDate, formatIstDateTime } from "@/lib/ist";
 import { formatMoney } from "@/lib/money";
 
+import { SettleDisputeDialog } from "./settle-dispute-dialog";
+
 export const metadata = { title: "Disputes" };
 
 const STATUS: Record<DisputeStatus, { label: string; tone: PillTone }> = {
@@ -52,6 +54,12 @@ export default async function AdminDisputesPage() {
   ]);
 
   const nextStep = (d: (typeof holding)[number]) => {
+    if (d.staffDecision === "MONEY_RETURNED") {
+      return `Staff found that the customer has the money. Sale reversed on ${formatIstDate(d.settledAt!)}.`;
+    }
+    if (d.staffDecision === "MONEY_KEPT") {
+      return "Staff found that the customer did not get the money back. The hold is off.";
+    }
     if (d.staffReason) return disputeStaffText(d.staffReason);
     switch (d.status) {
       case "OPEN":
@@ -75,8 +83,9 @@ export default async function AdminDisputesPage() {
         <h1 className="font-display text-2xl font-medium tracking-tight sm:text-3xl">Disputes</h1>
         <p className="text-muted-foreground mt-1 text-sm">
           Payments a customer&apos;s bank has challenged. Until one is settled, its payment
-          can&apos;t be refunded and the seller&apos;s share can&apos;t be paid out. Send evidence
-          in the Razorpay dashboard.
+          can&apos;t be refunded and the seller&apos;s share can&apos;t be paid out. If only part of
+          a payment went back, there is no button for it: it stays on hold until a developer
+          corrects the books. Send evidence in the Razorpay dashboard.
         </p>
       </div>
       <div className="border-border overflow-x-auto rounded-2xl border">
@@ -122,8 +131,20 @@ export default async function AdminDisputesPage() {
                   <TableCell>
                     <Pill tone={STATUS[d.status].tone}>{STATUS[d.status].label}</Pill>
                   </TableCell>
-                  <TableCell className="max-w-xs text-sm whitespace-normal">
-                    {nextStep(d)}
+                  <TableCell className="max-w-xs space-y-2 text-sm whitespace-normal">
+                    <p>{nextStep(d)}</p>
+                    {d.mandateToCancel && (
+                      <p className="font-medium">
+                        Mandate {d.mandateToCancel} is not cancelled at Razorpay yet. It is tried
+                        hourly; if this stays for a day, cancel it in the Razorpay dashboard.
+                      </p>
+                    )}
+                    {d.staffNote && (
+                      <p className="text-muted-foreground text-xs">“{d.staffNote}”</p>
+                    )}
+                    {d.staffReason && !d.staffDecision && !d.settledAt && d.paymentId && (
+                      <SettleDisputeDialog disputeId={d.id} reference={d.providerDisputeRef} />
+                    )}
                   </TableCell>
                 </TableRow>
               ))

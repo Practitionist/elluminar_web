@@ -3,6 +3,7 @@ import "server-only";
 import * as Sentry from "@sentry/nextjs";
 
 import { refundHold } from "@/lib/commerce/dispute-hold";
+import { stopLostDisputeForStaff } from "@/lib/commerce/disputes";
 import { issueCreditNote } from "@/lib/commerce/invoices";
 import { ledgerKeys } from "@/lib/commerce/ledger-recipes";
 import { itemLine, restateOrder, reverseOrderItem } from "@/lib/commerce/sale-reversal";
@@ -71,8 +72,11 @@ export async function executeRefund(
         // The provider has not been asked yet, and a dispute opened since the approval. Sending the
         // money now could pay the customer twice, so it waits for the bank and ends if the bank paid.
         const hold = await refundHold(db, refund.paymentId);
-        if (hold === "undecided") return { status: "pending" };
-        if (hold === "lost") {
+        if (hold?.outcome === "wait") {
+          if ("partlyLostDisputeId" in hold) await stopLostDisputeForStaff(hold.partlyLostDisputeId);
+          return { status: "pending" };
+        }
+        if (hold?.outcome === "bank-paid") {
           const reason = "The bank has already returned this payment to the customer in a dispute.";
           await markRefundFailed(refund.id, reason);
           return { status: "failed", reason };

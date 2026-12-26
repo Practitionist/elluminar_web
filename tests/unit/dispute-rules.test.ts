@@ -4,7 +4,8 @@ import {
   DISPUTE_STATUS_BY_EVENT,
   disputeStep,
   isFinalDispute,
-  tookWhatWasLeft,
+  isAllThatWasLeft,
+  staffChoices,
 } from "@/lib/commerce/dispute-rules";
 import { parseRazorpayEvent } from "@/lib/payments/razorpay-event-schema";
 
@@ -48,26 +49,58 @@ describe("an event on a dispute we hold", () => {
   });
 });
 
-describe("a lost dispute", () => {
-  const paidMinor = 100_000n;
-  it("reverses the sale only when the bank took exactly what was left", () => {
-    expect(tookWhatWasLeft({ paidMinor, alreadyReturnedMinor: 0n, deductedMinor: 100_000n })).toBe(
-      true,
+describe("reversing a sale", () => {
+  it("needs exactly what was left of the payment, matching what is still sold", () => {
+    expect(isAllThatWasLeft(100n, { leftMinor: 100n, soldMinor: 100n })).toBe(true);
+    // Held by fulfilment, or a membership: no item was sold.
+    expect(isAllThatWasLeft(100n, { leftMinor: 100n, soldMinor: null })).toBe(true);
+    expect(isAllThatWasLeft(60n, { leftMinor: 60n, soldMinor: 60n })).toBe(true);
+    // A part, paid twice, nothing taken, nothing left, and books that disagree.
+    expect(isAllThatWasLeft(60n, { leftMinor: 100n, soldMinor: 100n })).toBe(false);
+    expect(isAllThatWasLeft(100n, { leftMinor: 60n, soldMinor: 60n })).toBe(false);
+    expect(isAllThatWasLeft(0n, { leftMinor: 100n, soldMinor: 100n })).toBe(false);
+    expect(isAllThatWasLeft(0n, { leftMinor: 0n, soldMinor: null })).toBe(false);
+    expect(isAllThatWasLeft(100n, { leftMinor: 100n, soldMinor: 40n })).toBe(false);
+  });
+});
+
+describe("what staff may settle", () => {
+  const whole = { leftMinor: 100n, soldMinor: 100n };
+  const plain = { forLicense: false, refundInFlight: false, sameCurrency: true };
+  const taken = (amountMinor: bigint, amountDeductedMinor: bigint) => ({
+    amountMinor,
+    amountDeductedMinor,
+  });
+
+  it("is either finding when the whole payment is disputed and nothing was reported taken", () => {
+    expect(staffChoices(taken(100n, 0n), whole, plain)).toEqual({ kept: null, returned: null });
+  });
+
+  it("is not that the money was kept when Razorpay reported it as taken", () => {
+    expect(staffChoices(taken(100n, 100n), whole, plain)).toEqual({
+      kept: expect.any(String),
+      returned: null,
+    });
+  });
+
+  it("is neither for a part of a payment that was taken", () => {
+    for (const dispute of [taken(60n, 60n), taken(100n, 60n)]) {
+      const { kept, returned } = staffChoices(dispute, whole, plain);
+      expect(kept).not.toBeNull();
+      expect(returned).toContain("developer");
+    }
+  });
+
+  it("is not a reversal for a licence, another currency, or while a refund is on its way", () => {
+    expect(staffChoices(taken(100n, 0n), whole, { ...plain, forLicense: true }).returned).toContain(
+      "licence",
     );
     expect(
-      tookWhatWasLeft({ paidMinor, alreadyReturnedMinor: 40_000n, deductedMinor: 60_000n }),
-    ).toBe(true);
-    // Partial, paid twice, fully refunded before, and nothing taken.
-    expect(tookWhatWasLeft({ paidMinor, alreadyReturnedMinor: 0n, deductedMinor: 60_000n })).toBe(
-      false,
-    );
+      staffChoices(taken(100n, 0n), whole, { ...plain, sameCurrency: false }).returned,
+    ).toContain("developer");
     expect(
-      tookWhatWasLeft({ paidMinor, alreadyReturnedMinor: 40_000n, deductedMinor: 100_000n }),
-    ).toBe(false);
-    expect(tookWhatWasLeft({ paidMinor, alreadyReturnedMinor: 100_000n, deductedMinor: 0n })).toBe(
-      false,
-    );
-    expect(tookWhatWasLeft({ paidMinor, alreadyReturnedMinor: 0n, deductedMinor: 0n })).toBe(false);
+      staffChoices(taken(100n, 0n), whole, { ...plain, refundInFlight: true }).returned,
+    ).toContain("on its way");
   });
 });
 

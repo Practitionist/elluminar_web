@@ -33,8 +33,10 @@ rules; a change here needs one that fails without it.
     without GST, both when the price is set and at checkout.
 12. While a dispute holds (`dispute-hold.ts`) no refund starts on its payment and the seller's share is not
     paid out. Take the payment's lock (`lockPayment`) before asking. A loss is reversed only when it took
-    exactly what was left of the payment; everything else goes to staff, never guessed.
-13. A seller is paid only what `payoutPositions` says can be paid now. Mentor fees have no wait, and no
+    exactly what was left of the payment; everything else goes to staff, never guessed,
+    and only `decideDispute` records what they found.
+13. A seller is paid only what `payoutPositions` says can be paid now. Only a transfer already made may be
+    recorded above that, never above the balance. Mentor fees have no wait, and no
     dispute or refund takes them back.
 
 ## Lock order

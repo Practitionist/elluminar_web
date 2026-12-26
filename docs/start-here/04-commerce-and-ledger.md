@@ -254,31 +254,46 @@ carries an open dispute.
 |---|---|---|---|
 | (none) | any | the event's status | The row is created. Staff are told the amount, reason and reply date |
 | OPEN, UNDER_REVIEW | `under_review`, `created` or `action_required`, not older than the last | UNDER_REVIEW or OPEN | The hold stays. A return to OPEN tells staff again, with the new date |
-| OPEN, UNDER_REVIEW | `won` or `closed`, whenever it arrives | WON or CLOSED | The hold ends. Nothing else changes |
+| OPEN, UNDER_REVIEW | `won`, whenever it arrives | WON | The hold ends. Nothing else changes |
+| OPEN, UNDER_REVIEW | `closed`, whenever it arrives | CLOSED | `CLOSED_WITHOUT_RESULT`: held for staff, because Razorpay closes a fraud dispute both when it accepts the merchant's details and when the merchant refunded |
 | OPEN, UNDER_REVIEW | `lost`, whenever it arrives | LOST | The sale is reversed and `settledAt` is set |
 | WON, LOST, CLOSED | the same or an older event | unchanged | Nothing |
 | WON, LOST, CLOSED | a newer event that disagrees | unchanged | `CHANGED_AFTER_DECISION`: held for staff |
 
 **The hold** (`HOLDING_DISPUTE_WHERE`) lasts while a dispute is undecided, lost but not yet reversed, or
-waiting for a person. Meanwhile no refund of that payment can be requested or approved, and the seller's
+waiting for a person who has not decided. Meanwhile no refund of that payment can be requested or approved, and the seller's
 share is not paid out. Access stays open. Starting a refund and applying a dispute both lock the payment
 first, so each sees the other.
 
 **A refund already on its way.** In PROCESSING, Razorpay is asked whether it holds the refund. If it does,
 the refund is finished. If it does not, it is not sent while the dispute is undecided; it goes out if the
-dispute is won and fails if it is lost. A loss waits for that answer, and the sweeper then settles it.
+dispute is won, and fails if the bank took all that was left of the payment. If the bank took only a part, it
+keeps waiting and staff are told. A loss waits for that answer, and the sweeper then settles it.
 
 **Lost.** The amount Razorpay took must equal what was left of the payment after refunds. Then one
 transaction claims `settledAt`, posts a CHARGEBACK for each item still sold, ends only the access and the
 unfinished project run that came from it, closes any open refund request, restates the order, issues one
 credit note and tells the learner and staff. The seller gives back their share even if it was paid out, so
 their balance can go below zero. Mentor fees are never touched. For a subscription, the charge is reversed;
-the membership ends, and is cancelled at Razorpay, only if no later charge has been paid.
+the membership ends, and its mandate is cancelled at Razorpay, only if no later charge has been paid. The
+mandate stays on the dispute (`mandateToCancel`) until Razorpay confirms, and the sweeper tries again hourly.
 
 **Left to staff**, with nothing reversed and the hold on (`DisputeStaffReason`): the amount differs (a
-partial dispute, or a customer paid twice), the payment is unknown, the payment was for a licence, or
-Razorpay contradicted a decision. An unknown payment is looked for again on every sweep. No screen records
-what staff decide about the others yet.
+partial dispute, or a customer paid twice), the payment is unknown, the payment was for a licence, Razorpay
+closed the dispute without a result, or it contradicted a decision. An unknown payment is looked for again on every sweep.
+
+**What staff can record** on `/admin/disputes`, once each, with a note and an audit row
+(`src/lib/commerce/dispute-decision.ts`). The dialog shows what Razorpay says about the dispute and the
+payment today, and nothing can be recorded while Razorpay calls the dispute open.
+
+- *The customer did not get this money back*: the hold ends and nothing else changes. Refused when Razorpay
+  reported money as taken.
+- *The customer got all of it back*: the same one-time reversal as a loss. Refused unless the disputed amount
+  is exactly what was left of the payment, and for licences.
+
+The finding has its own columns (`staffDecision`, who, when, `staffNote`); Razorpay's status never changes. A
+newer event that disagrees brings the hold back. A part of a payment fits neither answer: it stays on hold
+until a developer corrects the books.
 
 Razorpay's dispute events carry no fee, so none is recorded.
 
@@ -295,6 +310,10 @@ next sale of the course brings it to 0, and the one after that can be paid out.
   refunded. UPI customers have 45 days to dispute; a card dispute can come later, and is then taken from
   later payouts.
 - **Can be paid now**: the rest of the balance, never below zero.
+
+A transfer that has already left the bank is recorded up to the full balance when staff tick "already sent",
+which the audit log keeps: a sale can be disputed between the transfer and its recording, and refusing it
+would let the same money be paid again.
 
 Money is not earmarked. If a disputed sale was already paid out, the same amount is kept back from the
 seller's other earnings until the dispute ends. Mentor fees have no wait and no hold.

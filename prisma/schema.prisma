@@ -163,6 +163,7 @@ model User {
   ledgerTransactions LedgerTransaction[] @relation("LedgerTransactionCreatedBy")
   payoutsInitiated   Payout[]            @relation("PayoutInitiatedBy")
   payoutsApproved    Payout[]            @relation("PayoutApprovedBy")
+  disputesDecided    PaymentDispute[]
 
   licenseSeats           LicenseSeat[]
   licenseConsumptions    LicenseConsumption[]
@@ -1893,32 +1894,42 @@ enum RefundStatus {
 /// CLOSED are final (SQL trigger). While the row holds (`HOLDING_DISPUTE_WHERE`), its payment cannot be refunded and
 /// the seller's share cannot be paid out. Evidence is sent from the Razorpay dashboard, never from here.
 model PaymentDispute {
-  id                  String              @id @default(uuid(7)) @db.Uuid
-  provider            PaymentProviderKind @default(RAZORPAY)
+  id                  String                @id @default(uuid(7)) @db.Uuid
+  provider            PaymentProviderKind   @default(RAZORPAY)
   /// The provider account the dispute is in.
   mode                ProviderMode
-  providerDisputeRef  String              @map("provider_dispute_ref")
-  providerPaymentRef  String              @map("provider_payment_ref")
+  providerDisputeRef  String                @map("provider_dispute_ref")
+  providerPaymentRef  String                @map("provider_payment_ref")
   /// Null while no payment of ours has that reference; then staffReason is UNKNOWN_PAYMENT (SQL CHECK).
-  paymentId           String?             @map("payment_id") @db.Uuid
-  payment             Payment?            @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  paymentId           String?               @map("payment_id") @db.Uuid
+  payment             Payment?              @relation(fields: [paymentId], references: [id], onDelete: Restrict)
   status              DisputeStatus
   phase               String?
   reason              String?
-  amountMinor         BigInt              @map("amount_minor")
+  amountMinor         BigInt                @map("amount_minor")
   /// What the bank took. Razorpay reports 0 unless the dispute is lost.
-  amountDeductedMinor BigInt              @default(0) @map("amount_deducted_minor")
-  currency            String              @default("INR")
-  respondBy           DateTime?           @map("respond_by") @db.Timestamptz(3)
+  amountDeductedMinor BigInt                @default(0) @map("amount_deducted_minor")
+  currency            String                @default("INR")
+  respondBy           DateTime?             @map("respond_by") @db.Timestamptz(3)
   /// When Razorpay created the newest event applied; an older one changes nothing.
-  lastEventAt         DateTime            @map("last_event_at") @db.Timestamptz(3)
-  decidedAt           DateTime?           @map("decided_at") @db.Timestamptz(3)
-  /// When the sale was reversed for a lost dispute. Set once.
-  settledAt           DateTime?           @map("settled_at") @db.Timestamptz(3)
-  /// Why the books were left alone for a person. The payment stays held while it is set.
-  staffReason         DisputeStaffReason? @map("staff_reason")
-  createdAt           DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt           DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
+  lastEventAt         DateTime              @map("last_event_at") @db.Timestamptz(3)
+  decidedAt           DateTime?             @map("decided_at") @db.Timestamptz(3)
+  /// When the sale was reversed: for a lost dispute, or because staff said the customer has the money. Set once.
+  settledAt           DateTime?             @map("settled_at") @db.Timestamptz(3)
+  /// How much of the payment that reversal took back. Set with settledAt.
+  settledMinor        BigInt?               @map("settled_minor")
+  /// The mandate still to be cancelled at Razorpay after the membership it paid for ended here; null once done.
+  mandateToCancel     String?               @map("mandate_to_cancel")
+  /// Why the books were left alone for a person. The payment stays held until staff decide.
+  staffReason         DisputeStaffReason?   @map("staff_reason")
+  /// What staff found, set together with who, when and why. The dispute's own status is never changed by it.
+  staffDecision       DisputeStaffDecision? @map("staff_decision")
+  staffDecidedAt      DateTime?             @map("staff_decided_at") @db.Timestamptz(3)
+  staffDecidedById    String?               @map("staff_decided_by_id") @db.Uuid
+  staffDecidedBy      User?                 @relation(fields: [staffDecidedById], references: [id], onDelete: Restrict)
+  staffNote           String?               @map("staff_note") @db.Text
+  createdAt           DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt           DateTime              @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   creditNotes        Invoice[]
   ledgerTransactions LedgerTransaction[]
@@ -1926,6 +1937,7 @@ model PaymentDispute {
   @@unique([provider, providerDisputeRef])
   @@index([paymentId])
   @@index([status, respondBy])
+  @@index([staffDecidedById])
   @@map("payment_disputes")
 }
 
@@ -1941,7 +1953,13 @@ enum DisputeStaffReason {
   UNKNOWN_PAYMENT
   AMOUNT_DIFFERS
   LICENSE_PAYMENT
+  CLOSED_WITHOUT_RESULT
   CHANGED_AFTER_DECISION
+}
+
+enum DisputeStaffDecision {
+  MONEY_KEPT
+  MONEY_RETURNED
 }
 
 /// Learner tiers and the creator plan. Entitlements are typed columns read by src/lib/commerce/entitlements.

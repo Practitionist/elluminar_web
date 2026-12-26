@@ -4,7 +4,10 @@
 CREATE TYPE "DisputeStatus" AS ENUM ('OPEN', 'UNDER_REVIEW', 'WON', 'LOST', 'CLOSED');
 
 -- CreateEnum
-CREATE TYPE "DisputeStaffReason" AS ENUM ('UNKNOWN_PAYMENT', 'AMOUNT_DIFFERS', 'LICENSE_PAYMENT', 'CHANGED_AFTER_DECISION');
+CREATE TYPE "DisputeStaffReason" AS ENUM ('UNKNOWN_PAYMENT', 'AMOUNT_DIFFERS', 'LICENSE_PAYMENT', 'CLOSED_WITHOUT_RESULT', 'CHANGED_AFTER_DECISION');
+
+-- CreateEnum
+CREATE TYPE "DisputeStaffDecision" AS ENUM ('MONEY_KEPT', 'MONEY_RETURNED');
 
 -- AlterEnum
 ALTER TYPE "LedgerTransactionKind" ADD VALUE 'CHARGEBACK';
@@ -34,7 +37,13 @@ CREATE TABLE "payment_disputes" (
     "last_event_at" TIMESTAMPTZ(3) NOT NULL,
     "decided_at" TIMESTAMPTZ(3),
     "settled_at" TIMESTAMPTZ(3),
+    "settled_minor" BIGINT,
+    "mandate_to_cancel" TEXT,
     "staff_reason" "DisputeStaffReason",
+    "staff_decision" "DisputeStaffDecision",
+    "staff_decided_at" TIMESTAMPTZ(3),
+    "staff_decided_by_id" UUID,
+    "staff_note" TEXT,
     "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updated_at" TIMESTAMPTZ(3) NOT NULL,
 
@@ -46,6 +55,9 @@ CREATE INDEX "payment_disputes_payment_id_idx" ON "payment_disputes"("payment_id
 
 -- CreateIndex
 CREATE INDEX "payment_disputes_status_respond_by_idx" ON "payment_disputes"("status", "respond_by");
+
+-- CreateIndex
+CREATE INDEX "payment_disputes_staff_decided_by_id_idx" ON "payment_disputes"("staff_decided_by_id");
 
 -- CreateIndex
 CREATE UNIQUE INDEX "payment_disputes_provider_provider_dispute_ref_key" ON "payment_disputes"("provider", "provider_dispute_ref");
@@ -60,16 +72,18 @@ CREATE INDEX "ledger_transactions_dispute_id_idx" ON "ledger_transactions"("disp
 ALTER TABLE "payment_disputes" ADD CONSTRAINT "payment_disputes_payment_id_fkey" FOREIGN KEY ("payment_id") REFERENCES "payments"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
+ALTER TABLE "payment_disputes" ADD CONSTRAINT "payment_disputes_staff_decided_by_id_fkey" FOREIGN KEY ("staff_decided_by_id") REFERENCES "users"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
 ALTER TABLE "invoices" ADD CONSTRAINT "invoices_dispute_id_fkey" FOREIGN KEY ("dispute_id") REFERENCES "payment_disputes"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "ledger_transactions" ADD CONSTRAINT "ledger_transactions_dispute_id_fkey" FOREIGN KEY ("dispute_id") REFERENCES "payment_disputes"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
-
 -- ─── Hand-written invariants ─────────────────────────────────────────────────────────────────────
 
 -- A dispute has a decision date exactly when it is decided, no payment exactly when staff must find it, and is
--- settled only when it was lost on a payment of ours.
+-- settled only when a payment of ours was lost, or when staff found that the customer has the money.
 ALTER TABLE "payment_disputes" ADD CONSTRAINT "payment_disputes_is_gateway" CHECK ("provider" = 'RAZORPAY');
 ALTER TABLE "payment_disputes" ADD CONSTRAINT "payment_disputes_amounts_valid"
   CHECK ("amount_minor" > 0 AND "amount_deducted_minor" >= 0);
@@ -79,14 +93,23 @@ ALTER TABLE "payment_disputes" ADD CONSTRAINT "payment_disputes_decided_when_fin
 ALTER TABLE "payment_disputes" ADD CONSTRAINT "payment_disputes_unknown_payment_flagged"
   CHECK (("payment_id" IS NULL) = ("staff_reason" IS NOT DISTINCT FROM 'UNKNOWN_PAYMENT'));
 ALTER TABLE "payment_disputes" ADD CONSTRAINT "payment_disputes_settled_when_lost"
-  CHECK ("settled_at" IS NULL OR ("status" = 'LOST' AND "payment_id" IS NOT NULL));
+  CHECK (("settled_at" IS NULL AND "settled_minor" IS NULL) OR
+         ("settled_at" IS NOT NULL AND "settled_minor" > 0 AND "payment_id" IS NOT NULL AND
+          ("status" = 'LOST' OR "staff_decision" IS NOT DISTINCT FROM 'MONEY_RETURNED')));
+-- Staff decide only what was stopped for them after Razorpay's own decision, and say who, when and why.
+ALTER TABLE "payment_disputes" ADD CONSTRAINT "payment_disputes_staff_decision_complete" CHECK (
+  num_nonnulls("staff_decision", "staff_decided_at", "staff_decided_by_id", "staff_note") = 0 OR
+  (num_nulls("staff_decision", "staff_decided_at", "staff_decided_by_id", "staff_note", "staff_reason",
+             "decided_at", "payment_id") = 0 AND btrim("staff_note") <> '')
+);
 
 -- A final status never goes back, a settled dispute stays settled, its payment never changes, and no row is deleted.
 CREATE TRIGGER "payment_disputes_final"
   BEFORE UPDATE ON "payment_disputes"
   FOR EACH ROW WHEN (
     (OLD."decided_at" IS NOT NULL AND NEW."status" IS DISTINCT FROM OLD."status") OR
-    (OLD."settled_at" IS NOT NULL AND NEW."settled_at" IS DISTINCT FROM OLD."settled_at") OR
+    (OLD."settled_at" IS NOT NULL AND
+      (NEW."settled_at", NEW."settled_minor") IS DISTINCT FROM (OLD."settled_at", OLD."settled_minor")) OR
     (OLD."payment_id" IS NOT NULL AND NEW."payment_id" IS DISTINCT FROM OLD."payment_id")
   ) EXECUTE FUNCTION reject_mutation();
 CREATE TRIGGER "payment_disputes_no_delete"

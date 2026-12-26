@@ -20,12 +20,16 @@ export function RecordPayoutDialog({
   ledgerAccountId,
   ownerName,
   eligibleRupees,
+  balanceRupees,
 }: {
   ledgerAccountId: string;
   ownerName: string;
   eligibleRupees: number;
+  /** The most that can be recorded, and only for money that has already left the bank. */
+  balanceRupees: number;
 }) {
   const [open, setOpen] = useState(false);
+  const [alreadySent, setAlreadySent] = useState(false);
   const { execute, isPending } = useAction(recordPayout, {
     onSuccess: () => {
       toast.success("Payout recorded");
@@ -49,6 +53,7 @@ export function RecordPayoutDialog({
               ledgerAccountId,
               amountRupees: Number(form.get("amount")),
               reference: String(form.get("reference") ?? ""),
+              alreadySent,
             });
           }}
           className="space-y-4"
@@ -60,9 +65,9 @@ export function RecordPayoutDialog({
               name="amount"
               type="number"
               min={1}
-              max={eligibleRupees}
+              max={alreadySent ? balanceRupees : eligibleRupees}
               step="0.01"
-              defaultValue={eligibleRupees}
+              defaultValue={eligibleRupees || undefined}
               required
             />
           </div>
@@ -77,6 +82,18 @@ export function RecordPayoutDialog({
               required
             />
           </div>
+          {balanceRupees > eligibleRupees && (
+            <label className="flex items-start gap-2 text-sm">
+              <input
+                type="checkbox"
+                className="mt-1"
+                checked={alreadySent}
+                onChange={(e) => setAlreadySent(e.target.checked)}
+              />
+              I have already sent this money, before some of it was put on hold. Record it, up to ₹
+              {balanceRupees.toLocaleString("en-IN")}, so it is not paid twice.
+            </label>
+          )}
           <Button type="submit" disabled={isPending} className="w-full">
             {isPending ? "Recording…" : "Record as paid"}
           </Button>

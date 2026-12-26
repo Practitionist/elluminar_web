@@ -24,23 +24,28 @@ export async function reverseOrderItem(
     where: { id: item.id },
     data: { fulfillmentStatus: "REFUNDED" },
   });
-  // Only this purchase's grant ends: a licence, subscription or programme that also opens the
-  // course keeps it open. A certificate earned only through the purchase goes with it.
-  await revokeCourseAccess(tx, { orderItemId: item.id }, "REFUNDED");
-  await revokeCredentialsEarnedThrough(tx, item.id);
+  let endedRuns = 0;
   // Only an unfinished run ends. A PASSED run must never be overwritten (its credential stands).
   // Completed reviews and the mentor fees they earned stay: the platform bears them.
-  const ended = await tx.projectInstance.updateManyAndReturn({
-    where: { orderItemId: item.id, status: { in: UNFINISHED_RUN_STATUSES } },
-    data: { status: "REFUNDED" },
-    select: { id: true },
-  });
-  await endRunWork(
-    tx,
-    ended.map((run) => run.id),
-  );
+  if (item.itemType === "PROJECT") {
+    const ended = await tx.projectInstance.updateManyAndReturn({
+      where: { orderItemId: item.id, status: { in: UNFINISHED_RUN_STATUSES } },
+      data: { status: "REFUNDED" },
+      select: { id: true },
+    });
+    endedRuns = ended.length;
+    await endRunWork(
+      tx,
+      ended.map((run) => run.id),
+    );
+  } else {
+    // Only this purchase's grant ends: a licence, subscription or programme that also opens the
+    // course keeps it open. A certificate earned only through the purchase goes with it.
+    await revokeCourseAccess(tx, { orderItemId: item.id }, "REFUNDED");
+    await revokeCredentialsEarnedThrough(tx, item.id);
+  }
   await postLedgerTransaction(tx, { ...posting, lines: refundRecipe(item), orderItemId: item.id });
-  return { runAlreadyDecided: item.itemType === "PROJECT" && ended.length !== 1 };
+  return { runAlreadyDecided: item.itemType === "PROJECT" && endedRuns !== 1 };
 }
 
 /** The order's status after some of its items were taken back. */

@@ -123,14 +123,15 @@ export default async function AdminPayoutsPage() {
                     {formatMoney(a.waitingMinor, a.currency)}
                   </TableCell>
                   <TableCell className="text-right">
-                    {a.eligibleMinor > 0n ? (
+                    {a.balanceMinor > 0n ? (
                       <RecordPayoutDialog
                         ledgerAccountId={a.id}
                         ownerName={ownerName(a)}
                         eligibleRupees={Number(a.eligibleMinor) / 100}
+                        balanceRupees={Number(a.balanceMinor) / 100}
                       />
                     ) : (
-                      <span className="text-xs text-muted-foreground">Nothing to pay yet</span>
+                      <span className="text-xs text-muted-foreground">Nothing to pay</span>
                     )}
                   </TableCell>
                 </TableRow>

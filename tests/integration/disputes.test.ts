@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { reviewHeldDispute, settleHeldDispute } from "@/actions/disputes";
 import { recordPayout } from "@/actions/ops";
 import { decideRefund, requestRefund } from "@/actions/refunds";
 import { remindAboutDisputes, sweepDisputes } from "@/lib/commerce/disputes";
@@ -22,7 +23,10 @@ import { actAs } from "./support/session";
 
 /** Payment disputes, and what may be paid out to a seller. */
 
-const razorpay = vi.hoisted(() => ({ cancelRazorpaySubscription: vi.fn(async () => undefined) }));
+const razorpay = vi.hoisted(() => ({
+  cancelRazorpaySubscription: vi.fn(async () => undefined),
+  fetchRazorpaySubscription: vi.fn(async () => ({ status: "active" })),
+}));
 vi.mock("@/lib/payments/razorpay", () => razorpay);
 
 afterEach(() => {
@@ -173,23 +177,124 @@ describe("an open dispute", () => {
     expect((await onlyDispute()).status).toBe("OPEN");
   });
 
-  it.each(["won", "closed"] as const)(
-    "that is %s releases the hold and changes nothing else",
-    async (end) => {
-      const { learner, item, account, paymentRef } = await soldCourse();
-      await deliver(disputeEvent("created", paymentRef));
-      const postings = await db.ledgerTransaction.count();
-      await deliver(disputeEvent(end, paymentRef, { second: 20 }));
-      await deliver(disputeEvent("created", paymentRef));
-      expect((await onlyDispute()).status).toBe(end === "won" ? "WON" : "CLOSED");
-      expect(await db.ledgerTransaction.count()).toBe(postings);
-      expect(await openGrants(item.id)).toBe(1);
-      expect((await positionAt(account.id, inDays(46))).eligibleMinor).toBe(
-        item.sellerEarningsMinor,
-      );
-      expect((await askRefund(learner, item.id))?.serverError).toBeUndefined();
-    },
-  );
+  it("that is won releases the hold and changes nothing else", async () => {
+    const { learner, item, account, paymentRef } = await soldCourse();
+    await deliver(disputeEvent("created", paymentRef));
+    const postings = await db.ledgerTransaction.count();
+    await deliver(disputeEvent("won", paymentRef, { second: 20 }));
+    await deliver(disputeEvent("created", paymentRef));
+    expect(await onlyDispute()).toMatchObject({ status: "WON", staffReason: null });
+    expect(await db.ledgerTransaction.count()).toBe(postings);
+    expect(await openGrants(item.id)).toBe(1);
+    expect((await positionAt(account.id, inDays(46))).eligibleMinor).toBe(item.sellerEarningsMinor);
+    expect((await askRefund(learner, item.id))?.serverError).toBeUndefined();
+  });
+});
+
+describe("a dispute that Razorpay closed", () => {
+  async function closedDispute() {
+    const sale = await soldCourse();
+    await deliver(disputeEvent("created", sale.paymentRef, { phase: "fraud" }));
+    await deliver(disputeEvent("closed", sale.paymentRef, { second: 20, phase: "fraud" }));
+    return { ...sale, dispute: await onlyDispute() };
+  }
+  const NOTE = "Checked the payment in the dashboard.";
+  const settleAs = (
+    staff: TestUser,
+    disputeId: string,
+    decision: "MONEY_KEPT" | "MONEY_RETURNED",
+    note = NOTE,
+  ) => {
+    actAs(staff);
+    return settleHeldDispute({ disputeId, decision, note });
+  };
+
+  it("stays on hold until staff say what happened", async () => {
+    const { learner, admin, item, account, dispute } = await closedDispute();
+    expect(dispute).toMatchObject({ status: "CLOSED", staffReason: "CLOSED_WITHOUT_RESULT" });
+    expect((await positionAt(account.id, inDays(46))).eligibleMinor).toBe(0n);
+    expect((await askRefund(learner, item.id))?.serverError).toContain("dispute");
+    // Only an admin, and only with a note.
+    expect((await settleAs(learner, dispute.id, "MONEY_KEPT"))?.serverError).toBeTruthy();
+    expect((await settleAs(admin, dispute.id, "MONEY_KEPT", " "))?.validationErrors).toBeTruthy();
+    expect((await onlyDispute()).staffDecision).toBeNull();
+  });
+
+  it("shows staff what Razorpay says, and works when Razorpay does not answer", async () => {
+    const { admin, dispute } = await closedDispute();
+    actAs(admin);
+    fakeProvider.disputeFacts = { status: "closed", deductedMinor: 0n, refundedMinor: PRICE };
+    const seen = await reviewHeldDispute({ disputeId: dispute.id });
+    expect(seen?.data?.razorpay).toMatch(/closed.*₹1,180 of the payment is refunded/);
+    expect(seen?.data?.choices).toEqual({ kept: null, returned: null });
+    fakeProvider.disputeFacts = null;
+    expect((await reviewHeldDispute({ disputeId: dispute.id }))?.data?.razorpay).toContain(
+      "could not",
+    );
+  });
+
+  it("releases the hold and changes nothing else when the customer did not get the money", async () => {
+    const { admin, item, account, dispute } = await closedDispute();
+    const postings = await db.ledgerTransaction.count();
+    expect((await settleAs(admin, dispute.id, "MONEY_KEPT"))?.serverError).toBeUndefined();
+    expect(await onlyDispute()).toMatchObject({
+      status: "CLOSED",
+      staffDecision: "MONEY_KEPT",
+      staffDecidedById: admin.id,
+      staffNote: NOTE,
+      settledAt: null,
+    });
+    expect(await db.ledgerTransaction.count()).toBe(postings);
+    expect(await openGrants(item.id)).toBe(1);
+    expect((await positionAt(account.id, inDays(46))).eligibleMinor).toBe(item.sellerEarningsMinor);
+    const audit = await db.auditLog.findFirstOrThrow({
+      where: { action: "dispute.settled_by_staff" },
+      include: { changes: true },
+    });
+    expect(audit).toMatchObject({ actorUserId: admin.id, entityId: dispute.id });
+    expect(JSON.stringify(audit.changes)).not.toContain(NOTE);
+    expect((await settleAs(admin, dispute.id, "MONEY_RETURNED"))?.serverError).toContain("already");
+
+    // Razorpay reopens it later: the hold comes back.
+    await deliver(disputeEvent("created", dispute.providerPaymentRef, { second: 30 }));
+    expect(await onlyDispute()).toMatchObject({
+      status: "CLOSED",
+      staffReason: "CHANGED_AFTER_DECISION",
+      staffDecision: null,
+    });
+    expect((await positionAt(account.id, inDays(46))).eligibleMinor).toBe(0n);
+  });
+
+  it("reverses the sale once when the customer got all of it back", async () => {
+    const { admin, item, dispute } = await closedDispute();
+    expect((await settleAs(admin, dispute.id, "MONEY_RETURNED"))?.serverError).toBeUndefined();
+    expect((await settleAs(admin, dispute.id, "MONEY_RETURNED"))?.serverError).toContain("already");
+    expect(await onlyDispute()).toMatchObject({
+      status: "CLOSED",
+      staffDecision: "MONEY_RETURNED",
+      settledMinor: PRICE,
+    });
+    expect(await db.ledgerTransaction.count({ where: { kind: "CHARGEBACK" } })).toBe(1);
+    expect((await netOfItem(item.id)).every((v) => v === 0n)).toBe(true);
+    expect(await openGrants(item.id)).toBe(0);
+    expect(await db.invoice.count({ where: { kind: "CREDIT_NOTE" } })).toBe(1);
+  });
+
+  it("cannot be settled while Razorpay says that it is open", async () => {
+    const { admin, dispute } = await closedDispute();
+    fakeProvider.disputeFacts = { status: "under_review", deductedMinor: 0n, refundedMinor: 0n };
+    expect((await settleAs(admin, dispute.id, "MONEY_KEPT"))?.serverError).toContain("still open");
+    expect((await onlyDispute()).staffDecision).toBeNull();
+  });
+
+  it("cannot be reversed when only a part of the payment was disputed", async () => {
+    const { admin, item, paymentRef } = await soldCourse();
+    await deliver(disputeEvent("closed", paymentRef, { amount: 40_000n }));
+    const { id } = await onlyDispute();
+    expect((await settleAs(admin, id, "MONEY_RETURNED"))?.serverError).toContain("developer");
+    expect(await openGrants(item.id)).toBe(1);
+    expect(await onlyDispute()).toMatchObject({ staffDecision: null, settledAt: null });
+  });
 });
 
 describe("a lost dispute", () => {
@@ -351,6 +456,31 @@ describe("a dispute and a refund of one payment", () => {
     expect(await db.invoice.count({ where: { kind: "CREDIT_NOTE" } })).toBe(1);
   });
 
+  it("keeps an unsent refund waiting when the bank took only a part, and tells staff", async () => {
+    const { learner, admin, item, paymentRef } = await soldCourse();
+    await approvedNotSent(learner, item.id);
+    await deliver(disputeEvent("lost", paymentRef, { amount: 40_000n }));
+    expect(await sweepStuckRefunds()).toMatchObject({ pending: 1, failed: 0 });
+    expect(fakeProvider.refundCalls).toBe(0);
+    expect(await db.refund.findFirstOrThrow()).toMatchObject({
+      status: "PROCESSING",
+      failureReason: null,
+    });
+    expect((await onlyDispute()).staffReason).toBe("AMOUNT_DIFFERS");
+    const told = { userId: admin.id, title: "A dispute needs a person" };
+    expect(await db.notification.count({ where: told })).toBe(1);
+    actAs(admin);
+    for (const decision of ["MONEY_KEPT", "MONEY_RETURNED"] as const) {
+      const { id } = await onlyDispute();
+      const settled = await settleHeldDispute({
+        disputeId: id,
+        decision,
+        note: "Looked at the bank letter.",
+      });
+      expect(settled?.serverError).toBeTruthy();
+    }
+  });
+
   it("finishes a refund that was already at Razorpay, and sends the double payment to staff", async () => {
     const { learner, item, paymentRef } = await soldCourse();
     const refund = await approvedNotSent(learner, item.id);
@@ -382,7 +512,7 @@ describe("a dispute of another kind of payment", () => {
       },
       data: { providerPaymentRef: "pay_nobody" },
     });
-    expect(await sweepDisputes()).toEqual({ linked: 1, decided: 1 });
+    expect(await sweepDisputes()).toMatchObject({ linked: 1, decided: 1 });
     expect(await onlyDispute()).toMatchObject({ staffReason: null, settledAt: expect.any(Date) });
     expect((await netOfItem(item.id)).every((v) => v === 0n)).toBe(true);
   });
@@ -440,6 +570,35 @@ describe("a dispute of another kind of payment", () => {
     expect(await db.ledgerTransaction.count({ where: { kind: "CHARGEBACK" } })).toBe(1);
     const note = await db.invoice.findFirstOrThrow({ where: { kind: "CREDIT_NOTE" } });
     expect(note).toMatchObject({ subscriptionId: sub.id, totalMinor: PRICE });
+  });
+
+  it("keeps trying to cancel the mandate until Razorpay confirms", async () => {
+    const admin = await createUser({ role: "admin" });
+    const { charge } = await subscriber();
+    await charge("pay_sub_1");
+    razorpay.cancelRazorpaySubscription.mockRejectedValueOnce(new Error("ETIMEDOUT"));
+    const lost = disputeEvent("lost", "pay_sub_1");
+    await deliver(lost);
+    expect((await onlyDispute()).mandateToCancel).toBe("sub_1");
+    // Staff were told in the transaction, whatever happened to the call.
+    const notice = await db.notification.findFirstOrThrow({ where: { userId: admin.id } });
+    expect(notice.body).toContain("sub_1");
+    expect(notice.body).not.toContain("sale has been reversed");
+
+    // Too soon for the sweep; a repeat of the event tries again.
+    expect(await sweepDisputes()).toMatchObject({ mandatesCancelled: 0 });
+    razorpay.cancelRazorpaySubscription.mockRejectedValueOnce(new Error("ETIMEDOUT"));
+    await deliver(lost);
+    expect((await onlyDispute()).mandateToCancel).toBe("sub_1");
+
+    vi.useFakeTimers({ toFake: ["Date"], now: inDays(1) });
+    razorpay.cancelRazorpaySubscription.mockRejectedValueOnce(new Error("already cancelled"));
+    razorpay.fetchRazorpaySubscription.mockResolvedValueOnce({ status: "cancelled" });
+    expect(await sweepDisputes()).toMatchObject({ mandatesCancelled: 1 });
+    vi.useRealTimers();
+    expect((await onlyDispute()).mandateToCancel).toBeNull();
+    await deliver(lost);
+    expect(razorpay.cancelRazorpaySubscription).toHaveBeenCalledTimes(3);
   });
 
   it("for a membership period that is over leaves today's membership", async () => {
@@ -516,6 +675,34 @@ describe("what can be paid out", () => {
     expect((await pay(admin, account.id, earned, "utr-ready"))?.serverError).toBeUndefined();
     expect((await pay(admin, account.id, earned, "utr-again"))?.serverError).toContain("exceeds");
     expect(await db.payout.count()).toBe(1);
+  });
+
+  it("records a transfer already made when the sale was disputed meanwhile, never above the balance", async () => {
+    const { admin, item, account, paymentRef } = await soldCourse();
+    const earned = item.sellerEarningsMinor!;
+    await deliver(disputeEvent("created", paymentRef));
+    actAs(admin);
+    const record = (amountMinor: bigint, alreadySent: boolean) =>
+      recordPayout({
+        ledgerAccountId: account.id,
+        amountRupees: Number(amountMinor) / 100,
+        reference: "utr-sent",
+        alreadySent,
+      });
+    expect((await record(earned, false))?.serverError).toContain("already sent");
+    expect((await record(earned + 1n, true))?.serverError).toContain("exceeds");
+    expect((await record(earned, true))?.serverError).toBeUndefined();
+    const audit = await db.auditLog.findFirstOrThrow({
+      where: { action: "payout.recorded" },
+      include: { changes: true },
+    });
+    expect(audit.changes).toContainEqual(
+      expect.objectContaining({ field: "alreadySent", after: "true" }),
+    );
+    expect(await positionAt(account.id, inDays(46))).toMatchObject({
+      balanceMinor: 0n,
+      eligibleMinor: 0n,
+    });
   });
 
   it("leaves out a sale that is being refunded", async () => {

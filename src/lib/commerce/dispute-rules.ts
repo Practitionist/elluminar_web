@@ -33,17 +33,50 @@ export function disputeStep(
   return newer ? "contradicts" : "ignore";
 }
 
+/** What is left of a payment and what is still sold on it, read under the payment's lock. */
+export type SaleLeft = {
+  /** Paid, less what refunds and earlier disputes gave back. */
+  leftMinor: bigint;
+  /** The total of the order items still sold. Null when the payment has none: nothing was given for it. */
+  soldMinor: bigint | null;
+};
+
 /**
- * Whether a lost dispute took exactly what was left of the payment, so the whole sale can be reversed.
- * Less is a partial dispute and more means the customer was paid twice; which items either is for, only a
- * person can say. Zero means that Razorpay reports no money as taken.
+ * Whether `amountMinor` is exactly what was left of the payment, so the whole sale can be reversed. Less is
+ * a partial dispute and more means that the customer was paid twice; which items either is for, only a
+ * person can say. Zero means that nothing was taken.
  */
-export function tookWhatWasLeft(input: {
-  paidMinor: bigint;
-  alreadyReturnedMinor: bigint;
-  deductedMinor: bigint;
-}): boolean {
+export function isAllThatWasLeft(amountMinor: bigint, sale: SaleLeft): boolean {
   return (
-    input.deductedMinor > 0n && input.deductedMinor === input.paidMinor - input.alreadyReturnedMinor
+    amountMinor > 0n &&
+    amountMinor === sale.leftMinor &&
+    (sale.soldMinor === null || sale.soldMinor === amountMinor)
   );
+}
+
+/**
+ * What staff may settle about a dispute that was stopped for them, each null when it is allowed and
+ * otherwise the reason it is not. A part of a payment is never settled here: the books would need a
+ * correction that only a developer can post.
+ */
+export function staffChoices(
+  dispute: { amountMinor: bigint; amountDeductedMinor: bigint },
+  sale: SaleLeft,
+  facts: { forLicense: boolean; refundInFlight: boolean; sameCurrency: boolean },
+): { kept: string | null; returned: string | null } {
+  const { amountMinor, amountDeductedMinor } = dispute;
+  const kept =
+    amountDeductedMinor > 0n
+      ? "Razorpay reported that the bank took money for this dispute."
+      : null;
+  const returned = facts.refundInFlight
+    ? "A refund of this payment is still on its way. Try again when it has finished."
+    : facts.forLicense
+      ? "It paid for an organisation's licence. A developer has to correct the books."
+      : !facts.sameCurrency ||
+          (amountDeductedMinor > 0n && amountDeductedMinor !== amountMinor) ||
+          !isAllThatWasLeft(amountMinor, sale)
+        ? "The disputed amount is not exactly what was left of the payment. A developer has to correct the books."
+        : null;
+  return { kept, returned };
 }

@@ -219,7 +219,7 @@ Unique and partial-unique indexes on plain columns are declared in `prisma/schem
 | One mentor fee per completed review | Partial unique `ledger_transactions_one_mentor_fee_per_review_key` (schema), `ledger_transactions_mentor_fee_has_review` (SQL) |
 | One live refund per order item. PROCESSED counts as live, because refunds are for whole items | Partial unique `refunds_open_per_order_item_key` (schema) |
 | The live refunds of a payment never exceed it | Trigger `refunds_within_paid_amount`, under the payment's row lock (SQL) |
-| A dispute has one row, its final status, settlement and payment never change, and it is never deleted | Unique on `(provider, providerDisputeRef)` (schema), `payment_disputes_*` CHECKs and triggers (SQL) |
+| A dispute has one row, its final status, settlement and payment never change, a staff finding names who, when and why, and it is never deleted | Unique on `(provider, providerDisputeRef)` (schema), `payment_disputes_*` CHECKs and triggers (SQL) |
 | A paid payout carries a bank reference, once per account, in the account's currency | `payouts_reference_present` (SQL), unique on `(accountId, providerRef)`, composite foreign key (schema) |
 | Gateway money says whether it is test or live | `*_mode_matches_provider` CHECKs (SQL) |
 | An order's total is its subtotal less discount, and an item's split adds up | `orders_total_adds_up`, `order_items_total_adds_up` (SQL) |

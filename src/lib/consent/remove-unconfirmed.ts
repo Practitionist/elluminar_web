@@ -49,6 +49,7 @@ export const KEPT_LISTS = {
   ledgerTransactions: true,
   payoutsInitiated: true,
   payoutsApproved: true,
+  disputesDecided: true,
   licenseSeats: true,
   licenseConsumptions: true,
   programEnrollments: true,

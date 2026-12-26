@@ -65,6 +65,14 @@ export type ProviderOrder = {
   currency: string;
 };
 
+export type ProviderDisputeFacts = {
+  /** The provider's own word: open, under_review, won, lost or closed. */
+  status: string;
+  deductedMinor: bigint;
+  /** Refunded on the whole payment, by us or in the provider's dashboard. */
+  refundedMinor: bigint;
+};
+
 /**
  * The provider answered and said no. Distinct from a timeout or 5xx, where the
  * request may or may not have gone through and the caller must not assume
@@ -144,6 +152,11 @@ export interface PaymentProvider {
     providerPaymentRef: string;
     refundId: string;
   }): Promise<ProviderRefund | null>;
+  /** What the provider says about a dispute and its payment today, for staff to read before they decide. */
+  fetchDisputeFacts(input: {
+    providerDisputeRef: string;
+    providerPaymentRef: string;
+  }): Promise<ProviderDisputeFacts>;
   /**
    * Verifies a webhook body signature against the current secret or, during a
    * rotation, the previous one.

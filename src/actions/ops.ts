@@ -22,6 +22,11 @@ export const recordPayout = adminActionClient
       amountRupees: z.number().positive(),
       /** The bank or UPI reference; it is what makes recording the same transfer twice impossible. */
       reference: z.string().trim().min(4, "Enter the bank or UPI reference.").max(120).toUpperCase(),
+      /**
+       * The transfer has left the bank. A sale can be disputed between the transfer and its recording, and
+       * refusing to record it then would let the same money be paid again.
+       */
+      alreadySent: z.boolean().default(false),
     }),
   )
   .action(async ({ parsedInput, ctx }) => {
@@ -51,9 +56,10 @@ export const recordPayout = adminActionClient
       if (amountMinor > position.balanceMinor) {
         throw new ActionError("Amount exceeds the account balance.");
       }
-      if (amountMinor > position.eligibleMinor) {
+      const early = amountMinor > position.eligibleMinor;
+      if (early && !parsedInput.alreadySent) {
         throw new ActionError(
-          `Only ${formatMoney(position.eligibleMinor, account.currency)} can be paid now. The rest is from sales under ${SELLER_PAYOUT_WAIT_DAYS} days old, disputed or being refunded.`,
+          `Only ${formatMoney(position.eligibleMinor, account.currency)} can be paid now. The rest is from sales under ${SELLER_PAYOUT_WAIT_DAYS} days old, disputed or being refunded. If the money has already left the bank, tick "already sent" and record it.`,
         );
       }
 
@@ -93,7 +99,15 @@ export const recordPayout = adminActionClient
         entityType: "Payout",
         entityId: payout.id,
         organizationId: account.organizationId ?? undefined,
-        changes: [{ field: "amountMinor", after: amountMinor.toString() }],
+        changes: [
+          { field: "amountMinor", after: amountMinor.toString() },
+          ...(early
+            ? [
+                { field: "alreadySent", after: "true" },
+                { field: "eligibleMinor", after: position.eligibleMinor.toString() },
+              ]
+            : []),
+        ],
       });
     });
 

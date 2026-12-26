@@ -65,7 +65,8 @@ one step failing does not skip the others:
    refunds that stay open cannot hold back the rest.
    A refund that Razorpay does not hold yet waits while its payment is disputed.
 3. **Disputes** that named a payment we did not have yet are matched to it, and a lost one that waited
-   for a refund in flight is settled (`sweepDisputes`), 50 per run.
+   for a refund in flight is settled (`sweepDisputes`), 50 per run. A
+   mandate that Razorpay has not confirmed as cancelled is tried again hourly.
 4. **Orders that expired in the last 24 hours** are checked with the provider and fulfilled if
    they were paid (`reconcileUnpaidOrders`), which covers a webhook that never landed and a
    browser that loaded an older build mid-payment. An order is asked about at most every 10
