@@ -105,7 +105,12 @@ export function SidebarContent({
             ))}
           </div>
         ) : null}
-        <div className="flex items-center gap-2.5 px-1">
+        <Link
+          href="/account"
+          onClick={onNavigate}
+          aria-label="Account settings"
+          className="flex items-center gap-2.5 rounded-lg px-1 py-1 transition-colors hover:bg-muted"
+        >
           <span className="inline-flex size-8 shrink-0 items-center justify-center rounded-full bg-primary-subtle text-xs font-extrabold text-primary-subtle-foreground">
             {user.initials}
           </span>
@@ -117,7 +122,8 @@ export function SidebarContent({
               {user.email}
             </div>
           </div>
-        </div>
+          <NavIcon name="settings" className="size-4 shrink-0 text-muted-foreground" />
+        </Link>
         <SignOutButton />
       </div>
     </div>

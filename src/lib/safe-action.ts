@@ -82,6 +82,14 @@ export const authActionClient = actionClient.use(async ({ next }) => {
   return next({ ctx: { session } });
 });
 
+/** Changes to a person's own sign-in: nobody makes them for someone else, staff included. */
+export const ownerActionClient = authActionClient.use(async ({ next, ctx }) => {
+  if ((ctx.session.session as { impersonatedBy?: string | null }).impersonatedBy) {
+    throw new ActionError("Only the account's owner can do this.");
+  }
+  return next({ ctx });
+});
+
 /** Signed in, confirmed or not. For the age gate's own action and nothing else. */
 export const unconfirmedActionClient = baseClient.use(async ({ next }) => {
   const session = await getSession();
@@ -90,8 +98,12 @@ export const unconfirmedActionClient = baseClient.use(async ({ next }) => {
   return next({ ctx: { session } });
 });
 
-/** Platform staff only. */
+/** Platform staff only, with two-factor passed in this session (`getSession`). */
 export const adminActionClient = authActionClient.use(async ({ next, ctx }) => {
+  const { staff } = ctx.session;
+  if (staff?.missing && isPlatformAdmin(staff.role)) {
+    throw new ActionError("Open the admin pages and finish two-factor first.");
+  }
   if (!isPlatformAdmin(ctx.session.user.role)) throw new ActionError("Admin access required.");
   return next({ ctx });
 });

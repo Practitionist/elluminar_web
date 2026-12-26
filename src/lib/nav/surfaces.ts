@@ -6,7 +6,10 @@ import type { ShellUser, Surface } from "@/components/dashboard/types";
 import { hasOrgRole, isPlatformAdmin as isAdminRole } from "@/lib/auth/roles";
 import { db } from "@/lib/db";
 
-type SessionLike = { user: { id: string; role?: string | null } };
+type SessionLike = {
+  user: { id: string; role?: string | null };
+  staff?: { role: string } | null;
+};
 
 /**
  * The set of dashboard surfaces a user can reach — powers the sidebar switcher
@@ -76,7 +79,8 @@ export const getAccessibleSurfaces = cache(
         icon: "org",
       });
 
-    if (isAdmin)
+    // Also before two-factor is passed: opening it is what asks for the code.
+    if (isAdmin || isAdminRole(session.staff?.role))
       surfaces.push({ href: "/admin", label: "Platform admin", icon: "admin" });
 
     return surfaces;

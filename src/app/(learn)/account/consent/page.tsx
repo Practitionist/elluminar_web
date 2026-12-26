@@ -1,0 +1,90 @@
+import Link from "next/link";
+
+import type { ConsentDecision, ConsentPurpose } from "@/generated/prisma/enums";
+import { requireUser } from "@/lib/auth/session";
+import { BRAND } from "@/lib/brand";
+import { isConsentGranted } from "@/lib/consent/current";
+import { db } from "@/lib/db";
+import { formatIstDateTime } from "@/lib/ist";
+
+import { AccountSection } from "../section";
+import { WithdrawMarketingButton } from "./withdraw-marketing-button";
+
+export const metadata = { title: "Consent" };
+
+const PURPOSES: Record<ConsentPurpose, string> = {
+  TERMS_OF_USE: "Terms of Service",
+  PRIVACY_NOTICE: "Privacy Policy",
+  SESSION_RECORDING: "Recording of a live session",
+  SESSION_REPLAY: "Screen replay for fixing problems",
+  MARKETING_EMAIL: "Marketing email",
+};
+const DECISIONS: Record<ConsentDecision, string> = {
+  GRANTED: "Agreed",
+  DECLINED: "Declined",
+  WITHDRAWN: "Withdrawn",
+};
+
+export default async function ConsentPage() {
+  const { user } = await requireUser("/account/consent");
+  const records = await db.consentRecord.findMany({
+    where: { userId: user.id },
+    orderBy: { recordedAt: "desc" },
+    include: { noticeVersion: { select: { version: true, body: true } } },
+  });
+  const marketing = records.filter((r) => r.purpose === "MARKETING_EMAIL");
+
+  return (
+    <>
+      <AccountSection title="Marketing email">
+        {marketing.length > 0 && isConsentGranted(marketing) ? (
+          <>
+            <p className="text-sm">You agreed to get marketing email from us.</p>
+            <WithdrawMarketingButton />
+          </>
+        ) : (
+          <p className="text-sm text-muted-foreground">
+            You have not agreed to marketing email, so there is nothing to turn off.
+          </p>
+        )}
+      </AccountSection>
+      <AccountSection
+        title="What you agreed to"
+        description={
+          <>
+            Each answer is kept with the exact words you were shown. Read the current{" "}
+            <Link href="/terms" className="font-semibold text-primary hover:underline">
+              Terms
+            </Link>{" "}
+            and{" "}
+            <Link href="/privacy" className="font-semibold text-primary hover:underline">
+              Privacy Policy
+            </Link>
+            . To withdraw from them or close your account, write to {BRAND.grievanceEmail}.
+          </>
+        }
+      >
+        {records.length === 0 ? (
+          <p className="text-sm text-muted-foreground">Nothing recorded yet.</p>
+        ) : (
+          <ul className="divide-y divide-border">
+            {records.map((r) => (
+              <li key={r.id} className="space-y-1 py-3">
+                <div className="text-sm font-bold">
+                  {PURPOSES[r.purpose]}: {DECISIONS[r.decision].toLowerCase()}
+                </div>
+                <div className="text-xs text-muted-foreground">
+                  Version {r.noticeVersion.version}, {formatIstDateTime(r.recordedAt)}
+                </div>
+                <details className="text-xs text-muted-foreground">
+                  <summary className="cursor-pointer">What you were shown</summary>
+                  <p className="mt-1 whitespace-pre-line">{r.noticeVersion.body}</p>
+                </details>
+              </li>
+            ))}
+          </ul>
+        )}
+      </AccountSection>
+    </>
+  );
+}

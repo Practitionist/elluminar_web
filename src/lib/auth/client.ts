@@ -11,7 +11,8 @@ export const authClient = createAuthClient({
     emailOTPClient(),
     twoFactorClient({
       onTwoFactorRedirect() {
-        window.location.href = "/two-factor";
+        // Keeps `next`, the page asked for before signing in.
+        window.location.href = `/two-factor${window.location.search}`;
       },
     }),
   ],

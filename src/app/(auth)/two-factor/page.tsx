@@ -1,7 +1,7 @@
 "use client";
 
-import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useState } from "react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -15,15 +15,17 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { authClient } from "@/lib/auth/client";
+import { safeNextPath } from "@/lib/auth/safe-redirect";
 
-export default function TwoFactorPage() {
+function TwoFactorForm() {
   const router = useRouter();
+  const next = safeNextPath(useSearchParams().get("next"));
   const [loading, setLoading] = useState(false);
   const [useBackup, setUseBackup] = useState(false);
 
   async function onSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    const code = String(new FormData(e.currentTarget).get("code"));
+    const code = String(new FormData(e.currentTarget).get("code")).trim();
     setLoading(true);
     const { error } = useBackup
       ? await authClient.twoFactor.verifyBackupCode({ code })
@@ -33,7 +35,7 @@ export default function TwoFactorPage() {
       toast.error(error.message ?? "Invalid code");
       return;
     }
-    router.push("/learn");
+    router.push(next);
     router.refresh();
   }
 
@@ -54,6 +56,7 @@ export default function TwoFactorPage() {
           <div className="space-y-2">
             <Label htmlFor="code">{useBackup ? "Backup code" : "Code"}</Label>
             <Input
+              key={useBackup ? "backup" : "totp"}
               id="code"
               name="code"
               inputMode={useBackup ? "text" : "numeric"}
@@ -73,7 +76,21 @@ export default function TwoFactorPage() {
         >
           {useBackup ? "Use authenticator code instead" : "Use a backup code instead"}
         </button>
+        {useBackup && (
+          <p className="text-center text-xs text-muted-foreground">
+            Each backup code works once. If you have lost these too, ask the platform owner to reset
+            two-factor for you.
+          </p>
+        )}
       </CardContent>
     </Card>
+  );
+}
+
+export default function TwoFactorPage() {
+  return (
+    <Suspense>
+      <TwoFactorForm />
+    </Suspense>
   );
 }
