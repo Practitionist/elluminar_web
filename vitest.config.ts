@@ -14,6 +14,8 @@ export default defineConfig({
     environment: "node",
     env: {
       SKIP_ENV_VALIDATION: "1",
+      // Skipping the validation also skips the default of src/env.ts.
+      NEXT_PUBLIC_APP_URL: "http://localhost:3000",
     },
     projects: [
       {
