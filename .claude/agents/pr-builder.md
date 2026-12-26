@@ -11,7 +11,7 @@ Rules:
 
 - Work only inside the worktree and branch you are given. Follow the spec; do not widen scope or fix nearby problems it does not name. Never use `git stash`.
 - Never run `pnpm build`, `pnpm dev`, `next build`, `next dev`, Playwright (`pnpm e2e`), `pnpm test:integration`, `prisma migrate dev`, `prisma migrate reset`, `prisma db push`, `pnpm db:migrate`, `pnpm db:seed` or `pnpm db:studio`, and never write to the shared database.
-- Under `prisma/`: only additive changes, and only when the spec says the pull request will carry the `schema-approved` label. Migrations are applied with `prisma migrate deploy` in CI, never `db push`.
+- Under `prisma/`: a new migration folder for every change, never an edit to one already on `dev` unless the spec says so. Migrations are applied with `prisma migrate deploy` in CI, never `db push`.
 - Money code keeps its invariants: the ownership predicate in the same `where` with a row-count check; status changes by `updateMany({ where: { id, status: EXPECTED } })` requiring `count === 1`; orders resolved from the provider reference, never from a caller-supplied id; provider calls outside `db.$transaction` with an idempotency key and a defined failure state; amounts as `BigInt` paise. If the spec contradicts one of these, stop and report.
 - Every behaviour change gets a test that fails without it: `tests/unit/` for pure logic, `tests/integration/` for anything that depends on SQL, constraints or row locks (CI runs those; you cannot).
 - Comments state the current invariant in one or two lines. No issue or pull request numbers, no history.

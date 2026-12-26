@@ -33,8 +33,8 @@ locks, so they run against a real database, not mocks.
 
 `.github/workflows/ci.yml` runs on pull requests and on pushes to `dev` and `prod`:
 
-- `schema-freeze`: fails a pull request that touches `prisma/` without the `schema-approved`
-  label.
+- `schema-freeze`: fails a pull request that edits or deletes a migration already on its base,
+  unless it carries the `schema-approved` label. A new migration folder passes.
 - `verify`: Prisma validate → generate → docs drift check → typecheck → lint → unit tests → build.
 - `integration`: a `postgres:17` service container (Postgres 15 or later is required for the
   `NULLS NOT DISTINCT` uniques) → create Supabase's `anon`, `authenticated` and `service_role`

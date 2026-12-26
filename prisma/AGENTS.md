@@ -6,12 +6,13 @@ The schema, its migrations and the seed. The root `AGENTS.md` applies. Why it is
 
 ## Rules
 
-1. The schema is frozen (issue #43): a pull request that touches `prisma/schema.prisma` or
-   `prisma/migrations/` fails CI unless it carries the `schema-approved` label, which the owner
-   adds.
-2. Additive only after the `0_init` baseline: new tables, columns or constraints, each in a new
-   migration. Never rename, restructure or drop a core table or column. Never edit `0_init`
-   once it is applied to a database that holds real data.
+1. Every change is a new folder in `prisma/migrations/`, in the same pull request as the code.
+   CI fails a pull request that edits or deletes a migration already on `dev`, unless it carries
+   the `schema-approved` label. That label is only for correcting `0_init` while no hosted
+   database exists ([ADR 0020](../docs/decisions/0020-merge-and-migration-rules.md)).
+2. Merging applies nothing. The owner approves each run against a hosted database.
+   Additive only from the first real customer data: never rename, restructure or drop a core
+   table or column. Before that, a removal ships after the release that stopped using it.
 3. **One file.** All models live in `prisma/schema.prisma`, in sections (shared enums, identity,
    organizations, catalog, learning, projects, commerce, ledger, enterprise, credentials,
    community, platform). An enum sits directly below the model that uses it; an enum used by
