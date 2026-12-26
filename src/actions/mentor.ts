@@ -7,8 +7,8 @@ import type { Prisma } from "@/generated/prisma/client";
 import { writeAudit } from "@/lib/audit";
 import { isPlatformAdmin } from "@/lib/auth/roles";
 import { db } from "@/lib/db";
-import { lockLicenses } from "@/lib/enterprise/fanout";
 import { formatIstDate, formatIstDateTime } from "@/lib/ist";
+import { appealBeingMarked, loadVerdict } from "@/lib/learning/appeals";
 import {
   KICKOFF_CANCELLED,
   KICKOFF_RESCHEDULED,
@@ -42,6 +42,7 @@ import {
   vacancyIsOverdue,
   vacantSince,
 } from "@/lib/learning/project-runs";
+import { lockRunForExtraReview, PAYMENT_ENDED, paymentEnded } from "@/lib/learning/reopen";
 import {
   loadRunProgress,
   REVIEW_ROUND_GRANTED,
@@ -342,7 +343,13 @@ export const replaceMentor = adminActionClient
         throw new ActionError("That mentor is already on this project.");
       }
       if (current && !reason) throw new ActionError("Say why the current mentor leaves.");
-      const blocked = mentorBlocker({ mentor: profile, activeRuns, run });
+      const appeal = await appealBeingMarked(tx, run.id);
+      const blocked = mentorBlocker({
+        mentor: profile,
+        activeRuns,
+        run,
+        appealedReviewerId: appeal?.firstReviewerId,
+      });
       if (blocked) throw new ActionError(blocked);
       if (await hasOpenRefund(tx, run.orderItemId)) {
         throw new ActionError(
@@ -755,35 +762,8 @@ export const grantReviewRound = adminActionClient
     const { projectInstanceId } = parsedInput;
     const actorUserId = ctx.session.user.id;
     const now = new Date();
-    const paidBy = await db.projectInstance.findUnique({
-      where: { id: projectInstanceId },
-      select: {
-        orgLicenseId: true,
-        orderItemId: true,
-        mentorAssignments: {
-          where: { role: "PRIMARY", unassignedAt: null },
-          select: { mentorProfileId: true },
-        },
-      },
-    });
-    const mentorProfileId = paidBy?.mentorAssignments[0]?.mentorProfileId;
     await db.$transaction(async (tx) => {
-      if (paidBy?.orgLicenseId) await lockLicenses(tx, [paidBy.orgLicenseId]);
-      if (paidBy?.orderItemId) {
-        // `reverseOrderItem` changes the item before the run, so a sale taken back is seen here.
-        await tx.$queryRaw`SELECT "id" FROM "order_items" WHERE "id" = ${paidBy.orderItemId}::uuid FOR SHARE`;
-      }
-      const mentor = mentorProfileId ? await lockMentor(tx, mentorProfileId) : null;
-      await lockRun(tx, projectInstanceId);
-      const run = await tx.projectInstance.findUnique({
-        where: { id: projectInstanceId },
-        include: {
-          project: { select: { title: true } },
-          orderItem: { select: { fulfillmentStatus: true } },
-          orgLicense: { select: { status: true, endsAt: true } },
-          programEnrollment: { select: { status: true, licenseSeat: { select: { status: true } } } },
-        },
-      });
+      const { run, mentor } = await lockRunForExtraReview(tx, projectInstanceId);
       const failed = run?.status === "FAILED";
       if (!run || !(failed || isStartedRun(run.status))) {
         throw new ActionError(
@@ -796,20 +776,16 @@ export const grantReviewRound = adminActionClient
       if (await hasOpenRefund(tx, run.orderItemId)) {
         throw new ActionError("The student has a refund open for this project. Decide it first.");
       }
+      const verdict = await loadVerdict(tx, run.id);
+      if (verdict?.appeal?.status === "OPEN") {
+        throw new ActionError("The student has appealed this final marking. Decide the appeal first.");
+      }
+      if (verdict?.appeal?.status === "ACCEPTED" && !failed) {
+        throw new ActionError("This project is being marked again after an appeal.");
+      }
       const { steps, plan } = await loadRunProgress(tx, run);
       if (failed) {
-        // A finished run outlives what paid for it; one in progress does not.
-        const seat = run.programEnrollment?.licenseSeat;
-        const ended =
-          run.orderItem?.fulfillmentStatus === "REFUNDED" ||
-          run.programEnrollment?.status === "DROPPED" ||
-          (seat && seat.status !== "ACTIVATED") ||
-          (run.orgLicense && (run.orgLicense.status !== "ACTIVE" || run.orgLicense.endsAt <= now));
-        if (ended) {
-          throw new ActionError(
-            "What paid for this project was refunded or has ended, so it can't be opened again.",
-          );
-        }
+        if (paymentEnded(run, now)) throw new ActionError(PAYMENT_ENDED);
       } else if (stepsOutOfReviews(steps, plan).length === 0) {
         throw new ActionError("No step is waiting for another review.");
       }
@@ -840,10 +816,10 @@ export const grantReviewRound = adminActionClient
           },
           data: { status: "CHANGES_REQUESTED" },
         });
-        if (mentorProfileId && mentor?.profile.status !== "ACTIVE") {
+        if (mentor && mentor.profile.status !== "ACTIVE") {
           await startVacancy(tx, {
             projectInstanceId,
-            mentorProfileId,
+            mentorProfileId: mentor.profile.id,
             reason: "SUSPENDED",
             actorUserId,
             now,

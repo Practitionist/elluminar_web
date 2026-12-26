@@ -189,7 +189,10 @@ export async function issueProgramCredential(
   return credential;
 }
 
-/** Issues a project credential when an instance passes (idempotent). */
+/**
+ * Issues the credential of a passed project (idempotent). Every pass gets one, so
+ * `Project.certificateEnabled` is not asked, and a run that has not passed gets none.
+ */
 export async function issueProjectCredential(
   projectInstanceId: string,
   opts: { reissue: boolean } = { reissue: false },
@@ -201,7 +204,7 @@ export async function issueProjectCredential(
       project: { include: { organization: { select: { displayName: true } } } },
     },
   });
-  if (!instance.project.certificateEnabled) return null;
+  if (instance.status !== "PASSED") return null;
 
   const issued = await createOnce(
     { kind: "PROJECT", projectInstanceId },

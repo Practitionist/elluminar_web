@@ -33,10 +33,15 @@ export function mentorBlocker(input: {
   mentor: { userId: string; status: MentorStatus; level: MentorLevel; maxActiveInstances: number };
   activeRuns: number;
   run: { userId: string; requestedMentorLevel: MentorLevel | null };
+  /** Who gave the final marking under appeal. Someone else has to mark the work again. */
+  appealedReviewerId?: string | null;
 }): string | null {
   const { mentor, run } = input;
   if (mentor.status !== "ACTIVE") return "Mentor not available.";
   if (mentor.userId === run.userId) return "A mentor can't review their own project.";
+  if (mentor.userId === input.appealedReviewerId) {
+    return "This mentor gave the final marking that is under appeal.";
+  }
   if (run.requestedMentorLevel && LEVEL_RANK[mentor.level] < LEVEL_RANK[run.requestedMentorLevel]) {
     return `The student paid for a ${run.requestedMentorLevel.toLowerCase()} mentor, and this mentor's level is ${mentor.level.toLowerCase()}.`;
   }

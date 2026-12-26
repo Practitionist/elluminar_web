@@ -18,6 +18,7 @@ import {
   createTenant,
   createUser,
   enrol,
+  scoreAll,
   type TestUser,
 } from "./support/fixtures";
 import { actAs } from "./support/session";
@@ -386,12 +387,12 @@ describe("seats, membership and credit pools", () => {
   });
 });
 
-const pass = (projectInstanceId: string) =>
+const pass = async (projectInstanceId: string) =>
   finalizeProjectInstance({
     projectInstanceId,
     decision: "PASS",
     summary: "Solid work across every milestone, well defended.",
-    finalScore: 90,
+    scores: await scoreAll(projectInstanceId, 90),
   });
 
 describe("project refunds and final verdicts", () => {

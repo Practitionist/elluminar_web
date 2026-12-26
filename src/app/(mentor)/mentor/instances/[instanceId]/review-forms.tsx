@@ -10,16 +10,90 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { formatScore, markingGaps, overallScoreBps } from "@/lib/learning/marking";
+
+export type FormCriterion = {
+  id: string;
+  name: string;
+  weightBps: number;
+  levels: Array<{ id: string; label: string; scoreBps: number }>;
+};
+
+/** What was typed, per criterion. An empty field is no score, never a zero. */
+type Typed = Record<string, string>;
+
+function toScores(criteria: FormCriterion[], typed: Typed) {
+  return criteria.flatMap((c) => {
+    const text = (typed[c.id] ?? "").trim();
+    return text ? [{ rubricCriterionId: c.id, scoreBps: Math.round(Number(text) * 100) }] : [];
+  });
+}
+const outOfRange = (scores: Array<{ scoreBps: number }>) =>
+  scores.some((s) => !(s.scoreBps >= 0 && s.scoreBps <= 10_000));
+
+/** One score from 0 to 100% per criterion, with the levels of the guide as shortcuts. */
+function CriterionScores({
+  idPrefix,
+  criteria,
+  typed,
+  onChange,
+}: {
+  idPrefix: string;
+  criteria: FormCriterion[];
+  typed: Typed;
+  onChange: (typed: Typed) => void;
+}) {
+  const scores = toScores(criteria, typed);
+  const overall = overallScoreBps(criteria, scores);
+  const left = criteria.length - scores.length;
+  return (
+    <div className="space-y-3">
+      {criteria.map((c) => (
+        <div key={c.id} className="flex flex-wrap items-center gap-2 text-sm">
+          <Label htmlFor={`${idPrefix}-${c.id}`} className="min-w-40 flex-1">
+            {c.name} (counts for {c.weightBps / 100}%)
+          </Label>
+          {c.levels.map((l) => (
+            <Button
+              key={l.id}
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => onChange({ ...typed, [c.id]: String(l.scoreBps / 100) })}
+            >
+              {l.label} {l.scoreBps / 100}%
+            </Button>
+          ))}
+          <Input
+            id={`${idPrefix}-${c.id}`}
+            type="number"
+            min={0}
+            max={100}
+            placeholder="0 to 100"
+            className="w-28"
+            value={typed[c.id] ?? ""}
+            onChange={(e) => onChange({ ...typed, [c.id]: e.target.value })}
+          />
+        </div>
+      ))}
+      <p className="text-sm font-medium" aria-live="polite">
+        {overall === null
+          ? `Overall result: appears when every criterion has a score (${left} left).`
+          : `Overall result: ${formatScore(overall)}, from the weights.`}
+      </p>
+    </div>
+  );
+}
 
 export function ReviewForm({
   projectReviewId,
   criteria,
 }: {
   projectReviewId: string;
-  criteria: Array<{ id: string; name: string; weightPct: number }>;
+  criteria: FormCriterion[];
 }) {
   const router = useRouter();
-  const [scores, setScores] = useState<Record<string, number>>({});
+  const [typed, setTyped] = useState<Typed>({});
   const { execute, isPending } = useAction(reviewMilestoneSubmission, {
     onSuccess: () => {
       toast.success("Review submitted");
@@ -35,39 +109,33 @@ export function ReviewForm({
       toast.error("Write at least a couple of sentences of feedback.");
       return;
     }
-    const rubricScores = criteria
-      .filter((c) => scores[c.id] != null)
-      .map((c) => ({
-        rubricCriterionId: c.id,
-        score: scores[c.id],
-        maxScore: c.weightPct,
-      }));
-    const overall = rubricScores.length
-      ? rubricScores.reduce((s, r) => s + r.score, 0)
-      : undefined;
-    execute({ projectReviewId, decision, summary, overallScore: overall, rubricScores });
+    const scores = toScores(criteria, typed);
+    if (outOfRange(scores)) {
+      toast.error("Scores go from 0 to 100.");
+      return;
+    }
+    // The action takes points out of the criterion's weight.
+    const rubricScores = scores.map((score) => {
+      const max = criteria.find((c) => c.id === score.rubricCriterionId)!.weightBps / 100;
+      return {
+        rubricCriterionId: score.rubricCriterionId,
+        score: Math.min(max, (score.scoreBps * max) / 10_000),
+      };
+    });
+    execute({ projectReviewId, decision, summary, rubricScores });
   }
 
   return (
     <form className="space-y-3 rounded-md border p-3">
-      <div className="grid gap-3 sm:grid-cols-3">
-        {criteria.map((c) => (
-          <div key={c.id} className="space-y-1">
-            <Label className="text-xs">
-              {c.name} (/{c.weightPct})
-            </Label>
-            <Input
-              type="number"
-              min={0}
-              max={c.weightPct}
-              value={scores[c.id] ?? ""}
-              onChange={(e) =>
-                setScores((prev) => ({ ...prev, [c.id]: Number(e.target.value) }))
-              }
-            />
-          </div>
-        ))}
-      </div>
+      <p className="text-muted-foreground text-xs">
+        Scores are optional in a step review. The final marking needs one for every criterion.
+      </p>
+      <CriterionScores
+        idPrefix={projectReviewId}
+        criteria={criteria}
+        typed={typed}
+        onChange={setTyped}
+      />
       <Textarea
         name="summary"
         rows={4}
@@ -95,8 +163,15 @@ export function ReviewForm({
   );
 }
 
-export function FinalizeForm({ projectInstanceId }: { projectInstanceId: string }) {
+export function FinalizeForm({
+  projectInstanceId,
+  criteria,
+}: {
+  projectInstanceId: string;
+  criteria: FormCriterion[];
+}) {
   const router = useRouter();
+  const [typed, setTyped] = useState<Typed>({});
   const { execute, isPending } = useAction(finalizeProjectInstance, {
     onSuccess: () => {
       toast.success("Final marking recorded");
@@ -108,10 +183,10 @@ export function FinalizeForm({ projectInstanceId }: { projectInstanceId: string 
   function submit(decision: "PASS" | "FAIL", form: HTMLFormElement) {
     const data = new FormData(form);
     const summary = String(data.get("finalSummary") || "");
-    const rawScore = String(data.get("finalScore") ?? "").trim();
-    const finalScore = Number(rawScore);
-    if (!rawScore || !(finalScore >= 0 && finalScore <= 100)) {
-      toast.error("Enter a final score from 0 to 100.");
+    const scores = toScores(criteria, typed);
+    const gaps = markingGaps(criteria, scores);
+    if (gaps || outOfRange(scores)) {
+      toast.error(gaps ?? "Scores go from 0 to 100.");
       return;
     }
     if (summary.length < 20) {
@@ -126,25 +201,16 @@ export function FinalizeForm({ projectInstanceId }: { projectInstanceId: string 
       )
     )
       return;
-    execute({ projectInstanceId, decision, summary, finalScore });
+    execute({ projectInstanceId, decision, summary, scores });
   }
 
   return (
     <form className="space-y-3">
-      <div className="flex items-center gap-3">
-        <Label htmlFor="finalScore" className="shrink-0">
-          Final score (%)
-        </Label>
-        <Input
-          id="finalScore"
-          name="finalScore"
-          type="number"
-          min={0}
-          max={100}
-          required
-          className="w-24"
-        />
-      </div>
+      <CriterionScores idPrefix="final" criteria={criteria} typed={typed} onChange={setTyped} />
+      <p className="text-muted-foreground text-xs">
+        If the student passes, these scores appear on their public credential page unless they hide
+        them. What you write below is for the student only.
+      </p>
       <Textarea
         name="finalSummary"
         rows={4}

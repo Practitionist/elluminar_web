@@ -11,6 +11,7 @@ import {
   createUser,
   handInForFinal,
   payableBalance,
+  scoreAll,
   TEST_FEES,
 } from "./support/fixtures";
 import { actAs } from "./support/session";
@@ -25,12 +26,12 @@ async function run(opts: Partial<Parameters<typeof createProjectRun>[0]> = {}) {
   return { tenant, learner, ...ctx };
 }
 
-const decide = (projectInstanceId: string, decision: "PASS" | "FAIL") =>
+const decide = async (projectInstanceId: string, decision: "PASS" | "FAIL") =>
   finalizeProjectInstance({
     projectInstanceId,
     decision,
     summary: "Reviewed every milestone against the rubric.",
-    finalScore: 60,
+    scores: await scoreAll(projectInstanceId, 60),
   });
 
 const fees = () =>

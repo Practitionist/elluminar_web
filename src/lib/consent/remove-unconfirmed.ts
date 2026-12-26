@@ -25,6 +25,7 @@ export const KEPT_LISTS = {
   mediaUploaded: true,
   videosUploaded: true,
   auditLogs: true,
+  appealsDecided: true,
   consentRecords: true,
   featureFlagsUpdated: true,
   coursesCreated: true,

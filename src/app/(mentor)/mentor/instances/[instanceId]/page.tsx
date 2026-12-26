@@ -12,6 +12,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { requireUser } from "@/lib/auth/session";
 import { db } from "@/lib/db";
 import { formatIstDate, formatIstDateTime } from "@/lib/ist";
+import { appealBeingMarked } from "@/lib/learning/appeals";
 import { KICKOFF_WAIT_MINUTES, kickoffState } from "@/lib/learning/kickoff-call";
 import { isStartedRun, workNotOpenReason } from "@/lib/learning/project-runs";
 import { isStepDone, loadRunProgress } from "@/lib/learning/review-rounds";
@@ -86,6 +87,13 @@ export default async function MentorInstancePage({
     instance.mentorKickoffAt !== null &&
     instance.mentorKickoffAt <= now &&
     assignment.assignedAt <= instance.mentorKickoffAt;
+  const criteria = instance.rubric.criteria.map((c) => ({
+    id: c.id,
+    name: c.name,
+    weightBps: c.weightBps,
+    levels: c.levels.map((l) => ({ id: l.id, label: l.label, scoreBps: l.scoreBps })),
+  }));
+  const appeal = await appealBeingMarked(db, instance.id);
   const stepsLeft = steps.filter((s) => !isStepDone(s)).map((s) => s.title);
 
   const storageReady = isStorageConfigured();
@@ -218,11 +226,7 @@ export default async function MentorInstancePage({
               ) : (
                 <ReviewForm
                   projectReviewId={review.id}
-                  criteria={instance.rubric.criteria.map((c) => ({
-                    id: c.id,
-                    name: c.name,
-                    weightPct: c.weightBps / 100,
-                  }))}
+                  criteria={criteria}
                 />
               )}
             </CardContent>
@@ -307,7 +311,16 @@ export default async function MentorInstancePage({
             <CardTitle className="text-base">Final marking</CardTitle>
           </CardHeader>
           <CardContent className="space-y-3">
-            {stepsLeft.length > 0 ? (
+            {appeal ? (
+              <p className="text-sm">
+                The student appealed an earlier marking. Mark the work as it is, from the start: you
+                don&apos;t see the first scores. The student can&apos;t change the work now
+                {stepsLeft.length > 0
+                  ? `, and these steps were never finished: ${stepsLeft.join(", ")}`
+                  : ""}
+                .
+              </p>
+            ) : stepsLeft.length > 0 ? (
               <p className="text-sm">
                 Not finished yet: {stepsLeft.join(", ")}. A PASS needs every step you review approved
                 or handed in for the final marking. A FAIL needs every step finished, or a due date
@@ -319,7 +332,7 @@ export default async function MentorInstancePage({
             {notOpen ? (
               <p className="text-sm text-muted-foreground">{notOpen}</p>
             ) : (
-              <FinalizeForm projectInstanceId={instance.id} />
+              <FinalizeForm projectInstanceId={instance.id} criteria={criteria} />
             )}
           </CardContent>
         </Card>

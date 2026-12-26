@@ -8,7 +8,13 @@ import { resolveCourseAccess } from "@/lib/commerce/entitlements";
 import { db } from "@/lib/db";
 import { runDailyMaintenance } from "@/lib/maintenance";
 
-import { createCourse, createProjectRun, createTenant, createUser } from "./support/fixtures";
+import {
+  createCourse,
+  createProjectRun,
+  createTenant,
+  createUser,
+  scoreAll,
+} from "./support/fixtures";
 import { actAs } from "./support/session";
 
 /** What a licence pays for ends with the seat or the licence; what is finished stays. */
@@ -164,7 +170,7 @@ describe("a licence seat or licence ends", () => {
       projectInstanceId: ctx.run.id,
       decision: "PASS",
       summary: "Solid work across every milestone.",
-      finalScore: 90,
+      scores: await scoreAll(ctx.run.id, 90),
     });
     expect(verdict?.serverError).toBeTruthy();
     expect(await statusOf(ctx.run.id)).toBe("WITHDRAWN");

@@ -152,6 +152,7 @@ model User {
   mentorsVetted         MentorProfile[]    @relation("MentorVettedBy")
   mentorAssignmentsMade MentorAssignment[] @relation("MentorAssignedBy")
   projectReviews        ProjectReview[]    @relation("ProjectReviewer")
+  appealsDecided        VerdictAppeal[]    @relation("AppealDecidedBy")
 
   carts              Cart[]
   orders             Order[]
@@ -1423,6 +1424,7 @@ model ProjectReview {
 
   rubricScores       RubricScore[]
   ledgerTransactions LedgerTransaction[]
+  appeal             VerdictAppeal?
 
   @@unique([projectInstanceId, kind], map: "project_reviews_one_original_verdict_key", where: raw("(kind = 'MENTOR_FINAL' OR kind = 'DEFENSE') AND status = 'COMPLETED' AND supersedes_review_id IS NULL AND second_mark_of_id IS NULL"))
   @@unique([projectInstanceId, kind, id])
@@ -1457,6 +1459,33 @@ enum ReviewDecision {
   CHANGES_REQUESTED
   PASS
   FAIL
+}
+
+/// A student's request to have a FAIL marked once more by a different mentor: at most one per final marking.
+/// Accepting it allows one extra review, and the new verdict supersedes this one. A decision is final (trigger).
+model VerdictAppeal {
+  id              String        @id @default(uuid(7)) @db.Uuid
+  projectReviewId String        @unique @map("project_review_id") @db.Uuid
+  projectReview   ProjectReview @relation(fields: [projectReviewId], references: [id], onDelete: Restrict)
+  reason          String        @db.Text
+  status          AppealStatus  @default(OPEN)
+  decidedAt       DateTime?     @map("decided_at") @db.Timestamptz(3)
+  decidedById     String?       @map("decided_by_id") @db.Uuid
+  decidedBy       User?         @relation("AppealDecidedBy", fields: [decidedById], references: [id], onDelete: Restrict)
+  /// What the student is told when it is declined.
+  decisionNote    String?       @map("decision_note") @db.Text
+  createdAt       DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@index([status, createdAt])
+  @@index([decidedById])
+  @@map("verdict_appeals")
+}
+
+enum AppealStatus {
+  OPEN
+  ACCEPTED
+  DECLINED
 }
 
 model RubricScore {
@@ -2795,6 +2824,8 @@ model Credential {
   issuerName          String               @map("issuer_name")
   description         String?              @db.Text
   grade               String?
+  /// The holder's choice for a PROJECT: whether public pages show the scores.
+  showScores          Boolean              @default(true) @map("show_scores")
   /// Partner printed on co-branded program credentials, copied from the template at issue time.
   coBrandPartnerName  String?              @map("co_brand_partner_name")
   issuedAt            DateTime             @default(now()) @map("issued_at") @db.Timestamptz(3)
@@ -3264,6 +3295,8 @@ enum ConsentPurpose {
   SESSION_RECORDING
   SESSION_REPLAY
   MARKETING_EMAIL
+  /// A mentor's name on the credentials of students they passed.
+  MENTOR_NAME_PUBLIC
 }
 
 /// One person's answer to one notice. Append-only (trigger): withdrawing consent is a new row, and the latest row per

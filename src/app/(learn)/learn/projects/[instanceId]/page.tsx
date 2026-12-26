@@ -8,6 +8,11 @@ import { requireUser } from "@/lib/auth/session";
 import { PROJECT_REFUND_SHORT } from "@/lib/commerce/refund-terms";
 import { db } from "@/lib/db";
 import { formatIstDate, formatIstDateTime } from "@/lib/ist";
+import {
+  appealBlocker,
+  appealDeadline,
+  loadVerdict,
+} from "@/lib/learning/appeals";
 import { kickoffState } from "@/lib/learning/kickoff-call";
 import { vacancyOptionText } from "@/lib/learning/mentor-assignments";
 import {
@@ -25,6 +30,8 @@ import { parseUuidParam } from "@/lib/route-params";
 import { RequestRefundButton } from "../../orders/request-refund-button";
 import { MarkingGuide } from "@/components/shared/marking-guide";
 
+import { AppealForm } from "./appeal-form";
+import { ScoresChoice } from "./scores-choice";
 import { MilestoneSubmitForm } from "./milestone-submit-form";
 
 export const metadata = { title: "Project workspace" };
@@ -35,7 +42,7 @@ const STATUS_HINT: Record<string, string> = {
   IN_REVIEW: "Your mentor is reviewing your latest work. You can still finish the steps you check yourself.",
   CHANGES_REQUESTED: "Your mentor requested changes — check the feedback and resubmit.",
   DEFENSE_PENDING: "The last step is a live defense call. It isn't available yet.",
-  PASSED: "Mentor-verified. Your credential is live.",
+  PASSED: "Mentor-verified. Your credential is ready to share.",
   FAILED:
     "Not passed this time. The feedback below explains why. If you want to fix the work and be marked once more, contact support: our team can allow one more review.",
 };
@@ -106,9 +113,14 @@ export default async function ProjectWorkspacePage({
       projectReviews: {
         where: { status: "COMPLETED" },
         orderBy: { completedAt: "desc" },
-        include: { rubricScores: { include: { rubricCriterion: true } } },
+        include: {
+          rubricScores: {
+            orderBy: { rubricCriterion: { position: "asc" } },
+            include: { rubricCriterion: true },
+          },
+        },
       },
-      credentials: true,
+      credentials: { orderBy: { issuedAt: "desc" } },
     },
   });
   if (!instance || instance.userId !== session.user.id) notFound();
@@ -124,14 +136,27 @@ export default async function ProjectWorkspacePage({
   // The same rule `submitMilestone` applies.
   const notOpen = isStartedRun(instance.status) ? workNotOpenReason(instance, now) : null;
   const { steps, plan } = await loadRunProgress(db, instance);
+  const verdict = await loadVerdict(db, instance.id);
+  const appeal = verdict?.appeal ?? null;
+  // The same rule `submitMilestone` applies: the work stays as it was while it is marked again.
+  const markedAgain = appeal?.status === "ACCEPTED" && isStartedRun(instance.status);
+  const appealUntil =
+    verdict?.completedAt && appealBlocker(instance, verdict, now) === null
+      ? appealDeadline(verdict.completedAt)
+      : null;
+  const credential = instance.credentials.find((c) => !c.revokedAt) ?? instance.credentials[0];
   const allDone = steps.length > 0 && steps.every(isStepDone);
   const statusHint =
     since && instance.status === "IN_REVIEW"
       ? "Your latest submission is waiting for a new mentor."
       : (notOpen ??
-        (allDone && instance.status === "IN_PROGRESS"
-          ? "Every step is done. Your mentor gives the final marking next."
-          : STATUS_HINT[instance.status]));
+        (markedAgain
+          ? "Your appeal was accepted. A different mentor is marking your work once more, so you can't change it now."
+          : instance.status === "PASSED" && !credential
+            ? "You passed. Your credential is being prepared and will appear here within a day."
+            : allDone && instance.status === "IN_PROGRESS"
+              ? "Every step is done. Your mentor gives the final marking next."
+              : STATUS_HINT[instance.status]));
   const refundOpen = paidItem ? await hasOpenRefund(db, paidItem.id) : false;
   const submissionsByMilestone = new Map<string, typeof instance.milestoneSubmissions>();
   for (const s of instance.milestoneSubmissions) {
@@ -140,7 +165,7 @@ export default async function ProjectWorkspacePage({
     submissionsByMilestone.set(s.milestoneId, list);
   }
   // The same rules `submitMilestone` applies. A step the student checks alone never waits for a review.
-  const open = !refundOpen && !notOpen;
+  const open = !refundOpen && !notOpen && !markedAgain;
   const canSubmit = open && ["IN_PROGRESS", "CHANGES_REQUESTED"].includes(instance.status);
   const canSelfCheck = open && (canSubmit || instance.status === "IN_REVIEW");
 
@@ -186,7 +211,7 @@ export default async function ProjectWorkspacePage({
               <p className="font-bold">Your mentor is no longer available</p>
               <p className="text-muted-foreground mt-1">
                 We&apos;re finding a new one.{" "}
-                {notOpen
+                {notOpen || markedAgain
                   ? "Your due date will move by the days you wait."
                   : "You can keep handing in work, and your due date will move by the days you wait."}{" "}
                 {vacancyOptionText({
@@ -211,15 +236,37 @@ export default async function ProjectWorkspacePage({
               ) : null}
             </div>
           ) : null}
-          {instance.credentials[0] && (
-            <Link
-              href={`/verify/${instance.credentials[0].verificationCode}`}
-              className="text-primary mt-3 inline-flex items-center gap-1.5 text-sm font-bold hover:underline"
-            >
-              <Award className="size-4" />
-              Credential: {instance.credentials[0].verificationCode}
-            </Link>
+          {credential && (
+            <>
+              <Link
+                href={`/verify/${credential.verificationCode}`}
+                className="text-primary mt-3 inline-flex items-center gap-1.5 text-sm font-bold hover:underline"
+              >
+                <Award className="size-4" />
+                Credential: {credential.verificationCode}
+              </Link>
+              {credential.revokedAt ? null : (
+                <ScoresChoice credentialId={credential.id} shown={credential.showScores} />
+              )}
+            </>
           )}
+          {appealUntil ? (
+            <AppealForm projectInstanceId={instance.id} until={formatIstDate(appealUntil)} />
+          ) : null}
+          {appeal?.status === "OPEN" ? (
+            <p className="mt-3 text-sm">
+              You appealed this final marking. Our team will decide, and you&apos;ll get a
+              notification.
+            </p>
+          ) : null}
+          {appeal?.status === "DECLINED" ? (
+            <div className="border-border bg-muted/30 mt-3 rounded-2xl border p-4 text-sm">
+              <p className="font-bold">Your appeal was declined</p>
+              <p className="text-muted-foreground mt-1 whitespace-pre-line">
+                {appeal.decisionNote}
+              </p>
+            </div>
+          ) : null}
         </div>
 
         {showKickoff ? (

@@ -4,9 +4,8 @@ import Link from "next/link";
 
 import { Pill } from "@/components/shared";
 import { Button } from "@/components/ui/button";
-import { issuerLine } from "@/lib/credentials/issuer-line";
 import { BRAND } from "@/lib/brand";
-import { db } from "@/lib/db";
+import { loadPublicCredential, type PublicCredential } from "@/lib/credentials/public-view";
 import { formatIstDate } from "@/lib/ist";
 
 export const metadata: Metadata = {
@@ -30,40 +29,7 @@ export default async function VerifyCodePage({
   params: Promise<{ code: string }>;
 }) {
   const { code } = await params;
-  const credential = await db.credential.findUnique({
-    where: { verificationCode: decodeURIComponent(code).toUpperCase() },
-    include: {
-      course: { include: { organization: { select: { displayName: true, slug: true } } } },
-      projectInstance: {
-        include: {
-          project: { include: { organization: { select: { displayName: true, slug: true } } } },
-          projectReviews: {
-            // Only a completed PASS backs the credential; a pending review would
-            // otherwise sort first (NULLs first in DESC).
-            where: { kind: "MENTOR_FINAL", decision: "PASS", completedAt: { not: null } },
-            orderBy: { completedAt: "desc" },
-            take: 1,
-            include: {
-              rubricScores: {
-                include: { rubricCriterion: { select: { name: true } } },
-              },
-            },
-          },
-        },
-      },
-      programEnrollment: {
-        include: {
-          programCohort: {
-            include: {
-              program: {
-                include: { organization: { select: { displayName: true, slug: true } } },
-              },
-            },
-          },
-        },
-      },
-    },
-  });
+  const credential = await loadPublicCredential(decodeURIComponent(code));
 
   if (!credential) {
     return (
@@ -86,8 +52,7 @@ export default async function VerifyCodePage({
     );
   }
 
-  const revoked = Boolean(credential.revokedAt);
-  const issuerText = issuerLine(credential.issuerName, credential.coBrandPartnerName);
+  const { revoked, project } = credential;
 
   const kindLabel =
     credential.kind === "PROJECT"
@@ -96,14 +61,6 @@ export default async function VerifyCodePage({
         ? "Program certificate"
         : "Certificate of completion";
 
-  const finalReview = credential.projectInstance?.projectReviews[0];
-  const rubric = finalReview?.rubricScores ?? [];
-  const reviewer = finalReview?.reviewerId
-    ? await db.user.findUnique({
-        where: { id: finalReview.reviewerId },
-        select: { name: true },
-      })
-    : null;
   const issuedLong = formatIstDate(credential.issuedAt, { dateStyle: "long" });
 
   return (
@@ -116,20 +73,14 @@ export default async function VerifyCodePage({
           </span>
           <div className="flex-1">
             <div className="text-lg font-extrabold text-destructive-subtle-foreground">
-              Credential revoked
-              {credential.revokedAt
-                ? ` — ${formatIstDate(credential.revokedAt, { dateStyle: "long" })}`
-                : ""}
+              Credential revoked — {formatIstDate(revoked.at, { dateStyle: "long" })}
             </div>
             <div className="text-xs font-semibold text-destructive-subtle-foreground/80">
-              {credential.revokeReason
-                ? `Reason: ${credential.revokeReason}. `
-                : ""}
-              It no longer certifies anything.
+              {revoked.refunded ? "The purchase behind it was refunded. " : ""}It no longer certifies anything.
             </div>
           </div>
           <span className="hidden rounded-lg border border-destructive/20 bg-card px-3 py-1.5 font-mono text-sm font-semibold text-destructive-subtle-foreground sm:inline">
-            {credential.verificationCode}
+            {credential.code}
           </span>
         </div>
       ) : (
@@ -146,7 +97,7 @@ export default async function VerifyCodePage({
             </div>
           </div>
           <span className="hidden rounded-lg border border-success/20 bg-card px-3 py-1.5 font-mono text-sm font-semibold text-success-subtle-foreground sm:inline">
-            {credential.verificationCode}
+            {credential.code}
           </span>
         </div>
       )}
@@ -172,64 +123,15 @@ export default async function VerifyCodePage({
 
         <div className="mt-5 flex flex-wrap gap-2">
           {credential.grade ? (
-            <Pill tone="distinction">★ {credential.grade}</Pill>
+            <Pill tone="distinction">
+              {project ? `Overall result ${credential.grade}` : `★ ${credential.grade}`}
+            </Pill>
           ) : null}
-          {finalReview?.overallScoreBps != null ? (
-            <Pill tone="success">{(finalReview.overallScoreBps / 1000).toFixed(1)} / 10</Pill>
-          ) : null}
-          <Pill tone="neutral">Issued by {issuerText}</Pill>
+          <Pill tone="neutral">Issued by {credential.issuer}</Pill>
           <Pill tone="neutral">{issuedLong}</Pill>
         </div>
 
-        {/* Rubric — the auditable part */}
-        {rubric.length > 0 ? (
-          <div className="mt-7 border-t border-border pt-6">
-            <div className="mb-4 text-sm font-extrabold">
-              Reviewed across {rubric.length}{" "}
-              {rubric.length === 1 ? "criterion" : "criteria"}
-            </div>
-            <div className="grid gap-x-8 gap-y-3 sm:grid-cols-2">
-              {rubric.map((rs) => {
-                const pct = Math.round(rs.scoreBps / 100);
-                return (
-                  <div
-                    key={rs.rubricCriterionId}
-                    className="grid grid-cols-[auto_1fr_auto] items-center gap-3 text-sm font-bold text-muted-foreground"
-                  >
-                    <span className="w-28 truncate">
-                      {rs.rubricCriterion.name}
-                    </span>
-                    <span className="h-2 rounded-full bg-muted">
-                      <span
-                        className="block h-2 rounded-full bg-success"
-                        style={{ width: `${pct}%` }}
-                      />
-                    </span>
-                    <span className="w-10 text-right font-extrabold text-foreground">
-                      {(rs.scoreBps / 1000).toFixed(1)}
-                    </span>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        ) : credential.kind === "PROJECT" ? (
-          <p className="mt-6 border-t border-border pt-6 text-sm text-muted-foreground">
-            Reviewed by a mentor. No rubric scores were stored for this review.
-          </p>
-        ) : null}
-
-        {/* Reviewer */}
-        {reviewer?.name ? (
-          <div className="mt-6 flex items-center gap-3 rounded-2xl bg-muted/60 px-4 py-3">
-            <span className="text-xs font-extrabold tracking-wider text-muted-foreground uppercase">
-              Reviewed &amp; signed by
-            </span>
-            <span className="text-sm font-extrabold text-foreground">
-              {reviewer.name}
-            </span>
-          </div>
-        ) : null}
+        {project ? <ProjectProof project={project} /> : null}
       </div>
 
       <p className="mt-4 text-center text-xs font-semibold text-muted-foreground">
@@ -237,5 +139,67 @@ export default async function VerifyCodePage({
         A copy or a screenshot can be out of date.
       </p>
     </div>
+  );
+}
+
+/** What was built, how it scored and who marked it. */
+function ProjectProof({ project }: { project: NonNullable<PublicCredential["project"]> }) {
+  return (
+    <>
+      {project.brief ? (
+        <section className="mt-7 border-t border-border pt-6">
+          <h2 className="text-sm font-extrabold">What the project asked for</h2>
+          <p className="mt-2 text-sm text-muted-foreground">{project.brief}</p>
+        </section>
+      ) : null}
+
+      <section className="mt-7 border-t border-border pt-6">
+        <h2 className="text-sm font-extrabold">How the work was marked</h2>
+        {project.scoresHidden ? (
+          <p className="mt-2 text-sm text-muted-foreground">
+            Passed. The holder has chosen not to show the scores on this page.
+          </p>
+        ) : project.criteria.length === 0 ? (
+          <p className="mt-2 text-sm text-muted-foreground">
+            Passed. No score for each criterion is on record for this project.
+          </p>
+        ) : null}
+        {project.criteria.length > 0 ? (
+          <ul className="mt-3 divide-y divide-border text-sm">
+            {project.criteria.map((c) => (
+              <li key={c.id} className="flex items-baseline justify-between gap-4 py-2.5">
+                <span>
+                  <span className="font-bold">{c.name}</span>{" "}
+                  <span className="text-muted-foreground">
+                    counts for {c.weightBps / 100}%
+                  </span>
+                </span>
+                {c.score ? (
+                  <span className="shrink-0 text-right">
+                    {c.score.level ? (
+                      <span className="text-muted-foreground">{c.score.level} · </span>
+                    ) : null}
+                    <span className="font-extrabold tabular-nums">{c.score.percent}</span>
+                  </span>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        ) : null}
+      </section>
+
+      <section className="mt-6 rounded-2xl bg-muted/60 px-4 py-3 text-sm">
+        <p className="font-bold">
+          {project.mentorName
+            ? `Final marking by ${project.mentorName}, mentor`
+            : `Final marking by a mentor approved by ${BRAND.name}`}
+          {project.markedAt ? `, ${formatIstDate(project.markedAt, { dateStyle: "long" })}` : ""}
+        </p>
+        <p className="mt-1 text-xs text-muted-foreground">
+          The project includes {project.includedReviews} mentor reviews. The last one is always the
+          final marking.
+        </p>
+      </section>
+    </>
   );
 }

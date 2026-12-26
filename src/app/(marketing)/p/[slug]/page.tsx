@@ -101,7 +101,7 @@ export default async function PortfolioPage({
                 <Pill tone="success">
                   <BadgeCheck className="size-3.5" /> Verified
                 </Pill>
-                {c.grade ? <Pill tone="distinction">★ {c.grade}</Pill> : null}
+                {c.grade && (c.kind !== "PROJECT" || c.showScores) ? <Pill tone="distinction">★ {c.grade}</Pill> : null}
               </div>
               <div className="mt-3 font-extrabold transition-colors group-hover:text-primary">
                 {c.title}

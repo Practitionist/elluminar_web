@@ -206,6 +206,11 @@ that are not built are refused by `tests/unit/public-claims.test.ts`.
   recorded is given per live session. The 18+ confirmation and the acceptance of the terms and privacy notice are recorded once a new address is confirmed, or at the one-time gate
   ([Tenancy and authorisation](03-tenancy-and-authorisation.md)); the words shown are in
   `src/lib/consent/notices.ts`.
+- A credential's public page can be opened by anyone with its code. `loadPublicCredential` is the only
+  reader for it. The student can hide the scores (`Credential.showScores`, shown by default), and a
+  mentor is named only while they consent (`MENTOR_NAME_PUBLIC`, off by default). It never holds what the
+  mentor wrote, an email address, the student's work, an earlier attempt, or why a credential was
+  revoked, except that a refund is named as one.
 - India's Digital Personal Data Protection Rules were notified in November 2025. The main
   obligations (notice, security safeguards, breach intimation, erasure, data-principal rights)
   apply from about 13 May 2027. Export and erasure tooling is issue old#24. The policy register
