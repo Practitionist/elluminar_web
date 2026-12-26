@@ -23,7 +23,8 @@ const razorpay = vi.hoisted(() => ({
   })),
   verifyRazorpaySubscriptionSignature: vi.fn(() => true),
   createRazorpaySubscription: vi.fn(async ({ razorpayPlanId }: { razorpayPlanId: string }) => ({
-    providerSubRef: `sub_on_${razorpayPlanId}`,
+    // Razorpay never gives two mandates the same id, and the database relies on that.
+    providerSubRef: `sub_on_${razorpayPlanId}_${crypto.randomUUID()}`,
     clientPayload: {},
   })),
   ensureRazorpayPlan: vi.fn(async ({ amountMinor }: { amountMinor: bigint }) => `plan_${amountMinor}`),
