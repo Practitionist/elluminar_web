@@ -1,3 +1,4 @@
+import { ShoppingCart } from "lucide-react";
 import Link from "next/link";
 
 import { SiteFooter } from "@/components/marketing";
@@ -55,15 +56,19 @@ export default function MarketingLayout({
               ))}
             </nav>
           </div>
-          <div className="flex items-center gap-2">
-            <ThemeToggle />
+          {/* Has to fit 320px: on phones the theme toggle is in the menu and the cart is an icon. */}
+          <div className="flex items-center gap-1 sm:gap-2">
+            <div className="hidden sm:block">
+              <ThemeToggle />
+            </div>
             <Button
               render={<Link href="/cart" />}
               variant="ghost"
               size="sm"
               className="rounded-full"
             >
-              Cart
+              <ShoppingCart className="size-4 sm:hidden" />
+              <span className="sr-only sm:not-sr-only">Cart</span>
             </Button>
             <HeaderAuth />
           </div>

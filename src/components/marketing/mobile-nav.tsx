@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
 
+import { ThemeToggle } from "@/components/theme-toggle";
 import { Button } from "@/components/ui/button";
 import {
   Sheet,
@@ -71,6 +72,11 @@ export function MobileNav({ items }: { items: readonly MobileNavItem[] }) {
               </Link>
             );
           })}
+          {/* The header shows its own toggle from `sm` up. */}
+          <div className="flex items-center justify-between px-3 py-2.5 text-base font-semibold sm:hidden">
+            Theme
+            <ThemeToggle />
+          </div>
           <div className="mt-4 flex flex-col gap-2 border-t border-border pt-4">
             {isPending ? null : signedIn ? (
               <Button
