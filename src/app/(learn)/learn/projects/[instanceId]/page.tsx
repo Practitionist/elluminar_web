@@ -7,7 +7,7 @@ import { Pill, type PillTone } from "@/components/shared";
 import { requireUser } from "@/lib/auth/session";
 import { projectRefund, refundInWords, refundMinor } from "@/lib/commerce/project-refund";
 import { db } from "@/lib/db";
-import { formatIstDate, formatIstDateTime } from "@/lib/ist";
+import { formatIstDate, formatIstDateTime, istDay } from "@/lib/ist";
 import {
   appealBlocker,
   appealDeadline,
@@ -20,7 +20,10 @@ import {
   daysGivenBack,
   EXTENSION_DAYS,
   addDays,
+  capToFunding,
   extensionBlocker,
+  fundingLicense,
+  fundingSelect,
   REVIEW_DUE_DAYS,
 } from "@/lib/learning/due-dates";
 import { kickoffState } from "@/lib/learning/kickoff-call";
@@ -107,6 +110,7 @@ export default async function ProjectWorkspacePage({
   const instance = await db.projectInstance.findUnique({
     where: { id: instanceId },
     include: {
+      ...fundingSelect,
       project: {
         include: {
           organization: { select: { displayName: true } },
@@ -184,11 +188,16 @@ export default async function ProjectWorkspacePage({
     select: { turnaroundTargetAt: true },
   });
   const reviewDue = openReview ? openReview.turnaroundTargetAt : instance.finalMarkingDueAt;
-  // The same rule `extendDueDate` applies.
-  const noExtension = extensionBlocker(
-    { ...instance, notOpen, vacant: since !== null, refundOpen, markedAgain, allDone },
-    now,
-  );
+  // The same rules `extendDueDate` applies.
+  const extended = instance.dueAt
+    ? capToFunding(instance, instance.dueAt, addDays(instance.dueAt, EXTENSION_DAYS), now)
+    : null;
+  const noExtension =
+    extensionBlocker(
+      { ...instance, notOpen, vacant: since !== null, refundOpen, markedAgain, allDone },
+      now,
+    ) ?? extended?.blocked ?? null;
+  const licenceEnds = fundingLicense(instance)?.endsAt;
   const owedRefund = refundOpen
     ? await db.refund.findFirst({ where: { orderItemId: paidItem!.id, ...OWED_REFUND_WHERE } })
     : null;
@@ -335,7 +344,7 @@ export default async function ProjectWorkspacePage({
               {isPastDue(instance.dueAt, now) && !allDone ? "Past its due date: " : "Due on "}
               {formatIstDate(instance.dueAt)}
             </p>
-            {isPastDue(instance.dueAt, now) && !allDone && !reviewDue && !refundOpen ? (
+            {isPastDue(instance.dueAt, now) && !allDone && !reviewDue && !refundOpen && !notOpen ? (
               <p>You can still hand in work, but your mentor may now mark the project as it is.</p>
             ) : null}
             {reviewDue && !refundOpen && !notOpen ? (
@@ -346,16 +355,24 @@ export default async function ProjectWorkspacePage({
             ) : null}
             {daysBack > 0 ? (
               <p className="text-muted-foreground">
-                Days you got back so far because you had to wait for a review, a mentor or a kickoff:{" "}
-                {daysBack}.
+                Days added to your due date so far because your project had to wait: {daysBack}.
               </p>
             ) : null}
-            {noExtension === null ? (
+            {licenceEnds && istDay(licenceEnds) < istDay(instance.dueAt) ? (
+              <p>
+                The licence that pays for this project ends on {formatIstDate(licenceEnds)}. Unless it is
+                renewed, the project ends on that day.
+              </p>
+            ) : null}
+            {noExtension === null && extended?.dueAt ? (
               <div className="flex flex-wrap items-center gap-3">
-                <ExtendButton projectInstanceId={instance.id} days={EXTENSION_DAYS} />
+                <ExtendButton
+                  projectInstanceId={instance.id}
+                  days={istDay(extended.dueAt) - istDay(instance.dueAt)}
+                />
                 <span className="text-muted-foreground">
                   You can do this once. Your new due date would be{" "}
-                  {formatIstDate(addDays(instance.dueAt, EXTENSION_DAYS))}. It doesn&apos;t change what
+                  {formatIstDate(extended.dueAt)}. It doesn&apos;t change what
                   you can get refunded.
                 </span>
               </div>

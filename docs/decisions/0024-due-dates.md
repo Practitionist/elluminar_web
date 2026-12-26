@@ -39,7 +39,7 @@ A project had a due date that nobody was reminded of. The day after it the mento
 4. **One period for every size of project.** `ProjectTierSetting.reviewSlaHours` is no longer read.
 5. **Email only where it matters**: the student a day before and a day after, the mentor a day before a review is due. All else is in the app. They use at most 30 of the 60 emails a day that reminders have.
 
-Projects from a licence or a programme follow the same rules. More time does not outlast the licence that pays for the project.
+Projects from a licence or a programme follow the same rules. The extension and time from staff stop at the end of the licence that pays, because the project ends with it. When that leaves no extra day they are refused, and the extension is not used up. Days given back are not cut off, so they still count if the licence is renewed; the project page says when the licence ends first.
 
 ## How others do it
 

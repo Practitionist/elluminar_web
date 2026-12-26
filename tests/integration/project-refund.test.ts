@@ -15,6 +15,7 @@ import { ledgerKeys, saleRecipe } from "@/lib/commerce/ledger-recipes";
 import { projectRefund, refundStateSelect } from "@/lib/commerce/project-refund";
 import { sweepStuckRefunds } from "@/lib/commerce/refunds";
 import { db } from "@/lib/db";
+import { reviewDueAt } from "@/lib/learning/due-dates";
 import type { KickoffOutcome } from "@/lib/validation/mentor";
 
 import { deliverWebhook } from "./support/checkout";
@@ -401,6 +402,24 @@ describe("a half refund that goes wrong", () => {
     expect(await share(ctx)).toBe("HALF");
     expect((await handIn(ctx))?.serverError).toBeUndefined();
     expect((await settle(ctx, refund.id, "RETRY"))?.serverError).toContain("already settled");
+  });
+
+  it("gives back the days a review was late before the request, also after the refund ended it", async () => {
+    const ctx = await sold(-10);
+    const { dueAt } = await run(ctx);
+    await handIn(ctx);
+    await db.projectReview.updateMany({
+      where: { projectInstanceId: ctx.id },
+      data: { turnaroundTargetAt: reviewDueAt(inDays(-8)) },
+    });
+    await ask(ctx);
+    const { id } = await latestRefund(ctx);
+    await db.refund.update({ where: { id }, data: { createdAt: inDays(-4) } });
+    expect((await approve(ctx, id))?.serverError).toBeUndefined();
+    await deliverWebhook(refundEvent(ctx, "failed", await latestRefund(ctx)), "evt_failed_late_review");
+    expect((await settle(ctx, id, "CLOSE"))?.serverError).toBeUndefined();
+    // One day late when the student asked, then four on hold.
+    expect(((await run(ctx)).dueAt!.getTime() - dueAt!.getTime()) / DAY).toBe(5);
   });
 
   it("counts the days without a mentor from the closing also after a refused retry", async () => {

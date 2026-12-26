@@ -13,6 +13,7 @@ import {
   loadRunsWithWorkLeft,
   REVIEW_DUE_DAYS,
   reviewDaysLate,
+  type DueCursor,
   type OwedReview,
   type RunWithWorkLeft,
 } from "@/lib/learning/due-dates";
@@ -27,6 +28,8 @@ import { notifyStaffDaily } from "@/lib/observability/staff-notice";
 const FIRST_REMINDER_DAYS = 7;
 /** A job that did not run catches up on an overdue project for this long. */
 const OVERDUE_NOTICE_DAYS = 7;
+/** How many rows are read and told at a time. Everyone is reached, however many share a day. */
+const NOTICE_PAGE = 500;
 
 type Notice = { title: string; body: string };
 
@@ -38,7 +41,7 @@ export function studentNotice(
   const day = formatIstDate(run.dueAt);
   const extension = run.dueDateExtendedAt
     ? ""
-    : ` If you need more time, you can add ${EXTENSION_DAYS} days once, on the project page.`;
+    : ` If you need more time, you can add up to ${EXTENSION_DAYS} days once, on the project page.`;
   if (when === "past") {
     return {
       title: "Your project is past its due date",
@@ -57,34 +60,48 @@ export const mentorNotice = (owed: Pick<OwedReview, "title" | "dueAt" | "what">)
 });
 
 /** The daily look at due dates: students and mentors are reminded, and staff get one summary. */
-export async function remindAboutDueDates(now = new Date()) {
+export async function remindAboutDueDates(now = new Date(), pageSize = NOTICE_PAGE) {
   const today = istDay(now);
-  const [dueSoon, justPast, reviewsTomorrow] = await Promise.all([
-    loadRunsWithWorkLeft(now, {
-      due: { gte: istDayStart(today + 1), lt: istDayStart(today + FIRST_REMINDER_DAYS + 1) },
-    }),
-    loadRunsWithWorkLeft(now, {
-      due: { gte: istDayStart(today - OVERDUE_NOTICE_DAYS), lt: istDayStart(today) },
-    }),
-    loadOwedReviews(now, { due: dayFromToday(now, 1) }),
-  ]);
-
   const toStudent = (run: RunWithWorkLeft, when: "soon" | "tomorrow" | "past") => ({
     userId: run.user.id,
     category: "PROJECT" as const,
     actionUrl: `/learn/projects/${run.id}`,
     ...studentNotice(run, when),
   });
-  const dueDateNotices = await notifyOnce([
-    ...dueSoon.map((run) => toStudent(run, istDay(run.dueAt) === today + 1 ? "tomorrow" : "soon")),
-    ...justPast.map((run) => toStudent(run, "past")),
-    ...reviewsTomorrow.map((owed) => ({
-      userId: owed.mentor.id,
-      category: "MENTOR" as const,
-      actionUrl: `/mentor/instances/${owed.projectInstanceId}`,
-      ...mentorNotice(owed),
-    })),
-  ]);
+  const runsDue = (due: Prisma.DateTimeFilter) => (after?: DueCursor) =>
+    loadRunsWithWorkLeft(now, { due, after }, pageSize);
+  const ofRun = (run: RunWithWorkLeft) => ({ dueAt: run.dueAt, projectInstanceId: run.id });
+  let dueDateNotices = 0;
+  for await (const runs of pages(
+    runsDue({ gte: istDayStart(today + 1), lt: istDayStart(today + FIRST_REMINDER_DAYS + 1) }),
+    ofRun,
+    pageSize,
+  )) {
+    dueDateNotices += await notifyOnce(
+      runs.map((run) => toStudent(run, istDay(run.dueAt) === today + 1 ? "tomorrow" : "soon")),
+    );
+  }
+  for await (const runs of pages(
+    runsDue({ gte: istDayStart(today - OVERDUE_NOTICE_DAYS), lt: istDayStart(today) }),
+    ofRun,
+    pageSize,
+  )) {
+    dueDateNotices += await notifyOnce(runs.map((run) => toStudent(run, "past")));
+  }
+  for await (const reviews of pages(
+    (after) => loadOwedReviews(now, { due: dayFromToday(now, 1), after }, pageSize),
+    (owed) => owed,
+    pageSize,
+  )) {
+    dueDateNotices += await notifyOnce(
+      reviews.map((owed) => ({
+        userId: owed.mentor.id,
+        category: "MENTOR" as const,
+        actionUrl: `/mentor/instances/${owed.projectInstanceId}`,
+        ...mentorNotice(owed),
+      })),
+    );
+  }
 
   const beforeToday = { due: { lt: istDayStart(today) } };
   const longestLate = CHANGE_MENTOR_AFTER_DAYS - REVIEW_DUE_DAYS - 1;
@@ -104,6 +121,21 @@ export async function remindAboutDueDates(now = new Date()) {
     await notifyStaffDaily({ category: "MENTOR", ...summary, actionUrl: "/admin/projects" }, now);
   }
   return { dueDateNotices, reviewsLate, projectsPastDue };
+}
+
+/** Reads a list to its end, page by page, from the last row of the page before. */
+export async function* pages<T>(
+  load: (after?: DueCursor) => Promise<T[]>,
+  cursorOf: (row: T) => DueCursor,
+  pageSize: number,
+): AsyncGenerator<T[]> {
+  let after: DueCursor | undefined;
+  for (;;) {
+    const rows = await load(after);
+    if (rows.length > 0) yield rows;
+    if (rows.length < pageSize) return;
+    after = cursorOf(rows.at(-1)!);
+  }
 }
 
 /** One notice for all of it, or null when nothing is late. */

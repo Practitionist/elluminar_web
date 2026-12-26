@@ -175,6 +175,51 @@ describe("the student's extension", () => {
   });
 });
 
+describe("more time on a licensed project", () => {
+  async function licensed(endsAt: Date) {
+    const ctx = await running();
+    const license = await db.orgLicense.create({
+      data: {
+        organizationId: ctx.tenant.id,
+        kind: "CATALOG",
+        seats: 1,
+        startsAt: inDays(-30),
+        endsAt,
+        status: "ACTIVE",
+      },
+    });
+    await db.projectInstance.update({
+      where: { id: ctx.id },
+      data: { source: "ORG_LICENSE", orderItemId: null, orgLicenseId: license.id },
+    });
+    return ctx;
+  }
+  const add = (ctx: Run, dueAt: Date) => {
+    actAs(ctx.admin);
+    return addProjectTime({ projectInstanceId: ctx.id, days: 30, dueAt });
+  };
+
+  it("stops where the licence ends, and a refused extension is not used up", async () => {
+    const endsAt = inDays(9);
+    const ctx = await licensed(endsAt);
+    expect((await extend(ctx))?.serverError).toBeUndefined();
+    expect((await reload(ctx)).dueAt).toEqual(endsAt);
+    expect((await add(ctx, endsAt))?.serverError).toContain("no more time to add");
+
+    const none = await licensed(inDays(3));
+    expect((await extend(none))?.serverError).toContain("no more time to add");
+    expect((await add(none, none.instance.dueAt!))?.serverError).toContain("no more time to add");
+    expect(await reload(none)).toMatchObject({
+      dueAt: none.instance.dueAt,
+      dueDateExtendedAt: null,
+    });
+
+    const byStaff = await licensed(endsAt);
+    expect((await add(byStaff, byStaff.instance.dueAt!))?.serverError).toBeUndefined();
+    expect((await reload(byStaff)).dueAt).toEqual(endsAt);
+  });
+});
+
 describe("a late review", () => {
   it("moves the due date by the days beyond 3, once, and says so", async () => {
     const ctx = await running();
@@ -454,6 +499,27 @@ describe("reminders", () => {
         expect.stringContaining(`${past.learner.email}|Was due on`),
       ]),
     );
+  });
+
+  it("reach everyone when there are more than fit in one page, also with the same due date", async () => {
+    const due = on(7);
+    const students = [];
+    for (let i = 0; i < 3; i += 1) students.push((await running({ dueAt: due })).learner.id);
+    const mentors = [];
+    for (let i = 0; i < 3; i += 1) {
+      const ctx = await running({ dueAt: on(20) });
+      if (i === 0) {
+        await db.projectInstance.update({
+          where: { id: ctx.id },
+          data: { finalMarkingDueAt: reviewDueAt(inDays(-2)) },
+        });
+      } else await waitingFor(ctx, 2);
+      mentors.push(ctx.mentor.id);
+    }
+    expect((await remindAboutDueDates(morning(), 1)).dueDateNotices).toBe(6);
+    for (const id of students) expect(await told(id, "Your project is due soon")).toBe(1);
+    for (const id of mentors) expect(await told(id, "A review is due tomorrow")).toBe(1);
+    expect((await remindAboutDueDates(morning(), 2)).dueDateNotices).toBe(0);
   });
 
   it("stop when the work is done, the project is on hold or the date has moved", async () => {
