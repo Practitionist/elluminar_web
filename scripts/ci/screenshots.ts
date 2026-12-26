@@ -3,7 +3,8 @@
  * demo-seeded local database. Run by `.github/workflows/screenshots.yml`.
  *
  * Signed-in pages use real session rows with a signed better-auth cookie, so
- * each role sees its own view. It refuses any database that is not local.
+ * each role sees its own view. Staff pages have no shortcut: the admin sets two-factor up through
+ * the app's own endpoints. It refuses any database that is not local.
  */
 import { createHash, createHmac, randomBytes, randomUUID } from "node:crypto";
 import { mkdirSync, readdirSync, writeFileSync } from "node:fs";
@@ -11,6 +12,8 @@ import { join } from "node:path";
 
 import { chromium, type Browser, type BrowserContext } from "@playwright/test";
 import { Client } from "pg";
+
+import { totpFor } from "./totp";
 
 const BASE = "http://localhost:3000";
 const OUT = "screenshots";
@@ -46,6 +49,8 @@ type Target = {
   path: string;
   email?: string;
   mobile?: boolean;
+  /** Name of a button to press before the shot. */
+  click?: string;
 };
 
 type Result = Target & {
@@ -80,6 +85,7 @@ function addDynamic(row: Row | undefined, t: Omit<Target, "path">, path: (r: Row
 const SEEDED = (local: string) => `${local}@seed.elluminar.invalid`;
 const ADMIN = SEEDED("admin");
 const NEWCOMER = "newcomer@demo.test";
+const NEW_STAFF = "new-staff@demo.test";
 const INVITE_TOKEN = "screenshot-invitation-token";
 
 async function prepareData() {
@@ -89,6 +95,12 @@ async function prepareData() {
      values ($1, 'New Person', $2, true, now(), now())
      on conflict (email) do nothing`,
     [randomUUID(), NEWCOMER],
+  );
+  await db.query(
+    `insert into users (id, name, email, email_verified, adult_confirmed_at, role, updated_at)
+     values ($1, 'New Staff', $2, true, now(), 'ADMIN', now())
+     on conflict (email) do nothing`,
+    [randomUUID(), NEW_STAFF],
   );
   await db.query(
     `insert into invitations (id, organization_id, email, role, token_hash, expires_at, inviter_id, updated_at)
@@ -364,6 +376,10 @@ async function buildTargets() {
     const path = page ? `/admin/${page}` : "/admin";
     add({ area: "admin", name: page || "home", route: path, path, email: ADMIN, mobile: !page });
   }
+  const setup = { area: "admin", route: "/two-factor/setup", path: "/two-factor/setup" } as const;
+  add({ ...setup, name: "two-factor-start", email: NEW_STAFF });
+  add({ ...setup, name: "two-factor-scan", email: NEW_STAFF, mobile: true, click: "Set up two-factor" });
+  add({ ...setup, name: "two-factor-manage", email: ADMIN });
 }
 
 async function cookieFor(email: string) {
@@ -377,6 +393,24 @@ async function cookieFor(email: string) {
   );
   const signature = createHmac("sha256", secret).update(token).digest("base64");
   return encodeURIComponent(`${token}.${signature}`);
+}
+
+/** The `otpauth://` address of each staff account that has set two-factor up, as its phone holds it. */
+const authenticators = new Map<string, string>();
+
+/** Sets two-factor up the first time, as a person does, and passes it in this browser. */
+async function passTwoFactor(context: BrowserContext, email: string) {
+  const post = async (path: string, data: object) => {
+    const res = await context.request.post(`/api/auth/two-factor/${path}`, { data, headers: { origin: BASE } });
+    if (!res.ok()) throw new Error(`two-factor ${path} for ${email} answered ${res.status()}`);
+    return (await res.json()) as { totpURI?: string };
+  };
+  if (!authenticators.has(email)) {
+    const { totpURI } = await post("enable", { method: "totp" });
+    if (!totpURI) throw new Error(`no two-factor address for ${email}`);
+    authenticators.set(email, totpURI);
+  }
+  await post("verify-totp", { code: totpFor(authenticators.get(email)!) });
 }
 
 const contexts = new Map<string, BrowserContext>();
@@ -404,6 +438,7 @@ async function contextFor(browser: Browser, email: string | undefined, mobile: b
     const res = await context.request.get("/api/auth/get-session");
     const body = (await res.json().catch(() => null)) as { user?: { email?: string } } | null;
     if (body?.user?.email !== email) throw new Error(`session for ${email} was not accepted (${res.status()})`);
+    if (email === ADMIN) await passTwoFactor(context, email);
   }
   contexts.set(key, context);
   return context;
@@ -443,6 +478,10 @@ async function capture(browser: Browser, t: Target, mobile: boolean): Promise<Re
   try {
     const response = await page.goto(t.path, { waitUntil: "load", timeout: 30_000 });
     await page.waitForLoadState("networkidle", { timeout: 8_000 }).catch(() => {});
+    if (t.click) {
+      await page.getByRole("button", { name: t.click }).click();
+      await page.getByRole("button", { name: t.click }).waitFor({ state: "detached", timeout: 10_000 });
+    }
     // Scroll through once so lazy and in-view content renders before the full-page shot.
     // The site sets `scroll-behavior: smooth`, which would leave these jumps unfinished.
     await page.evaluate(async () => {

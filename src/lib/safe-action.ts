@@ -90,8 +90,12 @@ export const unconfirmedActionClient = baseClient.use(async ({ next }) => {
   return next({ ctx: { session } });
 });
 
-/** Platform staff only. */
+/** Platform staff only, with two-factor passed in this session (`getSession`). */
 export const adminActionClient = authActionClient.use(async ({ next, ctx }) => {
+  const { staff } = ctx.session;
+  if (staff?.missing && isPlatformAdmin(staff.role)) {
+    throw new ActionError("Open the admin pages and finish two-factor first.");
+  }
   if (!isPlatformAdmin(ctx.session.user.role)) throw new ActionError("Admin access required.");
   return next({ ctx });
 });

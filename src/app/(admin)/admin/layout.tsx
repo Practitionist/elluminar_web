@@ -1,6 +1,7 @@
 import { DashboardShell } from "@/components/dashboard/dashboard-shell";
 import type { NavSection } from "@/components/dashboard/types";
 import { requirePlatformAdmin } from "@/lib/auth/session";
+import { TWO_FACTOR_SETUP_PATH } from "@/lib/auth/two-factor";
 import { BRAND } from "@/lib/brand";
 import { getAccessibleSurfaces, toShellUser } from "@/lib/nav/surfaces";
 
@@ -29,6 +30,10 @@ const NAV: NavSection[] = [
       { href: "/admin/licenses", label: "Licenses", icon: "licenses" },
       { href: "/admin/flags", label: "Feature flags", icon: "flags" },
     ],
+  },
+  {
+    label: "Your account",
+    items: [{ href: TWO_FACTOR_SETUP_PATH, label: "Two-factor", icon: "settings" }],
   },
 ];
 

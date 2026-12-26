@@ -31,7 +31,8 @@ both amended by ADR 0015.
 - A **platform role** is `User.role` (`PlatformRole` enum: USER, SUPPORT, ADMIN), read by
   better-auth's admin plugin, whose own endpoints are switched off ([Security](06-security.md)). Only ADMIN is checked anywhere. `isPlatformAdmin` in
   `src/lib/auth/roles.ts` is the one predicate to use. SUPPORT exists in the enum and grants
-  nothing yet.
+  nothing yet. `getSession` gives a staff role only to a session that has passed two-factor
+  ([Security](06-security.md), "Two-factor for platform staff").
 - A **mentor** is a user with a `MentorProfile`; access to a project instance comes from a
   `MentorAssignment`, not from membership.
 - A **learner** needs no membership. Access to a course is an `Enrollment`, resolved by
