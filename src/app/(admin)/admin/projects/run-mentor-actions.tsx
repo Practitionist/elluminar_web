@@ -27,6 +27,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { parseIstDateTime } from "@/lib/ist";
 import { MENTOR_CHANGE_REASONS, type MentorChangeReason } from "@/lib/validation/mentor";
 
 import { MentorSelect, type MentorOption } from "./mentor-select";
@@ -108,7 +109,7 @@ export function ReplaceMentorDialog({
               projectInstanceId,
               mentorProfileId: mentorId,
               reason: vacant ? undefined : reason,
-              kickoffAt: kickoffAt ? new Date(kickoffAt) : undefined,
+              kickoffAt: kickoffAt ? parseIstDateTime(kickoffAt) : undefined,
             });
           }}
           className="space-y-4"
@@ -119,8 +120,8 @@ export function ReplaceMentorDialog({
             <div className="space-y-2">
               <Label htmlFor={`kickoff-${projectInstanceId}`}>
                 {kickoff === "missed"
-                  ? "New kickoff (the old time passed without a mentor)"
-                  : "New kickoff (leave empty to keep the time)"}
+                  ? "New kickoff, Indian time (the old one passed without a mentor)"
+                  : "New kickoff, Indian time (leave empty to keep it as it is)"}
               </Label>
               <Input
                 id={`kickoff-${projectInstanceId}`}

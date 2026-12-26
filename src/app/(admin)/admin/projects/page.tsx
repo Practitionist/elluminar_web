@@ -9,7 +9,7 @@ import {
 } from "@/components/ui/table";
 import { requirePlatformAdmin } from "@/lib/auth/session";
 import { db } from "@/lib/db";
-import { formatIstDate } from "@/lib/ist";
+import { formatIstDate, formatIstDateTime } from "@/lib/ist";
 import { ACTIVE_ASSIGNMENT_WHERE, mentorBlocker } from "@/lib/learning/mentor-assignments";
 import {
   DAY_MS,
@@ -21,6 +21,7 @@ import {
 import { grantedReviewRounds, reviewRounds } from "@/lib/learning/review-rounds";
 
 import { AssignMentorDialog } from "./assign-mentor-dialog";
+import { KickoffActions } from "./kickoff-actions";
 import {
   GrantReviewRoundButton,
   MarkUnavailableDialog,
@@ -167,6 +168,13 @@ export default async function AdminProjectsPage() {
                     <Pill tone={STATUS_TONE[run.status] ?? "neutral"}>
                       {run.status.toLowerCase().replace(/_/g, " ")}
                     </Pill>
+                    {run.status !== "PENDING_KICKOFF" ? (
+                      <div className="text-muted-foreground mt-1 text-xs">
+                        {run.mentorKickoffAt
+                          ? `Kickoff ${formatIstDateTime(run.mentorKickoffAt)}`
+                          : "Kickoff not scheduled"}
+                      </div>
+                    ) : null}
                     {exhausted.map((m) => (
                       <div key={m.id} className="text-muted-foreground mt-1 text-xs">
                         No attempts left: {m.title}
@@ -227,11 +235,17 @@ export default async function AdminProjectsPage() {
                           kickoff={
                             !isBeforeKickoff(run, now)
                               ? "held"
-                              : run.mentorKickoffAt && run.mentorKickoffAt > now
+                              : !run.mentorKickoffAt || run.mentorKickoffAt > now
                                 ? "ahead"
                                 : "missed"
                           }
                         />
+                        {!run.mentorKickoffAt || run.mentorKickoffAt > now ? (
+                          <KickoffActions
+                            projectInstanceId={run.id}
+                            scheduled={run.mentorKickoffAt !== null}
+                          />
+                        ) : null}
                         {current ? <MarkUnavailableDialog projectInstanceId={run.id} /> : null}
                         {!paid && vacancyIsOverdue(since, now) ? (
                           <WithdrawButton projectInstanceId={run.id} />

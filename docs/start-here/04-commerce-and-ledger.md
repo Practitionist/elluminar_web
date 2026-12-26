@@ -316,7 +316,8 @@ start the count again. When the last one is sent back, staff can allow one more 
 `requestRefund` and again at approval:
 
 1. Until the kickoff time passes. Assigning a mentor does not end it. If the kickoff time came while the
-   run had no mentor, the kickoff was not held and the refund stays open.
+   run had no mentor, the kickoff was not held and the refund stays open. It also stays open while a
+   cancelled kickoff has no new time.
 2. After the kickoff, once the run has gone 7 days without a mentor, until a new one is assigned.
 
 Approval judges the request as of the moment it was made, so a learner who asked in time does not lose
@@ -325,6 +326,13 @@ be handed in or reviewed and no verdict given. The refund is the full item; fees
 earned stay paid, at the platform's cost. The run becomes REFUNDED and its open reviews and calls are
 cancelled. A run with nothing paid for it (a licence, a programme, a staff grant) has no refund: staff
 withdraw it after the same 7 days (`withdrawInstance`).
+
+**Changing a kickoff.** Staff only (`rescheduleKickoff`, `cancelKickoff`), for a kickoff whose time has
+not passed, and not while a refund is open. A new time is never earlier than the one the learner was last
+given, including a cancelled one, which is read from the audit log (`promisedKickoffAt`); `replaceMentor`
+applies the same rule. So the learner's refund right can only get longer. A later kickoff also moves the
+due date so the full duration still follows it. A cancelled kickoff leaves no time: work stays closed and
+the refund open until a new one is set.
 
 **When a course can be refunded.** `courseRefundBlocker` decides, when the learner asks and again at
 approval as of the moment they asked: inside the window, at most 30 percent of the lessons completed, the

@@ -60,6 +60,11 @@ describe("projectRefundOption", () => {
     expect(projectRefundOption(run({ mentorKickoffAt: at }), at)).toBeNull();
   });
 
+  it("stays free while a cancelled kickoff has no new time", () => {
+    const cancelled = run({ mentorKickoffAt: null });
+    expect(projectRefundOption(cancelled, NOW)).toBe("PRE_KICKOFF");
+  });
+
   it("stays free when the kickoff time came with no mentor to hold it", () => {
     const missed = run({ mentorKickoffAt: daysAgo(1), mentorAssignments: [mentor(daysAgo(2))] });
     expect(projectRefundOption(missed, NOW)).toBe("PRE_KICKOFF");

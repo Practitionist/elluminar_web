@@ -9,6 +9,7 @@ import {
 } from "@/components/ui/table";
 import { requirePlatformAdmin } from "@/lib/auth/session";
 import { db } from "@/lib/db";
+import { formatIstDate } from "@/lib/ist";
 import { formatMoney } from "@/lib/money";
 
 import { LicenseAdminButtons } from "./license-admin-buttons";
@@ -98,8 +99,8 @@ export default async function AdminLicensesPage() {
                       )}
                     </TableCell>
                     <TableCell className="text-sm text-muted-foreground">
-                      {l.startsAt.toLocaleDateString("en-IN", { dateStyle: "medium" })} →{" "}
-                      {l.endsAt.toLocaleDateString("en-IN", { dateStyle: "medium" })}
+                      {formatIstDate(l.startsAt)} →{" "}
+                      {formatIstDate(l.endsAt)}
                       {renewalDue && (
                         <Pill tone="destructive" className="ml-2">
                           renewal due

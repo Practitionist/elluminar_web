@@ -6,6 +6,7 @@ import { InvoiceLinks, Pill, type PillTone } from "@/components/shared";
 import { requireOrgTenant } from "@/lib/auth/session";
 import { db } from "@/lib/db";
 import { licenseFundsMinor, poolBalanceMinor } from "@/lib/enterprise/credit-math";
+import { formatIstDate } from "@/lib/ist";
 import { formatMoney } from "@/lib/money";
 import { parseUuidParam } from "@/lib/route-params";
 
@@ -85,8 +86,8 @@ export default async function LicenseDetailPage({
           </Pill>
         </div>
         <p className="mt-1 text-sm text-muted-foreground">
-          {license.startsAt.toLocaleDateString("en-IN", { dateStyle: "medium" })} →{" "}
-          {license.endsAt.toLocaleDateString("en-IN", { dateStyle: "medium" })}
+          {formatIstDate(license.startsAt)} →{" "}
+          {formatIstDate(license.endsAt)}
           {license.contractRef ? ` · ${license.contractRef}` : ""}
         </p>
       </div>
@@ -158,7 +159,7 @@ export default async function LicenseDetailPage({
                     <span className="text-muted-foreground">
                       {" "}
                       · {c.user.name} ·{" "}
-                      {c.createdAt.toLocaleDateString("en-IN", { dateStyle: "medium" })}
+                      {formatIstDate(c.createdAt)}
                     </span>
                   </div>
                   <span className="font-bold">−{formatMoney(c.amountMinor)}</span>
@@ -185,7 +186,7 @@ export default async function LicenseDetailPage({
               >
                 <span className="text-muted-foreground">
                   {p.providerPaymentRef} ·{" "}
-                  {p.capturedAt?.toLocaleDateString("en-IN", { dateStyle: "medium" })}
+                  {p.capturedAt && formatIstDate(p.capturedAt)}
                 </span>
                 <span className="flex items-center gap-4">
                   <InvoiceLinks invoices={p.invoices} />

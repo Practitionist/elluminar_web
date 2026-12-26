@@ -6,6 +6,7 @@ import { Pill, PrintButton } from "@/components/shared";
 import { Button } from "@/components/ui/button";
 import { BRAND } from "@/lib/brand";
 import { db } from "@/lib/db";
+import { formatIstDate } from "@/lib/ist";
 
 export const metadata: Metadata = {
   title: "Certificate",
@@ -108,7 +109,7 @@ export default async function CertificatePage({
           <div className="text-xs font-semibold text-muted-foreground">
             <div className="font-extrabold text-foreground">Issued by {credential.issuerName}</div>
             <div>
-              {credential.issuedAt.toLocaleDateString("en-IN", { dateStyle: "long" })}
+              {formatIstDate(credential.issuedAt, { dateStyle: "long" })}
             </div>
           </div>
           <div className="text-xs font-semibold text-muted-foreground sm:text-right">
