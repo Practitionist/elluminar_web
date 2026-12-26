@@ -5,7 +5,7 @@
  * Signed-in pages use real session rows with a signed better-auth cookie, so
  * each role sees its own view. It refuses any database that is not local.
  */
-import { createHmac, randomBytes } from "node:crypto";
+import { createHash, createHmac, randomBytes, randomUUID } from "node:crypto";
 import { mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -37,7 +37,7 @@ async function one(label: string, sql: string, params: unknown[] = []) {
 }
 
 const userByEmail = async (email: string) =>
-  (await one(email, `select id from "user" where email = $1`, [email]))?.id;
+  (await one(email, `select id from users where email = $1`, [email]))?.id;
 
 type Target = {
   area: "marketing" | "learner" | "studio" | "org" | "mentor" | "admin";
@@ -76,28 +76,31 @@ function addDynamic(row: Row | undefined, t: Omit<Target, "path">, path: (r: Row
   else skipped.push(`${t.route} (${t.name}): no seeded row`);
 }
 
+/** Accounts the demo seed creates (prisma/seed.ts, prisma/seeds/complex-mock.ts). */
+const SEEDED = (local: string) => `${local}@seed.elluminar.invalid`;
+const ADMIN = SEEDED("admin");
+const NEWCOMER = "newcomer@demo.test";
+const INVITE_TOKEN = "screenshot-invitation-token";
+
 async function prepareData() {
-  // Throwaway rows the demo seed does not create.
+  // Throwaway rows the demo seed does not create. Ids and `updated_at` have no database default.
   await db.query(
-    `insert into "user" (id, name, email, "emailVerified", role, "onboardedAt", "createdAt", "updatedAt")
-     values ('shot_admin', 'Platform Admin', 'admin@demo.test', true, 'admin', now(), now(), now())
-     on conflict (email) do update set role = 'admin'`,
-  );
-  await db.query(
-    `insert into "user" (id, name, email, "emailVerified", "createdAt", "updatedAt")
-     values ('shot_newcomer', 'New Person', 'newcomer@demo.test', true, now(), now())
+    `insert into users (id, name, email, email_verified, adult_confirmed_at, updated_at)
+     values ($1, 'New Person', $2, true, now(), now())
      on conflict (email) do nothing`,
+    [randomUUID(), NEWCOMER],
   );
   await db.query(
-    `insert into "invitation" (id, "organizationId", email, role, status, "expiresAt", "createdAt", "inviterId")
-     select 'shot_invite', o.id, 'newcomer@demo.test', 'member', 'pending', now() + interval '3 days', now(), u.id
-     from "organization" o, "user" u where o.slug = 'acme' and u.email = 'priya@acme.test'
-     on conflict (id) do nothing`,
+    `insert into invitations (id, organization_id, email, role, token_hash, expires_at, inviter_id, updated_at)
+     select $1, o.id, $2, 'MEMBER', $3, now() + interval '3 days', u.id, now()
+     from organizations o, users u where o.slug = 'acme' and u.email = 'priya@acme.test'
+     on conflict do nothing`,
+    [randomUUID(), NEWCOMER, createHash("sha256").update(INVITE_TOKEN).digest("hex")],
   );
 }
 
 async function buildTargets() {
-  const LEARNER = "ananya@learner.test";
+  const LEARNER = SEEDED("learner1");
 
   // ── Public ─────────────────────────────────────────────────────────
   const pub = (name: string, route: string, path = route, mobile = false) =>
@@ -122,9 +125,9 @@ async function buildTargets() {
   addDynamic(
     await one(
       "public course",
-      `select t.slug as tenant, c.slug from "Course" c join "Tenant" t on t.id = c."tenantId"
-       where c.status = 'PUBLISHED' and t.slug = 'codecraft'
-       order by c."enrollmentCount" desc limit 1`,
+      `select o.slug as tenant, c.slug from courses c join organizations o on o.id = c.organization_id
+       where c.status = 'PUBLISHED'
+       order by (select count(*) from enrollments e where e.course_id = c.id) desc limit 1`,
     ),
     { area: "marketing", name: "course-detail", route: "/courses/[tenantSlug]/[courseSlug]", mobile: true },
     (r) => `/courses/${r.tenant}/${r.slug}`,
@@ -132,16 +135,17 @@ async function buildTargets() {
   addDynamic(
     await one(
       "public project",
-      `select t.slug as tenant, p.slug from "Project" p join "Tenant" t on t.id = p."tenantId"
-       where p.status = 'PUBLISHED' order by p."purchaseCount" desc limit 1`,
+      `select o.slug as tenant, p.slug from projects p join organizations o on o.id = p.organization_id
+       where p.status = 'PUBLISHED'
+       order by (select count(*) from project_instances i where i.project_id = p.id) desc limit 1`,
     ),
     { area: "marketing", name: "project-detail", route: "/projects/[tenantSlug]/[projectSlug]" },
     (r) => `/projects/${r.tenant}/${r.slug}`,
   );
-  add({ area: "marketing", name: "storefront", route: "/c/[tenantSlug]", path: "/c/codecraft", mobile: true });
+  add({ area: "marketing", name: "storefront", route: "/c/[tenantSlug]", path: "/c/demo-academy", mobile: true });
   const credential = await one(
     "credential",
-    `select "verificationCode" as code from "Credential" where "revokedAt" is null order by "issuedAt" desc limit 1`,
+    `select verification_code as code from credentials where revoked_at is null order by issued_at desc limit 1`,
   );
   addDynamic(credential, { area: "marketing", name: "verify-code", route: "/verify/[code]" }, (r) => `/verify/${r.code}`);
   addDynamic(
@@ -150,7 +154,7 @@ async function buildTargets() {
     (r) => `/verify/${r.code}/certificate`,
   );
   addDynamic(
-    await one("portfolio", `select slug from "PortfolioProfile" where visibility <> 'PRIVATE' limit 1`),
+    await one("portfolio", `select slug from portfolio_profiles where visibility <> 'PRIVATE' limit 1`),
     { area: "marketing", name: "portfolio", route: "/p/[slug]" },
     (r) => `/p/${r.slug}`,
   );
@@ -158,10 +162,10 @@ async function buildTargets() {
     area: "marketing",
     name: "accept-invitation",
     route: "/accept-invitation/[id]",
-    path: "/accept-invitation/shot_invite",
-    email: "newcomer@demo.test",
+    path: `/accept-invitation/${INVITE_TOKEN}`,
+    email: NEWCOMER,
   });
-  add({ area: "marketing", name: "onboarding", route: "/onboarding", path: "/onboarding", email: "newcomer@demo.test" });
+  add({ area: "marketing", name: "onboarding", route: "/onboarding", path: "/onboarding", email: NEWCOMER });
 
   // ── Learner ────────────────────────────────────────────────────────
   const learn = (name: string, route: string, email = LEARNER, mobile = false) =>
@@ -177,12 +181,13 @@ async function buildTargets() {
   add({ area: "learner", name: "cart", route: "/cart", path: "/cart", email: LEARNER });
 
   const prefer = `(u.email = '${LEARNER}') desc, u.email`;
+  const enrolled = `exists (select 1 from enrollment_grants g where g.enrollment_id = e.id and g.revoked_at is null)`;
   addDynamic(
     await one(
       "learner course",
-      `select u.email, e."courseId" from "Enrollment" e join "user" u on u.id = e."userId"
-       where u.email like '%@learner.test' and e.status in ('ACTIVE', 'COMPLETED')
-       order by ${prefer}, e."progressPct" desc limit 1`,
+      `select u.email, e.course_id as "courseId" from enrollments e join users u on u.id = e.user_id
+       where ${enrolled}
+       order by ${prefer}, e.progress_bps desc limit 1`,
     ),
     { area: "learner", name: "course-player", route: "/learn/courses/[courseId]", mobile: true },
     (r) => `/learn/courses/${r.courseId}`,
@@ -190,11 +195,11 @@ async function buildTargets() {
   addDynamic(
     await one(
       "learner quiz",
-      `select u.email, e."courseId", l.id as "lessonId" from "Enrollment" e
-       join "user" u on u.id = e."userId"
-       join "Lesson" l on l."courseId" = e."courseId" and l.type = 'QUIZ'
-       join "Quiz" q on q."lessonId" = l.id
-       where u.email like '%@learner.test' and e.status in ('ACTIVE', 'COMPLETED')
+      `select u.email, e.course_id as "courseId", l.id as "lessonId" from enrollments e
+       join users u on u.id = e.user_id
+       join lessons l on l.course_id = e.course_id and l.type = 'QUIZ'
+       join quizzes q on q.lesson_id = l.id
+       where ${enrolled}
        order by ${prefer} limit 1`,
     ),
     { area: "learner", name: "quiz", route: "/learn/courses/[courseId]/quiz/[lessonId]" },
@@ -202,11 +207,11 @@ async function buildTargets() {
   );
   const thread = await one(
     "learner thread",
-    `select u.email, d."courseId", d.id from "DiscussionThread" d
-     join "Enrollment" e on e."courseId" = d."courseId" and e.status in ('ACTIVE', 'COMPLETED')
-     join "user" u on u.id = e."userId"
-     where d.status <> 'REMOVED' and u.email like '%@learner.test'
-     order by ${prefer}, d."replyCount" desc limit 1`,
+    `select u.email, d.course_id as "courseId", d.id from discussion_threads d
+     join enrollments e on e.course_id = d.course_id
+     join users u on u.id = e.user_id
+     where d.status <> 'REMOVED' and ${enrolled}
+     order by ${prefer}, d.reply_count desc limit 1`,
   );
   addDynamic(
     thread,
@@ -221,7 +226,7 @@ async function buildTargets() {
   addDynamic(
     await one(
       "program enrollment",
-      `select u.email, p.id from "ProgramEnrollment" p join "user" u on u.id = p."userId"
+      `select u.email, p.id from program_enrollments p join users u on u.id = p.user_id
        order by (u.email = 'aditi@nalanda.test') desc, u.email limit 1`,
     ),
     { area: "learner", name: "program-detail", route: "/learn/programs/[programEnrollmentId]" },
@@ -230,23 +235,22 @@ async function buildTargets() {
   addDynamic(
     await one(
       "project instance",
-      `select u.email, i.id from "ProjectInstance" i join "user" u on u.id = i."userId"
-       where u.email like '%@learner.test'
-         and exists (select 1 from "MilestoneSubmission" m where m."projectInstanceId" = i.id)
-       order by ${prefer} limit 1`,
+      `select u.email, i.id from project_instances i join users u on u.id = i.user_id
+       order by (select count(*) from milestone_submissions m where m.project_instance_id = i.id) desc,
+         ${prefer} limit 1`,
     ),
     { area: "learner", name: "project-detail", route: "/learn/projects/[instanceId]" },
     (r) => `/learn/projects/${r.id}`,
   );
 
   // ── Studio ─────────────────────────────────────────────────────────
-  const CREATOR = "gaurav@codecraft.test";
+  const CREATOR = SEEDED("northwind-owner");
   const studio = (name: string, suffix: string, mobile = false) =>
     add({
       area: "studio",
       name,
       route: `/studio/[tenantSlug]${suffix}`,
-      path: `/studio/codecraft${suffix}`,
+      path: `/studio/northwind-studio${suffix}`,
       email: CREATOR,
       mobile,
     });
@@ -262,39 +266,42 @@ async function buildTargets() {
   studio("grading", "/grading");
   studio("members", "/members");
   studio("settings", "/settings");
-  add({ area: "studio", name: "home-demo-academy", route: "/studio/[tenantSlug]", path: "/studio/demo-academy", email: "creator@demo.test" });
+  add({ area: "studio", name: "home-demo-academy", route: "/studio/[tenantSlug]", path: "/studio/demo-academy", email: "owner@demo-academy.test" });
 
+  // The studio detail pages use the demo academy: its course has the quiz and the assignment.
+  const OWNER = "owner@demo-academy.test";
   const studioCourse = await one(
     "studio course",
-    `select c.id from "Course" c join "Tenant" t on t.id = c."tenantId"
-     where t.slug = 'codecraft' and c.status = 'PUBLISHED'
-     order by (select count(*) from "Lesson" l where l."courseId" = c.id and l.type in ('QUIZ','ASSIGNMENT')) desc limit 1`,
+    `select c.id from courses c join organizations o on o.id = c.organization_id
+     where o.slug = 'demo-academy' and c.status = 'PUBLISHED'
+     order by (select count(*) from lessons l where l.course_id = c.id and l.type in ('QUIZ','ASSIGNMENT')) desc limit 1`,
   );
   addDynamic(
     studioCourse,
-    { area: "studio", name: "course-editor", route: "/studio/[tenantSlug]/courses/[courseId]", email: CREATOR },
-    (r) => `/studio/codecraft/courses/${r.id}`,
+    { area: "studio", name: "course-editor", route: "/studio/[tenantSlug]/courses/[courseId]", email: OWNER },
+    (r) => `/studio/demo-academy/courses/${r.id}`,
   );
-  for (const [kind, table] of [["quiz", "Quiz"], ["assignment", "Assignment"]]) {
+  for (const [kind, table] of [["quiz", "quizzes"], ["assignment", "assignments"]]) {
     addDynamic(
       await one(
         `studio ${kind}`,
-        `select l."courseId", l.id as "lessonId" from "Lesson" l
-         join "${table}" x on x."lessonId" = l.id
-         join "Course" c on c.id = l."courseId" join "Tenant" t on t.id = c."tenantId"
-         where t.slug = 'codecraft' limit 1`,
+        `select l.course_id as "courseId", l.id as "lessonId" from lessons l
+         join ${table} x on x.lesson_id = l.id
+         join organizations o on o.id = l.organization_id
+         where o.slug = 'demo-academy' limit 1`,
       ),
-      { area: "studio", name: `${kind}-editor`, route: `/studio/[tenantSlug]/courses/[courseId]/${kind}/[lessonId]`, email: CREATOR },
-      (r) => `/studio/codecraft/courses/${r.courseId}/${kind}/${r.lessonId}`,
+      { area: "studio", name: `${kind}-editor`, route: `/studio/[tenantSlug]/courses/[courseId]/${kind}/[lessonId]`, email: OWNER },
+      (r) => `/studio/demo-academy/courses/${r.courseId}/${kind}/${r.lessonId}`,
     );
   }
   addDynamic(
     await one(
       "studio project",
-      `select p.id from "Project" p join "Tenant" t on t.id = p."tenantId" where t.slug = 'codecraft' limit 1`,
+      `select p.id from projects p join organizations o on o.id = p.organization_id
+       where o.slug = 'demo-academy' limit 1`,
     ),
-    { area: "studio", name: "project-editor", route: "/studio/[tenantSlug]/projects/[projectId]", email: CREATOR },
-    (r) => `/studio/codecraft/projects/${r.id}`,
+    { area: "studio", name: "project-editor", route: "/studio/[tenantSlug]/projects/[projectId]", email: OWNER },
+    (r) => `/studio/demo-academy/projects/${r.id}`,
   );
 
   // ── Org portals ────────────────────────────────────────────────────
@@ -317,8 +324,8 @@ async function buildTargets() {
     addDynamic(
       await one(
         `${slug} license`,
-        `select l.id from "OrgLicense" l join "Tenant" t on t.id = l."tenantId" where t.slug = $1
-         order by (select count(*) from "LicenseSeat" s where s."licenseId" = l.id) desc limit 1`,
+        `select l.id from org_licenses l join organizations o on o.id = l.organization_id where o.slug = $1
+         order by (select count(*) from license_seats s where s.license_id = l.id) desc limit 1`,
         [slug],
       ),
       { area: "org", name: `${slug}-license-detail`, route: "/org/[tenantSlug]/licenses/[licenseId]", email },
@@ -327,7 +334,7 @@ async function buildTargets() {
     addDynamic(
       await one(
         `${slug} program`,
-        `select p.id from "Program" p join "Tenant" t on t.id = p."ownerTenantId" where t.slug = $1 limit 1`,
+        `select p.id from programs p join organizations o on o.id = p.organization_id where o.slug = $1 limit 1`,
         [slug],
       ),
       { area: "org", name: `${slug}-program-detail`, route: "/org/[tenantSlug]/programs/[programId]", email },
@@ -338,12 +345,12 @@ async function buildTargets() {
   // ── Mentor ─────────────────────────────────────────────────────────
   const mentor = await one(
     "mentor instance",
-    `select u.email, a."projectInstanceId" as id from "MentorAssignment" a
-     join "MentorProfile" m on m.id = a."mentorProfileId" and m.status = 'ACTIVE'
-     join "user" u on u.id = m."userId"
-     where a."unassignedAt" is null
-     order by (select count(*) from "MentorAssignment" x where x."mentorProfileId" = m.id) desc,
-       (select count(*) from "MilestoneSubmission" s where s."projectInstanceId" = a."projectInstanceId") desc
+    `select u.email, a.project_instance_id as id from mentor_assignments a
+     join mentor_profiles m on m.id = a.mentor_profile_id and m.status = 'ACTIVE'
+     join users u on u.id = m.user_id
+     where a.unassigned_at is null
+     order by (select count(*) from mentor_assignments x where x.mentor_profile_id = m.id) desc,
+       (select count(*) from milestone_submissions s where s.project_instance_id = a.project_instance_id) desc
      limit 1`,
   );
   addDynamic(mentor, { area: "mentor", name: "queue", route: "/mentor", mobile: true }, () => "/mentor");
@@ -354,9 +361,9 @@ async function buildTargets() {
   );
 
   // ── Admin ──────────────────────────────────────────────────────────
-  for (const page of ["", "tenants", "mentors", "moderation", "orders", "refunds", "payouts", "coupons", "licenses", "sso", "flags", "projects"]) {
+  for (const page of ["", "tenants", "mentors", "moderation", "orders", "refunds", "payouts", "coupons", "licenses", "flags", "projects"]) {
     const path = page ? `/admin/${page}` : "/admin";
-    add({ area: "admin", name: page || "home", route: path, path, email: "admin@demo.test", mobile: !page });
+    add({ area: "admin", name: page || "home", route: path, path, email: ADMIN, mobile: !page });
   }
 }
 
@@ -365,9 +372,9 @@ async function cookieFor(email: string) {
   if (!userId) throw new Error(`no user ${email}`);
   const token = randomBytes(24).toString("base64url");
   await db.query(
-    `insert into "session" (id, token, "userId", "expiresAt", "createdAt", "updatedAt")
-     values ($1, $2, $3, now() + interval '1 day', now(), now())`,
-    [`shot_${token}`, token, userId],
+    `insert into sessions (id, token, user_id, expires_at, updated_at)
+     values ($1, $2, $3, now() + interval '1 day', now())`,
+    [randomUUID(), token, userId],
   );
   const signature = createHmac("sha256", secret).update(token).digest("base64");
   return encodeURIComponent(`${token}.${signature}`);
