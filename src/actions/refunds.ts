@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
 import type { RefundReason } from "@/generated/prisma/enums";
+import { courseRefundBlocker, loadCourseRefundState } from "@/lib/commerce/course-refund";
 import { executeRefund } from "@/lib/commerce/refunds";
 import { db } from "@/lib/db";
 import {
@@ -19,16 +20,20 @@ import { ActionError, adminActionClient, authActionClient, rateLimit } from "@/l
 
 const PROJECT_NOT_REFUNDABLE = `Projects are refundable until your kickoff time, or once you've had no mentor for ${MENTOR_VACANCY_REFUND_DAYS} days.`;
 
+/** Not a payment that fulfilment held back whole (`holdForRefund`), which names no order item. */
+const REFUND_OF_APPLIED_PAYMENT = { orderItemId: { not: null } };
+
 /** Staff read this on the request, before anything the learner wrote. */
 const NO_MENTOR_NOTE = `No mentor for ${MENTOR_VACANCY_REFUND_DAYS} days or more.`;
 
 /**
  * 14-day guarded refunds (user decision):
  * - Courses/cohort seats: within OrderItem.refundableUntil, void once >30% of
- *   content is consumed or a certificate was issued. Cohort seats additionally
- *   only until the cohort starts.
+ *   content is consumed or the course is completed. Cohort seats additionally
+ *   only until the cohort starts (`courseRefundBlocker`).
  * - Projects: until the kickoff time passes, and after it once the run has gone 7 days without a
- *   mentor (`projectRefundOption`). Approval checks again, as of the moment the learner asked.
+ *   mentor (`projectRefundOption`).
+ * Approval checks both again, as of the moment the learner asked.
  */
 export const requestRefund = authActionClient
   .use(rateLimit("refund-request"))
@@ -43,18 +48,6 @@ export const requestRefund = authActionClient
       where: { id: parsedInput.orderItemId },
       include: {
         order: true,
-        enrollmentGrants: {
-          orderBy: { createdAt: "desc" },
-          take: 1,
-          include: {
-            enrollment: {
-              include: {
-                lessonProgress: { where: { lesson: { archivedAt: null } } },
-                course: { include: { lessons: { where: { archivedAt: null } } } },
-              },
-            },
-          },
-        },
         projectInstances: true,
         refunds: true,
       },
@@ -75,31 +68,6 @@ export const requestRefund = authActionClient
     }
     if (item.refunds.some((r) => ["REQUESTED", "APPROVED", "PROCESSING"].includes(r.status))) {
       throw new ActionError("A refund request is already open for this item.");
-    }
-
-    if (item.itemType !== "PROJECT") {
-      if (!item.refundableUntil || item.refundableUntil < new Date()) {
-        throw new ActionError("The refund window for this item has closed.");
-      }
-      const enrollment = item.enrollmentGrants[0]?.enrollment;
-      if (enrollment) {
-        const totalLessons = enrollment.course.lessons.length;
-        const completed = enrollment.lessonProgress.filter((p) => p.status === "COMPLETED").length;
-        if (totalLessons > 0 && completed / totalLessons > 0.3) {
-          throw new ActionError(
-            "Refunds aren't available once more than 30% of the course is completed.",
-          );
-        }
-        if (enrollment.completedAt) {
-          throw new ActionError("Completed courses aren't refundable.");
-        }
-        if (enrollment.cohortId) {
-          const cohort = await db.cohort.findUnique({ where: { id: enrollment.cohortId } });
-          if (cohort && cohort.startsAt <= new Date()) {
-            throw new ActionError("Cohort seats aren't refundable after the cohort starts.");
-          }
-        }
-      }
     }
 
     const payment = await db.payment.findFirst({
@@ -133,6 +101,9 @@ export const requestRefund = authActionClient
             reason = "OTHER";
             note = [NO_MENTOR_NOTE, note].filter(Boolean).join(" ");
           }
+        } else {
+          const blocked = courseRefundBlocker(await loadCourseRefundState(tx, item.id), askedAt);
+          if (blocked) throw new ActionError(blocked);
         }
         return tx.refund.create({
           data: {
@@ -187,10 +158,24 @@ export const decideRefund = adminActionClient
 
     if (parsedInput.decision === "REJECTED") {
       const rejected = await db.refund.updateMany({
-        where: { id: parsedInput.refundId, status: "REQUESTED" },
+        // A payment held by fulfilment bought nothing, so rejecting it would keep money for nothing.
+        where: {
+          id: parsedInput.refundId,
+          status: "REQUESTED",
+          ...REFUND_OF_APPLIED_PAYMENT,
+        },
         data: { status: "REJECTED", ...decided, note: parsedInput.note },
       });
-      if (rejected.count !== 1) throw new ActionError("Refund not found or already decided.");
+      if (rejected.count !== 1) {
+        const held = await db.refund.count({
+          where: { id: parsedInput.refundId, status: "REQUESTED" },
+        });
+        throw new ActionError(
+          held > 0
+            ? "This payment gave the buyer nothing, so it can only be refunded."
+            : "Refund not found or already decided.",
+        );
+      }
       Sentry.logger.info("refund decided", { refundId: parsedInput.refundId, status: "REJECTED" });
       revalidatePath("/admin/refunds");
       return { ok: true, status: "rejected" as const };
@@ -230,6 +215,10 @@ export const decideRefund = adminActionClient
         });
         // As of the request: a learner who asked in time does not lose the refund while staff decide.
         if (!projectRefundOption(state, refund.createdAt)) return "ineligible" as const;
+      } else if (refund.orderItem) {
+        const state = await loadCourseRefundState(tx, refund.orderItem.id);
+        const blocked = courseRefundBlocker(state, refund.createdAt);
+        if (blocked) return { courseBlocked: blocked };
       }
       const moved = await tx.refund.updateMany({
         where: { id: parsedInput.refundId, status: "REQUESTED" },
@@ -241,6 +230,11 @@ export const decideRefund = adminActionClient
     if (claimed === "wrong-mode") {
       throw new ActionError(
         "This payment was taken with the other Razorpay account (test or live), so it can't be refunded here.",
+      );
+    }
+    if (typeof claimed === "object") {
+      throw new ActionError(
+        `This refund didn't qualify when the learner asked: ${claimed.courseBlocked} Reject the request instead.`,
       );
     }
     if (claimed === "ineligible") {

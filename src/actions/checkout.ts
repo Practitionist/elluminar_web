@@ -13,7 +13,13 @@ import {
   PaymentModeMismatchError,
 } from "@/lib/commerce/fulfillment";
 import { resolveCartPricing } from "@/lib/commerce/pricing";
-import { couponCapReached, lockCohortSeats, lockCouponUsage } from "@/lib/commerce/reservations";
+import {
+  couponCapReached,
+  hasOpenCohortOrder,
+  hasOpenCouponOrder,
+  lockCohortSeats,
+  lockCouponUsage,
+} from "@/lib/commerce/reservations";
 import { liveGrantWhere } from "@/lib/learning/enrollment";
 import { minusBps, applyBps } from "@/lib/money";
 import { getPaymentProvider } from "@/lib/payments";
@@ -85,14 +91,16 @@ export const createCheckout = authActionClient
     const user = await db.user.findUniqueOrThrow({ where: { id: ctx.session.user.id } });
 
     // Paying again after closing the payment window returns to the same order: a second one would be
-    // refused, because the first still holds the coupon.
-    const reusable = pricing.coupon
+    // refused, because the first still holds the coupon or the seat.
+    const holdsSomething =
+      pricing.coupon !== null || pricing.lines.some((l) => l.itemType === "COHORT_SEAT");
+    const reusable = holdsSomething
       ? await db.order.findFirst({
           where: {
             userId: user.id,
             status: "PENDING_PAYMENT",
             expiresAt: { gt: new Date(Date.now() + REUSE_MIN_LEFT_MS) },
-            couponId: pricing.coupon.id,
+            couponId: pricing.coupon?.id ?? null,
             totalMinor: pricing.totalMinor,
             payments: { some: { status: "CREATED", mode, providerOrderRef: { not: null } } },
           },
@@ -119,7 +127,7 @@ export const createCheckout = authActionClient
     const { order, paymentId } = await db.$transaction(async (tx) => {
       if (pricing.coupon) {
         const reached = couponCapReached(await lockCouponUsage(tx, pricing.coupon.id, user.id));
-        if (reached === "user") {
+        if (reached === "user" || (await hasOpenCouponOrder(tx, pricing.coupon.id, user.id))) {
           throw new ActionError(
             "You've already used this coupon, or have another unpaid checkout that is using it. Finish that one, or try again in 30 minutes.",
           );
@@ -143,6 +151,11 @@ export const createCheckout = authActionClient
         }
         if (blocked === "full") {
           throw new ActionError(`${cohort.name} is full (${cohort.capacity} seats).`);
+        }
+        if (cohort.capacity != null && (await hasOpenCohortOrder(tx, cohortId, user.id))) {
+          throw new ActionError(
+            `You have another unpaid checkout holding a seat in ${cohort.name}. Finish that one, or try again in 30 minutes.`,
+          );
         }
       }
 
@@ -336,6 +349,11 @@ export const confirmCheckout = authActionClient
     }
 
     if (result.outcome === "unknown-order") throw new ActionError("Order not found.");
+    if (result.outcome === "held-for-refund") {
+      throw new ActionError(
+        "Your payment arrived after this checkout had expired, and by then you had used its coupon on another order. We're returning the money; you don't need to do anything.",
+      );
+    }
     if (result.outcome === "orphan") {
       throw new ActionError(
         "We received a payment we couldn't apply to this order. Support has been alerted and will sort it out.",

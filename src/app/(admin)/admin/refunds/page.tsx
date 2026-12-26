@@ -21,7 +21,8 @@ export default async function AdminRefundsPage() {
     where: { status: "REQUESTED" },
     orderBy: { createdAt: "asc" },
     include: {
-      orderItem: { include: { order: { include: { user: true } } } },
+      orderItem: { select: { titleSnapshot: true } },
+      payment: { select: { order: { select: { orderNo: true, user: true } } } },
     },
   });
 
@@ -58,17 +59,19 @@ export default async function AdminRefundsPage() {
               {refunds.map((r) => (
                 <TableRow key={r.id} className="border-t border-border">
                   <TableCell>
-                    <div className="font-medium">{r.orderItem?.titleSnapshot}</div>
+                    <div className="font-medium">
+                      {r.orderItem?.titleSnapshot ?? "Whole payment (nothing was given for it)"}
+                    </div>
                     <div className="text-xs text-muted-foreground">
-                      Order #{r.orderItem?.order.orderNo} ·{" "}
+                      Order #{r.payment.order?.orderNo} ·{" "}
                       {r.createdAt.toLocaleDateString("en-IN", { dateStyle: "medium" })}
                     </div>
                     {r.note && <p className="mt-1 text-xs text-muted-foreground">“{r.note}”</p>}
                   </TableCell>
                   <TableCell>
-                    <div>{r.orderItem?.order.user.name}</div>
+                    <div>{r.payment.order?.user.name}</div>
                     <div className="text-xs text-muted-foreground">
-                      {r.orderItem?.order.user.email}
+                      {r.payment.order?.user.email}
                     </div>
                   </TableCell>
                   <TableCell>
@@ -76,7 +79,7 @@ export default async function AdminRefundsPage() {
                   </TableCell>
                   <TableCell className="font-medium">{formatMoney(r.amountMinor)}</TableCell>
                   <TableCell className="text-right">
-                    <RefundDecisionButtons refundId={r.id} />
+                    <RefundDecisionButtons refundId={r.id} canReject={r.orderItem !== null} />
                   </TableCell>
                 </TableRow>
               ))}

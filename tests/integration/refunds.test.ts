@@ -62,6 +62,33 @@ async function expectUntouched(itemId: string, refundId: string) {
 }
 
 describe("refund approval", () => {
+  it("judges a course as of the request: work done later does not count, work done before does", async () => {
+    const { admin, item, refund } = await refundRequested();
+    const { enrollmentId, enrollment } = await db.enrollmentGrant.findFirstOrThrow({
+      where: { orderItemId: item.id },
+      include: { enrollment: { include: { course: { include: { lessons: true } } } } },
+    });
+    const lessonId = enrollment.course.lessons[0]!.id;
+    const minutes = (n: number) => new Date(refund.createdAt.getTime() + n * 60_000);
+    // The lesson was there before the learner asked.
+    await db.lesson.update({ where: { id: lessonId }, data: { createdAt: minutes(-10) } });
+    const progress = await db.lessonProgress.create({
+      data: { enrollmentId, lessonId, status: "COMPLETED", completedAt: minutes(-1) },
+    });
+    const refused = await approve(admin, refund.id);
+    expect(refused?.serverError).toContain("more than 30%");
+    expect((await db.refund.findUniqueOrThrow({ where: { id: refund.id } })).status).toBe(
+      "REQUESTED",
+    );
+    expect(fakeProvider.refundCalls).toBe(0);
+
+    await db.lessonProgress.update({
+      where: { id: progress.id },
+      data: { completedAt: minutes(1) },
+    });
+    expect((await approve(admin, refund.id))?.serverError).toBeUndefined();
+  });
+
   it("two approvals of one refund reach the provider once", async () => {
     const { admin, item, refund } = await refundRequested();
 

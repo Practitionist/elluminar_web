@@ -1,7 +1,9 @@
-import { describe, expect, it } from "vitest";
+import * as Sentry from "@sentry/nextjs";
+import { describe, expect, it, vi } from "vitest";
 
 import { confirmCheckout, createCheckout } from "@/actions/checkout";
 import {
+  activateLicense,
   confirmLicenseValue,
   recordLicensePayment,
   setLicenseCreditAllowance,
@@ -74,6 +76,73 @@ describe("cohort seats", () => {
 
     await db.order.updateMany({ data: { expiresAt: new Date(Date.now() - 1000) } });
     expect((await checkout(second))?.serverError).toBeUndefined();
+  });
+
+  it("one person has one unpaid order per cohort, and paying again returns to it", async () => {
+    const cohort = await cohortOf(5);
+    const learner = await createUser();
+    await fillCart(learner, cohort.id);
+    const first = await checkout(learner);
+    expect((await checkout(learner))?.data?.orderId).toBe(first!.data!.orderId);
+
+    const { course } = await createCourse((await createTenant()).tenant.id);
+    const cart = await db.cart.findFirstOrThrow({ where: { userId: learner.id } });
+    await db.cartItem.create({
+      data: { cartId: cart.id, itemType: "COURSE", courseId: course.id },
+    });
+    expect((await checkout(learner))?.serverError).toContain("another unpaid checkout");
+    expect(await db.order.count()).toBe(1);
+
+    await db.order.updateMany({ data: { expiresAt: new Date(Date.now() - 1000) } });
+    expect((await checkout(learner))?.serverError).toBeUndefined();
+  });
+
+  it("a seat paid for after its hold expired is honoured, even past capacity", async () => {
+    const cohort = await cohortOf(1);
+    const [late, second] = [await createUser(), await createUser()];
+    await fillCart(late, cohort.id);
+    await fillCart(second, cohort.id);
+    const { orderId } = (await checkout(late))!.data!;
+    await db.order.update({
+      where: { id: orderId },
+      data: { expiresAt: new Date(Date.now() - 1000) },
+    });
+    await pay(second, (await checkout(second))!.data!.orderId);
+    expect((await pay(late, orderId))?.data?.status).toBe("confirmed");
+    expect(Sentry.captureMessage).toHaveBeenCalledWith(
+      expect.stringContaining("oversold"),
+      expect.objectContaining({ extra: expect.objectContaining({ orderId }) }),
+    );
+  });
+
+  it("two orders holding the same two cohorts in opposite order are both fulfilled", async () => {
+    const cohorts = [await cohortOf(5), await cohortOf(5)];
+    const orders = [];
+    for (const ids of [cohorts.map((c) => c.id), cohorts.map((c) => c.id).reverse()]) {
+      const user = await createUser();
+      await db.cart.create({
+        data: {
+          userId: user.id,
+          items: {
+            create: ids.map((cohortId, i) => ({
+              itemType: "COHORT_SEAT" as const,
+              cohortId,
+              addedAt: new Date(Date.now() + i * 1000),
+            })),
+          },
+        },
+      });
+      const { orderId } = (await checkout(user))!.data!;
+      const payment = await db.payment.findFirstOrThrow({ where: { orderId } });
+      fakeProvider.pay(payment.providerOrderRef!);
+      orders.push(payment.providerOrderRef!);
+    }
+    const responses = await Promise.all(
+      orders.map((ref, i) => deliverWebhook(fakeProvider.orderPaidEvent(ref), `evt_two_${i}`)),
+    );
+    expect(responses.map((r) => r.status)).toEqual([200, 200]);
+    expect(await db.order.count({ where: { status: "PAID" } })).toBe(2);
+    expect(await db.enrollment.count()).toBe(4);
   });
 
   it("two checkouts at once count each other: the second waits, then sees the first's hold", async () => {
@@ -174,6 +243,51 @@ describe("coupon caps", () => {
     expect(second?.data?.orderId).toBe(first!.data!.orderId);
     expect(second?.data?.checkout).toEqual(first!.data!.checkout);
     expect(await db.order.count()).toBe(1);
+  });
+
+  it("one unpaid order at a time, also when the coupon may be used more often", async () => {
+    const { a, b } = await shop({ maxPerUser: 5 });
+    const learner = await createUser();
+    expect((await checkoutWith(learner, a.id))?.serverError).toBeUndefined();
+    expect((await checkoutWith(learner, b.id))?.serverError).toContain("another unpaid checkout");
+  });
+
+  it("an expired order cannot use the coupon again when it is paid late: staff refund it", async () => {
+    const { a, b } = await shop({ maxPerUser: 1 });
+    const learner = await createUser();
+    const admin = await createUser({ role: "admin" });
+    const ref = async (orderId: string) =>
+      (await db.payment.findFirstOrThrow({ where: { orderId } })).providerOrderRef!;
+    const late = (await checkoutWith(learner, a.id))!.data!.orderId;
+    await db.order.updateMany({ data: { expiresAt: new Date(Date.now() - 1000) } });
+    const used = (await checkoutWith(learner, b.id))!.data!.orderId;
+    expect((await confirmCheckout(fakeProvider.pay(await ref(used))))?.data?.status).toBe(
+      "confirmed",
+    );
+
+    // The browser and the webhook both report it, and the webhook is sent twice.
+    vi.mocked(Sentry.captureMessage).mockClear();
+    const paid = fakeProvider.pay(await ref(late));
+    const event = fakeProvider.orderPaidEvent(paid.providerOrderRef);
+    const [browser] = await Promise.all([confirmCheckout(paid), deliverWebhook(event, "evt_l1")]);
+    expect((await deliverWebhook(event, "evt_l2")).status).toBe(200);
+    expect(browser?.serverError).toContain("returning the money");
+    expect(await db.enrollment.count({ where: { userId: learner.id } })).toBe(1);
+    expect((await db.order.findUniqueOrThrow({ where: { id: late } })).status).toBe("EXPIRED");
+    expect(await db.ledgerTransaction.count({ where: { kind: "SALE" } })).toBe(1);
+    expect(Sentry.captureMessage).toHaveBeenCalledTimes(1);
+
+    const [refund, ...others] = await db.refund.findMany();
+    expect(others).toEqual([]);
+    expect(refund).toMatchObject({ status: "REQUESTED", kind: "ORDER", orderItemId: null });
+    actAs(admin);
+    const rejected = await decideRefund({ refundId: refund!.id, decision: "REJECTED" });
+    expect(rejected?.serverError).toContain("can only be refunded");
+    const approved = await decideRefund({ refundId: refund!.id, decision: "APPROVED" });
+    expect(approved?.data?.status).toBe("processed");
+    expect(fakeProvider.refundCalls).toBe(1);
+    // There was no sale, so nothing is reversed.
+    expect(await db.ledgerTransaction.count({ where: { kind: "REFUND" } })).toBe(0);
   });
 
   it("other people's unpaid orders count towards the total, and nobody is charged full price", async () => {
@@ -378,7 +492,34 @@ describe("contract money", () => {
     expect((await set(catalog.license.id, "Purchase order is on its way."))?.serverError).toContain(
       "Credit pool not found",
     );
-    expect(await db.auditLog.count({ where: { action: "license.credit_allowance.set" } })).toBe(1);
+    // The log is permanent and the reason is free text, so the words are on the licence only.
+    const [entry, ...others] = await db.auditLog.findMany({
+      where: { action: "license.credit_allowance.set" },
+      include: { changes: true },
+    });
+    expect(others).toEqual([]);
+    expect(JSON.stringify(entry!.changes)).not.toContain("Purchase order");
+    expect(
+      (await db.orgLicense.findUniqueOrThrow({ where: { id: pool.license.id } })).notes,
+    ).toContain("Purchase order is on its way.");
+  });
+
+  it("the reason for activating early stays on the licence, not in the audit log", async () => {
+    const { license } = await draft();
+    const activated = await activateLicense({
+      licenseId: license.id,
+      reason: "Agreed with the buyer by phone.",
+    });
+    expect(activated?.serverError).toBeUndefined();
+    const entry = await db.auditLog.findFirstOrThrow({
+      where: { action: "license.activated_without_payment" },
+      include: { changes: true },
+    });
+    expect(JSON.stringify(entry.changes)).not.toContain("by phone");
+    expect(
+      (await db.orgLicense.findUniqueOrThrow({ where: { id: license.id } }))
+        .activationOverrideReason,
+    ).toContain("by phone");
   });
 });
 
