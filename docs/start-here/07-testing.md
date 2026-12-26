@@ -131,7 +131,7 @@ on a local server.
   refunds and payouts; a loss reversed once, also after the seller was paid; a refund asked for, unsent or
   already sent when the dispute arrives; partial, unknown, subscription and licence payments; what staff can
   record about a closed dispute; a mandate cancelled after a failure; a sale paid out on its 45th day and not
-  its 44th, and a transfer recorded after its sale went on hold.
+  its 44th, and a transfer recorded after its sale went on hold or was lost.
 - **Schema** (`schema.test.ts`): every `public` table has row-level security; one payment
   row per provider order; concurrent payouts cannot overdraw.
 

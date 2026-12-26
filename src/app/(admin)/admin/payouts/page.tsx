@@ -56,7 +56,7 @@ export default async function AdminPayoutsPage() {
   );
   const accounts = earningsAccounts
     .map((a) => ({ ...a, ...positions.get(a.id)! }))
-    .filter((a) => a.balanceMinor !== 0n)
+    .filter((a) => a.balanceMinor !== 0n || a.alreadySentMaxMinor > 0n)
     .sort((a, b) => (b.balanceMinor > a.balanceMinor ? 1 : b.balanceMinor < a.balanceMinor ? -1 : 0));
 
   const ownerName = (a: (typeof accounts)[number]) =>
@@ -123,12 +123,12 @@ export default async function AdminPayoutsPage() {
                     {formatMoney(a.waitingMinor, a.currency)}
                   </TableCell>
                   <TableCell className="text-right">
-                    {a.balanceMinor > 0n ? (
+                    {a.alreadySentMaxMinor > 0n ? (
                       <RecordPayoutDialog
                         ledgerAccountId={a.id}
                         ownerName={ownerName(a)}
                         eligibleRupees={Number(a.eligibleMinor) / 100}
-                        balanceRupees={Number(a.balanceMinor) / 100}
+                        alreadySentMaxRupees={Number(a.alreadySentMaxMinor) / 100}
                       />
                     ) : (
                       <span className="text-xs text-muted-foreground">Nothing to pay</span>

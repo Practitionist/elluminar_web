@@ -10,6 +10,7 @@ describe("what can be paid out of a balance", () => {
       balanceMinor: 100n,
       eligibleMinor: 100n,
       waitingMinor: 0n,
+      alreadySentMaxMinor: 100n,
     });
     expect(payoutPosition(100n, 30n)).toMatchObject({ eligibleMinor: 70n, waitingMinor: 30n });
   });
@@ -23,6 +24,21 @@ describe("what can be paid out of a balance", () => {
       balanceMinor: -80n,
       eligibleMinor: 0n,
       waitingMinor: 0n,
+      alreadySentMaxMinor: 0n,
     });
+  });
+
+  it("lets a transfer already made be recorded up to the balance plus what was taken back since", () => {
+    const max = (...args: Parameters<typeof payoutPosition>) =>
+      payoutPosition(...args).alreadySentMaxMinor;
+    expect(max(100n, 100n)).toBe(100n);
+    // The only sale was reversed after the transfer.
+    expect(max(0n, 0n, 80n)).toBe(80n);
+    expect(max(30n, 0n, 80n)).toBe(110n);
+    // The transfer was recorded, so the seller owes it and nothing more can be recorded.
+    expect(max(-80n, 0n, 80n)).toBe(0n);
+    expect(max(-80n, 0n)).toBe(0n);
+    // A refund that failed gave back more than was taken since the last payout.
+    expect(max(50n, 0n, -20n)).toBe(50n);
   });
 });

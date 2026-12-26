@@ -8,25 +8,19 @@ type Tx = Prisma.TransactionClient;
 
 /**
  * While a dispute holds, no refund starts on its payment and the seller's share of it is not paid out:
- * it is undecided, lost and not yet reversed, or waiting for a person who has not decided. The two forms
- * below must agree.
+ * it is undecided, lost and not yet reversed, or waiting for a person who has not decided. Once the sale is
+ * reversed there is nothing left to hold, whatever Razorpay says later. The two forms below must agree.
  */
 export const HOLDING_DISPUTE_WHERE = {
   staffDecision: null,
-  OR: [
-    { status: { in: ["OPEN", "UNDER_REVIEW"] } },
-    { status: "LOST", settledAt: null },
-    { staffReason: { not: null } },
-  ],
+  settledAt: null,
+  OR: [{ status: { in: ["OPEN", "UNDER_REVIEW", "LOST"] } }, { staffReason: { not: null } }],
 } satisfies Prisma.PaymentDisputeWhereInput;
 
 /** The same rule for a `payment_disputes` row called `d`. */
 export const HOLDING_DISPUTE_SQL = Prisma.sql`(
-  d."staff_decision" IS NULL AND (
-    d."status" IN ('OPEN', 'UNDER_REVIEW')
-    OR (d."status" = 'LOST' AND d."settled_at" IS NULL)
-    OR d."staff_reason" IS NOT NULL
-  )
+  d."staff_decision" IS NULL AND d."settled_at" IS NULL
+  AND (d."status" IN ('OPEN', 'UNDER_REVIEW', 'LOST') OR d."staff_reason" IS NOT NULL)
 )`;
 
 /**
@@ -70,12 +64,12 @@ export async function saleLeftOn(
         })
       : [],
   ]);
+  const refundedMinor = refunded._sum.amountMinor ?? 0n;
   const left: SaleLeft = {
-    leftMinor:
-      payment.amountMinor - (refunded._sum.amountMinor ?? 0n) - (settled._sum.settledMinor ?? 0n),
+    leftMinor: payment.amountMinor - refundedMinor - (settled._sum.settledMinor ?? 0n),
     soldMinor: sold.length > 0 ? sold.reduce((sum, item) => sum + item.totalMinor, 0n) : null,
   };
-  return { ...left, sold };
+  return { ...left, sold, refundedMinor };
 }
 
 export type RefundHold =
@@ -96,13 +90,12 @@ export async function refundHold(
     select: {
       id: true,
       status: true,
-      settledAt: true,
       staffReason: true,
       amountDeductedMinor: true,
     },
   });
   if (holding.length === 0) return null;
-  const losses = holding.filter((d) => d.status === "LOST" && !d.settledAt);
+  const losses = holding.filter((d) => d.status === "LOST");
   if (losses.length === 0) return { outcome: "wait" };
   const payment = await tx.payment.findUniqueOrThrow({
     where: { id: paymentId },

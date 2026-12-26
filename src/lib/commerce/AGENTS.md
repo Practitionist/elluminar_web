@@ -36,7 +36,7 @@ rules; a change here needs one that fails without it.
     exactly what was left of the payment; everything else goes to staff, never guessed,
     and only `decideDispute` records what they found.
 13. A seller is paid only what `payoutPositions` says can be paid now. Only a transfer already made may be
-    recorded above that, never above the balance. Mentor fees have no wait, and no
+    recorded above that, up to `alreadySentMaxMinor`. Mentor fees have no wait, and no
     dispute or refund takes them back.
 
 ## Lock order

@@ -66,7 +66,13 @@ describe("reversing a sale", () => {
 
 describe("what staff may settle", () => {
   const whole = { leftMinor: 100n, soldMinor: 100n };
-  const plain = { forLicense: false, refundInFlight: false, sameCurrency: true };
+  const plain = {
+    forLicense: false,
+    sameCurrency: true,
+    refundBlocker: null,
+    providerRefundedMinor: null,
+    ourRefundedMinor: 0n,
+  };
   const taken = (amountMinor: bigint, amountDeductedMinor: bigint) => ({
     amountMinor,
     amountDeductedMinor,
@@ -99,8 +105,18 @@ describe("what staff may settle", () => {
       staffChoices(taken(100n, 0n), whole, { ...plain, sameCurrency: false }).returned,
     ).toContain("developer");
     expect(
-      staffChoices(taken(100n, 0n), whole, { ...plain, refundInFlight: true }).returned,
+      staffChoices(taken(100n, 0n), whole, { ...plain, refundBlocker: "on its way" }).returned,
     ).toContain("on its way");
+  });
+
+  it("is not that the money was kept when Razorpay shows more refunded than our books", () => {
+    const kept = (providerRefundedMinor: bigint | null, ourRefundedMinor: bigint) =>
+      staffChoices(taken(100n, 0n), whole, { ...plain, providerRefundedMinor, ourRefundedMinor })
+        .kept;
+    expect(kept(100n, 0n)).toContain("more refunded");
+    expect(kept(41n, 40n)).toContain("more refunded");
+    expect(kept(40n, 40n)).toBeNull();
+    expect(kept(null, 0n)).toBeNull();
   });
 });
 

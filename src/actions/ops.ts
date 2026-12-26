@@ -53,13 +53,13 @@ export const recordPayout = adminActionClient
       // then summed from its entries, less the sales that must still wait, inside the transaction that spends it.
       await tx.$queryRaw`SELECT "id" FROM "ledger_accounts" WHERE "id" = ${account.id}::uuid FOR UPDATE`;
       const position = (await payoutPositions(tx, [account.id], new Date())).get(account.id)!;
-      if (amountMinor > position.balanceMinor) {
+      if (amountMinor > position.alreadySentMaxMinor) {
         throw new ActionError("Amount exceeds the account balance.");
       }
       const early = amountMinor > position.eligibleMinor;
       if (early && !parsedInput.alreadySent) {
         throw new ActionError(
-          `Only ${formatMoney(position.eligibleMinor, account.currency)} can be paid now. The rest is from sales under ${SELLER_PAYOUT_WAIT_DAYS} days old, disputed or being refunded. If the money has already left the bank, tick "already sent" and record it.`,
+          `Only ${formatMoney(position.eligibleMinor, account.currency)} can be paid now. The rest is from sales under ${SELLER_PAYOUT_WAIT_DAYS} days old, disputed, being refunded or given back. If the money has already left the bank, tick "already sent" and record it.`,
         );
       }
 
@@ -105,6 +105,7 @@ export const recordPayout = adminActionClient
             ? [
                 { field: "alreadySent", after: "true" },
                 { field: "eligibleMinor", after: position.eligibleMinor.toString() },
+                { field: "balanceMinor", before: position.balanceMinor.toString() },
               ]
             : []),
         ],

@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { reviewHeldDispute, settleHeldDispute } from "@/actions/disputes";
 import { recordPayout } from "@/actions/ops";
 import { decideRefund, requestRefund } from "@/actions/refunds";
+import { HOLDING_DISPUTE_WHERE } from "@/lib/commerce/dispute-hold";
 import { remindAboutDisputes, sweepDisputes } from "@/lib/commerce/disputes";
 import { payoutPositions } from "@/lib/commerce/payout-eligibility";
 import { sweepStuckRefunds } from "@/lib/commerce/refunds";
@@ -280,6 +281,58 @@ describe("a dispute that Razorpay closed", () => {
     expect(await db.invoice.count({ where: { kind: "CREDIT_NOTE" } })).toBe(1);
   });
 
+  it("is not settled as kept when Razorpay shows a refund that our books do not have", async () => {
+    const { admin, dispute } = await closedDispute();
+    fakeProvider.disputeFacts = { status: "closed", deductedMinor: 0n, refundedMinor: PRICE };
+    expect((await settleAs(admin, dispute.id, "MONEY_KEPT"))?.serverError).toContain(
+      "more refunded",
+    );
+    expect((await onlyDispute()).staffDecision).toBeNull();
+    expect((await settleAs(admin, dispute.id, "MONEY_RETURNED"))?.serverError).toBeUndefined();
+  });
+
+  it("is reversed past an approved refund only when Razorpay confirms it never got that refund", async () => {
+    const { learner, admin, item, paymentRef } = await soldCourse();
+    await askRefund(learner, item.id);
+    const { id: refundId, amountMinor } = await db.refund.findFirstOrThrow();
+    await db.refund.update({
+      where: { id: refundId },
+      data: { status: "PROCESSING", decidedAt: new Date(Date.now() - DAY) },
+    });
+    await deliver(disputeEvent("closed", paymentRef));
+    const { id } = await onlyDispute();
+    const settle = () => settleAs(admin, id, "MONEY_RETURNED");
+
+    // A request could still be running from before the hold.
+    expect((await settle())?.serverError).toContain("few minutes");
+    await db.paymentDispute.update({ where: { id }, data: { updatedAt: inDays(-1) } });
+
+    const lookup = vi
+      .spyOn(fakeProvider, "findRefund")
+      .mockRejectedValueOnce(new Error("ETIMEDOUT"));
+    expect((await settle())?.serverError).toContain("could not be asked");
+    lookup.mockResolvedValueOnce({
+      providerRefundRef: "rfnd_1",
+      status: "pending",
+      raw: {},
+      paymentRef,
+    });
+    expect((await settle())?.serverError).toContain("on its way");
+    lookup.mockRestore();
+    expect((await db.refund.findFirstOrThrow()).status).toBe("PROCESSING");
+
+    expect((await settle())?.serverError).toBeUndefined();
+    expect(await db.refund.findFirstOrThrow()).toMatchObject({
+      id: refundId,
+      amountMinor,
+      status: "FAILED",
+    });
+    expect(await sweepStuckRefunds()).toMatchObject({ processed: 0 });
+    expect(fakeProvider.refundCalls).toBe(0);
+    expect((await netOfItem(item.id)).every((v) => v === 0n)).toBe(true);
+    expect(await db.ledgerTransaction.count({ where: { kind: "CHARGEBACK" } })).toBe(1);
+  });
+
   it("cannot be settled while Razorpay says that it is open", async () => {
     const { admin, dispute } = await closedDispute();
     fakeProvider.disputeFacts = { status: "under_review", deductedMinor: 0n, refundedMinor: 0n };
@@ -350,7 +403,7 @@ describe("a lost dispute", () => {
     vi.useRealTimers();
 
     await deliver(disputeEvent("lost", paymentRef));
-    expect(await positionAt(account.id, inDays(46))).toEqual({
+    expect(await positionAt(account.id, inDays(46))).toMatchObject({
       balanceMinor: -earned,
       eligibleMinor: 0n,
       waitingMinor: 0n,
@@ -403,6 +456,22 @@ describe("a lost dispute", () => {
     });
     expect(await openGrants(item.id)).toBe(1);
     expect((await positionAt(account.id, inDays(46))).eligibleMinor).toBe(0n);
+  });
+
+  it("that is contradicted after its sale was reversed holds nothing", async () => {
+    const { tenant, course, paymentRef } = await soldCourse();
+    await deliver(disputeEvent("lost", paymentRef, { second: 20 }));
+    await deliver(disputeEvent("won", paymentRef, { second: 30 }));
+    expect(await onlyDispute()).toMatchObject({
+      status: "LOST",
+      staffReason: "CHANGED_AFTER_DECISION",
+      settledAt: expect.any(Date),
+    });
+    expect(await db.paymentDispute.count({ where: HOLDING_DISPUTE_WHERE })).toBe(0);
+    await buy(await createUser(), [course.id]);
+    const later = await positionAt((await sellerAccount(tenant.id)).id, inDays(46));
+    expect(later.eligibleMinor).toBe(later.balanceMinor);
+    expect(later.eligibleMinor).toBeGreaterThan(0n);
   });
 });
 
@@ -703,6 +772,56 @@ describe("what can be paid out", () => {
       balanceMinor: 0n,
       eligibleMinor: 0n,
     });
+  });
+
+  it("records a transfer whose sale was lost before it was recorded, once and no more", async () => {
+    const { tenant, admin, item } = await boughtProject();
+    const earned = item.sellerEarningsMinor!;
+    // Sold 60 days ago, so it could have been in a transfer.
+    const [seller, clearing] = await Promise.all([
+      db.ledgerAccount.create({
+        data: { ownerKind: "ORGANIZATION", kind: "EARNINGS_PAYABLE", organizationId: tenant.id },
+      }),
+      db.ledgerAccount.create({ data: { ownerKind: "PLATFORM", kind: "GATEWAY_CLEARING" } }),
+    ]);
+    await db.ledgerTransaction.create({
+      data: {
+        kind: "SALE",
+        idempotencyKey: `sale:${item.id}`,
+        orderItemId: item.id,
+        postedAt: inDays(-60),
+        entries: {
+          create: [
+            { accountId: clearing.id, direction: "DEBIT", amountMinor: earned },
+            { accountId: seller.id, direction: "CREDIT", amountMinor: earned },
+          ],
+        },
+      },
+    });
+    await deliver(disputeEvent("lost", `pay_${item.id}`));
+    expect(await positionAt(seller.id, new Date())).toEqual({
+      balanceMinor: 0n,
+      eligibleMinor: 0n,
+      waitingMinor: 0n,
+      alreadySentMaxMinor: earned,
+    });
+
+    actAs(admin);
+    const record = (amountMinor: bigint, reference: string, alreadySent = true) =>
+      recordPayout({
+        ledgerAccountId: seller.id,
+        amountRupees: Number(amountMinor) / 100,
+        reference,
+        alreadySent,
+      });
+    expect((await record(earned, "utr-late", false))?.serverError).toContain("already sent");
+    expect((await record(earned + 1n, "utr-late"))?.serverError).toContain("exceeds");
+    expect((await record(earned, "utr-late"))?.serverError).toBeUndefined();
+    expect(await positionAt(seller.id, new Date())).toMatchObject({
+      balanceMinor: -earned,
+      alreadySentMaxMinor: 0n,
+    });
+    expect((await record(1n, "utr-more"))?.serverError).toContain("exceeds");
   });
 
   it("leaves out a sale that is being refunded", async () => {

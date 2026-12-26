@@ -62,15 +62,26 @@ export function isAllThatWasLeft(amountMinor: bigint, sale: SaleLeft): boolean {
 export function staffChoices(
   dispute: { amountMinor: bigint; amountDeductedMinor: bigint },
   sale: SaleLeft,
-  facts: { forLicense: boolean; refundInFlight: boolean; sameCurrency: boolean },
+  facts: {
+    forLicense: boolean;
+    sameCurrency: boolean;
+    /** Why an approved refund of the payment stands in the way of a reversal, or null. */
+    refundBlocker: string | null;
+    /** What Razorpay says is refunded on the payment, or null when it could not be asked. */
+    providerRefundedMinor: bigint | null;
+    /** What our finished refunds of it add up to. */
+    ourRefundedMinor: bigint;
+  },
 ): { kept: string | null; returned: string | null } {
   const { amountMinor, amountDeductedMinor } = dispute;
   const kept =
     amountDeductedMinor > 0n
       ? "Razorpay reported that the bank took money for this dispute."
-      : null;
-  const returned = facts.refundInFlight
-    ? "A refund of this payment is still on its way. Try again when it has finished."
+      : facts.providerRefundedMinor !== null && facts.providerRefundedMinor > facts.ourRefundedMinor
+        ? "Razorpay shows more refunded on this payment than our books do, so the customer did get money back."
+        : null;
+  const returned = facts.refundBlocker
+    ? facts.refundBlocker
     : facts.forLicense
       ? "It paid for an organisation's licence. A developer has to correct the books."
       : !facts.sameCurrency ||

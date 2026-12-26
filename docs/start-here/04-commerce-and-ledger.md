@@ -287,9 +287,10 @@ closed the dispute without a result, or it contradicted a decision. An unknown p
 payment today, and nothing can be recorded while Razorpay calls the dispute open.
 
 - *The customer did not get this money back*: the hold ends and nothing else changes. Refused when Razorpay
-  reported money as taken.
+  reported money as taken, or shows more refunded on the payment than our finished refunds.
 - *The customer got all of it back*: the same one-time reversal as a loss. Refused unless the disputed amount
-  is exactly what was left of the payment, and for licences.
+  is exactly what was left of the payment, and for licences. An approved refund that waits for the hold is
+  failed with it, but only when Razorpay confirms that it does not have it.
 
 The finding has its own columns (`staffDecision`, who, when, `staffNote`); Razorpay's status never changes. A
 newer event that disagrees brings the hold back. A part of a payment fits neither answer: it stays on hold
@@ -311,9 +312,11 @@ next sale of the course brings it to 0, and the one after that can be paid out.
   later payouts.
 - **Can be paid now**: the rest of the balance, never below zero.
 
-A transfer that has already left the bank is recorded up to the full balance when staff tick "already sent",
-which the audit log keeps: a sale can be disputed between the transfer and its recording, and refusing it
-would let the same money be paid again.
+A transfer that has already left the bank is recorded when staff tick "already sent", which the audit log
+keeps: a sale can be disputed, or lost, between the transfer and its recording, and refusing it would let the
+same money be paid again. The most that can be recorded is the balance plus what refunds and lost disputes
+took back since the last recorded payout, counting only sales that were 45 days old by then. So the balance
+can go below zero, and the seller's later sales make up for it.
 
 Money is not earmarked. If a disputed sale was already paid out, the same amount is kept back from the
 seller's other earnings until the dispute ends. Mentor fees have no wait and no hold.

@@ -20,13 +20,13 @@ export function RecordPayoutDialog({
   ledgerAccountId,
   ownerName,
   eligibleRupees,
-  balanceRupees,
+  alreadySentMaxRupees,
 }: {
   ledgerAccountId: string;
   ownerName: string;
   eligibleRupees: number;
   /** The most that can be recorded, and only for money that has already left the bank. */
-  balanceRupees: number;
+  alreadySentMaxRupees: number;
 }) {
   const [open, setOpen] = useState(false);
   const [alreadySent, setAlreadySent] = useState(false);
@@ -65,7 +65,7 @@ export function RecordPayoutDialog({
               name="amount"
               type="number"
               min={1}
-              max={alreadySent ? balanceRupees : eligibleRupees}
+              max={alreadySent ? alreadySentMaxRupees : eligibleRupees}
               step="0.01"
               defaultValue={eligibleRupees || undefined}
               required
@@ -82,7 +82,7 @@ export function RecordPayoutDialog({
               required
             />
           </div>
-          {balanceRupees > eligibleRupees && (
+          {alreadySentMaxRupees > eligibleRupees && (
             <label className="flex items-start gap-2 text-sm">
               <input
                 type="checkbox"
@@ -90,8 +90,8 @@ export function RecordPayoutDialog({
                 checked={alreadySent}
                 onChange={(e) => setAlreadySent(e.target.checked)}
               />
-              I have already sent this money, before some of it was put on hold. Record it, up to ₹
-              {balanceRupees.toLocaleString("en-IN")}, so it is not paid twice.
+              I have already sent this money, before some of it was put on hold or given back. Record it, up to ₹
+              {alreadySentMaxRupees.toLocaleString("en-IN")}, so it is not paid twice.
             </label>
           )}
           <Button type="submit" disabled={isPending} className="w-full">

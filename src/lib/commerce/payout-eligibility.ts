@@ -19,16 +19,33 @@ export type PayoutPosition = {
   eligibleMinor: bigint;
   /** Owed, but not yet: too new, disputed, or being refunded. */
   waitingMinor: bigint;
+  /**
+   * The most that can be recorded for a transfer that has already left the bank. It can take the balance
+   * below zero: a sale may be reversed between the transfer and its recording, and leaving the transfer
+   * out would let the seller be paid that money again.
+   */
+  alreadySentMaxMinor: bigint;
 };
 
 /**
  * Splits a balance by the sales that must wait. Money is not earmarked, so a waiting sale that was
- * already paid out is kept back from the seller's other earnings.
+ * already paid out is kept back from the seller's other earnings. `reversedMinor` is what refunds and
+ * disputes took back since the last recorded payout, from sales that could have been in a transfer.
  */
-export function payoutPosition(balanceMinor: bigint, heldMinor: bigint): PayoutPosition {
+export function payoutPosition(
+  balanceMinor: bigint,
+  heldMinor: bigint,
+  reversedMinor = 0n,
+): PayoutPosition {
   const owed = balanceMinor > 0n ? balanceMinor : 0n;
   const eligibleMinor = owed > heldMinor ? owed - heldMinor : 0n;
-  return { balanceMinor, eligibleMinor, waitingMinor: owed - eligibleMinor };
+  const sentMax = balanceMinor + (reversedMinor > 0n ? reversedMinor : 0n);
+  return {
+    balanceMinor,
+    eligibleMinor,
+    waitingMinor: owed - eligibleMinor,
+    alreadySentMaxMinor: sentMax > 0n ? sentMax : 0n,
+  };
 }
 
 /**
@@ -72,9 +89,30 @@ export async function payoutPositions(
     )
     GROUP BY s."account_id"
   `;
+  // Only sales old enough to be paid out when they were reversed. A refund that failed later gives back.
+  const reversed = await tx.$queryRaw<Array<{ accountId: string; reversedMinor: bigint }>>`
+    SELECT e."account_id"::text AS "accountId",
+           sum(CASE e."direction" WHEN 'DEBIT' THEN e."amount_minor" ELSE -e."amount_minor" END)::bigint AS "reversedMinor"
+    FROM "ledger_entries" e
+    JOIN "ledger_transactions" t ON t."id" = e."transaction_id"
+    JOIN "ledger_transactions" sale ON sale."order_item_id" = t."order_item_id" AND sale."kind" = 'SALE'
+    WHERE e."account_id" = ANY(${accountIds}::uuid[])
+      AND (t."kind" IN ('REFUND', 'CHARGEBACK') OR (t."kind" = 'ADJUSTMENT' AND t."refund_id" IS NOT NULL))
+      AND sale."posted_at" <= t."posted_at" - make_interval(days => ${SELLER_PAYOUT_WAIT_DAYS}::int)
+      AND NOT EXISTS (
+        SELECT 1 FROM "ledger_entries" pe
+        JOIN "ledger_transactions" payout ON payout."id" = pe."transaction_id"
+        WHERE pe."account_id" = e."account_id" AND payout."kind" = 'PAYOUT' AND payout."posted_at" >= t."posted_at"
+      )
+    GROUP BY e."account_id"
+  `;
   const heldBy = new Map(held.map((row) => [row.accountId, row.heldMinor]));
+  const reversedBy = new Map(reversed.map((row) => [row.accountId, row.reversedMinor]));
   const balances = await ledgerAccountBalances(tx, accountIds);
   return new Map(
-    [...balances].map(([id, balance]) => [id, payoutPosition(balance, heldBy.get(id) ?? 0n)]),
+    [...balances].map(([id, balance]) => [
+      id,
+      payoutPosition(balance, heldBy.get(id) ?? 0n, reversedBy.get(id)),
+    ]),
   );
 }
