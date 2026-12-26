@@ -20,7 +20,6 @@ export async function issueMissingProjectCredentials(now = new Date()) {
     where: {
       status: "PASSED",
       credentials: { none: {} },
-      project: { certificateEnabled: true },
     },
     orderBy: [{ completedAt: "asc" }, { id: "asc" }],
     take: BATCH,

@@ -18,6 +18,7 @@ const PURPOSES: Record<ConsentPurpose, string> = {
   SESSION_RECORDING: "Recording of a live session",
   SESSION_REPLAY: "Screen replay for fixing problems",
   MARKETING_EMAIL: "Marketing email",
+  MENTOR_NAME_PUBLIC: "Your name on students' credentials",
 };
 const DECISIONS: Record<ConsentDecision, string> = {
   GRANTED: "Agreed",

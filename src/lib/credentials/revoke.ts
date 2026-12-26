@@ -3,7 +3,7 @@ import "server-only";
 import type { EnrollmentGrant, Prisma } from "@/generated/prisma/client";
 import { isGrantLive } from "@/lib/learning/enrollment";
 
-/** Public text on the verification page, and what marks a certificate that buying again may restore. */
+/** The verification page says "refunded" for this reason, and names no other. Also what marks a certificate that buying again may restore. */
 export const REFUND_REVOKE_REASON = "The purchase it was earned through was refunded";
 
 type GrantWindow = Pick<EnrollmentGrant, "startsAt" | "expiresAt" | "revokedAt" | "revokeReason">;

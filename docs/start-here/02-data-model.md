@@ -12,7 +12,7 @@ last-reviewed: 2026-12-26
 from the first real customer data; until then the baseline may still be corrected in place
 ([ADR 0014](../decisions/0014-single-file-schema-rewrite.md)).
 
-The schema has 92 models and 94 enums in one file. It is applied to a new, empty Supabase project;
+The schema has 93 models and 96 enums in one file. It is applied to a new, empty Supabase project;
 no data is carried over from the old database, which held seed data only.
 
 ## Conventions
@@ -77,7 +77,7 @@ erDiagram
 | Organizations | Organization, OrgSocialLink, Membership, Invitation |
 | Catalog | Category, Course, CourseSection, Lesson, LessonResource, Cohort |
 | Learning and assessment | Enrollment, EnrollmentGrant, LessonProgress, LiveSession, Quiz, QuizQuestion, QuizOption, QuizAttempt, QuizAnswer, QuizAnswerSelection, Assignment, AssignmentSubmission, SubmissionFile |
-| Projects and mentorship | Project, Milestone, MilestoneDeliverable, ProjectInstance, MentorAssignment, MilestoneSubmission, Rubric, RubricCriterion, RubricLevel, ProjectReview, RubricScore, MentorProfile |
+| Projects and mentorship | Project, Milestone, MilestoneDeliverable, ProjectInstance, MentorAssignment, MilestoneSubmission, Rubric, RubricCriterion, RubricLevel, ProjectReview, RubricScore, VerdictAppeal, MentorProfile |
 | Commerce | Price, Cart, CartItem, Coupon, CouponScopeItem, CouponRedemption, Order, OrderItem, Payment, Refund, PaymentDispute, SubscriptionPlan, PlanProviderRef, Subscription, SubscriptionCredit, Invoice, InvoiceLine, InvoiceSeries |
 | Ledger | LedgerAccount, LedgerTransaction, LedgerEntry, Payout |
 | Enterprise | Program, ProgramItem, ProgramCohort, OrgLicense, LicenseScopeItem, LicenseConsumption, LicenseSeat, ProgramEnrollment, ReportExport |
@@ -187,8 +187,11 @@ buys after staff approve the change gets A, B and C.
   A completed defense also names the live session it was held in.
 - An appeal is a new review with `supersedesReviewId`, and each review can be superseded once. The
   current verdict is the one nothing supersedes (`currentVerdictWhere`). A second mark
-  (`secondMarkOfId`) is by someone else and is never the verdict itself. The one appeal the application
-  writes is a final marking that staff allowed after a FAIL; no screen writes a second mark yet.
+  (`secondMarkOfId`) is by someone else and is never the verdict itself. The application
+  writes a superseding final marking in two cases: staff allowed one more after a FAIL and new work, or
+  they accepted a student's appeal (`VerdictAppeal`). No screen writes a second mark yet.
+- A final marking has a score for every criterion of the run's own guide; one left out is missing, never
+  zero. `overallScoreBps` in `src/lib/learning/marking.ts` computes the result from the weights.
 - The due date of a review is `turnaroundTargetAt`.
 
 ## Credentials
@@ -197,6 +200,11 @@ A credential copies the holder's name, the title and the issuer when it is issue
 print the copy. A source has one unrevoked credential at a time. Refunding a purchase revokes a
 certificate earned only through it, and buying the course again issues a new one with a new code;
 a certificate revoked for any other reason is replaced only when someone asks for it.
+
+Every passed project gets a credential, whatever `Project.certificateEnabled` says, and
+`issueProjectCredential` refuses a run that has not passed. The pass commits first; the daily job issues
+one that failed. Public pages read a credential only through `loadPublicCredential`, which holds the list
+of what may be shown ([ADR 0022](../decisions/0022-public-credential-and-appeals.md)).
 
 ## Ledger
 
@@ -236,6 +244,7 @@ Unique and partial-unique indexes on plain columns are declared in `prisma/schem
 | At most one organization is the platform's own, and it sells | Partial unique `organizations_one_platform_key` (schema), `organizations_platform_sells` (SQL) |
 | One active primary mentor per project run | Partial unique `mentor_assignments_one_active_primary_key` (schema) |
 | One original PASS or FAIL verdict per run for final review and for defense; each review superseded and second-marked at most once | Partial unique `project_reviews_one_original_verdict_key`, uniques `project_reviews_superseded_once_key` and `project_reviews_second_marked_once_key` (schema) |
+| One appeal per final marking, only of a FAIL; a decided one never changes and none is deleted | Unique on `projectReviewId` (schema), `verdict_appeals_decision_complete`, triggers `verdict_appeals_*` (SQL) |
 | A review's decision matches its kind and status; a completed one is final | `project_reviews_*` CHECKs, triggers `project_reviews_guard` and `rubric_scores_guard` (SQL) |
 | One mentor fee per completed review | Partial unique `ledger_transactions_one_mentor_fee_per_review_key` (schema), `ledger_transactions_mentor_fee_has_review` (SQL) |
 | One live refund per order item. PROCESSED counts as live, because refunds are for whole items | Partial unique `refunds_open_per_order_item_key` (schema) |

@@ -9,6 +9,8 @@ import { Prisma } from "@/generated/prisma/client";
 import type { ProjectInstanceStatus } from "@/generated/prisma/enums";
 import { postMentorFee } from "@/lib/commerce/mentor-fees";
 import { issueProjectCredential } from "@/lib/credentials/issue";
+import { appealBeingMarked } from "@/lib/learning/appeals";
+import { markingGaps, overallScoreBps } from "@/lib/learning/marking";
 import {
   failNotAllowedReason,
   hasOpenRefund,
@@ -126,6 +128,11 @@ export const submitMilestone = authActionClient
         );
       }
       await requireOpenForWork(tx, instance.id);
+      if (await appealBeingMarked(tx, instance.id)) {
+        throw new ActionError(
+          "A different mentor is marking this work again, so it can't be changed now.",
+        );
+      }
       const latest = await tx.milestoneSubmission.findFirst({
         where: { projectInstanceId: instance.id, milestoneId: milestone.id },
         orderBy: { attemptNo: "desc" },
@@ -270,7 +277,6 @@ export const reviewMilestoneSubmission = authActionClient
       projectReviewId: z.uuid(),
       decision: z.enum(["APPROVED", "CHANGES_REQUESTED"]),
       summary: z.string().min(10).max(10000),
-      overallScore: z.number().min(0).max(100).optional(),
       minutesSpent: reviewMinutesSchema,
       rubricScores: z.array(rubricScoreSchema).default([]),
     }),
@@ -306,24 +312,33 @@ export const reviewMilestoneSubmission = authActionClient
     // Scores are stored against the criterion id as given, so every one has to
     // be a criterion of the marking guide this run started with — and the scale is the
     // criterion's (its weight), not whatever maximum the caller sends.
-    const criterionIds = [...new Set(parsedInput.rubricScores.map((s) => s.rubricCriterionId))];
-    const criteria =
-      criterionIds.length > 0
-        ? await db.rubricCriterion.findMany({
-            where: { id: { in: criterionIds }, rubricId: review.projectInstance.rubricId },
-            select: { id: true, weightBps: true },
-          })
-        : [];
-    if (criteria.length !== criterionIds.length) {
+    const guide = await db.rubricCriterion.findMany({
+      where: { rubricId: review.projectInstance.rubricId },
+      select: { id: true, weightBps: true },
+    });
+    // Scores are entered on the criterion's weight scale (percent points).
+    const maxScoreOf = new Map(guide.map((c) => [c.id, c.weightBps / 100]));
+    if (parsedInput.rubricScores.some((s) => !maxScoreOf.has(s.rubricCriterionId))) {
       throw new ActionError("One of the rubric criteria doesn't belong to this project.");
     }
-    // Scores are entered on the criterion's weight scale (percent points).
-    const maxScoreOf = new Map(criteria.map((c) => [c.id, c.weightBps / 100]));
     for (const s of parsedInput.rubricScores) {
       if (s.score > maxScoreOf.get(s.rubricCriterionId)!) {
         throw new ActionError("A rubric score is above that criterion's maximum.");
       }
     }
+
+    const scores = new Map(
+      parsedInput.rubricScores.map((s) => {
+        const maxScore = maxScoreOf.get(s.rubricCriterionId)!;
+        const scoreBps = maxScore > 0 ? Math.round((s.score / maxScore) * 10000) : 0;
+        return [s.rubricCriterionId, { scoreBps, comment: s.comment }];
+      }),
+    );
+    // Null unless every criterion has a score: a missing one is never counted as zero.
+    const overall = overallScoreBps(
+      guide,
+      [...scores].map(([rubricCriterionId, { scoreBps }]) => ({ rubricCriterionId, scoreBps })),
+    );
 
     await db.$transaction(async (tx) => {
       // The run is locked before the review, the order in which a withdrawal takes them.
@@ -351,22 +366,20 @@ export const reviewMilestoneSubmission = authActionClient
         data: { status: "IN_PROGRESS" },
       });
       if (count !== 1) throw new ActionError(notFound);
-      for (const s of parsedInput.rubricScores) {
-        const maxScore = maxScoreOf.get(s.rubricCriterionId)!;
-        const scoreBps = maxScore > 0 ? Math.round((s.score / maxScore) * 10000) : 0;
+      for (const [rubricCriterionId, { scoreBps, comment }] of scores) {
         await tx.rubricScore.upsert({
           where: {
             projectReviewId_rubricCriterionId: {
               projectReviewId: review.id,
-              rubricCriterionId: s.rubricCriterionId,
+              rubricCriterionId,
             },
           },
-          update: { scoreBps, comment: s.comment },
+          update: { scoreBps, comment },
           create: {
             projectReviewId: review.id,
-            rubricCriterionId: s.rubricCriterionId,
+            rubricCriterionId,
             scoreBps,
-            comment: s.comment,
+            comment,
           },
         });
       }
@@ -377,8 +390,7 @@ export const reviewMilestoneSubmission = authActionClient
           decision: parsedInput.decision,
           reviewerId: ctx.session.user.id,
           mentorAssignmentId: assignment.id,
-          overallScoreBps:
-            parsedInput.overallScore != null ? Math.round(parsedInput.overallScore * 100) : undefined,
+          overallScoreBps: overall,
           minutesSpent: parsedInput.minutesSpent,
           summary: parsedInput.summary,
           completedAt: new Date(),
@@ -483,9 +495,11 @@ async function passBlocker(
 }
 
 /**
- * Mentor's final marking. PASS issues the credential. The review earns its fixed
+ * Mentor's final marking: a score for every criterion of the run's own guide, and PASS or FAIL. The
+ * overall result is computed here, never sent. PASS issues the credential. The review earns its fixed
  * fee whichever way it goes, so a mentor is never paid for passing someone. After a FAIL
- * only staff can allow another (`grantReviewRound`), which replaces the first verdict.
+ * only staff can allow another (`grantReviewRound`, or `decideAppeal` for a different mentor), which
+ * replaces the first verdict.
  */
 export const finalizeProjectInstance = authActionClient
   .inputSchema(
@@ -493,8 +507,12 @@ export const finalizeProjectInstance = authActionClient
       projectInstanceId: z.uuid(),
       decision: z.enum(["PASS", "FAIL"]),
       summary: z.string().min(20).max(10000),
-      /** Required: a missing score is an error, never a zero. */
-      finalScore: z.number().min(0).max(100),
+      /** One per criterion, in basis points: a missing score is an error, never a zero. */
+      scores: z
+        .array(
+          z.object({ rubricCriterionId: z.uuid(), scoreBps: z.number().int().min(0).max(10_000) }),
+        )
+        .max(100),
       minutesSpent: reviewMinutesSchema,
     }),
   )
@@ -510,9 +528,24 @@ export const finalizeProjectInstance = authActionClient
           },
         },
       },
-      include: { project: true },
+      include: {
+        project: true,
+        // The guide this run started with; the run never changes it.
+        rubric: {
+          select: {
+            criteria: {
+              orderBy: { position: "asc" },
+              select: { id: true, name: true, weightBps: true },
+            },
+          },
+        },
+      },
     });
     if (!instance) throw new ActionError("You're not the mentor on this project.");
+    const { criteria } = instance.rubric;
+    const gaps = markingGaps(criteria, parsedInput.scores);
+    const finalScoreBps = overallScoreBps(criteria, parsedInput.scores);
+    if (gaps || finalScoreBps === null) throw new ActionError(gaps ?? "The scores are incomplete.");
 
     try {
       await db.$transaction(async (tx) => {
@@ -520,7 +553,10 @@ export const finalizeProjectInstance = authActionClient
         // requested at the same moment either came first and counts, or waits and is refused.
         await lockRun(tx, instance.id);
         const assignment = await requireMentorOfInstance(tx, ctx.session.user.id, instance.id);
-        const finalScoreBps = Math.round(parsedInput.finalScore * 100);
+        const appeal = await appealBeingMarked(tx, instance.id);
+        if (appeal?.firstReviewerId === ctx.session.user.id) {
+          throw new ActionError("You gave the marking under appeal, so a different mentor marks it now.");
+        }
         const moved = await tx.projectInstance.updateMany({
           where: { id: instance.id, status: { in: UNFINISHED_RUN_STATUSES } },
           data: {
@@ -543,7 +579,10 @@ export const finalizeProjectInstance = authActionClient
           if (blocked) throw new ActionError(blocked);
         } else {
           const stepsLeft = steps.filter((s) => !isStepDone(s)).map((s) => s.title);
-          const tooEarly = failNotAllowedReason({ dueAt: run.dueAt, stepsLeft }, new Date());
+          // An appeal is about work that was already failed, and the student cannot change it meanwhile.
+          const tooEarly = appeal
+            ? null
+            : failNotAllowedReason({ dueAt: run.dueAt, stepsLeft }, new Date());
           if (tooEarly) throw new ActionError(tooEarly);
           // Work still waiting for a review gets none: the run is over, and no fee is earned for it.
           await tx.projectReview.updateMany({
@@ -559,22 +598,30 @@ export const finalizeProjectInstance = authActionClient
           where: { projectInstanceId: instance.id, ...currentVerdictWhere("MENTOR_FINAL") },
           select: { id: true },
         });
-        // The partial unique on the original verdict of (instance, kind) rejects a second PASS/FAIL.
+        // The scores go in before the review completes: a completed review is final.
         const verdict = await tx.projectReview.create({
           data: {
             projectInstanceId: instance.id,
             kind: "MENTOR_FINAL",
             reviewerId: ctx.session.user.id,
             mentorAssignmentId: assignment.id,
+            status: "IN_PROGRESS",
+            supersedesReviewId: failed?.id,
+            rubricScores: { create: parsedInput.scores },
+          },
+          select: { id: true },
+        });
+        // The partial unique on the original verdict of (instance, kind) rejects a second PASS/FAIL.
+        await tx.projectReview.update({
+          where: { id: verdict.id },
+          data: {
             status: "COMPLETED",
             decision,
-            supersedesReviewId: failed?.id,
             overallScoreBps: finalScoreBps,
             minutesSpent: parsedInput.minutesSpent,
             summary: parsedInput.summary,
             completedAt: new Date(),
           },
-          select: { id: true },
         });
         await postMentorFee(tx, {
           review: { id: verdict.id, kind: "MENTOR_FINAL", projectInstanceId: instance.id },

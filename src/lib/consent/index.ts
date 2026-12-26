@@ -3,7 +3,7 @@ import "server-only";
 import type { ConsentDecision, ConsentPurpose } from "@/generated/prisma/enums";
 import type { Prisma } from "@/generated/prisma/client";
 import { assertConsentScope, isConsentGranted } from "@/lib/consent/current";
-import { PRIVACY_NOTICE, TERMS_NOTICE } from "@/lib/consent/notices";
+import { MENTOR_NAME_NOTICE, PRIVACY_NOTICE, TERMS_NOTICE } from "@/lib/consent/notices";
 import { db } from "@/lib/db";
 import { isUniqueViolationOn } from "@/lib/prisma-error";
 
@@ -104,6 +104,18 @@ export async function hasConsent(input: {
   liveSessionId?: string | null;
 }): Promise<boolean> {
   return isConsentGranted(await answersOf(db, input));
+}
+
+/** A mentor turns their name on public credentials on or off. Asking for what it already is records nothing. */
+export async function setMentorNamePublic(userId: string, show: boolean): Promise<void> {
+  const purpose = "MENTOR_NAME_PUBLIC";
+  if (!show) {
+    await withdrawConsent({ userId, purpose });
+    return;
+  }
+  if (await hasConsent({ userId, purpose })) return;
+  const notice = await noticeFor(purpose, MENTOR_NAME_NOTICE);
+  await recordConsent(db, { userId, purpose, noticeVersionId: notice.id, decision: "GRANTED" });
 }
 
 /** The people who agreed to this session being recorded. Everyone else must not be in a recording. */

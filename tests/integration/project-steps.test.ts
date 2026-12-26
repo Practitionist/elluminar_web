@@ -27,6 +27,7 @@ import {
   createProjectRun,
   createTenant,
   createUser,
+  scoreAll,
   TEST_FEES,
   TEST_SETTINGS,
 } from "./support/fixtures";
@@ -88,13 +89,14 @@ async function review(
   });
   expect(result?.serverError).toBeUndefined();
 }
-const verdict = (ctx: Bought, decision: "PASS" | "FAIL", mentor = ctx.mentor) => {
+const verdict = async (ctx: Bought, decision: "PASS" | "FAIL", mentor = ctx.mentor) => {
+  const scores = await scoreAll(ctx.instance.id, 55);
   actAs(mentor);
   return finalizeProjectInstance({
     projectInstanceId: ctx.instance.id,
     decision,
     summary: "Marked every step against the guide.",
-    finalScore: 55,
+    scores,
   });
 };
 const grant = (ctx: Bought, extraReviews: number) => {

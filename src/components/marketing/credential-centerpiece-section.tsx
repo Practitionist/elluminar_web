@@ -22,8 +22,10 @@ export function CredentialCenterpieceSection() {
               </h2>
               <p className="text-lg leading-relaxed text-muted-foreground">
                 Pass a mentor-reviewed project and you get a credential with its
-                own link. Anyone can open it, without an account, and see the
-                rubric scores and who reviewed the work.
+                own link. Anyone you send it to can open it, without an
+                account, and see what the project was and how your work
+                scored. You can hide the scores, and your mentor&apos;s name is
+                shown if they agree.
               </p>
             </div>
           </FadeIn>

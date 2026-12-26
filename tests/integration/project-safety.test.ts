@@ -32,6 +32,7 @@ import {
   createProjectRun,
   createTenant,
   createUser,
+  scoreAll,
   TEST_FEES,
   TEST_SETTINGS,
 } from "./support/fixtures";
@@ -83,13 +84,18 @@ const submit = (ctx: Run) => {
     notes: "Here is my work.",
   });
 };
-const verdict = (ctx: Run, decision: "PASS" | "FAIL") => {
+const verdict = async (
+  ctx: Run,
+  decision: "PASS" | "FAIL",
+  given?: Awaited<ReturnType<typeof scoreAll>>,
+) => {
+  const scores = given ?? (await scoreAll(ctx.instance.id, 70));
   actAs(ctx.mentor);
   return finalizeProjectInstance({
     projectInstanceId: ctx.instance.id,
     decision,
     summary: "Reviewed every milestone against the rubric.",
-    finalScore: 70,
+    scores,
   });
 };
 async function review(ctx: Run, decision: "APPROVED" | "CHANGES_REQUESTED") {
@@ -857,7 +863,7 @@ describe("milestones and the final verdict", () => {
     expect(await db.credential.count({ where: issued })).toBe(1);
   });
 
-  it("a missing final score is refused, not read as zero", async () => {
+  it("a missing set of scores is refused, not read as zero", async () => {
     const ctx = await startedRun();
     actAs(ctx.mentor);
     const result = await finalizeProjectInstance({
@@ -873,9 +879,11 @@ describe("milestones and the final verdict", () => {
     "work handed in at the same moment as a %s leaves no review waiting on a finished run",
     async (decision) => {
       const ctx = await startedRun({ dueAt: daysAgo(1) });
+      // Read first, so the two actions start together.
+      const scores = await scoreAll(ctx.instance.id, 70);
       const submitting = submit(ctx);
       await new Promise((resolve) => setTimeout(resolve, 5));
-      const deciding = verdict(ctx, decision);
+      const deciding = verdict(ctx, decision, scores);
       const [submitted, decided] = await Promise.all([submitting, deciding]);
       const run = await reload(ctx.instance.id);
       if (decided?.serverError) {

@@ -26,6 +26,7 @@ would make us revisit it. Business decisions are kept in Notion (Elluminar / Dec
 | [0019](0019-mentor-fee-per-review.md) | Mentors are paid a fixed fee per completed review, by the platform | Yes |
 | [0020](0020-merge-and-migration-rules.md) | Who merges, and how a database change is approved and applied | Yes; the apply workflow waits for the first hosted database |
 | [0021](0021-project-reviews-and-frozen-runs.md) | A number of mentor reviews per project; a run keeps the project it started with; the platform's own sales are its revenue | Yes |
+| [0022](0022-public-credential-and-appeals.md) | What a credential's public page shows, and one appeal per failed final marking | Yes; proposed defaults, waiting for the owner |
 
 New records take the next number and are never renumbered. A superseded record stays and
 links to its replacement.

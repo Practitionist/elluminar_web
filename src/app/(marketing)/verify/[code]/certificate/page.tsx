@@ -5,7 +5,7 @@ import Link from "next/link";
 import { Pill, PrintButton } from "@/components/shared";
 import { Button } from "@/components/ui/button";
 import { BRAND } from "@/lib/brand";
-import { db } from "@/lib/db";
+import { loadPublicCredential } from "@/lib/credentials/public-view";
 import { formatIstDate } from "@/lib/ist";
 
 export const metadata: Metadata = {
@@ -19,26 +19,9 @@ export default async function CertificatePage({
   params: Promise<{ code: string }>;
 }) {
   const { code } = await params;
-  const credential = await db.credential.findUnique({
-    where: { verificationCode: decodeURIComponent(code).toUpperCase() },
-    include: {
-      course: { include: { organization: { select: { displayName: true } } } },
-      projectInstance: {
-        include: { project: { include: { organization: { select: { displayName: true } } } } },
-      },
-      programEnrollment: {
-        include: {
-          programCohort: {
-            include: {
-              program: { include: { organization: { select: { displayName: true } } } },
-            },
-          },
-        },
-      },
-    },
-  });
+  const credential = await loadPublicCredential(decodeURIComponent(code));
 
-  if (!credential || credential.revokedAt) {
+  if (!credential || credential.revoked) {
     return (
       <div className="mx-auto max-w-lg px-4 py-24 text-center">
         <h1 className="font-display text-3xl font-medium tracking-tight">
@@ -62,7 +45,7 @@ export default async function CertificatePage({
     <div className="mx-auto max-w-3xl px-4 py-10">
       <div className="mb-4 flex items-center justify-between print:hidden">
         <Button
-          render={<Link href={`/verify/${credential.verificationCode}`} />}
+          render={<Link href={`/verify/${credential.code}`} />}
           variant="ghost"
           className="rounded-full"
         >
@@ -117,7 +100,7 @@ export default async function CertificatePage({
               <BadgeCheck className="size-4" /> Verifiable credential
             </div>
             <div className="font-mono">
-              {BRAND.name}/verify/{credential.verificationCode}
+              {BRAND.name}/verify/{credential.code}
             </div>
           </div>
         </div>
@@ -126,10 +109,10 @@ export default async function CertificatePage({
       <p className="mt-4 text-center text-xs font-semibold text-muted-foreground print:hidden">
         Anyone can confirm this certificate at{" "}
         <Link
-          href={`/verify/${credential.verificationCode}`}
+          href={`/verify/${credential.code}`}
           className="text-primary hover:underline"
         >
-          /verify/{credential.verificationCode}
+          /verify/{credential.code}
         </Link>
       </p>
     </div>

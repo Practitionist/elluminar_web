@@ -19,6 +19,7 @@ import { db } from "@/lib/db";
 import { formatIstDate, formatIstDateTime } from "@/lib/ist";
 import { kickoffState } from "@/lib/learning/kickoff-call";
 import { ACTIVE_ASSIGNMENT_WHERE, mentorBlocker } from "@/lib/learning/mentor-assignments";
+import { formatScore } from "@/lib/learning/marking";
 import {
   DAY_MS,
   isBeforeKickoff,
@@ -27,8 +28,10 @@ import {
   vacantSince,
 } from "@/lib/learning/project-runs";
 import { reviewPlan, runReviewSelect, stepsOutOfReviews } from "@/lib/learning/review-rounds";
+import { currentVerdictWhere } from "@/lib/learning/verdict";
 import { KICKOFF_OUTCOMES } from "@/lib/validation/mentor";
 
+import { AppealDecision } from "./appeal-decision";
 import { AssignMentorDialog } from "./assign-mentor-dialog";
 import {
   GrantReviewRoundButton,
@@ -56,11 +59,11 @@ export default async function AdminProjectsPage({
 }: {
   searchParams: Promise<{ failedPage?: string | string[] }>;
 }) {
-  await requirePlatformAdmin();
+  const { user: staff } = await requirePlatformAdmin();
   const asked = Number((await searchParams).failedPage);
   const failedPage = Number.isInteger(asked) && asked > 1 && asked <= 10_000 ? asked : 1;
   const now = new Date();
-  const [runs, failedRows, mentors] = await Promise.all([
+  const [runs, failedRows, mentors, appeals] = await Promise.all([
     db.projectInstance.findMany({
       where: { status: { in: UNFINISHED_RUN_STATUSES } },
       orderBy: { createdAt: "asc" },
@@ -96,7 +99,11 @@ export default async function AdminProjectsPage({
       },
     }),
     db.projectInstance.findMany({
-      where: { status: "FAILED" },
+      // One with an open appeal is listed under "Appeals": it is decided first.
+      where: {
+        status: "FAILED",
+        projectReviews: { none: { appeal: { is: { status: "OPEN" } } } },
+      },
       orderBy: [{ completedAt: "desc" }, { id: "desc" }],
       skip: (failedPage - 1) * FAILED_PER_PAGE,
       // One more than shown, to know whether there is an older page.
@@ -117,8 +124,49 @@ export default async function AdminProjectsPage({
       },
       orderBy: { level: "desc" },
     }),
+    // Open ones to decide, and accepted ones whose new marking is still to come.
+    db.verdictAppeal.findMany({
+      where: {
+        status: { in: ["OPEN", "ACCEPTED"] },
+        projectReview: currentVerdictWhere("MENTOR_FINAL"),
+      },
+      orderBy: { createdAt: "asc" },
+      select: {
+        id: true,
+        status: true,
+        reason: true,
+        createdAt: true,
+        projectReview: {
+          select: {
+            overallScoreBps: true,
+            summary: true,
+            reviewerId: true,
+            projectInstanceId: true,
+            reviewer: { select: { name: true } },
+            projectInstance: {
+              select: {
+                userId: true,
+                requestedMentorLevel: true,
+                project: { select: { title: true } },
+                user: { select: { name: true, email: true } },
+              },
+            },
+          },
+        },
+      },
+    }),
   ]);
 
+  const mentorLabel = (m: (typeof mentors)[number]) =>
+    `${m.user.name} · ${m.level.toLowerCase()} · ${m._count.assignments}/${m.maxActiveInstances} active · ${m.expertiseTags.slice(0, 3).join(", ")}`;
+  const openAppeals = appeals.filter((a) => a.status === "OPEN");
+  const beingMarkedAgain = new Map(
+    appeals.flatMap((a) =>
+      a.status === "ACCEPTED"
+        ? [[a.projectReview.projectInstanceId, a.projectReview.reviewerId] as const]
+        : [],
+    ),
+  );
   const failedRuns = failedRows.slice(0, FAILED_PER_PAGE);
   const rows = runs.map((run) => {
     // As `loadRunProgress`, from the one query above.
@@ -139,17 +187,26 @@ export default async function AdminProjectsPage({
       kickoffAhead: current !== undefined && kickoffState(run, now) !== "over",
       kickoffPassed: run.status !== "PENDING_KICKOFF" && !isBeforeKickoff(run, now),
       paid: (run.orderItem?.totalMinor ?? 0n) > 0n,
-      outOfReviews: stepsOutOfReviews(steps, reviewPlan({ ...run, steps })),
+      markedAgain: beingMarkedAgain.has(run.id),
+      // Work under appeal is marked as it is, so no step waits for a review.
+      outOfReviews: beingMarkedAgain.has(run.id)
+        ? []
+        : stepsOutOfReviews(steps, reviewPlan({ ...run, steps })),
       // Longest without a mentor first, then the ones waiting for a first mentor, then the rest.
       order: since ? 0 : run.status === "PENDING_KICKOFF" ? 1 : 2,
       waitingFrom: since ?? run.createdAt,
       mentorOptions: mentors.map((m) => ({
         id: m.id,
-        label: `${m.user.name} · ${m.level.toLowerCase()} · ${m._count.assignments}/${m.maxActiveInstances} active · ${m.expertiseTags.slice(0, 3).join(", ")}`,
+        label: mentorLabel(m),
         blocked:
           m.id === current?.mentorProfileId
             ? "Already the mentor."
-            : mentorBlocker({ mentor: m, activeRuns: m._count.assignments, run }),
+            : mentorBlocker({
+                mentor: m,
+                activeRuns: m._count.assignments,
+                run,
+                appealedReviewerId: beingMarkedAgain.get(run.id),
+              }),
       })),
     };
   });
@@ -168,6 +225,56 @@ export default async function AdminProjectsPage({
             : "Every project in progress has a mentor."}
         </p>
       </div>
+      {openAppeals.length > 0 ? (
+        <section>
+          <h2 className="text-base font-extrabold">Appeals to decide</h2>
+          <div className="mt-3 space-y-3">
+            {openAppeals.map(({ id, reason, createdAt, projectReview: review }) => (
+              <div key={id} className="border-border space-y-3 rounded-xl border px-4 py-3 text-sm">
+                <div>
+                  <div className="font-medium">{review.projectInstance.project.title}</div>
+                  <div className="text-muted-foreground text-xs">
+                    {review.projectInstance.user.name} · {review.projectInstance.user.email} · sent{" "}
+                    {formatIstDate(createdAt)}
+                  </div>
+                </div>
+                <div>
+                  <p className="font-semibold">What the student says</p>
+                  <p className="text-muted-foreground whitespace-pre-line">{reason}</p>
+                </div>
+                <div>
+                  <p className="font-semibold">
+                    What {review.reviewer?.name ?? "the mentor"} decided: not passed
+                    {review.overallScoreBps != null ? `, ${formatScore(review.overallScoreBps)}` : ""}
+                  </p>
+                  <p className="text-muted-foreground whitespace-pre-line">{review.summary}</p>
+                </div>
+                {/* The same rule `decideAppeal` applies. */}
+                {review.projectInstance.userId === staff.id ? (
+                  <p className="font-medium">
+                    This is your own appeal, so someone else on the team has to decide.
+                  </p>
+                ) : (
+                  <AppealDecision
+                    appealId={id}
+                    gaveTheMarking={review.reviewerId === staff.id}
+                    mentors={mentors.map((m) => ({
+                      id: m.id,
+                      label: mentorLabel(m),
+                      blocked: mentorBlocker({
+                        mentor: m,
+                        activeRuns: m._count.assignments,
+                        run: review.projectInstance,
+                        appealedReviewerId: review.reviewerId,
+                      }),
+                    }))}
+                  />
+                )}
+              </div>
+            ))}
+          </div>
+        </section>
+      ) : null}
       {rows.length === 0 ? (
         <p className="text-muted-foreground text-sm">No projects waiting or in progress.</p>
       ) : (
@@ -185,7 +292,7 @@ export default async function AdminProjectsPage({
               </TableRow>
             </TableHeader>
             <TableBody>
-              {rows.map(({ run, since, current, hasLink, kickoffAhead, kickoffPassed, paid, outOfReviews, mentorOptions }) => (
+              {rows.map(({ run, since, current, hasLink, kickoffAhead, kickoffPassed, paid, markedAgain, outOfReviews, mentorOptions }) => (
                 <TableRow key={run.id} className="border-border border-t">
                   <TableCell>
                     <div className="font-medium">{run.project.title}</div>
@@ -220,6 +327,7 @@ export default async function AdminProjectsPage({
                     {kickoffPassed && !run.kickoffOutcome ? (
                       <Pill tone="distinction">kickoff not confirmed</Pill>
                     ) : null}
+                    {markedAgain ? <Pill tone="distinction">marked again after an appeal</Pill> : null}
                     {outOfReviews.map((m) => (
                       <div key={m.id} className="text-muted-foreground mt-1 text-xs">
                         No step reviews left: {m.title}

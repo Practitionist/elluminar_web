@@ -3,12 +3,15 @@ import Link from "next/link";
 import { Pill } from "@/components/shared";
 import { requireUser } from "@/lib/auth/session";
 import { ledgerAccountBalances } from "@/lib/commerce/ledger";
+import { hasConsent } from "@/lib/consent";
+import { MENTOR_NAME_NOTICE } from "@/lib/consent/notices";
 import { db } from "@/lib/db";
 import { formatIstDateTime } from "@/lib/ist";
 import { kickoffState } from "@/lib/learning/kickoff-call";
 import { isStartedRun, isUnfinishedRun } from "@/lib/learning/project-runs";
 import { formatMoney } from "@/lib/money";
 
+import { MentorNameChoice } from "./mentor-name-choice";
 import { MentorApplyForm } from "./mentor-apply-form";
 
 export const metadata = { title: "Mentor workspace" };
@@ -66,6 +69,7 @@ export default async function MentorDashboardPage() {
     );
   }
 
+  const nameShown = await hasConsent({ userId: profile.userId, purpose: "MENTOR_NAME_PUBLIC" });
   const pendingReviews = await db.projectReview.findMany({
     where: {
       status: { in: ["PENDING", "IN_PROGRESS"] },
@@ -195,6 +199,12 @@ export default async function MentorDashboardPage() {
             ))}
           </div>
         )}
+      </section>
+
+      <section className="rounded-2xl border border-border bg-card p-5 text-sm">
+        <h2 className="text-base font-extrabold">Your name on credentials</h2>
+        <p className="mt-2 text-muted-foreground">{MENTOR_NAME_NOTICE}</p>
+        <MentorNameChoice shown={nameShown} />
       </section>
     </div>
   );

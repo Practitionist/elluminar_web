@@ -4,7 +4,7 @@ import { cn } from "@/lib/utils";
 
 import { Pill } from "./pill";
 
-type Rubric = { label: string; score: number; max?: number };
+type Rubric = { label: string; /** Percent. */ score: number };
 
 export type CredentialProofData = {
   code?: string;
@@ -30,11 +30,11 @@ const SAMPLE: Required<Omit<CredentialProofData, "holderInitials" | "reviewerIni
   holderInitials: "SL",
   title: "Payments API",
   meta: "Sample sprint project",
-  gradeLabel: "★ Distinction · 8.7 / 10",
+  gradeLabel: "Overall result 85%",
   rubric: [
-    { label: "Architecture", score: 9.0 },
-    { label: "Code quality", score: 8.0 },
-    { label: "Ops readiness", score: 8.5 },
+    { label: "Architecture", score: 90 },
+    { label: "Code quality", score: 80 },
+    { label: "Ops readiness", score: 85 },
   ],
   reviewerName: "Sample mentor",
   reviewerInitials: "SR",
@@ -92,7 +92,6 @@ export function CredentialProofCard({
         {/* rubric bars */}
         <div className="grid gap-x-7 gap-y-2.5 sm:grid-cols-2">
           {c.rubric.map((r) => {
-            const pct = Math.round((r.score / (r.max ?? 10)) * 100);
             return (
               <div
                 key={r.label}
@@ -102,11 +101,11 @@ export function CredentialProofCard({
                 <span className="h-[7px] rounded-full bg-muted">
                   <span
                     className="block h-[7px] rounded-full bg-success"
-                    style={{ width: `${pct}%` }}
+                    style={{ width: `${r.score}%` }}
                   />
                 </span>
                 <span className="w-8 text-right font-extrabold text-foreground">
-                  {r.score.toFixed(1)}
+                  {r.score}%
                 </span>
               </div>
             );

@@ -141,6 +141,10 @@ on a local server.
   and pays no fee; a failed marking needs staff and new work before it is marked again; an edit takes the
   project off sale and changes nothing for a student who started; weights must be exactly 100 percent; a sale
   of the platform's own project, its refund and its lost dispute balance without a seller.
+- **Final marking, public page and appeals** (`final-verdict.test.ts`): a missing or foreign score is refused
+  and the result is computed; a pass and its credential come together, once; the public view holds nothing
+  private and follows the student's and the mentor's choices; an appeal is asked once, decided by staff, marked
+  by a different mentor and paid once.
 - **Schema** (`schema.test.ts`): every `public` table has row-level security; one payment
   row per provider order; concurrent payouts cannot overdraw.
 

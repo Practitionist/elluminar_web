@@ -213,7 +213,8 @@ export async function enrol(
 }
 
 /**
- * A published project with one step that a mentor reviews and two included reviews, a run of it, and a
+ * A published project with one step that a mentor reviews, two included reviews and a marking guide of
+ * two criteria (60% and 40%), a run of it, and a
  * mentor assigned at the test fees. Unless it is still waiting for its kickoff, the run was kicked off
  * ten days ago and was due yesterday.
  */
@@ -225,7 +226,24 @@ export async function createProjectRun(opts: {
   run?: Partial<Prisma.ProjectInstanceUncheckedCreateInput>;
 }) {
   const t = tag();
-  const rubric = await db.rubric.create({ data: { name: `Rubric ${t}` } });
+  const levels = {
+    create: [
+      { position: 0, label: "Below", scoreBps: 0 },
+      { position: 1, label: "Meets", scoreBps: 7000 },
+      { position: 2, label: "Exceeds", scoreBps: 9000 },
+    ],
+  };
+  const rubric = await db.rubric.create({
+    data: {
+      name: `Rubric ${t}`,
+      criteria: {
+        create: [
+          { name: "Works", weightBps: 6000, position: 0, levels },
+          { name: "Reads well", weightBps: 4000, position: 1, levels },
+        ],
+      },
+    },
+  });
   const project = await db.project.create({
     data: {
       organizationId: opts.organizationId,
@@ -280,6 +298,20 @@ export async function createProjectRun(opts: {
     data: { projectInstanceId: instance.id, mentorProfileId: profile.id, ...TEST_FEES },
   });
   return { rubric, project, milestone, mentor, profile, instance, assignment };
+}
+
+/** The same score, in percent, for every criterion of the run's own guide: a complete final marking. */
+export async function scoreAll(projectInstanceId: string, percent: number) {
+  const { rubricId } = await db.projectInstance.findUniqueOrThrow({
+    where: { id: projectInstanceId },
+    select: { rubricId: true },
+  });
+  const criteria = await db.rubricCriterion.findMany({
+    where: { rubricId },
+    orderBy: { position: "asc" },
+    select: { id: true },
+  });
+  return criteria.map((c) => ({ rubricCriterionId: c.id, scoreBps: percent * 100 }));
 }
 
 /** The work of a run's only step, handed in for the final marking without a review of its own. */

@@ -27,4 +27,8 @@ export const ACCOUNT_REMOVED_MESSAGE = "Your account has been deleted and you're
 
 export const ACCOUNT_KEPT_MESSAGE = `You're signed out. This account holds records we have to keep, so to have it removed, write to ${BRAND.grievanceEmail}.`;
 
+/** A mentor's own choice, off until they turn it on. Kept word for word with each answer. */
+export const MENTOR_NAME_NOTICE =
+  "Show my name on the credentials of students I passed. Anyone who has a credential's link or code can then see that I gave the final marking. My email address and what I wrote to the student are never shown. I can turn this off at any time, and my name then disappears from all of them.";
+
 export const ACCEPT_REQUIRED_MESSAGE = "Please accept the Terms of Service to continue.";
