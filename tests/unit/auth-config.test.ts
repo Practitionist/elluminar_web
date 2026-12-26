@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs";
+
+import { getAuthTables } from "better-auth/db";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /** The real better-auth configuration over an in-memory database and a scripted Redis. */
@@ -68,6 +71,7 @@ import { auth } from "@/lib/auth";
 const PASSWORD = "correct horse battery";
 /** What the sign-up form sends with the account details. */
 const ADULT = { isAdult: true, acceptTerms: true };
+const GOOGLE = { method: "oauth", oauth: { providerId: "google" } } as const;
 let caller = 0;
 
 async function call(path: string, body?: Row, headers: Record<string, string> = {}, ip = `203.0.113.${caller}`) {
@@ -251,11 +255,10 @@ describe("names", () => {
 
   it("from an outside profile are cleaned instead of blocking the sign-in", async () => {
     const context = await auth.$context;
-    const user = await context.internalAdapter.createUser({
-      name: "<b>Asha</b> evil.com",
-      email: "g@example.test",
-      emailVerified: true,
-    });
+    const user = await context.internalAdapter.createUser(
+      { name: "<b>Asha</b> evil.com", email: "g@example.test", emailVerified: true },
+      GOOGLE,
+    );
     expect(user.name).toBe("bAsha/b evil com");
   });
 });
@@ -304,11 +307,41 @@ describe("the age question at the sign-up endpoint", () => {
 
   it("is not asked of an account made another way, which the gate catches", async () => {
     const context = await auth.$context;
-    await context.internalAdapter.createUser({
-      name: "Asha",
-      email: "google@example.test",
-      emailVerified: true,
-    });
+    await context.internalAdapter.createUser(
+      { name: "Asha", email: "google@example.test", emailVerified: true },
+      GOOGLE,
+    );
     expect(accepted).not.toHaveBeenCalled();
   });
+});
+
+describe("the database schema", () => {
+  const schema = readFileSync("prisma/schema.prisma", "utf8");
+  const tables = Object.values(getAuthTables(auth.options));
+
+  it.each(tables.map((table) => [table.modelName, table] as const))(
+    "has every %s field better-auth uses, and asks for none it does not write",
+    (modelName, table) => {
+      const model = modelName.charAt(0).toUpperCase() + modelName.slice(1);
+      const block = new RegExp(`^model ${model} \\{\\n([\\s\\S]*?)^\\}`, "m").exec(schema)![1]!;
+      const columns = new Map(
+        [...block.matchAll(/^ {2}(\w+)\s+(String|Boolean|Int|DateTime|PlatformRole)(\??)(.*)$/gm)].map(
+          ([, name, type, optional, rest]) => [name, { type, optional: optional === "?", rest }] as const,
+        ),
+      );
+      const TYPES: Record<string, string> = { string: "String", boolean: "Boolean", number: "Int", date: "DateTime" };
+      const written = new Map(
+        Object.entries(table.fields).map(([key, field]) => [field.fieldName ?? key, field]),
+      );
+      for (const [name, field] of written) {
+        const column = columns.get(name);
+        expect(column, `${model}.${name}`).toBeDefined();
+        if (name !== "role") expect(column!.type, `${model}.${name}`).toBe(TYPES[String(field.type)]);
+      }
+      for (const [name, column] of columns) {
+        const filled = column.optional || /@default|@updatedAt/.test(column.rest!);
+        expect(filled || written.get(name)?.required === true, `${model}.${name}`).toBe(true);
+      }
+    },
+  );
 });
