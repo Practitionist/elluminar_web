@@ -14,6 +14,7 @@ import {
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 
+import { ClassList } from "@/components/learning/class-list";
 import { Pill } from "@/components/shared";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
@@ -24,6 +25,7 @@ import { getVideoPlayback } from "@/lib/fermion/video";
 import { formatIstDate } from "@/lib/ist";
 import { isLessonUnlocked } from "@/lib/learning/lesson-access";
 import { getDueDate } from "@/lib/learning/deadline";
+import { listStudentClasses } from "@/lib/learning/live-access";
 import { finalizeExpiredQuizAttempts } from "@/lib/learning/quiz-attempts";
 import { getSignedReadUrl, isStorageConfigured } from "@/lib/storage";
 import { cn } from "@/lib/utils";
@@ -78,6 +80,7 @@ export default async function CoursePlayerPage({
     redirect(`/courses/${course.organization.slug}/${course.slug}`);
   }
 
+  const classes = await listStudentClasses(session.user.id, { courseId });
   const progress = await db.lessonProgress.findMany({
     where: { enrollmentId: enrollment.id },
   });
@@ -182,6 +185,16 @@ export default async function CoursePlayerPage({
               Discussions
             </Link>
           </div>
+
+          {classes.length > 0 ? (
+            <div className="space-y-2">
+              {/* The next few only, so lessons stay within reach on a phone. */}
+              <ClassList classes={classes.slice(0, 2)} />
+              <Link href="/learn/classes" className="text-xs font-bold text-primary hover:underline">
+                All classes
+              </Link>
+            </div>
+          ) : null}
 
           <nav className="space-y-4 rounded-2xl border border-border bg-card p-4">
             {course.sections.map((section) => (
