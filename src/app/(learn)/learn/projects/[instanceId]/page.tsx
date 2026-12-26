@@ -5,7 +5,7 @@ import { notFound } from "next/navigation";
 import { KickoffCall } from "@/components/learning/kickoff-call";
 import { Pill, type PillTone } from "@/components/shared";
 import { requireUser } from "@/lib/auth/session";
-import { PROJECT_REFUND_SHORT } from "@/lib/commerce/refund-terms";
+import { projectRefund, refundInWords, refundMinor } from "@/lib/commerce/project-refund";
 import { db } from "@/lib/db";
 import { formatIstDate, formatIstDateTime } from "@/lib/ist";
 import {
@@ -18,7 +18,6 @@ import { vacancyOptionText } from "@/lib/learning/mentor-assignments";
 import {
   hasOpenRefund,
   isBeforeKickoff,
-  projectRefundOption,
   isStartedRun,
   vacantSince,
   workNotOpenReason,
@@ -132,7 +131,8 @@ export default async function ProjectWorkspacePage({
   // Only something that was paid for can be refunded.
   const paidItem =
     instance.orderItem && instance.orderItem.totalMinor > 0n ? instance.orderItem : null;
-  const refundOption = paidItem ? projectRefundOption(instance, now) : null;
+  const refund = paidItem ? projectRefund(instance, now) : null;
+  const refundTerms = paidItem && refund ? refundInWords(refund, instance, paidItem, now) : null;
   // The same rule `submitMilestone` applies.
   const notOpen = isStartedRun(instance.status) ? workNotOpenReason(instance, now) : null;
   const { steps, plan } = await loadRunProgress(db, instance);
@@ -228,12 +228,18 @@ export default async function ProjectWorkspacePage({
               You&apos;ve asked for a refund. We&apos;ll decide it before work on this project goes
               on.
             </p>
-          ) : paidItem && refundOption ? (
+          ) : paidItem && refund && refundTerms && refund.why !== "OVER" ? (
             <div className="mt-3 flex flex-wrap items-center gap-3">
-              <RequestRefundButton orderItemId={paidItem.id} />
-              {refundOption === "PRE_KICKOFF" ? (
-                <span className="text-muted-foreground text-xs">{PROJECT_REFUND_SHORT}</span>
-              ) : null}
+              {refund.share === "NONE" ? null : (
+                <RequestRefundButton
+                  orderItemId={paidItem.id}
+                  project={{
+                    terms: refundTerms,
+                    amountMinor: refundMinor(refund, paidItem.totalMinor).toString(),
+                  }}
+                />
+              )}
+              <span className="text-muted-foreground max-w-xl text-xs">{refundTerms}</span>
             </div>
           ) : null}
           {credential && (

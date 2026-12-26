@@ -112,7 +112,43 @@ export function saleRecipe(item: SaleSnapshot): LedgerLine[] {
   return finalizeLines(lines);
 }
 
-/** A whole order item refunded once the provider has paid it back: the sale, reversed. */
+/**
+ * Splits a sale into the part whose money goes back and the part that is kept, so a half refund reverses its
+ * share of everything the sale posted. The parts add up to the sale on every account, and neither is ever
+ * above it. Tax and the seller's earnings of the returned part round down; the platform bears the odd paisa.
+ */
+export function splitSale(
+  item: SaleSnapshot,
+  returnedMinor: bigint,
+): { returned: SaleSnapshot; kept: SaleSnapshot } {
+  if (returnedMinor <= 0n || returnedMinor > item.totalMinor) {
+    throw new UnbalancedPostingError("a refund must be more than nothing and at most the sale");
+  }
+  const { totalMinor, taxMinor, sellerOrganizationId, sellerEarningsMinor } = item;
+  const returnedTax = (taxMinor * returnedMinor) / totalMinor;
+  const taxable = totalMinor - taxMinor;
+  const returnedEarnings =
+    sellerEarningsMinor === null || taxable === 0n
+      ? sellerEarningsMinor
+      : (sellerEarningsMinor * (returnedMinor - returnedTax)) / taxable;
+  return {
+    returned: {
+      totalMinor: returnedMinor,
+      taxMinor: returnedTax,
+      sellerOrganizationId,
+      sellerEarningsMinor: returnedEarnings,
+    },
+    kept: {
+      totalMinor: totalMinor - returnedMinor,
+      taxMinor: taxMinor - returnedTax,
+      sellerOrganizationId,
+      sellerEarningsMinor:
+        sellerEarningsMinor === null ? null : sellerEarningsMinor - (returnedEarnings ?? 0n),
+    },
+  };
+}
+
+/** A sale, or the part of one from `splitSale`, whose money went back to the buyer: posted in reverse. */
 export function refundRecipe(item: SaleSnapshot): LedgerLine[] {
   return reverseLines(saleRecipe(item));
 }

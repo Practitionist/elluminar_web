@@ -2,6 +2,7 @@ import "server-only";
 
 import type { Prisma } from "@/generated/prisma/client";
 import type {
+  KickoffOutcome,
   MentorAssignmentRole,
   ProjectInstanceStatus,
   ProjectReviewStatus,
@@ -11,7 +12,8 @@ import { formatIstDateTime } from "@/lib/ist";
 
 /**
  * The rules of a project run (`ProjectInstance`) that several writers share: which states are live,
- * since when a run has had no mentor, when its price can be refunded, and what ends with it.
+ * since when a run has had no mentor, whether it has started, and what ends with it. What its price can be
+ * refunded for is `src/lib/commerce/project-refund.ts`.
  */
 
 type Tx = Prisma.TransactionClient;
@@ -72,13 +74,23 @@ export const isUnfinishedRun = (status: ProjectInstanceStatus) =>
 export const runStateSelect = {
   status: true,
   mentorKickoffAt: true,
+  kickoffOutcome: true,
+  mentorMissedKickoffAt: true,
+  studentMissedKickoffAt: true,
   startedAt: true,
   mentorAssignments: { select: { role: true, unassignedAt: true } },
 } satisfies Prisma.ProjectInstanceSelect;
 
-export type RunState = {
-  status: ProjectInstanceStatus;
+/** What says when a run started, and whether its mentor still owes the student a kickoff. */
+export type KickoffFacts = {
   mentorKickoffAt: Date | null;
+  kickoffOutcome: KickoffOutcome | null;
+  mentorMissedKickoffAt: Date | null;
+  studentMissedKickoffAt: Date | null;
+};
+
+export type RunState = KickoffFacts & {
+  status: ProjectInstanceStatus;
   startedAt: Date | null;
   mentorAssignments: Array<{ role: MentorAssignmentRole; unassignedAt: Date | null }>;
 };
@@ -111,25 +123,43 @@ export function vacancyIsOverdue(since: Date | null, at: Date): boolean {
   return since !== null && at.getTime() - since.getTime() >= MENTOR_VACANCY_REFUND_DAYS * DAY_MS;
 }
 
-/**
- * The kickoff has not been held: it is still ahead, its time came with no mentor to hold it, or it
- * was cancelled and has no new time yet.
- */
-export function isBeforeKickoff(run: RunState, at: Date): boolean {
-  if (run.status === "PENDING_KICKOFF") return true;
-  if (!run.mentorKickoffAt) return true;
+/** The mentor missed a kickoff and none has been held since. */
+export const mentorMissedKickoff = (run: KickoffFacts): boolean =>
+  run.kickoffOutcome === "MENTOR_ABSENT" ||
+  (run.mentorMissedKickoffAt !== null && run.kickoffOutcome !== "HELD");
+
+/** `time` is still ahead, or it came with no mentor to hold the call, or there is no time. */
+function notReached(run: RunState, time: Date | null, at: Date): boolean {
+  if (run.status === "PENDING_KICKOFF" || !time) return true;
   const since = vacantSince(run);
-  return at < run.mentorKickoffAt || (since !== null && since < run.mentorKickoffAt);
+  return at < time || (since !== null && since < time);
 }
 
+/** The call at `mentorKickoffAt` has not taken place yet. It can be a second one, in a started project. */
+export const isBeforeCall = (run: RunState, at: Date): boolean =>
+  notReached(run, run.mentorKickoffAt, at);
+
 /**
- * Why work on the run cannot be handed in or judged yet, or null. The refund is open until the kickoff
- * time, so a review before it could be paid for and then refunded. Ask it under the run's lock.
+ * The project has not started: its kickoff is still ahead, its time came with no mentor to hold it, it was
+ * cancelled and has no new time yet, or the mentor missed it and none has been held since. A free new call
+ * for a student who missed theirs does not undo the start.
  */
-export function workNotOpenReason(run: { mentorKickoffAt: Date | null }, now: Date): string | null {
-  if (!run.mentorKickoffAt) return "This project opens at the kickoff, which isn't scheduled yet.";
-  if (run.mentorKickoffAt <= now) return null;
-  return `This project opens at ${formatIstDateTime(run.mentorKickoffAt)}, the time of the kickoff.`;
+export const isBeforeKickoff = (run: RunState, at: Date): boolean =>
+  mentorMissedKickoff(run) ||
+  notReached(run, run.studentMissedKickoffAt ?? run.mentorKickoffAt, at);
+
+/**
+ * Why work on the run cannot be handed in or judged yet, or null. The full refund is open until the project
+ * starts, so a review before that could be paid for and then refunded. Ask it under the run's lock.
+ */
+export function workNotOpenReason(run: KickoffFacts, now: Date): string | null {
+  if (mentorMissedKickoff(run)) {
+    return "This project goes on once a new kickoff has been held, because the mentor missed the last one.";
+  }
+  const start = run.studentMissedKickoffAt ?? run.mentorKickoffAt;
+  if (!start) return "This project opens at the kickoff, which isn't scheduled yet.";
+  if (start <= now) return null;
+  return `This project opens at ${formatIstDateTime(start)}, the time of the kickoff.`;
 }
 
 /**
@@ -142,19 +172,6 @@ export function failNotAllowedReason(
 ): string | null {
   if (run.stepsLeft.length === 0 || (run.dueAt !== null && run.dueAt <= now)) return null;
   return `These steps are not finished yet: ${run.stepsLeft.join(", ")}. You can record a FAIL once every step is done${run.dueAt ? `, or after the due date, ${formatIstDateTime(run.dueAt)}` : ""}.`;
-}
-
-export type ProjectRefundOption = "PRE_KICKOFF" | "MENTOR_UNAVAILABLE";
-
-/**
- * Why a purchased run may be refunded in full when the learner asks at `at`, or null when it may
- * not. Free until the kickoff; after it only while no mentor has replaced one lost for the days
- * above. `PROJECT_REFUND_TERMS` says the same to learners.
- */
-export function projectRefundOption(run: RunState, at: Date): ProjectRefundOption | null {
-  if (!isUnfinishedRun(run.status)) return null;
-  if (isBeforeKickoff(run, at)) return "PRE_KICKOFF";
-  return vacancyIsOverdue(vacantSince(run), at) ? "MENTOR_UNAVAILABLE" : null;
 }
 
 /**

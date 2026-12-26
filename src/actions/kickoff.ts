@@ -7,13 +7,17 @@ import { writeAudit } from "@/lib/audit";
 import { isPlatformAdmin } from "@/lib/auth/roles";
 import { db } from "@/lib/db";
 import { formatIstDateTime } from "@/lib/ist";
-import { kickoffManagerWhere, kickoffMentorWhere } from "@/lib/learning/kickoff";
+import { kickoffManagerWhere, kickoffMentorWhere, promisedKickoffAt } from "@/lib/learning/kickoff";
 import { kickoffState, outcomeBlocker } from "@/lib/learning/kickoff-call";
 import {
-  isBeforeKickoff,
+  DAY_MS,
+  hasOpenRefund,
+  isBeforeCall,
   isStartedRun,
   lockRun,
+  mentorMissedKickoff,
   runStateSelect,
+  vacancyDays,
 } from "@/lib/learning/project-runs";
 import { meetingLinkSchema } from "@/lib/meeting-link";
 import { notifyStaff } from "@/lib/observability/staff-notice";
@@ -102,7 +106,9 @@ export const setKickoffLink = authActionClient
 
 /**
  * Records what happened at the kickoff. The mentor on duty at its time reports once; staff can report
- * for them or correct it. It is only a record: refunds, fees, the due date and the work stay as they are.
+ * for them or correct it. A mentor's absence opens the full refund and closes the work until a new kickoff is
+ * HELD (`mentorMissedKickoff`); a student's changes neither. No report pays or takes back a fee. It waits while a
+ * refund is open, so that request is decided on what was on record when the student asked.
  */
 export const recordKickoffOutcome = authActionClient
   .inputSchema(z.object({ projectInstanceId: z.uuid(), outcome: kickoffOutcomeSchema }))
@@ -120,16 +126,27 @@ export const recordKickoffOutcome = authActionClient
           id: true,
           userId: true,
           organizationId: true,
-          kickoffOutcome: true,
+          dueAt: true,
+          orderItemId: true,
+          orderItem: { select: { totalMinor: true } },
           project: { select: { title: true } },
         },
       });
       if (!run || !isStartedRun(run.status)) throw new ActionError(NOT_YOURS);
-      const blocked = outcomeBlocker(
-        { mentorKickoffAt: run.mentorKickoffAt, beforeKickoff: isBeforeKickoff(run, now) },
-        outcome,
-        now,
-      );
+      if (await hasOpenRefund(tx, run.orderItemId)) {
+        throw new ActionError(
+          "The student has a refund open for this project. Decide it first. If the report would change what they get back, reject the request, record the report and ask them to request it again.",
+        );
+      }
+      const beforeCall = isBeforeCall(run, now);
+      // Staff learnt that the mentor, not the student, missed the kickoff that the coming one replaces.
+      const earlier =
+        isStaff && beforeCall && outcome === "MENTOR_ABSENT" && !mentorMissedKickoff(run)
+          ? run.studentMissedKickoffAt
+          : null;
+      const blocked = earlier
+        ? null
+        : outcomeBlocker({ mentorKickoffAt: run.mentorKickoffAt, beforeCall }, outcome, now);
       if (blocked) throw new ActionError(blocked);
       if (!isStaff) {
         if (run.kickoffOutcome) {
@@ -146,10 +163,26 @@ export const recordKickoffOutcome = authActionClient
           throw new ActionError("You became the mentor after the kickoff. Our team reports on it.");
         }
       }
-      if (run.kickoffOutcome === outcome) throw new ActionError("That is already on record.");
+      if (!earlier && run.kickoffOutcome === outcome) throw new ActionError("That is already on record.");
+      const next = earlier ? await promisedKickoffAt(tx, run) : null;
       const saved = await tx.projectInstance.updateMany({
-        where: { id: run.id, status: run.status, kickoffOutcome: run.kickoffOutcome },
-        data: { kickoffOutcome: outcome },
+        where: {
+          id: run.id,
+          status: run.status,
+          kickoffOutcome: run.kickoffOutcome,
+          studentMissedKickoffAt: run.studentMissedKickoffAt,
+        },
+        data: earlier
+          ? {
+              mentorMissedKickoffAt: earlier,
+              studentMissedKickoffAt: null,
+              // The new time was set without giving the lost days back.
+              dueAt:
+                run.dueAt && next
+                  ? new Date(run.dueAt.getTime() + vacancyDays(earlier, next) * DAY_MS)
+                  : run.dueAt,
+            }
+          : { kickoffOutcome: outcome },
       });
       if (saved.count !== 1) {
         throw new ActionError("The project changed meanwhile. Reload and retry.");
@@ -161,14 +194,24 @@ export const recordKickoffOutcome = authActionClient
         action: "project.kickoff.reported",
         entityType: "ProjectInstance",
         entityId: run.id,
-        changes: [{ field: "kickoffOutcome", before: run.kickoffOutcome, after: outcome }],
+        changes: earlier
+          ? [{ field: "earlierKickoffOutcome", before: "STUDENT_ABSENT", after: outcome }]
+          : [{ field: "kickoffOutcome", before: run.kickoffOutcome, after: outcome }],
       });
+      const paid = (run.orderItem?.totalMinor ?? 0n) > 0n;
+      const whatNow = {
+        HELD: "",
+        STUDENT_ABSENT: run.studentMissedKickoffAt
+          ? " You have already had your one free new call."
+          : ` You get one free new call, and your mentor or our team sets the time. Your due date${paid ? " and your refund" : ""} stay as they are.`,
+        MENTOR_ABSENT: ` We're sorry. You'll get a new call, and your due date moves by the time you lose. Work waits until it has been held.${paid ? " Until then you can ask for a full refund." : ""}`,
+      }[outcome];
       await tx.notification.create({
         data: {
           userId: run.userId,
           category: "PROJECT",
           title: outcome === "HELD" ? "Your kickoff is on record" : "Your kickoff did not take place",
-          body: `On record for “${run.project.title}”: ${KICKOFF_OUTCOMES[outcome].toLowerCase()}. If that isn't right, contact support.`,
+          body: `On record for “${run.project.title}”: ${KICKOFF_OUTCOMES[outcome].toLowerCase()}.${whatNow} If that isn't right, contact support.`,
           actionUrl: `/learn/projects/${run.id}`,
         },
       });
@@ -176,7 +219,7 @@ export const recordKickoffOutcome = authActionClient
         await notifyStaff(tx, {
           category: "MENTOR",
           title: "A kickoff did not take place",
-          body: `“${run.project.title}”: ${KICKOFF_OUTCOMES[outcome].toLowerCase()}. Agree with both what happens next.`,
+          body: `“${run.project.title}”: ${KICKOFF_OUTCOMES[outcome].toLowerCase()}. Check that a new time is set.`,
           actionUrl: "/admin/projects",
         });
       }

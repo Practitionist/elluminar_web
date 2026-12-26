@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  projectRefundOption,
   vacancyDays,
   vacancyIsOverdue,
   vacantSince,
@@ -24,6 +23,9 @@ const mentor = (unassignedAt: Date | null = null) => ({ role: "PRIMARY" as const
 const run = (over: Partial<RunState> = {}): RunState => ({
   status: "IN_PROGRESS",
   mentorKickoffAt: daysAgo(20),
+  kickoffOutcome: null,
+  mentorMissedKickoffAt: null,
+  studentMissedKickoffAt: null,
   startedAt: daysAgo(25),
   mentorAssignments: [mentor()],
   ...over,
@@ -66,36 +68,6 @@ describe("dueDateAfterReopening", () => {
   it("keeps a later date, moved by the days since the verdict", () => {
     const run = { dueAt: inDays(20), completedAt: daysAgo(3) };
     expect(dueDateAfterReopening(run, NOW)).toEqual(inDays(23));
-  });
-});
-
-describe("projectRefundOption", () => {
-  it("is free until the kickoff time passes, also after a mentor is assigned", () => {
-    const at = new Date(NOW.getTime() + 60_000);
-    expect(projectRefundOption(run({ status: "PENDING_KICKOFF" }), NOW)).toBe("PRE_KICKOFF");
-    expect(projectRefundOption(run({ mentorKickoffAt: at }), NOW)).toBe("PRE_KICKOFF");
-    expect(projectRefundOption(run({ mentorKickoffAt: at }), at)).toBeNull();
-  });
-
-  it("stays free while a cancelled kickoff has no new time", () => {
-    const cancelled = run({ mentorKickoffAt: null });
-    expect(projectRefundOption(cancelled, NOW)).toBe("PRE_KICKOFF");
-  });
-
-  it("stays free when the kickoff time came with no mentor to hold it", () => {
-    const missed = run({ mentorKickoffAt: daysAgo(1), mentorAssignments: [mentor(daysAgo(2))] });
-    expect(projectRefundOption(missed, NOW)).toBe("PRE_KICKOFF");
-  });
-
-  it("opens after 7 days without a mentor, not a moment earlier", () => {
-    const vacant = (since: Date) => run({ mentorAssignments: [mentor(since)] });
-    expect(projectRefundOption(vacant(new Date(daysAgo(7).getTime() + 1)), NOW)).toBeNull();
-    expect(projectRefundOption(vacant(daysAgo(7)), NOW)).toBe("MENTOR_UNAVAILABLE");
-  });
-
-  it("is closed for a run that is over, however long it had no mentor", () => {
-    const over = run({ status: "PASSED", mentorAssignments: [mentor(daysAgo(30))] });
-    expect(projectRefundOption(over, NOW)).toBeNull();
   });
 });
 
@@ -179,13 +151,13 @@ describe("when work can be handed in and judged", () => {
   const before = new Date("2027-01-05T04:30:00Z");
 
   it("is from the kickoff time on, which it names in Indian time", () => {
-    const early = workNotOpenReason({ mentorKickoffAt: kickoff }, new Date(kickoff.getTime() - 1));
+    const early = workNotOpenReason(run({ mentorKickoffAt: kickoff }), new Date(kickoff.getTime() - 1));
     expect(early).toMatch(/12 Jan 2027.*10:00.*IST/);
-    expect(workNotOpenReason({ mentorKickoffAt: kickoff }, kickoff)).toBeNull();
+    expect(workNotOpenReason(run({ mentorKickoffAt: kickoff }), kickoff)).toBeNull();
   });
 
   it("is never while no kickoff is scheduled", () => {
-    expect(workNotOpenReason({ mentorKickoffAt: null }, NOW)).toContain("isn't scheduled");
+    expect(workNotOpenReason(run({ mentorKickoffAt: null }), NOW)).toContain("isn't scheduled");
   });
 
   it("a FAIL needs every step done, or a due date that passed", () => {
@@ -196,5 +168,19 @@ describe("when work can be handed in and judged", () => {
     expect(failNotAllowedReason({ dueAt: null, stepsLeft }, before)).toContain("Load test");
     expect(failNotAllowedReason({ dueAt: kickoff, stepsLeft: [] }, before)).toBeNull();
     expect(failNotAllowedReason({ dueAt: kickoff, stepsLeft }, kickoff)).toBeNull();
+  });
+
+  it("closes again after the mentor missed the kickoff, until a new one is held", () => {
+    const missed = { mentorKickoffAt: kickoff, kickoffOutcome: "MENTOR_ABSENT" as const };
+    expect(workNotOpenReason(run(missed), NOW)).toContain("mentor missed");
+    const again = { mentorKickoffAt: daysAgo(1), mentorMissedKickoffAt: kickoff };
+    expect(workNotOpenReason(run(again), NOW)).toContain("mentor missed");
+    expect(workNotOpenReason(run({ ...again, kickoffOutcome: "HELD" }), NOW)).toBeNull();
+  });
+
+  it("stays open while a student who missed the kickoff waits for their free new one", () => {
+    const free = run({ mentorKickoffAt: daysAgo(-3), studentMissedKickoffAt: kickoff });
+    expect(workNotOpenReason(free, NOW)).toBeNull();
+    expect(workNotOpenReason({ ...free, mentorKickoffAt: null }, NOW)).toBeNull();
   });
 });

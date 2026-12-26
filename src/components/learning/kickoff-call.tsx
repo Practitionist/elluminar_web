@@ -24,6 +24,7 @@ export function KickoffCall({
     id: string;
     mentorKickoffAt: Date | null;
     kickoffOutcome: KickoffOutcome | null;
+    studentMissedKickoffAt: Date | null;
     createdAt: Date;
     updatedAt: Date;
     project: { title: string };
@@ -36,8 +37,13 @@ export function KickoffCall({
   if (viewer === "student" && run.kickoffOutcome && run.kickoffOutcome !== "HELD") {
     return (
       <p>
-        On record: {KICKOFF_OUTCOMES[run.kickoffOutcome].toLowerCase()}. Our team has been told. You can
-        keep working on the project. If this isn&apos;t right, or you want another call, contact support.
+        On record: {KICKOFF_OUTCOMES[run.kickoffOutcome].toLowerCase()}.{" "}
+        {run.kickoffOutcome === "MENTOR_ABSENT"
+          ? "We're sorry. Your mentor or our team will set a new time, and your due date moves by the time you lose. Work waits until that call has been held."
+          : run.studentMissedKickoffAt
+            ? "You have already had your one free new call."
+            : "You get one free new call. Your mentor or our team will set the time. Your due date stays as it is."}{" "}
+        If this isn&apos;t right, contact support.
       </p>
     );
   }

@@ -19,10 +19,10 @@ describe("kickoffState", () => {
 });
 
 describe("outcomeBlocker", () => {
-  const held = { ...run, beforeKickoff: false };
+  const held = { ...run, beforeCall: false };
 
   it("waits for the kickoff, and 15 minutes more for an absent student", () => {
-    expect(outcomeBlocker({ ...run, beforeKickoff: true }, "HELD", at("09:59:00"))).toContain("time has come");
+    expect(outcomeBlocker({ ...run, beforeCall: true }, "HELD", at("09:59:00"))).toContain("time has come");
     expect(outcomeBlocker(held, "HELD", at("10:01:00"))).toBeNull();
     expect(outcomeBlocker(held, "MENTOR_ABSENT", at("10:01:00"))).toBeNull();
     expect(outcomeBlocker(held, "STUDENT_ABSENT", at("10:14:59"))).toContain("Wait 15 minutes");

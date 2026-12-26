@@ -120,7 +120,7 @@ export function ReplaceMentorDialog({
             <div className="space-y-2">
               <Label htmlFor={`kickoff-${projectInstanceId}`}>
                 {kickoff === "missed"
-                  ? "New kickoff, Indian time (the old one passed without a mentor)"
+                  ? "New kickoff, Indian time (the old one was missed)"
                   : "New kickoff, Indian time (leave empty to keep it as it is)"}
               </Label>
               <Input

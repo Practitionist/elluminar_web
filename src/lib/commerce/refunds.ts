@@ -5,9 +5,11 @@ import * as Sentry from "@sentry/nextjs";
 import { refundHold } from "@/lib/commerce/dispute-hold";
 import { stopLostDisputeForStaff } from "@/lib/commerce/disputes";
 import { issueCreditNote } from "@/lib/commerce/invoices";
-import { ledgerKeys } from "@/lib/commerce/ledger-recipes";
+import { ledgerKeys, splitSale } from "@/lib/commerce/ledger-recipes";
+import { halfRefundMinor } from "@/lib/commerce/project-refund";
 import { itemLine, restateOrder, reverseOrderItem } from "@/lib/commerce/sale-reversal";
 import { db } from "@/lib/db";
+import { formatMoney } from "@/lib/money";
 import { createRunReporter } from "@/lib/observability/throttled-capture";
 import { getPaymentProvider } from "@/lib/payments";
 import { ProviderRejectedError, type ProviderRefund } from "@/lib/payments/provider";
@@ -185,15 +187,18 @@ export async function finalizeRefund(
     const item = refund.orderItem;
     if (!item) return true;
 
-    // Refunds are whole items, so the reversal mirrors the item's sale posting exactly.
-    if (refund.amountMinor !== item.totalMinor) {
-      throw new Error(
-        `refund ${refund.id} is not for the whole order item; partial reversal is not supported`,
-      );
+    // A refund is a whole item or half of a project. Anything else is a mistake, and is never posted.
+    const isHalf =
+      refund.kind === "PARTIAL" &&
+      item.itemType === "PROJECT" &&
+      refund.amountMinor === halfRefundMinor(item.totalMinor);
+    if (refund.amountMinor !== item.totalMinor && !isHalf) {
+      throw new Error(`refund ${refund.id} is neither the whole order item nor half of a project`);
     }
+    const { returned } = splitSale(item, refund.amountMinor);
     // Approval checked under the run's lock that it was unfinished, and nobody can decide it while the
     // refund is open.
-    const reversed = await reverseOrderItem(tx, item, {
+    const reversed = await reverseOrderItem(tx, item, returned, {
       kind: "REFUND",
       idempotencyKey: ledgerKeys.refund(refund.id),
       currency: refund.currency,
@@ -210,7 +215,7 @@ export async function finalizeRefund(
       paymentId: refund.paymentId,
       cause: { refundId: refund.id },
       currency: refund.currency,
-      lines: [itemLine(item)],
+      lines: [itemLine(item, returned)],
     });
 
     await tx.notification.create({
@@ -218,7 +223,7 @@ export async function finalizeRefund(
         userId: item.order.userId,
         category: "REFUND",
         title: "Refund processed",
-        body: `Your refund for "${item.titleSnapshot}" is on its way (5–7 business days).`,
+        body: `Your refund of ${formatMoney(refund.amountMinor, refund.currency)} for "${item.titleSnapshot}" is on its way (5–7 business days).`,
         actionUrl: "/learn/orders",
       },
     });

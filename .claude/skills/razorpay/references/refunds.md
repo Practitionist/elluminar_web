@@ -41,7 +41,8 @@ Sources: [refunds API](https://razorpay.com/docs/payments/refunds/apis/),
 - A refund is not requested, approved or sent while its payment is disputed (`dispute-hold.ts`).
 - Refund events are matched to our row by `providerRefundRef` or `notes.refundId`, and must name
   the same payment. A dashboard refund has no row of ours: it is skipped and reported to Sentry.
-- A partial unique index allows one open refund per order item.
+- A partial unique index allows one open or finished refund per order item. A started project can be refunded by
+  half: `amount` is always sent, and that refund is the item's last.
 - The two kinds of 409 are told apart from the error description. If Razorpay changes that
   wording, an "already processed" 409 would fall back to being treated as unknown and be retried
   by the sweeper; check `refundFailureVerdict` first when a refund will not leave PROCESSING.

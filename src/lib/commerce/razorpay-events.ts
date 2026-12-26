@@ -12,8 +12,9 @@ import {
 } from "@/lib/commerce/fulfillment";
 import { voidCreditNote } from "@/lib/commerce/invoices";
 import { postLedgerTransaction } from "@/lib/commerce/ledger";
-import { ledgerKeys, saleRecipe } from "@/lib/commerce/ledger-recipes";
+import { ledgerKeys, saleRecipe, splitSale } from "@/lib/commerce/ledger-recipes";
 import { finalizeRefund } from "@/lib/commerce/refunds";
+import { restateOrder } from "@/lib/commerce/sale-reversal";
 import { handleRazorpaySubscriptionEvent } from "@/lib/commerce/subscriptions";
 import { reissueCourseCredentialAfterRepurchase } from "@/lib/credentials/issue";
 import { db } from "@/lib/db";
@@ -184,9 +185,9 @@ async function handleRefundEvent(
   }
   if (refund.status !== "PROCESSED") return skipped(`refund is ${refund.status}`);
 
-  // Settlement failed after the refund was finalised: restore access and re-post the sale in the
-  // same transaction that marks the refund FAILED, so the ledger matches what the learner holds and
-  // a later refund of the same item cannot reverse the sale twice. The credit note is voided with it.
+  // Settlement failed after the refund was finalised: restore access and re-post what it took back of the
+  // sale in the same transaction that marks the refund FAILED, so the ledger matches what the learner holds
+  // and a later refund of the same item cannot reverse the sale twice. The credit note is voided with it.
   const item = refund.orderItemId
     ? await db.orderItem.findUnique({
         where: { id: refund.orderItemId },
@@ -219,12 +220,18 @@ async function handleRefundEvent(
       await postLedgerTransaction(tx, {
         kind: "ADJUSTMENT",
         idempotencyKey: ledgerKeys.refundFailed(refund.id),
-        lines: saleRecipe(item),
+        lines: saleRecipe(splitSale(item, refund.amountMinor).returned),
         memo: "Refund failed after finalisation: sale re-posted",
         orderItemId: item.id,
         refundId: refund.id,
       });
     }
+    // The bank took the half that this refund left with us, so there is nothing to give access for. Only
+    // the half that never arrived is owed.
+    const lostToBank = await tx.ledgerTransaction.count({
+      where: { orderItemId: item.id, kind: "CHARGEBACK" },
+    });
+    if (lostToBank > 0) return true;
     await tx.orderItem.updateMany({
       where: { id: item.id, fulfillmentStatus: "REFUNDED" },
       data: { fulfillmentStatus: "FULFILLED" },
@@ -243,16 +250,7 @@ async function handleRefundEvent(
         data: { status: "IN_PROGRESS" },
       });
     }
-    const [remaining, total] = await Promise.all([
-      tx.orderItem.count({ where: { orderId: item.orderId, fulfillmentStatus: "REFUNDED" } }),
-      tx.orderItem.count({ where: { orderId: item.orderId } }),
-    ]);
-    await tx.order.update({
-      where: { id: item.orderId },
-      data: {
-        status: remaining === 0 ? "PAID" : remaining === total ? "REFUNDED" : "PARTIALLY_REFUNDED",
-      },
-    });
+    await restateOrder(tx, item.orderId);
     return true;
   });
   if (restored && restoredEnrollmentId) {

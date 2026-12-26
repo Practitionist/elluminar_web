@@ -2,9 +2,9 @@ import "server-only";
 
 import * as Sentry from "@sentry/nextjs";
 
-import type { OrderItem, Payment, PaymentDispute, Prisma } from "@/generated/prisma/client";
+import type { Payment, PaymentDispute, Prisma } from "@/generated/prisma/client";
 import type { DisputeStaffReason, ProviderMode } from "@/generated/prisma/enums";
-import { lockPayment, saleLeftOn } from "@/lib/commerce/dispute-hold";
+import { lockPayment, saleLeftOn, type SoldItem } from "@/lib/commerce/dispute-hold";
 import {
   DISPUTE_STATUS_BY_EVENT,
   disputeStep,
@@ -316,7 +316,7 @@ export async function reverseSale(
   dispute: PaymentDispute,
   payment: Payment,
   amountMinor: bigint,
-  sold: OrderItem[],
+  sold: SoldItem[],
 ): Promise<AfterCommit> {
   const claimed = await tx.paymentDispute.updateMany({
     where: { id: dispute.id, status: dispute.status, settledAt: null },
@@ -369,11 +369,11 @@ async function reverseOrder(
   dispute: PaymentDispute,
   payment: Payment,
   orderId: string,
-  sold: OrderItem[],
+  sold: SoldItem[],
 ) {
   let runDecided = false;
-  for (const item of sold) {
-    const { runAlreadyDecided } = await reverseOrderItem(tx, item, {
+  for (const { item, sale } of sold) {
+    const { runAlreadyDecided } = await reverseOrderItem(tx, item, sale, {
       kind: "CHARGEBACK",
       idempotencyKey: ledgerKeys.disputeLost(dispute.id, item.id),
       currency: payment.currency,
@@ -389,7 +389,7 @@ async function reverseOrder(
     paymentId: payment.id,
     cause: { disputeId: dispute.id },
     currency: payment.currency,
-    lines: sold.map(itemLine),
+    lines: sold.map(({ item, sale }) => itemLine(item, sale)),
   });
   const order = await tx.order.findUniqueOrThrow({
     where: { id: orderId },

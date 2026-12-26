@@ -12,8 +12,11 @@ import { appealBeingMarked, loadVerdict } from "@/lib/learning/appeals";
 import {
   KICKOFF_CANCELLED,
   KICKOFF_RESCHEDULED,
+  dueDateShift,
   kickoffManagerWhere,
+  kickoffMoveBlocker,
   MENTOR_KICKOFF_MAX_DAYS,
+  newCallData,
   newKickoffBlocker,
   promisedKickoffAt,
 } from "@/lib/learning/kickoff";
@@ -31,10 +34,13 @@ import {
   dueDateAfterReopening,
   endRunWork,
   hasOpenRefund,
+  isBeforeCall,
+  isBeforeKickoff,
   isStartedRun,
   isUnfinishedRun,
   lockRun,
   MENTOR_VACANCY_REFUND_DAYS,
+  mentorMissedKickoff,
   OPEN_REVIEW_STATUSES,
   runStateSelect,
   UNFINISHED_RUN_STATUSES,
@@ -181,8 +187,8 @@ export const vetMentor = adminActionClient
   });
 
 /**
- * Admin assigns a mentor and schedules kickoff. `mentorKickoffAt` is the refund cutoff: the project
- * stays refundable until that time passes (`projectRefundOption`).
+ * Admin assigns a mentor and schedules kickoff. `mentorKickoffAt` is when the project starts: the full refund
+ * is open until that time passes (`projectRefund`).
  */
 export const assignMentorToInstance = adminActionClient
   .inputSchema(
@@ -358,13 +364,13 @@ export const replaceMentor = adminActionClient
       }
 
       const since = vacantSince(run) ?? now;
-      // A cancelled kickoff has no time, and was not held.
-      const kickoffNotHeld = run.mentorKickoffAt === null || since < run.mentorKickoffAt;
+      // A cancelled kickoff has no time, and was not held. One the last mentor missed is still owed.
+      const kickoffNotHeld = mentorMissedKickoff(run) || isBeforeCall(run, now);
       if (!kickoffNotHeld && parsedInput.kickoffAt) {
         throw new ActionError("The kickoff has already been held, so it can't be rescheduled.");
       }
+      const promised = parsedInput.kickoffAt ? await promisedKickoffAt(tx, run) : null;
       if (parsedInput.kickoffAt) {
-        const promised = await promisedKickoffAt(tx, run);
         const tooEarly = newKickoffBlocker(parsedInput.kickoffAt, promised, now);
         if (tooEarly) throw new ActionError(tooEarly);
       }
@@ -373,10 +379,11 @@ export const replaceMentor = adminActionClient
       }
       const newKickoffAt = parsedInput.kickoffAt ?? null;
       const days = vacancyDays(since, now);
+      const shift = newKickoffAt ? dueDateShift(run, newKickoffAt, promised, now) : null;
       const dueAt = dueDateAfterReplacement({
         dueAt: run.dueAt,
-        vacancyDays: days,
-        newKickoffAt,
+        vacancyDays: Math.max(days, shift?.vacancyDays ?? 0),
+        newKickoffAt: shift?.newKickoffAt ?? null,
         durationWeeksMax: run.project.durationWeeksMax,
       });
 
@@ -413,7 +420,10 @@ export const replaceMentor = adminActionClient
       });
       const updated = await tx.projectInstance.updateMany({
         where: { id: run.id, status: run.status },
-        data: { dueAt, ...(newKickoffAt ? { mentorKickoffAt: newKickoffAt } : {}) },
+        data: {
+          dueAt,
+          ...(newKickoffAt ? { mentorKickoffAt: newKickoffAt, ...newCallData(run) } : {}),
+        },
       });
       if (updated.count !== 1)
         throw new ActionError("The project changed meanwhile. Reload and retry.");
@@ -503,18 +513,16 @@ async function runAwaitingKickoff(
       project: { select: { title: true, durationWeeksMax: true } },
       orderItem: { select: { totalMinor: true } },
       mentorAssignments: {
-        where: { role: "PRIMARY", unassignedAt: null },
-        select: { mentorProfile: { select: { userId: true } } },
+        select: {
+          role: true,
+          unassignedAt: true,
+          mentorProfile: { select: { userId: true } },
+        },
       },
     },
   });
   if (!run || !isStartedRun(run.status)) {
     throw new ActionError("Only a project in progress has a kickoff to change.");
-  }
-  if (run.mentorKickoffAt && run.mentorKickoffAt <= new Date()) {
-    throw new ActionError(
-      "The kickoff time has passed, so it can't be changed. If it was missed without a mentor, assign one with a new time.",
-    );
   }
   if (await hasOpenRefund(tx, run.orderItemId)) {
     throw new ActionError("The student has a refund open for this project. Decide it first.");
@@ -522,7 +530,8 @@ async function runAwaitingKickoff(
   return {
     run,
     paid: (run.orderItem?.totalMinor ?? 0n) > 0n,
-    mentorUserId: run.mentorAssignments[0]?.mentorProfile.userId,
+    mentorUserId: run.mentorAssignments.find((a) => a.role === "PRIMARY" && !a.unassignedAt)
+      ?.mentorProfile.userId,
   };
 }
 
@@ -557,7 +566,7 @@ function kickoffNotices(
 
 /**
  * Staff or the assigned mentor move a kickoff that has not been held, or set one again after a
- * cancellation. The same rules hold for both, and a mentor cannot set one very far ahead.
+ * cancellation or a missed one (`kickoffMoveBlocker`). A mentor cannot set one very far ahead.
  */
 export const rescheduleKickoff = authActionClient
   .inputSchema(z.object({ projectInstanceId: z.uuid(), kickoffAt: z.coerce.date() }))
@@ -570,38 +579,53 @@ export const rescheduleKickoff = authActionClient
         id: actorUserId,
         isStaff,
       });
-      if (!isStaff && kickoffAt.getTime() > Date.now() + MENTOR_KICKOFF_MAX_DAYS * DAY_MS) {
+      const now = new Date();
+      const notNow = kickoffMoveBlocker(run, { isStaff }, now);
+      if (notNow) throw new ActionError(notNow);
+      if (!isStaff && kickoffAt.getTime() > now.getTime() + MENTOR_KICKOFF_MAX_DAYS * DAY_MS) {
         throw new ActionError(
           `Choose a time in the next ${MENTOR_KICKOFF_MAX_DAYS} days, or ask our team to set a later one.`,
         );
       }
       const promised = await promisedKickoffAt(tx, run);
-      const blocked = newKickoffBlocker(kickoffAt, promised, new Date());
+      const blocked = newKickoffBlocker(kickoffAt, promised, now);
       if (blocked) throw new ActionError(blocked);
       if (run.mentorKickoffAt?.getTime() === kickoffAt.getTime()) {
         throw new ActionError("That is already the kickoff time.");
       }
       const dueAt = dueDateAfterReplacement({
         dueAt: run.dueAt,
-        vacancyDays: 0,
-        newKickoffAt: kickoffAt,
+        ...dueDateShift(run, kickoffAt, promised, now),
         durationWeeksMax: run.project.durationWeeksMax,
       });
       const moved = await tx.projectInstance.updateMany({
-        where: { id: run.id, status: run.status, mentorKickoffAt: run.mentorKickoffAt },
-        data: { mentorKickoffAt: kickoffAt, dueAt },
+        where: {
+          id: run.id,
+          status: run.status,
+          mentorKickoffAt: run.mentorKickoffAt,
+          kickoffOutcome: run.kickoffOutcome,
+        },
+        data: { mentorKickoffAt: kickoffAt, dueAt, ...newCallData(run) },
       });
       if (moved.count !== 1) {
         throw new ActionError("The project changed meanwhile. Reload and retry.");
       }
       const news = `Kickoff for “${run.project.title}” is now ${formatIstDateTime(kickoffAt)}.`;
+      const dueMoved = dueAt?.getTime() !== run.dueAt?.getTime();
+      const rights = mentorMissedKickoff(run)
+        ? `${paid ? " You can ask for a full refund until it has been held." : ""}${dueAt && dueMoved ? ` Your new due date is ${formatIstDate(dueAt)}.` : ""}`
+        : !isBeforeKickoff(run, now)
+          ? ` This is your one free new call. Your due date${paid ? " and your refund" : ""} stay as they were.`
+          : paid
+            ? " You can ask for a full refund until then."
+            : "";
       await tx.notification.createMany({
         data: kickoffNotices(
           run,
           // Whoever moved it knows.
           mentorUserId === actorUserId ? undefined : mentorUserId,
           "Kickoff rescheduled",
-          `${news}${paid ? " You can ask for a full refund until then." : ""}`,
+          `${news}${rights}`,
           news,
         ),
       });
@@ -618,6 +642,18 @@ export const rescheduleKickoff = authActionClient
             before: run.mentorKickoffAt?.toISOString() ?? null,
             after: kickoffAt.toISOString(),
           },
+          ...(run.kickoffOutcome
+            ? [{ field: "kickoffOutcome", before: run.kickoffOutcome, after: null }]
+            : []),
+          ...(dueMoved
+            ? [
+                {
+                  field: "dueAt",
+                  before: run.dueAt?.toISOString() ?? null,
+                  after: dueAt?.toISOString() ?? null,
+                },
+              ]
+            : []),
         ],
       });
     }, MENTOR_TX_OPTIONS);
@@ -629,7 +665,7 @@ export const rescheduleKickoff = authActionClient
 
 /**
  * Staff call off a kickoff that has not been held. Until a new time is set the project stays closed
- * to work and the learner's refund stays open.
+ * to work and the learner's refund stays open, unless it was a free new call in a project that has started.
  */
 export const cancelKickoff = adminActionClient
   .inputSchema(z.object({ projectInstanceId: z.uuid() }))
@@ -644,6 +680,10 @@ export const cancelKickoff = adminActionClient
       if (!cancelledAt) {
         throw new ActionError("This project has no kickoff to cancel.");
       }
+      const now = new Date();
+      if (cancelledAt <= now) {
+        throw new ActionError("The kickoff time has passed, so it can't be cancelled.");
+      }
       const cancelled = await tx.projectInstance.updateMany({
         where: { id: run.id, status: run.status, mentorKickoffAt: cancelledAt },
         data: { mentorKickoffAt: null },
@@ -657,7 +697,7 @@ export const cancelKickoff = adminActionClient
           run,
           mentorUserId,
           "Kickoff cancelled",
-          `${news} We'll send you a new time.${paid ? " You can ask for a full refund until the new kickoff." : ""}`,
+          `${news} We'll send you a new time.${paid && isBeforeKickoff(run, now) ? " You can ask for a full refund until the new kickoff." : ""}`,
           news,
         ),
       });

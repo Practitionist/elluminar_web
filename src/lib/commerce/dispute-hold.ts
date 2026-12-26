@@ -1,6 +1,7 @@
 import "server-only";
 
-import { Prisma } from "@/generated/prisma/client";
+import { Prisma, type OrderItem } from "@/generated/prisma/client";
+import { splitSale, type SaleSnapshot } from "@/lib/commerce/ledger-recipes";
 import { isAllThatWasLeft, type SaleLeft } from "@/lib/commerce/dispute-rules";
 import type { ProviderMode } from "@/generated/prisma/enums";
 
@@ -43,7 +44,36 @@ export async function lockPayment(
   return row?.id ?? null;
 }
 
-/** What is left of a payment after its refunds and settled disputes, and the items still sold on its order. */
+/** An order item with the part of its sale whose money we still have. */
+export type SoldItem = { item: OrderItem; sale: SaleSnapshot };
+
+/**
+ * What is still sold on an order: every fulfilled item whole, and the half that a half refund left with us,
+ * until a dispute takes that too.
+ */
+export async function stillSold(tx: Pick<Tx, "orderItem">, orderId: string): Promise<SoldItem[]> {
+  const items = await tx.orderItem.findMany({
+    where: {
+      orderId,
+      OR: [
+        { fulfillmentStatus: "FULFILLED" },
+        {
+          fulfillmentStatus: "REFUNDED",
+          refunds: { some: { status: "PROCESSED", kind: "PARTIAL" } },
+          ledgerTransactions: { none: { kind: "CHARGEBACK" } },
+        },
+      ],
+    },
+    orderBy: { id: "asc" },
+    include: { refunds: { where: { status: "PROCESSED" }, select: { amountMinor: true } } },
+  });
+  return items.map(({ refunds, ...item }) => {
+    const returned = refunds.reduce((sum, r) => sum + r.amountMinor, 0n);
+    return { item, sale: returned > 0n ? splitSale(item, returned).kept : item };
+  });
+}
+
+/** What is left of a payment after its refunds and settled disputes, and what is still sold on its order. */
 export async function saleLeftOn(
   tx: Pick<Tx, "refund" | "paymentDispute" | "orderItem">,
   payment: { id: string; orderId: string | null; amountMinor: bigint },
@@ -57,17 +87,12 @@ export async function saleLeftOn(
       where: { paymentId: payment.id, settledAt: { not: null } },
       _sum: { settledMinor: true },
     }),
-    payment.orderId
-      ? tx.orderItem.findMany({
-          where: { orderId: payment.orderId, fulfillmentStatus: "FULFILLED" },
-          orderBy: { id: "asc" },
-        })
-      : [],
+    payment.orderId ? stillSold(tx, payment.orderId) : [],
   ]);
   const refundedMinor = refunded._sum.amountMinor ?? 0n;
   const left: SaleLeft = {
     leftMinor: payment.amountMinor - refundedMinor - (settled._sum.settledMinor ?? 0n),
-    soldMinor: sold.length > 0 ? sold.reduce((sum, item) => sum + item.totalMinor, 0n) : null,
+    soldMinor: sold.length > 0 ? sold.reduce((sum, { sale }) => sum + sale.totalMinor, 0n) : null,
   };
   return { ...left, sold, refundedMinor };
 }

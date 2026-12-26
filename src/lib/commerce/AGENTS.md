@@ -41,6 +41,9 @@ rules; a change here needs one that fails without it.
     dispute or refund takes them back.
 14. Read an organisation's commission only through `sellerCommissionBps` (`commission.ts`): the platform's own
     organisation keeps the whole sale, and nothing is booked as owed to it.
+15. What a project can be refunded for is decided only by `projectRefund` (`project-refund.ts`), as of the moment
+    the student asked and under the run's lock. A half refund reverses its share of the sale through
+    `splitSale`; read what is still sold through `stillSold`, never from `fulfillmentStatus` alone.
 
 ## Lock order
 

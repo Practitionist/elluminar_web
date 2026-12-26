@@ -7,14 +7,24 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import type { RefundReason } from "@/generated/prisma/enums";
 import { requirePlatformAdmin } from "@/lib/auth/session";
 import { db } from "@/lib/db";
 import { formatIstDate } from "@/lib/ist";
 import { formatMoney } from "@/lib/money";
+import { KICKOFF_OUTCOMES } from "@/lib/validation/mentor";
 
 import { RefundDecisionButtons } from "./refund-decision-buttons";
 
 export const metadata = { title: "Refund requests" };
+
+/** Why a project's refund is this much, as `projectRefund` found when the student asked. */
+const PROJECT_REASON: Partial<Record<RefundReason, string>> = {
+  PRE_KICKOFF: "Everything: the project had not started",
+  MENTOR_MISSED_KICKOFF: "Everything: the mentor missed the kickoff and none was held since",
+  STARTED_NOT_REVIEWED: "Half: the project had started, and the mentor had given no review",
+  OTHER: "Everything: no mentor for 7 days or more",
+};
 
 export default async function AdminRefundsPage() {
   await requirePlatformAdmin();
@@ -22,7 +32,14 @@ export default async function AdminRefundsPage() {
     where: { status: "REQUESTED" },
     orderBy: { createdAt: "asc" },
     include: {
-      orderItem: { select: { titleSnapshot: true } },
+      orderItem: {
+        select: {
+          titleSnapshot: true,
+          itemType: true,
+          totalMinor: true,
+          projectInstances: { select: { mentorKickoffAt: true, kickoffOutcome: true } },
+        },
+      },
       payment: { select: { order: { select: { orderNo: true, user: true } } } },
     },
   });
@@ -76,9 +93,24 @@ export default async function AdminRefundsPage() {
                     </div>
                   </TableCell>
                   <TableCell>
-                    <Pill tone="neutral">{r.reason.toLowerCase().replace("_", " ")}</Pill>
+                    <Pill tone="neutral">{r.reason.toLowerCase().replace(/_/g, " ")}</Pill>
+                    {r.orderItem?.itemType === "PROJECT" ? (
+                      <p className="mt-1 max-w-xs text-xs text-muted-foreground">
+                        {PROJECT_REASON[r.reason]}.{" "}
+                        {r.orderItem.projectInstances[0]?.kickoffOutcome
+                          ? `On record: ${KICKOFF_OUTCOMES[r.orderItem.projectInstances[0].kickoffOutcome].toLowerCase()}.`
+                          : "No report on the kickoff."}
+                      </p>
+                    ) : null}
                   </TableCell>
-                  <TableCell className="font-medium">{formatMoney(r.amountMinor)}</TableCell>
+                  <TableCell className="font-medium">
+                    {formatMoney(r.amountMinor)}
+                    {r.orderItem && r.amountMinor < r.orderItem.totalMinor ? (
+                      <div className="text-xs font-normal text-muted-foreground">
+                        of {formatMoney(r.orderItem.totalMinor)} paid
+                      </div>
+                    ) : null}
+                  </TableCell>
                   <TableCell className="text-right">
                     <RefundDecisionButtons refundId={r.id} canReject={r.orderItem !== null} />
                   </TableCell>

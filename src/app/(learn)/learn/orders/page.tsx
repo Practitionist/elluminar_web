@@ -1,9 +1,13 @@
 import { InvoiceLinks, Pill, type PillTone } from "@/components/shared";
 import { requireUser } from "@/lib/auth/session";
-import { PROJECT_REFUND_SHORT } from "@/lib/commerce/refund-terms";
+import {
+  projectRefund,
+  refundInWords,
+  refundMinor,
+  refundStateSelect,
+} from "@/lib/commerce/project-refund";
 import { db } from "@/lib/db";
 import { formatIstDate } from "@/lib/ist";
-import { projectRefundOption, runStateSelect } from "@/lib/learning/project-runs";
 import { formatMoney } from "@/lib/money";
 
 import { RequestRefundButton } from "./request-refund-button";
@@ -43,7 +47,7 @@ export default async function OrdersPage() {
       items: {
         include: {
           refunds: { orderBy: { createdAt: "desc" } },
-          projectInstances: { select: runStateSelect },
+          projectInstances: { select: refundStateSelect },
         },
       },
     },
@@ -96,13 +100,15 @@ export default async function OrdersPage() {
               );
               const processedRefund = item.refunds.find((r) => r.status === "PROCESSED");
               const run = item.projectInstances[0];
-              const projectRefund = run ? projectRefundOption(run, now) : null;
+              const refund = run ? projectRefund(run, now) : null;
+              const terms = run && refund ? refundInWords(refund, run, item, now) : null;
               const refundableNow =
                 order.status !== "REFUNDED" &&
+                item.totalMinor > 0n &&
                 item.fulfillmentStatus === "FULFILLED" &&
                 !openRefund &&
                 (item.itemType === "PROJECT"
-                  ? projectRefund !== null
+                  ? refund !== null && refund.share !== "NONE"
                   : Boolean(item.refundableUntil && item.refundableUntil > now));
 
               return (
@@ -110,13 +116,14 @@ export default async function OrdersPage() {
                   key={item.id}
                   className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border px-3 py-2.5 text-sm"
                 >
-                  <div>
+                  <div className="max-w-xl">
                     <div className="font-bold">{item.titleSnapshot}</div>
                     <div className="text-xs text-muted-foreground">
                       {item.itemType === "PROJECT"
-                        ? projectRefund === "MENTOR_UNAVAILABLE"
-                          ? "Refundable: no mentor for 7 days or more"
-                          : PROJECT_REFUND_SHORT
+                        ? // Said only while it can still be acted on.
+                          item.fulfillmentStatus === "FULFILLED" && item.totalMinor > 0n && !openRefund
+                          ? terms
+                          : null
                         : item.refundableUntil
                           ? `Refundable until ${formatIstDate(item.refundableUntil)}`
                           : "Non-refundable"}
@@ -124,13 +131,32 @@ export default async function OrdersPage() {
                   </div>
                   <div className="flex items-center gap-2">
                     <span className="font-bold tabular-nums">{formatMoney(item.totalMinor)}</span>
-                    {processedRefund && <Pill tone="success">refunded</Pill>}
-                    {openRefund && (
-                      <Pill tone={REFUND_STATUS_TONE[openRefund.status] ?? "distinction"}>
-                        refund {openRefund.status.toLowerCase()}
+                    {processedRefund && (
+                      <Pill tone="success">
+                        {processedRefund.amountMinor < item.totalMinor
+                          ? `${formatMoney(processedRefund.amountMinor)} refunded`
+                          : "refunded"}
                       </Pill>
                     )}
-                    {refundableNow && <RequestRefundButton orderItemId={item.id} />}
+                    {openRefund && (
+                      <Pill tone={REFUND_STATUS_TONE[openRefund.status] ?? "distinction"}>
+                        refund of {formatMoney(openRefund.amountMinor)}{" "}
+                        {openRefund.status.toLowerCase()}
+                      </Pill>
+                    )}
+                    {refundableNow && (
+                      <RequestRefundButton
+                        orderItemId={item.id}
+                        project={
+                          refund && terms
+                            ? {
+                                terms,
+                                amountMinor: refundMinor(refund, item.totalMinor).toString(),
+                              }
+                            : undefined
+                        }
+                      />
+                    )}
                   </div>
                 </div>
               );

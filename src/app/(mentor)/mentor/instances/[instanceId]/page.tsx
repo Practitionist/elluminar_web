@@ -13,6 +13,7 @@ import { requireUser } from "@/lib/auth/session";
 import { db } from "@/lib/db";
 import { formatIstDate, formatIstDateTime } from "@/lib/ist";
 import { appealBeingMarked } from "@/lib/learning/appeals";
+import { kickoffMoveBlocker } from "@/lib/learning/kickoff";
 import { KICKOFF_WAIT_MINUTES, kickoffState } from "@/lib/learning/kickoff-call";
 import { isStartedRun, workNotOpenReason } from "@/lib/learning/project-runs";
 import { isStepDone, loadRunProgress } from "@/lib/learning/review-rounds";
@@ -50,6 +51,7 @@ export default async function MentorInstancePage({
     where: { id: instanceId },
     include: {
       user: { select: { name: true, email: true } },
+      mentorAssignments: { select: { role: true, unassignedAt: true } },
       project: true,
       rubric: {
         include: {
@@ -152,10 +154,11 @@ export default async function MentorInstancePage({
               {kickoff !== "over" ? (
                 <KickoffLinkDialog projectInstanceId={instance.id} hasLink={hasLink} />
               ) : null}
-              {!instance.mentorKickoffAt || instance.mentorKickoffAt > now ? (
+              {/* The same rule `rescheduleKickoff` applies. */}
+              {kickoffMoveBlocker(instance, { isStaff: false }, now) === null ? (
                 <KickoffActions
                   projectInstanceId={instance.id}
-                  scheduled={instance.mentorKickoffAt !== null}
+                  scheduled={instance.mentorKickoffAt !== null && instance.mentorKickoffAt > now}
                 />
               ) : null}
             </div>
@@ -163,8 +166,9 @@ export default async function MentorInstancePage({
               <div className="space-y-2">
                 <p className="font-medium">What happened?</p>
                 <p className="text-muted-foreground">
-                  Wait {KICKOFF_WAIT_MINUTES} minutes before you report that the student did not come. The
-                  report changes no review, fee or refund.
+                  Wait {KICKOFF_WAIT_MINUTES} minutes before you report that the student did not come: they
+                  get one free new call. If you did not come, the project waits, and a student who paid can
+                  ask for a full refund, until a new kickoff has been held. No report changes your fees.
                 </p>
                 <KickoffOutcomeButtons projectInstanceId={instance.id} recorded={null} />
               </div>
