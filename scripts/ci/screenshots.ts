@@ -190,6 +190,13 @@ async function buildTargets() {
   learn("community", "/learn/community");
   learn("org", "/learn/org", "arjun@acme.test");
   learn("billing", "/billing");
+  learn("account", "/account", LEARNER, true);
+  learn("account-password", "/account/password");
+  // An account with no password sees how to set one.
+  learn("account-password-google", "/account/password", NEWCOMER);
+  learn("account-email", "/account/email");
+  learn("account-devices", "/account/devices");
+  learn("account-consent", "/account/consent");
   add({ area: "learner", name: "cart", route: "/cart", path: "/cart", email: LEARNER });
 
   const prefer = `(u.email = '${LEARNER}') desc, u.email`;

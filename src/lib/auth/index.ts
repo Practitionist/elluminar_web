@@ -6,6 +6,12 @@ import { nextCookies } from "better-auth/next-js";
 import { admin, emailOTP, twoFactor } from "better-auth/plugins";
 
 import { env } from "@/env";
+import {
+  checkAccountRequest,
+  recordPasswordChange,
+  recordPasswordReset,
+  UNUSED_SESSION_ENDPOINTS,
+} from "@/lib/auth/account";
 import { platformRoles } from "@/lib/auth/admin-access";
 import {
   carriesAccountPassword,
@@ -65,9 +71,10 @@ const ADMIN_PLUGIN_ENDPOINTS = [
 ];
 
 /**
- * Ways to confirm an address or sign in that we do not offer: the emailed link, and every endpoint
- * of the code plugin except the one that checks a new address. A unit test fails when an upgrade
- * adds one.
+ * Ways to confirm an address or sign in that we do not offer over HTTP: the emailed link, and every
+ * endpoint of the code plugin except the one that checks a new address. The two email-change ones
+ * run only inside our actions (src/actions/account.ts), which ask for the password first: a disabled
+ * path is closed to the browser, not to `auth.api`. A unit test fails when an upgrade adds one.
  */
 const UNUSED_EMAIL_ENDPOINTS = [
   "/verify-email",
@@ -103,6 +110,20 @@ async function sendEmailCode(user: { email: string; name: string }): Promise<voi
   });
 }
 
+async function sendEmailChangeCode(email: string, code: string): Promise<void> {
+  await sendEmail({
+    to: email,
+    subject: "Your code to change your email",
+    text: [
+      "Hi,",
+      "Someone signed in to an elluminar account asked to use this email address for it.",
+      `If it was you, type this code on the page where you asked: ${code}`,
+      `It works for ${EMAIL_CODE.expiresInSeconds / 60} minutes. Only the newest code works.`,
+      "If it was not you, ignore this email and do not share the code.",
+    ].join("\n\n"),
+  });
+}
+
 /** Names written by any other route (a Google profile, an admin) are cleaned, not refused. */
 async function withSafeName<T extends { name?: unknown }>(user: T) {
   if (typeof user.name !== "string") return;
@@ -118,6 +139,7 @@ export const auth = betterAuth({
     ...ADMIN_PLUGIN_ENDPOINTS,
     ...UNUSED_EMAIL_ENDPOINTS,
     ...UNUSED_TWO_FACTOR_ENDPOINTS,
+    ...UNUSED_SESSION_ENDPOINTS,
   ],
   database: prismaAdapter(db, { provider: "postgresql" }),
 
@@ -142,6 +164,7 @@ export const auth = betterAuth({
     minPasswordLength: MIN_PASSWORD_LENGTH,
     // A reset is often the answer to a stolen account: it signs out every device.
     revokeSessionsOnPasswordReset: true,
+    onPasswordReset: ({ user }) => recordPasswordReset(user),
     sendResetPassword: async ({ user, url }) => {
       await sendEmail({
         to: user.email,
@@ -194,6 +217,7 @@ export const auth = betterAuth({
   hooks: {
     before: createAuthMiddleware(async (ctx) => {
       await checkTwoFactorRequest(ctx, rateLimitStorage.consume);
+      await checkAccountRequest(ctx, rateLimitStorage.consume);
       // No yes, no account: refused before anything is looked up or stored.
       if (ctx.path === "/sign-up/email") {
         if (ctx.body?.isAdult !== true) {
@@ -236,6 +260,7 @@ export const auth = betterAuth({
     // signing in, a record that could not be written here) meets the gate page instead.
     after: createAuthMiddleware(async (ctx) => {
       await recordTwoFactorPass(ctx);
+      await recordPasswordChange(ctx);
       if (ctx.path !== VERIFY_CODE_PATH || !ctx.context.newSession) return;
       if (ctx.body?.isAdult !== true || ctx.body?.acceptTerms !== true) return;
       try {
@@ -294,8 +319,11 @@ export const auth = betterAuth({
       expiresIn: EMAIL_CODE.expiresInSeconds,
       allowedAttempts: EMAIL_CODE.attempts,
       storeOTP: "encrypted",
-      sendVerificationOTP: async () => {
-        throw new Error("codes are sent by sendEmailCode");
+      changeEmail: { enabled: true },
+      // better-auth sends only the email-change code; the sign-up code is `sendEmailCode`'s.
+      sendVerificationOTP: async ({ email, otp, type }) => {
+        if (type !== "change-email") throw new Error("codes are sent by sendEmailCode");
+        await sendEmailChangeCode(email, otp);
       },
     }),
     // Must be last: applies Set-Cookie handling for Next.js server actions.
