@@ -6,7 +6,7 @@ import { issueProgramCredential } from "@/lib/credentials/issue";
 /**
  * Rolls program progress up from the fanned-out enrollments/instances.
  * A program completes when every REQUIRED item is complete:
- *   COURSE item  → an adopted/created Enrollment with completedAt
+ *   COURSE item  → the enrollment the program grants, with completedAt
  *   PROJECT item → a ProjectInstance (program-attributed) with status PASSED
  * Completion issues the co-branded PROGRAM credential (idempotent).
  */
@@ -15,7 +15,11 @@ export async function recomputeProgramProgress(programEnrollmentId: string) {
     where: { id: programEnrollmentId },
     include: {
       programCohort: { include: { program: { include: { items: true } } } },
-      enrollments: { select: { courseId: true, completedAt: true } },
+      // A grant revoked with the seat no longer counts towards the program.
+      enrollmentGrants: {
+        where: { revokedAt: null },
+        select: { enrollment: { select: { courseId: true, completedAt: true } } },
+      },
       projectInstances: { select: { projectId: true, status: true } },
     },
   });
@@ -25,7 +29,10 @@ export async function recomputeProgramProgress(programEnrollmentId: string) {
   if (required.length === 0) return null;
 
   const completedCourseIds = new Set(
-    pe.enrollments.filter((e) => e.completedAt).map((e) => e.courseId),
+    pe.enrollmentGrants
+      .map((g) => g.enrollment)
+      .filter((e) => e.completedAt)
+      .map((e) => e.courseId),
   );
   const passedProjectIds = new Set(
     pe.projectInstances.filter((i) => i.status === "PASSED").map((i) => i.projectId),
@@ -63,33 +70,34 @@ export async function recomputeProgramProgress(programEnrollmentId: string) {
  * whole body is guarded so a transient DB error can never fail the primary
  * action whose core writes already succeeded.
  */
-async function rollup(lookup: () => Promise<{ programEnrollmentId: string | null } | null>) {
+async function rollup(lookup: () => Promise<string[]>) {
   try {
-    const linked = await lookup();
-    if (linked?.programEnrollmentId) {
-      await recomputeProgramProgress(linked.programEnrollmentId);
+    for (const programEnrollmentId of await lookup()) {
+      await recomputeProgramProgress(programEnrollmentId);
     }
   } catch (err) {
     console.error("[program rollup]", err);
   }
 }
 
-/** Rollup trigger for course completion: recompute any linked programs. */
+/** Rollup trigger for course completion: recompute every program that grants the course. */
 export async function rollupCourseCompletion(enrollmentId: string) {
-  await rollup(() =>
-    db.enrollment.findUnique({
-      where: { id: enrollmentId },
+  await rollup(async () => {
+    const grants = await db.enrollmentGrant.findMany({
+      where: { enrollmentId, programEnrollmentId: { not: null }, revokedAt: null },
       select: { programEnrollmentId: true },
-    }),
-  );
+    });
+    return grants.flatMap((g) => g.programEnrollmentId ?? []);
+  });
 }
 
 /** Rollup trigger for project finalization. */
 export async function rollupProjectCompletion(projectInstanceId: string) {
-  await rollup(() =>
-    db.projectInstance.findUnique({
+  await rollup(async () => {
+    const run = await db.projectInstance.findUnique({
       where: { id: projectInstanceId },
       select: { programEnrollmentId: true },
-    }),
-  );
+    });
+    return run?.programEnrollmentId ? [run.programEnrollmentId] : [];
+  });
 }

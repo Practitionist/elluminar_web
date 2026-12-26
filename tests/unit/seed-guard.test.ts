@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { readSeedCommercials } from "../../prisma/seeds/commercial";
+import { MENTOR_FEE_VARIABLES, readSeedCommercials } from "../../prisma/seeds/commercial";
 import { isLocalHost, planSeed } from "../../prisma/seeds/guard";
 
 const LOCAL = "postgresql://postgres:postgres@localhost:5432/elluminar_dev";
@@ -98,32 +98,62 @@ describe("readSeedCommercials", () => {
   const ENV = {
     SEED_COMMISSION_BPS: "1111",
     SEED_PRO_COMMISSION_BPS: "777",
-    SEED_MENTOR_PAYOUT_BPS: "3333",
-    SEED_MENTOR_ATTRIBUTABLE_BPS: "4444",
+    ...Object.fromEntries(MENTOR_FEE_VARIABLES.map(({ name }, i) => [name, String(100 + i)])),
   };
 
-  it("reads the four values as basis points", () => {
+  it("reads commissions as basis points and mentor fees as paise", () => {
     expect(readSeedCommercials(ENV)).toEqual({
       ok: true,
       values: {
         commissionBps: 1111,
         proCommissionBps: 777,
-        mentorPayoutBps: 3333,
-        mentorAttributableBps: 4444,
+        mentorFees: MENTOR_FEE_VARIABLES.map(({ tier, reviewKind }, i) => ({
+          tier,
+          reviewKind,
+          amountMinor: BigInt(100 + i),
+        })),
+        seller: null,
       },
     });
+  });
+
+  it("asks for a defense fee on every tier but Sprint", () => {
+    const withDefense = MENTOR_FEE_VARIABLES.filter((v) => v.reviewKind === "DEFENSE");
+    expect(withDefense.map((v) => v.tier)).toEqual(["CAPSTONE", "FLAGSHIP"]);
+  });
+
+  it("takes the supplier's registration whole or not at all, with the state from the GSTIN", () => {
+    const seller = {
+      SEED_SELLER_LEGAL_NAME: "Test Supplier",
+      SEED_SELLER_GSTIN: "29AAAAA0000A1Z5",
+    };
+    const result = readSeedCommercials({ ...ENV, ...seller });
+    expect(result.ok && result.values.seller).toEqual({
+      sellerLegalName: "Test Supplier",
+      sellerGstin: "29AAAAA0000A1Z5",
+      sellerStateCode: "29",
+    });
+    expect(readSeedCommercials({ ...ENV, SEED_SELLER_GSTIN: "29AAAAA0000A1Z5" }).ok).toBe(false);
+    expect(readSeedCommercials({ ...ENV, ...seller, SEED_SELLER_GSTIN: "29" }).ok).toBe(false);
+  });
+
+  it("refuses a fee that is zero, negative or not whole paise", () => {
+    for (const bad of ["0", "-5", "10.5", "1e3", "abc"]) {
+      const result = readSeedCommercials({ ...ENV, SEED_MENTOR_FEE_SPRINT_FINAL_MINOR: bad });
+      expect(result.ok, bad).toBe(false);
+    }
   });
 
   it("fails fast, naming each missing variable and pointing at Notion", () => {
     const result = readSeedCommercials({
       ...ENV,
       SEED_COMMISSION_BPS: undefined,
-      SEED_MENTOR_PAYOUT_BPS: " ",
+      SEED_MENTOR_FEE_SPRINT_FINAL_MINOR: " ",
     });
     expect(result.ok).toBe(false);
     if (result.ok) return;
     expect(result.reason).toContain("SEED_COMMISSION_BPS is not set");
-    expect(result.reason).toContain("SEED_MENTOR_PAYOUT_BPS is not set");
+    expect(result.reason).toContain("SEED_MENTOR_FEE_SPRINT_FINAL_MINOR is not set");
     expect(result.reason).toContain("Elluminar / Business Model & Pricing");
   });
 

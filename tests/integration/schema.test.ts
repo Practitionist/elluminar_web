@@ -70,6 +70,7 @@ describe("database posture", () => {
     const data = {
       orderId: order.id,
       provider: "RAZORPAY" as const,
+      mode: "TEST" as const,
       providerOrderRef: "order_dup",
       amountMinor: 100n,
     };
@@ -86,6 +87,7 @@ describe("database posture", () => {
     const data = {
       orderId: order.id,
       provider: "RAZORPAY" as const,
+      mode: "TEST" as const,
       providerOrderRef: "order_ref",
       providerPaymentRef: "pay_dup",
       amountMinor: 100n,
@@ -268,7 +270,6 @@ describe("tenant isolation and uniqueness", () => {
       organizationId: tenant.id,
       userId: learner.id,
       courseId: course.id,
-      source: "FREE" as const,
     };
 
     await db.enrollment.create({ data });
@@ -322,50 +323,6 @@ describe("tenant isolation and uniqueness", () => {
       }),
     ).resolves.toBeTruthy();
   });
-
-  it("a project run has at most one terminal verdict per review kind", async () => {
-    const { tenant } = await createTenant();
-    const learner = await createUser();
-    const rubric = await db.rubric.create({ data: { organizationId: tenant.id, name: "R" } });
-    const project = await db.project.create({
-      data: {
-        organizationId: tenant.id,
-        title: "P",
-        slug: "p",
-        tier: "CAPSTONE",
-        summary: "s",
-        brief: "b",
-        durationWeeksMin: 1,
-        durationWeeksMax: 2,
-        mentorMinutesBudget: 60,
-        rubricId: rubric.id,
-      },
-    });
-    const instance = await db.projectInstance.create({
-      data: {
-        organizationId: tenant.id,
-        projectId: project.id,
-        userId: learner.id,
-        source: "ADMIN_GRANT",
-      },
-    });
-    const review = (decision: "PASS" | "FAIL" | "CHANGES_REQUESTED") =>
-      db.projectReview.create({
-        data: {
-          projectInstanceId: instance.id,
-          kind: "MENTOR_FINAL",
-          status: "COMPLETED",
-          decision,
-        },
-      });
-
-    // Changes-requested rounds may repeat; the verdict may not.
-    await review("CHANGES_REQUESTED");
-    await review("CHANGES_REQUESTED");
-    await review("PASS");
-    await expect(review("PASS")).rejects.toThrow();
-    await expect(review("FAIL")).rejects.toThrow();
-  });
 });
 
 describe("commercial invariants", () => {
@@ -392,7 +349,7 @@ describe("commercial invariants", () => {
   it("a user has at most one live subscription", async () => {
     const user = await createUser();
     const plan = await db.subscriptionPlan.create({ data: { code: "test-plan", name: "Test" } });
-    const base = { userId: user.id, planId: plan.id };
+    const base = { userId: user.id, planId: plan.id, mode: "TEST" as const };
 
     await db.subscription.create({ data: { ...base, status: "ACTIVE" } });
     const second = await db.subscription
@@ -412,7 +369,6 @@ describe("commercial invariants", () => {
     const statements = [
       `UPDATE "platform_settings" SET "gst_rate_bps" = 10001`,
       `UPDATE "platform_settings" SET "refund_consumption_cap_bps" = -1`,
-      `UPDATE "project_tier_settings" SET "mentor_attributable_bps" = 10001`,
       `INSERT INTO "subscription_plans" ("id", "code", "name", "creator_commission_bps", "updated_at")
          VALUES (gen_random_uuid(), 'bad-bps', 'Bad', 10001, now())`,
       `INSERT INTO "subscription_plans" ("id", "code", "name", "capstone_discount_bps", "updated_at")

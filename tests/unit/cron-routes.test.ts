@@ -5,19 +5,25 @@ const order = vi.hoisted(() => [] as string[]);
 const db = vi.hoisted(() => {
   const table = (name: string) => ({
     updateMany: vi.fn(async () => (order.push(`${name}.updateMany`), { count: 1 })),
+    deleteMany: vi.fn(async () => (order.push(`${name}.deleteMany`), { count: 1 })),
     count: vi.fn(async () => 0),
     findMany: vi.fn(async (): Promise<Array<{ id: string }>> => []),
     create: vi.fn(),
   });
-  return {
+  const tables = {
     cart: table("cart"),
     order: table("order"),
     orgLicense: table("orgLicense"),
-    enrollment: table("enrollment"),
+    enrollmentGrant: table("enrollmentGrant"),
+    auditRequestContext: table("auditRequestContext"),
     webhookEvent: table("webhookEvent"),
     reportExport: table("reportExport"),
     subscription: table("subscription"),
     auditLog: table("auditLog"),
+  };
+  return {
+    ...tables,
+    $transaction: vi.fn(async (run: (tx: typeof tables) => Promise<unknown>) => run(tables)),
   };
 });
 const sentry = vi.hoisted(() => ({
@@ -26,6 +32,7 @@ const sentry = vi.hoisted(() => ({
 }));
 const steps = vi.hoisted(() => ({
   grantPeriodCredits: vi.fn(),
+  endLicensedAccess: vi.fn(async () => ({ grantsRevoked: 2, runsWithdrawn: 1 })),
   events: vi.fn(async () => ({})),
   refunds: vi.fn(async () => ({})),
   orders: vi.fn(async () => ({})),
@@ -34,6 +41,8 @@ const steps = vi.hoisted(() => ({
 vi.mock("@/env", () => ({ env: { CRON_SECRET: "s3cret" } }));
 vi.mock("@/lib/db", () => ({ db }));
 vi.mock("@/lib/commerce/subscriptions", () => ({ grantPeriodCredits: steps.grantPeriodCredits }));
+vi.mock("@/lib/enterprise/licensed-access", () => ({ endLicensedAccess: steps.endLicensedAccess }));
+vi.mock("next/headers", () => ({ headers: vi.fn() }));
 vi.mock("@/lib/commerce/razorpay-events", () => ({ retryFailedRazorpayEvents: steps.events }));
 vi.mock("@/lib/commerce/refunds", () => ({ sweepStuckRefunds: steps.refunds }));
 vi.mock("@/lib/commerce/reconcile", () => ({ reconcileUnpaidOrders: steps.orders }));
@@ -106,7 +115,30 @@ describe("daily maintenance", () => {
     steps.grantPeriodCredits.mockImplementation(async () => void order.push("credit"));
     await maintenance(request());
     expect(order.at(-1)).toBe("credit");
-    expect(order.filter((step) => step.endsWith("updateMany"))).toHaveLength(6);
+    expect(order.slice(0, -1).sort()).toEqual([
+      "auditRequestContext.deleteMany",
+      "cart.updateMany",
+      "enrollmentGrant.updateMany",
+      "order.updateMany",
+    ]);
+  });
+
+  it("ends what each expired licence paid for, and one that fails does not stop the rest", async () => {
+    db.orgLicense.findMany.mockResolvedValueOnce([{ id: "a" }, { id: "b" }, { id: "c" }]);
+    db.orgLicense.updateMany.mockResolvedValueOnce({ count: 0 }); // "a" was cancelled meanwhile
+    steps.endLicensedAccess.mockRejectedValueOnce(new Error("lock timeout"));
+    const { results } = await (await maintenance(request())).json();
+    expect(steps.endLicensedAccess.mock.calls.map((call: unknown[]) => call[1])).toEqual([
+      { orgLicenseId: "b" },
+      { orgLicenseId: "c" },
+    ]);
+    expect(results).toMatchObject({
+      licensesExpired: 1,
+      licensesFailed: 1,
+      licensedGrantsRevoked: 2,
+      licensedRunsWithdrawn: 1,
+    });
+    expect(sentry.captureException).toHaveBeenCalledTimes(1);
   });
 
   it("carries on past a subscription that fails, in batches, with one report", async () => {

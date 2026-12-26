@@ -29,7 +29,7 @@ export default async function AdminLicensesPage() {
     include: {
       organization: { select: { displayName: true, slug: true, type: true } },
       program: { select: { title: true } },
-      payments: { select: { amountMinor: true } },
+      payments: { where: { status: "CAPTURED" }, select: { amountMinor: true } },
     },
   });
 
@@ -43,7 +43,8 @@ export default async function AdminLicensesPage() {
           Enterprise licenses
         </h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          Record contract payments (activates drafts). Licenses ending within 60
+          Confirm what a contract is worth, then record its payments: a draft
+          activates once the confirmed value is paid. Licenses ending within 60
           days are flagged for renewal.
         </p>
       </div>
@@ -106,7 +107,20 @@ export default async function AdminLicensesPage() {
                       )}
                     </TableCell>
                     <TableCell className="text-sm">
-                      {l.contractValueMinor ? formatMoney(l.contractValueMinor) : "—"}
+                      {l.confirmedValueMinor != null ? (
+                        formatMoney(l.confirmedValueMinor)
+                      ) : (
+                        <span className="text-muted-foreground">
+                          {l.contractValueMinor
+                            ? `${formatMoney(l.contractValueMinor)} proposed`
+                            : "not confirmed"}
+                        </span>
+                      )}
+                      {l.kind === "CREDIT_POOL" && l.creditAllowanceMinor > 0n && (
+                        <div className="text-xs text-muted-foreground">
+                          + {formatMoney(l.creditAllowanceMinor)} allowance
+                        </div>
+                      )}
                       {paid > 0n && (
                         <div className="text-xs text-muted-foreground">
                           paid {formatMoney(paid)}
@@ -122,9 +136,13 @@ export default async function AdminLicensesPage() {
                       <LicenseAdminButtons
                         licenseId={l.id}
                         status={l.status}
-                        suggestedRupees={
-                          l.contractValueMinor ? Number(l.contractValueMinor) / 100 : undefined
+                        isPool={l.kind === "CREDIT_POOL"}
+                        valueRupees={
+                          (l.confirmedValueMinor ?? l.contractValueMinor) != null
+                            ? Number(l.confirmedValueMinor ?? l.contractValueMinor) / 100
+                            : undefined
                         }
+                        allowanceRupees={Number(l.creditAllowanceMinor) / 100}
                       />
                     </TableCell>
                   </TableRow>

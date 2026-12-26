@@ -6,7 +6,7 @@ import { requireUser } from "@/lib/auth/session";
 import { LISTED_WHERE } from "@/lib/catalog-visibility";
 import { db } from "@/lib/db";
 import { takeUpWaitingSeats } from "@/lib/enterprise/roster";
-import { poolBalanceMinor } from "@/lib/enterprise/credit-math";
+import { licenseFundsMinor, poolBalanceMinor } from "@/lib/enterprise/credit-math";
 import { formatMoney } from "@/lib/money";
 
 import { RedeemButton } from "./redeem-button";
@@ -34,6 +34,7 @@ export default async function LearnOrgPage() {
               seatsAssigned: { where: { userId: session.user.id, status: "ACTIVATED" } },
               consumptions: { select: { amountMinor: true, userId: true, courseId: true, projectId: true } },
               scopeItems: { select: { courseId: true } },
+              payments: { where: { status: "CAPTURED" }, select: { amountMinor: true } },
             },
           },
         },
@@ -133,7 +134,7 @@ export default async function LearnOrgPage() {
 
           if (license.kind === "CREDIT_POOL") {
             const consumed = license.consumptions.reduce((s, c) => s + c.amountMinor, 0n);
-            const balance = poolBalanceMinor(license.contractValueMinor ?? 0n, consumed);
+            const balance = poolBalanceMinor(licenseFundsMinor(license), consumed);
             const myRedeemedCourseIds = new Set(
               license.consumptions
                 .filter((c) => c.userId === session.user.id && c.courseId)

@@ -1,0 +1,95 @@
+import "server-only";
+
+import type { Prisma } from "@/generated/prisma/client";
+
+/**
+ * Finite things a checkout can take: cohort seats and coupon uses. An unpaid order holds what is in
+ * it until `Order.expiresAt`; paying turns the hold into access or a redemption, and expiry frees it
+ * without a job. Every count is made under a row lock on the thing being counted, in the transaction
+ * that adds to it, so two checkouts cannot both take the last one.
+ */
+
+type Tx = Prisma.TransactionClient;
+
+export type CohortSeats = {
+  name: string;
+  status: string;
+  capacity: number | null;
+  enrollmentClosesAt: Date | null;
+  /** People other than `userId` who have a seat or are holding one. */
+  taken: number;
+};
+
+/**
+ * Locks a cohort and counts the people in it. A refunded or revoked seat has no live grant, so it is
+ * free. The caller's own hold is left out: a person takes one seat however many checkouts they open.
+ */
+export async function lockCohortSeats(
+  tx: Tx,
+  cohortId: string,
+  userId: string,
+): Promise<CohortSeats | null> {
+  const [cohort] = await tx.$queryRaw<Array<Omit<CohortSeats, "taken">>>`
+    SELECT "name", "status"::text AS "status", "capacity", "enrollment_closes_at" AS "enrollmentClosesAt"
+    FROM "cohorts" WHERE "id" = ${cohortId}::uuid FOR UPDATE`;
+  if (!cohort) return null;
+  // One statement, so an order that is paid while we count is seen once: as a hold or as a grant.
+  const [row] = await tx.$queryRaw<Array<{ taken: number }>>`
+    SELECT count(*)::int AS "taken" FROM (
+      SELECT e."user_id" FROM "enrollments" e
+       WHERE e."cohort_id" = ${cohortId}::uuid AND EXISTS (
+         SELECT 1 FROM "enrollment_grants" g
+          WHERE g."enrollment_id" = e."id" AND g."revoked_at" IS NULL
+            AND (g."expires_at" IS NULL OR g."expires_at" > now()))
+      UNION
+      SELECT o."user_id" FROM "order_items" i JOIN "orders" o ON o."id" = i."order_id"
+       WHERE i."cohort_id" = ${cohortId}::uuid
+         AND o."status" = 'PENDING_PAYMENT' AND o."expires_at" > now()
+    ) holders WHERE holders."user_id" <> ${userId}::uuid`;
+  return { ...cohort, taken: row?.taken ?? 0 };
+}
+
+/** Orders that use up a coupon: paid ones, and unpaid ones still inside their hold. */
+export function couponUsedByOrderWhere(now = new Date()): Prisma.OrderWhereInput {
+  return {
+    OR: [
+      { status: { in: ["PAID", "PARTIALLY_REFUNDED"] } },
+      { status: "PENDING_PAYMENT", expiresAt: { gt: now } },
+    ],
+  };
+}
+
+export type CouponUsage = {
+  maxRedemptions: number | null;
+  maxPerUser: number;
+  usedByAll: number;
+  usedByUser: number;
+};
+
+/** Locks a coupon and counts its uses, leaving out `exceptOrderId` (the order being fulfilled). */
+export async function lockCouponUsage(
+  tx: Tx,
+  couponId: string,
+  userId: string,
+  exceptOrderId?: string,
+): Promise<CouponUsage> {
+  const [coupon] = await tx.$queryRaw<Array<{ maxRedemptions: number | null; maxPerUser: number }>>`
+    SELECT "max_redemptions" AS "maxRedemptions", "max_per_user" AS "maxPerUser"
+    FROM "coupons" WHERE "id" = ${couponId}::uuid FOR UPDATE`;
+  if (!coupon) throw new Error(`coupon ${couponId} not found`);
+  const used = {
+    couponId,
+    order: couponUsedByOrderWhere(),
+    ...(exceptOrderId ? { orderId: { not: exceptOrderId } } : {}),
+  };
+  const usedByAll = await tx.couponRedemption.count({ where: used });
+  const usedByUser = await tx.couponRedemption.count({ where: { ...used, userId } });
+  return { ...coupon, usedByAll, usedByUser };
+}
+
+/** Which cap, if any, one more use would break. */
+export function couponCapReached(usage: CouponUsage): "user" | "total" | null {
+  if (usage.usedByUser >= usage.maxPerUser) return "user";
+  if (usage.maxRedemptions != null && usage.usedByAll >= usage.maxRedemptions) return "total";
+  return null;
+}

@@ -2,6 +2,7 @@ import "server-only";
 
 import { writeAudit } from "@/lib/audit";
 import { db } from "@/lib/db";
+import { endLicensedAccess } from "@/lib/enterprise/licensed-access";
 import { isUniqueViolationOn } from "@/lib/prisma-error";
 
 import type { Prisma } from "@/generated/prisma/client";
@@ -295,7 +296,7 @@ export async function activateSeatsOnLicense(licenseId: string) {
   return activated;
 }
 
-/** Revokes a live seat of the organization and expires the licensed enrollments it granted. */
+/** Revokes a live seat of the organization and ends the access and unfinished project runs it paid for. */
 export async function revokeSeatCore(
   tx: Prisma.TransactionClient,
   organizationId: string,
@@ -309,10 +310,11 @@ export async function revokeSeatCore(
   });
   if (revoked.count !== 1) throw new RosterError("Seat is already revoked.");
   if (seat.userId) {
-    await tx.enrollment.updateMany({
-      where: { userId: seat.userId, orgLicenseId: seat.licenseId, status: "ACTIVE" },
-      data: { status: "EXPIRED", expiresAt: new Date() },
-    });
+    await endLicensedAccess(
+      tx,
+      { orgLicenseId: seat.licenseId, userId: seat.userId },
+      "SEAT_REVOKED",
+    );
     // A plain MEMBER is a learner here because of the seat; without another
     // activated seat in this organization the membership goes with it, or a revoked
     // employee could keep drawing on the credit pool. Higher roles are untouched.

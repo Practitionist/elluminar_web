@@ -47,19 +47,27 @@ export default async function LearnerProgramPage({
           },
         },
       },
-      enrollments: { select: { courseId: true, completedAt: true, progressBps: true } },
-      projectInstances: { select: { id: true, projectId: true, status: true } },
-      credentials: { select: { verificationCode: true } },
+      enrollmentGrants: {
+        distinct: ["enrollmentId"],
+        select: { enrollment: { select: { courseId: true, completedAt: true, progressBps: true } } },
+      },
+      // Newest first: a run withdrawn with a revoked seat gives way to the one that replaced it.
+      projectInstances: {
+        orderBy: { createdAt: "desc" },
+        select: { id: true, projectId: true, status: true },
+      },
+      credentials: { where: { revokedAt: null }, select: { verificationCode: true } },
     },
   });
   if (!pe) notFound();
 
   const program = pe.programCohort.program;
+  const enrollments = pe.enrollmentGrants.map((g) => g.enrollment);
   const completedItemIds = new Set(
     program.items
       .filter((item) =>
         item.itemType === "COURSE"
-          ? pe.enrollments.some((e) => e.courseId === item.courseId && e.completedAt)
+          ? enrollments.some((e) => e.courseId === item.courseId && e.completedAt)
           : pe.projectInstances.some(
               (i) => i.projectId === item.projectId && i.status === "PASSED",
             ),
@@ -108,7 +116,7 @@ export default async function LearnerProgramPage({
             const isComplete = completedItemIds.has(item.id);
             const enrollment =
               item.itemType === "COURSE"
-                ? pe.enrollments.find((e) => e.courseId === item.courseId)
+                ? enrollments.find((e) => e.courseId === item.courseId)
                 : null;
             const instance =
               item.itemType === "PROJECT"

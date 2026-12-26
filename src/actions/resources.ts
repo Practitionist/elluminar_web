@@ -29,7 +29,7 @@ async function assertCourseInTenant(courseId: string, organizationId: string) {
 }
 
 async function assertLessonInCourse(lessonId: string, courseId: string, organizationId: string) {
-  const lesson = await db.lesson.findFirst({ where: { id: lessonId, courseId, organizationId } });
+  const lesson = await db.lesson.findFirst({ where: { id: lessonId, courseId, organizationId, archivedAt: null } });
   if (!lesson) throw new ActionError("Lesson not found.");
   return lesson;
 }

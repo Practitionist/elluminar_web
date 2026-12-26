@@ -72,12 +72,7 @@ describe("ledger posting recipes", () => {
 
   it("charges, mentor fees, pool redemptions and payouts balance", () => {
     expectBalanced(platformChargeRecipe({ amountMinor: 49_900n, gstRateBps: 1800 }));
-    expectBalanced(
-      mentorFeeRecipe({ amountMinor: 4_400n, mentorProfileId: "m", sellerOrganizationId: "o" }),
-    );
-    expectBalanced(
-      mentorFeeRecipe({ amountMinor: 4_400n, mentorProfileId: "m", sellerOrganizationId: null }),
-    );
+    expectBalanced(mentorFeeRecipe({ amountMinor: 4_400n, mentorProfileId: "m" }));
     const { sellerEarningsMinor } = computeConsumptionEconomics({
       grossMinor: 99_900n,
       gstRateBps: 1800,
@@ -89,6 +84,24 @@ describe("ledger posting recipes", () => {
         account: { owner: "ORGANIZATION", organizationId: "o", kind: "EARNINGS_PAYABLE" },
         amountMinor: 80_000n,
       }),
+    );
+  });
+
+  it("a mentor fee comes out of platform revenue, never a seller's earnings, and is never zero", () => {
+    expect(mentorFeeRecipe({ amountMinor: 4_400n, mentorProfileId: "m" })).toEqual([
+      {
+        account: { owner: "PLATFORM", kind: "PLATFORM_REVENUE" },
+        direction: "DEBIT",
+        amountMinor: 4_400n,
+      },
+      {
+        account: { owner: "MENTOR", mentorProfileId: "m", kind: "EARNINGS_PAYABLE" },
+        direction: "CREDIT",
+        amountMinor: 4_400n,
+      },
+    ]);
+    expect(() => mentorFeeRecipe({ amountMinor: 0n, mentorProfileId: "m" })).toThrow(
+      UnbalancedPostingError,
     );
   });
 
@@ -115,15 +128,15 @@ describe("ledger posting recipes", () => {
   it("idempotency keys are the natural key of the event", () => {
     expect(ledgerKeys.sale("oi")).toBe("sale:oi");
     expect(ledgerKeys.refund("r")).toBe("refund:r");
-    expect(ledgerKeys.mentorFee("pi")).toBe("mentor-fee:pi");
+    expect(ledgerKeys.mentorFee("review")).toBe("mentor-fee:review");
     expect(ledgerKeys.payout("p")).toBe("payout:p");
     expect(ledgerKeys.subscriptionSale("pay")).toBe("subscription-sale:pay");
     expect(ledgerKeys.licensePayment("pay")).toBe("license-payment:pay");
     expect(ledgerKeys.poolRedemption("c")).toBe("pool-redemption:c");
   });
 
-  it("GST splits intra-state unless both states are known and differ", () => {
-    expect(gstSplit(15_239n, { supplierStateCode: null, placeOfSupplyStateCode: null })).toEqual({
+  it("GST is CGST and SGST within a state and IGST between two", () => {
+    expect(gstSplit(15_239n, { supplierStateCode: "29", placeOfSupplyStateCode: "29" })).toEqual({
       cgstMinor: 7_619n,
       sgstMinor: 7_620n,
       igstMinor: 0n,

@@ -25,7 +25,11 @@ describe("checkout confirmation", () => {
     expect(payments[0]).toMatchObject({ status: "CAPTURED", providerPaymentRef });
     expect(
       await db.enrollment.count({
-        where: { userId: learner.id, courseId: course.id, status: "ACTIVE" },
+        where: {
+          userId: learner.id,
+          courseId: course.id,
+          grants: { some: { source: "PURCHASE", revokedAt: null } },
+        },
       }),
     ).toBe(1);
     // One balanced SALE (clearing, GST, platform fee, seller earnings) and one tax invoice.
@@ -201,6 +205,7 @@ describe("checkout confirmation", () => {
 
     const result = await fulfillCapturedPayment({
       provider: "RAZORPAY",
+      mode: "TEST",
       providerOrderRef: bought.providerOrderRef,
       providerPaymentRef: "pay_someone_paid_twice",
       paidAmountMinor: 99_900n,

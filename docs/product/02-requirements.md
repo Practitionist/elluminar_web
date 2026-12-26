@@ -94,8 +94,8 @@ test. Horizon 1 rows are commitments; later rows are hypotheses (see
 | COM-01 | A payment is bound to its order by a verified provider reference and the amount is confirmed | 1 | Met (pull request old#93) |
 | COM-02 | Zero-price orders skip the payment provider | 1 | Not built (old#58) |
 | COM-03 | A tenant's coupon applies only to that tenant's items | 1 | Met (pull request old#93) |
-| COM-04 | Each sale posts ledger entries for every party to it; author, grading mentor and platform for projects | 1 | Two-party built; three-party not |
-| COM-05 | GST-compliant tax invoice for every sale, including manual licence payments and subscriptions | 1 | Not built (old#46) |
+| COM-04 | Each sale posts ledger entries for every party to it; author, grading mentor and platform for projects | 1 | Built: seller and platform per sale; the mentor per completed review, paid by the platform ([ADR 0019](../decisions/0019-mentor-fee-per-review.md)) |
+| COM-05 | GST-compliant tax invoice for every sale, including manual licence payments and subscriptions | 1 | Partly: issued for all three when the platform's GST registration and the buyer's state are on record. No screen asks for the state yet, and there is no PDF (old#46) |
 | COM-06 | Refund within the policy window; a failed provider refund restores access and reverses ledger and credit note | 1 | Built: the reversal runs only after the provider confirms, so a refused refund changes nothing |
 | COM-07 | The pass unlocks only courses whose creator opted in | 2 | Not built |
 
@@ -104,7 +104,7 @@ test. Horizon 1 rows are commitments; later rows are hypotheses (see
 | Id | Requirement | Horizon | State |
 |---|---|---|---|
 | ENT-01 | Programme, credit-pool and catalogue licences; roster import; seat limits; ordered programme cohorts; a seat activates only when its person accepts | 1 | Built |
-| ENT-02 | Revoking a seat or cancelling a licence revokes enrolments and project instances | 1 | Enrolments built; project instances not (old#48) |
+| ENT-02 | Revoking a seat or cancelling a licence revokes enrolments and project instances | 1 | Built: access and unfinished project runs end; finished runs and credentials stay |
 | ENT-03 | Sponsored problem statements | 3 | Not built |
 | ENT-04 | University compliance exports | 3 | Not built |
 

@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   canAfford,
   computeConsumptionEconomics,
+  licenseFundsMinor,
   poolBalanceMinor,
 } from "@/lib/enterprise/credit-math";
 
@@ -46,6 +47,16 @@ describe("pool balance & affordability", () => {
   it("computes remaining balance and floors at zero", () => {
     expect(poolBalanceMinor(50_000_00n, 20_000_00n)).toBe(30_000_00n);
     expect(poolBalanceMinor(50_000_00n, 60_000_00n)).toBe(0n);
+  });
+
+  it("funds are the money received plus the allowance; the contract value plays no part", () => {
+    const pool = {
+      contractValueMinor: 9_000_000n,
+      creditAllowanceMinor: 500n,
+      payments: [{ amountMinor: 1_000n }, { amountMinor: 250n }],
+    };
+    expect(licenseFundsMinor(pool)).toBe(1_750n);
+    expect(licenseFundsMinor({ creditAllowanceMinor: 0n, payments: [] })).toBe(0n);
   });
 
   it("rejects redemption at the exact over-boundary and allows exact fit", () => {

@@ -36,7 +36,7 @@ export default async function StudioCoursesPage({
     orderBy: { updatedAt: "desc" },
     include: {
       prices: { where: { active: true, currency: "INR", region: null, cohortId: null } },
-      _count: { select: { lessons: true, enrollments: true } },
+      _count: { select: { lessons: { where: { archivedAt: null } }, enrollments: true } },
     },
   });
 

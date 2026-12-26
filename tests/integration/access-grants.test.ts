@@ -8,29 +8,57 @@ import { handleRazorpaySubscriptionEvent } from "@/lib/commerce/subscriptions";
 import { redeemFromCreditPool } from "@/lib/enterprise/credit";
 import { activateSeatsForUser, importRosterRows, revokeSeatCore } from "@/lib/enterprise/roster";
 import { db } from "@/lib/db";
+import { runDailyMaintenance } from "@/lib/maintenance";
 
 import { buy } from "./support/checkout";
 import { fakeProvider } from "./support/fake-provider";
-import { createCourse, createTenant, createUser, type TestUser } from "./support/fixtures";
+import {
+  createCourse,
+  createProjectRun,
+  createTenant,
+  createUser,
+  enrol,
+  type TestUser,
+} from "./support/fixtures";
 import { actAs } from "./support/session";
 
 /**
- * Access grants over an existing self-paced enrollment, seat membership, and
- * refund/verdict ordering for projects. (user, course, cohort) is unique with
- * NULLS NOT DISTINCT, so a learner has at most one self-paced row per course
- * and every grant path must reuse it. Each test fails on the code before the fix.
+ * Access grants: a learner has one enrollment per course and any number of independent reasons to
+ * open it, and ending one reason leaves the others. Also seat membership, credit pools, and
+ * refund/verdict ordering for projects.
  */
 
 const DAY = 86_400_000;
 
-async function enrol(user: TestUser, courseId: string, data: Record<string, unknown>) {
-  const { organizationId } = await db.course.findUniqueOrThrow({
-    where: { id: courseId },
-    select: { organizationId: true },
+/** A grant that ran out yesterday. */
+const lapsedGrant = {
+  startsAt: new Date(Date.now() - 10 * DAY),
+  expiresAt: new Date(Date.now() - DAY),
+};
+
+const openGrants = async (enrollmentId: string) =>
+  (await db.enrollmentGrant.findMany({ where: { enrollmentId, revokedAt: null } }))
+    .map((g) => g.source)
+    .sort();
+
+const canOpen = async (user: TestUser, courseId: string) =>
+  (await resolveCourseAccess(user.id, courseId)).access;
+
+async function refundItem(orderId: string) {
+  const item = await db.orderItem.findFirstOrThrow({ where: { orderId } });
+  const payment = await db.payment.findFirstOrThrow({ where: { orderId } });
+  const refund = await db.refund.create({
+    data: {
+      paymentId: payment.id,
+      orderItemId: item.id,
+      amountMinor: item.totalMinor,
+      reason: "GOODWILL",
+      status: "PROCESSING",
+      decidedAt: new Date(),
+    },
   });
-  return db.enrollment.create({
-    data: { organizationId, userId: user.id, courseId, source: "FREE", ...data },
-  });
+  expect(await finalizeRefund(refund.id, { providerRefundRef: `rfnd_${item.id}` })).toBe(true);
+  return item;
 }
 
 async function enterprise() {
@@ -64,6 +92,7 @@ async function liveSubscription(user: TestUser) {
     data: {
       userId: user.id,
       planId: plan.id,
+      mode: "TEST",
       providerSubRef: `sub_${Math.random().toString(36).slice(2, 10)}`,
       status: "ACTIVE",
       currentPeriodStart: new Date(Date.now() - DAY),
@@ -73,138 +102,123 @@ async function liveSubscription(user: TestUser) {
 }
 
 describe("lazy course access over an existing enrollment", () => {
-  it("a licence seat reactivates an expired row instead of failing on the unique", async () => {
+  it("a licence seat adds its own grant to a row whose access had run out", async () => {
     const { tenant: seller } = await createTenant();
     const { course } = await createCourse(seller.id);
     const { tenant } = await enterprise();
     const learner = await createUser();
-    const old = await enrol(learner, course.id, {
-      status: "EXPIRED",
-      expiresAt: new Date(Date.now() - DAY),
-      progressBps: 4000,
-    });
+    const old = await enrol(learner, course.id, { progressBps: 4000, grant: lapsedGrant });
     const l = await licence(tenant.id);
     await db.licenseSeat.create({
       data: { organizationId: tenant.id, licenseId: l.id, userId: learner.id, status: "ACTIVATED" },
     });
 
     const result = await resolveCourseAccess(learner.id, course.id);
-    expect(result.access).toBe(true);
-    expect(result.enrollment?.id).toBe(old.id);
-    const row = await db.enrollment.findUniqueOrThrow({ where: { id: old.id } });
-    expect(row).toMatchObject({
-      status: "ACTIVE",
+    expect(result.enrollment).toMatchObject({ id: old.id, progressBps: 4000 }); // history stays
+    const grant = await db.enrollmentGrant.findFirstOrThrow({ where: { orgLicenseId: l.id } });
+    expect(grant).toMatchObject({
+      enrollmentId: old.id,
       source: "ORG_LICENSE",
-      orgLicenseId: l.id,
       expiresAt: l.endsAt,
-      progressBps: 4000, // history stays
     });
     expect(await db.enrollment.count({ where: { userId: learner.id } })).toBe(1);
   });
 
-  it("a subscription reactivates a revoked row and an active-but-lapsed one", async () => {
-    const { tenant } = await createTenant();
-    const { course: refunded } = await createCourse(tenant.id);
-    const { course: lapsed } = await createCourse(tenant.id);
-    const learner = await createUser();
-    const a = await enrol(learner, refunded.id, { status: "REVOKED" });
-    const b = await enrol(learner, lapsed.id, {
-      status: "ACTIVE", // not yet swept by the daily job
-      expiresAt: new Date(Date.now() - DAY),
-    });
-    const sub = await liveSubscription(learner);
-
-    for (const [courseId, rowId] of [
-      [refunded.id, a.id],
-      [lapsed.id, b.id],
-    ] as const) {
-      const result = await resolveCourseAccess(learner.id, courseId);
-      expect(result.access).toBe(true);
-      expect(result.enrollment?.id).toBe(rowId);
-      expect(await db.enrollment.findUniqueOrThrow({ where: { id: rowId } })).toMatchObject({
-        status: "ACTIVE",
-        source: "SUBSCRIPTION",
-        subscriptionId: sub.id,
-        expiresAt: sub.currentPeriodEnd,
-      });
-    }
-  });
-
-  it("concurrent first visits settle on one row", async () => {
-    const { tenant } = await createTenant();
-    const { course } = await createCourse(tenant.id);
-    const fresh = await createUser();
-    const returning = await createUser();
-    await enrol(returning, course.id, { status: "EXPIRED", expiresAt: new Date(Date.now() - DAY) });
-    await liveSubscription(fresh);
-    await liveSubscription(returning);
-
-    for (const user of [fresh, returning]) {
-      const results = await Promise.all(
-        Array.from({ length: 4 }, () => resolveCourseAccess(user.id, course.id)),
-      );
-      expect(results.every((r) => r.access)).toBe(true);
-      expect(new Set(results.map((r) => r.enrollment?.id)).size).toBe(1);
-      expect(await db.enrollment.count({ where: { userId: user.id } })).toBe(1);
-    }
-  });
-});
-
-describe("a purchase over a granted row is lifetime access", () => {
-  it("buying a course held through a subscription survives the subscription ending", async () => {
+  it("a renewed subscription moves its grant's end instead of adding another", async () => {
     const { tenant } = await createTenant();
     const { course } = await createCourse(tenant.id);
     const learner = await createUser();
     const sub = await liveSubscription(learner);
     const row = await enrol(learner, course.id, {
-      source: "SUBSCRIPTION",
-      subscriptionId: sub.id,
-      expiresAt: sub.currentPeriodEnd,
-      completedAt: new Date(),
-      status: "COMPLETED",
+      grant: { ...lapsedGrant, source: "SUBSCRIPTION", subscriptionId: sub.id },
     });
-
-    await buy(learner, [course.id]);
-    const bought = await db.enrollment.findUniqueOrThrow({ where: { id: row.id } });
-    expect(bought).toMatchObject({
-      source: "PURCHASE",
-      expiresAt: null,
-      subscriptionId: null,
-      orgLicenseId: null,
-      status: "COMPLETED", // completion history kept
-    });
-
-    await handleRazorpaySubscriptionEvent("subscription.cancelled", {
-      payload: { subscription: { entity: { id: sub.providerSubRef!, status: "cancelled" } } },
-    });
-    expect((await db.subscription.findUniqueOrThrow({ where: { id: sub.id } })).status).toBe(
-      "CANCELLED",
-    );
-    const after = await resolveCourseAccess(learner.id, course.id);
-    expect(after.access).toBe(true);
-    expect(after.enrollment?.id).toBe(row.id);
+    expect(await canOpen(learner, course.id)).toBe(true);
+    const grants = await db.enrollmentGrant.findMany({ where: { enrollmentId: row.id } });
+    expect(grants).toHaveLength(1);
+    expect(grants[0]!.expiresAt!.getTime()).toBeGreaterThan(sub.currentPeriodEnd!.getTime());
   });
 
-  it("buying a course whose licence row already expired grants access at once", async () => {
+  it("concurrent first visits settle on one row and one grant", async () => {
+    const { tenant } = await createTenant();
+    const { course } = await createCourse(tenant.id);
+    const learner = await createUser();
+    await liveSubscription(learner);
+    const results = await Promise.all(
+      Array.from({ length: 4 }, () => resolveCourseAccess(learner.id, course.id)),
+    );
+    expect(results.every((r) => r.access)).toBe(true);
+    expect(new Set(results.map((r) => r.enrollment?.id)).size).toBe(1);
+    expect(await db.enrollment.count({ where: { userId: learner.id } })).toBe(1);
+    expect(await db.enrollmentGrant.count()).toBe(1);
+  });
+});
+
+describe("each source ends only its own access", () => {
+  it("a purchase survives the subscription that also opened the course", async () => {
+    const { tenant } = await createTenant();
+    const { course } = await createCourse(tenant.id);
+    const learner = await createUser();
+    const sub = await liveSubscription(learner);
+    const { enrollment } = await resolveCourseAccess(learner.id, course.id);
+    await buy(learner, [course.id]);
+    expect(await openGrants(enrollment!.id)).toEqual(["PURCHASE", "SUBSCRIPTION"]);
+
+    await handleRazorpaySubscriptionEvent(
+      "subscription.cancelled",
+      { payload: { subscription: { entity: { id: sub.providerSubRef!, status: "cancelled" } } } },
+      "TEST",
+    );
+    expect(await openGrants(enrollment!.id)).toEqual(["PURCHASE"]);
+    expect(await canOpen(learner, course.id)).toBe(true);
+  });
+
+  it("refunding a purchase leaves the licence that also opens the course", async () => {
     const { tenant: seller } = await createTenant();
     const { course } = await createCourse(seller.id);
     const { tenant } = await enterprise();
     const l = await licence(tenant.id);
     const learner = await createUser();
     const row = await enrol(learner, course.id, {
-      source: "ORG_LICENSE",
-      orgLicenseId: l.id,
-      status: "EXPIRED",
-      expiresAt: new Date(Date.now() - DAY),
+      grant: { source: "ORG_LICENSE", orgLicenseId: l.id, expiresAt: l.endsAt },
     });
+    const bought = await buy(learner, [course.id]);
+    await refundItem(bought.orderId);
+    expect(await openGrants(row.id)).toEqual(["ORG_LICENSE"]);
+    expect(await canOpen(learner, course.id)).toBe(true);
+  });
+
+  it("buying again after a refund restores access, with the old progress", async () => {
+    const { tenant } = await createTenant();
+    const { course } = await createCourse(tenant.id);
+    const learner = await createUser();
+    const first = await buy(learner, [course.id]);
+    await db.enrollment.updateMany({ data: { progressBps: 5000 } });
+    await refundItem(first.orderId);
+    expect(await canOpen(learner, course.id)).toBe(false);
 
     await buy(learner, [course.id]);
-    expect(await db.enrollment.findUniqueOrThrow({ where: { id: row.id } })).toMatchObject({
-      status: "ACTIVE",
-      source: "PURCHASE",
-      orgLicenseId: null,
-      expiresAt: null,
+    const { access, enrollment } = await resolveCourseAccess(learner.id, course.id);
+    expect(access).toBe(true);
+    expect(enrollment!.progressBps).toBe(5000);
+    // The refund stays on record beside the new purchase.
+    expect(await db.enrollmentGrant.count({ where: { enrollmentId: enrollment!.id } })).toBe(2);
+  });
+
+  it("the daily job ends the access of a subscription past its paid period, and only that", async () => {
+    const { tenant } = await createTenant();
+    const { course } = await createCourse(tenant.id);
+    const learner = await createUser();
+    const sub = await liveSubscription(learner);
+    const { enrollment } = await resolveCourseAccess(learner.id, course.id);
+    await db.enrollmentGrant.create({ data: { enrollmentId: enrollment!.id, source: "FREE" } });
+    await db.subscription.update({
+      where: { id: sub.id },
+      data: { status: "PAST_DUE", currentPeriodEnd: new Date(Date.now() - DAY) },
     });
+    const { results, failedSteps } = await runDailyMaintenance();
+    expect(failedSteps).toEqual([]);
+    expect(results.subscriptionGrantsRevoked).toBe(1);
+    expect(await openGrants(enrollment!.id)).toEqual(["FREE"]);
   });
 });
 
@@ -228,25 +242,35 @@ describe("seats, membership and credit pools", () => {
     await importRosterRows(tenant.id, seats.id, [{ email: learner.email }]);
     expect(await activateSeatsForUser(learner.id, learner.email)).toBe(1);
 
-    // An expired self-paced row is what the pool pays to bring back.
-    const old = await enrol(learner, course.id, {
-      status: "EXPIRED",
-      expiresAt: new Date(Date.now() - DAY),
+    // Access that ran out is what the pool pays to bring back.
+    const old = await enrol(learner, course.id, { grant: lapsedGrant });
+    const redeem = () =>
+      redeemFromCreditPool({
+        licenseId: pool.id,
+        userId: learner.id,
+        itemType: "COURSE",
+        courseId: course.id,
+      });
+    // The contract value is a promise. Nothing has been received, so nothing can be spent.
+    await expect(redeem()).rejects.toThrow("Insufficient pool balance");
+    await db.payment.create({
+      data: {
+        orgLicenseId: pool.id,
+        provider: "MANUAL",
+        providerPaymentRef: "UTR-POOL",
+        amountMinor: 49_999n,
+        status: "CAPTURED",
+      },
     });
-    const redeemed = await redeemFromCreditPool({
-      licenseId: pool.id,
-      userId: learner.id,
-      itemType: "COURSE",
-      courseId: course.id,
-    });
+    await expect(redeem()).rejects.toThrow("Insufficient pool balance"); // one paisa short
+    await db.orgLicense.update({ where: { id: pool.id }, data: { creditAllowanceMinor: 1n } });
+
+    const redeemed = await redeem();
     expect(redeemed.enrollmentId).toBe(old.id);
-    expect(await db.enrollment.findUniqueOrThrow({ where: { id: old.id } })).toMatchObject({
-      status: "ACTIVE",
-      source: "ORG_LICENSE",
-      orgLicenseId: pool.id,
-      expiresAt: pool.endsAt,
-    });
-    expect((await resolveCourseAccess(learner.id, course.id)).access).toBe(true);
+    expect(await canOpen(learner, course.id)).toBe(true);
+    expect(
+      await db.enrollmentGrant.findFirstOrThrow({ where: { orgLicenseId: pool.id } }),
+    ).toMatchObject({ enrollmentId: old.id, source: "ORG_LICENSE", expiresAt: pool.endsAt });
   });
 
   it("a seat never brings a removed member back, and leaves an admin's role alone", async () => {
@@ -336,27 +360,11 @@ describe("seats, membership and credit pools", () => {
   });
 });
 
-/** A paid project order item with a pre-kickoff instance and an assigned mentor. */
-async function boughtProject(opts: { sellerEarningsMinor?: bigint } = {}) {
+/** A paid project order item with a pre-kickoff run and an assigned mentor. */
+async function boughtProject() {
   const { tenant } = await createTenant();
   const learner = await createUser();
-  const mentorUser = await createUser();
   const admin = await createUser({ role: "admin" });
-  const rubric = await db.rubric.create({ data: { name: "Rubric" } });
-  const project = await db.project.create({
-    data: {
-      organizationId: tenant.id,
-      title: "Project",
-      slug: `project-${Math.random().toString(36).slice(2, 8)}`,
-      tier: "SPRINT",
-      summary: "A project",
-      brief: "",
-      durationWeeksMin: 1,
-      durationWeeksMax: 2,
-      mentorMinutesBudget: 240,
-      rubricId: rubric.id,
-    },
-  });
   const order = await db.order.create({
     data: {
       userId: learner.id,
@@ -368,6 +376,12 @@ async function boughtProject(opts: { sellerEarningsMinor?: bigint } = {}) {
       billingEmail: learner.email,
       paidAt: new Date(),
     },
+  });
+  // The run needs its order item and the item its project, so the run becomes a purchase last.
+  const { project, instance, mentor } = await createProjectRun({
+    organizationId: tenant.id,
+    learnerId: learner.id,
+    run: { status: "PENDING_KICKOFF" },
   });
   const item = await db.orderItem.create({
     data: {
@@ -382,38 +396,28 @@ async function boughtProject(opts: { sellerEarningsMinor?: bigint } = {}) {
       totalMinor: 118_000n,
       commissionBpsSnapshot: 1111, // illustrative
       platformFeeMinor: 11_110n,
-      sellerEarningsMinor: opts.sellerEarningsMinor ?? 88_890n,
+      sellerEarningsMinor: 88_890n,
       fulfillmentStatus: "FULFILLED",
     },
+  });
+  await db.projectInstance.update({
+    where: { id: instance.id },
+    data: { source: "PURCHASE", orderItemId: item.id },
   });
   await db.payment.create({
     data: {
       orderId: order.id,
       provider: "RAZORPAY",
-      providerOrderRef: `order_${item.id.slice(0, 8)}`,
-      providerPaymentRef: `pay_${item.id.slice(0, 8)}`,
+      mode: "TEST",
+      providerOrderRef: `order_${item.id}`,
+      providerPaymentRef: `pay_${item.id}`,
       amountMinor: 118_000n,
       currency: "INR",
       status: "CAPTURED",
       capturedAt: new Date(),
     },
   });
-  const instance = await db.projectInstance.create({
-    data: {
-      organizationId: tenant.id,
-      projectId: project.id,
-      userId: learner.id,
-      orderItemId: item.id,
-      source: "PURCHASE",
-    },
-  });
-  const profile = await db.mentorProfile.create({
-    data: { userId: mentorUser.id, headline: "Mentor", status: "ACTIVE" },
-  });
-  await db.mentorAssignment.create({
-    data: { projectInstanceId: instance.id, mentorProfileId: profile.id },
-  });
-  return { learner, mentor: mentorUser, admin, item, instance };
+  return { learner, mentor, admin, item, instance };
 }
 
 const pass = (projectInstanceId: string) =>
@@ -479,22 +483,17 @@ describe("project refunds and final verdicts", () => {
     ).toBe("PASSED");
   });
 
-  it("the mentor fee is capped at the seller's earnings on the item", async () => {
-    const ctx = await boughtProject({ sellerEarningsMinor: 1_000n });
-    actAs(ctx.mentor);
-    expect((await pass(ctx.instance.id))?.serverError).toBeUndefined();
-    const fee = await db.ledgerTransaction.findFirstOrThrow({
-      where: { kind: "MENTOR_FEE", projectInstanceId: ctx.instance.id },
-      include: { entries: true },
-    });
-    expect(fee.entries.find((e) => e.direction === "DEBIT")?.amountMinor).toBe(1_000n);
-  });
-
   it("a line discounted to zero is refused with a message, not a constraint error", async () => {
     const ctx = await boughtProject();
     await db.orderItem.update({
       where: { id: ctx.item.id },
-      data: { discountMinor: 118_000n, taxMinor: 0n, totalMinor: 0n },
+      data: {
+        discountMinor: 118_000n,
+        taxMinor: 0n,
+        totalMinor: 0n,
+        platformFeeMinor: 0n,
+        sellerEarningsMinor: 0n,
+      },
     });
     actAs(ctx.learner);
     const result = await requestRefund({ orderItemId: ctx.item.id });

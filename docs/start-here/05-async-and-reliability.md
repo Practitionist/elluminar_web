@@ -77,11 +77,13 @@ an error.
 ## Daily maintenance
 
 One endpoint, wrapped in the Sentry cron monitor `daily-maintenance`, runs the steps in
-`src/lib/maintenance.ts`, cheapest first. The single-statement updates abandon stale carts,
-expire pending orders, expire licences and the enrolments they granted, and expire enrolments
-that are past their date or whose subscription lapsed. Then it counts unrecovered webhook events
-and licence renewals into the audit log, retries stuck report exports, and re-grants subscription
-credits in batches of 200. A failing step or subscription is reported and the rest still run;
+`src/lib/maintenance.ts`, cheapest first. The single statements abandon stale carts, expire
+pending orders, end the access of subscriptions that lapsed past their paid period, and delete the
+addresses behind audit rows older than 90 days. Then it counts unrecovered webhook events and
+licence renewals into the audit log and expires each licence past its end in its own transaction,
+together with the access and unfinished project runs it paid for. Last, it retries stuck report
+exports and re-grants subscription credits in batches of 200. Access with an end date needs no
+step, because readers compare the date. A failing step, licence or subscription is reported and the rest still run;
 the response is then 500 and names the steps. Expiring an order is bookkeeping only: a capture
 that arrives later is still fulfilled.
 

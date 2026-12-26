@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
+import { loadMentorFeeSnapshot, MentorFeeRateMissingError } from "@/lib/commerce/mentor-fees";
 import { db } from "@/lib/db";
 import { ActionError, adminActionClient, authActionClient } from "@/lib/safe-action";
 
@@ -145,11 +146,19 @@ export const assignMentorToInstance = adminActionClient
           );
         }
       }
+      // The fees agreed for this run are fixed now; a later rate change applies to later assignments.
+      const fees = await loadMentorFeeSnapshot(tx, instance.project).catch((err) => {
+        if (err instanceof MentorFeeRateMissingError) {
+          throw new ActionError(`${err.message}. Set it before assigning a mentor.`);
+        }
+        throw err;
+      });
       await tx.mentorAssignment.create({
         data: {
           projectInstanceId: instance.id,
           mentorProfileId: mentor.id,
           role: "PRIMARY",
+          ...fees,
           assignedById: ctx.session.user.id,
         },
       });

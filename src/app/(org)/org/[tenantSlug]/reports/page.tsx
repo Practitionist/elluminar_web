@@ -2,6 +2,7 @@ import { Pill, type PillTone } from "@/components/shared";
 import { Button } from "@/components/ui/button";
 import { requireOrgTenant } from "@/lib/auth/session";
 import { db } from "@/lib/db";
+import { personalGrantWhere } from "@/lib/enterprise/reports";
 import { getSignedReadUrl, isStorageConfigured } from "@/lib/storage";
 
 import { RequestReportButtons } from "./request-report-buttons";
@@ -53,8 +54,18 @@ export default async function OrgReportsPage({
           where: { licenseSeat: { organizationId: tenant.id, status: "ACTIVATED" } },
           include: {
             user: { select: { name: true } },
-            enrollments: {
-              select: { courseId: true, completedAt: true, progressBps: true, source: true },
+            enrollmentGrants: {
+              distinct: ["enrollmentId"],
+              select: {
+                enrollment: {
+                  select: {
+                    courseId: true,
+                    completedAt: true,
+                    progressBps: true,
+                    grants: { where: personalGrantWhere, select: { id: true }, take: 1 },
+                  },
+                },
+              },
             },
             projectInstances: { select: { projectId: true, status: true } },
           },
@@ -125,8 +136,8 @@ export default async function OrgReportsPage({
                         {cohort.program.items.map((item) => {
                           const done =
                             item.itemType === "COURSE"
-                              ? pe.enrollments.some(
-                                  (e) => e.courseId === item.courseId && e.completedAt,
+                              ? pe.enrollmentGrants.some(
+                                  ({ enrollment: e }) => e.courseId === item.courseId && e.completedAt,
                                 )
                               : pe.projectInstances.some(
                                   (x) => x.projectId === item.projectId && x.status === "PASSED",
@@ -134,12 +145,12 @@ export default async function OrgReportsPage({
                           const inProgress =
                             !done &&
                             (item.itemType === "COURSE"
-                              ? pe.enrollments.some(
-                                  (e) =>
+                              ? pe.enrollmentGrants.some(
+                                  ({ enrollment: e }) =>
                                     e.courseId === item.courseId &&
                                     e.progressBps > 0 &&
-                                    // A course they bought themselves shows only once complete.
-                                    (e.source === "PROGRAM" || e.source === "ORG_LICENSE"),
+                                    // A course they also hold themselves shows only once complete.
+                                    e.grants.length === 0,
                                 )
                               : pe.projectInstances.some(
                                   (x) => x.projectId === item.projectId,

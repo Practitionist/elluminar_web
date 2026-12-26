@@ -121,6 +121,7 @@ describe("webhook retry sweeper", () => {
     return db.webhookEvent.create({
       data: {
         provider: "RAZORPAY",
+        mode: "TEST",
         eventRef: `evt_sweep_${attempts}_${receivedAt.getTime()}`,
         eventType: "order.paid",
         signatureValid: true,

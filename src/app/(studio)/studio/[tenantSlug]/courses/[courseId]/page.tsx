@@ -38,9 +38,11 @@ export default async function CourseEditorPage({
     where: { id: courseId, organizationId: tenant.id },
     include: {
       sections: {
+        where: { archivedAt: null },
         orderBy: { position: "asc" },
         include: {
           lessons: {
+            where: { archivedAt: null },
             orderBy: { position: "asc" },
             include: {
               videoAsset: { select: { status: true, provider: true } },

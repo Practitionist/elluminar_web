@@ -243,10 +243,10 @@ Each is held by a case in `tests/integration/state-gaps.test.ts`.
    ignored). The mentor check is part of the review lookup, so a review on someone else's
    instance gets the same message as one that does not exist.
 2. Learner actions answered "enrolled?" differently from the pages. One rule now serves both,
-   `accessGrantingEnrollmentWhere` in `src/lib/learning/enrollment.ts`: an enrolment that is
-   ACTIVE or COMPLETED and not past `expiresAt`. A finished course stays usable (rewatch, retake
-   a quiz within its attempt limit, discuss); a refunded, expired or lapsed-but-unswept one does
-   not. `resolveCourseAccess`, `requireActiveEnrollment` and the discussion actions all use it.
+   `accessGrantingEnrollmentWhere` in `src/lib/learning/enrollment.ts`: an enrolment with at
+   least one live access grant ([ADR 0018](../decisions/0018-access-grants.md)). A finished course
+   stays usable (rewatch, retake a quiz within its attempt limit, discuss) for as long as a grant
+   does; a refunded or expired one does not. `resolveCourseAccess`, `requireActiveEnrollment` and the discussion actions all use it.
 3. `submitQuizAttempt` wrote progress against the enrolment recorded when the attempt started.
    It now re-checks that the enrolment still grants access and belongs to the quiz lesson's
    course, and grades an attempt once (compare-and-swap on `submittedAt`).
@@ -264,8 +264,8 @@ Each is held by a case in `tests/integration/state-gaps.test.ts`.
 9. `finalizeProjectInstance` read the instance status and then wrote it unconditionally, so two
    final verdicts submitted together both applied. The final-verdict action in
    `src/actions/project-work.ts` now moves the instance by compare-and-swap, and the partial
-   unique index `project_reviews_one_terminal_verdict_key` allows one PASS or FAIL per instance
-   and review kind.
+   unique index `project_reviews_one_original_verdict_key` allows one original PASS or FAIL per
+   instance and review kind.
 
 ## Gaps closed on 2026-11-11 (pull request old#93)
 

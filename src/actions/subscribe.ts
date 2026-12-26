@@ -20,6 +20,7 @@ import {
   verifyRazorpaySubscriptionSignature,
 } from "@/lib/payments/razorpay";
 import { ActionError, authActionClient, rateLimit } from "@/lib/safe-action";
+import { billingState, gstinSchema, gstStateCodeSchema } from "@/lib/validation/gst";
 
 /** How long a just-started subscription checkout blocks starting another. */
 const PENDING_CHECKOUT_MS = 60_000;
@@ -34,6 +35,9 @@ export const subscribeToPlan = authActionClient
     z.object({
       planCode: z.string().min(1),
       interval: z.enum(["MONTHLY", "ANNUAL"]),
+      /** The buyer's state is the GST place of supply; without it no tax invoice can be issued. */
+      billingStateCode: gstStateCodeSchema.optional(),
+      billingGstin: gstinSchema.optional(),
     }),
   )
   .action(async ({ parsedInput, ctx }) => {
@@ -124,9 +128,15 @@ export const subscribeToPlan = authActionClient
         userId: ctx.session.user.id,
         planId: plan.id,
         provider: "RAZORPAY",
+        mode,
         providerSubRef: created.providerSubRef,
         status: "INCOMPLETE",
         interval: parsedInput.interval,
+        billingStateCode: billingState({
+          gstin: parsedInput.billingGstin,
+          stateCode: parsedInput.billingStateCode,
+        }),
+        billingGstin: parsedInput.billingGstin,
       },
     });
 
@@ -159,9 +169,13 @@ export const confirmSubscription = authActionClient
     });
     if (!valid) throw new ActionError("Subscription verification failed.");
 
+    const mode = razorpayMode(env.RAZORPAY_KEY_ID);
+    if (!mode) throw new ActionError("Subscription verification failed.");
     const sub = await db.subscription.findFirst({
       where: {
         provider: "RAZORPAY",
+        // A mandate made with the other provider account's keys is not ours to activate here.
+        mode,
         providerSubRef: parsedInput.providerSubRef,
         userId: ctx.session.user.id,
       },
@@ -217,6 +231,9 @@ export const cancelMySubscription = authActionClient
       throw new ActionError("Subscription not found.");
     }
     if (sub.provider === "RAZORPAY" && sub.providerSubRef) {
+      if (sub.mode !== razorpayMode(env.RAZORPAY_KEY_ID)) {
+        throw new ActionError("This membership can't be cancelled here. Please contact support.");
+      }
       await cancelRazorpaySubscription(sub.providerSubRef, true);
     }
     await db.subscription.updateMany({

@@ -10,23 +10,13 @@ import { bulkEnrollSeats } from "@/actions/program";
 import { reviewMilestoneSubmission } from "@/actions/project-work";
 import { db } from "@/lib/db";
 
-import { createCourse, createTenant, createUser, type TestUser } from "./support/fixtures";
+import { createCourse, createTenant, createUser, enrol, TEST_FEES } from "./support/fixtures";
 import { actAs } from "./support/session";
 
 /**
  * The smaller authorisation and state gaps closed after pull request old#93.
  * Each test fails on the code before the fix.
  */
-
-async function enrol(user: TestUser, courseId: string, data: Record<string, unknown> = {}) {
-  const { organizationId } = await db.course.findUniqueOrThrow({
-    where: { id: courseId },
-    select: { organizationId: true },
-  });
-  return db.enrollment.create({
-    data: { organizationId, userId: user.id, courseId, source: "FREE", ...data },
-  });
-}
 
 /** A course whose only lesson is a one-question quiz (answer: option 0). */
 async function quizCourse(lessonData: Record<string, unknown> = {}) {
@@ -56,13 +46,18 @@ async function quizCourse(lessonData: Record<string, unknown> = {}) {
 }
 
 describe("learner actions follow the same enrolment rule as the pages", () => {
-  it("a completed enrolment keeps working; an unswept expired one does not", async () => {
+  it("a completed enrolment keeps working; one whose only grant has expired does not", async () => {
     const { tenant } = await createTenant();
     const { course, lesson } = await createCourse(tenant.id);
     const finished = await createUser();
     const lapsed = await createUser();
-    await enrol(finished, course.id, { status: "COMPLETED", completedAt: new Date() });
-    await enrol(lapsed, course.id, { expiresAt: new Date(Date.now() - 60_000) });
+    await enrol(finished, course.id, { completedAt: new Date() });
+    await enrol(lapsed, course.id, {
+      grant: {
+        startsAt: new Date(Date.now() - 86_400_000),
+        expiresAt: new Date(Date.now() - 60_000),
+      },
+    });
 
     actAs(finished);
     const ok = await markLessonProgress({
@@ -112,7 +107,10 @@ describe("learner actions follow the same enrolment rule as the pages", () => {
     actAs(learner);
     const started = await startQuizAttempt({ courseId: q.course.id, lessonId: q.lesson.id });
     const attemptId = started!.data!.attemptId;
-    await db.enrollment.update({ where: { id: enrollment.id }, data: { status: "REVOKED" } });
+    await db.enrollmentGrant.updateMany({
+      where: { enrollmentId: enrollment.id },
+      data: { revokedAt: new Date(), revokeReason: "REFUNDED" },
+    });
 
     const submitted = await submitQuizAttempt({ attemptId, answers: { [q.question.id]: 0 } });
     expect(submitted?.serverError).toBe("You're not enrolled in this course.");
@@ -184,10 +182,15 @@ describe("milestone reviews", () => {
       },
     });
     await db.mentorAssignment.create({
-      data: { projectInstanceId: instance.id, mentorProfileId: profile.id },
+      data: { projectInstanceId: instance.id, mentorProfileId: profile.id, ...TEST_FEES },
     });
     const submission = await db.milestoneSubmission.create({
-      data: { projectInstanceId: instance.id, milestoneId: milestone.id, status: "IN_REVIEW" },
+      data: {
+        projectInstanceId: instance.id,
+        projectId: project.id,
+        milestoneId: milestone.id,
+        status: "IN_REVIEW",
+      },
     });
     const review = await db.projectReview.create({
       data: {
@@ -289,9 +292,9 @@ describe("licences and seats", () => {
     }
   });
 
-  it("a draft licence is activated by its payment", async () => {
+  it("a draft licence is activated by paying the value staff confirmed", async () => {
     const { tenant, admin } = await enterprise();
-    const l = await licence(tenant.id, { status: "DRAFT" });
+    const l = await licence(tenant.id, { status: "DRAFT", confirmedValueMinor: 100_000n });
     actAs(admin);
     const result = await recordLicensePayment({
       licenseId: l.id,

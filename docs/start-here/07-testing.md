@@ -55,6 +55,8 @@ pull request's deploy preview (the `qa-preview` agent in `.claude/agents/`), not
 ## How the integration harness works
 
 - Tests run serially and truncate between cases (`tests/integration/setup.ts`).
+  Append-only tables refuse `TRUNCATE`, so the reset skips triggers for its own transaction, which
+  needs a Postgres superuser. The CI service container's user is one.
 - Server actions are imported and called directly. The real guards and action clients run.
 - Mocked: `@/lib/auth` (so `getSession` returns the acting user), `next/headers`, `next/cache`,
   `next/navigation`, `@sentry/nextjs`, `@/lib/email`. Upstash is not configured in CI, so rate

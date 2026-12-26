@@ -16,5 +16,12 @@ rules; a change here needs one that fails without it.
    `amountInputToMinor`.
 6. The ledger is double-entry and append-only. Post through `postLedgerTransaction`
    (`ledger.ts`) with lines from a recipe in `ledger-recipes.ts` and the event's natural key from
-   `ledgerKeys`; a correction is a new transaction. Balances are sums of entries. Invoice and
-   credit-note numbers come only from `nextInvoiceNumber`.
+   `ledgerKeys`; a correction is a new transaction. Balances are sums of entries.
+7. Tax invoices and credit notes come only from `invoices.ts`, which issues nothing when the
+   supplier's registration or the buyer's state is unknown. Never fill either in with a guess.
+8. Course access is granted and revoked only through `src/lib/learning/access-grants.ts`
+   ([ADR 0018](../../../docs/decisions/0018-access-grants.md)).
+9. Cohort seats and coupon uses are counted under a row lock in the transaction that takes one
+   (`reservations.ts`). An unpaid order holds both until `Order.expiresAt`.
+10. A gateway payment, subscription or event carries its provider `mode` (test or live). Compare it
+    with `getPaymentProvider().mode()` before acting on the row.

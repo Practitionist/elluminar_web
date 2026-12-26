@@ -46,6 +46,12 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "invalid signature" }, { status: 401 });
   }
 
+  const mode = provider.mode();
+  if (!mode) {
+    // The secret is set but the API keys are not: nothing can be settled. 5xx keeps Razorpay retrying.
+    return NextResponse.json({ error: "payments are not configured" }, { status: 503 });
+  }
+
   let body: unknown;
   try {
     body = JSON.parse(rawBody);
@@ -76,6 +82,7 @@ export async function POST(request: NextRequest) {
     update: { attempts: { increment: 1 }, status: "PROCESSING", lastAttemptedAt: new Date() },
     create: {
       provider: "RAZORPAY",
+      mode,
       eventRef,
       eventType,
       signatureValid,
@@ -103,7 +110,10 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ ok: true, skipped: true });
   }
 
-  const outcome = await runRazorpayEvent(event.id, parsed.payload, { attempts: event.attempts });
+  const outcome = await runRazorpayEvent(event.id, parsed.payload, {
+    attempts: event.attempts,
+    mode,
+  });
   if (!outcome.ok && outcome.retryable) {
     // 5xx so Razorpay redelivers.
     return NextResponse.json({ error: "processing failed" }, { status: 500 });

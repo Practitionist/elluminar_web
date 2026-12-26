@@ -8,6 +8,7 @@ import { writeAudit } from "@/lib/audit";
 import { isPlatformAdmin } from "@/lib/auth/roles";
 import { LISTED_WHERE } from "@/lib/catalog-visibility";
 import { db } from "@/lib/db";
+import { enrollSeatsInProgramCohort, ProgramCohortFullError } from "@/lib/enterprise/fanout";
 import { lockAndCheckProgramFrozen, PROGRAM_FROZEN_MESSAGE } from "@/lib/enterprise/program-freeze";
 import { validateUnlockEdge } from "@/lib/enterprise/unlock";
 import { ActionError, orgActionClient } from "@/lib/safe-action";
@@ -295,18 +296,9 @@ export const bulkEnrollSeats = orgAdminClient
   .action(async ({ parsedInput, ctx }) => {
     const cohort = await db.programCohort.findFirst({
       where: { id: parsedInput.programCohortId, organizationId: ctx.tenant.id },
-      include: { _count: { select: { enrollments: true } } },
     });
     if (!cohort) {
       throw new ActionError("Cohort not found.");
-    }
-    if (
-      cohort.capacity != null &&
-      cohort._count.enrollments + parsedInput.seatIds.length > cohort.capacity
-    ) {
-      throw new ActionError(
-        `Capacity exceeded: ${cohort._count.enrollments} enrolled, ${cohort.capacity} capacity.`,
-      );
     }
 
     // A seat enrols only into the programme its licence was bought for — the
@@ -327,17 +319,13 @@ export const bulkEnrollSeats = orgAdminClient
     });
     if (seats.length === 0) throw new ActionError("No activated seats selected.");
 
-    const { enrollUserInProgramCohort } = await import("@/lib/enterprise/fanout");
-    let enrolled = 0;
-    for (const seat of seats) {
-      if (!seat.userId) continue;
-      await enrollUserInProgramCohort({
-        programCohortId: cohort.id,
-        userId: seat.userId,
-        licenseSeatId: seat.id,
-      });
-      enrolled += 1;
-    }
+    const enrolled = await enrollSeatsInProgramCohort({
+      programCohortId: cohort.id,
+      seats: seats.flatMap((s) => (s.userId ? [{ id: s.id, userId: s.userId }] : [])),
+    }).catch((err) => {
+      if (err instanceof ProgramCohortFullError) throw new ActionError(err.message);
+      throw err;
+    });
 
     await db.auditLog.create({
       data: {

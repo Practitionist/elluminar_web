@@ -79,9 +79,14 @@ beforeEach(async () => {
     SELECT tablename FROM pg_tables
     WHERE schemaname = 'public' AND tablename NOT IN ('_prisma_migrations', 'invoice_series')
   `;
-  await db.$executeRawUnsafe(
-    `TRUNCATE ${tables.map((t) => `"public"."${t.tablename}"`).join(", ")} RESTART IDENTITY CASCADE`,
-  );
+  // Append-only tables refuse TRUNCATE. The replica role skips their triggers for this transaction
+  // only; it needs a superuser, which the CI service container's user is.
+  await db.$transaction([
+    db.$executeRaw`SET LOCAL session_replication_role = replica`,
+    db.$executeRawUnsafe(
+      `TRUNCATE ${tables.map((t) => `"public"."${t.tablename}"`).join(", ")} RESTART IDENTITY CASCADE`,
+    ),
+  ]);
   // Reference rows the migration creates; numbering restarts so tests can assert on it.
   await db.$executeRaw`UPDATE invoice_series SET next_number = 1`;
   // Business settings are seeded in real databases; tests start from fixed, non-production values.

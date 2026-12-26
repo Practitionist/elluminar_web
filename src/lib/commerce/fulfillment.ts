@@ -2,23 +2,24 @@ import "server-only";
 
 import * as Sentry from "@sentry/nextjs";
 
-import { invoiceAmounts } from "@/lib/commerce/gst";
-import { nextInvoiceNumber, postLedgerTransaction } from "@/lib/commerce/ledger";
+import { issueTaxInvoice } from "@/lib/commerce/invoices";
+import { postLedgerTransaction } from "@/lib/commerce/ledger";
 import { ledgerKeys, saleRecipe } from "@/lib/commerce/ledger-recipes";
+import { couponCapReached, lockCohortSeats, lockCouponUsage } from "@/lib/commerce/reservations";
+import { reissueCourseCredentialAfterRepurchase } from "@/lib/credentials/issue";
 import { db } from "@/lib/db";
 import { sendEmail } from "@/lib/email";
+import { grantCourseAccess } from "@/lib/learning/access-grants";
 import { formatMoney } from "@/lib/money";
 import { sanitizeName } from "@/lib/names";
 
-import type { Prisma } from "@/generated/prisma/client";
-import type { PaymentMethod } from "@/generated/prisma/enums";
-
-/** The platform's GST registration is not configured yet: invoices carry no seller GSTIN and split tax intra-state. */
-export const PLATFORM_GST = { sellerGstin: null, supplierStateCode: null } as const;
+import type { PaymentMethod, ProviderMode } from "@/generated/prisma/enums";
 
 /** What the provider told us about a captured payment — never what a caller claimed. */
 export type CapturedPayment = {
   provider: "RAZORPAY";
+  /** The provider account it was captured in. A test capture never pays for a live order, or the reverse. */
+  mode: ProviderMode;
   /** Signature-verified provider order id. The Order is resolved from this, and only this. */
   providerOrderRef: string;
   providerPaymentRef: string;
@@ -30,7 +31,7 @@ export type CapturedPayment = {
 
 export type FulfillmentOutcome =
   /** This call granted access. */
-  | { outcome: "fulfilled"; orderId: string; paymentId: string }
+  | { outcome: "fulfilled"; orderId: string; paymentId: string; courseEnrollmentIds: string[] }
   /** Another call (webhook or browser) already granted it for this payment. */
   | { outcome: "already-fulfilled"; orderId: string }
   /** No checkout of ours matches this provider order (e.g. a subscription charge). */
@@ -55,6 +56,16 @@ export class PaymentMismatchError extends Error {
   }
 }
 
+/** The capture and our payment row are from different provider accounts (test and live). Nothing is written. */
+export class PaymentModeMismatchError extends Error {
+  constructor(
+    readonly detail: { orderId: string; providerOrderRef: string; captured: ProviderMode; expected: string },
+  ) {
+    super(`A ${detail.captured} capture cannot pay for an order placed in ${detail.expected} mode`);
+    this.name = "PaymentModeMismatchError";
+  }
+}
+
 /** Dozens of round trips per order; Prisma's 5s default is too tight. */
 const FULFILLMENT_TX_OPTIONS = { timeout: 15_000, maxWait: 5_000 };
 
@@ -64,7 +75,7 @@ const PAYABLE_ORDER_STATUSES = ["PENDING_PAYMENT", "FAILED", "EXPIRED"] as const
 /**
  * Idempotent order fulfillment — called from the payment webhook and from the
  * browser callback (a fast path so the buyer doesn't wait on webhook delivery).
- * Marks the order paid, fans out enrollments/project instances, writes
+ * Marks the order paid, grants course access and project runs, writes
  * seller/platform ledger entries, and issues the tax invoice.
  *
  * `expectedUserId` is passed by the browser path: the order must belong to the
@@ -96,6 +107,12 @@ export async function fulfillCapturedPayment(
       orderId: result.orderId,
       paymentId: result.paymentId,
     });
+    // A learner who had finished the course before its refund gets a certificate again.
+    for (const enrollmentId of result.courseEnrollmentIds) {
+      await reissueCourseCredentialAfterRepurchase(enrollmentId).catch((err) =>
+        Sentry.captureException(err, { tags: { area: "credential" }, extra: { enrollmentId } }),
+      );
+    }
     // Receipt email outside the transaction — a mail failure never rolls back money.
     const order = await db.order.findUnique({
       where: { id: result.orderId },
@@ -147,6 +164,14 @@ async function fulfillTx(
       return { outcome: "unknown-order" };
     }
 
+    if (payment.mode !== input.mode) {
+      throw new PaymentModeMismatchError({
+        orderId: order.id,
+        providerOrderRef: input.providerOrderRef,
+        captured: input.mode,
+        expected: payment.mode ?? "no",
+      });
+    }
     // The signature proves the references are Razorpay's; only the amount
     // proves this capture pays for THIS order. Checked before any write.
     if (
@@ -216,6 +241,22 @@ async function fulfillTx(
       },
     });
 
+    if (order.couponId) {
+      // Caps are enforced at checkout, where an unpaid order holds its use until it expires. An order
+      // paid after that is honoured, because the money has arrived, but must not pass silently.
+      const reached = couponCapReached(
+        await lockCouponUsage(tx, order.couponId, order.userId, order.id),
+      );
+      if (reached) {
+        Sentry.captureMessage("coupon used past its cap — late payment honoured", {
+          level: "warning",
+          tags: { area: "fulfillment" },
+          extra: { couponId: order.couponId, orderId: order.id, cap: reached },
+        });
+      }
+    }
+
+    const courseEnrollmentIds: string[] = [];
     for (const item of order.items) {
       // Per-item claim: an item is granted at most once even if a future path
       // re-enters fulfilment for an order whose status was reset.
@@ -231,81 +272,47 @@ async function fulfillTx(
       });
       if (itemClaimed.count === 0) continue;
 
+      // A purchase is access for life beside whatever else the learner holds, so a licence or a
+      // subscription ending later cannot take it away.
+      const grant = { source: "PURCHASE", orderItemId: item.id } as const;
       if (item.itemType === "COURSE" && item.courseId) {
-        const course = await tx.course.findUniqueOrThrow({
-          where: { id: item.courseId },
-          select: { organizationId: true },
+        const enrollment = await grantCourseAccess(tx, {
+          userId: order.userId,
+          courseId: item.courseId,
+          grant,
+          expiresAt: null,
         });
-        // find-then-create: the composite unique includes a nullable cohortId,
-        // so upsert can't target it (and a thrown statement would abort the tx).
-        const existing = await tx.enrollment.findFirst({
-          where: { userId: order.userId, courseId: item.courseId, cohortId: null },
-        });
-        if (existing) {
-          // A purchase is lifetime access: the grant the row held before (a
-          // subscription, a licence, their expiry) is cleared, or that grant's
-          // lapse would later expire what was paid for. Progress, completion and
-          // a program link stay — they are the learner's history, and fan-out
-          // links a lifetime purchase to a program the same way (adopt).
-          await tx.enrollment.update({
-            where: { id: existing.id },
-            data: {
-              status: existing.completedAt ? "COMPLETED" : "ACTIVE",
-              orderItemId: item.id,
-              source: "PURCHASE",
-              expiresAt: null,
-              subscriptionId: null,
-              orgLicenseId: null,
-            },
-          });
-        } else {
-          await tx.enrollment.create({
-            data: {
-              organizationId: course.organizationId,
-              userId: order.userId,
-              courseId: item.courseId,
-              source: "PURCHASE",
-              orderItemId: item.id,
-            },
-          });
-        }
+        courseEnrollmentIds.push(enrollment.id);
       }
 
       if (item.itemType === "COHORT_SEAT" && item.cohortId) {
-        const cohort = await tx.cohort.findUniqueOrThrow({ where: { id: item.cohortId } });
-        const dup = await tx.enrollment.findFirst({
-          where: { userId: order.userId, courseId: cohort.courseId, cohortId: cohort.id },
-        });
-        if (!dup) {
-          // Capacity is enforced pre-payment in createCheckout. Money has already
-          // moved by the time we get here, so an oversell that slipped through the
-          // race window is honoured, not refused — but it must not pass silently.
-          if (cohort.capacity != null) {
-            const taken = await tx.enrollment.count({ where: { cohortId: cohort.id } });
-            if (taken >= cohort.capacity) {
-              Sentry.captureMessage("cohort oversold — seat honoured past capacity", {
-                level: "warning",
-                tags: { area: "fulfillment" },
-                extra: {
-                  cohortId: cohort.id,
-                  capacity: cohort.capacity,
-                  taken,
-                  orderId: order.id,
-                },
-              });
-            }
-          }
-          await tx.enrollment.create({
-            data: {
-              organizationId: cohort.organizationId,
-              userId: order.userId,
-              courseId: cohort.courseId,
-              cohortId: cohort.id,
-              source: "PURCHASE",
-              orderItemId: item.id,
+        // Capacity is enforced at checkout. An order paid after its hold expired may find the cohort
+        // full; the money has arrived, so the seat is honoured, but it must not pass silently.
+        const seats = await lockCohortSeats(tx, item.cohortId, order.userId);
+        if (seats?.capacity != null && seats.taken >= seats.capacity) {
+          Sentry.captureMessage("cohort oversold — seat honoured past capacity", {
+            level: "warning",
+            tags: { area: "fulfillment" },
+            extra: {
+              cohortId: item.cohortId,
+              capacity: seats.capacity,
+              taken: seats.taken,
+              orderId: order.id,
             },
           });
         }
+        const cohort = await tx.cohort.findUniqueOrThrow({
+          where: { id: item.cohortId },
+          select: { courseId: true },
+        });
+        const enrollment = await grantCourseAccess(tx, {
+          userId: order.userId,
+          courseId: cohort.courseId,
+          cohortId: item.cohortId,
+          grant,
+          expiresAt: null,
+        });
+        courseEnrollmentIds.push(enrollment.id);
       }
 
       if (item.itemType === "PROJECT" && item.projectId) {
@@ -337,7 +344,24 @@ async function fulfillTx(
       });
     }
 
-    await issueTaxInvoice(tx, { paymentId: payment.id, order });
+    await issueTaxInvoice(tx, {
+      target: { orderId: order.id },
+      paymentId: payment.id,
+      currency: order.currency,
+      buyer: {
+        name: order.billingName,
+        gstin: order.billingGstin,
+        stateCode: order.placeOfSupplyStateCode,
+      },
+      lines: order.items.map((i) => ({
+        orderItemId: i.id,
+        description: i.titleSnapshot,
+        quantity: i.quantity,
+        totalMinor: i.totalMinor,
+        taxMinor: i.taxMinor,
+        taxRateBps: i.taxRateBps,
+      })),
+    });
 
     await tx.cart.updateMany({
       where: { userId: order.userId, status: "ACTIVE" },
@@ -354,65 +378,11 @@ async function fulfillTx(
       },
     });
 
-    return { outcome: "fulfilled", orderId: order.id, paymentId: payment.id };
-  }, FULFILLMENT_TX_OPTIONS);
-}
-
-type Tx = Prisma.TransactionClient;
-
-/** The GST tax invoice for a paid order, one line per order item. */
-async function issueTaxInvoice(
-  tx: Tx,
-  input: {
-    paymentId: string;
-    order: {
-      currency: string;
-      billingName: string;
-      billingGstin: string | null;
-      placeOfSupplyStateCode: string | null;
-      items: Array<{
-        id: string;
-        titleSnapshot: string;
-        quantity: number;
-        totalMinor: bigint;
-        taxMinor: bigint;
-        taxRateBps: number;
-      }>;
+    return {
+      outcome: "fulfilled",
+      orderId: order.id,
+      paymentId: payment.id,
+      courseEnrollmentIds,
     };
-  },
-) {
-  const { order } = input;
-  const amounts = invoiceAmounts(
-    order.items.map((i) => ({
-      orderItemId: i.id,
-      description: i.titleSnapshot,
-      quantity: i.quantity,
-      totalMinor: i.totalMinor,
-      taxMinor: i.taxMinor,
-      taxRateBps: i.taxRateBps,
-    })),
-    {
-      supplierStateCode: PLATFORM_GST.supplierStateCode,
-      placeOfSupplyStateCode: order.placeOfSupplyStateCode,
-    },
-  );
-  await tx.invoice.create({
-    data: {
-      kind: "TAX_INVOICE",
-      paymentId: input.paymentId,
-      number: await nextInvoiceNumber(tx, "INV"),
-      series: "INV",
-      currency: order.currency,
-      sellerGstin: PLATFORM_GST.sellerGstin,
-      buyerName: order.billingName,
-      buyerGstin: order.billingGstin,
-      placeOfSupplyStateCode: order.placeOfSupplyStateCode,
-      taxableMinor: amounts.taxableMinor,
-      cgstMinor: amounts.cgstMinor,
-      sgstMinor: amounts.sgstMinor,
-      igstMinor: amounts.igstMinor,
-      totalMinor: amounts.totalMinor,
-      lines: { create: amounts.lines },
-    },
-  });
+  }, FULFILLMENT_TX_OPTIONS);
 }

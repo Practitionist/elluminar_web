@@ -121,6 +121,12 @@ real, consented data (issue old#37).
   invoices and ledger entries survive for the statutory retention period. **Nothing implements
   it yet:** no action or job sets that column. Until it exists, erasure and export requests are
   handled by hand, as the privacy page says (issue old#24).
+- The audit log is permanent, so it holds no names, addresses or phone numbers. The IP address and
+  browser behind an audited request are in `AuditRequestContext`, which the daily job empties after
+  90 days (`src/lib/audit.ts`).
+- Consent is recorded by `src/lib/consent`: the exact notice text per version (`NoticeVersion`) and
+  each person's answers (`ConsentRecord`), neither of which can be changed. Consent to being
+  recorded is given per live session. No screen asks for any of it yet.
 - India's Digital Personal Data Protection Rules were notified in November 2025. The main
   obligations (notice, security safeguards, breach intimation, erasure, data-principal rights)
   apply from about 13 May 2027. Export and erasure tooling is issue old#24. The policy register

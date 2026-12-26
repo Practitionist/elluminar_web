@@ -3,13 +3,19 @@ import "server-only";
 import * as Sentry from "@sentry/nextjs";
 
 import { isExhausted, MAX_EVENT_ATTEMPTS, retryDueWhere } from "@/lib/commerce/event-retry";
-import { fulfillCapturedPayment, PaymentMismatchError } from "@/lib/commerce/fulfillment";
+import {
+  fulfillCapturedPayment,
+  PaymentMismatchError,
+  PaymentModeMismatchError,
+} from "@/lib/commerce/fulfillment";
 import { postLedgerTransaction } from "@/lib/commerce/ledger";
 import { ledgerKeys, saleRecipe } from "@/lib/commerce/ledger-recipes";
 import { finalizeRefund } from "@/lib/commerce/refunds";
 import { handleRazorpaySubscriptionEvent } from "@/lib/commerce/subscriptions";
+import { reissueCourseCredentialAfterRepurchase } from "@/lib/credentials/issue";
 import { db } from "@/lib/db";
-import { toPaymentMethod } from "@/lib/payments";
+import { restorePurchaseAccess } from "@/lib/learning/access-grants";
+import { getPaymentProvider, toPaymentMethod } from "@/lib/payments";
 import {
   captureExceptionThrottled,
   captureMessageThrottled,
@@ -18,6 +24,8 @@ import {
   parseRazorpayEvent,
   type RazorpayEventPayload,
 } from "@/lib/payments/razorpay-event-schema";
+
+import type { ProviderMode } from "@/generated/prisma/enums";
 
 /**
  * Razorpay event processing, shared by the webhook route (first delivery and
@@ -46,7 +54,11 @@ export type EventResult = { status: "processed" } | { status: "skipped"; reason:
 const processed: EventResult = { status: "processed" };
 const skipped = (reason: string): EventResult => ({ status: "skipped", reason });
 
-export async function processRazorpayEvent(payload: RazorpayEventPayload): Promise<EventResult> {
+/** `mode` is the provider account the event was signed by; rows of the other account are never touched. */
+export async function processRazorpayEvent(
+  payload: RazorpayEventPayload,
+  mode: ProviderMode,
+): Promise<EventResult> {
   const eventType = payload.event;
 
   if (eventType === "order.paid" || eventType === "payment.captured") {
@@ -65,6 +77,7 @@ export async function processRazorpayEvent(payload: RazorpayEventPayload): Promi
     try {
       const result = await fulfillCapturedPayment({
         provider: "RAZORPAY",
+        mode,
         providerOrderRef,
         providerPaymentRef: payment.id,
         paidAmountMinor: BigInt(paidAmount),
@@ -82,6 +95,9 @@ export async function processRazorpayEvent(payload: RazorpayEventPayload): Promi
           { cause: err },
         );
       }
+      if (err instanceof PaymentModeMismatchError) {
+        throw new PermanentEventError(`${err.message} (order ${err.detail.orderId})`, { cause: err });
+      }
       throw err;
     }
   }
@@ -98,12 +114,15 @@ export async function processRazorpayEvent(payload: RazorpayEventPayload): Promi
       id: entity.id,
       paymentRef: entity.payment_id,
       refundId: typeof noted === "string" ? noted : undefined,
+      mode,
     });
   }
 
   if (eventType.startsWith("subscription.")) {
-    await handleRazorpaySubscriptionEvent(eventType, payload);
-    return processed;
+    const handled = await handleRazorpaySubscriptionEvent(eventType, payload, mode);
+    return handled === "mode-mismatch"
+      ? skipped("the subscription belongs to the other provider mode (test or live)")
+      : processed;
   }
 
   return skipped(`event type ${eventType} is not handled`);
@@ -111,7 +130,7 @@ export async function processRazorpayEvent(payload: RazorpayEventPayload): Promi
 
 async function handleRefundEvent(
   eventType: "refund.processed" | "refund.failed",
-  entity: { id: string; paymentRef?: string; refundId?: string },
+  entity: { id: string; paymentRef?: string; refundId?: string; mode: ProviderMode },
 ): Promise<EventResult> {
   // Match by providerRefundRef, falling back to the refund id we send in notes
   // (covers a crash before providerRefundRef was persisted).
@@ -119,12 +138,13 @@ async function handleRefundEvent(
     where: {
       OR: [{ providerRefundRef: entity.id }, ...(entity.refundId ? [{ id: entity.refundId }] : [])],
     },
-    include: { payment: { select: { providerPaymentRef: true } } },
+    include: { payment: { select: { providerPaymentRef: true, mode: true } } },
   });
   // `notes` is free text on their side; the refund must also be for the
   // payment we hold, or an event for one payment could settle another's refund.
   const samePayment =
-    !entity.paymentRef || refund?.payment.providerPaymentRef === entity.paymentRef;
+    refund?.payment.mode === entity.mode &&
+    (!entity.paymentRef || refund.payment.providerPaymentRef === entity.paymentRef);
   if (!refund || !samePayment) {
     // Dashboard-initiated refunds have no row of ours — kept on the
     // WebhookEvent and flagged for manual reconciliation.
@@ -171,6 +191,7 @@ async function handleRefundEvent(
         },
       })
     : null;
+  let restoredEnrollmentId: string | null = null;
   const restored = await db.$transaction(async (tx) => {
     const failed = await tx.refund.updateMany({
       where: { id: refund.id, status: "PROCESSED" },
@@ -196,10 +217,7 @@ async function handleRefundEvent(
       where: { id: item.id, fulfillmentStatus: "REFUNDED" },
       data: { fulfillmentStatus: "FULFILLED" },
     });
-    await tx.enrollment.updateMany({
-      where: { orderItemId: item.id, status: "REVOKED" },
-      data: { status: "ACTIVE" },
-    });
+    restoredEnrollmentId = await restorePurchaseAccess(tx, item.id);
     await tx.projectInstance.updateMany({
       where: { orderItemId: item.id, status: "REFUNDED" },
       data: { status: "PENDING_KICKOFF" },
@@ -216,6 +234,9 @@ async function handleRefundEvent(
     });
     return true;
   });
+  if (restored && restoredEnrollmentId) {
+    await reissueCourseCredentialAfterRepurchase(restoredEnrollmentId);
+  }
   if (restored) {
     Sentry.captureMessage(
       "razorpay refund failed — fulfillment and ledger restored; the credit note needs manual reconciliation",
@@ -240,14 +261,20 @@ async function handleRefundEvent(
  * events that have used up their attempts (`src/lib/commerce/event-retry.ts`).
  */
 export async function retryFailedRazorpayEvents(now = new Date()) {
+  // Each deployment retries the events of its own provider account.
+  const mode = getPaymentProvider().mode();
+  if (!mode) return { recovered: 0, stillFailing: 0 };
   const candidates = await db.webhookEvent.findMany({
     where: {
       provider: "RAZORPAY",
+      mode,
       signatureValid: true,
       AND: [
         {
           OR: [
             { status: "PROCESSING" },
+            // A null error is matched by name: in SQL, `NOT (error LIKE …)` is unknown for it.
+            { status: "FAILED", error: null },
             { status: "FAILED", NOT: { error: { startsWith: PERMANENT_PREFIX } } },
           ],
         },
@@ -286,6 +313,7 @@ export async function retryFailedRazorpayEvents(now = new Date()) {
     }
     const outcome = await runRazorpayEvent(event.id, parsed.payload, {
       attempts: event.attempts + 1,
+      mode,
     });
     if (outcome.ok) tally.recovered += 1;
     else tally.stillFailing += 1;
@@ -311,11 +339,11 @@ export async function markSkipped(eventId: string, reason: string) {
 export async function runRazorpayEvent(
   eventId: string,
   payload: RazorpayEventPayload,
-  opts: { attempts: number },
+  opts: { attempts: number; mode: ProviderMode },
 ): Promise<{ ok: true } | { ok: false; retryable: boolean }> {
   const eventType = payload.event;
   try {
-    const result = await processRazorpayEvent(payload);
+    const result = await processRazorpayEvent(payload, opts.mode);
     await db.webhookEvent.update({
       where: { id: eventId },
       data: {

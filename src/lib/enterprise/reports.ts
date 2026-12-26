@@ -1,6 +1,7 @@
 import "server-only";
 
 import { db } from "@/lib/db";
+import { isGrantLive } from "@/lib/learning/enrollment";
 import { isStorageConfigured, STORAGE_BUCKETS, uploadBufferAsAsset } from "@/lib/storage";
 
 /** Minimal CSV escaping (quotes, commas, and both line-break characters). */
@@ -14,15 +15,23 @@ export function csvEscape(value: unknown): string {
     : neutralized;
 }
 
+/** A live grant the learner holds in their own right, whatever an employer also pays for. */
+export const personalGrantWhere = {
+  source: { in: ["PURCHASE" as const, "SUBSCRIPTION" as const, "FREE" as const] },
+  revokedAt: null,
+};
+
+/** Grants this organization's licences paid for, directly or through one of its programmes. */
+const fundedGrantWhere = (organizationId: string) => ({ orgLicense: { organizationId } });
+
 /**
- * Learning this organization paid for. A programme also links a course the learner already owned
- * (`fanout.ts`, adopt-don't-duplicate); how they do in something they bought themselves is not
- * their employer's data, so reports leave those rows out.
+ * Learning this organization paid for. A programme or a licence can open a course the learner also
+ * holds themselves; how they do in something they bought is not their employer's data, so reports
+ * leave those rows out.
  */
 export function licenceFundedWhere(organizationId: string) {
   return {
-    source: { in: ["PROGRAM" as const, "ORG_LICENSE" as const] },
-    orgLicense: { organizationId },
+    grants: { some: fundedGrantWhere(organizationId), none: personalGrantWhere },
   };
 }
 
@@ -63,9 +72,10 @@ export async function generateReport(reportExportId: string) {
         include: {
           user: { select: { name: true, email: true } },
           programCohort: { include: { program: { select: { title: true } } } },
-          enrollments: {
-            where: licenceFundedWhere(report.organizationId),
-            include: { course: { select: { title: true } } },
+          enrollmentGrants: {
+            where: { enrollment: licenceFundedWhere(report.organizationId) },
+            distinct: ["enrollmentId"],
+            include: { enrollment: { include: { course: { select: { title: true } } } } },
           },
           projectInstances: {
             include: { project: { select: { title: true } } },
@@ -82,8 +92,8 @@ export async function generateReport(reportExportId: string) {
           pe.status,
           pe.completedAt?.toISOString() ?? "",
           [
-            ...pe.enrollments.map(
-              (e) =>
+            ...pe.enrollmentGrants.map(
+              ({ enrollment: e }) =>
                 `${e.course.title}: ${e.completedAt ? "completed" : `${Math.round(e.progressBps / 100)}%`}`,
             ),
             ...pe.projectInstances.map(
@@ -97,6 +107,11 @@ export async function generateReport(reportExportId: string) {
       const enrollments = await db.enrollment.findMany({
         where: licenceFundedWhere(report.organizationId),
         include: {
+          // Only the organization's own grants: how else a learner has the course is not its business.
+          grants: {
+            where: fundedGrantWhere(report.organizationId),
+            orderBy: { createdAt: "desc" },
+          },
           user: { select: { name: true, email: true } },
           course: { select: { title: true } },
         },
@@ -108,10 +123,14 @@ export async function generateReport(reportExportId: string) {
           e.user.name,
           e.user.email,
           e.course.title,
-          e.source,
+          e.grants[0]?.source ?? "",
           Math.round(e.progressBps / 100),
           e.lastActivityAt?.toISOString() ?? "",
-          e.status,
+          e.completedAt
+            ? "COMPLETED"
+            : e.grants.some((g) => isGrantLive(g))
+              ? "ACTIVE"
+              : "ENDED",
         ]),
       );
     }

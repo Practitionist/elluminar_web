@@ -60,7 +60,10 @@ data. At launch, repeat these steps for a separate production project.
    `SEED_ALLOW_REMOTE_TARGET` names it as `user@host:port/database`, the identity printed in the
    refusal. The host alone is not enough, because every project in the region shares the pooler
    host. A remote database gets reference data unless `SEED_SCOPE=demo` is set explicitly; never set
-   it here. The commercial `SEED_*` values come from Notion (Elluminar / Business Model & Pricing).
+   it here. The commercial `SEED_*` values (two commissions and eight mentor fees, listed in
+   `prisma/seeds/commercial.ts`) come from Notion (Elluminar / Business Model & Pricing). Set
+   `SEED_SELLER_LEGAL_NAME` and `SEED_SELLER_GSTIN` as well once the platform is registered for GST:
+   without them no tax invoice is issued.
 
    ```bash
    SEED_SCOPE=reference \
@@ -198,7 +201,7 @@ moves to every 10 minutes, change `src/lib/observability/cron-monitor.ts` with `
 - `/api/health` answers 200 (point an uptime check at it; 503 means the database did not answer).
 - CI green on the commit being released (typecheck, lint, tests, build).
 - Razorpay **test mode** golden path: cart → checkout → test card → enrolment in `/learn`,
-  ledger rows in `/studio/<slug>/earnings`, invoice number on `/billing`.
+  ledger rows in `/studio/<slug>/earnings`, and an invoice row once the supplier and the buyer's state are known.
 - Refund: request from `/learn/orders` → approve in `/admin/refunds` → status, credit note,
   ledger reversal.
 - Subscription: subscribe with a test mandate → library access; cancel → access holds to
@@ -213,6 +216,7 @@ moves to every 10 minutes, change `src/lib/observability/cron-monitor.ts` with `
 ## Known boundaries
 
 - Payouts are recorded by hand (issue old#14).
-- No invoice PDFs; invoices lack GST fields (issue old#46).
+- No invoice PDFs, and no screen asks the buyer for their state, so no tax invoice is issued yet
+  (issue old#46).
 - No certificate PDFs; the `/verify` page is the credential (issue old#6).
 - No data export or erasure tooling (issue old#24).

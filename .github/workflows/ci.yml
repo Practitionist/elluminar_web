@@ -165,5 +165,21 @@ jobs:
       - name: Migrations match the schema (no drift)
         run: pnpm exec prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code
 
+      # The demo data must load into the current schema. The integration tests empty the tables
+      # afterwards. Deliberately fake rates: real ones are not in git.
+      - name: Demo data loads
+        env:
+          SEED_COMMISSION_BPS: "100"
+          SEED_PRO_COMMISSION_BPS: "100"
+          SEED_MENTOR_FEE_SPRINT_CHECKPOINT_MINOR: "100"
+          SEED_MENTOR_FEE_SPRINT_FINAL_MINOR: "100"
+          SEED_MENTOR_FEE_CAPSTONE_CHECKPOINT_MINOR: "100"
+          SEED_MENTOR_FEE_CAPSTONE_FINAL_MINOR: "100"
+          SEED_MENTOR_FEE_CAPSTONE_DEFENSE_MINOR: "100"
+          SEED_MENTOR_FEE_FLAGSHIP_CHECKPOINT_MINOR: "100"
+          SEED_MENTOR_FEE_FLAGSHIP_FINAL_MINOR: "100"
+          SEED_MENTOR_FEE_FLAGSHIP_DEFENSE_MINOR: "100"
+        run: pnpm db:seed
+
       - name: Integration tests
         run: pnpm test:integration
