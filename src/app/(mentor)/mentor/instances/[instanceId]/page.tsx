@@ -5,6 +5,9 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { requireUser } from "@/lib/auth/session";
 import { db } from "@/lib/db";
+import { formatIstDate, formatIstDateTime } from "@/lib/ist";
+import { workNotOpenReason } from "@/lib/learning/project-runs";
+import { grantedReviewRounds, reviewRounds } from "@/lib/learning/review-rounds";
 import { getSignedReadUrl, isStorageConfigured } from "@/lib/storage";
 import { parseUuidParam } from "@/lib/route-params";
 
@@ -61,6 +64,18 @@ export default async function MentorInstancePage({
   const milestoneById = new Map(instance.project.milestones.map((m) => [m.id, m]));
   const finalized = ["PASSED", "FAILED", "REFUNDED", "WITHDRAWN"].includes(instance.status);
 
+  const notOpen = workNotOpenReason(instance, new Date());
+  const granted = await grantedReviewRounds(
+    db,
+    instance.milestoneSubmissions.map((s) => s.id),
+  );
+  const roundsOf = (milestoneId: string) =>
+    reviewRounds(
+      instance.milestoneSubmissions.filter((s) => s.milestoneId === milestoneId),
+      granted,
+    );
+  const exhausted = instance.project.milestones.filter((m) => roundsOf(m.id).exhausted);
+
   const storageReady = isStorageConfigured();
   // Signed URLs must be resolved before render — JSX callbacks can't await.
   // Bounded by the number of pending reviews, so never an unbounded fan-out.
@@ -98,7 +113,10 @@ export default async function MentorInstancePage({
         <p className="mt-1 text-sm text-muted-foreground">
           Learner: {instance.user.name} · {instance.user.email}
           {instance.dueAt
-            ? ` · due ${instance.dueAt.toLocaleDateString("en-IN", { dateStyle: "medium" })}`
+            ? ` · due ${formatIstDate(instance.dueAt)}`
+            : ""}
+          {instance.mentorKickoffAt
+            ? ` · kickoff ${formatIstDateTime(instance.mentorKickoffAt)}`
             : ""}
         </p>
       </div>
@@ -107,13 +125,14 @@ export default async function MentorInstancePage({
         const submission = review.milestoneSubmission;
         const milestone = submission ? milestoneById.get(submission.milestoneId) : null;
         if (!submission || !milestone) return null;
+        const rounds = roundsOf(milestone.id);
         return (
           <Card key={review.id} className="border-primary/50">
             <CardHeader>
               <CardTitle className="text-base">
                 Awaiting review: {milestone.title}{" "}
                 <span className="font-normal text-muted-foreground">
-                  (attempt {submission.attemptNo})
+                  (attempt {submission.attemptNo} of {rounds.allowed})
                 </span>
               </CardTitle>
             </CardHeader>
@@ -160,14 +179,24 @@ export default async function MentorInstancePage({
                   </div>
                 )}
               </div>
-              <ReviewForm
-                projectReviewId={review.id}
-                criteria={instance.project.rubric.criteria.map((c) => ({
-                  id: c.id,
-                  name: c.name,
-                  weightPct: c.weightBps / 100,
-                }))}
-              />
+              {submission.attemptNo >= rounds.allowed ? (
+                <p className="text-sm">
+                  This is the learner&apos;s last attempt at this milestone. If you request changes,
+                  they can&apos;t hand it in again unless our team allows one more.
+                </p>
+              ) : null}
+              {notOpen ? (
+                <p className="text-sm text-muted-foreground">{notOpen}</p>
+              ) : (
+                <ReviewForm
+                  projectReviewId={review.id}
+                  criteria={instance.project.rubric.criteria.map((c) => ({
+                    id: c.id,
+                    name: c.name,
+                    weightPct: c.weightBps / 100,
+                  }))}
+                />
+              )}
             </CardContent>
           </Card>
         );
@@ -198,8 +227,19 @@ export default async function MentorInstancePage({
           <CardHeader>
             <CardTitle className="text-base">Final verdict</CardTitle>
           </CardHeader>
-          <CardContent>
-            <FinalizeForm projectInstanceId={instance.id} />
+          <CardContent className="space-y-3">
+            {exhausted.length > 0 ? (
+              <p className="text-sm">
+                No attempts left at: {exhausted.map((m) => m.title).join(", ")}. A milestone marked as
+                a checkpoint must be approved before a PASS, so you can record a FAIL, or ask our team
+                to allow one more attempt.
+              </p>
+            ) : null}
+            {notOpen ? (
+              <p className="text-sm text-muted-foreground">{notOpen}</p>
+            ) : (
+              <FinalizeForm projectInstanceId={instance.id} />
+            )}
           </CardContent>
         </Card>
       )}

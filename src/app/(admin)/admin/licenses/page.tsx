@@ -131,6 +131,16 @@ export default async function AdminLicensesPage() {
                       <Pill tone={LICENSE_STATUS_TONE[l.status] ?? "neutral"}>
                         {l.status.toLowerCase()}
                       </Pill>
+                      {[l.activationOverrideReason, l.notes].map((text, i) =>
+                        text ? (
+                          <p
+                            key={i}
+                            className="mt-1 max-w-xs text-xs whitespace-pre-line text-muted-foreground"
+                          >
+                            {text}
+                          </p>
+                        ) : null,
+                      )}
                     </TableCell>
                     <TableCell className="text-right">
                       <LicenseAdminButtons

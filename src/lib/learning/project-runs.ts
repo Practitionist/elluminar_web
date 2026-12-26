@@ -7,6 +7,7 @@ import type {
   ProjectReviewStatus,
   RefundStatus,
 } from "@/generated/prisma/enums";
+import { formatIstDateTime } from "@/lib/ist";
 
 /**
  * The rules of a project run (`ProjectInstance`) that several writers share: which states are live,
@@ -96,6 +97,31 @@ export function isBeforeKickoff(run: RunState, at: Date): boolean {
   if (!run.mentorKickoffAt) return false;
   const since = vacantSince(run);
   return at < run.mentorKickoffAt || (since !== null && since < run.mentorKickoffAt);
+}
+
+/**
+ * Why work on the run cannot be handed in or judged yet, or null. The refund is open until the kickoff
+ * time, so a review before it could be paid for and then refunded. Ask it under the run's lock.
+ */
+export function workNotOpenReason(
+  run: { mentorKickoffAt: Date | null },
+  now: Date,
+): string | null {
+  if (!run.mentorKickoffAt) return "This project opens at the kickoff, which isn't scheduled yet.";
+  if (run.mentorKickoffAt <= now) return null;
+  return `This project opens at ${formatIstDateTime(run.mentorKickoffAt)}, the time of the kickoff.`;
+}
+
+/**
+ * Why a FAIL cannot be given yet, or null. There has to be something to judge: work that was handed
+ * in, or a due date that passed without any.
+ */
+export function failNotAllowedReason(
+  run: { dueAt: Date | null; submissions: number },
+  now: Date,
+): string | null {
+  if (run.submissions > 0 || (run.dueAt !== null && run.dueAt <= now)) return null;
+  return `Nothing has been handed in yet. You can record a FAIL once there is work to judge${run.dueAt ? `, or after the due date, ${formatIstDateTime(run.dueAt)}` : ""}.`;
 }
 
 export type ProjectRefundOption = "PRE_KICKOFF" | "MENTOR_UNAVAILABLE";

@@ -6,8 +6,14 @@ import {
   isProjectComingSoon,
   PROJECT_COMING_SOON_MESSAGE,
 } from "@/lib/commerce/project-availability";
+import {
+  PROJECT_COUPON_REFUSED,
+  PROJECT_PRICE_REFUSED,
+  projectNetBlocker,
+} from "@/lib/commerce/project-price-floor";
 import { couponUsedByOrderWhere } from "@/lib/commerce/reservations";
 import { computeCartTotals, type CouponInput, type PricedLineInput } from "@/lib/commerce/totals";
+import { taxFromInclusive } from "@/lib/money";
 import {
   learnerEntitlementsFromPlan,
   type LearnerEntitlements,
@@ -108,13 +114,14 @@ export async function assertPurchasable(target: {
   } else if (target.projectId) {
     const project = await db.project.findUnique({
       where: { id: target.projectId },
-      select: { ...select, tier: true, defenseRequired: true },
+      select: { ...select, id: true, tier: true, defenseRequired: true },
     });
     if (!project || !isPurchasable(project)) return "That project isn't available.";
     if (isProjectComingSoon(project)) return PROJECT_COMING_SOON_MESSAGE;
-    if (!(await findProjectPrice(target.projectId, target.mentorLevel ?? null))) {
-      return NO_PROJECT_PRICE;
-    }
+    const price = await findProjectPrice(target.projectId, target.mentorLevel ?? null);
+    if (!price) return NO_PROJECT_PRICE;
+    const { taxableMinor } = taxFromInclusive(price.amountMinor, await getGstRateBps());
+    if (await projectNetBlocker(db, project, taxableMinor)) return PROJECT_PRICE_REFUSED;
   }
   return null;
 }
@@ -297,7 +304,29 @@ export async function resolveCartPricing(
   const entitlements = await getActiveLearnerEntitlements(opts.userId);
   const settings = await getPlatformSettings();
   const gstRateBps = settings.gstRateBps;
-  const totals = computeCartTotals({ lines: resolved, entitlements, coupon, gstRateBps });
+  const quote = (lines: ResolvedLine[]) =>
+    computeCartTotals({ lines, entitlements, coupon, gstRateBps });
+  let totals = quote(resolved);
+
+  // Judged on what is really paid, so a discount cannot take a project below its reviews' cost.
+  const refused = new Set<string>();
+  for (const line of totals.lines) {
+    const project = items.find((i) => i.id === line.cartItemId)?.project;
+    if (line.itemType !== "PROJECT" || !project) continue;
+    if (!(await projectNetBlocker(db, project, line.taxableMinor))) continue;
+    refused.add(line.cartItemId);
+    const withoutCoupon = taxFromInclusive(line.netMinor + line.couponDiscountMinor, gstRateBps);
+    const couponIsWhy =
+      line.couponDiscountMinor > 0n &&
+      !(await projectNetBlocker(db, project, withoutCoupon.taxableMinor));
+    unavailable.push({
+      cartItemId: line.cartItemId,
+      title: project.title,
+      reason: couponIsWhy ? PROJECT_COUPON_REFUSED : PROJECT_PRICE_REFUSED,
+    });
+  }
+  // Checkout refuses while anything is unavailable; the totals are of what is left.
+  if (refused.size > 0) totals = quote(resolved.filter((l) => !refused.has(l.cartItemId)));
 
   const lineMeta = new Map(resolved.map((r) => [r.cartItemId, r]));
   return {

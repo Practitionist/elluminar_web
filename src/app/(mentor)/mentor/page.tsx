@@ -4,6 +4,7 @@ import { Pill } from "@/components/shared";
 import { requireUser } from "@/lib/auth/session";
 import { ledgerAccountBalances } from "@/lib/commerce/ledger";
 import { db } from "@/lib/db";
+import { formatIstDateTime } from "@/lib/ist";
 import { isUnfinishedRun } from "@/lib/learning/project-runs";
 import { formatMoney } from "@/lib/money";
 
@@ -144,10 +145,7 @@ export default async function MentorDashboardPage() {
                   </div>
                   <Pill tone={overdue ? "destructive" : "distinction"}>
                     {r.turnaroundTargetAt
-                      ? `⏱ ${r.turnaroundTargetAt.toLocaleString("en-IN", {
-                          dateStyle: "medium",
-                          timeStyle: "short",
-                        })}`
+                      ? `⏱ ${formatIstDateTime(r.turnaroundTargetAt)}`
                       : "no target date"}
                   </Pill>
                 </Link>

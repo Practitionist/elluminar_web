@@ -6,13 +6,17 @@ import { Pill, type PillTone } from "@/components/shared";
 import { requireUser } from "@/lib/auth/session";
 import { PROJECT_REFUND_SHORT } from "@/lib/commerce/refund-terms";
 import { db } from "@/lib/db";
+import { formatIstDate, formatIstDateTime } from "@/lib/ist";
 import { vacancyOptionText } from "@/lib/learning/mentor-assignments";
 import {
   hasOpenRefund,
   isBeforeKickoff,
   projectRefundOption,
+  isStartedRun,
   vacantSince,
+  workNotOpenReason,
 } from "@/lib/learning/project-runs";
+import { grantedReviewRounds, reviewRounds } from "@/lib/learning/review-rounds";
 import { isStorageConfigured } from "@/lib/storage";
 import { parseUuidParam } from "@/lib/route-params";
 
@@ -98,10 +102,12 @@ export default async function ProjectWorkspacePage({
   const paidItem =
     instance.orderItem && instance.orderItem.totalMinor > 0n ? instance.orderItem : null;
   const refundOption = paidItem ? projectRefundOption(instance, now) : null;
+  // The same rule `submitMilestone` applies.
+  const notOpen = isStartedRun(instance.status) ? workNotOpenReason(instance, now) : null;
   const statusHint =
     since && instance.status === "IN_REVIEW"
       ? "Your latest submission is waiting for a new mentor."
-      : STATUS_HINT[instance.status];
+      : (notOpen ?? STATUS_HINT[instance.status]);
   const refundOpen = paidItem ? await hasOpenRefund(db, paidItem.id) : false;
   const submissionsByMilestone = new Map<string, typeof instance.milestoneSubmissions>();
   for (const s of instance.milestoneSubmissions) {
@@ -109,7 +115,12 @@ export default async function ProjectWorkspacePage({
     list.push(s);
     submissionsByMilestone.set(s.milestoneId, list);
   }
-  const canSubmit = ["IN_PROGRESS", "CHANGES_REQUESTED"].includes(instance.status) && !refundOpen;
+  const canSubmit =
+    ["IN_PROGRESS", "CHANGES_REQUESTED"].includes(instance.status) && !refundOpen && !notOpen;
+  const granted = await grantedReviewRounds(
+    db,
+    instance.milestoneSubmissions.map((s) => s.id),
+  );
 
   const storageReady = isStorageConfigured();
 
@@ -137,7 +148,7 @@ export default async function ProjectWorkspacePage({
             {instance.project.organization.displayName}
             {mentor ? ` · mentor: ${mentor.user.name} (${mentor.level.toLowerCase()})` : ""}
             {instance.mentorKickoffAt
-              ? ` · kickoff ${instance.mentorKickoffAt.toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}`
+              ? ` · kickoff ${formatIstDateTime(instance.mentorKickoffAt)}`
               : ""}
           </p>
           {statusHint ? <p className="mt-3 text-sm font-semibold">{statusHint}</p> : null}
@@ -145,8 +156,10 @@ export default async function ProjectWorkspacePage({
             <div className="border-border bg-muted/30 mt-3 rounded-2xl border p-4 text-sm">
               <p className="font-bold">Your mentor is no longer available</p>
               <p className="text-muted-foreground mt-1">
-                We&apos;re finding a new one. You can keep handing in work, and your due date will
-                move by the days you wait.{" "}
+                We&apos;re finding a new one.{" "}
+                {notOpen
+                  ? "Your due date will move by the days you wait."
+                  : "You can keep handing in work, and your due date will move by the days you wait."}{" "}
                 {vacancyOptionText({
                   paid: paidItem !== null,
                   beforeKickoff: isBeforeKickoff(instance, now),
@@ -184,6 +197,7 @@ export default async function ProjectWorkspacePage({
           {instance.project.milestones.map((m, i) => {
             const subs = submissionsByMilestone.get(m.id) ?? [];
             const latest = subs[0];
+            const rounds = reviewRounds(subs, granted);
             return (
               <div key={m.id} className="border-border bg-card rounded-2xl border p-5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -204,8 +218,7 @@ export default async function ProjectWorkspacePage({
                   <div className="text-muted-foreground mt-3 space-y-1 text-xs">
                     {subs.map((s) => (
                       <p key={s.id}>
-                        Attempt {s.attemptNo} ·{" "}
-                        {s.submittedAt.toLocaleDateString("en-IN", { dateStyle: "medium" })} ·{" "}
+                        Attempt {s.attemptNo} of {rounds.allowed} · {formatIstDate(s.submittedAt)} ·{" "}
                         {s.status.toLowerCase().replace(/_/g, " ")}
                         {s.repoUrl ? (
                           <>
@@ -224,8 +237,18 @@ export default async function ProjectWorkspacePage({
                     ))}
                   </div>
                 )}
-                {canSubmit && latest?.status !== "APPROVED" && (
-                  <div className="mt-3">
+                {rounds.exhausted && !refundOpen && isStartedRun(instance.status) && (
+                  <p className="mt-3 text-sm">
+                    You&apos;ve used all {rounds.allowed} attempts at this milestone, so it can&apos;t
+                    be handed in again. Your mentor gives the final verdict next. If you think you
+                    need one more attempt, contact support.
+                  </p>
+                )}
+                {canSubmit && latest?.status !== "APPROVED" && rounds.used < rounds.allowed && (
+                  <div className="mt-3 space-y-2">
+                    <p className="text-muted-foreground text-xs">
+                      This will be attempt {rounds.used + 1} of {rounds.allowed}.
+                    </p>
                     <MilestoneSubmitForm
                       projectInstanceId={instance.id}
                       milestoneId={m.id}

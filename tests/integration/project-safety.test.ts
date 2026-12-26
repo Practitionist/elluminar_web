@@ -1,9 +1,11 @@
+import * as Sentry from "@sentry/nextjs";
 import { describe, expect, it } from "vitest";
 
 import { addToCart } from "@/actions/cart";
 import { createCheckout } from "@/actions/checkout";
 import {
   assignMentorToInstance,
+  grantReviewRound,
   markMentorUnavailable,
   replaceMentor,
   vetMentor,
@@ -16,10 +18,12 @@ import {
   reviewMilestoneSubmission,
   submitMilestone,
 } from "@/actions/project-work";
+import { setProjectPrice } from "@/actions/projects";
 import { decideRefund, requestRefund } from "@/actions/refunds";
 import type { Prisma } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
 import { runDailyMaintenance } from "@/lib/maintenance";
+import { resetThrottleForTests } from "@/lib/observability/throttled-capture";
 
 import { deliverWebhook } from "./support/checkout";
 import {
@@ -239,7 +243,11 @@ describe("a project that needs a live defense", () => {
       programCohortId: cohort.id,
       seatIds: [seat.id],
     });
-    expect(enrolled?.data).toEqual({ enrolled: 1, comingSoon: [project.title] });
+    expect(enrolled?.data).toEqual({
+      enrolled: 1,
+      comingSoon: [project.title],
+      runsUsedUp: [],
+    });
     expect(await db.enrollment.count({ where: { userId: learner.id } })).toBe(1);
     expect(await db.projectInstance.count({ where: { userId: learner.id } })).toBe(0);
   });
@@ -261,6 +269,88 @@ describe("a mentor level without a price", () => {
     await db.cartItem.updateMany({ data: { mentorLevel: null } });
     const bought = await createCheckout({ billingStateCode: TEST_SETTINGS.sellerStateCode });
     expect(bought?.serverError).toBeUndefined();
+  });
+});
+
+describe("a price below what the project's reviews can cost", () => {
+  // One milestone, two attempts at it and the final verdict.
+  const BUDGET = TEST_FEES.checkpointFeeMinor * 2n + TEST_FEES.finalFeeMinor;
+  const gross = (net: bigint) => (net * BigInt(10_000 + TEST_SETTINGS.gstRateBps)) / 10_000n;
+  const TOO_LOW = "can't be bought at this price";
+
+  async function priced(amountMinor: bigint) {
+    const project = await onSale({ tier: "SPRINT" });
+    await db.price.updateMany({ where: { projectId: project.id }, data: { amountMinor } });
+    return project;
+  }
+  async function holding(projectId: string) {
+    const buyer = await createUser();
+    await db.cart.create({
+      data: { userId: buyer.id, items: { create: { itemType: "PROJECT", projectId } } },
+    });
+    actAs(buyer);
+    return buyer;
+  }
+  const checkout = (couponCode?: string) =>
+    createCheckout({ couponCode, billingStateCode: TEST_SETTINGS.sellerStateCode });
+
+  it("is refused at the cart and at checkout; one paisa of net makes the difference", async () => {
+    const enough = await priced(gross(BUDGET));
+    await holding(enough.id);
+    expect((await checkout())?.serverError).toBeUndefined();
+
+    const low = await priced(gross(BUDGET) - 2n);
+    await holding(low.id);
+    expect((await addToCart({ itemType: "PROJECT", projectId: low.id }))?.serverError).toContain(
+      TOO_LOW,
+    );
+    expect((await checkout())?.serverError).toContain(TOO_LOW);
+    expect(await db.order.count()).toBe(1);
+  });
+
+  it("counts discounts, so a coupon cannot take it there", async () => {
+    await db.coupon.create({
+      data: { code: "FREE100", name: "All off", discountType: "PERCENT", percentBps: 10_000 },
+    });
+    const project = await onSale({ tier: "SPRINT" });
+    await holding(project.id);
+    expect((await checkout("FREE100"))?.serverError).toContain("with that coupon");
+    expect(await db.order.count()).toBe(0);
+    expect((await checkout())?.serverError).toBeUndefined();
+  });
+
+  it("is refused, and staff are told, when a fee rate is missing", async () => {
+    resetThrottleForTests();
+    const project = await onSale({ tier: "SPRINT" });
+    await db.mentorFeeRate.deleteMany({ where: { reviewKind: "MENTOR_FINAL" } });
+    await holding(project.id);
+    expect((await checkout())?.serverError).toContain(TOO_LOW);
+    expect(Sentry.captureException).toHaveBeenCalledWith(
+      expect.objectContaining({ name: "MentorFeeRateMissingError" }),
+      expect.objectContaining({ tags: expect.objectContaining({ area: "pricing" }) }),
+    );
+  });
+
+  it("cannot be set in the studio, and the message names no fee", async () => {
+    const project = await onSale({ tier: "SPRINT" });
+    const { memberships, slug } = await db.organization.findUniqueOrThrow({
+      where: { id: project.organizationId },
+      include: {
+        memberships: { include: { user: { select: { id: true, email: true, name: true } } } },
+      },
+    });
+    actAs(memberships[0]!.user);
+    const set = (amountRupees: number) =>
+      setProjectPrice({ tenantSlug: slug, projectId: project.id, amountRupees });
+    for (const rupees of [0, 1]) {
+      const refused = (await set(rupees))?.serverError;
+      expect(refused).toContain("too low for this project");
+      expect(refused).not.toMatch(/\d/);
+    }
+    expect((await db.price.findFirstOrThrow({ where: { projectId: project.id } })).amountMinor).toBe(
+      118_000n,
+    );
+    expect((await set(1_000))?.serverError).toBeUndefined();
   });
 });
 
@@ -646,6 +736,13 @@ describe("milestones and the final verdict", () => {
     await attempt(2, "CHANGES_REQUESTED");
     expect((await verdict(ctx, "PASS"))?.serverError).toContain("latest attempt");
 
+    // Both attempts are used, so staff allow one more.
+    actAs(ctx.admin);
+    const granted = await grantReviewRound({
+      projectInstanceId: ctx.instance.id,
+      milestoneId: ctx.milestone.id,
+    });
+    expect(granted?.serverError).toBeUndefined();
     expect((await submit(ctx))?.serverError).toBeUndefined();
     expect((await verdict(ctx, "PASS"))?.serverError).toContain("still waiting");
     await review(ctx, "APPROVED");
@@ -660,6 +757,125 @@ describe("milestones and the final verdict", () => {
     expect((await reload(ctx.instance.id)).status).toBe("FAILED");
     expect(await openReviews(ctx.instance.id)).toBe(0);
     expect(await db.ledgerTransaction.count({ where: { kind: "MENTOR_FEE" } })).toBe(1);
+  });
+
+  it("nothing is handed in, reviewed or decided before the kickoff time", async () => {
+    const ctx = await startedRun();
+    await submit(ctx);
+    const open = await db.projectReview.findFirstOrThrow({
+      where: { projectInstanceId: ctx.instance.id },
+    });
+    const kickoff = (mentorKickoffAt: Date | null, status?: "IN_PROGRESS") =>
+      db.projectInstance.update({
+        where: { id: ctx.instance.id },
+        data: { mentorKickoffAt, status },
+      });
+    const reviewIt = () => {
+      actAs(ctx.mentor);
+      return reviewMilestoneSubmission({
+        projectReviewId: open.id,
+        decision: "APPROVED",
+        summary: "Read it end to end against the rubric.",
+      });
+    };
+    await kickoff(daysAhead(1));
+    expect((await reviewIt())?.serverError).toMatch(/opens at .* IST/);
+    expect((await verdict(ctx, "PASS"))?.serverError).toMatch(/opens at .* IST/);
+    expect((await verdict(ctx, "FAIL"))?.serverError).toMatch(/opens at .* IST/);
+    await kickoff(daysAhead(1), "IN_PROGRESS");
+    expect((await submit(ctx))?.serverError).toMatch(/opens at .* IST/);
+    await kickoff(null);
+    expect((await submit(ctx))?.serverError).toContain("isn't scheduled yet");
+    expect(await db.milestoneSubmission.count()).toBe(1);
+    expect(await db.ledgerTransaction.count({ where: { kind: "MENTOR_FEE" } })).toBe(0);
+
+    await kickoff(daysAgo(1));
+    expect((await reviewIt())?.serverError).toBeUndefined();
+  });
+
+  it("a FAIL needs work to judge or a due date that passed", async () => {
+    const ctx = await startedRun();
+    expect((await verdict(ctx, "FAIL"))?.serverError).toContain("Nothing has been handed in yet");
+    expect((await reload(ctx.instance.id)).status).toBe("IN_PROGRESS");
+    await db.projectInstance.update({
+      where: { id: ctx.instance.id },
+      data: { dueAt: daysAgo(1) },
+    });
+    expect((await verdict(ctx, "FAIL"))?.serverError).toBeUndefined();
+  });
+
+  it("paid reviews stop after two attempts until staff allow one more, also with a new mentor", async () => {
+    const ctx = await startedRun();
+    await checkpoint(ctx);
+    const grant = () => {
+      actAs(ctx.admin);
+      return grantReviewRound({
+        projectInstanceId: ctx.instance.id,
+        milestoneId: ctx.milestone.id,
+      });
+    };
+    await submit(ctx);
+    await review(ctx, "CHANGES_REQUESTED");
+    expect((await grant())?.serverError).toContain("still has a review left");
+    await submit(ctx);
+
+    const next = await newMentor();
+    actAs(ctx.admin);
+    const replaced = await replaceMentor({
+      projectInstanceId: ctx.instance.id,
+      mentorProfileId: next.profile.id,
+      reason: "UNAVAILABLE",
+    });
+    expect(replaced?.serverError).toBeUndefined();
+    const second = { ...ctx, mentor: next.user };
+    await review(second, "CHANGES_REQUESTED");
+    expect((await submit(ctx))?.serverError).toContain("used all 2 attempts");
+
+    // Two admins at once allow one attempt, not two.
+    const grants = await Promise.all([grant(), grant()]);
+    expect(grants.filter((g) => g?.serverError)).toHaveLength(1);
+    const [entry, ...others] = await db.auditLog.findMany({
+      where: { action: "project.review_round.granted" },
+      include: { changes: true },
+    });
+    expect(others).toEqual([]);
+    expect(entry!.changes).toContainEqual(
+      expect.objectContaining({ field: "attemptsAllowed", before: "2", after: "3" }),
+    );
+    expect(
+      await db.notification.count({
+        where: { userId: ctx.learner.id, title: "You have one more attempt" },
+      }),
+    ).toBe(1);
+
+    expect((await submit(ctx))?.serverError).toBeUndefined();
+    await review(second, "CHANGES_REQUESTED");
+    expect((await submit(ctx))?.serverError).toContain("used all 3 attempts");
+    // The run is not stuck: the mentor can still decide it.
+    expect((await verdict(second, "PASS"))?.serverError).toContain("latest attempt");
+    expect((await verdict(second, "FAIL"))?.serverError).toBeUndefined();
+    expect(await db.ledgerTransaction.count({ where: { kind: "MENTOR_FEE" } })).toBe(4);
+  });
+
+  it("a PASS whose credential could not be issued gets it from the daily job, once", async () => {
+    const ctx = await startedRun({ status: "PASSED", completedAt: daysAgo(3) });
+    const first = await runDailyMaintenance();
+    expect(first.failedSteps).toEqual([]);
+    expect(first.results).toMatchObject({
+      projectCredentialsIssued: 1,
+      projectCredentialsFailing: 0,
+    });
+    expect((await runDailyMaintenance()).results.projectCredentialsIssued).toBe(0);
+    const issued = { projectInstanceId: ctx.instance.id };
+    expect(await db.credential.count({ where: issued })).toBe(1);
+
+    // One a person revoked is not brought back.
+    await db.credential.updateMany({
+      where: issued,
+      data: { revokedAt: new Date(), revokeReason: "Plagiarism" },
+    });
+    await runDailyMaintenance();
+    expect(await db.credential.count({ where: issued })).toBe(1);
   });
 
   it("a missing final score is refused, not read as zero", async () => {
@@ -677,7 +893,7 @@ describe("milestones and the final verdict", () => {
   it.each(["PASS", "FAIL"] as const)(
     "work handed in at the same moment as a %s leaves no review waiting on a finished run",
     async (decision) => {
-      const ctx = await startedRun();
+      const ctx = await startedRun({ dueAt: daysAgo(1) });
       const submitting = submit(ctx);
       await new Promise((resolve) => setTimeout(resolve, 5));
       const deciding = verdict(ctx, decision);

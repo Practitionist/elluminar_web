@@ -33,7 +33,7 @@ A mentor earned a percentage of the sale, once, when a project passed. That had 
 
 ## Consequences
 
-- Each review costs the platform money before any margin, so many resubmissions on one project are visible as cost.
+- Each review costs the platform money before any margin, so many resubmissions on one project are visible as cost. Since 2026-12-26 the number of reviews included per milestone is limited, and a project is not sold below what they can cost ([Commerce and ledger](../start-here/04-commerce-and-ledger.md)).
 - `mentorAttributableBps`, `defaultMentorPayoutBps` and the per-mentor and per-assignment payout shares are gone.
 - A refund never claws a fee back. Since 2026-12-26 a project can also be refunded after its kickoff, once it has gone 7 days without a mentor; fees earned before that stay paid, at the platform's cost ([Commerce and ledger](../start-here/04-commerce-and-ledger.md)).
 

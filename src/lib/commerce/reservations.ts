@@ -49,14 +49,39 @@ export async function lockCohortSeats(
   return { ...cohort, taken: row?.taken ?? 0 };
 }
 
+/** Unpaid orders still inside their hold. */
+function openOrderWhere(now = new Date()) {
+  return {
+    status: "PENDING_PAYMENT",
+    expiresAt: { gt: now },
+  } satisfies Prisma.OrderWhereInput;
+}
+
 /** Orders that use up a coupon: paid ones, and unpaid ones still inside their hold. */
 export function couponUsedByOrderWhere(now = new Date()): Prisma.OrderWhereInput {
   return {
     OR: [
       { status: { in: ["PAID", "PARTIALLY_REFUNDED"] } },
-      { status: "PENDING_PAYMENT", expiresAt: { gt: now } },
+      openOrderWhere(now),
     ],
   };
+}
+
+/**
+ * Whether this person has another unpaid order open that uses the coupon. One at a time, whatever the
+ * coupon's cap per person: the provider can still capture an order after its hold ends, so every order
+ * opened is a use that may arrive late. Read it under the coupon's lock.
+ */
+export async function hasOpenCouponOrder(tx: Tx, couponId: string, userId: string) {
+  const open = await tx.couponRedemption.count({
+    where: { couponId, userId, order: openOrderWhere() },
+  });
+  return open > 0;
+}
+
+/** The same for a cohort with a limited number of seats. Read it under the cohort's lock. */
+export async function hasOpenCohortOrder(tx: Tx, cohortId: string, userId: string) {
+  return (await tx.orderItem.count({ where: { cohortId, order: { userId, ...openOrderWhere() } } })) > 0;
 }
 
 export type CouponUsage = {

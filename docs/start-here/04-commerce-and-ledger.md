@@ -36,6 +36,9 @@ Every number in the worked example below is invented for illustration.
 | Mentor fee per completed review | `src/lib/commerce/mentor-fees.ts` |
 | Which projects can be bought yet | `src/lib/commerce/project-availability.ts` |
 | Project runs: refund rule, vacancies, locks | `src/lib/learning/project-runs.ts` |
+| Reviews included per milestone, and one more allowed by staff | `src/lib/learning/review-rounds.ts` |
+| The lowest price of a project | `src/lib/commerce/project-price-floor.ts` |
+| When a course can be refunded | `src/lib/commerce/course-refund.ts` |
 | Assigning, replacing and taking off a mentor | `src/actions/mentor.ts`, `src/lib/learning/mentor-assignments.ts` |
 | Payouts (manual) | `src/actions/ops.ts` |
 
@@ -63,7 +66,7 @@ values themselves are kept in Notion (Elluminar / Business Model & Pricing).
   row is missing, so a money path never guesses a rate. Today the code reads `gstRateBps`,
   `defaultCommissionBps` and the registration; the Pro commission, the tax-inclusive flag, the
   default refund window and the consumption cap are stored but no code reads them yet (the 30
-  percent course consumption rule in `requestRefund` is written into the action).
+  percent course consumption rule is written into `courseRefundBlocker`).
 - `ProjectTierSetting` is one row per project tier: the review SLA.
 - `MentorFeeRate` is one row per tier and review kind: what a mentor earns for one completed review.
 
@@ -222,7 +225,7 @@ row:
 - *Webhook:* verify the signature over the raw body; on `order.paid` or `payment.captured`, find
   the Payment by the entity's `order_id` and fulfil. A provider order we never created (for
   example a subscription charge) has no Payment row and is recorded as skipped. That is different
-  from a capture on one of our orders that cannot be applied, which is an orphan (step 3 below),
+  from a capture on one of our orders that cannot be applied, which is an orphan (step 4 below),
   never skipped.
 
 **Fulfilment transaction, in order:**
@@ -230,18 +233,20 @@ row:
 1. Load Payment and Order. The paid amount must equal `Payment.amountMinor` and
    `Order.totalMinor`, same currency. A mismatch writes nothing and alerts
    (`PaymentMismatchError`).
-2. `UPDATE Order SET status = 'PAID' WHERE id = ? AND status IN ('PENDING_PAYMENT', 'FAILED',
+2. Lock the order. If it had expired and its buyer has since used the coupon as often as they may, hold
+   the payment for a refund instead (below) and stop.
+3. `UPDATE Order SET status = 'PAID' WHERE id = ? AND status IN ('PENDING_PAYMENT', 'FAILED',
    'EXPIRED')`. FAILED and EXPIRED are allowed because Razorpay can still capture on an order we
    gave up on, and the customer has paid.
-3. If no row changed: a Payment already captured with the same provider payment reference means
+4. If no row changed: a Payment already captured with the same provider payment reference means
    "already fulfilled", return success. Anything else is an orphan capture: record it, alert,
    and route it to refund.
-4. Mark the Payment captured with its provider payment reference.
-5. For each item, move `fulfillmentStatus` from PENDING to FULFILLED by compare-and-swap, grant
+5. Mark the Payment captured with its provider payment reference, and lock the cohorts in id order.
+6. For each item, move `fulfillmentStatus` from PENDING to FULFILLED by compare-and-swap, grant
    access (`grantCourseAccess`) or create the project run, and post the SALE entries.
-6. Issue the invoice if it can be, convert the cart, create the notification. Send email after commit.
+7. Issue the invoice if it can be, convert the cart, create the notification. Send email after commit.
 
-The row lock taken by step 2 decides between the webhook and the browser: the second caller
+The order's row lock decides between the webhook and the browser: the second caller
 waits, sees the status has changed and gets zero rows. Both return success.
 
 **Projects that cannot be bought yet.** A project that needs a live defense (`hasDefense`: every
@@ -257,6 +262,22 @@ A project is priced at exactly the mentor level chosen. A level without an activ
 the cart and at checkout, never charged at the base price. A cart that already holds a project of either
 kind cannot check out until it is removed.
 
+**The lowest price of a project.** The mentor is paid per review whatever the learner paid, so a project
+line is refused when its net amount (after every discount, without GST) is below the most its mentor can
+earn within the price: milestones x allowed attempts x checkpoint fee, plus the final fee, plus the defense
+fee if there is one. Every milestone counts, because handing in any of them opens a paid review.
+`projectNetBlocker` decides when the seller sets a price, when the project is added to the cart, at
+checkout and in the credit pool. So a free project and a coupon that takes a project to zero are refused;
+courses are not affected. A missing fee rate refuses the sale and is reported to Sentry. Neither the
+seller nor the buyer is told an amount.
+
+**When work starts, and how many reviews are included.** Handing in work, reviewing it and giving a verdict
+all wait for the kickoff time, the moment the free refund ends, so no fee can be earned on a project that
+is then refunded for free. A FAIL also needs something handed in, or a due date that passed. A learner has
+two attempts per milestone (`REVIEW_ATTEMPTS_PER_MILESTONE`), counted on the run, so a new mentor does not
+start the count again. When the last one is sent back, staff can allow one more on the admin projects page
+(`grantReviewRound`); the audit row is the grant. Otherwise the mentor ends the run with a FAIL.
+
 **When a project can be refunded.** `projectRefundOption` decides, for the learner's button, for
 `requestRefund` and again at approval:
 
@@ -270,6 +291,10 @@ be handed in or reviewed and no verdict given. The refund is the full item; fees
 earned stay paid, at the platform's cost. The run becomes REFUNDED and its open reviews and calls are
 cancelled. A run with nothing paid for it (a licence, a programme, a staff grant) has no refund: staff
 withdraw it after the same 7 days (`withdrawInstance`).
+
+**When a course can be refunded.** `courseRefundBlocker` decides, when the learner asks and again at
+approval as of the moment they asked: inside the window, at most 30 percent of the lessons completed, the
+course not completed, and a cohort not started.
 
 **Refunds.** Whole items only. `requestRefund` always asks for the item's full `totalMinor`, and
 a partial unique index (`refunds_open_per_order_item_key`) allows one refund per order item in
@@ -290,7 +315,8 @@ refund's amount is not the item's total, `finalizeRefund` throws instead of post
 reversal.
 
 **Subscriptions.** Confirmation looks the row up by provider subscription reference, checks the
-user, and moves `INCOMPLETE -> ACTIVE` using the period Razorpay reports. Charge events never
+user, and moves `INCOMPLETE -> ACTIVE` using the period Razorpay reports, once Razorpay says `active`. An
+`authenticated` mandate has charged nothing, so it opens nothing. Charge events never
 revive a cancelled or expired subscription; the money is still recorded (a CAPTURED `Payment`
 plus a SUBSCRIPTION_SALE posting) and an alert asks for a manual refund. A redelivered charge is
 absorbed by the unique `(provider, providerPaymentRef)`. Entitlement requires
@@ -298,9 +324,10 @@ absorbed by the unique `(provider, providerPaymentRef)`. Entitlement requires
 
 Razorpay plan ids live in `PlanProviderRef`, one row per plan, provider, mode, interval and
 currency (unique on all five). `subscribe` reads the mode from the key id (`rzp_test_` or
-`rzp_live_`, `razorpayMode`), looks the row up, and on a miss creates the plan at Razorpay and
-inserts the row with `skipDuplicates`, so two first subscribers converge on the stored id. A
-test-mode plan id is therefore never sent to the live API.
+`rzp_live_`, `razorpayMode`), and `razorpayPlanFor` looks the row up, asks Razorpay what that plan
+charges, and uses it only if that is today's price. Otherwise it creates a new plan and stores its id. A
+plan at Razorpay cannot be changed, so earlier subscribers keep the price they agreed to. A test-mode plan
+id is never sent to the live API.
 
 **Coupons.** A coupon's scope is its `CouponScopeItem` rows, each of one kind (ITEM_TYPE,
 COURSE, PROJECT, PLAN, ORGANIZATION; a CHECK makes exactly the matching column non-null).
@@ -313,10 +340,16 @@ filter, and its scope rows can only narrow, never widen it.
 and creates the order in one transaction (`src/lib/commerce/reservations.ts`). An order counts against
 both for 30 minutes (`Order.expiresAt`), so opening many checkouts multiplies neither, and two people
 cannot both take the last seat. Expiry frees the hold without a job; a refunded seat is free at once.
-A person's own hold does not block them for a seat. For a coupon it does, so paying again for the same
-cart returns the same order. A coupon that cannot be applied stops the checkout instead of charging the
-full price. An order paid after its hold expired is honoured, because the money has arrived, and
-reported if that oversells.
+A person has at most one unpaid order open per coupon and per cohort with limited seats, and paying again
+for the same cart returns that order. A coupon that cannot be applied stops the checkout instead of
+charging the full price.
+
+An order paid after its hold expired is honoured, because the money has arrived, and reported if that
+oversells. One person takes one seat however many orders they pay, so that costs at most a seat. A coupon
+is different: someone could open discounted checkouts one after another, let each expire and pay them all.
+So a late payment whose buyer has already used the coupon as often as they may grants nothing. It is held
+(`holdForRefund`): the learner is told, staff are alerted, and a refund of the whole payment waits on the
+admin refunds page. It can be approved but not rejected, and reverses no sale, because there was none.
 
 **Payouts, credit pools and licences.** `recordPayout` (`src/actions/ops.ts`) pays only an
 EARNINGS_PAYABLE account of an organisation or mentor. It locks the account row, sums its
@@ -327,18 +360,29 @@ cannot be recorded twice.
 `redeemFromCreditPool` locks the licence row and compares the current catalogue price with what is left:
 **captured payments for the licence, plus an allowance staff set with a reason, less what was spent**.
 The contract value the buyer typed is never spendable. It then creates the consumption, grants the course
-or starts the project run, and posts the redemption so the seller earns what a retail sale would pay.
+or starts the project run, and posts the redemption so the seller earns what a retail sale would pay. An
+item with no price is refused, as at checkout.
 
 A licence activates in one of two ways. Staff confirm what the contract is worth
 (`confirmLicenseValue`), and `recordLicensePayment` activates it once the captured payments reach that
 value; a part payment does not. Or staff activate it early with a reason (`activateLicense`), which is
-kept on the licence and in the audit log. Both need an approved organisation. A manual licence payment
+kept on the licence; the audit log is permanent, so it says only where the words are. Both need an approved organisation. A manual licence payment
 requires a reference, so a double submit is rejected by the unique index, and is refused on a CANCELLED
 or EXPIRED licence. Seats enrol into a programme cohort only when they sit on an active PROGRAM licence
-for that programme, and within the cohort's capacity, counted under its row lock (`bulkEnrollSeats`).
+for that programme, and within the cohort's capacity, counted under its row lock (`bulkEnrollSeats`). The
+programme's items cannot change from the moment staff confirm the licence's value.
+
+**What one seat pays for.** One enrolment in the programme. A seat already in another cohort is refused;
+`moveSeatToCohort` moves the enrolment, and its project runs and progress go with it. A licence of N seats
+pays for at most N mentored runs of each project, counted under the licence's lock: a withdrawn run counts
+if a mentor was on it at the kickoff time, because it cost fees from then on, and one withdrawn earlier
+gives its place back. So revoking a seat and giving it back, or passing it on, starts no extra run; the
+learner gets the courses, and the person enrolling is told which project was left out. When a learner in
+the cohort gets a seat on a renewed licence, the licence that ends last pays from then on and takes over
+their access and unfinished runs.
 
 **Mentor fee.** Each completed review pays its mentor a fixed fee, whatever the verdict and whoever paid
-for the project ([ADR 0019](../decisions/0019-mentor-fee-per-review.md)). `postMentorFee` posts it in the
+for the project, at most as often as the price allows for ([ADR 0019](../decisions/0019-mentor-fee-per-review.md)). `postMentorFee` posts it in the
 transaction that completes the review, at the rate copied to the assignment. Assigning a mentor fails
 with a message when a rate the project needs is missing: checkpoint and final always, and defense unless
 the project is a Sprint without one.

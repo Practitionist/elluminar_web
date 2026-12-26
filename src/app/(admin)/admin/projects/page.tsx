@@ -9,6 +9,7 @@ import {
 } from "@/components/ui/table";
 import { requirePlatformAdmin } from "@/lib/auth/session";
 import { db } from "@/lib/db";
+import { formatIstDate } from "@/lib/ist";
 import { ACTIVE_ASSIGNMENT_WHERE, mentorBlocker } from "@/lib/learning/mentor-assignments";
 import {
   DAY_MS,
@@ -17,9 +18,15 @@ import {
   vacancyIsOverdue,
   vacantSince,
 } from "@/lib/learning/project-runs";
+import { grantedReviewRounds, reviewRounds } from "@/lib/learning/review-rounds";
 
 import { AssignMentorDialog } from "./assign-mentor-dialog";
-import { MarkUnavailableDialog, ReplaceMentorDialog, WithdrawButton } from "./run-mentor-actions";
+import {
+  GrantReviewRoundButton,
+  MarkUnavailableDialog,
+  ReplaceMentorDialog,
+  WithdrawButton,
+} from "./run-mentor-actions";
 
 export const metadata = { title: "Projects & mentors" };
 
@@ -41,7 +48,17 @@ export default async function AdminProjectsPage() {
       where: { status: { in: UNFINISHED_RUN_STATUSES } },
       orderBy: { createdAt: "asc" },
       include: {
-        project: { select: { title: true, tier: true, techStack: true } },
+        project: {
+          select: {
+            title: true,
+            tier: true,
+            techStack: true,
+            milestones: { orderBy: { position: "asc" }, select: { id: true, title: true } },
+          },
+        },
+        milestoneSubmissions: {
+          select: { id: true, milestoneId: true, attemptNo: true, status: true },
+        },
         user: { select: { name: true, email: true } },
         orderItem: { select: { totalMinor: true } },
         mentorAssignments: {
@@ -65,6 +82,10 @@ export default async function AdminProjectsPage() {
     }),
   ]);
 
+  const granted = await grantedReviewRounds(
+    db,
+    runs.flatMap((run) => run.milestoneSubmissions.map((s) => s.id)),
+  );
   const rows = runs.map((run) => {
     const since = vacantSince(run);
     const current = run.mentorAssignments.find((a) => a.role === "PRIMARY" && !a.unassignedAt);
@@ -73,6 +94,13 @@ export default async function AdminProjectsPage() {
       since,
       current,
       paid: (run.orderItem?.totalMinor ?? 0n) > 0n,
+      exhausted: run.project.milestones.filter(
+        (m) =>
+          reviewRounds(
+            run.milestoneSubmissions.filter((s) => s.milestoneId === m.id),
+            granted,
+          ).exhausted,
+      ),
       // Longest without a mentor first, then the ones waiting for a first mentor, then the rest.
       order: since ? 0 : run.status === "PENDING_KICKOFF" ? 1 : 2,
       waitingFrom: since ?? run.createdAt,
@@ -118,7 +146,7 @@ export default async function AdminProjectsPage() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {rows.map(({ run, since, current, paid, mentorOptions }) => (
+              {rows.map(({ run, since, current, paid, exhausted, mentorOptions }) => (
                 <TableRow key={run.id} className="border-border border-t">
                   <TableCell>
                     <div className="font-medium">{run.project.title}</div>
@@ -139,6 +167,11 @@ export default async function AdminProjectsPage() {
                     <Pill tone={STATUS_TONE[run.status] ?? "neutral"}>
                       {run.status.toLowerCase().replace(/_/g, " ")}
                     </Pill>
+                    {exhausted.map((m) => (
+                      <div key={m.id} className="text-muted-foreground mt-1 text-xs">
+                        No attempts left: {m.title}
+                      </div>
+                    ))}
                   </TableCell>
                   <TableCell>
                     {current ? (
@@ -169,7 +202,7 @@ export default async function AdminProjectsPage() {
                         ) : null}
                       </>
                     ) : run.status === "PENDING_KICKOFF" ? (
-                      `since ${run.createdAt.toLocaleDateString("en-IN", { dateStyle: "medium" })}`
+                      `since ${formatIstDate(run.createdAt)}`
                     ) : (
                       "—"
                     )}
@@ -178,7 +211,15 @@ export default async function AdminProjectsPage() {
                     {run.status === "PENDING_KICKOFF" ? (
                       <AssignMentorDialog projectInstanceId={run.id} mentors={mentorOptions} />
                     ) : (
-                      <div className="flex justify-end gap-2">
+                      <div className="flex flex-wrap justify-end gap-2">
+                        {exhausted.map((m) => (
+                          <GrantReviewRoundButton
+                            key={m.id}
+                            projectInstanceId={run.id}
+                            milestoneId={m.id}
+                            milestoneTitle={m.title}
+                          />
+                        ))}
                         <ReplaceMentorDialog
                           projectInstanceId={run.id}
                           mentors={mentorOptions}

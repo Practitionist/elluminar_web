@@ -6,7 +6,14 @@ import { toast } from "sonner";
 import { decideRefund } from "@/actions/refunds";
 import { Button } from "@/components/ui/button";
 
-export function RefundDecisionButtons({ refundId }: { refundId: string }) {
+export function RefundDecisionButtons({
+  refundId,
+  canReject,
+}: {
+  refundId: string;
+  /** False for a payment that gave the buyer nothing: it can only be returned. */
+  canReject: boolean;
+}) {
   const { execute, isPending } = useAction(decideRefund, {
     onSuccess: ({ data }) =>
       data?.status === "pending"
@@ -26,14 +33,16 @@ export function RefundDecisionButtons({ refundId }: { refundId: string }) {
       >
         {isPending ? "Processing…" : "Approve & process"}
       </Button>
-      <Button
-        size="sm"
-        variant="outline"
-        disabled={isPending}
-        onClick={() => execute({ refundId, decision: "REJECTED" })}
-      >
-        Reject
-      </Button>
+      {canReject ? (
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={isPending}
+          onClick={() => execute({ refundId, decision: "REJECTED" })}
+        >
+          Reject
+        </Button>
+      ) : null}
     </div>
   );
 }

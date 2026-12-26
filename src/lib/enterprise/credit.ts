@@ -8,9 +8,11 @@ import {
   isProjectComingSoon,
   PROJECT_COMING_SOON_MESSAGE,
 } from "@/lib/commerce/project-availability";
+import { projectNetBlocker } from "@/lib/commerce/project-price-floor";
 import { canAfford, computeConsumptionEconomics, poolFundsMinor } from "@/lib/enterprise/credit-math";
 import { capturedLicensePaymentsMinor } from "@/lib/enterprise/license-funding";
 import { grantCourseAccess } from "@/lib/learning/access-grants";
+import { taxFromInclusive } from "@/lib/money";
 import { Prisma } from "@/generated/prisma/client";
 
 export class RedemptionError extends Error {}
@@ -93,10 +95,22 @@ export async function redeemFromCreditPool(input: {
         },
       });
       if (!price) throw new RedemptionError("Project has no price.");
+      const { taxableMinor } = taxFromInclusive(price.amountMinor, gstRateBps);
+      if (await projectNetBlocker(tx, project, taxableMinor)) {
+        throw new RedemptionError("This project can't be redeemed at its price at the moment.");
+      }
       grossMinor = price.amountMinor;
       sellerOrganizationId = project.organizationId;
       commissionBps = project.organization.commissionBps ?? defaultCommissionBps;
       title = project.title;
+    }
+
+    // A redemption is a purchase from the pool, so, like checkout, it needs something to pay
+    // (`license_consumptions_amount_positive`).
+    if (grossMinor <= 0n) {
+      throw new RedemptionError(
+        "This item has no price, so it can't be taken from the credit pool. Contact your admin.",
+      );
     }
 
     const consumptions = await tx.licenseConsumption.aggregate({
@@ -150,6 +164,8 @@ export async function redeemFromCreditPool(input: {
       });
       enrollmentId = enrollment.id;
     } else {
+      // One run per redemption, and every redemption is paid from the pool at the catalogue price, so
+      // a pool needs no cap like a programme licence's (`fanout.ts`): the money is the cap.
       const instance = await tx.projectInstance.create({
         data: {
           organizationId: sellerOrganizationId,

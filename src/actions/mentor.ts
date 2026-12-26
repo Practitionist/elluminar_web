@@ -5,6 +5,7 @@ import { z } from "zod";
 
 import { writeAudit } from "@/lib/audit";
 import { db } from "@/lib/db";
+import { formatIstDate, formatIstDateTime } from "@/lib/ist";
 import {
   createPrimaryAssignment,
   dueDateAfterReplacement,
@@ -29,6 +30,11 @@ import {
   vacancyIsOverdue,
   vacantSince,
 } from "@/lib/learning/project-runs";
+import {
+  grantedReviewRounds,
+  REVIEW_ROUND_GRANTED,
+  reviewRounds,
+} from "@/lib/learning/review-rounds";
 import { ActionError, adminActionClient, authActionClient } from "@/lib/safe-action";
 import { mentorChangeReasonSchema } from "@/lib/validation/mentor";
 
@@ -36,11 +42,6 @@ import { mentorChangeReasonSchema } from "@/lib/validation/mentor";
 const MENTOR_TX_OPTIONS = { timeout: 15_000, maxWait: 5_000 };
 
 const RUN_NOT_STARTED = "Only a project in progress can change mentor.";
-
-const kickoffLabel = (at: Date) =>
-  at.toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kolkata" });
-const dateLabel = (at: Date) =>
-  at.toLocaleDateString("en-IN", { dateStyle: "medium", timeZone: "Asia/Kolkata" });
 
 export const applyAsMentor = authActionClient
   .inputSchema(
@@ -237,7 +238,7 @@ export const assignMentorToInstance = adminActionClient
             userId: run.userId,
             category: "PROJECT",
             title: "Your mentor is assigned 🚀",
-            body: `Kickoff for “${run.project.title}” is ${kickoffLabel(kickoffAt)}.${run.orderItemId ? " You can ask for a full refund until then." : ""}`,
+            body: `Kickoff for “${run.project.title}” is ${formatIstDateTime(kickoffAt)}.${run.orderItemId ? " You can ask for a full refund until then." : ""}`,
             actionUrl: `/learn/projects/${run.id}`,
           },
           {
@@ -392,9 +393,9 @@ export const replaceMentor = adminActionClient
       const former = current ?? primary[0];
       const learnerNotes = [
         `A new mentor has taken over “${run.project.title}”.`,
-        ...(newKickoffAt ? [`Your kickoff is ${kickoffLabel(newKickoffAt)}.`] : []),
+        ...(newKickoffAt ? [`Your kickoff is ${formatIstDateTime(newKickoffAt)}.`] : []),
         ...(dueAt && dueAt.getTime() !== run.dueAt?.getTime()
-          ? [`Your new due date is ${dateLabel(dueAt)}.`]
+          ? [`Your new due date is ${formatIstDate(dueAt)}.`]
           : []),
       ];
       await tx.notification.createMany({
@@ -525,5 +526,73 @@ export const withdrawInstance = adminActionClient
       });
     }, MENTOR_TX_OPTIONS);
     revalidatePath("/admin/projects");
+    return { ok: true };
+  });
+
+/**
+ * Staff allow one more attempt at a milestone that has used every review in the price. The platform
+ * pays the mentor for it, so it is a decision a person makes and the audit log keeps.
+ */
+export const grantReviewRound = adminActionClient
+  .inputSchema(z.object({ projectInstanceId: z.uuid(), milestoneId: z.uuid() }))
+  .action(async ({ parsedInput, ctx }) => {
+    const { projectInstanceId, milestoneId } = parsedInput;
+    await db.$transaction(async (tx) => {
+      await lockRun(tx, projectInstanceId);
+      const run = await tx.projectInstance.findUnique({
+        where: { id: projectInstanceId },
+        select: {
+          userId: true,
+          organizationId: true,
+          orderItemId: true,
+          status: true,
+          project: { select: { title: true } },
+          milestoneSubmissions: {
+            where: { milestoneId },
+            orderBy: { attemptNo: "desc" },
+            select: { id: true, attemptNo: true, status: true, milestone: { select: { title: true } } },
+          },
+        },
+      });
+      if (!run || !isStartedRun(run.status)) {
+        throw new ActionError("Only a project in progress can get another review.");
+      }
+      if (await hasOpenRefund(tx, run.orderItemId)) {
+        throw new ActionError("The learner has a refund open for this project. Decide it first.");
+      }
+      const attempts = run.milestoneSubmissions;
+      const granted = await grantedReviewRounds(
+        tx,
+        attempts.map((a) => a.id),
+      );
+      const { used, allowed, exhausted } = reviewRounds(attempts, granted);
+      const last = attempts[0];
+      if (!last || !exhausted) {
+        throw new ActionError("This milestone still has a review left, or is already approved.");
+      }
+      await writeAudit(tx, {
+        actorUserId: ctx.session.user.id,
+        actorKind: "ADMIN",
+        organizationId: run.organizationId,
+        action: REVIEW_ROUND_GRANTED,
+        entityType: "MilestoneSubmission",
+        entityId: last.id,
+        changes: [
+          { field: "attemptsAllowed", before: String(allowed), after: String(allowed + 1) },
+          { field: "projectInstanceId", after: projectInstanceId },
+        ],
+      });
+      await tx.notification.create({
+        data: {
+          userId: run.userId,
+          category: "PROJECT",
+          title: "You have one more attempt",
+          body: `You can hand in “${last.milestone.title}” of “${run.project.title}” again. This is attempt ${used + 1}.`,
+          actionUrl: `/learn/projects/${projectInstanceId}`,
+        },
+      });
+    }, MENTOR_TX_OPTIONS);
+    revalidatePath("/admin/projects");
+    revalidatePath(`/learn/projects/${projectInstanceId}`);
     return { ok: true };
   });

@@ -25,3 +25,16 @@ rules; a change here needs one that fails without it.
    (`reservations.ts`). An unpaid order holds both until `Order.expiresAt`.
 10. A gateway payment, subscription or event carries its provider `mode` (test or live). Compare it
     with `getPaymentProvider().mode()` before acting on the row.
+11. A project is sold only for at least what its mentor reviews can cost
+    (`projectNetBlocker` in `project-price-floor.ts`), judged on the net after every discount and
+    without GST, both when the price is set and at checkout.
+
+## Lock order
+
+A transaction that takes several of these row locks takes them in this order, and rows of one kind
+in id order. Skipping some is fine; going back up is a deadlock.
+
+1. Order, then coupon, then cohorts (checkout and fulfilment).
+2. Licence, then program cohort, program enrolment and seat (`src/lib/enterprise/fanout.ts`).
+3. Mentor, then project run, then its reviews and assignments (`src/lib/learning/project-runs.ts`).
+4. Course enrolment (`grantCourseAccess`), then ledger account, then invoice series.

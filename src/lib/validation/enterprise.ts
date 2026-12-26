@@ -160,6 +160,12 @@ export const bulkEnrollSchema = z.object({
   seatIds: z.array(z.uuid()).min(1).max(1000),
 });
 
+export const moveSeatSchema = z.object({
+  tenantSlug: slugSchema,
+  programCohortId: z.uuid(),
+  seatId: z.uuid(),
+});
+
 // ── Redemption / reports ───────────────────────────────────────
 
 export const redeemSchema = z.object({

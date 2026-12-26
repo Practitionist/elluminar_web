@@ -13,6 +13,7 @@ import { getGstRateBps } from "@/lib/commerce/pricing";
 import { activateLicenseIfPaid } from "@/lib/enterprise/license-funding";
 import { endLicensedAccess } from "@/lib/enterprise/licensed-access";
 import { activateSeatsOnLicense } from "@/lib/enterprise/roster";
+import { formatIstDate } from "@/lib/ist";
 import { isUniqueViolationOn } from "@/lib/prisma-error";
 import { ActionError, adminActionClient, orgActionClient } from "@/lib/safe-action";
 import {
@@ -38,6 +39,13 @@ async function activateWaitingSeats(licenseId: string) {
 
 /** The audit line of a licence becoming active, by payment or by override. */
 const ACTIVATED = { field: "status", before: "DRAFT", after: "ACTIVE" };
+
+/**
+ * What the audit log says about a reason staff typed. Free text can name people and the log is
+ * permanent, so the words stay on the licence, where they can be corrected, and the log says where.
+ */
+const REASON_IN_NOTES = { field: "reason", after: "IN_LICENSE_NOTES" };
+const REASON_IN_OVERRIDE = { field: "reason", after: "IN_ACTIVATION_OVERRIDE_REASON" };
 
 /** Ending a licence or booking its payment takes more round trips than Prisma's 5 s default allows. */
 const LICENSE_TX_OPTIONS = { timeout: 15_000, maxWait: 5_000 };
@@ -309,8 +317,17 @@ export const setLicenseCreditAllowance = adminActionClient
           kind: "CREDIT_POOL",
           status: { in: ["DRAFT", "ACTIVE"] },
           creditAllowanceMinor: before?.creditAllowanceMinor,
+          notes: before?.notes ?? null,
         },
-        data: { creditAllowanceMinor },
+        data: {
+          creditAllowanceMinor,
+          notes: [
+            before?.notes,
+            `Credit allowance set on ${formatIstDate(new Date())}: ${parsedInput.reason}`,
+          ]
+            .filter(Boolean)
+            .join("\n"),
+        },
       });
       if (!before || count !== 1) throw new ActionError("Credit pool not found or already ended.");
       await writeAudit(tx, {
@@ -326,7 +343,7 @@ export const setLicenseCreditAllowance = adminActionClient
             before: before.creditAllowanceMinor.toString(),
             after: creditAllowanceMinor.toString(),
           },
-          { field: "reason", after: parsedInput.reason },
+          REASON_IN_NOTES,
         ],
       });
     });
@@ -364,7 +381,7 @@ export const activateLicense = adminActionClient
         entityId: license.id,
         changes: [
           ACTIVATED,
-          { field: "reason", after: parsedInput.reason },
+          REASON_IN_OVERRIDE,
         ],
       });
     });

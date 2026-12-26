@@ -13,6 +13,7 @@ import { grantCourseAccess } from "@/lib/learning/access-grants";
 import { formatMoney } from "@/lib/money";
 import { sanitizeName } from "@/lib/names";
 
+import type { Prisma } from "@/generated/prisma/client";
 import type { PaymentMethod, ProviderMode } from "@/generated/prisma/enums";
 
 /** What the provider told us about a captured payment — never what a caller claimed. */
@@ -37,7 +38,9 @@ export type FulfillmentOutcome =
   /** No checkout of ours matches this provider order (e.g. a subscription charge). */
   | { outcome: "unknown-order" }
   /** Money arrived that cannot be applied to the order. Nothing was granted. */
-  | { outcome: "orphan"; orderId: string };
+  | { outcome: "orphan"; orderId: string }
+  /** A late payment that would have used a coupon again. Nothing was granted; staff have the refund to approve. */
+  | { outcome: "held-for-refund"; orderId: string; heldNow: boolean };
 
 /** The provider's amount or currency disagrees with our order. Nothing is written. */
 export class PaymentMismatchError extends Error {
@@ -100,6 +103,20 @@ export async function fulfillCapturedPayment(
         },
       },
     );
+  }
+
+  if (result.outcome === "held-for-refund" && result.heldNow) {
+    Sentry.captureMessage("late payment would use a coupon again: approve its refund", {
+      level: "error",
+      tags: { area: "fulfillment" },
+      extra: {
+        orderId: result.orderId,
+        providerOrderRef: input.providerOrderRef,
+        providerPaymentRef: input.providerPaymentRef,
+        amountMinor: input.paidAmountMinor.toString(),
+        where: "/admin/refunds",
+      },
+    });
   }
 
   if (result.outcome === "fulfilled") {
@@ -189,8 +206,13 @@ async function fulfillTx(
       });
     }
 
-    // Compare-and-swap, and the first write on purpose: its row lock is what
-    // decides between the webhook and the browser callback. The loser blocks
+    // The order's lock comes first (the lock order is in this directory's AGENTS.md), so a capture that
+    // is held for a refund is held once, whichever of the webhook and the browser arrives first.
+    await tx.$queryRaw`SELECT "id" FROM "orders" WHERE "id" = ${order.id}::uuid FOR UPDATE`;
+    const held = await holdForRefund(tx, order.id, payment.id, input);
+    if (held) return { outcome: "held-for-refund", orderId: order.id, heldNow: held === "now" };
+
+    // Compare-and-swap: the status decides between the webhook and the browser callback. The loser blocks
     // here, re-evaluates the predicate once the winner commits, and matches
     // nothing. FAILED and EXPIRED are payable because the provider can still
     // capture on an order we gave up on — refusing would keep the money and
@@ -251,7 +273,35 @@ async function fulfillTx(
         Sentry.captureMessage("coupon used past its cap — late payment honoured", {
           level: "warning",
           tags: { area: "fulfillment" },
-          extra: { couponId: order.couponId, orderId: order.id, cap: reached },
+          extra: {
+            couponId: order.couponId,
+            orderId: order.id,
+            cap: reached,
+            providerPaymentRef: input.providerPaymentRef,
+          },
+        });
+      }
+    }
+
+    // Every cohort is locked before anything is granted, in id order, so two orders holding the same two
+    // cohorts cannot deadlock.
+    const cohortIds = [...new Set(order.items.flatMap((i) => i.cohortId ?? []))].sort();
+    for (const cohortId of cohortIds) {
+      // Capacity is enforced at checkout. An order paid after its hold expired may find the cohort full.
+      // One person takes one seat however many orders they pay, so the seat is honoured, but it must
+      // not pass silently.
+      const seats = await lockCohortSeats(tx, cohortId, order.userId);
+      if (seats?.capacity != null && seats.taken >= seats.capacity) {
+        Sentry.captureMessage("cohort oversold — seat honoured past capacity", {
+          level: "warning",
+          tags: { area: "fulfillment" },
+          extra: {
+            cohortId,
+            capacity: seats.capacity,
+            taken: seats.taken,
+            orderId: order.id,
+            providerPaymentRef: input.providerPaymentRef,
+          },
         });
       }
     }
@@ -286,21 +336,6 @@ async function fulfillTx(
       }
 
       if (item.itemType === "COHORT_SEAT" && item.cohortId) {
-        // Capacity is enforced at checkout. An order paid after its hold expired may find the cohort
-        // full; the money has arrived, so the seat is honoured, but it must not pass silently.
-        const seats = await lockCohortSeats(tx, item.cohortId, order.userId);
-        if (seats?.capacity != null && seats.taken >= seats.capacity) {
-          Sentry.captureMessage("cohort oversold — seat honoured past capacity", {
-            level: "warning",
-            tags: { area: "fulfillment" },
-            extra: {
-              cohortId: item.cohortId,
-              capacity: seats.capacity,
-              taken: seats.taken,
-              orderId: order.id,
-            },
-          });
-        }
         const cohort = await tx.cohort.findUniqueOrThrow({
           where: { id: item.cohortId },
           select: { courseId: true },
@@ -385,4 +420,83 @@ async function fulfillTx(
       courseEnrollmentIds,
     };
   }, FULFILLMENT_TX_OPTIONS);
+}
+
+/**
+ * Holds a capture for staff to refund instead of fulfilling it, when the order's hold had expired and
+ * its buyer has since used the coupon as often as they may. Without this, someone could open one
+ * discounted checkout after another, let each expire, and pay them all. Every other late payment is
+ * honoured. Returns null, or whether this call held the payment ("now") or an earlier one did.
+ *
+ * The request is a refund of the whole payment that names no order item: there was no sale to reverse,
+ * so approving it returns the money and touches nothing else. The caller holds the order's lock.
+ */
+async function holdForRefund(
+  tx: Prisma.TransactionClient,
+  orderId: string,
+  paymentId: string,
+  input: CapturedPayment,
+): Promise<"now" | "before" | null> {
+  const held = await tx.refund.count({ where: { paymentId, orderItemId: null } });
+  if (held > 0) return "before";
+
+  const order = await tx.order.findUniqueOrThrow({
+    where: { id: orderId },
+    select: { orderNo: true, userId: true, status: true, expiresAt: true, couponId: true },
+  });
+  const expired =
+    order.status === "EXPIRED" ||
+    (order.status === "PENDING_PAYMENT" && order.expiresAt !== null && order.expiresAt <= new Date());
+  if (!expired || !order.couponId) return null;
+  const usage = await lockCouponUsage(tx, order.couponId, order.userId, orderId);
+  if (couponCapReached(usage) !== "user") return null;
+
+  await tx.payment.update({
+    where: { id: paymentId },
+    data: {
+      status: "CAPTURED",
+      providerPaymentRef: input.providerPaymentRef,
+      capturedAt: new Date(),
+      method: input.method,
+    },
+  });
+  await tx.order.updateMany({
+    where: { id: orderId, status: "PENDING_PAYMENT" },
+    data: { status: "EXPIRED" },
+  });
+  await tx.refund.create({
+    data: {
+      paymentId,
+      kind: "ORDER",
+      amountMinor: input.paidAmountMinor,
+      currency: input.currency,
+      reason: "OTHER",
+      note: "Paid after the checkout expired, when the buyer had already used its coupon as often as allowed. Nothing was given for it.",
+    },
+  });
+  await tx.auditLog.create({
+    data: {
+      actorKind: "SYSTEM",
+      action: "payment.held_for_refund",
+      entityType: "Order",
+      entityId: orderId,
+      changes: {
+        create: [
+          { field: "providerPaymentRef", after: input.providerPaymentRef },
+          { field: "paidAmountMinor", after: input.paidAmountMinor.toString() },
+          { field: "couponId", after: order.couponId },
+        ],
+      },
+    },
+  });
+  await tx.notification.create({
+    data: {
+      userId: order.userId,
+      category: "REFUND",
+      title: "We're returning a payment",
+      body: `Your payment for order #${order.orderNo} arrived after the checkout had expired, and you had already used its coupon. We're refunding it in full.`,
+      actionUrl: "/learn/orders",
+    },
+  });
+  return "now";
 }

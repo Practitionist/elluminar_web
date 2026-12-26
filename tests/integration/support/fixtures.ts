@@ -173,7 +173,10 @@ export async function enrol(
   });
 }
 
-/** A project with one milestone, a run of it, and a mentor assigned at the test fees. */
+/**
+ * A project with one milestone, a run of it, and a mentor assigned at the test fees. Unless it is still
+ * waiting for its kickoff, the run was kicked off ten days ago and was due yesterday.
+ */
 export async function createProjectRun(opts: {
   organizationId: string;
   learnerId: string;
@@ -211,13 +214,22 @@ export async function createProjectRun(opts: {
   const profile = await db.mentorProfile.create({
     data: { userId: mentor.id, headline: "Mentor", status: "ACTIVE" },
   });
+  const status = opts.run?.status ?? "IN_PROGRESS";
+  const daysFromNow = (days: number) => new Date(Date.now() + days * 86_400_000);
   const instance = await db.projectInstance.create({
     data: {
       organizationId: opts.organizationId,
       projectId: project.id,
       userId: opts.learnerId,
       source: "ADMIN_GRANT",
-      status: "IN_PROGRESS",
+      status,
+      ...(status === "PENDING_KICKOFF"
+        ? {}
+        : {
+            startedAt: daysFromNow(-12),
+            mentorKickoffAt: daysFromNow(-10),
+            dueAt: daysFromNow(-1),
+          }),
       ...opts.run,
     },
   });

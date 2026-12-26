@@ -179,6 +179,7 @@ describe("milestone reviews", () => {
         userId: learner.id,
         source: "ADMIN_GRANT",
         status: instanceStatus,
+        mentorKickoffAt: new Date(Date.now() - 86_400_000),
       },
     });
     await db.mentorAssignment.create({

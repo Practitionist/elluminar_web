@@ -4,6 +4,7 @@ import { Pill, type PillTone } from "@/components/shared";
 import { Button } from "@/components/ui/button";
 import { requireUser } from "@/lib/auth/session";
 import { db } from "@/lib/db";
+import { formatIstDate } from "@/lib/ist";
 
 export const metadata = { title: "My projects" };
 
@@ -61,7 +62,7 @@ export default async function MyProjectsPage() {
               <p className="mt-1 text-xs font-semibold text-muted-foreground">
                 {pi.project.organization.displayName}
                 {pi.dueAt
-                  ? ` · due ${pi.dueAt.toLocaleDateString("en-IN", { dateStyle: "medium" })}`
+                  ? ` · due ${formatIstDate(pi.dueAt)}`
                   : ""}
               </p>
             </Link>

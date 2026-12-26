@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 
-import { cancelLicense } from "@/actions/license";
+import { cancelLicense, confirmLicenseValue } from "@/actions/license";
 import { finalizeProjectInstance, submitMilestone } from "@/actions/project-work";
-import { bulkEnrollSeats } from "@/actions/program";
+import { addProgramItem, bulkEnrollSeats, moveSeatToCohort } from "@/actions/program";
 import { revokeSeat } from "@/actions/roster";
 import { resolveCourseAccess } from "@/lib/commerce/entitlements";
 import { db } from "@/lib/db";
@@ -246,5 +246,229 @@ describe("a licence seat or licence ends", () => {
     const results = await Promise.all(seats.map((s) => ctx.enrolSeats([s.id])));
     expect(results.filter((r) => r?.serverError?.startsWith("Capacity exceeded"))).toHaveLength(1);
     expect(await db.programEnrollment.count()).toBe(2);
+  });
+});
+
+type Seated = Awaited<ReturnType<typeof seatedLearner>>;
+
+const newSeat = async (ctx: Seated, licenseId = ctx.license.id, userId?: string) =>
+  db.licenseSeat.create({
+    data: {
+      organizationId: ctx.tenant.id,
+      licenseId,
+      userId: userId ?? (await createUser()).id,
+      status: "ACTIVATED",
+    },
+  });
+const newCohort = (ctx: Seated, data: { capacity?: number } = {}) =>
+  db.programCohort.create({
+    data: {
+      organizationId: ctx.tenant.id,
+      programId: ctx.cohort.programId,
+      name: "C2",
+      status: "OPEN",
+      ...data,
+    },
+  });
+const enrolIn = (ctx: Seated, programCohortId: string, seatIds: string[]) => {
+  actAs(ctx.owner);
+  return bulkEnrollSeats({ tenantSlug: ctx.tenant.slug, programCohortId, seatIds });
+};
+/** Revokes the seat, then gives it back to the same person. */
+async function loseAndRegain(ctx: Seated) {
+  actAs(ctx.owner);
+  const revoked = await revokeSeat({ tenantSlug: ctx.tenant.slug, seatId: ctx.seat.id });
+  expect(revoked?.serverError).toBeUndefined();
+  await db.licenseSeat.update({
+    where: { id: ctx.seat.id },
+    data: { status: "ACTIVATED", revokedAt: null },
+  });
+}
+/** A mentor is on the run, and its kickoff time is `days` from now. */
+async function kickedOff(ctx: Seated, run: { id: string }, days: number) {
+  await db.projectInstance.update({
+    where: { id: run.id },
+    data: {
+      status: "IN_PROGRESS",
+      startedAt: new Date(Date.now() - 5 * DAY),
+      mentorKickoffAt: new Date(Date.now() + days * DAY),
+    },
+  });
+  await db.mentorAssignment.create({
+    data: {
+      projectInstanceId: run.id,
+      mentorProfileId: ctx.profile.id,
+      checkpointFeeMinor: 1n,
+      finalFeeMinor: 1n,
+    },
+  });
+}
+
+describe("one seat pays for one enrolment and one mentored run", () => {
+  it("a seat cannot be enrolled in a second cohort, also when both are tried at once", async () => {
+    const ctx = await seatedLearner();
+    const other = await newCohort(ctx);
+    const refused = await enrolIn(ctx, other.id, [ctx.seat.id]);
+    expect(refused?.serverError).toContain("already in another cohort");
+    expect(await db.programEnrollment.count()).toBe(1);
+    expect(await db.projectInstance.count({ where: { userId: ctx.learner.id } })).toBe(1);
+
+    const seat = await newSeat(ctx);
+    actAs(ctx.owner);
+    const results = await Promise.all(
+      [ctx.cohort.id, other.id].map((id) => enrolIn(ctx, id, [seat.id])),
+    );
+    expect(results.filter((r) => r?.serverError)).toHaveLength(1);
+    expect(await db.programEnrollment.count({ where: { licenseSeatId: seat.id } })).toBe(1);
+  });
+
+  it("moving to another cohort keeps the run, and respects its capacity", async () => {
+    const ctx = await seatedLearner();
+    const full = await newCohort(ctx, { capacity: 1 });
+    const other = await newSeat(ctx);
+    expect((await enrolIn(ctx, full.id, [other.id]))?.data?.enrolled).toBe(1);
+    const move = () => {
+      actAs(ctx.owner);
+      return moveSeatToCohort({
+        tenantSlug: ctx.tenant.slug,
+        programCohortId: full.id,
+        seatId: ctx.seat.id,
+      });
+    };
+    expect((await move())?.serverError).toContain("Capacity exceeded");
+
+    await db.programCohort.update({ where: { id: full.id }, data: { capacity: 2 } });
+    expect((await move())?.serverError).toBeUndefined();
+    const enrollment = await db.programEnrollment.findFirstOrThrow({
+      where: { userId: ctx.learner.id },
+    });
+    expect(enrollment.programCohortId).toBe(full.id);
+    expect(await db.projectInstance.findMany({ where: { userId: ctx.learner.id } })).toEqual([
+      expect.objectContaining({ id: ctx.run.id, programEnrollmentId: enrollment.id }),
+    ]);
+    expect(await ctx.canOpen()).toBe(true);
+    const audit = await db.auditLog.findFirstOrThrow({
+      where: { action: "program.cohort.learner_moved" },
+      include: { changes: true },
+    });
+    expect(audit.changes).toContainEqual(
+      expect.objectContaining({ before: ctx.cohort.id, after: full.id }),
+    );
+  });
+
+  it("a learner whose run was kicked off does not get a second one by regaining the seat", async () => {
+    const ctx = await seatedLearner();
+    await kickedOff(ctx, ctx.run, -1);
+    await loseAndRegain(ctx);
+    const again = await ctx.enrolSeats([ctx.seat.id]);
+    expect(again?.data).toMatchObject({ enrolled: 1, runsUsedUp: [ctx.project.title] });
+    expect(await db.projectInstance.count({ where: { userId: ctx.learner.id } })).toBe(1);
+    // Everything else the seat pays for is back.
+    expect(await ctx.canOpen()).toBe(true);
+  });
+
+  it("a run withdrawn before its kickoff cost nothing, so its place is given back", async () => {
+    const ctx = await seatedLearner();
+    await kickedOff(ctx, ctx.run, 2);
+    await loseAndRegain(ctx);
+    // The planned time passing afterwards does not turn it into a used run.
+    await db.projectInstance.update({
+      where: { id: ctx.run.id },
+      data: { mentorKickoffAt: new Date() },
+    });
+    expect((await ctx.enrolSeats([ctx.seat.id]))?.data?.runsUsedUp).toEqual([]);
+    expect(await db.projectInstance.count({ where: { userId: ctx.learner.id } })).toBe(2);
+  });
+
+  it("passing seats on never starts more mentored runs than the licence has seats", async () => {
+    const ctx = await seatedLearner();
+    await db.orgLicense.update({ where: { id: ctx.license.id }, data: { seats: 1 } });
+    await kickedOff(ctx, ctx.run, -1);
+    actAs(ctx.owner);
+    await revokeSeat({ tenantSlug: ctx.tenant.slug, seatId: ctx.seat.id });
+    const replacement = await newSeat(ctx);
+    const enrolled = await enrolIn(ctx, ctx.cohort.id, [replacement.id]);
+    expect(enrolled?.data).toMatchObject({ enrolled: 1, runsUsedUp: [ctx.project.title] });
+    expect(await db.projectInstance.count({ where: { orgLicenseId: ctx.license.id } })).toBe(1);
+
+    // Two learners at once cannot both take the one run that is left.
+    await db.orgLicense.update({ where: { id: ctx.license.id }, data: { seats: 2 } });
+    const [a, b] = [await newSeat(ctx), await newSeat(ctx)];
+    await Promise.all([a, b].map((s) => enrolIn(ctx, ctx.cohort.id, [s.id])));
+    expect(await db.projectInstance.count({ where: { orgLicenseId: ctx.license.id } })).toBe(2);
+  });
+});
+
+describe("a renewed licence", () => {
+  const renew = (ctx: Seated) =>
+    db.orgLicense.create({
+      data: {
+        organizationId: ctx.tenant.id,
+        kind: "PROGRAM",
+        programId: ctx.cohort.programId,
+        seats: 5,
+        startsAt: new Date(Date.now() - DAY),
+        endsAt: new Date(Date.now() + 365 * DAY),
+        status: "ACTIVE",
+      },
+    });
+
+  it("gives access to a learner whose old licence ended, in the same cohort", async () => {
+    const ctx = await seatedLearner();
+    actAs(ctx.owner);
+    await cancelLicense({ tenantSlug: ctx.tenant.slug, licenseId: ctx.license.id });
+    expect(await ctx.canOpen()).toBe(false);
+
+    const licence = await renew(ctx);
+    const seat = await newSeat(ctx, licence.id, ctx.learner.id);
+    expect((await enrolIn(ctx, ctx.cohort.id, [seat.id]))?.data?.enrolled).toBe(1);
+    expect(await ctx.canOpen()).toBe(true);
+    expect(await db.programEnrollment.findMany()).toEqual([
+      expect.objectContaining({ licenseSeatId: seat.id }),
+    ]);
+  });
+
+  it("takes over access and the unfinished run, so the old one's end takes nothing away", async () => {
+    const ctx = await seatedLearner();
+    const licence = await renew(ctx);
+    const seat = await newSeat(ctx, licence.id, ctx.learner.id);
+    await enrolIn(ctx, ctx.cohort.id, [seat.id]);
+    // The older, shorter licence does not take it back.
+    await enrolIn(ctx, ctx.cohort.id, [ctx.seat.id]);
+    expect(await db.programEnrollment.findFirstOrThrow()).toMatchObject({ licenseSeatId: seat.id });
+
+    actAs(ctx.owner);
+    await cancelLicense({ tenantSlug: ctx.tenant.slug, licenseId: ctx.license.id });
+    expect(await ctx.canOpen()).toBe(true);
+    expect(await db.projectInstance.findMany({ where: { userId: ctx.learner.id } })).toEqual([
+      expect.objectContaining({
+        id: ctx.run.id,
+        status: "PENDING_KICKOFF",
+        orgLicenseId: licence.id,
+      }),
+    ]);
+  });
+});
+
+describe("the items of a programme", () => {
+  it("are frozen from the moment staff confirm what its draft licence is worth", async () => {
+    const ctx = await seatedLearner();
+    await db.orgLicense.update({ where: { id: ctx.license.id }, data: { status: "DRAFT" } });
+    const { course } = await createCourse(ctx.course.organizationId);
+    const add = () => {
+      actAs(ctx.owner);
+      return addProgramItem({
+        tenantSlug: ctx.tenant.slug,
+        programId: ctx.cohort.programId,
+        itemType: "COURSE",
+        courseId: course.id,
+        required: false,
+      });
+    };
+    expect((await add())?.serverError).toBeUndefined();
+    actAs(await createUser({ role: "admin" }));
+    const confirmed = await confirmLicenseValue({ licenseId: ctx.license.id, valueRupees: 1000 });
+    expect(confirmed?.serverError).toBeUndefined();
+    expect((await add())?.serverError).toContain("licensed");
   });
 });

@@ -10,10 +10,10 @@ import {
   grantPeriodCredits,
   moveToLiveStatus,
 } from "@/lib/commerce/subscriptions";
+import { razorpayPlanFor } from "@/lib/commerce/plan-refs";
 import {
   cancelRazorpaySubscription,
   createRazorpaySubscription,
-  ensureRazorpayPlan,
   fetchRazorpaySubscription,
   razorpayMode,
   razorpayProvider,
@@ -26,8 +26,8 @@ import { billingState, gstinSchema, gstStateCodeSchema } from "@/lib/validation/
 const PENDING_CHECKOUT_MS = 60_000;
 
 /**
- * Starts a Razorpay Subscriptions mandate for a learner tier. Razorpay plan
- * ids are auto-provisioned on first use and persisted as PlanProviderRef rows (one per plan, provider and mode).
+ * Starts a Razorpay Subscriptions mandate for a learner tier, on the Razorpay plan that charges
+ * today's price (`razorpayPlanFor`).
  */
 export const subscribeToPlan = authActionClient
   .use(rateLimit("subscribe"))
@@ -89,33 +89,15 @@ export const subscribeToPlan = authActionClient
     });
     if (!price) throw new ActionError("No price configured for that interval.");
 
-    // Auto-provision the Razorpay plan id once per mode (test/live), then reuse.
     const mode = razorpayMode(env.RAZORPAY_KEY_ID);
     if (!mode) throw new ActionError("Payments aren't configured yet (unrecognised Razorpay key).");
-    const refWhere = {
-      planId_provider_mode_interval_currency: {
-        planId: plan.id,
-        provider: "RAZORPAY" as const,
-        mode,
-        interval: parsedInput.interval,
-        currency: "INR",
-      },
-    };
-    let razorpayPlanId = (await db.planProviderRef.findUnique({ where: refWhere }))?.providerPlanRef;
-    if (!razorpayPlanId) {
-      const provisioned = await ensureRazorpayPlan({
-        name: `${plan.name} (${parsedInput.interval.toLowerCase()})`,
-        amountMinor: price.amountMinor,
-        currency: "INR",
-        interval: parsedInput.interval,
-      });
-      // A concurrent first subscriber may have stored one already; the stored id wins.
-      await db.planProviderRef.createMany({
-        data: [{ ...refWhere.planId_provider_mode_interval_currency, providerPlanRef: provisioned }],
-        skipDuplicates: true,
-      });
-      razorpayPlanId = (await db.planProviderRef.findUniqueOrThrow({ where: refWhere })).providerPlanRef;
-    }
+    const razorpayPlanId = await razorpayPlanFor({
+      planId: plan.id,
+      planName: plan.name,
+      mode,
+      interval: parsedInput.interval,
+      amountMinor: price.amountMinor,
+    });
 
     const created = await createRazorpaySubscription({
       razorpayPlanId,
@@ -182,25 +164,19 @@ export const confirmSubscription = authActionClient
     });
     if (!sub) throw new ActionError("Subscription not found.");
 
-    // The paid-for period is Razorpay's to state, not ours to compute.
+    // The paid-for period is Razorpay's to state, not ours to compute. `authenticated` means only that
+    // the mandate was authorised: nothing is charged yet, so nothing opens until it is `active` or the
+    // `subscription.charged` webhook arrives.
     const remote = await fetchRazorpaySubscription(parsedInput.providerSubRef);
-    if (remote.status !== "active" && remote.status !== "authenticated") {
+    const { currentPeriodStart, currentPeriodEnd } = remote;
+    if (remote.status !== "active" || !currentPeriodStart || !currentPeriodEnd) {
       return { status: "pending" as const };
-    }
-    const start = remote.currentPeriodStart ?? new Date();
-    let end = remote.currentPeriodEnd;
-    if (!end) {
-      // Authenticated but the first charge hasn't settled: grant the first
-      // cycle; the `subscription.charged` webhook overwrites it with the real one.
-      end = new Date(start);
-      if (sub.interval === "MONTHLY") end.setMonth(end.getMonth() + 1);
-      else end.setFullYear(end.getFullYear() + 1);
     }
 
     const activated = await moveToLiveStatus(
       sub,
       { status: "INCOMPLETE" },
-      { status: "ACTIVE", currentPeriodStart: start, currentPeriodEnd: end },
+      { status: "ACTIVE", currentPeriodStart, currentPeriodEnd },
     );
     if (activated === "duplicate") {
       // Another tab's mandate went live first; this one must not bill twice.
