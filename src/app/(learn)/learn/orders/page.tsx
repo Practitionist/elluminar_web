@@ -56,7 +56,7 @@ export default async function OrdersPage() {
   if (orders.length === 0) {
     return (
       <div className="space-y-6">
-        <div className="rounded-2xl border border-border bg-card px-6 py-16 text-center text-sm text-muted-foreground">
+        <div className="border-border bg-card text-muted-foreground rounded-2xl border px-6 py-16 text-center text-sm">
           No orders yet — your purchases will appear here.
         </div>
       </div>
@@ -71,17 +71,19 @@ export default async function OrdersPage() {
         Orders & refunds
       </h1>
       {orders.map((order) => (
-        <div key={order.id} className="rounded-2xl border border-border bg-card p-5">
+        <div key={order.id} className="border-border bg-card rounded-2xl border p-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <span className="text-base font-extrabold">Order #{order.orderNo}</span>
-              <span className="ml-2 text-sm font-semibold text-muted-foreground">
+              <span className="text-muted-foreground ml-2 text-sm font-semibold">
                 {formatIstDate(order.createdAt)}
               </span>
             </div>
             <div className="flex items-center gap-3">
               <Pill tone={ORDER_STATUS_TONE[order.status] ?? "neutral"}>
-                {order.status.toLowerCase().replace("_", " ")}
+                {order.status === "PAID" && order.totalMinor === 0n
+                  ? "free"
+                  : order.status.toLowerCase().replace("_", " ")}
               </Pill>
               <span className="text-sm font-extrabold tabular-nums">
                 {formatMoney(order.totalMinor)}
@@ -98,14 +100,16 @@ export default async function OrdersPage() {
               const openRefund = item.refunds.find((r) =>
                 ["REQUESTED", "APPROVED", "PROCESSING"].includes(r.status),
               );
-              const owedRefund = item.refunds.find((r) => r.status === "FAILED" && !r.failureClosedAt);
+              const owedRefund = item.refunds.find(
+                (r) => r.status === "FAILED" && !r.failureClosedAt,
+              );
               const processedRefund = item.refunds.find((r) => r.status === "PROCESSED");
               const run = item.projectInstances[0];
               const refund = run ? projectRefund(run, now) : null;
               const terms = run && refund ? refundInWords(refund, run, item, now) : null;
               const refundableNow =
-                order.status !== "REFUNDED" &&
                 item.totalMinor > 0n &&
+                order.status !== "REFUNDED" &&
                 item.fulfillmentStatus === "FULFILLED" &&
                 !openRefund &&
                 (item.itemType === "PROJECT"
@@ -115,21 +119,21 @@ export default async function OrdersPage() {
               return (
                 <div
                   key={item.id}
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border px-3 py-2.5 text-sm"
+                  className="border-border flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2.5 text-sm"
                 >
                   <div className="max-w-xl">
                     <div className="font-bold">{item.titleSnapshot}</div>
-                    <div className="text-xs text-muted-foreground">
-                      {item.itemType === "PROJECT"
-                        ? // Said only while it can still be acted on.
-                          item.fulfillmentStatus === "FULFILLED" && item.totalMinor > 0n &&
-                            !openRefund &&
-                            !owedRefund
-                          ? terms
-                          : null
-                        : item.refundableUntil
-                          ? `Refundable until ${formatIstDate(item.refundableUntil)}`
-                          : "Non-refundable"}
+                    <div className="text-muted-foreground text-xs">
+                      {item.totalMinor === 0n
+                        ? "Free: nothing to refund"
+                        : item.itemType === "PROJECT"
+                          ? // Said only while it can still be acted on.
+                            item.fulfillmentStatus === "FULFILLED" && !openRefund && !owedRefund
+                            ? terms
+                            : null
+                          : item.refundableUntil
+                            ? `Refundable until ${formatIstDate(item.refundableUntil)}`
+                            : "Non-refundable"}
                     </div>
                   </div>
                   <div className="flex items-center gap-2">

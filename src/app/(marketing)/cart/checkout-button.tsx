@@ -25,7 +25,19 @@ async function loadRazorpayScript(): Promise<boolean> {
   });
 }
 
-export function CheckoutButton({ email }: { email: string }) {
+export function CheckoutButton({
+  email,
+  couponCode,
+  free,
+  disabled,
+}: {
+  email: string;
+  /** The coupon whose new total is on screen. Checkout checks it again. */
+  couponCode?: string;
+  /** Nothing to pay: the order completes without the payment window. */
+  free: boolean;
+  disabled?: boolean;
+}) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
 
@@ -46,6 +58,12 @@ export function CheckoutButton({ email }: { email: string }) {
   const create = useAction(createCheckout, {
     async onSuccess({ data }) {
       if (!data) return;
+      if (data.status === "enrolled") {
+        toast.success("You're enrolled. There was nothing to pay.");
+        router.push("/learn");
+        router.refresh();
+        return;
+      }
       const ok = await loadRazorpayScript();
       if (!ok) {
         toast.error("Could not load the payment window.");
@@ -91,17 +109,21 @@ export function CheckoutButton({ email }: { email: string }) {
   return (
     <Button
       className="w-full rounded-full"
-      disabled={busy || create.isPending || confirm.isPending}
+      disabled={disabled || busy || create.isPending || confirm.isPending}
       onClick={() => {
         setBusy(true);
-        create.execute({});
+        create.execute({ couponCode });
       }}
     >
       {busy || create.isPending
-        ? "Opening checkout…"
+        ? free
+          ? "Enrolling…"
+          : "Opening checkout…"
         : confirm.isPending
           ? "Confirming…"
-          : "Checkout"}
+          : free
+            ? "Enrol for free"
+            : "Checkout"}
     </Button>
   );
 }
