@@ -20,7 +20,11 @@ export const PRIVACY_NOTICE = shown("Privacy Policy", "/privacy");
 /** Shown when someone answers no at sign-up. */
 export const UNDER_AGE_MESSAGE = `Thank you for telling us. ${BRAND.name} is only for people aged 18 and over for now, so we can't create an account. Nothing you typed has been saved, and you're welcome to come back later.`;
 
-/** Shown when someone who already has an account answers no. */
-export const UNDER_AGE_ACCOUNT_MESSAGE = `Thank you for telling us. ${BRAND.name} is only for people aged 18 and over for now, so this account can't be used. We haven't recorded your answer. To have the account removed, write to ${BRAND.grievanceEmail}.`;
+/** Shown at the gate when someone who already has an account answers no. */
+export const UNDER_AGE_ACCOUNT_MESSAGE = `Thank you for telling us. ${BRAND.name} is only for people aged 18 and over for now. We can delete this account, with your name and email address. We don't record your answer.`;
+
+export const ACCOUNT_REMOVED_MESSAGE = "Your account has been deleted and you're signed out.";
+
+export const ACCOUNT_KEPT_MESSAGE = `You're signed out. This account holds records we have to keep, so to have it removed, write to ${BRAND.grievanceEmail}.`;
 
 export const ACCEPT_REQUIRED_MESSAGE = "Please accept the Terms of Service to continue.";

@@ -160,7 +160,8 @@ export default function PrivacyPage() {
           sign-up form, no account is created and nothing you typed is saved. If
           you sign in with Google, the account is created from your Google name
           and email before we can ask; it can&rsquo;t be used until you answer yes,
-          and a no is not recorded. A company or university that lists you
+          and a no is not recorded: you can delete the account there and then,
+          unless it holds records we must keep. A company or university that lists you
           confirms to us that you are 18 or older, and we log that it did.
         </p>
         <p>

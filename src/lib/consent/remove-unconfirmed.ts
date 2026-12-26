@@ -1,0 +1,102 @@
+import "server-only";
+
+import { db } from "@/lib/db";
+import { isForeignKeyViolation } from "@/lib/prisma-error";
+
+/**
+ * Relations that go with the account: sign-in data, notifications and carts. Every other relation
+ * of `User` holds something that must be kept, and is counted below.
+ * `tests/unit/remove-unconfirmed.test.ts` reads the schema and fails when one is in neither list.
+ */
+export const DISPOSABLE_RELATIONS = [
+  "sessions",
+  "accounts",
+  "twoFactors",
+  "notifications",
+  "carts",
+];
+
+export const KEPT_LISTS = {
+  memberships: true,
+  invitationsSent: true,
+  invitationsAccepted: true,
+  organizationsApproved: true,
+  mediaUploaded: true,
+  videosUploaded: true,
+  auditLogs: true,
+  consentRecords: true,
+  featureFlagsUpdated: true,
+  coursesCreated: true,
+  projectsCreated: true,
+  programsCreated: true,
+  enrollments: true,
+  accessGrantsMade: true,
+  liveSessionsHosted: true,
+  quizAttempts: true,
+  assignmentSubmissions: true,
+  submissionsGraded: true,
+  projectInstances: true,
+  mentorsVetted: true,
+  mentorAssignmentsMade: true,
+  projectReviews: true,
+  orders: true,
+  couponsCreated: true,
+  couponRedemptions: true,
+  subscriptions: true,
+  refundsRequested: true,
+  refundsDecided: true,
+  ledgerAccounts: true,
+  ledgerTransactions: true,
+  payoutsInitiated: true,
+  payoutsApproved: true,
+  licenseSeats: true,
+  licenseConsumptions: true,
+  programEnrollments: true,
+  reportExportsRequested: true,
+  credentials: true,
+  discussionThreads: true,
+  discussionPosts: true,
+} as const;
+
+export const KEPT_SINGLES = ["mentorProfile", "portfolioProfile"] as const;
+
+/**
+ * Deletes an account that never confirmed being 18 or older, if it owns nothing that must be kept.
+ * False means it was kept: confirmed, staff, banned, or holding records. Nothing about the answer
+ * is stored either way.
+ */
+export async function removeUnconfirmedAccount(userId: string): Promise<boolean> {
+  const unconfirmed = { id: userId, adultConfirmedAt: null, role: "USER", banned: false } as const;
+  try {
+    return await db.$transaction(async (tx) => {
+      // Holds back anything new that would point at the account while it is being checked: a
+      // membership, unlike an order, would be deleted along with it.
+      await tx.$queryRaw`SELECT "id" FROM "users" WHERE "id" = ${userId}::uuid FOR UPDATE`;
+      const user = await tx.user.findFirst({
+        where: unconfirmed,
+        select: {
+          email: true,
+          mentorProfile: { select: { id: true } },
+          portfolioProfile: { select: { id: true } },
+          _count: { select: KEPT_LISTS },
+        },
+      });
+      if (!user) return false;
+      if (KEPT_SINGLES.some((key) => user[key]) || Object.values(user._count).some((n) => n > 0)) {
+        return false;
+      }
+      await tx.cart.deleteMany({ where: { userId } });
+      await tx.verification.deleteMany({
+        where: { OR: [{ identifier: user.email }, { value: userId }] },
+      });
+      // Sessions, linked accounts, two-factor secrets and notifications go with the row (cascade).
+      const { count } = await tx.user.deleteMany({ where: unconfirmed });
+      if (count !== 1) throw new Error("account changed while it was being removed");
+      return true;
+    });
+  } catch (err) {
+    // Something the check above does not know of still refers to the account: keep it.
+    if (isForeignKeyViolation(err)) return false;
+    throw err;
+  }
+}

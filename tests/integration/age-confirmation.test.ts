@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { confirmAge } from "@/actions/consent";
+import { confirmAge, deleteUnconfirmedAccount } from "@/actions/consent";
 import { toggleFeatureFlag } from "@/actions/ops";
 import { acceptInvitation } from "@/actions/tenant";
 import { createOrgInvitation } from "@/lib/auth/organizations";
@@ -9,7 +9,8 @@ import { recordAdultAcceptance } from "@/lib/consent";
 import { PRIVACY_NOTICE, TERMS_NOTICE } from "@/lib/consent/notices";
 import { db } from "@/lib/db";
 
-import { createTenant, createUser } from "./support/fixtures";
+import { startCheckout } from "./support/checkout";
+import { createCourse, createTenant, createUser } from "./support/fixtures";
 import { actAs } from "./support/session";
 
 // Set before `@/env` is first read: the sign-up tests run the real better-auth configuration and its
@@ -112,6 +113,55 @@ describe("an account without a record", () => {
     const result = await confirmAge({ isAdult: false as true, acceptTerms: true });
     expect(result?.validationErrors).toBeTruthy();
     expect(await db.consentRecord.count()).toBe(0);
+  });
+});
+
+describe("a no at the gate", () => {
+  async function googleStyle() {
+    const user = await createUser();
+    await db.account.create({
+      data: { userId: user.id, providerId: "google", accountId: `g-${user.id}` },
+    });
+    await db.session.create({
+      data: { userId: user.id, token: `t-${user.id}`, expiresAt: new Date(Date.now() + 60_000) },
+    });
+    await db.verification.create({
+      data: { identifier: user.email, value: "x", expiresAt: new Date(Date.now() + 60_000) },
+    });
+    return user;
+  }
+
+  it("deletes a fresh account and everything used to sign in to it", async () => {
+    const user = await googleStyle();
+    actAs({ ...user, adultConfirmedAt: null });
+    expect((await deleteUnconfirmedAccount({ confirm: true }))?.data).toEqual({ removed: true });
+    expect(await db.user.count({ where: { id: user.id } })).toBe(0);
+    expect(await db.account.count({ where: { userId: user.id } })).toBe(0);
+    expect(await db.session.count({ where: { userId: user.id } })).toBe(0);
+    expect(await db.verification.count({ where: { identifier: user.email } })).toBe(0);
+    expect(await db.consentRecord.count()).toBe(0);
+  });
+
+  it("never touches a confirmed account", async () => {
+    const user = await googleStyle();
+    await recordAdultAcceptance(user.id);
+    // Even a stale session that still reads as unconfirmed.
+    actAs({ ...user, adultConfirmedAt: null });
+    expect((await deleteUnconfirmedAccount({ confirm: true }))?.data).toEqual({ removed: false });
+    expect(await db.user.count({ where: { id: user.id } })).toBe(1);
+    expect(await db.account.count({ where: { userId: user.id } })).toBe(1);
+  });
+
+  it("keeps an account that has an order", async () => {
+    const user = await googleStyle();
+    const { tenant } = await createTenant();
+    const { course } = await createCourse(tenant.id);
+    await startCheckout(user, [course.id]);
+
+    actAs({ ...user, adultConfirmedAt: null });
+    expect((await deleteUnconfirmedAccount({ confirm: true }))?.data).toEqual({ removed: false });
+    expect(await db.user.count({ where: { id: user.id } })).toBe(1);
+    expect(await db.order.count({ where: { userId: user.id } })).toBe(1);
   });
 });
 
