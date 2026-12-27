@@ -432,7 +432,10 @@ describe("captions", () => {
 
 describe("what staff see of it", () => {
   const changes = () => db.contentChange.findMany({ where: { seenAt: null } });
-  const clear = () => db.contentChange.updateMany({ data: { seenAt: new Date() } });
+  const clear = async () => {
+    const { id: seenById } = await db.user.findFirstOrThrow();
+    await db.contentChange.updateMany({ where: { seenAt: null }, data: { seenAt: new Date(), seenById } });
+  };
 
   it("lists a video when it is on the lesson, by its uploader, and when it is replaced or removed", async () => {
     const s = await studio();
@@ -483,7 +486,7 @@ describe("what staff see of it", () => {
       (await submitCourseForReview({ tenantSlug: s.tenant.slug, courseId: s.course.id }))?.serverError,
     ).toBeUndefined();
     const seen = async () => ({
-      updatedAt: (await db.course.findUniqueOrThrow({ where: { id: s.course.id } })).updatedAt,
+      updatedAt: (await db.product.findUniqueOrThrow({ where: { id: s.course.id } })).updatedAt,
       changedAt: (await changes())[0]?.lastChangedAt ?? null,
     });
     const before = await seen();

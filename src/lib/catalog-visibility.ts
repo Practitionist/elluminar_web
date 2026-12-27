@@ -1,5 +1,6 @@
 import "server-only";
 
+import type { Prisma } from "@/generated/prisma/client";
 import type { CatalogVisibility, OrgSideStatus, OrgStatus } from "@/generated/prisma/enums";
 import { rolesWith } from "@/lib/auth/permissions";
 import { isPlatformAdmin } from "@/lib/auth/roles";
@@ -13,10 +14,10 @@ import { accessGrantingEnrollmentWhere } from "@/lib/learning/enrollment";
  * A seller that is suspended (or was never approved) drops out of every listing at once.
  */
 export const LISTED_WHERE = {
-  status: "PUBLISHED" as const,
-  visibility: "MARKETPLACE" as const,
+  status: "PUBLISHED",
+  visibility: "MARKETPLACE",
   organization: APPROVED_SELLER,
-};
+} satisfies Prisma.ProductWhereInput;
 
 type CatalogItem = {
   id: string;

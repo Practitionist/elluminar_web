@@ -87,7 +87,7 @@ export default async function LearnOrgPage() {
     }),
     // Asked for apart, so that the ones a contract may include are not lost among the most popular ones of all.
     db.course.findMany({
-      where: { ...LISTED_WHERE, AND: [{ OR: orgs.map((o) => contractItemWhere(o.id)) }] },
+      where: { product: LISTED_WHERE, OR: orgs.map((o) => contractItemWhere(o.id)) },
       select: { id: true, product: { select: { title: true } }, organizationId: true, organization: { select: { isPlatform: true } } },
       orderBy: { enrollments: { _count: "desc" } },
       take: 100,

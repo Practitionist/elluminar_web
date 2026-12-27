@@ -116,13 +116,13 @@ export async function loadNameChoices(organizationId: string): Promise<NameChoic
  * longer read its title. Null when it does not concern them.
  */
 export async function loadOwnNaming(userId: string) {
-  const published = { status: "PUBLISHED" } as const;
+  const published = { status: "PUBLISHED" } satisfies Prisma.ProductWhereInput;
   const studio = { select: { displayName: true, status: true, sellStatus: true } };
   const [shown, onTeam, taught, written] = await Promise.all([
     hasConsent({ userId, purpose: PURPOSE }),
     mayAgreeToNaming(userId),
     db.courseInstructor.findMany({
-      where: { userId, course: published },
+      where: { userId, course: { product: published } },
       select: {
         membership: NAMED_MEMBER,
         course: {
@@ -135,7 +135,7 @@ export async function loadOwnNaming(userId: string) {
       },
     }),
     db.project.findMany({
-      where: { authorId: userId, ...published },
+      where: { authorId: userId, product: published },
       select: {
         id: true,
         product: { select: { title: true, visibility: true } },
