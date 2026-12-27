@@ -187,9 +187,12 @@ session or a user to the local database; nothing else is written by hand.
   its 44th, and a transfer recorded after its sale went on hold or was lost.
 - **Project steps and reviews** (`project-steps.test.ts`): parallel hand-ins, a new mentor and extra reviews
   never spend more than a run has, and one is always left for the final marking; a self-check opens no review
-  and pays no fee; a failed marking needs staff and new work before it is marked again; an edit takes the
-  project off sale and changes nothing for a student who started; weights must be exactly 100 percent; a sale
+  and pays no fee; a failed marking needs staff and new work before it is marked again; an approved version
+  stays on sale and unchanged while the next one is written and read, two approvals at once publish one, and the
+  database refuses to change it or to mix versions; weights must be exactly 100 percent; a sale
   of the platform's own project, its refund and its lost dispute balance without a seller.
+- **Project versions, the conversion** (`project-version-migration.test.ts`): the migration runs over rows of the old
+  shape in a schema of its own, and every order, run and hand-in ends at the right version.
 - **Final marking, public page and appeals** (`final-verdict.test.ts`): a missing or foreign score is refused
   and the result is computed; a pass and its credential come together, once; the public view holds nothing
   private and follows the student's and the mentor's choices; an appeal is asked once, decided by staff, marked

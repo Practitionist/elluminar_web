@@ -1,6 +1,5 @@
 import { issueProforma } from "@/lib/commerce/proformas";
 import { db } from "@/lib/db";
-import { runTerms } from "@/lib/learning/review-rounds";
 
 import type { Prisma } from "@/generated/prisma/client";
 import type { MemberRole, OrgStatus, OrgType, PlatformRole } from "@/generated/prisma/enums";
@@ -243,6 +242,48 @@ export async function enrol(
   });
 }
 
+type StepInput = { title: string; isReviewCheckpoint: boolean };
+
+/** The next version of a project, with these steps. Approved and on sale, unless it is only a draft. */
+export async function createVersion(
+  project: { id: string; organizationId: string },
+  content: { rubricId: string; brief?: string; includedReviews?: number; steps: StepInput[] },
+  { approve = true } = {},
+) {
+  const { organizationId, id: projectId } = project;
+  const { steps, brief = "The brief", ...rest } = content;
+  const number = (await db.projectVersion.count({ where: { projectId } })) + 1;
+  const { id } = await db.projectVersion.create({
+    data: { organizationId, projectId, number, brief, ...rest },
+  });
+  // One at a time and before the approval: an approved version is final.
+  for (const [position, step] of steps.entries()) {
+    await db.projectStep.create({
+      data: { organizationId, projectVersionId: id, description: "", position, ...step },
+    });
+  }
+  if (approve) {
+    const now = new Date();
+    await db.projectVersion.update({ where: { id }, data: { submittedAt: now, approvedAt: now } });
+    await db.project.update({
+      where: { id: projectId },
+      data: { status: "PUBLISHED", publishedVersionId: id },
+    });
+  }
+  return db.projectVersion.findUniqueOrThrow({
+    where: { id },
+    include: { steps: { orderBy: { position: "asc" } } },
+  });
+}
+
+/** Turns the triggers off for one statement, to put an approved version in a state the application never writes. */
+export async function withoutGuards(write: (tx: Prisma.TransactionClient) => Promise<unknown>) {
+  await db.$transaction(async (tx) => {
+    await tx.$executeRaw`SET LOCAL session_replication_role = replica`;
+    await write(tx);
+  });
+}
+
 /**
  * A published project with one step that a mentor reviews, two included reviews and a marking guide of
  * two criteria (60% and 40%), a run of it, and a
@@ -254,6 +295,8 @@ export async function createProjectRun(opts: {
   learnerId: string;
   tier?: "SPRINT" | "CAPSTONE" | "FLAGSHIP";
   defenseRequired?: boolean;
+  /** Steps besides the first one, "M1". */
+  version?: { includedReviews?: number; moreSteps?: StepInput[] };
   run?: Partial<Prisma.ProjectRunUncheckedCreateInput>;
 }) {
   const t = tag();
@@ -275,32 +318,29 @@ export async function createProjectRun(opts: {
       },
     },
   });
-  const project = await db.project.create({
+  const { id: projectId } = await db.project.create({
     data: {
       organizationId: opts.organizationId,
       title: `Project ${t}`,
       slug: `project-${t}`,
       tier: opts.tier ?? "SPRINT",
-      status: "PUBLISHED",
       summary: "A project",
-      brief: "The brief",
       durationWeeksMin: 1,
       durationWeeksMax: 2,
       mentorMinutesBudget: 240,
-      rubricId: rubric.id,
       defenseRequired: opts.defenseRequired ?? false,
     },
   });
-  const projectStep = await db.projectStep.create({
-    data: {
-      organizationId: opts.organizationId,
-      projectId: project.id,
-      title: "M1",
-      description: "",
-      position: 0,
-      isReviewCheckpoint: true,
+  const version = await createVersion(
+    { id: projectId, organizationId: opts.organizationId },
+    {
+      rubricId: rubric.id,
+      includedReviews: opts.version?.includedReviews,
+      steps: [{ title: "M1", isReviewCheckpoint: true }, ...(opts.version?.moreSteps ?? [])],
     },
-  });
+  );
+  const project = await db.project.findUniqueOrThrow({ where: { id: projectId } });
+  const projectStep = version.steps[0]!;
   const mentor = await createUser();
   const profile = await db.mentorProfile.create({
     data: { userId: mentor.id, headline: "Mentor", status: "ACTIVE" },
@@ -314,7 +354,7 @@ export async function createProjectRun(opts: {
       userId: opts.learnerId,
       source: "ADMIN_GRANT",
       status,
-      ...runTerms(project),
+      projectVersionId: version.id,
       ...(status === "PENDING_KICKOFF"
         ? {}
         : {
@@ -328,14 +368,16 @@ export async function createProjectRun(opts: {
   const assignment = await db.mentorAssignment.create({
     data: { projectRunId: projectRun.id, mentorProfileId: profile.id, ...TEST_FEES },
   });
-  return { rubric, project, projectStep, mentor, profile, projectRun, assignment };
+  return { rubric, project, version, projectStep, mentor, profile, projectRun, assignment };
 }
 
 /** The same score, in percent, for every criterion of the run's own guide: a complete final marking. */
 export async function scoreAll(projectRunId: string, percent: number) {
-  const { rubricId } = await db.projectRun.findUniqueOrThrow({
+  const {
+    projectVersion: { rubricId },
+  } = await db.projectRun.findUniqueOrThrow({
     where: { id: projectRunId },
-    select: { rubricId: true },
+    select: { projectVersion: { select: { rubricId: true } } },
   });
   const criteria = await db.rubricCriterion.findMany({
     where: { rubricId },
@@ -348,13 +390,13 @@ export async function scoreAll(projectRunId: string, percent: number) {
 /** The work of a run's only step, handed in for the final marking without a review of its own. */
 export function handInForFinal(ctx: {
   projectRun: { id: string };
-  project: { id: string };
+  version: { id: string };
   projectStep: { id: string };
 }) {
   return db.stepSubmission.create({
     data: {
       projectRunId: ctx.projectRun.id,
-      projectId: ctx.project.id,
+      projectVersionId: ctx.version.id,
       projectStepId: ctx.projectStep.id,
       status: "SUBMITTED",
     },
@@ -421,7 +463,7 @@ export async function fulfilmentFootprint(orderId: string) {
 
 /** A paid project order item with its run (before kickoff unless told otherwise) and an assigned mentor. */
 export async function boughtProject(
-  opts: { run?: Partial<Prisma.ProjectRunUncheckedCreateInput> } = {},
+  opts: Pick<Parameters<typeof createProjectRun>[0], "run" | "version"> = {},
 ) {
   const { tenant } = await createTenant();
   const learner = await createUser();
@@ -442,6 +484,7 @@ export async function boughtProject(
   const ctx = await createProjectRun({
     organizationId: tenant.id,
     learnerId: learner.id,
+    version: opts.version,
     run: { status: "PENDING_KICKOFF", ...opts.run },
   });
   const item = await db.orderItem.create({
@@ -449,6 +492,7 @@ export async function boughtProject(
       orderId: order.id,
       itemType: "PROJECT",
       projectId: ctx.project.id,
+      projectVersionId: ctx.version.id,
       sellerOrganizationId: tenant.id,
       title: ctx.project.title,
       unitAmountMinor: 118_000n,

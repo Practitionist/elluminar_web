@@ -13,7 +13,14 @@ import { db } from "@/lib/db";
 import { sendEmail } from "@/lib/email";
 import { istDay, istDayStart } from "@/lib/ist";
 
-import { createTenant, createUser, scoreAll, TEST_FEES, type TestUser } from "./fixtures";
+import {
+  createTenant,
+  createUser,
+  createVersion,
+  scoreAll,
+  TEST_FEES,
+  type TestUser,
+} from "./fixtures";
 import { actAs } from "./session";
 
 /**
@@ -267,27 +274,28 @@ export async function openShop() {
       title: PROJECT_TITLE,
       slug: "rate-limited-service",
       tier: "SPRINT",
-      status: "PUBLISHED",
       summary: "A small service that stays up under load",
-      brief: "Build a small service that one noisy client cannot slow down for the others.",
       durationWeeksMin: 1,
       durationWeeksMax: 2,
       mentorMinutesBudget: 120,
-      rubricId: rubric.id,
       prices: { create: { itemType: "PROJECT", currency: "INR", amountMinor: 118_000n } },
     },
   });
-  const step = (title: string, position: number, isReviewCheckpoint: boolean) =>
-    db.projectStep.create({
-      data: { organizationId, projectId: project.id, title, description: "", position, isReviewCheckpoint },
-    });
+  const { steps } = await createVersion(project, {
+    rubricId: rubric.id,
+    brief: "Build a small service that one noisy client cannot slow down for the others.",
+    steps: [
+      { title: "The service", isReviewCheckpoint: true },
+      { title: "The write-up", isReviewCheckpoint: false },
+    ],
+  });
   return {
     course: await course(COURSE_TITLE, "databases-in-practice", 118_000n),
     freeCourse: await course(FREE_COURSE_TITLE, "git-in-an-afternoon", 0n),
     projectId: project.id,
     /** The step a mentor reviews, and the one that the student checks alone. */
-    reviewedStepId: (await step("The service", 0, true)).id,
-    selfCheckStepId: (await step("The write-up", 1, false)).id,
+    reviewedStepId: steps[0]!.id,
+    selfCheckStepId: steps[1]!.id,
   };
 }
 export type Shop = Awaited<ReturnType<typeof openShop>>;

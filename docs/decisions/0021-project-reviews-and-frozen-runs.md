@@ -1,6 +1,6 @@
 # ADR 0021: A project includes a number of mentor reviews, and a run keeps the project it started with
 
-- **Status**: Accepted on 2026-12-26 by the owner (reviews and revenue); the freezing design is engineering's. Changes the limit per step that followed [0019](0019-mentor-fee-per-review.md).
+- **Status**: Accepted on 2026-12-26 by the owner (reviews and revenue); the freezing design is engineering's. Changes the limit per step that followed [0019](0019-mentor-fee-per-review.md). How a run keeps its project, and what an edit does, are replaced by [0027](0027-project-versions.md) since 2026-12-27; the number of reviews and the platform's revenue stay.
 - **Date**: 2026-12-26
 - **Author**: Platform engineering
 - **Related**: [Commerce and ledger](../start-here/04-commerce-and-ledger.md), [Data model](../start-here/02-data-model.md), [0016](0016-double-entry-ledger.md), [0019](0019-mentor-fee-per-review.md)
@@ -11,7 +11,7 @@ Every hand-in of every step opened a review that the platform pays for, two per 
 
 ## Decision
 
-**One number of reviews per project** (`Project.includedReviews`), 2 by default, at most 10.
+**One number of reviews per project** (`ProjectVersion.includedReviews`), 2 by default, at most 10.
 
 - The last one is always kept for the final marking. The others are for the steps that a mentor reviews (`isReviewCheckpoint`).
 - Every reviewed step is sure of its first review. A second look at a step only takes a spare one. So at most `includedReviews - 1` steps can be reviewed steps, and a project with more cannot be sent for approval.
@@ -24,9 +24,9 @@ Every hand-in of every step opened a review that the platform pays for, two per 
 
 **Example.** A project includes 3 reviews and has two reviewed steps, A and B, and a self-check. Review 1 of A asks for changes. The student hands A in again: the review that is left for steps is owed to B, so A waits for the final marking. B gets review 2. The final marking is review 3.
 
-**A run keeps what it started with.** Steps and marking guides are versioned rows. Saving writes a new set and never changes an old one; `Project.stepsVersion` and `Project.rubricId` name the current set. A run copies those two, the number of reviews and the brief when it is created, and a trigger refuses to change them. A purchase copies all four at checkout, on the order item, because the author can edit the project before the money arrives.
+**A run keeps what it started with** (replaced by [0027](0027-project-versions.md)). Steps and marking guides are versioned rows. Saving writes a new set and never changes an old one; `Project.stepsVersion` and `Project.rubricId` name the current set. A run copies those two, the number of reviews and the brief when it is created, and a trigger refuses to change them. A purchase copies all four at checkout, on the order item, because the author can edit the project before the money arrives.
 
-**An edit needs approval again.** Saving the steps, the guide or the number of reviews takes a project back to DRAFT, off sale. Only DRAFT to IN_REVIEW to PUBLISHED puts it back. Staff approve exactly what their page showed: a change made after they opened it refuses the decision. Only a PUBLISHED project starts new runs: a programme leaves any other out and says so, and enrolling the same students again adds it later. An order already paid keeps the approved project it was sold.
+**An edit needs approval again** (replaced by [0027](0027-project-versions.md): the approved version now stays on sale). Saving the steps, the guide or the number of reviews takes a project back to DRAFT, off sale. Only DRAFT to IN_REVIEW to PUBLISHED puts it back. Staff approve exactly what their page showed: a change made after they opened it refuses the decision. Only a PUBLISHED project starts new runs: a programme leaves any other out and says so, and enrolling the same students again adds it later. An order already paid keeps the approved project it was sold.
 
 **The platform's own organization is marked** (`Organization.isPlatform`, at most one). `sellerCommissionBps` gives it all of the taxable amount, so its sales are platform revenue. Refunds and lost disputes reverse the same snapshot.
 

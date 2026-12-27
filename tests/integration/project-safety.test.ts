@@ -64,8 +64,12 @@ async function newMentor(over: Partial<Prisma.MentorProfileUncheckedCreateInput>
 }
 
 /** A run bought by the learner, kicked off ten days ago, with its mentor assigned. */
-const startedRun = (run: Partial<Prisma.ProjectRunUncheckedCreateInput> = {}) =>
+const startedRun = (
+  run: Partial<Prisma.ProjectRunUncheckedCreateInput> = {},
+  version?: { includedReviews: number },
+) =>
   boughtProject({
+    version,
     run: {
       status: "IN_PROGRESS",
       startedAt: daysAgo(12),
@@ -419,7 +423,7 @@ describe("assigning a mentor", () => {
 describe("a mentor is lost", () => {
   /** One checkpoint reviewed and paid, a second attempt waiting. */
   async function midway() {
-    const ctx = await startedRun({ includedReviews: 3 });
+    const ctx = await startedRun({}, { includedReviews: 3 });
     await submit(ctx);
     await review(ctx, "CHANGES_REQUESTED");
     expect((await submit(ctx))?.serverError).toBeUndefined();
@@ -773,7 +777,7 @@ describe("steps and the final verdict", () => {
       db.stepSubmission.create({
         data: {
           projectRunId: ctx.projectRun.id,
-          projectId: ctx.project.id,
+          projectVersionId: ctx.version.id,
           projectStepId: ctx.projectStep.id,
           attemptNo,
           status,

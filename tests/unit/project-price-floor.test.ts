@@ -25,8 +25,9 @@ const tx = (rates = RATES) =>
   ({
     mentorFeeRate: { findMany: async () => rates },
   }) as never;
-const sprint = { tier: "SPRINT" as const, defenseRequired: false, includedReviews: 2 };
-const capstone = { tier: "CAPSTONE" as const, defenseRequired: true, includedReviews: 2 };
+const sprint = { tier: "SPRINT" as const, defenseRequired: false };
+const capstone = { tier: "CAPSTONE" as const, defenseRequired: true };
+const version = { includedReviews: 2 };
 
 beforeEach(() => {
   resetThrottleForTests();
@@ -42,22 +43,22 @@ describe("the lowest price of a project", () => {
 
   it("is allowed exactly at the budget and refused one paisa below", async () => {
     const budget = 300n;
-    expect(await projectNetBlocker(tx(), sprint, budget)).toBeNull();
-    expect(await projectNetBlocker(tx(), sprint, budget - 1n)).toBe("too-low");
-    expect(await projectNetBlocker(tx(), capstone, budget)).toBe("too-low");
+    expect(await projectNetBlocker(tx(), sprint, version, budget)).toBeNull();
+    expect(await projectNetBlocker(tx(), sprint, version, budget - 1n)).toBe("too-low");
+    expect(await projectNetBlocker(tx(), capstone, version, budget)).toBe("too-low");
     // One more review costs one more step fee.
-    const bigger = { ...sprint, includedReviews: 3 };
-    expect(await projectNetBlocker(tx(), bigger, budget + 99n)).toBe("too-low");
-    expect(await projectNetBlocker(tx(), bigger, budget + 100n)).toBeNull();
+    const bigger = { includedReviews: 3 };
+    expect(await projectNetBlocker(tx(), sprint, bigger, budget + 99n)).toBe("too-low");
+    expect(await projectNetBlocker(tx(), sprint, bigger, budget + 100n)).toBeNull();
   });
 
   it("a free project is always refused", async () => {
-    expect(await projectNetBlocker(tx(), sprint, 0n)).toBe("too-low");
+    expect(await projectNetBlocker(tx(), sprint, version, 0n)).toBe("too-low");
   });
 
   it("with a missing rate nothing is sold, and staff are told", async () => {
     const missing = tx([rate("MENTOR_CHECKPOINT", 100n)]);
-    expect(await projectNetBlocker(missing, sprint, 1_000_000n)).toBe("no-rates");
+    expect(await projectNetBlocker(missing, sprint, version, 1_000_000n)).toBe("no-rates");
     expect(Sentry.captureException).toHaveBeenCalledOnce();
   });
 

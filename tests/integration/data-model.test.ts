@@ -152,13 +152,21 @@ describe("rows that must belong together", () => {
       db.lesson.update({ where: { id: lesson.id }, data: { videoAssetId: video.id } }),
     ).rejects.toThrow();
     await expect(
-      db.project.update({ where: { id: run.project.id }, data: { rubricId: rubric.id } }),
+      db.projectVersion.create({
+        data: {
+          organizationId: mine.tenant.id,
+          projectId: run.project.id,
+          number: 2,
+          brief: "",
+          rubricId: rubric.id,
+        },
+      }),
     ).rejects.toThrow();
     await expect(
       db.stepSubmission.create({
         data: {
           projectRunId: run.projectRun.id,
-          projectId: run.project.id,
+          projectVersionId: run.version.id,
           projectStepId: elsewhere.projectStep.id,
         },
       }),

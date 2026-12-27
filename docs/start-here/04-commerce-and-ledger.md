@@ -468,15 +468,16 @@ line is refused when its net amount (after every discount, without GST) is below
 earn within the price: (included reviews - 1) x checkpoint fee, plus the final fee, plus the defense
 fee if there is one. Self-checks cost nothing. `projectNetBlocker` decides when the seller sets a price,
 when the project is sent for approval, when it is added to the cart, at checkout and in the credit pool. The
-order item stores the number it was judged with, and the run it starts gets the same number, so an edit
-between checkout and payment cannot add reviews nobody paid for. Anything in the cart that is no longer for
+order item stores the version it was judged with, and the run it starts gets the same version, so one published
+between checkout and payment cannot add reviews nobody paid for. While a version waits for staff, a new price has to
+cover that one too ([ADR 0027](../decisions/0027-project-versions.md)). Anything in the cart that is no longer for
 sale is named there and stops the checkout until the buyer removes it. So a free project and a coupon that takes a project to zero are refused;
 courses are not affected. A missing fee rate refuses the sale and is reported to Sentry. Neither the
 seller nor the buyer is told an amount.
 
 **When work starts, and how many reviews are included.** Handing in work, reviewing it and giving a verdict
 all wait for the kickoff time, the moment the full refund ends, so no fee can be earned on a project that
-is then refunded for free. A run has the number of paid reviews its project included when it was bought, 2 by
+is then refunded for free. A run has the number of paid reviews that its version of the project includes, 2 by
 default for the whole project, counted on the run, so a new mentor does not start the count again. The last
 one is always the final marking; the others are for the steps a mentor reviews, each of which is sure of its
 first (`reviewPlan`). Work handed in after that waits for the final marking. Steps that the student checks

@@ -69,7 +69,7 @@ describe("the fee of a completed review", () => {
     const submission = await db.stepSubmission.create({
       data: {
         projectRunId: ctx.projectRun.id,
-        projectId: ctx.project.id,
+        projectVersionId: ctx.version.id,
         projectStepId: ctx.projectStep.id,
         status: "IN_REVIEW",
       },

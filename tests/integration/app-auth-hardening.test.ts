@@ -8,7 +8,14 @@ import { createOrgInvitation } from "@/lib/auth/organizations";
 import { ORGANIZATION_NOTICE_KEY } from "@/lib/consent/organization-notice";
 import { db } from "@/lib/db";
 
-import { createCourse, createTenant, createUser, enrol, type TestUser } from "./support/fixtures";
+import {
+  createCourse,
+  createTenant,
+  createUser,
+  createVersion,
+  enrol,
+  type TestUser,
+} from "./support/fixtures";
 import { actAs } from "./support/session";
 
 /** A creator course whose one lesson is a QUIZ, plus an enrolled learner. */
@@ -232,23 +239,14 @@ describe("submitProjectForReview", () => {
         slug: `project-${Math.random().toString(36).slice(2, 8)}`,
         tier: "SPRINT",
         summary: "A project",
-        brief: "",
         durationWeeksMin: 1,
         durationWeeksMax: 2,
         mentorMinutesBudget: 240,
-        rubricId: rubric.id,
-        status: "PUBLISHED",
       },
     });
-    await db.projectStep.create({
-      data: {
-        organizationId: tenant.id,
-        projectId: project.id,
-        title: "M1",
-        description: "",
-        position: 0,
-        isReviewCheckpoint: true,
-      },
+    await createVersion(project, {
+      rubricId: rubric.id,
+      steps: [{ title: "M1", isReviewCheckpoint: true }],
     });
     await db.price.create({
       data: { itemType: "PROJECT", projectId: project.id, currency: "INR", amountMinor: 100_000n },
@@ -264,9 +262,10 @@ describe("submitProjectForReview", () => {
     await db.project.update({ where: { id: project.id }, data: { status: "DRAFT" } });
     const ok = await submitProjectForReview({ tenantSlug: tenant.slug, projectId: project.id });
     expect(ok?.serverError).toBeUndefined();
-    expect((await db.project.findUniqueOrThrow({ where: { id: project.id } })).status).toBe(
-      "IN_REVIEW",
-    );
+    // Off sale, it is sent again as the next version: the approved one is final.
+    expect(
+      await db.projectVersion.findFirstOrThrow({ where: { projectId: project.id, number: 2 } }),
+    ).toMatchObject({ approvedAt: null, submittedAt: expect.any(Date) });
   });
 });
 
