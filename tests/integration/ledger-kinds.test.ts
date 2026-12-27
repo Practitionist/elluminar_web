@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
 
@@ -402,102 +401,5 @@ describe("the database checks what each kind names", () => {
         },
       }),
     ).rejects.toMatchObject({ code: "P2002" });
-  });
-});
-
-/** What the links were called when that migration ran. */
-const THEN: Partial<Record<Link, string>> = {
-  project_run_id: "project_instance_id",
-  pool_redemption_id: "license_consumption_id",
-};
-const LINKS_THEN = LINKS.map((link) => THEN[link] ?? link);
-
-describe("the migration that split the kinds", () => {
-  it("gives rows posted before it their kind and link, with the append-only guard on", async () => {
-    const consumption = randomUUID();
-    const id = randomUUID();
-    const migration = readFileSync(
-      "prisma/migrations/20261227230000_ledger_kinds/migration.sql",
-      "utf8",
-    )
-      .replace(/^\s*--.*$/gm, "")
-      .split(/;\s*(?:\n|$)/)
-      .filter((statement) => statement.trim());
-    const rows: Array<[kind: string, key: string, links: Record<string, string>]> = [
-      ["SALE", `sale:${id}`, { payment_id: id, order_item_id: id }],
-      ["SALE", `license-payment:${id}`, { payment_id: id }],
-      ["ADJUSTMENT", `license-payment-reversed:${id}`, { payment_id: id }],
-      ["SALE", `pool-redemption:${consumption}`, { project_instance_id: id }],
-      ["ADJUSTMENT", `refund-failed:${id}`, { order_item_id: id, refund_id: id }],
-      ["MENTOR_FEE", `mentor-fee:${id}`, { project_instance_id: id, project_review_id: id }],
-      ["PAYOUT", `payout:${id}`, { payout_id: id }],
-    ];
-
-    // The table as it was, in a schema of its own that is rolled back.
-    let after: Array<{ key: string; kind: string; redemption: string | null }> = [];
-    let guards = 0;
-    const undo = new Error("undo");
-    await db
-      .$transaction(
-        async (tx) => {
-          for (const statement of [
-            `CREATE SCHEMA "ledger_before"`,
-            `SET LOCAL search_path = "ledger_before"`,
-            `CREATE TYPE "LedgerTransactionKind" AS ENUM ('SALE', 'SUBSCRIPTION_SALE', 'REFUND', 'CHARGEBACK', 'MENTOR_FEE', 'MENTOR_FEE_REVERSAL', 'PAYOUT', 'PAYOUT_REVERSAL', 'ADJUSTMENT')`,
-            `CREATE TABLE "license_consumptions" ("id" uuid PRIMARY KEY)`,
-            `INSERT INTO "license_consumptions" VALUES ('${consumption}')`,
-            `CREATE TABLE "ledger_transactions" (
-               "id" uuid PRIMARY KEY DEFAULT gen_random_uuid(), "kind" "LedgerTransactionKind" NOT NULL,
-               "idempotency_key" text NOT NULL UNIQUE, "posted_at" timestamptz NOT NULL DEFAULT now(),
-               ${LINKS_THEN.filter((l) => l !== "license_consumption_id")
-                 .map((l) => `"${l}" uuid`)
-                 .join(", ")},
-               CONSTRAINT "ledger_transactions_mentor_fee_has_review" CHECK ("kind" <> 'MENTOR_FEE' OR "project_review_id" IS NOT NULL))`,
-            `CREATE INDEX "ledger_transactions_kind_posted_at_idx" ON "ledger_transactions"("kind", "posted_at")`,
-            `CREATE UNIQUE INDEX "ledger_transactions_one_mentor_fee_per_review_key" ON "ledger_transactions"("project_review_id") WHERE (kind = 'MENTOR_FEE')`,
-            `CREATE TRIGGER "ledger_transactions_immutable" BEFORE UPDATE OR DELETE ON "ledger_transactions"
-             FOR EACH ROW EXECUTE FUNCTION public.reject_mutation()`,
-            ...rows.map(([kind, key, links]) => {
-              const columns = Object.keys(links)
-                .map((l) => `, "${l}"`)
-                .join("");
-              const values = Object.values(links)
-                .map((v) => `, '${v}'`)
-                .join("");
-              return `INSERT INTO "ledger_transactions" ("kind", "idempotency_key"${columns}) VALUES ('${kind}', '${key}'${values})`;
-            }),
-            ...migration,
-          ]) {
-            await tx.$executeRawUnsafe(statement);
-          }
-          after = await tx.$queryRawUnsafe(
-            `SELECT "idempotency_key" AS "key", "kind"::text AS "kind", "license_consumption_id"::text AS "redemption"
-             FROM "ledger_transactions"`,
-          );
-          [{ guards }] = await tx.$queryRawUnsafe<[{ guards: number }]>(
-            `SELECT count(*)::int AS "guards" FROM pg_trigger
-             WHERE tgrelid = '"ledger_before"."ledger_transactions"'::regclass
-               AND tgname = 'ledger_transactions_immutable' AND tgenabled = 'O'`,
-          );
-          throw undo;
-        },
-        { timeout: 20_000 },
-      )
-      .catch((err: unknown) => {
-        if (err !== undo) throw err;
-      });
-
-    expect(guards).toBe(1);
-    expect(
-      Object.fromEntries(after.map((row) => [row.key.split(":")[0], [row.kind, row.redemption]])),
-    ).toEqual({
-      sale: ["SALE", null],
-      "license-payment": ["CONTRACT_PAYMENT", null],
-      "license-payment-reversed": ["CONTRACT_PAYMENT_REVERSAL", null],
-      "pool-redemption": ["POOL_REDEMPTION", consumption],
-      "refund-failed": ["ADJUSTMENT", null],
-      "mentor-fee": ["MENTOR_FEE", null],
-      payout: ["PAYOUT", null],
-    });
   });
 });

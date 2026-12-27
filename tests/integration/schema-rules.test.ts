@@ -20,8 +20,8 @@ import {
 import { actAs } from "./support/session";
 
 /**
- * The rules of the migration 20261231000000, each with what it refuses and what it must let through. The flows that write
- * these rows (refunds, appeals, seats, invitations, checkout) have their own tests, which run under the same rules.
+ * Hand-written rules of `0_init`, each with what it refuses and what it must let through. The flows that write these rows
+ * (refunds, appeals, seats, invitations, checkout) have their own tests, which run under the same rules.
  */
 
 const DAY = 86_400_000;

@@ -18,7 +18,6 @@ import { getAccessibleSurfaces } from "@/lib/nav/surfaces";
 import { renderPage, tableRows } from "../support/render";
 import { databaseMessage } from "./support/database-error";
 import { createCourse, createTenant, createUser, makePlatform } from "./support/fixtures";
-import { replayMigration } from "./support/replay-migration";
 import { actAs } from "./support/session";
 
 /** What an organization may do comes from its two sides, each approved by staff, and never from its type (ADR 0028). */
@@ -274,38 +273,5 @@ describe("opening an organization of one's own", () => {
       expect((await apply(n))?.serverError).toBeUndefined();
     }
     expect((await apply(OWNED_ORGANIZATION_LIMIT + 1))?.serverError).toContain("maximum number");
-  });
-});
-
-describe("the migration that gives organizations their sides", () => {
-  it("converts every type and status", async () => {
-    const statuses = ["APPLIED", "IN_REVIEW", "APPROVED", "SUSPENDED", "CLOSED"];
-    const rows = await replayMigration(
-      {
-        folder: "20270102000000_buy_and_sell_sides",
-        until: "-- ─── Part 3",
-        before: [
-          `CREATE SCHEMA "sides_before"`,
-          `SET LOCAL search_path = "sides_before"`,
-          `CREATE TABLE "organizations" ("id" text PRIMARY KEY, "type" text NOT NULL, "status" text NOT NULL)`,
-        ],
-      },
-      ["STUDIO", "COMPANY", "COLLEGE"].flatMap((type) =>
-        statuses.map(
-          (status) => `INSERT INTO "organizations" VALUES ('${type} ${status}', '${type}', '${status}')`,
-        ),
-      ),
-      (sql) =>
-        sql<{ id: string; sell: string; buy: string }>(
-          `SELECT "id", "sell_status"::text AS "sell", "buy_status"::text AS "buy" FROM "organizations"`,
-        ),
-    );
-    const sides = Object.fromEntries(rows.map(({ id, sell, buy }) => [id, [sell, buy]]));
-    const expected = ["PENDING", "PENDING", "APPROVED", "SUSPENDED", "SUSPENDED"];
-    for (const [i, status] of statuses.entries()) {
-      expect(sides[`STUDIO ${status}`]).toEqual([expected[i], "NONE"]);
-      expect(sides[`COMPANY ${status}`]).toEqual(["NONE", expected[i]]);
-      expect(sides[`COLLEGE ${status}`]).toEqual(["NONE", expected[i]]);
-    }
   });
 });

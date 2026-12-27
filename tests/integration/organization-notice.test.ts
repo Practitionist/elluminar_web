@@ -1,5 +1,3 @@
-import { readFileSync } from "node:fs";
-
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { confirmOrganizationNotice } from "@/actions/account";
@@ -611,43 +609,6 @@ describe("the files of an organization", () => {
     const result = await changeMemberRole({ tenantSlug: tenant.slug, membershipId, role: "ORG_ADMIN" });
     expect(result?.serverError).toBeUndefined();
     expect(await mine()).toMatchObject({ role: "ORG_ADMIN", leftName: null, leftEmail: null });
-  });
-
-  it("made before the change are withdrawn, and people who had left are kept as they are", async () => {
-    const { tenant, owner, licence, person, csv } = await seated();
-    await csv();
-    const staying = await createUser();
-    await db.membership.create({
-      data: { organizationId: tenant.id, userId: staying.id, role: "ORG_STUDENT" },
-    });
-    /** Runs the data changes of the migration again; each can be repeated. */
-    const migrate = async () => {
-      const file =
-        "prisma/migrations/20261227010000_organization_notice_and_seat_reminders/migration.sql";
-      const updates = readFileSync(file, "utf8")
-        // The table has another name since 20261228000000.
-        .replaceAll('"org_licenses"', '"licenses"')
-        // And the role since 20270103000000.
-        .replaceAll("'MEMBER'", "'ORG_STUDENT'")
-        .match(/^UPDATE [^;]*;/gm)!;
-      expect(updates).toHaveLength(5);
-      for (const sql of updates) await db.$executeRawUnsafe(sql);
-    };
-    const left = (userId: string) =>
-      db.membership.findFirstOrThrow({ where: { userId }, select: { leftEmail: true } });
-
-    await migrate();
-    expect(await db.reportExport.findMany()).toMatchObject([
-      { status: "FAILED", inlineCsv: null, fileAssetId: null },
-    ]);
-    expect(await left(person.id)).toEqual({ leftEmail: null });
-
-    await db.license.update({ where: { id: licence.id }, data: { status: "EXPIRED" } });
-    await migrate();
-    expect(await left(person.id)).toEqual({ leftEmail: person.email });
-    // Never had a seat, and staff leave with their membership.
-    expect(await left(staying.id)).toEqual({ leftEmail: null });
-    expect(await left(owner.id)).toEqual({ leftEmail: null });
   });
 
   it("leave out what a second organization paid for after the first one's access ended", async () => {
