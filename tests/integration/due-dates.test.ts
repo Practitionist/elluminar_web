@@ -10,8 +10,8 @@ import {
 } from "@/actions/mentor";
 import {
   finalizeProjectRun,
-  reviewMilestoneSubmission,
-  submitMilestone,
+  reviewStepSubmission,
+  submitStep,
 } from "@/actions/project-work";
 import { decideRefund, settleFailedRefund } from "@/actions/refunds";
 import type { Prisma } from "@/generated/prisma/client";
@@ -68,9 +68,9 @@ const extend = (ctx: Run) => {
 };
 const submit = (ctx: Run) => {
   actAs(ctx.learner);
-  return submitMilestone({
+  return submitStep({
     projectRunId: ctx.id,
-    milestoneId: ctx.milestone.id,
+    projectStepId: ctx.projectStep.id,
     notes: "Here is my work.",
   });
 };
@@ -88,7 +88,7 @@ async function review(ctx: Run, decision: "APPROVED" | "CHANGES_REQUESTED", ment
     orderBy: { createdAt: "desc" },
   });
   actAs(mentor);
-  return reviewMilestoneSubmission({
+  return reviewStepSubmission({
     projectReviewId: open.id,
     decision,
     summary: "Read it end to end against the guide.",
@@ -309,8 +309,8 @@ describe("the final marking", () => {
     expect((await reload(ctx)).finalMarkingDueAt).toEqual(reviewDueAt(new Date()));
 
     const own = await running();
-    await db.milestone.update({
-      where: { id: own.milestone.id },
+    await db.projectStep.update({
+      where: { id: own.projectStep.id },
       data: { isReviewCheckpoint: false },
     });
     await submit(own);

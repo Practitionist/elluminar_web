@@ -40,7 +40,7 @@ export async function seedScreenStates(
     where: { id: input.projectId },
     include: { organization: { select: { displayName: true } } },
   });
-  const steps = await db.milestone.findMany({
+  const steps = await db.projectStep.findMany({
     where: { projectId: project.id, version: project.stepsVersion },
     orderBy: { position: "asc" },
   });
@@ -53,15 +53,15 @@ export async function seedScreenStates(
   const handIn = (
     tx: Prisma.TransactionClient,
     projectRunId: string,
-    milestoneId: string,
+    projectStepId: string,
     status: "SUBMITTED" | "IN_REVIEW",
     submittedAt: Date,
   ) =>
-    tx.milestoneSubmission.create({
+    tx.stepSubmission.create({
       data: {
         projectRunId,
         projectId: project.id,
-        milestoneId,
+        projectStepId,
         status,
         submittedAt,
         repoUrl: "https://example.test/rate-limited-api",
@@ -145,7 +145,7 @@ export async function seedScreenStates(
       await tx.projectReview.create({
         data: {
           projectRunId: run.id,
-          milestoneSubmissionId: submission.id,
+          stepSubmissionId: submission.id,
           mentorAssignmentId: run.assignmentId,
           reviewerId: input.mentorUserId,
           kind: "MENTOR_CHECKPOINT",
@@ -236,7 +236,7 @@ export async function seedScreenStates(
     where: { userId: input.passedUserId, projectId: project.id, status: "PASSED" },
     include: { user: { select: { name: true } } },
   });
-  if (!(await db.milestoneSubmission.findFirst({ where: { projectRunId: passed.id } }))) {
+  if (!(await db.stepSubmission.findFirst({ where: { projectRunId: passed.id } }))) {
     await db.$transaction(async (tx) => {
       for (const step of steps) await handIn(tx, passed.id, step.id, "SUBMITTED", daysAgo(2));
     });

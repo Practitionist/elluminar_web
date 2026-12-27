@@ -78,7 +78,7 @@ export const createProject = editorClient
         defenseRequired: parsedInput.tier !== "SPRINT",
         rubricId: rubric.id,
         // One step for the first of the two reviews included by default; the last is the final marking.
-        milestones: {
+        steps: {
           create: [
             { title: "Design & plan", description: "Architecture doc + scoped plan", position: 0, expectedWeek: 1, deliverables: ["design doc"] },
             { title: "Working core", description: "Core functionality demonstrably working", position: 1, expectedWeek: 3, deliverables: ["repo", "demo"], isReviewCheckpoint: true },
@@ -170,7 +170,7 @@ export const saveProjectSteps = editorClient
       });
       if (count !== 1) throw new ActionError(EDITED_MEANWHILE);
       for (const [position, step] of steps.entries()) {
-        await tx.milestone.create({
+        await tx.projectStep.create({
           data: {
             organizationId,
             projectId,
@@ -270,7 +270,7 @@ export const submitProjectForReview = editorClient
       throw new ActionError("Your studio must be approved before publishing.");
     }
     const [steps, criteria, prices] = await Promise.all([
-      db.milestone.findMany({ where: { projectId: project.id, version: project.stepsVersion } }),
+      db.projectStep.findMany({ where: { projectId: project.id, version: project.stepsVersion } }),
       db.rubricCriterion.findMany({ where: { rubricId: project.rubricId } }),
       db.price.findMany({ where: { projectId: project.id, active: true } }),
     ]);

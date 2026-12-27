@@ -4,8 +4,8 @@ import { confirmCheckout, createCheckout } from "@/actions/checkout";
 import { grantReviewRound, replaceMentor } from "@/actions/mentor";
 import {
   finalizeProjectRun,
-  reviewMilestoneSubmission,
-  submitMilestone,
+  reviewStepSubmission,
+  submitStep,
 } from "@/actions/project-work";
 import {
   reviewProject,
@@ -54,7 +54,7 @@ async function running(run: Partial<Prisma.ProjectRunUncheckedCreateInput> = {})
   return { ...ctx, own };
 }
 const addStep = (ctx: Bought, title: string, isReviewCheckpoint: boolean) =>
-  db.milestone.create({
+  db.projectStep.create({
     data: {
       organizationId: ctx.tenant.id,
       projectId: ctx.project.id,
@@ -65,11 +65,11 @@ const addStep = (ctx: Bought, title: string, isReviewCheckpoint: boolean) =>
     },
   });
 
-const submit = (ctx: Bought, milestoneId = ctx.milestone.id, notes?: string) => {
+const submit = (ctx: Bought, projectStepId = ctx.projectStep.id, notes?: string) => {
   actAs(ctx.learner);
-  return submitMilestone({
+  return submitStep({
     projectRunId: ctx.projectRun.id,
-    milestoneId,
+    projectStepId,
     notes: notes ?? "Here is my work.",
   });
 };
@@ -82,7 +82,7 @@ async function review(
     where: { projectRunId: ctx.projectRun.id, status: "PENDING" },
   });
   actAs(mentor);
-  const result = await reviewMilestoneSubmission({
+  const result = await reviewStepSubmission({
     projectReviewId: open.id,
     decision,
     summary: "Read it end to end against the guide.",
@@ -110,9 +110,9 @@ const reviewsOf = (ctx: Bought) =>
     where: { projectRunId: ctx.projectRun.id, status: { not: "CANCELLED" } },
   });
 const feesPaid = () => db.ledgerTransaction.count({ where: { kind: "MENTOR_FEE" } });
-const latest = (milestoneId: string) =>
-  db.milestoneSubmission.findFirstOrThrow({
-    where: { milestoneId },
+const latest = (projectStepId: string) =>
+  db.stepSubmission.findFirstOrThrow({
+    where: { projectStepId },
     orderBy: { attemptNo: "desc" },
   });
 
@@ -122,7 +122,7 @@ describe("the reviews a project includes", () => {
     expect((await submit(ctx))?.data?.inReview).toBe(true);
     await review(ctx, "CHANGES_REQUESTED");
     expect((await submit(ctx))?.data?.inReview).toBe(false);
-    expect((await latest(ctx.milestone.id)).status).toBe("SUBMITTED");
+    expect((await latest(ctx.projectStep.id)).status).toBe("SUBMITTED");
     expect((await reload(ctx)).status).toBe("IN_PROGRESS");
     expect(await reviewsOf(ctx)).toBe(1);
 
@@ -137,7 +137,7 @@ describe("the reviews a project includes", () => {
     const second = await addStep(ctx, "Second", true);
     const everywhere = () =>
       Promise.all(
-        [ctx.milestone.id, second.id, ctx.milestone.id, second.id].map((id) => submit(ctx, id)),
+        [ctx.projectStep.id, second.id, ctx.projectStep.id, second.id].map((id) => submit(ctx, id)),
       );
     for (let round = 0; round < 5; round++) {
       await everywhere();
@@ -151,10 +151,10 @@ describe("the reviews a project includes", () => {
     // Both steps had their first review; neither took the other's.
     const seen = await db.projectReview.findMany({
       where: { projectRunId: ctx.projectRun.id },
-      include: { milestoneSubmission: true },
+      include: { stepSubmission: true },
     });
-    expect(new Set(seen.map((r) => r.milestoneSubmission!.milestoneId))).toEqual(
-      new Set([ctx.milestone.id, second.id]),
+    expect(new Set(seen.map((r) => r.stepSubmission!.projectStepId))).toEqual(
+      new Set([ctx.projectStep.id, second.id]),
     );
     await submit(ctx);
     await submit(ctx, second.id);
@@ -290,11 +290,11 @@ describe("the reviews a project includes", () => {
 
   it("a self-check handed in as often as allowed does not promise more", async () => {
     const ctx = await running();
-    await db.milestoneSubmission.create({
+    await db.stepSubmission.create({
       data: {
         projectRunId: ctx.projectRun.id,
         projectId: ctx.project.id,
-        milestoneId: ctx.own.id,
+        projectStepId: ctx.own.id,
         attemptNo: 20,
         status: "SUBMITTED",
       },
@@ -308,11 +308,11 @@ describe("the reviews a project includes", () => {
     const ctx = await running();
     await submit(ctx);
     await review(ctx, "CHANGES_REQUESTED");
-    await db.milestoneSubmission.create({
+    await db.stepSubmission.create({
       data: {
         projectRunId: ctx.projectRun.id,
         projectId: ctx.project.id,
-        milestoneId: ctx.milestone.id,
+        projectStepId: ctx.projectStep.id,
         attemptNo: 20,
         status: "SUBMITTED",
       },
@@ -325,12 +325,12 @@ describe("the reviews a project includes", () => {
   it("nobody passes with nothing handed in, also when every step is a self-check", async () => {
     const ctx = await running();
     expect((await verdict(ctx, "PASS"))?.serverError).toContain("not approved or handed in");
-    await db.milestone.update({
-      where: { id: ctx.milestone.id },
+    await db.projectStep.update({
+      where: { id: ctx.projectStep.id },
       data: { isReviewCheckpoint: false },
     });
     actAs(ctx.learner);
-    await submitMilestone({ projectRunId: ctx.projectRun.id, milestoneId: ctx.own.id });
+    await submitStep({ projectRunId: ctx.projectRun.id, projectStepId: ctx.own.id });
     expect((await verdict(ctx, "PASS"))?.serverError).toContain("Nothing has been handed in");
     expect((await reload(ctx)).status).toBe("IN_PROGRESS");
     await submit(ctx);
@@ -354,9 +354,9 @@ describe("a step the student checks alone", () => {
     await submit(ctx);
     expect((await reload(ctx)).status).toBe("IN_REVIEW");
     actAs(ctx.learner);
-    const ticked = await submitMilestone({
+    const ticked = await submitStep({
       projectRunId: ctx.projectRun.id,
-      milestoneId: ctx.own.id,
+      projectStepId: ctx.own.id,
     });
     expect(ticked?.serverError).toBeUndefined();
     expect((await latest(ctx.own.id)).status).toBe("SUBMITTED");
@@ -368,9 +368,9 @@ describe("a step the student checks alone", () => {
     // A step for the mentor needs something to look at.
     await review(ctx, "CHANGES_REQUESTED");
     actAs(ctx.learner);
-    const empty = await submitMilestone({
+    const empty = await submitStep({
       projectRunId: ctx.projectRun.id,
-      milestoneId: ctx.milestone.id,
+      projectStepId: ctx.projectStep.id,
     });
     expect(empty?.serverError).toContain("Attach your work");
   });
@@ -447,11 +447,11 @@ describe("editing a project", () => {
     });
     // The run goes on with its own step, and a step added since is not part of it.
     actAs(ctx.learner);
-    const hand = (milestoneId: string) =>
-      submitMilestone({ projectRunId: ctx.projectRun.id, milestoneId, notes: "Work" });
-    const added = await db.milestone.findFirstOrThrow({ where: { title: "New A" } });
+    const hand = (projectStepId: string) =>
+      submitStep({ projectRunId: ctx.projectRun.id, projectStepId, notes: "Work" });
+    const added = await db.projectStep.findFirstOrThrow({ where: { title: "New A" } });
     expect((await hand(added.id))?.serverError).toBe("Step not found.");
-    expect((await hand(ctx.milestone.id))?.data?.inReview).toBe(true);
+    expect((await hand(ctx.projectStep.id))?.data?.inReview).toBe(true);
     // Nor can the row itself be rewritten.
     await expect(
       db.projectRun.update({ where: { id: ctx.projectRun.id }, data: { includedReviews: 9 } }),
@@ -530,7 +530,7 @@ describe("editing a project", () => {
       deliverables: Array.from({ length: 10 }, (_, d) => `file ${d}`),
     }));
     expect((await author.saveSteps(steps, 10))?.serverError).toBeUndefined();
-    const saved = await db.milestone.findMany({ where: { version: 2 } });
+    const saved = await db.projectStep.findMany({ where: { version: 2 } });
     expect(saved).toHaveLength(20);
     // All of them, in the order the author wrote them.
     for (const step of saved) expect(step.deliverables).toEqual(steps[0]!.deliverables);
@@ -628,7 +628,7 @@ describe("editing a project", () => {
       });
     const results = await Promise.all([save(ctx.tenant.slug), save(ctx.tenant.slug)]);
     expect(results.filter((r) => r?.serverError?.includes("another window"))).toHaveLength(1);
-    expect(await db.milestone.count({ where: { version: 2 } })).toBe(1);
+    expect(await db.projectStep.count({ where: { version: 2 } })).toBe(1);
 
     const other = await createTenant();
     actAs(other.owner);

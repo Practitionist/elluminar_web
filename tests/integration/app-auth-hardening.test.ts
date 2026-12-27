@@ -240,7 +240,7 @@ describe("submitProjectForReview", () => {
         status: "PUBLISHED",
       },
     });
-    await db.milestone.create({
+    await db.projectStep.create({
       data: {
         organizationId: tenant.id,
         projectId: project.id,

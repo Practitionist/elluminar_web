@@ -5,7 +5,7 @@ import { useAction } from "next-safe-action/hooks";
 import { useState } from "react";
 import { toast } from "sonner";
 
-import { finalizeProjectRun, reviewMilestoneSubmission } from "@/actions/project-work";
+import { finalizeProjectRun, reviewStepSubmission } from "@/actions/project-work";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -94,7 +94,7 @@ export function ReviewForm({
 }) {
   const router = useRouter();
   const [typed, setTyped] = useState<Typed>({});
-  const { execute, isPending } = useAction(reviewMilestoneSubmission, {
+  const { execute, isPending } = useAction(reviewStepSubmission, {
     onSuccess: () => {
       toast.success("Review submitted");
       router.refresh();

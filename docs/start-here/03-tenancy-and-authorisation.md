@@ -287,7 +287,7 @@ transaction-mode pooler.
 
 Each is held by a case in `tests/integration/state-gaps.test.ts`.
 
-1. `reviewMilestoneSubmission` (`src/actions/project-work.ts`) moved the project run
+1. `reviewStepSubmission` (`src/actions/project-work.ts`) moved the project run
    unconditionally, so a checkpoint completed after the final verdict pulled a PASSED run
    back into progress. The move is now a compare-and-swap from IN_PROGRESS, IN_REVIEW or
    CHANGES_REQUESTED, and the whole review rolls back otherwise. Rubric scores are checked
@@ -334,7 +334,7 @@ Kept so that anyone who finds a remnant of the old behaviour recognises it.
    checks, against the shared database.
 4. Admin pages relied on the layout guard alone, and several studio pages passed no role list.
 5. Other unbound ids: quiz attempts on lessons outside the enrolled course, accepted answers
-   from another thread, milestone and review ids not tied to the project, certificate templates
+   from another thread, step and review ids not tied to the project, certificate templates
    and catalogue scopes naming another tenant's rows, tenant coupons applied to other tenants'
    items, programme unlock rules on another programme's items.
 

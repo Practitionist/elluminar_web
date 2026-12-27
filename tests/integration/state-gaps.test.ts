@@ -7,7 +7,7 @@ import { acceptAnswer } from "@/actions/discussions";
 import { markLessonProgress, startQuizAttempt, submitQuizAttempt } from "@/actions/learning";
 import { recordLicensePayment } from "@/actions/license";
 import { bulkEnrollSeats } from "@/actions/program";
-import { reviewMilestoneSubmission } from "@/actions/project-work";
+import { reviewStepSubmission } from "@/actions/project-work";
 import { db } from "@/lib/db";
 import { runTerms } from "@/lib/learning/review-rounds";
 
@@ -137,7 +137,7 @@ describe("learner actions follow the same enrolment rule as the pages", () => {
   });
 });
 
-describe("milestone reviews", () => {
+describe("step reviews", () => {
   async function reviewSetup(runStatus: "IN_REVIEW" | "PASSED") {
     const { tenant } = await createTenant();
     const rubric = await db.rubric.create({ data: { name: "Rubric" } });
@@ -158,7 +158,7 @@ describe("milestone reviews", () => {
         rubricId: rubric.id,
       },
     });
-    const milestone = await db.milestone.create({
+    const projectStep = await db.projectStep.create({
       data: {
         organizationId: tenant.id,
         projectId: project.id,
@@ -187,18 +187,18 @@ describe("milestone reviews", () => {
     await db.mentorAssignment.create({
       data: { projectRunId: projectRun.id, mentorProfileId: profile.id, ...TEST_FEES },
     });
-    const submission = await db.milestoneSubmission.create({
+    const submission = await db.stepSubmission.create({
       data: {
         projectRunId: projectRun.id,
         projectId: project.id,
-        milestoneId: milestone.id,
+        projectStepId: projectStep.id,
         status: "IN_REVIEW",
       },
     });
     const review = await db.projectReview.create({
       data: {
         projectRunId: projectRun.id,
-        milestoneSubmissionId: submission.id,
+        stepSubmissionId: submission.id,
         kind: "MENTOR_CHECKPOINT",
         status: "PENDING",
       },
@@ -207,7 +207,7 @@ describe("milestone reviews", () => {
   }
 
   const review = (projectReviewId: string, rubricScores: Array<Record<string, unknown>> = []) =>
-    reviewMilestoneSubmission({
+    reviewStepSubmission({
       projectReviewId,
       decision: "CHANGES_REQUESTED",
       summary: "Please rework the second part.",

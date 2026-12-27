@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { recordKickoffOutcome } from "@/actions/kickoff";
 import { cancelKickoff, replaceMentor, rescheduleKickoff } from "@/actions/mentor";
-import { reviewMilestoneSubmission, submitMilestone } from "@/actions/project-work";
+import { reviewStepSubmission, submitStep } from "@/actions/project-work";
 import {
   decideRefund,
   nameProviderRefund,
@@ -148,9 +148,9 @@ const passKickoff = (ctx: Sold) =>
 
 const handIn = (ctx: Sold) => {
   actAs(ctx.learner);
-  return submitMilestone({
+  return submitStep({
     projectRunId: ctx.id,
-    milestoneId: ctx.milestone.id,
+    projectStepId: ctx.projectStep.id,
     notes: "Here is my work.",
   });
 };
@@ -159,7 +159,7 @@ async function review(ctx: Sold) {
     where: { projectRunId: ctx.id, status: "PENDING" },
   });
   actAs(ctx.mentor);
-  return reviewMilestoneSubmission({
+  return reviewStepSubmission({
     projectReviewId: open.id,
     decision: "CHANGES_REQUESTED",
     summary: "Read it end to end against the rubric.",
@@ -289,14 +289,14 @@ describe("what a stopped project gives back", () => {
 
   it("nothing after the first review, and a self-check is not one", async () => {
     const ctx = await sold();
-    await db.milestone.update({
-      where: { id: ctx.milestone.id },
+    await db.projectStep.update({
+      where: { id: ctx.projectStep.id },
       data: { isReviewCheckpoint: false },
     });
     expect((await handIn(ctx))?.serverError).toBeUndefined();
     expect(await share(ctx)).toBe("HALF");
-    await db.milestone.update({
-      where: { id: ctx.milestone.id },
+    await db.projectStep.update({
+      where: { id: ctx.projectStep.id },
       data: { isReviewCheckpoint: true },
     });
     expect((await handIn(ctx))?.serverError).toBeUndefined();

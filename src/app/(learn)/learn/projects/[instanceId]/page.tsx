@@ -51,7 +51,7 @@ import { MarkingGuide } from "@/components/shared/marking-guide";
 import { AppealForm } from "./appeal-form";
 import { ExtendButton } from "./extend-button";
 import { ScoresChoice } from "./scores-choice";
-import { MilestoneSubmitForm } from "./milestone-submit-form";
+import { StepSubmitForm } from "./step-submit-form";
 
 export const metadata = { title: "Project workspace" };
 
@@ -84,7 +84,7 @@ const REVIEW_KIND_LABEL: Record<string, string> = {
   DEFENSE: "Live defense",
 };
 
-const MILESTONE_STATUS_TONE: Record<string, PillTone> = {
+const STEP_STATUS_TONE: Record<string, PillTone> = {
   SUBMITTED: "success",
   IN_REVIEW: "info",
   APPROVED: "success",
@@ -141,7 +141,7 @@ export default async function ProjectWorkspacePage({
       mentorAssignments: {
         include: { mentorProfile: { include: { user: { select: { name: true } } } } },
       },
-      milestoneSubmissions: { orderBy: { submittedAt: "desc" } },
+      stepSubmissions: { orderBy: { submittedAt: "desc" } },
       projectReviews: {
         where: { status: "COMPLETED" },
         orderBy: { completedAt: "desc" },
@@ -166,12 +166,12 @@ export default async function ProjectWorkspacePage({
     run.orderItem && run.orderItem.totalMinor > 0n ? run.orderItem : null;
   const refund = paidItem ? projectRefund(run, now) : null;
   const refundTerms = paidItem && refund ? refundInWords(refund, run, paidItem, now) : null;
-  // The same rule `submitMilestone` applies.
+  // The same rule `submitStep` applies.
   const notOpen = isStartedRun(run.status) ? workNotOpenReason(run, now) : null;
   const { steps, plan } = await loadRunProgress(db, run);
   const verdict = await loadVerdict(db, run.id);
   const appeal = verdict?.appeal ?? null;
-  // The same rule `submitMilestone` applies: the work stays as it was while it is marked again.
+  // The same rule `submitStep` applies: the work stays as it was while it is marked again.
   const markedAgain = appeal?.status === "ACCEPTED" && isStartedRun(run.status);
   const appealUntil =
     verdict?.completedAt &&
@@ -213,13 +213,13 @@ export default async function ProjectWorkspacePage({
   const owedRefund = refundOpen
     ? await db.refund.findFirst({ where: { orderItemId: paidItem!.id, ...OWED_REFUND_WHERE } })
     : null;
-  const submissionsByMilestone = new Map<string, typeof run.milestoneSubmissions>();
-  for (const s of run.milestoneSubmissions) {
-    const list = submissionsByMilestone.get(s.milestoneId) ?? [];
+  const submissionsByStep = new Map<string, typeof run.stepSubmissions>();
+  for (const s of run.stepSubmissions) {
+    const list = submissionsByStep.get(s.projectStepId) ?? [];
     list.push(s);
-    submissionsByMilestone.set(s.milestoneId, list);
+    submissionsByStep.set(s.projectStepId, list);
   }
-  // The same rules `submitMilestone` applies. A step the student checks alone never waits for a review.
+  // The same rules `submitStep` applies. A step the student checks alone never waits for a review.
   const open = !refundOpen && !notOpen && !markedAgain;
   const canSubmit = open && ["IN_PROGRESS", "CHANGES_REQUESTED"].includes(run.status);
   const canSelfCheck = open && (canSubmit || run.status === "IN_REVIEW");
@@ -422,7 +422,7 @@ export default async function ProjectWorkspacePage({
 
         <div className="space-y-4">
           {steps.map((m, i) => {
-            const subs = submissionsByMilestone.get(m.id) ?? [];
+            const subs = submissionsByStep.get(m.id) ?? [];
             const latest = subs[0];
             const selfCheck = !m.isReviewCheckpoint;
             const statusLabel = (status: string) =>
@@ -446,7 +446,7 @@ export default async function ProjectWorkspacePage({
                       {selfCheck ? "you check this" : "mentor reviews this"}
                     </Pill>
                     {latest && (
-                      <Pill tone={MILESTONE_STATUS_TONE[latest.status] ?? "neutral"}>
+                      <Pill tone={STEP_STATUS_TONE[latest.status] ?? "neutral"}>
                         {statusLabel(latest.status)}
                       </Pill>
                     )}
@@ -493,9 +493,9 @@ export default async function ProjectWorkspacePage({
                           ? `This will be review ${plan.used + 1} of ${plan.allowed}.`
                           : `This step has no review of its own left. Hand in your ${latest ? "fixed " : ""}work here, and your mentor judges it in the final marking.`}
                     </p>
-                    <MilestoneSubmitForm
+                    <StepSubmitForm
                       projectRunId={run.id}
-                      milestoneId={m.id}
+                      projectStepId={m.id}
                       storageReady={storageReady}
                       mode={selfCheck ? "self-check" : reviewNext ? "review" : "final"}
                       done={latest?.status === "SUBMITTED"}

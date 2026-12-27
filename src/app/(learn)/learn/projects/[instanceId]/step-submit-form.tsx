@@ -5,8 +5,8 @@ import { useAction } from "next-safe-action/hooks";
 import { useState } from "react";
 import { toast } from "sonner";
 
-import { submitMilestone } from "@/actions/project-work";
-import { finalizeSubmissionUpload, requestMilestoneUpload } from "@/actions/submissions";
+import { submitStep } from "@/actions/project-work";
+import { finalizeSubmissionUpload, requestStepUpload } from "@/actions/submissions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -18,15 +18,15 @@ import {
   mimeForFilename,
 } from "@/lib/learning/uploads";
 
-export function MilestoneSubmitForm({
+export function StepSubmitForm({
   projectRunId,
-  milestoneId,
+  projectStepId,
   storageReady,
   mode,
   done,
 }: {
   projectRunId: string;
-  milestoneId: string;
+  projectStepId: string;
   storageReady: boolean;
   /** What handing in leads to: a review now, the final marking, or nothing (the student's own check). */
   mode: "review" | "final" | "self-check";
@@ -38,7 +38,7 @@ export function MilestoneSubmitForm({
   const [files, setFiles] = useState<Array<{ assetId: string; filename: string }>>([]);
   const [uploading, setUploading] = useState(false);
 
-  const { execute, isPending } = useAction(submitMilestone, {
+  const { execute, isPending } = useAction(submitStep, {
     onSuccess: ({ data }) => {
       // The server decides: a review can have been spent or allowed since the page was opened.
       toast.success(
@@ -73,7 +73,7 @@ export function MilestoneSubmitForm({
         continue;
       }
       try {
-        const presign = await requestMilestoneUpload({
+        const presign = await requestStepUpload({
           projectRunId,
           filename: file.name,
           mime,
@@ -114,7 +114,7 @@ export function MilestoneSubmitForm({
             size="sm"
             className="rounded-full"
             disabled={isPending}
-            onClick={() => execute({ projectRunId, milestoneId })}
+            onClick={() => execute({ projectRunId, projectStepId })}
           >
             {isPending ? "Saving…" : "Mark as done"}
           </Button>
@@ -137,7 +137,7 @@ export function MilestoneSubmitForm({
         const form = new FormData(e.currentTarget);
         execute({
           projectRunId,
-          milestoneId,
+          projectStepId,
           notes: String(form.get("notes") || "") || undefined,
           repoUrl: String(form.get("repoUrl") || ""),
           artifactUrl: String(form.get("artifactUrl") || ""),
@@ -156,12 +156,12 @@ export function MilestoneSubmitForm({
 
       {storageReady && (
         <div className="space-y-2">
-          <Label htmlFor={`files-${milestoneId}`} className="text-xs">
+          <Label htmlFor={`files-${projectStepId}`} className="text-xs">
             Attach files — decks, documents, spreadsheets, PDFs or images (max 25 MB each, up to{" "}
             {MAX_SUBMISSION_FILES})
           </Label>
           <Input
-            id={`files-${milestoneId}`}
+            id={`files-${projectStepId}`}
             type="file"
             multiple
             accept={SUBMISSION_ACCEPT_ATTR}

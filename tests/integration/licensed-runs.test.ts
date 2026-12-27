@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { cancelLicense, confirmLicenseValue } from "@/actions/license";
-import { finalizeProjectRun, submitMilestone } from "@/actions/project-work";
+import { finalizeProjectRun, submitStep } from "@/actions/project-work";
 import { addProgramItem, bulkEnrollSeats, moveSeatToCohort } from "@/actions/program";
 import { revokeSeat } from "@/actions/roster";
 import { resolveCourseAccess } from "@/lib/commerce/entitlements";
@@ -160,9 +160,9 @@ describe("a licence seat or licence ends", () => {
 
     // Neither side can bring it back.
     actAs(ctx.learner);
-    const submitted = await submitMilestone({
+    const submitted = await submitStep({
       projectRunId: ctx.run.id,
-      milestoneId: ctx.milestone.id,
+      projectStepId: ctx.projectStep.id,
       notes: "Late",
     });
     expect(submitted?.serverError).toContain("isn't accepting submissions");

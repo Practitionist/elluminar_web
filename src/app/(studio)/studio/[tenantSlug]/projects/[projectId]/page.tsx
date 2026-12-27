@@ -34,7 +34,7 @@ export default async function ProjectEditorPage({
   const found = await db.project.findFirst({
     where: { id: projectId, organizationId: tenant.id },
     include: {
-      milestones: { orderBy: { position: "asc" } },
+      steps: { orderBy: { position: "asc" } },
       rubric: {
         include: {
           criteria: {
@@ -49,11 +49,11 @@ export default async function ProjectEditorPage({
   if (!found) notFound();
   const project = {
     ...found,
-    milestones: found.milestones.filter((m) => m.version === found.stepsVersion),
+    steps: found.steps.filter((m) => m.version === found.stepsVersion),
   };
   const gaps = projectGaps({
     includedReviews: project.includedReviews,
-    steps: project.milestones,
+    steps: project.steps,
     criteria: project.rubric.criteria,
   });
 
@@ -111,7 +111,7 @@ export default async function ProjectEditorPage({
         status={project.status}
         stepsVersion={project.stepsVersion}
         includedReviews={project.includedReviews}
-        steps={project.milestones.map((m) => ({
+        steps={project.steps.map((m) => ({
           title: m.title,
           description: m.description,
           expectedWeek: m.expectedWeek,

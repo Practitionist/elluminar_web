@@ -4,8 +4,8 @@ import { expect, vi } from "vitest";
 import { applyAsMentor, assignMentorToRun, vetMentor } from "@/actions/mentor";
 import {
   finalizeProjectRun,
-  reviewMilestoneSubmission,
-  submitMilestone,
+  reviewStepSubmission,
+  submitStep,
 } from "@/actions/project-work";
 import { GET as maintenanceJob } from "@/app/api/cron/maintenance/route";
 import { GET as sweepJob } from "@/app/api/cron/sweep/route";
@@ -278,7 +278,7 @@ export async function openShop() {
     },
   });
   const step = (title: string, position: number, isReviewCheckpoint: boolean) =>
-    db.milestone.create({
+    db.projectStep.create({
       data: { organizationId, projectId: project.id, title, description: "", position, isReviewCheckpoint },
     });
   return {
@@ -312,11 +312,11 @@ export const assignMentor = (
     }),
   );
 
-export const handIn = (student: TestUser, runId: string, milestoneId: string) =>
+export const handIn = (student: TestUser, runId: string, projectStepId: string) =>
   does(student, "hand in a step", () =>
-    submitMilestone({
+    submitStep({
       projectRunId: runId,
-      milestoneId,
+      projectStepId,
       notes: "What I built, and how to run it.",
       repoUrl: "https://github.com/example/service",
     }),
@@ -331,7 +331,7 @@ export async function review(
     where: { projectRunId: runId, status: "PENDING" },
   });
   await does(mentor.user, "review a step", () =>
-    reviewMilestoneSubmission({
+    reviewStepSubmission({
       projectReviewId: waiting.id,
       decision,
       summary: "Read end to end. The limiter needs a test under load.",

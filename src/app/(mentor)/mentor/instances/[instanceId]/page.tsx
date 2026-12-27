@@ -61,7 +61,7 @@ export default async function MentorRunPage({
           },
         },
       },
-      milestoneSubmissions: {
+      stepSubmissions: {
         orderBy: { submittedAt: "desc" },
         include: { files: { include: { mediaAsset: { select: { filename: true } } } } },
       },
@@ -74,8 +74,8 @@ export default async function MentorRunPage({
     (r) => r.status === "PENDING" || r.status === "IN_PROGRESS",
   );
   const { steps, plan } = await loadRunProgress(db, run);
-  const milestoneById = new Map(steps.map((m) => [m.id, m]));
-  const submissionById = new Map(run.milestoneSubmissions.map((s) => [s.id, s]));
+  const stepById = new Map(steps.map((m) => [m.id, m]));
+  const submissionById = new Map(run.stepSubmissions.map((s) => [s.id, s]));
   const finalized = ["PASSED", "FAILED", "REFUNDED", "WITHDRAWN"].includes(run.status);
 
   const now = new Date();
@@ -202,16 +202,16 @@ export default async function MentorRunPage({
       ) : null}
 
       {pendingReviews.map((review) => {
-        const submission = review.milestoneSubmissionId
-          ? submissionById.get(review.milestoneSubmissionId)
+        const submission = review.stepSubmissionId
+          ? submissionById.get(review.stepSubmissionId)
           : null;
-        const milestone = submission ? milestoneById.get(submission.milestoneId) : null;
-        if (!submission || !milestone) return null;
+        const projectStep = submission ? stepById.get(submission.projectStepId) : null;
+        if (!submission || !projectStep) return null;
         return (
           <Card key={review.id} className="border-primary/50">
             <CardHeader>
               <CardTitle className="text-base">
-                Awaiting review: {milestone.title}{" "}
+                Awaiting review: {projectStep.title}{" "}
                 <span className="font-normal text-muted-foreground">
                   (review {plan.used} of {plan.allowed})
                 </span>
@@ -222,7 +222,7 @@ export default async function MentorRunPage({
                 <p className="text-sm">Please review it by {formatIstDate(review.turnaroundTargetAt)}.</p>
               ) : null}
               <SubmittedWork submission={submission} files={fileLinks.get(submission.id) ?? []} />
-              {!plan.canReview(milestone.id) ? (
+              {!plan.canReview(projectStep.id) ? (
                 <p className="text-sm">
                   This is the last review of this step. If you request changes, the student fixes the
                   work and hands it in again, and you judge it in the final marking.
@@ -297,13 +297,13 @@ export default async function MentorRunPage({
           <CardTitle className="text-base">Submission history</CardTitle>
         </CardHeader>
         <CardContent className="space-y-2 text-sm">
-          {run.milestoneSubmissions.length === 0 ? (
+          {run.stepSubmissions.length === 0 ? (
             <p className="text-muted-foreground">Nothing submitted yet.</p>
           ) : (
-            run.milestoneSubmissions.map((s) => (
+            run.stepSubmissions.map((s) => (
               <div key={s.id} className="flex items-center justify-between rounded-md border px-3 py-2">
                 <span>
-                  {milestoneById.get(s.milestoneId)?.title} · attempt {s.attemptNo}
+                  {stepById.get(s.projectStepId)?.title} · attempt {s.attemptNo}
                 </span>
                 <Badge variant="outline">{s.status.toLowerCase().replace(/_/g, " ")}</Badge>
               </div>

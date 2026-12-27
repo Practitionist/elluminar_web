@@ -14,7 +14,7 @@ import { Pill, type PillTone } from "./pill";
 export type AssessmentKind =
   | "QUIZ"
   | "ASSIGNMENT"
-  | "MILESTONE"
+  | "PROJECT_STEP"
   | "CAPSTONE"
   | "SPRINT"
   | "FLAGSHIP";
@@ -31,7 +31,7 @@ const KIND: Record<AssessmentKind, { label: string; tone: PillTone; stakes: stri
     tone: "primary",
     stakes: "Reviewed by an instructor. Completes this lesson once graded.",
   },
-  MILESTONE: {
+  PROJECT_STEP: {
     label: "Project milestone",
     tone: "primary",
     stakes: "Reviewed by your mentor against a rubric.",

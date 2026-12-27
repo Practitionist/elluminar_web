@@ -53,11 +53,11 @@ function isUniqueViolation(err: unknown) {
  * A student hands in a step. One that a mentor reviews opens a paid review while the run has one to
  * spend on it; after that the work waits for the final marking. Any other step is only ticked off.
  */
-export const submitMilestone = authActionClient
+export const submitStep = authActionClient
   .inputSchema(
     z.object({
       projectRunId: z.uuid(),
-      milestoneId: z.uuid(),
+      projectStepId: z.uuid(),
       notes: z.string().max(10000).optional(),
       repoUrl: optionalHttpUrlSchema,
       artifactUrl: optionalHttpUrlSchema,
@@ -74,16 +74,16 @@ export const submitMilestone = authActionClient
     }
     const notAccepting = "This project isn't accepting submissions right now.";
     // It has to be one of the steps this run started with, not one the author added since.
-    const milestone = await db.milestone.findFirst({
+    const projectStep = await db.projectStep.findFirst({
       where: {
-        id: parsedInput.milestoneId,
+        id: parsedInput.projectStepId,
         projectId: projectRun.projectId,
         version: projectRun.stepsVersion,
       },
       select: { id: true, isReviewCheckpoint: true },
     });
-    if (!milestone) throw new ActionError("Step not found.");
-    const selfCheck = !milestone.isReviewCheckpoint;
+    if (!projectStep) throw new ActionError("Step not found.");
+    const selfCheck = !projectStep.isReviewCheckpoint;
     // A self-check waits for nobody, so a review of another step does not hold it up.
     const open: ProjectRunStatus[] = [
       "IN_PROGRESS",
@@ -142,8 +142,8 @@ export const submitMilestone = authActionClient
           "A different mentor is marking this work again, so it can't be changed now.",
         );
       }
-      const latest = await tx.milestoneSubmission.findFirst({
-        where: { projectRunId: projectRun.id, milestoneId: milestone.id },
+      const latest = await tx.stepSubmission.findFirst({
+        where: { projectRunId: projectRun.id, projectStepId: projectStep.id },
         orderBy: { attemptNo: "desc" },
         select: { attemptNo: true, status: true },
       });
@@ -159,14 +159,14 @@ export const submitMilestone = authActionClient
         );
       }
       const { steps, plan } = await loadRunProgress(tx, run);
-      const forReview = !selfCheck && plan.canReview(milestone.id);
+      const forReview = !selfCheck && plan.canReview(projectStep.id);
       const now = new Date();
       const assignment = await tx.mentorAssignment.findFirst({
         where: { projectRunId: projectRun.id, unassignedAt: null, role: "PRIMARY" },
         include: { mentorProfile: true },
       });
       const allDone =
-        !forReview && steps.every((s) => s.id === milestone.id || isStepDone(s));
+        !forReview && steps.every((s) => s.id === projectStep.id || isStepDone(s));
       // Work handed in again does not give the mentor new days. A review that staff allowed after everything
       // was done ends the wait for the final marking, and the days it was late are given back now.
       const finalMarkingDueAt =
@@ -197,11 +197,11 @@ export const submitMilestone = authActionClient
           ),
         });
       }
-      const submission = await tx.milestoneSubmission.create({
+      const submission = await tx.stepSubmission.create({
         data: {
           projectRunId: projectRun.id,
           projectId: projectRun.projectId,
-          milestoneId: milestone.id,
+          projectStepId: projectStep.id,
           attemptNo,
           notes: parsedInput.notes || undefined,
           repoUrl: parsedInput.repoUrl || null,
@@ -215,7 +215,7 @@ export const submitMilestone = authActionClient
 
       if (!forReview) {
         // Nothing to review now. The mentor is told once, when the last open step is done.
-        const wasOpen = !isStepDone({ latest: steps.find((s) => s.id === milestone.id)!.latest });
+        const wasOpen = !isStepDone({ latest: steps.find((s) => s.id === projectStep.id)!.latest });
         if (assignment && finalMarkingDueAt && wasOpen) {
           await tx.notification.create({
             data: {
@@ -234,7 +234,7 @@ export const submitMilestone = authActionClient
       await tx.projectReview.create({
         data: {
           projectRunId: projectRun.id,
-          milestoneSubmissionId: submission.id,
+          stepSubmissionId: submission.id,
           kind: "MENTOR_CHECKPOINT",
           reviewerId: assignment?.mentorProfile.userId ?? null,
           mentorAssignmentId: assignment?.id ?? null,
@@ -267,7 +267,7 @@ const reviewMinutesSchema = z.number().int().min(1).max(24 * 60).optional();
 const rubricScoreSchema = z.object({
   rubricCriterionId: z.uuid(),
   score: z.number().min(0),
-  /** Ignored: the scale is the criterion's weight (`reviewMilestoneSubmission`). */
+  /** Ignored: the scale is the criterion's weight (`reviewStepSubmission`). */
   maxScore: z.number().min(1).optional(),
   comment: z.string().max(2000).optional(),
 });
@@ -306,7 +306,7 @@ async function requireOpenForWork(tx: Prisma.TransactionClient, projectRunId: st
 }
 
 /** Mentor completes a checkpoint review: approve or request changes. Either way it earns its fee. */
-export const reviewMilestoneSubmission = authActionClient
+export const reviewStepSubmission = authActionClient
   .inputSchema(
     z.object({
       projectReviewId: z.uuid(),
@@ -339,7 +339,7 @@ export const reviewMilestoneSubmission = authActionClient
       },
       include: {
         projectRun: { include: { project: true } },
-        milestoneSubmission: true,
+        stepSubmission: true,
       },
     });
     if (!review) throw new ActionError(notFound);
@@ -444,9 +444,9 @@ export const reviewMilestoneSubmission = authActionClient
         projectTitle: review.projectRun.project.title,
         createdById: ctx.session.user.id,
       });
-      if (review.milestoneSubmissionId) {
-        await tx.milestoneSubmission.update({
-          where: { id: review.milestoneSubmissionId },
+      if (review.stepSubmissionId) {
+        await tx.stepSubmission.update({
+          where: { id: review.stepSubmissionId },
           data: {
             status: parsedInput.decision === "APPROVED" ? "APPROVED" : "CHANGES_REQUESTED",
           },
@@ -524,11 +524,11 @@ async function passBlocker(
   }
 
   // A run can have only self-checks, and those need no work attached.
-  const handedIn = await tx.milestoneSubmission.count({
+  const handedIn = await tx.stepSubmission.count({
     where: {
       projectRunId: run.id,
       OR: [
-        { milestone: { isReviewCheckpoint: true } },
+        { projectStep: { isReviewCheckpoint: true } },
         { notes: { not: null } },
         { repoUrl: { not: null } },
         { artifactUrl: { not: null } },

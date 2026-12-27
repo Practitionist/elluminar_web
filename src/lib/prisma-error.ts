@@ -44,11 +44,6 @@ const INDEX_COLUMNS: Record<string, string[]> = {
   ledger_transactions_one_mentor_fee_per_review_key: ["project_review_id"],
   license_seats_invited_email_key: ["license_id", "invite_email"],
   mentor_assignments_one_active_primary_key: ["project_run_id"],
-  milestone_submissions_project_run_id_milestone_id_attempt_n_key: [
-    "project_run_id",
-    "milestone_id",
-    "attempt_no",
-  ],
   org_licenses_one_running_trial_key: ["organization_id"],
   organizations_one_platform_key: ["is_platform"],
   prices_one_active_key: [

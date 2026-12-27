@@ -15,8 +15,8 @@ import { redeemFromPool } from "@/actions/org-catalog";
 import { addProgramItem, bulkEnrollSeats } from "@/actions/program";
 import {
   finalizeProjectRun,
-  reviewMilestoneSubmission,
-  submitMilestone,
+  reviewStepSubmission,
+  submitStep,
 } from "@/actions/project-work";
 import { setProjectPrice } from "@/actions/projects";
 import { decideRefund, requestRefund } from "@/actions/refunds";
@@ -78,9 +78,9 @@ type Run = Awaited<ReturnType<typeof startedRun>>;
 
 const submit = (ctx: Run) => {
   actAs(ctx.learner);
-  return submitMilestone({
+  return submitStep({
     projectRunId: ctx.projectRun.id,
-    milestoneId: ctx.milestone.id,
+    projectStepId: ctx.projectStep.id,
     notes: "Here is my work.",
   });
 };
@@ -103,7 +103,7 @@ async function review(ctx: Run, decision: "APPROVED" | "CHANGES_REQUESTED") {
     where: { projectRunId: ctx.projectRun.id, status: "PENDING" },
   });
   actAs(ctx.mentor);
-  const result = await reviewMilestoneSubmission({
+  const result = await reviewStepSubmission({
     projectReviewId: open.id,
     decision,
     summary: "Read it end to end against the rubric.",
@@ -492,7 +492,7 @@ describe("a mentor is lost", () => {
       where: { projectRunId: ctx.projectRun.id, status: "PENDING" },
     });
     actAs(ctx.mentor);
-    const reviewing = reviewMilestoneSubmission({
+    const reviewing = reviewStepSubmission({
       projectReviewId: open.id,
       decision: "APPROVED",
       summary: "Read it end to end against the rubric.",
@@ -757,24 +757,24 @@ describe("a run without an order", () => {
   });
 });
 
-describe("milestones and the final verdict", () => {
-  it("an approved milestone cannot be submitted again", async () => {
+describe("steps and the final verdict", () => {
+  it("an approved step cannot be submitted again", async () => {
     const ctx = await startedRun();
     await submit(ctx);
     await review(ctx, "APPROVED");
     expect((await submit(ctx))?.serverError).toContain("already approved");
-    expect(await db.milestoneSubmission.count()).toBe(1);
+    expect(await db.stepSubmission.count()).toBe(1);
     expect((await reload(ctx.projectRun.id)).status).toBe("IN_PROGRESS");
   });
 
   it("a PASS needs the latest attempt approved and nothing waiting", async () => {
     const ctx = await startedRun();
     const attempt = (attemptNo: number, status: "APPROVED" | "CHANGES_REQUESTED") =>
-      db.milestoneSubmission.create({
+      db.stepSubmission.create({
         data: {
           projectRunId: ctx.projectRun.id,
           projectId: ctx.project.id,
-          milestoneId: ctx.milestone.id,
+          projectStepId: ctx.projectStep.id,
           attemptNo,
           status,
         },
@@ -812,7 +812,7 @@ describe("milestones and the final verdict", () => {
       });
     const reviewIt = () => {
       actAs(ctx.mentor);
-      return reviewMilestoneSubmission({
+      return reviewStepSubmission({
         projectReviewId: open.id,
         decision: "APPROVED",
         summary: "Read it end to end against the rubric.",
@@ -826,7 +826,7 @@ describe("milestones and the final verdict", () => {
     expect((await submit(ctx))?.serverError).toMatch(/opens at .* IST/);
     await kickoff(null);
     expect((await submit(ctx))?.serverError).toContain("isn't scheduled yet");
-    expect(await db.milestoneSubmission.count()).toBe(1);
+    expect(await db.stepSubmission.count()).toBe(1);
     expect(await db.ledgerTransaction.count({ where: { kind: "MENTOR_FEE" } })).toBe(0);
 
     await kickoff(daysAgo(1));
@@ -907,9 +907,9 @@ describe("milestones and the final verdict", () => {
   it("only http and https links are accepted with a submission", async () => {
     const ctx = await startedRun();
     actAs(ctx.learner);
-    const result = await submitMilestone({
+    const result = await submitStep({
       projectRunId: ctx.projectRun.id,
-      milestoneId: ctx.milestone.id,
+      projectStepId: ctx.projectStep.id,
       repoUrl: "javascript:alert(1)",
     });
     expect(result?.validationErrors).toBeTruthy();

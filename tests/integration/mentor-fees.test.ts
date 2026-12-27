@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { assignMentorToRun } from "@/actions/mentor";
-import { finalizeProjectRun, reviewMilestoneSubmission } from "@/actions/project-work";
+import { finalizeProjectRun, reviewStepSubmission } from "@/actions/project-work";
 import { db } from "@/lib/db";
 
 import {
@@ -66,24 +66,24 @@ describe("the fee of a completed review", () => {
       where: { id: ctx.projectRun.id },
       data: { status: "IN_REVIEW" },
     });
-    const submission = await db.milestoneSubmission.create({
+    const submission = await db.stepSubmission.create({
       data: {
         projectRunId: ctx.projectRun.id,
         projectId: ctx.project.id,
-        milestoneId: ctx.milestone.id,
+        projectStepId: ctx.projectStep.id,
         status: "IN_REVIEW",
       },
     });
     const review = await db.projectReview.create({
       data: {
         projectRunId: ctx.projectRun.id,
-        milestoneSubmissionId: submission.id,
+        stepSubmissionId: submission.id,
         kind: "MENTOR_CHECKPOINT",
       },
     });
     actAs(ctx.mentor);
     const send = () =>
-      reviewMilestoneSubmission({
+      reviewStepSubmission({
         projectReviewId: review.id,
         decision: "CHANGES_REQUESTED",
         summary: "Please rework the second part.",

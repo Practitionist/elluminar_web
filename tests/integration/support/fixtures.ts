@@ -291,7 +291,7 @@ export async function createProjectRun(opts: {
       defenseRequired: opts.defenseRequired ?? false,
     },
   });
-  const milestone = await db.milestone.create({
+  const projectStep = await db.projectStep.create({
     data: {
       organizationId: opts.organizationId,
       projectId: project.id,
@@ -328,7 +328,7 @@ export async function createProjectRun(opts: {
   const assignment = await db.mentorAssignment.create({
     data: { projectRunId: projectRun.id, mentorProfileId: profile.id, ...TEST_FEES },
   });
-  return { rubric, project, milestone, mentor, profile, projectRun, assignment };
+  return { rubric, project, projectStep, mentor, profile, projectRun, assignment };
 }
 
 /** The same score, in percent, for every criterion of the run's own guide: a complete final marking. */
@@ -349,13 +349,13 @@ export async function scoreAll(projectRunId: string, percent: number) {
 export function handInForFinal(ctx: {
   projectRun: { id: string };
   project: { id: string };
-  milestone: { id: string };
+  projectStep: { id: string };
 }) {
-  return db.milestoneSubmission.create({
+  return db.stepSubmission.create({
     data: {
       projectRunId: ctx.projectRun.id,
       projectId: ctx.project.id,
-      milestoneId: ctx.milestone.id,
+      projectStepId: ctx.projectStep.id,
       status: "SUBMITTED",
     },
   });

@@ -301,7 +301,7 @@ model Organization {
   enrollments          Enrollment[]
   liveSessions         LiveSession[]
   projects             Project[]
-  milestones           Milestone[]
+  projectSteps         ProjectStep[]
   projectRuns     ProjectRun[]
   rubrics              Rubric[]
   coupons              Coupon[]
@@ -1041,19 +1041,19 @@ enum SubmissionStatus {
   RESUBMIT_REQUESTED
 }
 
-/// A file on an assignment submission or a milestone submission — exactly one parent (SQL CHECK).
+/// A file on an assignment submission or a step submission — exactly one parent (SQL CHECK).
 model SubmissionFile {
   id                     String                @id @default(uuid(7)) @db.Uuid
   assignmentSubmissionId String?               @map("assignment_submission_id") @db.Uuid
   assignmentSubmission   AssignmentSubmission? @relation(fields: [assignmentSubmissionId], references: [id], onDelete: Cascade)
-  milestoneSubmissionId  String?               @map("milestone_submission_id") @db.Uuid
-  milestoneSubmission    MilestoneSubmission?  @relation(fields: [milestoneSubmissionId], references: [id], onDelete: Cascade)
+  stepSubmissionId  String?               @map("step_submission_id") @db.Uuid
+  stepSubmission    StepSubmission?  @relation(fields: [stepSubmissionId], references: [id], onDelete: Cascade)
   mediaAssetId           String                @map("media_asset_id") @db.Uuid
   mediaAsset             MediaAsset            @relation(fields: [mediaAssetId], references: [id], onDelete: Restrict)
   createdAt              DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
 
   @@index([assignmentSubmissionId])
-  @@index([milestoneSubmissionId])
+  @@index([stepSubmissionId])
   @@index([mediaAssetId])
   @@map("submission_files")
 }
@@ -1091,7 +1091,7 @@ model Project {
   includedReviews        Int                  @default(2) @map("included_reviews")
   /// includedReviews when staff last approved the project, so they see when an edit raises it.
   approvedReviews        Int?                 @map("approved_reviews")
-  /// The current set of steps: the milestones with this version. An edit writes a new set and raises it.
+  /// The current set of steps: those with this version. An edit writes a new set and raises it.
   stepsVersion           Int                  @default(1) @map("steps_version")
   partnerCompanyName     String?              @map("partner_company_name")
   prerequisites          String[]             @default([])
@@ -1104,7 +1104,7 @@ model Project {
   createdAt              DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt              DateTime             @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  milestones          Milestone[]
+  steps               ProjectStep[]
   runs                ProjectRun[]
   prices              Price[]
   cartItems           CartItem[]
@@ -1124,7 +1124,7 @@ model Project {
 
 /// One step of a project. A step is never edited: an edit writes a whole new set under the next version, so runs
 /// already started keep theirs. isReviewCheckpoint: a mentor reviews it; otherwise the student ticks it off.
-model Milestone {
+model ProjectStep {
   id                 String       @id @default(uuid(7)) @db.Uuid
   organizationId     String       @map("organization_id") @db.Uuid
   organization       Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
@@ -1141,11 +1141,11 @@ model Milestone {
   createdAt          DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt          DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  submissions MilestoneSubmission[]
+  submissions StepSubmission[]
 
   @@unique([projectId, id])
   @@index([projectId, position])
-  @@map("milestones")
+  @@map("project_steps")
 }
 
 /// A learner's run of a project. mentorKickoffAt is the refund cutoff. source says which FK granted it — SQL CHECK.
@@ -1198,7 +1198,7 @@ model ProjectRun {
   updatedAt              DateTime              @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   mentorAssignments    MentorAssignment[]
-  milestoneSubmissions MilestoneSubmission[]
+  stepSubmissions StepSubmission[]
   projectReviews       ProjectReview[]
   liveSessions         LiveSession[]
   credentials          Credential[]
@@ -1285,19 +1285,19 @@ enum MentorAssignmentRole {
   SHADOW
 }
 
-model MilestoneSubmission {
+model StepSubmission {
   id                String                    @id @default(uuid(7)) @db.Uuid
   projectRunId String                    @map("project_run_id") @db.Uuid
   projectRun   ProjectRun           @relation(fields: [projectId, projectRunId], references: [projectId, id], onDelete: Restrict)
-  /// The project of both the run and the milestone, so the two cannot disagree.
+  /// The project of both the run and the step, so the two cannot disagree.
   projectId         String                    @map("project_id") @db.Uuid
-  milestoneId       String                    @map("milestone_id") @db.Uuid
-  milestone         Milestone                 @relation(fields: [projectId, milestoneId], references: [projectId, id], onDelete: Restrict)
+  projectStepId       String                    @map("project_step_id") @db.Uuid
+  projectStep         ProjectStep                 @relation(fields: [projectId, projectStepId], references: [projectId, id], onDelete: Restrict)
   attemptNo         Int                       @default(1) @map("attempt_no")
   notes             String?                   @db.Text
   repoUrl           String?                   @map("repo_url")
   artifactUrl       String?                   @map("artifact_url")
-  status            MilestoneSubmissionStatus @default(SUBMITTED)
+  status            StepSubmissionStatus @default(SUBMITTED)
   submittedAt       DateTime                  @default(now()) @map("submitted_at") @db.Timestamptz(3)
   createdAt         DateTime                  @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt         DateTime                  @updatedAt @map("updated_at") @db.Timestamptz(3)
@@ -1305,14 +1305,14 @@ model MilestoneSubmission {
   files   SubmissionFile[]
   reviews ProjectReview[]
 
-  @@unique([projectRunId, milestoneId, attemptNo])
+  @@unique([projectRunId, projectStepId, attemptNo])
   @@unique([projectRunId, id])
   @@index([status])
-  @@index([milestoneId])
-  @@map("milestone_submissions")
+  @@index([projectStepId])
+  @@map("step_submissions")
 }
 
-enum MilestoneSubmissionStatus {
+enum StepSubmissionStatus {
   SUBMITTED
   IN_REVIEW
   APPROVED
@@ -1371,7 +1371,7 @@ model RubricLevel {
   @@map("rubric_levels")
 }
 
-/// A review pass over a run or one milestone submission. reviewerId null means an AI first pass.
+/// A review pass over a run or one step submission. reviewerId null means an AI first pass.
 /// The defense outcome is a review with kind DEFENSE, linked to the LiveSession it was held in.
 /// A completed review is final: it is never edited or deleted (trigger), its decision matches its kind (CHECK), and a
 /// human one names the mentor assignment it was done under, which carries the fee it earned.
@@ -1382,8 +1382,8 @@ model ProjectReview {
   id                    String               @id @default(uuid(7)) @db.Uuid
   projectRunId     String               @map("project_run_id") @db.Uuid
   projectRun       ProjectRun      @relation(fields: [projectRunId], references: [id], onDelete: Restrict)
-  milestoneSubmissionId String?              @map("milestone_submission_id") @db.Uuid
-  milestoneSubmission   MilestoneSubmission? @relation(fields: [projectRunId, milestoneSubmissionId], references: [projectRunId, id], onDelete: Restrict)
+  stepSubmissionId String?              @map("step_submission_id") @db.Uuid
+  stepSubmission   StepSubmission? @relation(fields: [projectRunId, stepSubmissionId], references: [projectRunId, id], onDelete: Restrict)
   kind                  ProjectReviewKind
   reviewerId            String?              @map("reviewer_id") @db.Uuid
   reviewer              User?                @relation("ProjectReviewer", fields: [reviewerId], references: [id], onDelete: Restrict)
@@ -1422,7 +1422,7 @@ model ProjectReview {
   @@index([projectRunId, kind])
   @@index([status, turnaroundTargetAt])
   @@index([reviewerId])
-  @@index([milestoneSubmissionId])
+  @@index([stepSubmissionId])
   @@index([mentorAssignmentId])
   @@index([liveSessionId])
   @@map("project_reviews")

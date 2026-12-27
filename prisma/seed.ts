@@ -514,7 +514,7 @@ async function seedDemoContent() {
       rubricId: rubric.id,
       defenseRequired: true,
       publishedAt: new Date(),
-      milestones: {
+      steps: {
         create: [
           {
             title: "Architecture & sync design",
@@ -590,7 +590,7 @@ async function seedDemoContent() {
       rubricId: rubric.id,
       defenseRequired: false,
       publishedAt: new Date(),
-      milestones: {
+      steps: {
         create: [
           {
             title: "API and limits",

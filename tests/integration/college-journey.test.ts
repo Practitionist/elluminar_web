@@ -20,7 +20,7 @@ import {
   upsertProgram,
   upsertProgramCohort,
 } from "@/actions/program";
-import { submitMilestone } from "@/actions/project-work";
+import { submitStep } from "@/actions/project-work";
 import { issueContractProforma, sendContractProforma } from "@/actions/proforma";
 import { requestReport } from "@/actions/reports";
 import { importRoster, revokeSeat } from "@/actions/roster";
@@ -384,7 +384,7 @@ it("a college, from the contract to the end of its licence", { timeout: JOURNEY_
   }
   expect(
     await isRefused(lateMentor, "work before the new kickoff", () =>
-      submitMilestone({ projectRunId: runOf(lateMentor), milestoneId: shop.reviewedStepId, notes: "Early." }),
+      submitStep({ projectRunId: runOf(lateMentor), projectStepId: shop.reviewedStepId, notes: "Early." }),
     ),
   ).toContain("once a new kickoff has been held");
   const twoDaysLater = new Date(kickoffOf(lateMentor).getTime() + 2 * 86_400_000);
@@ -612,7 +612,7 @@ it("a college, from the contract to the end of its licence", { timeout: JOURNEY_
   await checkReports([["passed", passed]], "not completed");
   expect(
     await isRefused(unfinished, "work after the licence", () =>
-      submitMilestone({ projectRunId: runOf(unfinished), milestoneId: shop.reviewedStepId, notes: "Late." }),
+      submitStep({ projectRunId: runOf(unfinished), projectStepId: shop.reviewedStepId, notes: "Late." }),
     ),
   ).toContain("isn't accepting");
   expect(await isRefused(passC, "a lesson after the licence", finishLesson(passC, secondLesson))).toContain(

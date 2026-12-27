@@ -25,12 +25,12 @@ const checkpoint = (
 ) => ({
   kind: "MENTOR_CHECKPOINT" as const,
   status,
-  milestoneSubmission: { milestoneId: stepId },
+  stepSubmission: { projectStepId: stepId },
 });
 const final = {
   kind: "MENTOR_FINAL" as const,
   status: "COMPLETED" as const,
-  milestoneSubmission: null,
+  stepSubmission: null,
 };
 
 const plan = (over: Partial<Parameters<typeof reviewPlan>[0]> = {}) =>

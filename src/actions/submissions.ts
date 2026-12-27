@@ -15,7 +15,7 @@ import { requireActiveEnrollment } from "@/lib/learning/enrollment";
 import { mediaKindForMime } from "@/lib/learning/uploads";
 import {
   finalizeSubmissionUploadSchema,
-  requestMilestoneUploadSchema,
+  requestStepUploadSchema,
   requestSubmissionUploadSchema,
 } from "@/lib/validation/learning";
 
@@ -71,14 +71,14 @@ export const finalizeSubmissionUpload = authActionClient
   });
 
 /**
- * Presigns an upload for a project-milestone submission.
+ * Presigns an upload for a project-step submission.
  *
  * Same bucket and finalize path as assignment files — `finalizeSubmissionUpload`
  * is deliberately generic (owner + bucket + object-exists), so it serves both.
  */
-export const requestMilestoneUpload = authActionClient
+export const requestStepUpload = authActionClient
   .use(rateLimit("upload-presign"))
-  .inputSchema(requestMilestoneUploadSchema)
+  .inputSchema(requestStepUploadSchema)
   .action(async ({ parsedInput, ctx }) => {
     const run = await db.projectRun.findUnique({
       where: { id: parsedInput.projectRunId },

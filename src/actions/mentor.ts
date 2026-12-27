@@ -926,7 +926,7 @@ export const grantReviewRound = adminActionClient
       }
       if (failed) {
         // The work did not pass, so it has to be handed in again before it can be marked again.
-        await tx.milestoneSubmission.updateMany({
+        await tx.stepSubmission.updateMany({
           where: {
             id: { in: steps.flatMap((s) => (s.isReviewCheckpoint && s.latest ? [s.latest.id] : [])) },
           },

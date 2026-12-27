@@ -2,7 +2,7 @@ import "server-only";
 
 import type { Prisma } from "@/generated/prisma/client";
 import type {
-  MilestoneSubmissionStatus,
+  StepSubmissionStatus,
   ProjectReviewKind,
   ProjectReviewStatus,
 } from "@/generated/prisma/enums";
@@ -33,13 +33,13 @@ export type RunStep = {
   title: string;
   /** A mentor reviews it. Otherwise the student ticks it off: no review, no fee, no wait. */
   isReviewCheckpoint: boolean;
-  latest: { id: string; status: MilestoneSubmissionStatus } | null;
+  latest: { id: string; status: StepSubmissionStatus } | null;
 };
 
 type RunReview = {
   kind: ProjectReviewKind;
   status: ProjectReviewStatus;
-  milestoneSubmission: { milestoneId: string } | null;
+  stepSubmission: { projectStepId: string } | null;
 };
 
 /**
@@ -63,7 +63,7 @@ export function reviewPlan(run: {
   const allowed = run.includedReviews + run.extraReviews;
   const left = Math.max(0, allowed - paid.length);
   const leftForSteps = Math.max(0, left - 1);
-  const seen = new Set(paid.map((r) => r.milestoneSubmission?.milestoneId));
+  const seen = new Set(paid.map((r) => r.stepSubmission?.projectStepId));
   return {
     allowed,
     used: paid.length,
@@ -95,7 +95,7 @@ export const stepsOutOfReviews = (steps: RunStep[], plan: ReviewPlan) =>
 export const runReviewSelect = {
   kind: true,
   status: true,
-  milestoneSubmission: { select: { milestoneId: true } },
+  stepSubmission: { select: { projectStepId: true } },
 } satisfies Prisma.ProjectReviewSelect;
 
 /** The columns of a project that a new run copies, so later edits do not reach it. */
@@ -126,10 +126,10 @@ export function runTerms(
 
 /** The steps a run started with, each with its latest hand-in. Read it under the run's lock to act on it. */
 export async function loadRunSteps(
-  tx: Pick<Prisma.TransactionClient, "milestone">,
+  tx: Pick<Prisma.TransactionClient, "projectStep">,
   run: { id: string; projectId: string; stepsVersion: number },
 ) {
-  const steps = await tx.milestone.findMany({
+  const steps = await tx.projectStep.findMany({
     where: { projectId: run.projectId, version: run.stepsVersion },
     orderBy: { position: "asc" },
     include: {
@@ -146,7 +146,7 @@ export async function loadRunSteps(
 
 /** `loadRunSteps` with the run's review plan. */
 export async function loadRunProgress(
-  tx: Pick<Prisma.TransactionClient, "milestone" | "projectReview">,
+  tx: Pick<Prisma.TransactionClient, "projectStep" | "projectReview">,
   run: {
     id: string;
     projectId: string;

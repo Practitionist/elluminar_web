@@ -51,7 +51,7 @@ erDiagram
   User ||--o{ Enrollment : holds
   Course ||--o{ Enrollment : "studied as"
   Enrollment ||--o{ EnrollmentGrant : "opened by"
-  Project ||--o{ Milestone : has
+  Project ||--o{ ProjectStep : has
   User ||--o{ ProjectRun : runs
   Project ||--o{ ProjectRun : "instantiated as"
   ProjectRun ||--o{ ProjectReview : "reviewed by"
@@ -77,7 +77,7 @@ erDiagram
 | Organizations | Organization, OrgSocialLink, Membership, Invitation |
 | Catalog | Category, Course, CourseSection, Lesson, LessonResource, Cohort |
 | Learning and assessment | Enrollment, EnrollmentGrant, LessonProgress, LiveSession, Quiz, QuizQuestion, QuizOption, QuizAttempt, QuizAnswer, QuizAnswerSelection, Assignment, AssignmentSubmission, SubmissionFile |
-| Projects and mentorship | Project, Milestone, ProjectRun, MentorAssignment, MilestoneSubmission, Rubric, RubricCriterion, RubricLevel, ProjectReview, RubricScore, VerdictAppeal, MentorProfile |
+| Projects and mentorship | Project, ProjectStep, ProjectRun, MentorAssignment, StepSubmission, Rubric, RubricCriterion, RubricLevel, ProjectReview, RubricScore, VerdictAppeal, MentorProfile |
 | Commerce | Price, PricePeriod, Cart, CartItem, Coupon, CouponScopeItem, CouponRedemption, Order, OrderItem, Payment, Refund, ExternalRefund, PaymentDispute, SubscriptionPlan, PlanProviderRef, Subscription, SubscriptionCredit, Invoice, InvoiceLine, InvoiceSeries, Proforma |
 | Ledger | LedgerAccount, LedgerTransaction, LedgerEntry, Payout |
 | Enterprise | Program, ProgramItem, ProgramCohort, OrgLicense, LicenseScopeItem, LicenseConsumption, LicenseSeat, ProgramEnrollment, ReportExport |
@@ -113,7 +113,7 @@ Every tenant-owned child carries `organizationId` and references its parent thro
 For example, `Lesson` references `Course` through `(organizationId, courseId)`, and its section
 through `(courseId, sectionId)`, so a lesson can belong only to a section of its own course,
 which belongs to its own organization. Quiz, QuizQuestion, Assignment, LessonResource, Cohort,
-Milestone, ProjectRun, Enrollment, ProgramItem, ProgramCohort, ProgramEnrollment,
+ProjectStep, ProjectRun, Enrollment, ProgramItem, ProgramCohort, ProgramEnrollment,
 LicenseScopeItem, LicenseSeat and LicenseConsumption follow the same pattern.
 
 Two links deliberately cross tenants and are plain foreign keys: a program may include courses and
@@ -125,7 +125,7 @@ still prove the caller's scope in its `where` (see
 [Tenancy and authorisation](03-tenancy-and-authorisation.md)).
 
 Other links that must agree are composite too: a lesson's video, a live session's cohort, a
-milestone submission's milestone and run, a review's assignment and session, and a credential's
+step submission's step and run, a review's assignment and session, and a credential's
 learner. A project may use a platform rubric (no organization) or its own organization's, which a
 foreign key cannot say, so a trigger checks it.
 
@@ -160,15 +160,15 @@ him off that day and assign Tara on 4 March. Arjun's assignment ends on 1 March 
 fees unchanged, Tara's starts with the current fee rates, the review that was waiting becomes hers, and
 Meera's due date moves by three days.
 
-**Steps, marking guides and what a run keeps.** A step is a `Milestone`. With `isReviewCheckpoint` a mentor
+**Steps, marking guides and what a run keeps.** A step is a `ProjectStep`. With `isReviewCheckpoint` a mentor
 reviews it; otherwise the student ticks it off. Steps and guides (`Rubric`) are never edited: saving writes a
 new set of steps under the next `version`, or a new rubric, and `Project.stepsVersion` and
-`Project.rubricId` name the current ones. Read a project's steps with that version, never all its milestones.
+`Project.rubricId` name the current ones. Read a project's steps with that version, never all its steps.
 A run copies `stepsVersion`, `rubricId`, `includedReviews` and `brief` when it is created (`runTerms`), from
 the order item when it was bought, and `loadRunSteps` reads its steps
 ([ADR 0021](../decisions/0021-project-reviews-and-frozen-runs.md)).
 
-A `MilestoneSubmission` is IN_REVIEW, APPROVED or CHANGES_REQUESTED when it has a review of its own.
+A `StepSubmission` is IN_REVIEW, APPROVED or CHANGES_REQUESTED when it has a review of its own.
 SUBMITTED means that it has none: a self-check that is done, or work that waits for the final marking.
 
 No run from before these columns exists outside demo and test databases: there is no hosted database yet

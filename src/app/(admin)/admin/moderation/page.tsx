@@ -39,7 +39,7 @@ export default async function ModerationPage() {
       orderBy: { updatedAt: "asc" },
       include: {
         organization: { select: { displayName: true, slug: true } },
-        milestones: { orderBy: { position: "asc" } },
+        steps: { orderBy: { position: "asc" } },
         rubric: {
           include: {
             criteria: {
@@ -132,7 +132,7 @@ export default async function ModerationPage() {
         ) : (
           <div className="space-y-4">
             {projects.map((p) => {
-              const steps = p.milestones.filter((m) => m.version === p.stepsVersion);
+              const steps = p.steps.filter((m) => m.version === p.stepsVersion);
               const licences = raisedFor.get(p.id) ?? [];
               return (
                 <article key={p.id} className="space-y-4 rounded-2xl border border-border p-5 text-sm">

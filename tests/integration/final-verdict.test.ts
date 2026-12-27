@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { decideAppeal, requestAppeal } from "@/actions/appeals";
 import { chooseMentorNamePublic, chooseScoresPublic } from "@/actions/consent";
 import { grantReviewRound, replaceMentor } from "@/actions/mentor";
-import { finalizeProjectRun, submitMilestone } from "@/actions/project-work";
+import { finalizeProjectRun, submitStep } from "@/actions/project-work";
 import { issueProjectCredential } from "@/lib/credentials/issue";
 import { loadPublicCredential } from "@/lib/credentials/public-view";
 import { REFUND_REVOKE_REASON } from "@/lib/credentials/revoke";
@@ -308,9 +308,9 @@ describe("an appeal", () => {
 
     // The work stays as it was, and the first mentor is out.
     actAs(ctx.learner);
-    const more = await submitMilestone({
+    const more = await submitStep({
       projectRunId: ctx.projectRun.id,
-      milestoneId: ctx.milestone.id,
+      projectStepId: ctx.projectStep.id,
       notes: "Better work",
     });
     expect(more?.serverError).toContain("can't be changed now");
@@ -347,9 +347,9 @@ describe("an appeal", () => {
     const ctx = await appealed();
     const second = await anotherMentor();
     // Work still waiting for a step review when it was failed is judged now.
-    await db.milestoneSubmission.updateMany({ data: { status: "IN_REVIEW" } });
+    await db.stepSubmission.updateMany({ data: { status: "IN_REVIEW" } });
     await accept(ctx, second.profile.id);
-    expect((await db.milestoneSubmission.findFirstOrThrow()).status).toBe("SUBMITTED");
+    expect((await db.stepSubmission.findFirstOrThrow()).status).toBe("SUBMITTED");
     expect((await mark(ctx, "FAIL", { by: second.user }))?.serverError).toBeUndefined();
     expect((await appeal(ctx))?.serverError).toContain("result of an appeal");
     expect(await db.verdictAppeal.count()).toBe(1);
@@ -400,7 +400,7 @@ describe("an appeal", () => {
 
   it("work that was sent back can pass after an accepted appeal", async () => {
     const ctx = await ready();
-    await db.milestoneSubmission.updateMany({ data: { status: "CHANGES_REQUESTED" } });
+    await db.stepSubmission.updateMany({ data: { status: "CHANGES_REQUESTED" } });
     await db.projectRun.update({
       where: { id: ctx.projectRun.id },
       data: { dueAt: new Date(Date.now() - DAY) },
@@ -416,7 +416,7 @@ describe("an appeal", () => {
 
   it("work never handed in cannot be appealed: staff allow another review instead", async () => {
     const ctx = await ready();
-    await db.milestoneSubmission.deleteMany();
+    await db.stepSubmission.deleteMany();
     await db.projectRun.update({
       where: { id: ctx.projectRun.id },
       data: { dueAt: new Date(Date.now() - DAY) },
@@ -428,9 +428,9 @@ describe("an appeal", () => {
     const granted = await grantReviewRound({ projectRunId: ctx.projectRun.id, extraReviews: 0 });
     expect(granted?.serverError).toBeUndefined();
     actAs(ctx.learner);
-    const handedIn = await submitMilestone({
+    const handedIn = await submitStep({
       projectRunId: ctx.projectRun.id,
-      milestoneId: ctx.milestone.id,
+      projectStepId: ctx.projectStep.id,
       notes: "Here it is.",
     });
     expect(handedIn?.serverError).toBeUndefined();

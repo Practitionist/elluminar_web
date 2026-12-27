@@ -92,15 +92,15 @@ export default async function AdminProjectsPage({
             title: true,
             tier: true,
             techStack: true,
-            milestones: {
+            steps: {
               orderBy: { position: "asc" },
               select: { id: true, title: true, version: true, isReviewCheckpoint: true },
             },
           },
         },
-        milestoneSubmissions: {
+        stepSubmissions: {
           orderBy: { attemptNo: "desc" },
-          select: { id: true, milestoneId: true, status: true },
+          select: { id: true, projectStepId: true, status: true },
         },
         projectReviews: { select: runReviewSelect },
         user: { select: { name: true, email: true } },
@@ -200,11 +200,11 @@ export default async function AdminProjectsPage({
   const failedRuns = failedRows.slice(0, FAILED_PER_PAGE);
   const rows = runs.map((run) => {
     // As `loadRunProgress`, from the one query above.
-    const steps = run.project.milestones
+    const steps = run.project.steps
       .filter((m) => m.version === run.stepsVersion)
       .map((m) => ({
         ...m,
-        latest: run.milestoneSubmissions.find((s) => s.milestoneId === m.id) ?? null,
+        latest: run.stepSubmissions.find((s) => s.projectStepId === m.id) ?? null,
       }));
     const since = vacantSince(run);
     const current = run.mentorAssignments.find((a) => a.role === "PRIMARY" && !a.unassignedAt);

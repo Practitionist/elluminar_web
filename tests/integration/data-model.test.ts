@@ -131,7 +131,7 @@ describe("review verdicts", () => {
 });
 
 describe("rows that must belong together", () => {
-  it("lesson and video, project and rubric, submission and milestone, credential and learner", async () => {
+  it("lesson and video, project and rubric, submission and step, credential and learner", async () => {
     const mine = await createTenant();
     const theirs = await createTenant();
     const { course, lesson } = await createCourse(mine.tenant.id);
@@ -155,11 +155,11 @@ describe("rows that must belong together", () => {
       db.project.update({ where: { id: run.project.id }, data: { rubricId: rubric.id } }),
     ).rejects.toThrow();
     await expect(
-      db.milestoneSubmission.create({
+      db.stepSubmission.create({
         data: {
           projectRunId: run.projectRun.id,
           projectId: run.project.id,
-          milestoneId: elsewhere.milestone.id,
+          projectStepId: elsewhere.projectStep.id,
         },
       }),
     ).rejects.toThrow();

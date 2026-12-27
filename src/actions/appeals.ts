@@ -213,7 +213,7 @@ export const decideAppeal = adminActionClient
       }
       // The student cannot hand in again, so the latest work of each step is judged as it is, also when
       // it was sent back or was still waiting for its step review.
-      await tx.milestoneSubmission.updateMany({
+      await tx.stepSubmission.updateMany({
         where: {
           id: { in: reviewed.flatMap((s) => (s.latest ? [s.latest.id] : [])) },
           status: { in: ["IN_REVIEW", "CHANGES_REQUESTED"] },

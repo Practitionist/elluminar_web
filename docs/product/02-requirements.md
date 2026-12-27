@@ -91,7 +91,7 @@ The word people read, and the name the code keeps. Roles are defined in
 | Id | Requirement | Horizon |
 |---|---|---|
 | ART-01 | Rich document editor for written deliverables | 1–2 |
-| ART-02 | Architecture canvas embedded in lessons and milestones | 2 |
+| ART-02 | Architecture canvas embedded in lessons and project steps | 2 |
 | ART-03 | In-browser code runners; a server runner only for compiled languages | 2 |
 | ART-04 | Spreadsheet workspace for finance tracks | 3 |
 | ART-05 | Pinned critique over images and video | 4 |
@@ -101,7 +101,7 @@ The word people read, and the name the code keeps. Roles are defined in
 | Id | Requirement | Horizon |
 |---|---|---|
 | AI-01 | Critique of a canvas, code or sheet against the rubric | 2 |
-| AI-02 | First-pass check of a milestone submission and a short brief for the mentor | 2 |
+| AI-02 | First-pass check of a step submission and a short brief for the mentor | 2 |
 | AI-03 | Defense questions generated from the learner's own work | 3 |
 | AI-04 | Metered usage with a cost ceiling per sale | 2 |
 

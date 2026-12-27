@@ -308,7 +308,7 @@ async function buildTargets() {
     await one(
       "project instance",
       `select u.email, i.id from project_runs i join users u on u.id = i.user_id
-       order by (select count(*) from milestone_submissions m where m.project_run_id = i.id) desc,
+       order by (select count(*) from step_submissions m where m.project_run_id = i.id) desc,
          ${prefer} limit 1`,
     ),
     { area: "learner", name: "project-detail", route: "/learn/projects/[instanceId]" },
@@ -463,7 +463,7 @@ async function buildTargets() {
      join users u on u.id = m.user_id
      where a.unassigned_at is null
      order by (select count(*) from mentor_assignments x where x.mentor_profile_id = m.id) desc,
-       (select count(*) from milestone_submissions s where s.project_run_id = a.project_run_id) desc
+       (select count(*) from step_submissions s where s.project_run_id = a.project_run_id) desc
      limit 1`,
   );
   addDynamic(mentor, { area: "mentor", name: "queue", route: "/mentor", mobile: true }, () => "/mentor");
