@@ -280,14 +280,19 @@ describe("a project", () => {
       data: { status: "FAILED", completedAt: new Date(), finalScoreBps: 4000 },
     });
     expect(await errorOf(save(learner, ctx.project.id, { saysPassed: true }))).toMatch(/that you passed/);
+    const page = async () =>
+      textOf(
+        await renderPage(
+          ProjectPage({ params: Promise.resolve({ tenantSlug: tenant.slug, projectSlug: ctx.project.slug }) }),
+        ),
+      );
+    // The page explains passing in general, so what counts is that the review adds no such word.
+    const verdictWords = (text: string) => text.match(/\b(pass|passed|fail|failed)\b/gi) ?? [];
+    const before = await page();
     expect(await errorOf(save(learner, ctx.project.id))).toBeUndefined();
-    const text = textOf(
-      await renderPage(
-        ProjectPage({ params: Promise.resolve({ tenantSlug: tenant.slug, projectSlug: ctx.project.slug }) }),
-      ),
-    );
-    expect(text).toContain(GOOD);
-    expect(text).not.toMatch(/\b(passed|failed|fail)\b/i);
+    const after = await page();
+    expect(after).toContain(GOOD);
+    expect(verdictWords(after)).toEqual(verdictWords(before));
     // Its mentor is not a neutral voice.
     expect(await errorOf(save(ctx.mentor, ctx.project.id))).toMatch(/You belong to the team/);
   });
