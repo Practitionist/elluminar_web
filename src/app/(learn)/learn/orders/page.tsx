@@ -1,6 +1,12 @@
 import { InvoiceLinks, Pill, type PillTone } from "@/components/shared";
 import { requireUser } from "@/lib/auth/session";
 import {
+  courseRefundInclude,
+  courseRefundInWords,
+  courseRefundStateOf,
+  courseRefundTerms,
+} from "@/lib/commerce/course-refund";
+import {
   projectRefund,
   refundInWords,
   refundMinor,
@@ -53,6 +59,7 @@ export default async function OrdersPage() {
           product: { select: { status: true } },
           refunds: { orderBy: { createdAt: "desc" } },
           projectRun: { select: refundStateSelect },
+          ...courseRefundInclude,
         },
       },
     },
@@ -120,6 +127,8 @@ export default async function OrdersPage() {
               const run = item.projectRun;
               const refund = run ? projectRefund(run, now) : null;
               const terms = run && refund ? refundInWords(refund, run, item, now) : null;
+              const course =
+                item.productType === "PROJECT" ? null : courseRefundTerms(courseRefundStateOf(item), now);
               const refundableNow =
                 item.totalMinor > 0n &&
                 order.status !== "REFUNDED" &&
@@ -127,7 +136,9 @@ export default async function OrdersPage() {
                 !openRefund &&
                 (item.productType === "PROJECT"
                   ? !owedRefund && refund !== null && refund.share !== "NONE"
-                  : Boolean(item.refundableUntil && item.refundableUntil > now));
+                  : course!.blocked === null);
+              // Said only while it can still be acted on.
+              const isOpenSale = item.fulfillmentStatus === "FULFILLED" && !openRefund;
 
               return (
                 <div
@@ -140,13 +151,12 @@ export default async function OrdersPage() {
                       {item.totalMinor === 0n
                         ? "Free: nothing to refund"
                         : item.productType === "PROJECT"
-                          ? // Said only while it can still be acted on.
-                            item.fulfillmentStatus === "FULFILLED" && !openRefund && !owedRefund
+                          ? isOpenSale && !owedRefund
                             ? terms
                             : null
-                          : item.refundableUntil
-                            ? `Refundable until ${formatIstDate(item.refundableUntil)}`
-                            : "Non-refundable"}
+                          : isOpenSale
+                            ? courseRefundInWords(course!)
+                            : null}
                     </div>
                   </div>
                   <div className="flex items-center gap-2">

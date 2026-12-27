@@ -27,8 +27,11 @@ const NOT_FOUND = "That course or project wasn't found.";
 type Item = { itemType: "COURSE" | "PROJECT"; itemId: string };
 type Ctx = { tenant: { id: string; slug: string }; session: { user: { id: string } } };
 
-/** Gives the browser an address to send the file to. The present picture stays until `savePicture`. */
-export const requestPictureUpload = editorClient
+/**
+ * Gives the browser an address to send the file to. The present picture stays until `savePicture`. Only for an approved
+ * studio: what arrives at that address can be read by anyone at once, and is checked only when it is saved.
+ */
+export const requestPictureUpload = tenantActionClient("pictures.upload")
   .use(rateLimit("upload-presign"))
   .inputSchema(requestPictureUploadSchema)
   .action(async ({ parsedInput, ctx }) => {

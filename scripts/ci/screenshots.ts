@@ -14,6 +14,7 @@ import { join } from "node:path";
 import { chromium, type Browser, type BrowserContext } from "@playwright/test";
 import { Client } from "pg";
 
+import { blockWords } from "../../src/lib/auth/block-reasons";
 import { renderEmail, type EmailContent } from "../../src/lib/email/layout";
 import { totpFor } from "./totp";
 
@@ -102,6 +103,12 @@ const PUBLIC_COURSE = `
   select c.id, o.id as "organizationId", o.slug as tenant, c.slug from products c join organizations o on o.id = c.organization_id
   where c.type = 'COURSE' and c.status = 'PUBLISHED'
   order by (select count(*) from enrollments e where e.course_id = c.id) desc limit 1`;
+
+/** The course that the studio's detail pages show: it has the quiz and the assignment. */
+const STUDIO_COURSE = `
+  select c.id, c.slug, o.slug as tenant, o.id as "organizationId" from products c join organizations o on o.id = c.organization_id
+  where o.slug = 'demo-academy' and c.type = 'COURSE' and c.status = 'PUBLISHED'
+  order by (select count(*) from lessons l where l.course_id = c.id and l.type in ('QUIZ','ASSIGNMENT')) desc limit 1`;
 
 const REVIEWER = (n: number) => `reviewer${n}@demo.test`;
 /** Invented reviews: the stars, the text, and whether the short name is shown. The last two wait for staff. */
@@ -225,6 +232,71 @@ async function prepareInterests() {
   }
 }
 
+/**
+ * Cohorts of the academy's course in every state, and a buyer with a seat in one that was moved, one that was cancelled and
+ * one that has started. All invented.
+ */
+const SEAT_BUYER = "seat-buyer@demo.test";
+async function prepareCohortEnds() {
+  const course = await one("academy course", STUDIO_COURSE);
+  if (!course) return;
+  const buyerId = randomUUID();
+  await db.query(
+    `insert into users (id, name, email, email_verified, adult_confirmed_at, updated_at)
+     values ($1, 'Asha Example', $2, true, now(), now())`,
+    [buyerId, SEAT_BUYER],
+  );
+  for (const [i, [name, starts, closes, reason, bought]] of (
+    [
+      ["Invented moved cohort", 40, 39, null, true],
+      ["Invented cohort, joining closed", 12, -1, null, false],
+      ["Invented cancelled cohort", 25, 24, "Invented reason. The instructor is ill for some weeks, and nobody can take the classes.", true],
+      ["Invented running cohort", -3, -4, null, true],
+    ] as const
+  ).entries()) {
+    const [cohortId, priceId, orderId, itemId, enrollmentId] = Array.from({ length: 5 }, () => randomUUID());
+    await db.query(
+      `insert into cohorts (id, organization_id, course_id, name, slug, starts_at, enrollment_closes_at, capacity, status, cancelled_at, cancel_reason, updated_at)
+       values ($1, $2, $3, $4, $5, now() + make_interval(days => $6), now() + make_interval(days => $7), 30,
+         case when $8::text is null then 'OPEN'::"CohortStatus" else 'CANCELLED'::"CohortStatus" end,
+         case when $8::text is not null then now() end, $8, now())`,
+      [cohortId, course.organizationId, course.id, name, `invented-end-${i}`, starts, closes, reason],
+    );
+    await db.query(
+      `insert into prices (id, product_type, product_id, cohort_id, amount_minor, updated_at)
+       values ($1, 'COURSE', $2, $3, 100000, now())`,
+      [priceId, course.id, cohortId],
+    );
+    if (!bought) continue;
+    await db.query(
+      `insert into orders (id, user_id, status, subtotal_minor, total_minor, billing_name, billing_email, placed_at, paid_at, created_at, updated_at)
+       values ($1, $2, 'PAID', 100000, 100000, 'Asha Example', $3, now(), now(), now() - interval '20 days', now())`,
+      [orderId, buyerId, SEAT_BUYER],
+    );
+    await db.query(
+      `insert into order_items (id, order_id, product_id, product_type, cohort_id, seller_organization_id, title, price_id, unit_amount_minor,
+         total_minor, refund_rule_version, refundable_until, fulfillment_status, created_at, updated_at)
+       values ($1, $2, $3, 'COURSE', $4, $5, $6, $7, 100000, 100000, 1, now() - interval '6 days', 'FULFILLED', now() - interval '20 days', now())`,
+      [itemId, orderId, course.id, cohortId, course.organizationId, `Example course — ${name}`, priceId],
+    );
+    await db.query(
+      `insert into enrollments (id, seller_organization_id, user_id, course_id, cohort_id, updated_at) values ($1, $2, $3, $4, $5, now())`,
+      [enrollmentId, course.organizationId, buyerId, course.id, cohortId],
+    );
+    await db.query(
+      `insert into enrollment_grants (id, enrollment_id, source, order_item_id, updated_at) values ($1, $2, 'PURCHASE', $3, now())`,
+      [randomUUID(), enrollmentId, itemId],
+    );
+    if (i === 0) {
+      await db.query(
+        `insert into cohort_moves (id, organization_id, cohort_id, from_starts_at, to_starts_at)
+         select $1, organization_id, id, starts_at - interval '20 days', starts_at from cohorts where id = $2`,
+        [randomUUID(), cohortId],
+      );
+    }
+  }
+}
+
 const GRADUATE = "graduate@demo.test";
 const HIDDEN = "hidden@demo.test";
 
@@ -247,6 +319,17 @@ async function prepareHiddenPortfolios() {
       [randomUUID(), userId, slug, headline, reworked, ADMIN],
     );
   }
+}
+
+const BLOCKED = "blocked@demo.test";
+
+/** An invented person whose account staff blocked. */
+async function prepareBlockedAccount() {
+  await db.query(
+    `insert into users (id, name, email, email_verified, adult_confirmed_at, banned, ban_reason, updated_at)
+     values ($1, 'Kiran Example', $2, true, now(), true, $3, now())`,
+    [randomUUID(), BLOCKED, blockWords("SHARING", "Five people used this invented account in one week.")],
+  );
 }
 
 /** An invented person with two passed projects, a finished course, and a public page that shows them. */
@@ -830,6 +913,7 @@ async function buildTargets() {
   learn("projects", "/learn/projects");
   learn("programs", "/learn/programs", "aditi@nalanda.test");
   learn("orders", "/learn/orders");
+  learn("orders-cohort-ends", "/learn/orders", SEAT_BUYER, true);
   learn("notifications", "/learn/notifications");
   learn("community", "/learn/community");
   learn("org", "/learn/org", "arjun@acme.test");
@@ -1009,9 +1093,7 @@ async function buildTargets() {
   const OWNER = "owner@demo-academy.test";
   const studioCourse = await one(
     "studio course",
-    `select c.id from products c join organizations o on o.id = c.organization_id
-     where o.slug = 'demo-academy' and c.type = 'COURSE' and c.status = 'PUBLISHED'
-     order by (select count(*) from lessons l where l.course_id = c.id and l.type in ('QUIZ','ASSIGNMENT')) desc limit 1`,
+    STUDIO_COURSE,
   );
   addDynamic(
     studioCourse,
@@ -1030,6 +1112,31 @@ async function buildTargets() {
     },
     (r) => `/studio/demo-academy/courses/${r.id}`,
   );
+  for (const [name, click] of [
+    ["course-editor-cohorts", undefined],
+    ["course-editor-cohort-new", "Schedule cohort"],
+    ["course-editor-cohort-cancel", "Cancel cohort Invented moved cohort"],
+  ] as const) {
+    addDynamic(
+      studioCourse,
+      {
+        area: "studio",
+        name,
+        route: "/studio/[tenantSlug]/courses/[courseId]",
+        email: OWNER,
+        mobile: true,
+        tab: "Cohorts",
+        click,
+      },
+      (r) => `/studio/demo-academy/courses/${r.id}`,
+    );
+  }
+  addDynamic(
+    studioCourse,
+    { area: "marketing", name: "course-cohort-ends", route: "/courses/[tenantSlug]/[courseSlug]", mobile: true },
+    (r) => `/courses/${r.tenant}/${r.slug}`,
+  );
+  add({ area: "studio", name: "cohorts-ended", route: "/studio/[tenantSlug]/cohorts", path: "/studio/demo-academy/cohorts", email: OWNER, mobile: true });
   for (const [kind, table] of [["quiz", "quizzes"], ["assignment", "course_assignments"]]) {
     addDynamic(
       await one(
@@ -1167,6 +1274,16 @@ async function buildTargets() {
   add({ area: "admin", name: "numbers", route: "/admin/numbers", path: "/admin/numbers", email: ADMIN, mobile: true });
   for (const [name, q] of [["portfolios", ""], ["portfolio-online", "asha-example"], ["portfolio-changed", "ravi-example"]]) {
     add({ area: "admin", name, route: "/admin/portfolios", path: `/admin/portfolios${q ? `?q=${q}` : ""}`, email: ADMIN, mobile: !q });
+  }
+  for (const [name, q] of [["accounts", ""], ["account-to-block", LEARNER], ["account-blocked", BLOCKED]] as const) {
+    add({
+      area: "admin",
+      name,
+      route: "/admin/accounts",
+      path: `/admin/accounts${q ? `?q=${encodeURIComponent(q)}` : ""}`,
+      email: ADMIN,
+      mobile: q === LEARNER,
+    });
   }
   const proforma = await one(
     "proforma",
@@ -1439,6 +1556,22 @@ const EMAILS: Array<[string, EmailContent]> = [
     },
   ],
   [
+    "cohort-moved",
+    {
+      text: `The start of “Example course, May cohort” was moved.\n\nIt now starts on 12 May 2027, not on 3 May 2027. The times of the classes are under Live classes; you are told when one of them changes.\n\nIf the new date doesn't suit you, you can ask for a full refund on your Orders page until the cohort starts, as long as you have completed no more than 30% of the lessons.\n\nYour orders: ${link("/learn/orders")}`,
+      why: "You got this email because you have a seat in this cohort.",
+      action: { label: "Open your dashboard", url: link("/learn/orders") },
+    },
+  ],
+  [
+    "cohort-cancelled",
+    {
+      text: `“Example course, May cohort” was cancelled.\n\nThis cohort won't take place, and its planned classes are called off.\n\nThe reason: Invented reason. The instructor is ill for some weeks.\n\nYou get back everything you paid for your seat. You don't have to ask: the refund is prepared, and a person on our team confirms it. Your access to the lessons ends when the refund is sent.\n\nYour orders: ${link("/learn/orders")}`,
+      why: "You got this email because you had a seat in this cohort.",
+      action: { label: "Open your dashboard", url: link("/learn/orders") },
+    },
+  ],
+  [
     "proforma",
     {
       text: `Hello,\n\nThis is our request for payment for your contract with us.\n\nProforma invoice: PRO-2627-999999\nFor: Access to courses for 40 students\nAmount: ₹10,000\nPlease pay by: 12 May 2027\n\nOpen, print or save it as a PDF: ${link("/proformas/example")}`,
@@ -1503,7 +1636,9 @@ async function main() {
   await prepareData();
   await prepareReviews();
   await prepareInterests();
+  await prepareCohortEnds();
   await preparePortfolio();
+  await prepareBlockedAccount();
   await prepareNumbers();
   await prepareStudent();
   await buildTargets();

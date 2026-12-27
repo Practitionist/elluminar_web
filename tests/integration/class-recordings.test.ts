@@ -17,7 +17,7 @@ import {
   withdrawRecordingConsent,
 } from "@/actions/recordings";
 import { db } from "@/lib/db";
-import { peopleWhoDidNotAgree } from "@/lib/learning/class-recording";
+import { newestNo, peopleWhoDidNotAgree } from "@/lib/learning/class-recording";
 import { listStudentClasses, resolveJoin } from "@/lib/learning/live-access";
 import { runDailyMaintenance } from "@/lib/maintenance";
 import { syncVideo } from "@/lib/video/assets";
@@ -95,9 +95,13 @@ async function recordedClass() {
   return c;
 }
 
+/** The newest "no" that a page opened now would show. */
+const seenNow = async (c: Class) =>
+  newestNo(await db.consentRecord.findMany({ where: { liveSessionId: c.id, decision: { not: "GRANTED" } } }));
+
 async function upload(c: Class) {
   actAs(c.owner);
-  const started = await startClassRecording({ ...c.ref, file: FILE, checked: true });
+  const started = await startClassRecording({ ...c.ref, file: FILE, checked: true, seenNo: await seenNow(c) });
   expect(started?.serverError).toBeUndefined();
   host.finish(started!.data!.uploadUrl);
   expect(await syncVideo(started!.data!.videoId)).toBe("READY");
@@ -190,14 +194,14 @@ describe("a recording", () => {
   it("is refused before the end, unannounced, or without the check", async () => {
     const running = await liveClass(-5);
     actAs(running.owner);
-    const start = (c: Class) => startClassRecording({ ...c.ref, file: FILE, checked: true });
+    const start = (c: Class) => startClassRecording({ ...c.ref, file: FILE, checked: true, seenNo: null });
     expect((await start(running))?.serverError).toContain("after the class");
     const unannounced = await liveClass(-120, false);
     actAs(unannounced.owner);
     expect((await start(unannounced))?.serverError).toContain("told before");
     const c = await liveClass(-120);
     actAs(c.owner);
-    const unchecked = await startClassRecording({ ...c.ref, file: FILE, checked: false as true });
+    const unchecked = await startClassRecording({ ...c.ref, file: FILE, checked: false as true, seenNo: null });
     expect(unchecked?.validationErrors).toBeTruthy();
     expect(await db.videoAsset.count()).toBe(0);
   });
@@ -213,8 +217,42 @@ describe("a recording", () => {
       [c.asha.name, c.ravi.name].sort(),
     );
     actAs(c.owner);
-    expect((await confirmClassRecording({ ...c.ref, checked: true }))?.serverError).toBeUndefined();
+    expect((await confirmClassRecording({ ...c.ref, checked: true, seenNo: await seenNow(c) }))?.serverError).toBeUndefined();
     expect(await watch(c.ravi, c)).toBe("hosted");
+  });
+
+  it("stays hidden when somebody says no after the page of the check was opened", async () => {
+    const c = await recordedClass();
+    actAs(c.asha);
+    await withdrawRecordingConsent({ liveSessionId: c.id });
+    const seenNo = await seenNow(c);
+    // Ravi agrees now and takes it back, while the studio looks at a page that does not say so.
+    await db.consentRecord.create({
+      data: {
+        userId: c.ravi.id,
+        purpose: "SESSION_RECORDING",
+        noticeVersionId: (await db.noticeVersion.findFirstOrThrow({ where: { purpose: "SESSION_RECORDING" } })).id,
+        decision: "GRANTED",
+        liveSessionId: c.id,
+      },
+    });
+    actAs(c.ravi);
+    expect((await withdrawRecordingConsent({ liveSessionId: c.id }))?.data).toEqual({ withdrawn: true });
+
+    actAs(c.owner);
+    const present = (await db.liveSession.findUniqueOrThrow({ where: { id: c.id } })).recordingVideoAssetId;
+    const again = await confirmClassRecording({ ...c.ref, checked: true, seenNo });
+    expect(again?.serverError).toMatch(/after you opened this page/);
+    const cut = await startClassRecording({ ...c.ref, file: FILE, checked: true, seenNo });
+    expect(cut?.serverError).toMatch(/after you opened this page/);
+    expect(await watch(c.asha, c)).toBe("refused");
+    expect((await db.liveSession.findUniqueOrThrow({ where: { id: c.id } })).recordingVideoAssetId).toBe(present);
+    expect(await db.videoAsset.count({ where: { targetLiveSessionId: c.id } })).toBe(0);
+    expect(await db.auditLog.count({ where: { action: "live_session.recording_checked_again" } })).toBe(0);
+
+    actAs(c.owner);
+    expect((await confirmClassRecording({ ...c.ref, checked: true, seenNo: await seenNow(c) }))?.serverError).toBeUndefined();
+    expect(await watch(c.asha, c)).toBe("hosted");
   });
 
   it("does not come back while its cut version is on the way", async () => {
@@ -222,7 +260,7 @@ describe("a recording", () => {
     actAs(c.asha);
     await withdrawRecordingConsent({ liveSessionId: c.id });
     actAs(c.owner);
-    await startClassRecording({ ...c.ref, file: FILE, checked: true });
+    await startClassRecording({ ...c.ref, file: FILE, checked: true, seenNo: await seenNow(c) });
     expect(await watch(c.ravi, c)).toBe("refused");
     expect(host.videos.has("video1")).toBe(false);
   });

@@ -7,8 +7,13 @@ export const PROJECT_REFUND_TERMS =
 
 export const COURSE_REFUND_TERMS = "Courses have a refund window, shown on the course page.";
 
+/** What holds for a seat in a cohort beside the window. `courseRefundTerms` decides it. */
+export const SEAT_REFUND_TERMS =
+  "A seat in a cohort can be refunded in that window only until the cohort starts.";
+
 /** The refund rules of what an order holds, for its receipt. */
-export const refundTermsFor = (items: Array<{ productType: string }>): string[] => [
+export const refundTermsFor = (items: Array<{ productType: string; cohortId?: string | null }>): string[] => [
   ...(items.some((i) => i.productType !== "PROJECT") ? [COURSE_REFUND_TERMS] : []),
+  ...(items.some((i) => i.cohortId) ? [SEAT_REFUND_TERMS] : []),
   ...(items.some((i) => i.productType === "PROJECT") ? [PROJECT_REFUND_TERMS] : []),
 ];

@@ -11,7 +11,7 @@ import {
   lockActiveCart,
   sameCartLines,
 } from "@/lib/commerce/cart-lines";
-import { cohortSeatBlocker } from "@/lib/commerce/cohort-seats";
+import { cohortClosedMessage, cohortSeatBlocker } from "@/lib/commerce/cohort-seats";
 import { livePaymentProblem } from "@/lib/company";
 import { db } from "@/lib/db";
 import {
@@ -230,15 +230,10 @@ export const createCheckout = authActionClient
         const cohort = await lockCohortSeats(tx, cohortId, user.id);
         if (!cohort) throw new ActionError("That cohort is no longer available.");
         const blocked = cohortSeatBlocker(cohort);
-        if (blocked === "not-open") {
-          throw new ActionError(`Enrolment for ${cohort.name} isn't open.`);
-        }
-        if (blocked === "closed") {
-          throw new ActionError(`Enrolment for ${cohort.name} has closed.`);
-        }
         if (blocked === "full") {
           throw new ActionError(`${cohort.name} is full (${cohort.capacity} seats).`);
         }
+        if (blocked) throw new ActionError(cohortClosedMessage(cohort.name, blocked));
         if (cohort.capacity != null && (await hasOpenCohortOrder(tx, cohortId, user.id))) {
           throw new ActionError(
             `You have another unpaid checkout holding a seat in ${cohort.name}. Finish that one, or try again in 30 minutes.`,
@@ -530,7 +525,7 @@ export const confirmCheckout = authActionClient
     if (result.outcome === "unknown-order") throw new ActionError("Order not found.");
     if (result.outcome === "held-for-refund") {
       throw new ActionError(
-        "We couldn't complete this order: you already had something in it, something was taken off sale, or the checkout had expired and you had used its coupon on another order. We're returning the money for the whole order; you don't need to do anything.",
+        "We couldn't complete this order: you already had something in it, something in it was taken off sale or cancelled, or the checkout had expired and you had used its coupon on another order. We're returning the money for the whole order; you don't need to do anything.",
       );
     }
     if (result.outcome === "orphan") {

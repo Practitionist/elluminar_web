@@ -1,6 +1,7 @@
 import "server-only";
 
 import type { Prisma } from "@/generated/prisma/client";
+import type { CohortStatus } from "@/generated/prisma/enums";
 
 /**
  * Finite things a checkout can take: cohort seats and coupon uses. An unpaid order holds what is in
@@ -18,8 +19,9 @@ export async function lockBuyer(tx: Tx, userId: string) {
 
 export type CohortSeats = {
   name: string;
-  status: string;
+  status: CohortStatus;
   capacity: number | null;
+  startsAt: Date;
   enrollmentClosesAt: Date | null;
   /** People other than `userId` who have a seat or are holding one. */
   taken: number;
@@ -35,7 +37,8 @@ export async function lockCohortSeats(
   userId: string,
 ): Promise<CohortSeats | null> {
   const [cohort] = await tx.$queryRaw<Array<Omit<CohortSeats, "taken">>>`
-    SELECT "name", "status"::text AS "status", "capacity", "enrollment_closes_at" AS "enrollmentClosesAt"
+    SELECT "name", "status"::text AS "status", "capacity", "starts_at" AS "startsAt",
+           "enrollment_closes_at" AS "enrollmentClosesAt"
     FROM "cohorts" WHERE "id" = ${cohortId}::uuid FOR UPDATE`;
   return cohort ? { ...cohort, taken: await countSeatsTaken(tx, cohortId, userId) } : null;
 }
@@ -97,11 +100,15 @@ export async function hasOpenCouponOrder(tx: Tx, couponId: string, userId: strin
 
 /**
  * An order item that is off sale now: staff took its course or project down after the order was placed, since only
- * something published can be ordered.
+ * something published can be ordered, or its cohort was cancelled. A cohort that has started meanwhile is not in here: a
+ * seat that was ordered in time is honoured.
  */
 export const offSaleItemWhere = {
   // A seat is a line of its course. A plan is no part of an order.
-  product: { type: { not: "PLAN" }, status: { not: "PUBLISHED" } },
+  OR: [
+    { product: { type: { not: "PLAN" }, status: { not: "PUBLISHED" } } },
+    { cohort: { status: "CANCELLED" } },
+  ],
 } satisfies Prisma.OrderItemWhereInput;
 
 /**

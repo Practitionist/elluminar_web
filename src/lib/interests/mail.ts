@@ -161,7 +161,7 @@ type Item = Pick<Entry, "productId" | "cohortId">;
 
 /** The item somebody waits for, when it is there now, or null. */
 async function openedOffer(item: Item, now: Date): Promise<Offer | null> {
-  const offer = await findOffer(item.productId);
+  const offer = await findOffer(item.productId, now);
   if (!offer) return null;
   if (!item.cohortId) return (await isOpen(offer, now)) ? offer : null;
   return cohortOf(offer, item.cohortId) && (await seatBlocker(item.cohortId, now)) === null ? offer : null;

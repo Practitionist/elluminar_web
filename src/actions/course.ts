@@ -1,5 +1,6 @@
 "use server";
 
+import * as Sentry from "@sentry/nextjs";
 import { revalidatePath } from "next/cache";
 
 import type { Prisma } from "@/generated/prisma/client";
@@ -8,9 +9,11 @@ import { canSell } from "@/lib/auth/tenant-access";
 import { isPublicItem } from "@/lib/catalog-visibility";
 import { amountInputToMinor } from "@/lib/commerce/amounts";
 import { chatsChanged } from "@/lib/chat/sync";
+import { requestCohortRefunds } from "@/lib/commerce/cohort-refunds";
 import { OWN_LIST_PRICE, saveListPrice } from "@/lib/commerce/list-price";
 import { lockNameable, notifyNamed } from "@/lib/content-names";
 import { db } from "@/lib/db";
+import { cancelCohort as endCohort, createCohort, updateCohort } from "@/lib/learning/cohort-changes";
 import { lessonBodyForType, mayBeType, videoAssetIdForLessonType } from "@/lib/learning/lesson-fields";
 import { findEmptyQuizLesson } from "@/lib/learning/quiz";
 import { answerKeyChanged, correctIndexesProblem } from "@/lib/learning/quiz-authoring";
@@ -27,6 +30,7 @@ import {
   type UnusedVideos,
 } from "@/lib/video/assets";
 import {
+  cancelCohortSchema,
   createCourseSchema,
   deleteEntitySchema,
   deleteQuizQuestionSchema,
@@ -47,6 +51,12 @@ import {
 const NO_CODE_LABS = "Code labs can't be added yet.";
 
 const editorClient = tenantActionClient("content.edit");
+
+/** Who did it, for the audit log. Someone who is not on the studio's team is staff. */
+const actorOf = (ctx: { session: { user: { id: string } }; membership: unknown }) => ({
+  actorId: ctx.session.user.id,
+  actorKind: ctx.membership ? ("USER" as const) : ("ADMIN" as const),
+});
 
 async function assertCourseInTenant(
   courseId: string,
@@ -534,6 +544,7 @@ export const upsertCohort = editorClient
   .inputSchema(upsertCohortSchema)
   .action(async ({ parsedInput, ctx }) => {
     await assertCourseInTenant(parsedInput.courseId, ctx.tenant.id);
+    const owner = { courseId: parsedInput.courseId, organizationId: ctx.tenant.id };
     const data = {
       name: parsedInput.name,
       slug: parsedInput.slug,
@@ -541,25 +552,10 @@ export const upsertCohort = editorClient
       endsAt: parsedInput.endsAt ?? null,
       enrollmentClosesAt: parsedInput.enrollmentClosesAt ?? null,
       capacity: parsedInput.capacity ?? null,
-      status: "OPEN" as const,
     };
-    let cohortId = parsedInput.cohortId;
-    if (cohortId) {
-      const { count } = await db.cohort.updateMany({
-        where: {
-          id: cohortId,
-          courseId: parsedInput.courseId,
-          organizationId: ctx.tenant.id,
-        },
-        data,
-      });
-      if (count !== 1) throw new ActionError("Cohort not found.");
-    } else {
-      const cohort = await db.cohort.create({
-        data: { ...data, organizationId: ctx.tenant.id, courseId: parsedInput.courseId },
-      });
-      cohortId = cohort.id;
-    }
+    let { cohortId } = parsedInput;
+    if (cohortId) await updateCohort({ ...owner, cohortId }, data, actorOf(ctx));
+    else cohortId = await createCohort(owner, data);
     chatsChanged({ cohortId });
     if (parsedInput.seatPriceRupees != null) {
       await saveListPrice(
@@ -569,6 +565,22 @@ export const upsertCohort = editorClient
     }
     revalidatePath(`/studio/${ctx.tenant.slug}/courses/${parsedInput.courseId}`);
     return { cohortId };
+  });
+
+/** The studio's owner or admin, or staff, cancel a cohort for good. Repeating it only looks after the refunds again. */
+export const cancelCohort = tenantActionClient("cohorts.cancel")
+  .inputSchema(cancelCohortSchema)
+  .action(async ({ parsedInput, ctx }) => {
+    const { courseId, cohortId, reason } = parsedInput;
+    await endCohort({ courseId, cohortId, organizationId: ctx.tenant.id }, reason, actorOf(ctx));
+    chatsChanged({ cohortId });
+    // The cohort is cancelled by now. What fails here is made by the next sweep.
+    await requestCohortRefunds(cohortId).catch((err) =>
+      Sentry.captureException(err, { tags: { area: "refund" }, extra: { cohortId } }),
+    );
+    revalidatePath(`/studio/${ctx.tenant.slug}/courses/${courseId}`);
+    revalidatePath(`/studio/${ctx.tenant.slug}/cohorts`);
+    return { ok: true };
   });
 
 export const submitCourseForReview = editorClient

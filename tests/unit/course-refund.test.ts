@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 
-import { courseRefundBlocker, type CourseRefundState } from "@/lib/commerce/course-refund";
+import {
+  courseRefundBlocker,
+  courseRefundInWords,
+  type CourseRefundState,
+  courseRefundTerms,
+  seatRefundableUntil,
+} from "@/lib/commerce/course-refund";
 
 const ASKED = new Date("2027-01-10T06:00:00Z");
 const days = (n: number) => new Date(ASKED.getTime() + n * 86_400_000);
@@ -50,3 +56,50 @@ describe("whether a course can be refunded", () => {
     ).toContain("30%");
   });
 });
+
+describe("a seat in a cohort", () => {
+  const seat = (
+    cohort: CourseRefundState["cohort"],
+    over: Parameters<typeof state>[0] = {},
+    refundableUntil: Date | null = days(5),
+  ) => ({ ...state({ cohortStartsAt: days(20), ...over }, refundableUntil), cohort });
+  const beforeStart = (startsAt: Date) => new Date(startsAt.getTime() - 1);
+
+  it("is refundable until the window or the start, whichever is first, and the page says the same", () => {
+    expect(courseRefundTerms(seat(null), ASKED)).toEqual({ why: "WINDOW", blocked: null, until: days(5) });
+    const soon = courseRefundTerms(seat(null, { cohortStartsAt: days(2) }), ASKED);
+    expect(soon.until).toEqual(beforeStart(days(2)));
+    for (const at of [days(2), days(4)]) {
+      expect(courseRefundBlocker(seat(null, { cohortStartsAt: days(2) }), at)).toContain("cohort starts");
+    }
+    expect(courseRefundBlocker(seat(null, { cohortStartsAt: days(2) }), soon.until!)).toBeNull();
+    expect(seatRefundableUntil({ refundWindowDays: 14, startsAt: days(2) }, ASKED)).toEqual(beforeStart(days(2)));
+    expect(seatRefundableUntil({ refundWindowDays: 14, startsAt: days(30) }, ASKED)).toEqual(days(14));
+    expect(seatRefundableUntil({ refundWindowDays: 0, startsAt: days(30) }, ASKED)).toBeNull();
+  });
+
+  it("that was moved after the order stays refundable until the new start, from the move on", () => {
+    const moved = seat({ cancelled: false, movedAt: [days(-1)] }, {}, days(-3));
+    expect(courseRefundTerms(moved, ASKED)).toEqual({
+      why: "COHORT_MOVED",
+      blocked: null,
+      until: beforeStart(days(20)),
+    });
+    expect(courseRefundBlocker(moved, days(-2))).toContain("window");
+    expect(courseRefundBlocker(moved, days(20))).not.toBeNull();
+    const done = seat({ cancelled: false, movedAt: [days(-1)] }, { completions: allDone() }, days(-3));
+    expect(courseRefundBlocker(done, ASKED)).toContain("30%");
+  });
+
+  it("that was cancelled is always refundable", () => {
+    const cancelled = seat(
+      { cancelled: true, movedAt: [] },
+      { cohortStartsAt: days(-9), completedAt: days(-2), completions: allDone() },
+      null,
+    );
+    expect(courseRefundBlocker(cancelled, ASKED)).toBeNull();
+    expect(courseRefundInWords(courseRefundTerms(cancelled, ASKED))).toContain("everything you paid");
+  });
+});
+
+const allDone = () => done(10, days(-2));

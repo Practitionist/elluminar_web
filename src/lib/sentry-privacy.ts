@@ -2,8 +2,8 @@
  * What Sentry may collect, shared by the browser, server and edge configs.
  *
  * An omitted `dataCollection` field means "collect it", so every field is stated.
- * The SDK's own filters do not reach tokens in URL paths (invitation and reset
- * links), so the hooks below remove those from everything sent.
+ * The SDK's own filters do not reach tokens in URL paths (links from emails, signed
+ * video addresses), so the hooks below remove those from everything sent.
  */
 
 import type { init } from "@sentry/nextjs";
@@ -31,8 +31,12 @@ export const SENTRY_DATA_COLLECTION = {
 // Slashes, `?`, `&` and `=` are also matched percent-encoded, because a sign-in
 // link carries the invitation path in its `next` parameter.
 const URL_QUERY = /((?:https?:\/\/|\/)[^\s"'<>?#]{0,2048})\?[^\s"'<>#]*/gi;
+/** Every page of ours with a secret in its path. A unit test holds this against the folders in src/app. */
 const TOKEN_PATH =
-  /((?:accept-invitation|invitation-reminders|unsubscribe|reset-password)(?:\/|%(?:25)*2F))[A-Za-z0-9_.~-]{16,}/gi;
+  /((?:accept-invitation|invitation-reminders|notify-me(?:(?:\/|%(?:25)*2F)stop)?|unsubscribe|reset-password)(?:\/|%(?:25)*2F))[A-Za-z0-9_.~-]{16,}/gi;
+/** The video host puts the permission to play, or to upload, into the path of the address. */
+const VIDEO_PATH =
+  /((?:\/|%(?:25)*2F)[\w.-]*\b(?:cloudflarestream\.com|videodelivery\.net)(?:\/|%(?:25)*2F))[^\s"'<>&]+/gi;
 const TOKEN_PARAM = /((?:^|[?&\s]|%(?:25)*3F|%(?:25)*26)[\w-]*token(?:=|%(?:25)*3D))[^&#\s"'<>%]+/gi;
 
 // The breached-password check sends five characters of a password's hash in the path.
@@ -43,11 +47,12 @@ export function scrubText(text: string): string {
   return text
     .replace(URL_QUERY, "$1")
     .replace(TOKEN_PATH, `$1${FILTERED}`)
+    .replace(VIDEO_PATH, `$1${FILTERED}`)
     .replace(TOKEN_PARAM, `$1${FILTERED}`)
     .replace(HASH_PREFIX_PATH, `$1${FILTERED}`);
 }
 
-/** True when the address itself is a credential (invitation, reset or verification link). */
+/** True when the address itself is a credential (an invitation, a link from an email that acts for its reader, a password reset). */
 export function urlCarriesToken(url: string): boolean {
   return url.search(TOKEN_PATH) !== -1 || url.search(TOKEN_PARAM) !== -1;
 }
