@@ -1,7 +1,9 @@
 import Link from "next/link";
 
+import { CompanyDetail, CompanyName } from "@/components/marketing/company-details";
 import { LegalSection, LegalShell } from "@/components/marketing/legal-shell";
 import { BRAND } from "@/lib/brand";
+import { getCompanyDetails } from "@/lib/company";
 import { LEGAL_EFFECTIVE_DATE } from "@/lib/consent/notices";
 
 export const metadata = {
@@ -9,16 +11,18 @@ export const metadata = {
   description: `Privacy Policy for ${BRAND.name} — how we collect, use, and protect your personal data under the DPDP Act, 2023.`,
 };
 
-export default function PrivacyPage() {
+export default async function PrivacyPage() {
+  const company = await getCompanyDetails();
   return (
     <LegalShell title="Privacy Policy" effectiveDate={LEGAL_EFFECTIVE_DATE}>
       <LegalSection heading="1. Scope">
         <p>
-          This policy explains how {BRAND.legalEntity} (&ldquo;{BRAND.name}
+          This policy explains how <CompanyName /> (&ldquo;{BRAND.name}
           &rdquo;) processes personal data as a Data Fiduciary under
           India&rsquo;s Digital Personal Data Protection Act, 2023 (DPDP Act),
-          and other applicable law. It covers learners, creators, mentors, and
-          visitors.
+          and other applicable law. The main duties of that Act start on 13 May
+          2027. This policy covers students, instructors, authors, mentors, the
+          people who run a college or company account, and visitors.
         </p>
       </LegalSection>
 
@@ -36,7 +40,8 @@ export default function PrivacyPage() {
           </li>
           <li>
             <strong>Learning data</strong> — enrollments, lesson progress, quiz
-            attempts, project submissions, mentor reviews, credentials.
+            attempts, project submissions, mentor reviews, marks, appeals,
+            questions and replies in a course, credentials.
           </li>
           <li>
             <strong>Commerce data</strong> — orders, invoices, subscription
@@ -48,6 +53,10 @@ export default function PrivacyPage() {
             invites you, the email address it typed, whether you accepted or
             declined, which version of the notice in section 4 you were shown,
             and your progress in what it pays for.
+          </li>
+          <li>
+            <strong>Complaints</strong> — your name, your email address, what you
+            wrote and what we answered, also when you have no account.
           </li>
           <li>
             <strong>Technical data</strong> — IP address, device and log
@@ -76,8 +85,8 @@ export default function PrivacyPage() {
             sign in with Google, Google tells us your name and email.
           </li>
           <li>
-            <strong>Creators and mentors</strong> — see your progress and
-            submissions for content you enrolled in with them.
+            <strong>Instructors, authors and mentors</strong> — see your progress
+            and submissions for content you enrolled in with them.
           </li>
           <li>
             <strong>Your college or company</strong> — if you accept its
@@ -104,9 +113,19 @@ export default function PrivacyPage() {
             ends.
           </li>
           <li>
-            <strong>Public pages</strong> — a credential verification page can be
-            viewed by anyone who has its code or link. To change or hide what is
-            public about you, write to us (section 5).
+            <strong>Public pages</strong> — the page of a credential can be seen
+            by anyone who has its code or link. It shows your name, the title, who
+            issued it and when, any grade on it, and whether it is valid or
+            revoked. For a project it also shows the start of the brief, what was
+            marked and how much each part counts, your scores and overall result,
+            the date of the final marking, and how many mentor reviews the project
+            includes. You can hide the scores and the result, on the page of
+            the project in your account; the public page then says that you chose
+            to. The mentor
+            is named only if they agreed, and can take that back. It never shows
+            your work, what the mentor wrote, or an email address. If your
+            personal data is erased, your name is taken off. To change anything
+            else that is public about you, write to us (section 5).
           </li>
         </ul>
         <p>
@@ -128,23 +147,35 @@ export default function PrivacyPage() {
           your behalf. There is no self-service export or erasure tool yet: we
           handle each request by hand. Erasure removes or overwrites your
           personal identifiers, while records we must retain (e.g.,
-          invoices) are kept as law requires. To exercise any right, write to{" "}
-          <a
-            href={`mailto:${BRAND.grievanceEmail}`}
-            className="underline underline-offset-4"
-          >
-            {BRAND.grievanceEmail}
-          </a>
-          . If unsatisfied, you may escalate to the Data Protection Board of
-          India.
+          invoices) are kept as law requires. To exercise any right, use our{" "}
+          <Link href="/complaints" className="underline underline-offset-4">
+            complaints page
+          </Link>{" "}
+          and choose &ldquo;My personal data or my account&rdquo;. You get an
+          answer within one month. From 13 May 2027 you can also complain to the
+          Data Protection Board of India if our answer does not satisfy you.
         </p>
       </LegalSection>
 
       <LegalSection heading="6. Retention">
         <p>
-          Account and learning data is kept while your account exists. Nothing
-          is deleted on a timer yet: we remove it by hand when you ask
-          (section 5). Financial records (orders, invoices, ledgers) are kept
+          Account and learning data is kept while your account exists. We remove
+          it by hand when you ask (section 5). Some data is deleted by itself:
+        </p>
+        <ul>
+          <li>
+            the IP address and browser behind an entry in our log of important
+            actions: after 90 days. The entry itself stays, without a name or an address;
+          </li>
+          <li>reminder emails we stored to send them: 30 days after their time;</li>
+          <li>
+            a complaint: 2 years after we answered it, because you can go to a
+            consumer commission for that long. One we closed as not a complaint:
+            after 90 days.
+          </li>
+        </ul>
+        <p>
+          Financial records (orders, invoices, ledgers) are kept
           for the period Indian tax and company law requires, even after an
           erasure request.
         </p>
@@ -172,6 +203,13 @@ export default function PrivacyPage() {
 
       <LegalSection heading="8. Security">
         <p>
+          When you choose a password, we check whether it is known from a data
+          breach on another site, and refuse it if it is. Only the first five
+          characters of a scrambled form of it (a SHA-1 hash) are sent to the
+          service Have I Been Pwned: never the password, your name or your
+          address. If the service does not answer, the password is accepted.
+        </p>
+        <p>
           Data is encrypted in transit, access depends on your role, card
           details are handled by Razorpay, and most administrative actions are
           written to an audit log. No system is perfectly secure; we notify
@@ -189,7 +227,7 @@ export default function PrivacyPage() {
           you sign in with Google, the account is created from your Google name
           and email before we can ask; it can&rsquo;t be used until you answer yes,
           and a no is not recorded: you can delete the account there and then,
-          unless it holds records we must keep. A company or university that lists you
+          unless it holds records we must keep. A college or company that lists you
           confirms to us that you are 18 or older, and we log that it did.
         </p>
         <p>
@@ -202,13 +240,8 @@ export default function PrivacyPage() {
       <LegalSection heading="10. Contact and changes">
         <p>
           Grievance Officer:{" "}
-          <a
-            href={`mailto:${BRAND.grievanceEmail}`}
-            className="underline underline-offset-4"
-          >
-            {BRAND.grievanceEmail}
-          </a>{" "}
-          ·{" "}
+          <CompanyDetail details={company} field="grievanceOfficerName" />, email:{" "}
+          <CompanyDetail details={company} field="grievanceEmail" /> ·{" "}
           <Link href="/contact" className="underline underline-offset-4">
             all contact details
           </Link>

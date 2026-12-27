@@ -1,0 +1,314 @@
+---
+title: Legal wording to review
+type: reference
+status: partial
+last-reviewed: 2026-12-27
+---
+
+# Legal wording to review
+
+Every sentence of the legal pages that issue #40 changed or added, old and new, so that it can be read in one place.
+
+**All of it is a draft.** The owner approves it, a lawyer checks it, and the pages keep their "Draft" banner until launch.
+Words in [square brackets] are filled in from `/admin/company`; until then the page says "not published yet".
+The date on the pages, and so the version people accept, becomes 28 December 2026. Why the rules are what they are, with
+sources: [ADR 0025](../decisions/0025-consumer-rules-2027.md).
+
+## Terms of Service (`/terms`)
+
+### Change 1: 1. Who we are
+
+- **Old:** operates an online learning and project-completion platform where independent creators and mentors publish courses, cohorts, and mentor-guided projects, and learners purchase and complete them.
+- **New:** runs an online learning platform. We sell courses, live cohorts and projects that a mentor reviews, to students and to colleges and companies that pay for their people. What you buy here, you buy from us.
+- **Why:** Only our own content is sold, and our invoices name us as the seller. Old role words. The company name comes from the settings.
+
+### Change 2: 2. Accounts
+
+- **Old:** A company or university that adds people to the platform must confirm
+- **New:** A college or company that adds people to the platform must confirm
+- **Why:** Role word.
+
+### Change 3: 3. Purchases, pricing, and taxes
+
+- **Old:** (nothing)
+- **New:** When we show a discount, we also show the lowest price of the 30 days before it.
+- **Why:** Rule 4(13) from 1 January 2027, as built.
+
+### Change 4: 4. Refunds
+
+- **Old:** (nothing)
+- **New:** If a college or company gave you a course or a project, you paid nothing for it yourself, so there is nothing to refund to you. Your access ends when your place or its contract ends, and unfinished projects stop. What you chose with its credit stays open until that credit ends. Finished projects and credentials stay yours.
+- **Why:** The college rules as built. The same facts are in the notice students read before they accept an invitation.
+
+### Change 5: 5. Content and licenses
+
+- **Old:** Course and project content belongs to the creators who publish it (or their licensors).
+- **New:** Course and project content belongs to us, or to the instructors and authors who made it (or their licensors).
+- **Why:** Role words. Who owns what is in the agreements with authors, which are not in this repository.
+
+### Change 6: 5. Content and licenses
+
+- **Old:** to show it to the creator, the mentor and the staff who review it.
+- **New:** to show it to the instructor or author, the mentor and the staff who review it.
+- **Why:** Role words.
+
+### Change 7: 6. Credentials and integrity
+
+- **Old:** (nothing)
+- **New:** If your mentor fails you at the final marking, you can appeal once, within 14 days, and say why. Our staff decide. If they accept, a different mentor marks the same work, and that marking is final. You cannot appeal if a step your mentor has to review was never handed in, or once the project was refunded or its college or company stopped paying for it.
+- **Why:** The appeal exists since pull request #105 and was not in the Terms.
+
+### Change 8: 6. Credentials and integrity
+
+- **Old:** (nothing)
+- **New:** Anyone who has the code or link of your credential can see its public page. You decide whether it shows your scores. The Privacy Policy lists what is on it.
+- **Why:** The page exists and was not mentioned.
+
+### Change 9: 7. Acceptable use
+
+- **Old:** No harassment or abuse of learners, creators, or mentors.
+- **New:** No harassment or abuse of students, instructors, authors or mentors.
+- **Why:** Role words.
+
+### Change 10: 8. Creators and mentors, now "Instructors, authors and mentors"
+
+- **Old:** Creators and mentors are independent parties, not our employees. Separate marketplace agreements govern revenue share, payouts, and conduct. We moderate published content and may remove content that violates law or policy; takedown requests can be sent to grievance@example.com.
+- **New:** Instructors, authors and mentors work with us under separate agreements. We check every course and project before it is published, and may take down content that breaks the law or these Terms. How to ask for that, and how fast we act, is in our content removal rule.
+- **Why:** There is no marketplace of independent sellers now. Whether someone is an employee is for their own agreement, not for the buyer's Terms. The email address was a placeholder.
+
+### Change 11: 11. Grievance officer
+
+- **Old:** In accordance with Indian law, complaints may be addressed to our Grievance Officer at grievance@example.com. We acknowledge complaints within 48 hours and resolve them within the timelines prescribed by applicable rules.
+- **New:** Send a complaint on our complaints page, with or without an account. You get a number and a copy of what we recorded. We confirm that we have read it within 48 hours and settle it within one month. Our Grievance Officer is [grievance officer name], [grievance officer title] (email: [grievance email], phone: [grievance phone]).
+- **Why:** Rules 4(4), 4(5) and 7(1)(f): a named officer, a copy, a number, one month.
+
+## Privacy Policy (`/privacy`)
+
+### Change 12: 1. Scope
+
+- **Old:** It covers learners, creators, mentors, and visitors.
+- **New:** The main duties of that Act start on 13 May 2027. This policy covers students, instructors, authors, mentors, the people who run a college or company account, and visitors.
+- **Why:** Role words, and the date in the official commencement notice.
+
+### Change 13: 2. What we collect
+
+- **Old:** project submissions, mentor reviews, credentials.
+- **New:** project submissions, mentor reviews, marks, appeals, questions and replies in a course, credentials.
+- **Why:** These are stored and were missing.
+
+### Change 14: 2. What we collect
+
+- **Old:** (nothing)
+- **New:** Complaints — your name, your email address, what you wrote and what we answered, also when you have no account.
+- **Why:** New.
+
+### Change 15: 4. Who we share it with
+
+- **Old:** Creators and mentors — see your progress
+- **New:** Instructors, authors and mentors — see your progress
+- **Why:** Role words.
+
+### Change 16: 4. Public pages
+
+- **Old:** a credential verification page can be viewed by anyone who has its code or link. To change or hide what is public about you, write to us (section 5).
+- **New:** the page of a credential can be seen by anyone who has its code or link. It shows your name, the title, who issued it and when, any grade on it, and whether it is valid or revoked. For a project it also shows the start of the brief, what was marked and how much each part counts, your scores and overall result, the date of the final marking, and how many mentor reviews the project includes. You can hide the scores and the result, on the page of the project in your account; the public page then says that you chose to. The mentor is named only if they agreed, and can take that back. It never shows your work, what the mentor wrote, or an email address. If your personal data is erased, your name is taken off. To change anything else that is public about you, write to us (section 5).
+- **Why:** The old text did not say what is shown, and it was wrong that hiding the scores needs a letter to us.
+
+### Change 17: 5. Your rights
+
+- **Old:** To exercise any right, write to grievance@example.com. If unsatisfied, you may escalate to the Data Protection Board of India.
+- **New:** To exercise any right, use our complaints page and choose "My personal data or my account". You get an answer within one month. From 13 May 2027 you can also complain to the Data Protection Board of India if our answer does not satisfy you.
+- **Why:** The address was a placeholder. The law lets people complain to the Board only from that day.
+
+### Change 18: 6. Retention
+
+- **Old:** Nothing is deleted on a timer yet: we remove it by hand when you ask (section 5).
+- **New:** We remove it by hand when you ask (section 5). Some data is deleted by itself: / the IP address and browser behind an entry in our log of important actions: after 90 days. The entry itself stays, without a name or an address; / reminder emails we stored to send them: 30 days after their time; / a complaint: 2 years after we answered it, because you can go to a consumer commission for that long. One we closed as not a complaint: after 90 days.
+- **Why:** The old sentence was false: the daily job (`src/lib/maintenance.ts`) deletes these.
+
+### Change 19: 8. Security
+
+- **Old:** (nothing)
+- **New:** When you choose a password, we check whether it is known from a data breach on another site, and refuse it if it is. Only the first five characters of a scrambled form of it (a SHA-1 hash) are sent to the service Have I Been Pwned: never the password, your name or your address. If the service does not answer, the password is accepted.
+- **Why:** It happens (`src/lib/auth/password-policy.ts`) and was not said.
+
+### Change 20: 9. Age
+
+- **Old:** A company or university that lists you confirms
+- **New:** A college or company that lists you confirms
+- **Why:** Role word.
+
+### Change 21: 10. Contact
+
+- **Old:** Grievance Officer: grievance@example.com
+- **New:** Grievance Officer: [grievance officer name], email: [grievance email]
+- **Why:** Placeholder replaced by the settings.
+
+## Refund & Cancellation Policy (`/refund-policy`)
+
+Compared with the code: the 14 days, the 30% rule, the kickoff, the half refund and the missed calls are as built. One sentence is new.
+
+### Change 22: Exceptions
+
+- **Old:** (nothing)
+- **New:** If you don't agree with a decision, send a complaint on the complaints page: it is answered within one month.
+- **Why:** People were not told where to turn.
+
+## Contact (`/contact`)
+
+### Change 23: Support
+
+- **Old:** For help with your account, purchases, courses, or projects, email support@example.com.
+- **New:** For help with your account, purchases, courses, or projects, write to us or call. / Email: [company email] / Phone: [company phone]
+- **Why:** Placeholder. The rules ask for a phone number too.
+
+### Change 24: Refunds and billing
+
+- **Old:** For billing questions or invoice corrections, email support@example.com with your order ID.
+- **New:** For billing questions or invoice corrections, write to support with your order ID.
+- **Why:** Placeholder.
+
+### Change 25: Grievance officer, now "Complaints and grievance officer"
+
+- **Old:** Complaints under the Information Technology Act, the Consumer Protection (E-Commerce) Rules, or the DPDP Act, 2023 — including content takedown and data-rights requests — may be addressed to the Grievance Officer at grievance@example.com. We acknowledge within 48 hours.
+- **New:** Send a complaint, a request to take something down or a request about your personal data on the complaints page. You get a number at once and a copy by email. We confirm that we have read it within 48 hours and settle it within one month. / Grievance officer: [grievance officer name], [grievance officer title] / Email: [grievance email] / Phone: [grievance phone]
+- **Why:** As in the Terms.
+
+### Change 26: Registered office, now "Company"
+
+- **Old:** [placeholder name] [placeholder address]
+- **New:** Legal name: [company legal name] / CIN: [company cin] / Registered office: [company address] / Website: [company website]
+- **Why:** Rule 4(2), and rule 26 of the Companies (Incorporation) Rules. The footer of every public page shows the same.
+
+### Change 27: Company, the yearly check
+
+- **Old:** (nothing)
+- **New:** Self-audit certificate: on [date] we checked this site against the Guidelines for Prevention and Regulation of Dark Patterns, 2023, and found it free of dark patterns.
+- **Why:** Rule 4(15). Shown only after staff record the check, for a year. The rule gives no form for the certificate.
+
+### Change 28: Instructors, authors, mentors and organisations
+
+- **Old:** Email support@example.com with the subject
+- **New:** Write to support with the subject
+- **Why:** Placeholder.
+
+## New pages, in full
+
+### Complaints (`/complaints`)
+
+**Why:** The form and what the law wants beside it. 1915 is the government's helpline.
+
+**Send a complaint**
+
+- You don't need an account. You get a number and a copy of what we recorded as soon as you send it. To ask for a refund, use Orders → Request refund instead: it is faster.
+**How long it takes**
+
+- We confirm that we have read your complaint within 48 hours.
+- We settle it within one month of the day we received it.
+- A request to take something down is faster. The times are in our content removal rule.
+- We keep a complaint, with your name and email address, for 2 years after we have answered it, and then delete it.
+**See where yours stands**
+
+**Who answers**
+
+- Grievance officer: [grievance officer name], [grievance officer title]
+- Email: [grievance email]
+- Phone: [grievance phone]
+**If we don’t settle it**
+
+- You can call the National Consumer Helpline of the Government of India on 1915 or use consumerhelpline.gov.in. You can also go to a consumer commission. You can do either at any time, whatever we answer.
+
+### Content Removal (`/content-removal`)
+
+**Why:** The takedown rule for `/admin/moderation` and `/admin/complaints`. The hours are those of the IT Rules.
+
+**What this covers**
+
+- Everything on this site: courses, projects, files, public pages, and questions and replies that people write. Our staff check a course or a project before it is published. This rule says what happens when something should not be here.
+**What we refuse or take down**
+
+- Private or sexual pictures of a person, real or faked.
+- Someone pretending to be another person or organisation.
+- Content that uses someone else's work without the right to.
+- Content that is against the law in India, or that a court or the government orders us to remove.
+- Personal data of someone who did not agree to it being shown.
+- Harassment, hate, threats and fraud.
+- A course or project that says something untrue about what the buyer gets.
+- We don't take something down only because it is critical of us or of a mentor.
+**How to ask**
+
+- Use the complaints page. Give the link, say what is wrong, and say why you may ask: for example, that you are the person in the picture, or that you made the work. You don't need an account.
+**How fast**
+
+- A private or faked picture, or someone posing as you: taken down within 2 hours.
+- An order of a court or of the government: within 3 hours.
+- Anything else you ask us to take down: we confirm that we have read it within 24 hours, and decide within 36 hours.
+**What happens then**
+
+- A person decides, not a program.
+- You are told what we decided and why.
+- The person who put it here is told what was taken down and why, unless the law forbids it. They can answer with a complaint of their own.
+- If something you paid for is taken down and you can no longer use it, write to us and we will handle it by hand.
+- If the same person does it again, we may suspend their account.
+
+### Delivery Policy (`/delivery`)
+
+**Why:** Razorpay asks for a shipping policy in some cases.
+
+**Nothing is shipped**
+
+- Everything we sell is used online, in your account. There are no parcels and no delivery charges.
+**When you get it**
+
+- A course opens in your account once your payment is confirmed. That usually takes a few moments.
+- A cohort seat is yours once your payment is confirmed. Classes are held at the times shown in your account, from the cohort's start date.
+- A project appears in your account once your payment is confirmed. It starts at your kickoff, a call with your mentor whose time you see there.
+- A credential is issued in your account when you finish the course, or pass the project.
+**If it doesn’t open**
+
+- If you have paid and don't see it after an hour, write to support (contact page) with your order ID. The refund policy covers purchases that you can't open because of a fault on our side.
+
+### About Us (`/about`)
+
+**Why:** Razorpay asks for it.
+
+**What we do**
+
+- elluminar is an online learning platform. The result is work that somebody has checked, not only a video that was watched.
+- Courses that you take at your own pace, or live with a group.
+- Projects that you build on your own. A mentor reviews your work and gives the final marking.
+- Credentials for what you finish, with a public page where anyone who has the code can check them.
+- You can buy for yourself, or your college or company can buy for its people. A project is training that is paid for. It is not a job or work experience with a company, and we don't promise a job.
+**Who runs it**
+
+- elluminar is run by [legal name]. Address, phone numbers and email addresses are on the contact page.
+
+## Other sentences people read
+
+| Where | Old | New | Why |
+|---|---|---|---|
+| Banner of every legal page | This page describes how the platform works today; the company details, contact addresses and final legal wording are placeholders until launch. | This page describes how the platform works today. Its wording can still change until launch, and a company detail that is missing is marked as not published yet. | The details are no longer placeholders in the code. |
+| Cookie banner | We use essential cookies to run the site (sign-in, cart) and, with your consent, analytics cookies and masked session recordings (text and typing are hidden) to improve it. | We use essential cookies to run the site (sign-in, cart). If you accept all, we also record how pages behave in your browser, with text and typing hidden, so that we can fix faults. | There are no analytics cookies. |
+| Pricing page | A cancelled plan keeps access to the end of the paid period. | A plan renews by itself, every month or every year, at its price until you cancel it under Billing. A cancelled plan keeps access to the end of the paid period. | The renewal was not said. |
+| After someone under 18 closes an account that must be kept | so to have it removed, write to grievance@example.com. | so to have it removed, write to us on the Complaints page. It is linked at the bottom of our home page. | Placeholder. |
+| Email after a change of address | If this was not you, write to grievance@example.com now. | If this was not you, tell us now at [site]/complaints. | Placeholder. |
+| Account, "What you agreed to" | To withdraw from them or close your account, write to grievance@example.com. | To withdraw from them or close your account, use the complaints page. | Placeholder. |
+| Account, "College or company" | or write to grievance@example.com. | or write to us on the complaints page. | Placeholder. |
+
+## Questions for the lawyer
+
+1. Are we a seller of our own stock ("inventory") while only our own content is sold, and are we an "intermediary" for what
+   students and authors write?
+2. Terms, section 9 limits what we owe to 12 months of payments, and section 10 names one place for courts. Do both hold
+   against a consumer?
+3. Terms, section 12 promises notice 7 days before a change and takes further use as consent. Is that enough, and must an
+   existing student accept again?
+4. The refund policy refunds a cancelled or moved cohort only on request, and has no refund button for membership charges.
+   Is that allowed under rule 7(4) of the E-Commerce Rules?
+5. Does the automatic email with the copy count as the officer's acknowledgement, or must a person send one? We do both.
+6. Is 2 years right for keeping an answered complaint, and may its text be deleted then?
+7. Does a coupon that a person types count as an announced price reduction, and is the lowest listed price the right prior
+   price?
+8. Is a statement by ourselves enough as the dark-pattern certificate?
+9. The notice students read before they accept a college's invitation, and the privacy paragraphs that match it (#108).
+

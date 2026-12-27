@@ -38,7 +38,7 @@ each is for.
 | Document | Covers |
 |---|---|
 | [01 System design](start-here/01-system-design.md) | Components, request flow, layering, environments |
-| [02 Data model](start-here/02-data-model.md) | The 86 models by domain, conventions, the ledger, the invariants and what enforces them |
+| [02 Data model](start-here/02-data-model.md) | The 96 models by domain, conventions, the ledger, the invariants and what enforces them |
 | [03 Tenancy and authorisation](start-here/03-tenancy-and-authorisation.md) | Tenants, roles, guards, the ownership rule |
 | [04 Commerce and ledger](start-here/04-commerce-and-ledger.md) | Checkout, fulfilment, refunds, subscriptions, ledger, invoices |
 | [05 Async and reliability](start-here/05-async-and-reliability.md) | Webhooks, scheduled work, failure handling |
@@ -56,6 +56,8 @@ and why. Business decisions are kept in Notion (Elluminar / Decision Log).
 |---|---|
 | [01 Product direction](product/01-product-direction.md) | What Elluminar is, the dual-engine model, horizons and gates, the boundary with Familiarise |
 | [02 Requirements](product/02-requirements.md) | Actors, functional and non-functional requirements by horizon |
+| [03 Dark-pattern self-check](product/03-dark-pattern-self-check.md) | The 13 listed patterns, what our screens do, and the evidence |
+| [Legal wording to review](product/legal-wording-review.md) | Every changed sentence of the legal pages, old and new, for the owner and the lawyer |
 
 ## Deployment
 

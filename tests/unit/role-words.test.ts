@@ -14,9 +14,6 @@ const OLD_WORDS = /\b(creators?|schools?)\b/i;
 /** The stored enum value is not something a person reads. */
 const CODE_VALUES = new Set(["CREATOR"]);
 
-/** Legal wording changes only when the owner approves it. */
-const WAITING_FOR_OWNER = ["src/app/(marketing)/terms/", "src/app/(marketing)/privacy/"];
-
 function sources(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
     const path = join(dir, name);
@@ -43,7 +40,6 @@ describe("the words for roles", () => {
   it("keeps creator and school out of text people read", () => {
     const offenders = sources(join(process.cwd(), "src")).flatMap((path) => {
       const name = relative(process.cwd(), path).split(sep).join("/");
-      if (WAITING_FOR_OWNER.some((prefix) => name.startsWith(prefix))) return [];
       return textIn(path)
         .filter((text) => !CODE_VALUES.has(text) && OLD_WORDS.test(text))
         .map((text) => `${name}: ${text.trim()}`);
