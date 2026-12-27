@@ -20,6 +20,8 @@ on:
       - "src/components/**"
       - "src/lib/email/**"
       - "public/**"
+      - "content/**"
+      - "scripts/ci/invented-article.md"
       - ".github/workflows/screenshots.yml"
       - ".github/actions/demo-app/**"
       - "scripts/ci/screenshots.ts"
@@ -63,6 +65,11 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
+
+      # The site has no article yet, and the pictures need one. It is copied into this runner only, before the build,
+      # so it is never in a deployment.
+      - name: Add an invented blog article
+        run: cp scripts/ci/invented-article.md content/blog/invented-article.md
 
       - uses: ./.github/actions/demo-app
 
