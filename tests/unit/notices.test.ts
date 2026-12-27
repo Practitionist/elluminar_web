@@ -17,6 +17,7 @@ vi.mock("@/lib/email", () => ({ sendEmail: vi.fn() }));
 
 import { db } from "@/lib/db";
 import { DAILY_EMAIL_LIMIT, REMINDER_EMAILS, SHARES, SUMMARY_KIND } from "@/lib/email/outbox";
+import { sharesOf } from "@/lib/email/shares";
 import { noticeKey, notify, notifyOnce } from "@/lib/notices";
 import { isOn, NOTICE_KINDS, type NoticeKind, patienceOf, reachesBanned, ruleOf } from "@/lib/notices/kinds";
 import { unreadLabel } from "@/lib/notices/unread";
@@ -156,14 +157,36 @@ describe("the kinds of notice", () => {
 
 describe("the shares of the day's email", () => {
   it("leave room for mail that goes out at once, whatever kinds there are", () => {
-    const [events, others, ...parts] = SHARES;
+    const [events, others, refunds, ...parts] = SHARES;
     for (const kind of [...Object.keys(REMINDER_EMAILS), SUMMARY_KIND]) {
       expect([events!, others!].filter((s) => s.kinds.includes(kind)), kind).toHaveLength(1);
     }
     expect(events!.limit + others!.limit).toBeLessThan(DAILY_EMAIL_LIMIT);
+    // Refunds never take the last place of a result.
+    expect(refunds!.limit).toBeLessThan(events!.limit);
+    expect(refunds!.kinds.every((kind) => events!.kinds.includes(kind))).toBe(true);
     for (const part of parts) {
       expect(part.limit).toBeLessThan(others!.limit);
       expect(part.kinds.every((kind) => others!.kinds.includes(kind))).toBe(true);
+    }
+  });
+});
+
+describe("the shares for another email plan", () => {
+  it("are today's for 100 a day", () => {
+    expect(sharesOf(100)).toEqual({
+      total: 100, reminders: 60, reserve: 40, events: 20, refunds: 15, cohort: 40, patient: 30,
+      invitation: 15, chat: 15, review: 10, interest: 20, question: 10, courseNews: 10,
+    });
+  });
+
+  it.each([20, 33, 101, 1_667, 50_000])("keep their proportions and leave no share empty: %i a day", (total) => {
+    const today = sharesOf(100);
+    const shares = sharesOf(total);
+    expect(shares.reminders + shares.events).toBeLessThan(total);
+    for (const [name, limit] of Object.entries(shares)) {
+      expect(limit, name).toBeGreaterThan(0);
+      expect(Math.abs(limit - (today[name as keyof typeof today] * total) / 100), name).toBeLessThan(1);
     }
   });
 });

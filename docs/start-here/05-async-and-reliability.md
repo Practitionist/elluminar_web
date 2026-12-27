@@ -197,7 +197,7 @@ queue there and nowhere else.
 A new question and homework are told in the app to the instructors that the course names, or to everybody on the team who may
 teach when it names none (`src/lib/learning/course-news.ts`). Each question has a notice. Homework has one for each lesson until
 it is read, because a whole class hands in the same. The email is off until a teacher switches it on: at 9 am, one for each
-course, about what came in the day before and still waits, at most `COURSE_NEWS_DAILY_LIMIT` a day in all.
+course, about what came in the day before and still waits, at most the share `courseNews` a day in all.
 
 ## A class or call that is set or changes
 
@@ -243,7 +243,11 @@ became due in the half hour after a summary, because an email lives 24 hours.
    when the run died (`inDoubt`). A refused one did not arrive: if the person stops something meanwhile, or its first line
    loses its use, the lines still wanted go by themselves. One that may have arrived is only ever tried again as it is, because its
    lines have other keys and would come twice. If the person stops something then, nothing more is sent, and its lines are lost
-   with it; what they are about is on the site. A ban stops it too, except while a refund is in it.
+   with it; what they are about is on the site.
+
+A blocked person never gets a summary, whatever they chose, because its links lead to pages they can't open. What may still reach
+them, about their money and their rights, goes alone with its full text. A summary that waited for another try when the block came
+is taken apart, also in doubt: such an email twice is better than one they can't use.
 
 Reminders of an invitation are never in it, because their links are made when they are sent. The link to stop, in the
 summary, ends the summary and leads to all choices.
@@ -311,15 +315,17 @@ email about a marking says that there is a result and until when it can be appea
 words. The one about a refused refund has the reason and how to object in it. A review of a step stays in the app.
 
 It has its own share of `EVENT_DAILY_LIMIT` a day, taken from the reserve of receipts and codes and not from the
-reminders, so no number of reminders holds it back. If that share is used up, staff are told, and it goes out when the
-count starts anew at 5:30 am, within its 24 hours.
+reminders, so no number of reminders holds it back. Results go before refunds, and refunds have only `REFUND_DAILY_LIMIT` of that
+share, so that a cancelled cohort with many refunds leaves places for the results of the day. If a share is used up, staff are told. Whoever finds no place gets the email on
+one of the next days, for 14 days: each day after the event is a new key, and no day follows one on which the email was tried, was in a
+daily summary, or was closed because its notice was read.
 
 ## Reminder email
 
 These reminders exist: a live class, 45 to 75 minutes before it starts, to every learner with live access
 to the cohort; a project kickoff or live defense, a day before, to the learner and the mentor; due dates, listed under "Due dates";
 invitations nobody has answered, under "Invitations that wait"; and one question a week after somebody finished a course or
-project, whether they would review it (`reviewRequests` in `src/lib/reviews/daily.ts`), at most `REVIEW_DAILY_LIMIT` a day and
+project, whether they would review it (`reviewRequests` in `src/lib/reviews/daily.ts`), at most the share `review` a day and
 never to someone who wrote one or could not. "Notify me" has its own section below. They link to our own
 page, which checks access, never to the meeting. The mentor's says when the kickoff has no meeting link, and
 the daily maintenance run tells staff about such kickoffs in the next 2 days.
@@ -438,8 +444,9 @@ waited for instead.
 
 ## Limits of reminder email
 
-**Daily limit.** Resend's free plan sends 100 emails a UTC day. Reminders use at most
-`DAILY_EMAIL_LIMIT` less `DIRECT_MAIL_RESERVE`; the rest is for results and refunds, and for sign-up, password and receipt
+**Daily limit.** The environment variable `EMAIL_DAILY_LIMIT` says how many emails the plan sends in a UTC day. Without it, it is
+100, as on Resend's free plan. Every share in `src/lib/email/shares.ts` is a fixed part of it, so a larger plan needs a new number
+and a deploy, and no change of the code. Reminders use at most `DAILY_EMAIL_LIMIT` less `DIRECT_MAIL_RESERVE`; the rest is for results and refunds, and for sign-up, password and receipt
 mail, which does not wait in the outbox and is not counted there. When reminders, or results and refunds, reach their share, staff get one
 notice a day.
 

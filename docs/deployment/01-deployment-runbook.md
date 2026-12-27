@@ -250,6 +250,12 @@ message that should go out throws and is reported to Sentry; its body is never l
 | A preview where no mail should leave | `EMAIL_DELIVERY_MODE=log` | Recipient and subject logged, nothing sent |
 | Your machine | nothing | With no key, mail is logged with its body (the links); with a key, the allowlist applies |
 
+**A larger email plan.** `EMAIL_DAILY_LIMIT` is how many emails the plan sends in a day. Leave it out on the free plan: it is 100
+then. After a change of the plan at Resend, set it and deploy again. Every share grows with it
+([Async and reliability](../start-here/05-async-and-reliability.md), "Limits of reminder email"). A plan with a monthly number and
+no daily one: divide it by 31. A value that is no whole number, or below 20, is refused when the site starts (`src/env.ts`). Staff get the notice
+"Daily email limit reached" when it is too low.
+
 ## 4a. Messages in the browser
 
 Not required. Without the two keys nobody sees the feature. No account anywhere is needed and it costs nothing. How it works:
@@ -313,6 +319,7 @@ Not required. Without the two keys nobody sees the feature. No account anywhere 
    | `BETTER_AUTH_SECRET` | its own value | a different value |
    | `CRON_SECRET` | set, to run the jobs | leave unset |
    | `EMAIL_DELIVERY_MODE` | `allowlist` while practising; unset at launch | unset, or `log` (section 4) |
+   | `EMAIL_DAILY_LIMIT` | what the email plan sends in a day; unset is 100 | unset |
    | `EMAIL_ALLOWLIST` | your test addresses while practising; unset at launch | your own addresses |
    | `RAZORPAY_*` | test keys until launch | test keys only |
    | `CLOUDFLARE_*` | its own account | the practice account, without the webhook secret |

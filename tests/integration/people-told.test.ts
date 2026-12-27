@@ -26,7 +26,7 @@ import OnboardingPage from "@/app/onboarding/page";
 import { allowBrowser } from "@/lib/browser-messages/devices";
 import { db } from "@/lib/db";
 import { sendEmail } from "@/lib/email";
-import { COHORT_DAILY_LIMIT } from "@/lib/email/outbox";
+import { COHORT_DAILY_LIMIT, REFUND_DAILY_LIMIT } from "@/lib/email/outbox";
 import { istDay, istDayStart } from "@/lib/ist";
 import { setQuietHours } from "@/lib/notices/settings";
 import { sweepBrowserMessages, sweepReminders } from "@/lib/reminders";
@@ -122,6 +122,60 @@ describe("a refund that is refused", () => {
       await sweepReminders();
       expect(mailsTo(student).filter((m) => m.subject.includes("was refused"))).toHaveLength(times);
     }
+  });
+
+  it("finds a place on a later day when the day's share is used up, and is then told once", async () => {
+    const { student, refuse } = await askedForRefund();
+    const now = new Date();
+    const refusals = () => mailsTo(student).filter((m) => m.subject.includes("was refused")).length;
+    const useUp = (at: Date) =>
+      db.outboxEmail.createMany({
+        data: Array.from({ length: REFUND_DAILY_LIMIT }, () => ({
+          kind: "refund-sent",
+          aboutId: randomUUID(),
+          aboutAt: at,
+          userId: student.id,
+          subject: "Earlier today",
+          text: "",
+          dueAt: at,
+          usefulUntil: new Date(at.getTime() + HOUR),
+          nextAttemptAt: at,
+          status: "SENT" as const,
+          attempts: 1,
+          lastAttemptAt: at,
+          sentAt: at,
+        })),
+      });
+    for (const day of [0, 1, 2]) await useUp(new Date(now.getTime() + day * 24 * HOUR));
+    expect((await refuse())?.serverError).toBeUndefined();
+    const sweepOnDay = async (day: number, minutes = 5) => {
+      await sweepReminders(new Date(now.getTime() + day * 24 * HOUR + minutes * MINUTE));
+      return refusals();
+    };
+    expect(await sweepOnDay(0)).toBe(0);
+    // Blocked meanwhile, so this email is all they can read about it.
+    await db.user.update({ where: { id: student.id }, data: { banned: true } });
+    expect(await sweepOnDay(1)).toBe(0);
+    expect(await sweepOnDay(2)).toBe(0);
+    expect(await sweepOnDay(3)).toBe(1);
+    expect(mailsTo(student).at(-1)!.text).toContain(REASON);
+    for (const day of [3, 4, 10, 15]) expect(await sweepOnDay(day, 60)).toBe(1);
+  });
+
+  it("is not told again days later when the daily summary left it out as read", async () => {
+    const { student, refuse } = await askedForRefund();
+    actAs(student);
+    await chooseNotice({ kind: "daily-summary", channel: "EMAIL", on: true });
+    const [afternoon, ...later] = [at(1, 14), at(2, 8.1), at(2, 15), at(3, 8.1), at(3, 15), at(4, 9)];
+    vi.useFakeTimers({ toFake: ["Date"], now: afternoon });
+    expect((await refuse())?.serverError).toBeUndefined();
+    await sweepReminders();
+    await db.notification.updateMany({ where: { userId: student.id }, data: { readAt: fromNow(MINUTE) } });
+    for (const time of later) {
+      vi.setSystemTime(time);
+      await sweepReminders();
+    }
+    expect(mailsTo(student).filter((m) => /refused|summary/.test(m.subject))).toEqual([]);
   });
 
   it("is the only one that can have such a reason", async () => {

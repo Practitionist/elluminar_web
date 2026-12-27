@@ -8,6 +8,7 @@ import { sendEmail } from "@/lib/email";
 import { summaryContent } from "@/lib/email/daily-summary";
 import { firstOwnLink } from "@/lib/email/layout";
 import { EmailRefusedError } from "@/lib/email/refused";
+import { sharesOf } from "@/lib/email/shares";
 import { invitationStopLinks, withInvitationLinks } from "@/lib/enterprise/invitation-links";
 import { interestStopLinks, withConfirmLink } from "@/lib/interests/links";
 import { REACHABLE, whoGets } from "@/lib/notices/choices";
@@ -26,45 +27,30 @@ import { keptSince } from "@/lib/retention";
  * How a message is sent once: docs/start-here/05-async-and-reliability.md, "Reminder email".
  */
 
-/** What Resend's free plan sends in a UTC day. */
-export const DAILY_EMAIL_LIMIT = 100;
-/** The part of it that reminders leave for sign-up, password and receipt mail, and for results and refunds. */
-export const DIRECT_MAIL_RESERVE = 40;
-/**
- * Results and refunds, sent or refused. They take their share from the reserve, like a receipt, so no number of reminders holds them back.
- * Half of it stays for mail that goes out at once.
- */
-export const EVENT_KINDS = ["final-marking", "appeal-decided", "refund-sent", "refund-refused"] as const;
+/** What each part of the mail may use of a day. The number behind it is `EMAIL_DAILY_LIMIT`. */
+const SHARE = sharesOf(Number(env.EMAIL_DAILY_LIMIT));
+export const DAILY_EMAIL_LIMIT = SHARE.total;
+export const DIRECT_MAIL_RESERVE = SHARE.reserve;
+
+const RESULT_KINDS = ["final-marking", "appeal-decided"] as const;
+/** After results, because a time to appeal runs from those. */
+const REFUND_KINDS = ["refund-sent", "refund-refused"] as const;
+export const EVENT_KINDS = [...RESULT_KINDS, ...REFUND_KINDS] as const;
 export type EventEmailKind = (typeof EVENT_KINDS)[number];
-export const EVENT_DAILY_LIMIT = DIRECT_MAIL_RESERVE / 2;
+export const EVENT_DAILY_LIMIT = SHARE.events;
+export const REFUND_DAILY_LIMIT = SHARE.refunds;
 
-/**
- * A cohort was moved or cancelled. It goes to everybody in it at once, so it leaves places for the classes of the evening;
- * who finds none today gets it on one of the next days (`src/lib/learning/cohort-notices.ts`).
- */
 const COHORT_KINDS = ["cohort-moved", "cohort-cancelled"];
-export const COHORT_DAILY_LIMIT = 40;
-
-/** Reminders of an invitation not accepted yet. One large roster must not use up the due dates' share. */
+export const COHORT_DAILY_LIMIT = SHARE.cohort;
 export const INVITATION_KINDS = ["invitation-waiting", "invitation-last-call"];
-export const INVITATION_DAILY_LIMIT = 15;
-/** Unread messages. The app shows them anyway, so a busy chat must not use up the due dates' share. */
+export const INVITATION_DAILY_LIMIT = SHARE.invitation;
 const CHAT_KINDS = ["chat-unread"];
-export const CHAT_DAILY_LIMIT = 15;
-/** Asking for a review. A cohort that finishes on one day must not use up the due dates' share. */
 const REVIEW_KINDS = ["review-request"];
-export const REVIEW_DAILY_LIMIT = 10;
-/**
- * "Notify me": the messages, and the questions to typed addresses, which any visitor can cause. Both come out of the share of
- * reminders and never out of the reserve. Something many people wait for opens to them over several days.
- */
 const QUESTION_KINDS = ["notify-me-question"];
-export const QUESTION_DAILY_LIMIT = 10;
+export const QUESTION_DAILY_LIMIT = SHARE.question;
 const INTEREST_KINDS = ["notify-me", ...QUESTION_KINDS];
-export const INTEREST_DAILY_LIMIT = 20;
-/** What is new in a course, for teachers who asked for it. A platform with many courses must not use up the due dates' share. */
+export const INTEREST_DAILY_LIMIT = SHARE.interest;
 const COURSE_NEWS_KINDS = ["course-news"];
-export const COURSE_NEWS_DAILY_LIMIT = 10;
 /** One email a day with what waited (`startSummary`). It counts as one, and the emails in it count as none. */
 export const SUMMARY_KIND = "daily-summary";
 /**
@@ -83,7 +69,7 @@ export const PATIENT_KINDS = [
   "staff-waiting",
   SUMMARY_KIND,
 ];
-export const PATIENT_DAILY_LIMIT = 30;
+export const PATIENT_DAILY_LIMIT = SHARE.patient;
 
 const MINUTE = 60_000;
 /**
@@ -175,25 +161,26 @@ const layoutOf = (kind: string) =>
       ? REMINDER_EMAILS[kind as ReminderKind]
       : undefined;
 
-/** A kind may be in several shares; each must have room. Staff hear when one of the first two is used up. Every
- * kind is in exactly one of those two, so together they never take more than their sum. Exported for the test of that. */
+/** A kind may be in several shares; each must have room. Staff hear when one of the first three is used up. Every
+ * kind is in exactly one of the first two, so together they never take more than their sum. Exported for the test of that. */
 export const SHARES: Array<{ kinds: readonly string[]; limit: number; tellStaff?: true }> = [
   { kinds: EVENT_KINDS, limit: EVENT_DAILY_LIMIT, tellStaff: true },
   {
     kinds: [...Object.keys(REMINDER_EMAILS), SUMMARY_KIND].filter(
       (kind) => !(EVENT_KINDS as readonly string[]).includes(kind),
     ),
-    limit: DAILY_EMAIL_LIMIT - DIRECT_MAIL_RESERVE,
+    limit: SHARE.reminders,
     tellStaff: true,
   },
+  { kinds: REFUND_KINDS, limit: REFUND_DAILY_LIMIT, tellStaff: true },
   { kinds: PATIENT_KINDS, limit: PATIENT_DAILY_LIMIT },
   { kinds: COHORT_KINDS, limit: COHORT_DAILY_LIMIT },
   { kinds: INVITATION_KINDS, limit: INVITATION_DAILY_LIMIT },
-  { kinds: CHAT_KINDS, limit: CHAT_DAILY_LIMIT },
-  { kinds: REVIEW_KINDS, limit: REVIEW_DAILY_LIMIT },
+  { kinds: CHAT_KINDS, limit: SHARE.chat },
+  { kinds: REVIEW_KINDS, limit: SHARE.review },
   { kinds: INTEREST_KINDS, limit: INTEREST_DAILY_LIMIT },
   { kinds: QUESTION_KINDS, limit: QUESTION_DAILY_LIMIT },
-  { kinds: COURSE_NEWS_KINDS, limit: COURSE_NEWS_DAILY_LIMIT },
+  { kinds: COURSE_NEWS_KINDS, limit: SHARE.courseNews },
 ];
 
 /**
@@ -298,8 +285,12 @@ export async function sendDueEmails(
         orderBy: [{ usefulUntil: "asc" }, { id: "asc" }],
         include: RECIPIENT,
       });
-    // Quiet hours end for many people at once. What piled up for them comes after a class that starts soon.
-    let email = (await next([...usedUp, ...PATIENT_KINDS])) ?? (await next([...usedUp]));
+    // Quiet hours end for many people at once. What piled up for them comes after a class that starts soon, and refunds,
+    // of which there can be many, come after results.
+    let email =
+      (await next([...usedUp, ...PATIENT_KINDS, ...REFUND_KINDS])) ??
+      (await next([...usedUp, ...PATIENT_KINDS])) ??
+      (await next([...usedUp]));
     if (!email) break;
     const layout = layoutOf(email.kind);
     const reader = layout ? await readerOf(email) : null;
@@ -442,8 +433,8 @@ async function usedUpShare(tx: Prisma.TransactionClient, email: { id?: string; k
  *
  * When the provider refused it, it certainly did not arrive. Then any change since, such as a choice to stop, takes it apart, and
  * the lines that are still wanted go by themselves. When it may have arrived, they can't: they would come twice. Then a choice to
- * stop means that nothing more is sent, and otherwise it goes on as long as one line is of use. A ban is no choice, so a line that
- * reaches a banned person, a refund, still keeps it going.
+ * stop means that nothing more is sent, and otherwise it goes on as long as one line is of use. A blocked person gets no summary:
+ * it is taken apart either way, because an email about their money that comes twice is better than one they can't read.
  */
 async function summaryStands(
   summary: OutboxEmail,
@@ -457,10 +448,8 @@ async function summaryStands(
     if (await readerWants(layoutOf(line.kind)!.notice, userId)) wanted.push(line);
   }
   const wantsAll = wanted.length === lines.length && (await readerWants(SUMMARY_KIND, userId));
-  if (summary.inDoubt) {
-    const isBanned = (await db.user.count({ where: { id: userId, ...REACHABLE } })) === 0;
-    return (wantsAll || isBanned) && wanted.some((line) => line.usefulUntil > at);
-  }
+  const isBlocked = (await db.user.count({ where: { id: userId, ...REACHABLE } })) === 0;
+  if (summary.inDoubt && !isBlocked) return wantsAll && wanted.some((line) => line.usefulUntil > at);
   if (wantsAll && (await Promise.all(lines.map((line) => stillWanted(line, at)))).every(Boolean)) return true;
   await db.$transaction(async (tx) => {
     const { count } = await tx.outboxEmail.updateMany({ where: unchanged(summary), data: { status: "EXPIRED" } });
@@ -547,7 +536,12 @@ async function startSummary(
   }
   if (lines.length === 0) return "taken";
 
-  const { zone } = await personFor(userId);
+  const { zone, summary: wantsSummary } = await personFor(userId);
+  if (!wantsSummary) {
+    // Blocked or changed their mind a moment ago.
+    await letGo(lines, at);
+    return "taken";
+  }
   const day = new Date(localTime(summaryAt, zone).day * 1_440 * MINUTE);
   const outcome = await db.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(${CLAIM_LOCK}::bigint)`;
@@ -663,7 +657,7 @@ async function reportLimit(at: Date) {
     {
       category: "LIVE",
       title: "Daily email limit reached",
-      body: `Emails waiting: ${waiting}. Sending goes on after 5:30 am IST; a reminder whose class or kickoff has started by then is not sent. Sign-up and password mail still goes out.`,
+      body: `Emails waiting: ${waiting}. Sending goes on after 5:30 am IST; a reminder whose class or kickoff has started by then is not sent, and results and refunds are tried for 14 days. Sign-up and password mail still goes out. If this happens often, take a larger email plan and raise EMAIL_DAILY_LIMIT.`,
       actionUrl: "/admin",
     },
     at,
