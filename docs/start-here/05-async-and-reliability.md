@@ -98,7 +98,9 @@ One endpoint, wrapped in the Sentry cron monitor `daily-maintenance`, runs the s
 `src/lib/maintenance.ts`, cheapest first. The single statements abandon stale carts, expire
 pending orders, end the access of subscriptions that lapsed past their paid period, and delete what has had its time:
 addresses behind audit rows, outbox email, closed complaints and old notices. It empties the text of old payment
-messages and takes the files off old reports. All times: [Security](06-security.md), "How long data is kept". It removes
+messages and takes the files off old reports. It erases accounts whose owners asked for it 7 days ago, if nothing is in the way,
+asks suppliers again that had not finished, and reminds staff of requests about personal data
+([ADR 0038](../decisions/0038-privacy-requests.md)). All times: [Security](06-security.md), "How long data is kept". It removes
 uploads that never became usable within a day and files marked for deletion, first
 the stored file and then the row (`clearUnfinishedUploads` in `src/lib/storage.ts`); finished files stay. Then it counts unrecovered webhook events and
 licence renewals into the audit log and expires each licence past its end in its own transaction,

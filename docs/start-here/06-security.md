@@ -222,8 +222,7 @@ that are not built are refused by `tests/unit/public-claims.test.ts`.
 ## Personal data
 
 - A user is anonymised rather than deleted (`User.erasedAt` in the schema), so
-  invoices and ledger entries survive for the statutory retention period. Erasure and export
-  requests are handled by hand, as the privacy page says; tooling is issue #51.
+  invoices and ledger entries survive for the statutory retention period. See "A copy, and an erasure" below.
 - The audit log is permanent, so it must hold no names, addresses, phone numbers or text
   that somebody typed freely. The IP address and browser behind an audited request are in `AuditRequestContext`, which the daily job empties
   (`src/lib/audit.ts`).
@@ -241,8 +240,27 @@ that are not built are refused by `tests/unit/public-claims.test.ts`.
   (`CONTENT_NAME_PUBLIC`, off by default); `src/lib/content-names.ts` is the only reader for it.
 - India's Digital Personal Data Protection Rules were notified in November 2025. The main
   obligations (notice, security safeguards, breach intimation, erasure, data-principal rights)
-  apply from about 13 May 2027. Export and erasure tooling is issue #51. The policy register
+  apply from about 13 May 2027. The policy register
   is kept in Notion (Elluminar / Legal, Tax & Compliance).
+
+## A copy, and an erasure
+
+`/account/data` gives a person one file with their data and lets them have their account erased
+([ADR 0038](../decisions/0038-privacy-requests.md)). Both forms are switched off (`privacy-requests` at `/admin/flags`) until
+their words are approved. Until then people write to us through the complaints form, and staff open the same request from there.
+
+- **Who it is** is asked again (`confirmPerson` in `src/lib/auth/confirm-person.ts`): the password, or a sign-in in the last 15
+  minutes. An erasure then waits 7 days, and an email to the account's address says how to stop it, so a stolen session can't
+  delete an account unseen.
+- **The copy** (`buildCopy` in `src/lib/privacy/export.ts`) names every column it gives out. It is the answer of one call: not
+  stored, not cached, five a day at most. Links to files end after an hour.
+- **The erasure** (`src/lib/privacy/erase.ts`) runs in the daily job: our database in one transaction, under the lock of the account, then
+  the suppliers. What is in the way is in `findBlockers`. Nothing switches a trigger off.
+- **What happens to each table** is in `src/lib/privacy/personal-data.ts`. Whoever adds a table or a text column decides there.
+- **Afterwards** the same address can sign up as a new person. Invitations, seats and codes for the old one are gone.
+- **Known limit.** The last email is sent once: its address is no longer stored, so a failure can't be repeated.
+
+Held by `tests/unit/personal-data.test.ts` and `tests/integration/privacy-requests.test.ts`.
 
 ## How long data is kept
 
@@ -277,13 +295,14 @@ yes. The lawyer has confirmed none of them (issue #40).
 
 | Data | Kept | Why |
 |---|---|---|
-| Name, email, phone, sign-in data | While the account exists | To provide the service |
-| Hand-ins, answers, marks, reviews, progress | While the account exists | They are the person's own record |
+| Name, email, phone, sign-in data | Until an erasure | To provide the service |
+| Hand-ins, answers, messages | Until an erasure | They are the person's own record |
+| Marks, reviews, progress | For ever, without a name after an erasure | The certificate and the mentor's fee rest on them |
 | Orders, invoices, credit notes, the books | At least 8 financial years (proposal) | Company and tax law |
 | Consent answers | The life of the account and 8 years (proposal) | To prove what was agreed |
-| Certificates | For ever | Somebody can check one at any time |
+| Certificates | For ever, without the name after an erasure, or until the person wants them deleted | Somebody can check one at any time |
 | Name and email a college keeps of someone who left | No end yet. Proposal: the contract and 1 year | The college's record of what it paid for |
-| Audit rows | For ever | They hold no personal data |
+| Audit rows, and requests about personal data | For ever | They hold no personal data, and prove what was done |
 | Backups | As long as the database host keeps them | They run out by themselves |
 
 ## Environments
