@@ -41,9 +41,7 @@ The schema, its migrations and the seed. The root `AGENTS.md` applies. Why it is
 
 5. Constraints Prisma cannot express (CHECKs, expression uniques such as `lower(code)`,
    `NULLS NOT DISTINCT`, full-text GIN indexes, triggers, reference rows) go in the
-   "Hand-written invariants" section of the migration, never only in code. Generate the Prisma
-   part with `prisma migrate diff --from-empty --to-schema prisma/schema.prisma --script` and
-   carry the hand-written section over unchanged.
+   "Hand-written invariants" section of the migration, never only in code.
 6. Migrations are applied with `prisma migrate deploy` only: to a hosted database by
    `.github/workflows/db-migrate.yml` after the owner's approval, to a local one with
    `pnpm db:deploy`. Never `prisma db
@@ -57,6 +55,20 @@ push`, `prisma migrate dev` or `prisma migrate reset`: the database is shared by
 8. Ledger, audit, invoice and consent rows, completed reviews and revoked access grants are final.
    Do not add an update or delete path ([ADR 0016](../docs/decisions/0016-double-entry-ledger.md));
    a new table of this kind also gets a `BEFORE TRUNCATE` trigger.
+
+## Correcting `0_init`
+
+Only while no hosted database exists ([ADR 0035](../docs/decisions/0035-one-clean-start.md)).
+
+- `node scripts/ci/regenerate-init.mts` writes the generated part again from `prisma/schema.prisma`, offline, and
+  leaves the hand-written part alone. Change a hand-written rule in the file itself.
+- Postgres keeps the order of enum values, and Prisma's drift check does not look at it. Add a value at the end.
+- A change that still arrives as an old migration folder, from a branch the fold was built on:
+  1. Merge that branch. Keep the old folders deleted, and note the full SHA of its last commit.
+  2. Read `git diff <SHA in ci.yml> <new SHA> -- prisma/migrations`. Carry each hand-written rule into its group in
+     `0_init`, as its final version. Leave out conversions of rows. Delete a folder that is new.
+  3. Run `node scripts/ci/regenerate-init.mts`.
+  4. Put the new SHA in the job `clean-start` of `.github/workflows/ci.yml`. That job then says whether anything is missing.
 
 ## Seed
 

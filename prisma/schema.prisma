@@ -10,7 +10,7 @@
 // - Tenant-owned rows carry `organizationId` and reference their parent through (organizationId, parentId),
 //   so a row cannot point at another tenant's parent.
 // - Invariants Prisma cannot express (CHECKs, expression and NULLS NOT DISTINCT uniques, triggers,
-//   row-level security) live in the "Hand-written invariants" section of each migration under prisma/migrations/.
+//   row-level security) live in the "Hand-written invariants" section of prisma/migrations/0_init, or of a later migration.
 
 generator client {
   provider        = "prisma-client"
@@ -2149,15 +2149,15 @@ enum RefundKind {
 enum RefundReason {
   WITHIN_WINDOW
   PRE_KICKOFF
-  /// The mentor missed the kickoff and none has been held since: all of a project.
-  MENTOR_MISSED_KICKOFF
-  /// The project has started and its mentor has given no review: half of it (RefundKind PARTIAL).
-  STARTED_NOT_REVIEWED
   COHORT_CANCELLED
   GOODWILL
   DISPUTE
   FRAUD
   OTHER
+  /// The mentor missed the kickoff and none has been held since: all of a project.
+  MENTOR_MISSED_KICKOFF
+  /// The project has started and its mentor has given no review: half of it (RefundKind PARTIAL).
+  STARTED_NOT_REVIEWED
 }
 
 enum RefundStatus {

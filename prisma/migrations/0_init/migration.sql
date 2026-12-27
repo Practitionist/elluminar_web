@@ -1,6 +1,6 @@
 -- 0_init: the whole Elluminar schema as one baseline.
--- Part 1 is generated: prisma migrate diff --from-empty --to-schema prisma/schema.prisma --script
--- Part 2 ("Hand-written invariants") is maintained by hand and must be carried into any regeneration.
+-- Part 1 is generated: node scripts/ci/regenerate-init.mts (it runs `prisma migrate diff`, offline).
+-- Part 2 ("Hand-written invariants") is maintained by hand; that script keeps it as it is.
 
 -- CreateSchema
 CREATE SCHEMA IF NOT EXISTS "public";
@@ -12,10 +12,10 @@ CREATE TYPE "CommerceItemType" AS ENUM ('COURSE', 'COHORT_SEAT', 'PROJECT', 'PLA
 CREATE TYPE "BillingInterval" AS ENUM ('MONTHLY', 'ANNUAL');
 
 -- CreateEnum
-CREATE TYPE "PublishStatus" AS ENUM ('DRAFT', 'IN_REVIEW', 'PUBLISHED', 'UNLISTED', 'ARCHIVED');
+CREATE TYPE "PublishStatus" AS ENUM ('DRAFT', 'IN_REVIEW', 'PUBLISHED', 'ARCHIVED');
 
 -- CreateEnum
-CREATE TYPE "CatalogVisibility" AS ENUM ('MARKETPLACE', 'TENANT_ONLY', 'PRIVATE');
+CREATE TYPE "CatalogVisibility" AS ENUM ('MARKETPLACE', 'STUDIO_PAGE_ONLY', 'PRIVATE');
 
 -- CreateEnum
 CREATE TYPE "CourseLevel" AS ENUM ('BEGINNER', 'INTERMEDIATE', 'ADVANCED');
@@ -30,40 +30,37 @@ CREATE TYPE "MentorLevel" AS ENUM ('ASSOCIATE', 'SENIOR', 'PRINCIPAL');
 CREATE TYPE "ProjectTier" AS ENUM ('SPRINT', 'CAPSTONE', 'FLAGSHIP');
 
 -- CreateEnum
-CREATE TYPE "ProgramItemType" AS ENUM ('COURSE', 'PROJECT');
-
--- CreateEnum
 CREATE TYPE "PaymentProviderKind" AS ENUM ('RAZORPAY', 'MANUAL', 'FREE');
 
 -- CreateEnum
 CREATE TYPE "ProviderMode" AS ENUM ('TEST', 'LIVE');
 
 -- CreateEnum
-CREATE TYPE "PlatformRole" AS ENUM ('USER', 'SUPPORT', 'ADMIN');
+CREATE TYPE "PlatformRole" AS ENUM ('USER', 'STAFF', 'ADMIN');
 
 -- CreateEnum
-CREATE TYPE "OrgType" AS ENUM ('CREATOR', 'ENTERPRISE', 'UNIVERSITY');
+CREATE TYPE "OrgType" AS ENUM ('STUDIO', 'COMPANY', 'COLLEGE');
 
 -- CreateEnum
 CREATE TYPE "OrgStatus" AS ENUM ('APPLIED', 'IN_REVIEW', 'APPROVED', 'SUSPENDED', 'CLOSED');
 
 -- CreateEnum
-CREATE TYPE "CreatorPlan" AS ENUM ('STANDARD', 'PRO');
+CREATE TYPE "OrgSideStatus" AS ENUM ('NONE', 'PENDING', 'APPROVED', 'SUSPENDED');
 
 -- CreateEnum
 CREATE TYPE "SocialLinkKind" AS ENUM ('WEBSITE', 'YOUTUBE', 'LINKEDIN', 'X', 'GITHUB', 'INSTAGRAM');
 
 -- CreateEnum
-CREATE TYPE "MemberRole" AS ENUM ('OWNER', 'ADMIN', 'INSTRUCTOR', 'MEMBER');
+CREATE TYPE "OrganizationRole" AS ENUM ('ORG_OWNER', 'ORG_ADMIN', 'ORG_INSTRUCTOR', 'ORG_STUDENT');
 
 -- CreateEnum
 CREATE TYPE "MemberStatus" AS ENUM ('ACTIVE', 'SUSPENDED', 'REMOVED');
 
 -- CreateEnum
-CREATE TYPE "InvitationKind" AS ENUM ('ORG_MEMBER');
+CREATE TYPE "InvitationStatus" AS ENUM ('PENDING', 'ACCEPTED', 'DECLINED', 'CANCELLED', 'EXPIRED');
 
 -- CreateEnum
-CREATE TYPE "InvitationStatus" AS ENUM ('PENDING', 'ACCEPTED', 'DECLINED', 'CANCELLED', 'EXPIRED');
+CREATE TYPE "ProductType" AS ENUM ('COURSE', 'PROJECT', 'PLAN');
 
 -- CreateEnum
 CREATE TYPE "CourseKind" AS ENUM ('COURSE', 'MINI');
@@ -84,7 +81,7 @@ CREATE TYPE "ProgressStatus" AS ENUM ('NOT_STARTED', 'IN_PROGRESS', 'COMPLETED')
 CREATE TYPE "LiveSessionPurpose" AS ENUM ('COHORT_CLASS', 'MENTOR_CHECKPOINT', 'DEFENSE', 'PROGRAM_SESSION');
 
 -- CreateEnum
-CREATE TYPE "LiveProvider" AS ENUM ('EXTERNAL_LINK', 'FERMION');
+CREATE TYPE "LiveProvider" AS ENUM ('EXTERNAL_LINK');
 
 -- CreateEnum
 CREATE TYPE "LiveSessionStatus" AS ENUM ('SCHEDULED', 'LIVE', 'ENDED', 'CANCELLED');
@@ -105,16 +102,22 @@ CREATE TYPE "SubmissionKind" AS ENUM ('TEXT', 'FILE', 'REPO_URL', 'URL');
 CREATE TYPE "SubmissionStatus" AS ENUM ('DRAFT', 'SUBMITTED', 'GRADING', 'GRADED', 'RETURNED', 'RESUBMIT_REQUESTED');
 
 -- CreateEnum
-CREATE TYPE "ProjectInstanceStatus" AS ENUM ('PENDING_KICKOFF', 'IN_PROGRESS', 'IN_REVIEW', 'CHANGES_REQUESTED', 'DEFENSE_PENDING', 'PASSED', 'FAILED', 'WITHDRAWN', 'REFUNDED');
+CREATE TYPE "ProjectRunStatus" AS ENUM ('PENDING_KICKOFF', 'IN_PROGRESS', 'IN_REVIEW', 'CHANGES_REQUESTED', 'DEFENSE_PENDING', 'PASSED', 'FAILED', 'WITHDRAWN', 'REFUNDED');
 
 -- CreateEnum
-CREATE TYPE "ProjectInstanceSource" AS ENUM ('PURCHASE', 'SUBSCRIPTION_CREDIT', 'ORG_LICENSE', 'PROGRAM', 'ADMIN_GRANT');
+CREATE TYPE "KickoffOutcome" AS ENUM ('HELD', 'STUDENT_ABSENT', 'MENTOR_ABSENT');
+
+-- CreateEnum
+CREATE TYPE "ProjectRunSource" AS ENUM ('PURCHASE', 'SUBSCRIPTION_CREDIT', 'ORG_LICENSE', 'PROGRAM', 'ADMIN_GRANT');
+
+-- CreateEnum
+CREATE TYPE "DayCreditReason" AS ENUM ('LATE_REVIEW', 'NO_MENTOR', 'MISSED_KICKOFF', 'REFUND_HOLD', 'STUDENT_EXTENSION', 'STAFF', 'EXTRA_REVIEW', 'TIME_TO_FIX');
 
 -- CreateEnum
 CREATE TYPE "MentorAssignmentRole" AS ENUM ('PRIMARY', 'SECONDARY', 'SHADOW');
 
 -- CreateEnum
-CREATE TYPE "MilestoneSubmissionStatus" AS ENUM ('SUBMITTED', 'IN_REVIEW', 'APPROVED', 'CHANGES_REQUESTED');
+CREATE TYPE "StepSubmissionStatus" AS ENUM ('SUBMITTED', 'IN_REVIEW', 'APPROVED', 'CHANGES_REQUESTED');
 
 -- CreateEnum
 CREATE TYPE "ProjectReviewKind" AS ENUM ('AI_FIRST_PASS', 'MENTOR_CHECKPOINT', 'MENTOR_FINAL', 'DEFENSE');
@@ -126,6 +129,9 @@ CREATE TYPE "ProjectReviewStatus" AS ENUM ('PENDING', 'IN_PROGRESS', 'COMPLETED'
 CREATE TYPE "ReviewDecision" AS ENUM ('APPROVED', 'CHANGES_REQUESTED', 'PASS', 'FAIL');
 
 -- CreateEnum
+CREATE TYPE "AppealStatus" AS ENUM ('OPEN', 'ACCEPTED', 'DECLINED');
+
+-- CreateEnum
 CREATE TYPE "MentorStatus" AS ENUM ('APPLIED', 'IN_REVIEW', 'ACTIVE', 'PAUSED', 'SUSPENDED', 'EXITED');
 
 -- CreateEnum
@@ -135,7 +141,7 @@ CREATE TYPE "CartStatus" AS ENUM ('ACTIVE', 'CONVERTED', 'ABANDONED', 'MERGED');
 CREATE TYPE "DiscountType" AS ENUM ('PERCENT', 'FIXED_AMOUNT');
 
 -- CreateEnum
-CREATE TYPE "CouponScopeKind" AS ENUM ('ITEM_TYPE', 'COURSE', 'PROJECT', 'PLAN', 'ORGANIZATION');
+CREATE TYPE "CouponScopeKind" AS ENUM ('ITEM_TYPE', 'PRODUCT', 'ORGANIZATION');
 
 -- CreateEnum
 CREATE TYPE "OrderStatus" AS ENUM ('DRAFT', 'PENDING_PAYMENT', 'PAID', 'PARTIALLY_REFUNDED', 'REFUNDED', 'FAILED', 'CANCELLED', 'EXPIRED');
@@ -147,25 +153,28 @@ CREATE TYPE "FulfillmentStatus" AS ENUM ('PENDING', 'FULFILLED', 'REVOKED', 'REF
 CREATE TYPE "PaymentMethod" AS ENUM ('CARD', 'UPI', 'NETBANKING', 'EMI', 'WALLET', 'BANK_TRANSFER', 'OTHER');
 
 -- CreateEnum
-CREATE TYPE "PaymentStatus" AS ENUM ('CREATED', 'AUTHORIZED', 'CAPTURED', 'FAILED', 'REFUNDED', 'PARTIALLY_REFUNDED');
+CREATE TYPE "PaymentStatus" AS ENUM ('CREATED', 'CAPTURED', 'FAILED', 'REFUNDED', 'PARTIALLY_REFUNDED', 'REVERSED');
 
 -- CreateEnum
 CREATE TYPE "RefundKind" AS ENUM ('ITEM', 'ORDER', 'PARTIAL');
 
 -- CreateEnum
-CREATE TYPE "RefundReason" AS ENUM ('WITHIN_WINDOW', 'PRE_KICKOFF', 'COHORT_CANCELLED', 'GOODWILL', 'DISPUTE', 'FRAUD', 'OTHER');
+CREATE TYPE "RefundReason" AS ENUM ('WITHIN_WINDOW', 'PRE_KICKOFF', 'COHORT_CANCELLED', 'GOODWILL', 'DISPUTE', 'FRAUD', 'OTHER', 'MENTOR_MISSED_KICKOFF', 'STARTED_NOT_REVIEWED');
 
 -- CreateEnum
 CREATE TYPE "RefundStatus" AS ENUM ('REQUESTED', 'APPROVED', 'REJECTED', 'PROCESSING', 'PROCESSED', 'FAILED');
 
 -- CreateEnum
+CREATE TYPE "DisputeStatus" AS ENUM ('OPEN', 'UNDER_REVIEW', 'WON', 'LOST', 'CLOSED');
+
+-- CreateEnum
+CREATE TYPE "DisputeStaffReason" AS ENUM ('UNKNOWN_PAYMENT', 'AMOUNT_DIFFERS', 'LICENSE_PAYMENT', 'CLOSED_WITHOUT_RESULT', 'CHANGED_AFTER_DECISION');
+
+-- CreateEnum
+CREATE TYPE "DisputeStaffDecision" AS ENUM ('MONEY_KEPT', 'MONEY_RETURNED');
+
+-- CreateEnum
 CREATE TYPE "PlanAudience" AS ENUM ('LEARNER', 'CREATOR', 'ENTERPRISE');
-
--- CreateEnum
-CREATE TYPE "CohortAccessLevel" AS ENUM ('NONE', 'REPLAY', 'INCLUDED', 'PRIORITY');
-
--- CreateEnum
-CREATE TYPE "PortfolioTier" AS ENUM ('BASIC', 'VERIFIED');
 
 -- CreateEnum
 CREATE TYPE "SubscriptionStatus" AS ENUM ('TRIALING', 'ACTIVE', 'PAST_DUE', 'PAUSED', 'CANCELLED', 'EXPIRED', 'INCOMPLETE');
@@ -180,22 +189,25 @@ CREATE TYPE "InvoiceKind" AS ENUM ('INVOICE', 'TAX_INVOICE', 'CREDIT_NOTE');
 CREATE TYPE "LedgerOwnerKind" AS ENUM ('PLATFORM', 'ORGANIZATION', 'MENTOR', 'USER');
 
 -- CreateEnum
-CREATE TYPE "LedgerAccountKind" AS ENUM ('GATEWAY_CLEARING', 'PLATFORM_REVENUE', 'TAX_PAYABLE', 'REFUNDS_PAYABLE', 'EARNINGS_PAYABLE', 'CREDIT');
+CREATE TYPE "LedgerAccountKind" AS ENUM ('GATEWAY_CLEARING', 'PLATFORM_REVENUE', 'TAX_PAYABLE', 'REFUNDS_PAYABLE', 'EARNINGS_PAYABLE', 'CREDIT', 'TAX_DEDUCTED');
 
 -- CreateEnum
-CREATE TYPE "LedgerTransactionKind" AS ENUM ('SALE', 'SUBSCRIPTION_SALE', 'REFUND', 'MENTOR_FEE', 'MENTOR_FEE_REVERSAL', 'PAYOUT', 'PAYOUT_REVERSAL', 'ADJUSTMENT');
+CREATE TYPE "LedgerTransactionKind" AS ENUM ('SALE', 'CONTRACT_PAYMENT', 'CONTRACT_PAYMENT_REVERSAL', 'POOL_REDEMPTION', 'SUBSCRIPTION_SALE', 'REFUND', 'CHARGEBACK', 'MENTOR_FEE', 'PAYOUT', 'ADJUSTMENT');
 
 -- CreateEnum
 CREATE TYPE "LedgerDirection" AS ENUM ('DEBIT', 'CREDIT');
 
 -- CreateEnum
-CREATE TYPE "PayoutStatus" AS ENUM ('DRAFT', 'PENDING_APPROVAL', 'PROCESSING', 'PAID', 'FAILED', 'CANCELLED');
+CREATE TYPE "PayoutStatus" AS ENUM ('DRAFT', 'PROCESSING', 'PAID', 'FAILED', 'CANCELLED');
 
 -- CreateEnum
-CREATE TYPE "PayoutMethod" AS ENUM ('BANK_TRANSFER', 'UPI', 'MANUAL', 'RAZORPAYX');
+CREATE TYPE "PayoutMethod" AS ENUM ('BANK_TRANSFER', 'UPI', 'MANUAL');
 
 -- CreateEnum
 CREATE TYPE "ProgramStatus" AS ENUM ('DRAFT', 'ACTIVE', 'ARCHIVED');
+
+-- CreateEnum
+CREATE TYPE "LicenseBasis" AS ENUM ('PAID', 'TRIAL');
 
 -- CreateEnum
 CREATE TYPE "LicenseKind" AS ENUM ('CATALOG', 'PROGRAM', 'CREDIT_POOL');
@@ -222,7 +234,7 @@ CREATE TYPE "ReportStatus" AS ENUM ('QUEUED', 'RUNNING', 'READY', 'FAILED');
 CREATE TYPE "CertificateTemplateKind" AS ENUM ('COURSE', 'PROJECT', 'PROGRAM', 'GENERIC');
 
 -- CreateEnum
-CREATE TYPE "CertificateLayout" AS ENUM ('LANDSCAPE_A4', 'PORTRAIT_A4');
+CREATE TYPE "CertificateLayout" AS ENUM ('LANDSCAPE_A4');
 
 -- CreateEnum
 CREATE TYPE "CredentialKind" AS ENUM ('COURSE', 'PROJECT', 'PROGRAM');
@@ -231,7 +243,7 @@ CREATE TYPE "CredentialKind" AS ENUM ('COURSE', 'PROJECT', 'PROGRAM');
 CREATE TYPE "PortfolioVisibility" AS ENUM ('PUBLIC', 'UNLISTED', 'PRIVATE');
 
 -- CreateEnum
-CREATE TYPE "ThreadScopeType" AS ENUM ('COURSE', 'COHORT', 'LESSON', 'PROJECT', 'PROJECT_INSTANCE');
+CREATE TYPE "ThreadScopeType" AS ENUM ('COURSE', 'COHORT', 'LESSON', 'PROJECT', 'PROJECT_RUN');
 
 -- CreateEnum
 CREATE TYPE "ThreadKind" AS ENUM ('QUESTION', 'DISCUSSION');
@@ -243,6 +255,12 @@ CREATE TYPE "ThreadStatus" AS ENUM ('OPEN', 'RESOLVED', 'LOCKED', 'REMOVED');
 CREATE TYPE "PostStatus" AS ENUM ('VISIBLE', 'REMOVED', 'FLAGGED');
 
 -- CreateEnum
+CREATE TYPE "ChatSide" AS ENUM ('STUDENT', 'TEAM');
+
+-- CreateEnum
+CREATE TYPE "ChatReportReason" AS ENUM ('HARASSMENT', 'OFF_PLATFORM', 'SPAM', 'OTHER');
+
+-- CreateEnum
 CREATE TYPE "StorageProvider" AS ENUM ('SUPABASE', 'EXTERNAL_URL');
 
 -- CreateEnum
@@ -252,25 +270,43 @@ CREATE TYPE "MediaKind" AS ENUM ('IMAGE', 'DOCUMENT', 'VIDEO_SOURCE', 'ARCHIVE',
 CREATE TYPE "MediaStatus" AS ENUM ('UPLOADING', 'READY', 'FAILED', 'DELETED');
 
 -- CreateEnum
-CREATE TYPE "VideoProvider" AS ENUM ('EXTERNAL', 'FERMION');
+CREATE TYPE "VideoProvider" AS ENUM ('EXTERNAL', 'CLOUDFLARE_STREAM');
 
 -- CreateEnum
-CREATE TYPE "VideoStatus" AS ENUM ('UPLOAD_PENDING', 'UPLOADING', 'PROCESSING', 'READY', 'FAILED', 'DELETED');
+CREATE TYPE "VideoFailure" AS ENUM ('NOT_A_VIDEO', 'TOO_LONG', 'DAMAGED', 'MISSING', 'UNKNOWN');
 
 -- CreateEnum
-CREATE TYPE "WebhookProvider" AS ENUM ('RAZORPAY', 'FERMION', 'RESEND');
+CREATE TYPE "VideoStatus" AS ENUM ('UPLOAD_PENDING', 'UPLOADING', 'PROCESSING', 'READY', 'FAILED');
+
+-- CreateEnum
+CREATE TYPE "WebhookProvider" AS ENUM ('RAZORPAY', 'STREAM', 'CLOUDFLARE_STREAM');
 
 -- CreateEnum
 CREATE TYPE "WebhookStatus" AS ENUM ('RECEIVED', 'PROCESSING', 'PROCESSED', 'FAILED', 'SKIPPED');
 
 -- CreateEnum
-CREATE TYPE "NotificationCategory" AS ENUM ('ORDER', 'BILLING', 'REFUND', 'CREDENTIAL', 'PROJECT', 'GRADING', 'MENTOR', 'LIVE', 'DISCUSSION');
+CREATE TYPE "OutboxEmailStatus" AS ENUM ('PENDING', 'SENT', 'HELD', 'EXPIRED', 'FAILED');
 
 -- CreateEnum
-CREATE TYPE "ActorKind" AS ENUM ('USER', 'ADMIN', 'SYSTEM', 'WEBHOOK', 'AI');
+CREATE TYPE "NotificationCategory" AS ENUM ('ORDER', 'BILLING', 'REFUND', 'CREDENTIAL', 'PROJECT', 'GRADING', 'MENTOR', 'LIVE', 'DISCUSSION', 'COMPLAINT', 'CONTENT');
 
 -- CreateEnum
-CREATE TYPE "ConsentPurpose" AS ENUM ('TERMS_OF_USE', 'PRIVACY_NOTICE', 'SESSION_RECORDING', 'SESSION_REPLAY', 'MARKETING_EMAIL');
+CREATE TYPE "ContentDecisionKind" AS ENUM ('SENT_BACK', 'TAKEN_DOWN');
+
+-- CreateEnum
+CREATE TYPE "ContentChangeKind" AS ENUM ('TITLE', 'PAGE_TEXT', 'NAMES', 'LESSONS', 'ORGANIZATION_NAME', 'PARTNER_NAME');
+
+-- CreateEnum
+CREATE TYPE "ComplaintKind" AS ENUM ('PURCHASE', 'LEARNING', 'PERSONAL_DATA', 'CONTENT', 'INTIMATE_OR_IMPERSONATION', 'LEGAL_ORDER', 'OTHER');
+
+-- CreateEnum
+CREATE TYPE "ComplaintStatus" AS ENUM ('OPEN', 'ACKNOWLEDGED', 'CLOSED', 'SPAM');
+
+-- CreateEnum
+CREATE TYPE "ActorKind" AS ENUM ('USER', 'ADMIN', 'SYSTEM', 'AI');
+
+-- CreateEnum
+CREATE TYPE "ConsentPurpose" AS ENUM ('TERMS_OF_USE', 'PRIVACY_NOTICE', 'SESSION_RECORDING', 'SESSION_REPLAY', 'MARKETING_EMAIL', 'MENTOR_NAME_PUBLIC', 'ORGANIZATION_ACCESS', 'CONTENT_NAME_PUBLIC');
 
 -- CreateEnum
 CREATE TYPE "ConsentDecision" AS ENUM ('GRANTED', 'DECLINED', 'WITHDRAWN');
@@ -292,7 +328,6 @@ CREATE TABLE "users" (
     "locale" TEXT NOT NULL DEFAULT 'en',
     "onboarded_at" TIMESTAMPTZ(3),
     "erased_at" TIMESTAMPTZ(3),
-    "pseudonymous_id" TEXT,
     "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "adult_confirmed_at" TIMESTAMPTZ(3),
     "updated_at" TIMESTAMPTZ(3) NOT NULL,
@@ -362,19 +397,21 @@ CREATE TABLE "two_factors" (
 -- CreateTable
 CREATE TABLE "organizations" (
     "id" UUID NOT NULL,
-    "type" "OrgType" NOT NULL DEFAULT 'CREATOR',
+    "type" "OrgType" NOT NULL DEFAULT 'STUDIO',
     "status" "OrgStatus" NOT NULL DEFAULT 'APPLIED',
+    "sell_status" "OrgSideStatus" NOT NULL DEFAULT 'NONE',
+    "buy_status" "OrgSideStatus" NOT NULL DEFAULT 'NONE',
     "slug" TEXT NOT NULL,
     "display_name" TEXT NOT NULL,
     "about" TEXT,
-    "logo_asset_id" UUID,
-    "banner_asset_id" UUID,
-    "accent_color" TEXT,
     "gstin" TEXT,
     "state_code" TEXT,
     "support_email" TEXT,
+    "legal_name" TEXT,
+    "billing_address" TEXT,
+    "billing_email" TEXT,
     "commission_bps" INTEGER,
-    "creator_plan" "CreatorPlan" NOT NULL DEFAULT 'STANDARD',
+    "is_platform" BOOLEAN NOT NULL DEFAULT false,
     "applied_at" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "approved_by_id" UUID,
     "approved_at" TIMESTAMPTZ(3),
@@ -401,8 +438,10 @@ CREATE TABLE "memberships" (
     "id" UUID NOT NULL,
     "organization_id" UUID NOT NULL,
     "user_id" UUID NOT NULL,
-    "role" "MemberRole" NOT NULL,
+    "role" "OrganizationRole" NOT NULL,
     "status" "MemberStatus" NOT NULL DEFAULT 'ACTIVE',
+    "left_name" TEXT,
+    "left_email" TEXT,
     "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updated_at" TIMESTAMPTZ(3) NOT NULL,
 
@@ -413,15 +452,16 @@ CREATE TABLE "memberships" (
 CREATE TABLE "invitations" (
     "id" UUID NOT NULL,
     "organization_id" UUID NOT NULL,
-    "kind" "InvitationKind" NOT NULL DEFAULT 'ORG_MEMBER',
     "email" TEXT NOT NULL,
-    "role" "MemberRole" NOT NULL DEFAULT 'MEMBER',
+    "role" "OrganizationRole" NOT NULL DEFAULT 'ORG_STUDENT',
     "token_hash" TEXT NOT NULL,
     "status" "InvitationStatus" NOT NULL DEFAULT 'PENDING',
     "expires_at" TIMESTAMPTZ(3) NOT NULL,
     "inviter_id" UUID NOT NULL,
     "accepted_by_id" UUID,
     "responded_at" TIMESTAMPTZ(3),
+    "moved_to_user_id" UUID,
+    "reminders_stopped_at" TIMESTAMPTZ(3),
     "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updated_at" TIMESTAMPTZ(3) NOT NULL,
 
@@ -433,9 +473,8 @@ CREATE TABLE "categories" (
     "id" UUID NOT NULL,
     "slug" TEXT NOT NULL,
     "name" TEXT NOT NULL,
-    "parent_id" UUID,
     "icon" TEXT,
-    "sort" INTEGER NOT NULL DEFAULT 0,
+    "position" INTEGER NOT NULL DEFAULT 0,
     "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updated_at" TIMESTAMPTZ(3) NOT NULL,
 
@@ -443,35 +482,60 @@ CREATE TABLE "categories" (
 );
 
 -- CreateTable
+CREATE TABLE "products" (
+    "id" UUID NOT NULL,
+    "type" "ProductType" NOT NULL,
+    "organization_id" UUID,
+    "created_by_id" UUID,
+    "title" TEXT NOT NULL,
+    "slug" TEXT NOT NULL,
+    "summary" TEXT,
+    "status" "PublishStatus" NOT NULL DEFAULT 'DRAFT',
+    "visibility" "CatalogVisibility" NOT NULL DEFAULT 'MARKETPLACE',
+    "category_id" UUID,
+    "tags" TEXT[] DEFAULT ARRAY[]::TEXT[],
+    "thumbnail_asset_id" UUID,
+    "published_version_id" UUID,
+    "published_at" TIMESTAMPTZ(3),
+    "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updated_at" TIMESTAMPTZ(3) NOT NULL,
+
+    CONSTRAINT "products_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
 CREATE TABLE "courses" (
     "id" UUID NOT NULL,
     "organization_id" UUID NOT NULL,
-    "created_by_id" UUID,
+    "product_type" "ProductType" NOT NULL DEFAULT 'COURSE',
     "kind" "CourseKind" NOT NULL DEFAULT 'COURSE',
-    "title" TEXT NOT NULL,
-    "slug" TEXT NOT NULL,
-    "subtitle" TEXT,
     "description" TEXT,
     "outcomes" TEXT[] DEFAULT ARRAY[]::TEXT[],
     "prerequisites" TEXT[] DEFAULT ARRAY[]::TEXT[],
     "language" TEXT NOT NULL DEFAULT 'en',
     "level" "CourseLevel" NOT NULL DEFAULT 'BEGINNER',
-    "category_id" UUID,
-    "tags" TEXT[] DEFAULT ARRAY[]::TEXT[],
-    "thumbnail_asset_id" UUID,
-    "status" "PublishStatus" NOT NULL DEFAULT 'DRAFT',
-    "visibility" "CatalogVisibility" NOT NULL DEFAULT 'MARKETPLACE',
     "self_paced_enabled" BOOLEAN NOT NULL DEFAULT true,
     "live_enabled" BOOLEAN NOT NULL DEFAULT false,
     "estimated_minutes" INTEGER,
     "certificate_enabled" BOOLEAN NOT NULL DEFAULT true,
     "certificate_template_id" UUID,
     "refund_window_days" INTEGER NOT NULL DEFAULT 14,
-    "published_at" TIMESTAMPTZ(3),
     "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updated_at" TIMESTAMPTZ(3) NOT NULL,
 
     CONSTRAINT "courses_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "course_instructors" (
+    "id" UUID NOT NULL,
+    "organization_id" UUID NOT NULL,
+    "course_id" UUID NOT NULL,
+    "user_id" UUID NOT NULL,
+    "position" INTEGER NOT NULL,
+    "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "course_instructors_pkey" PRIMARY KEY ("id")
 );
 
 -- CreateTable
@@ -504,7 +568,6 @@ CREATE TABLE "lessons" (
     "duration_sec" INTEGER,
     "body" TEXT,
     "video_asset_id" UUID,
-    "lab_ref" TEXT,
     "archived_at" TIMESTAMPTZ(3),
     "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updated_at" TIMESTAMPTZ(3) NOT NULL,
@@ -534,12 +597,9 @@ CREATE TABLE "cohorts" (
     "description" TEXT,
     "starts_at" TIMESTAMPTZ(3) NOT NULL,
     "ends_at" TIMESTAMPTZ(3),
-    "enrollment_opens_at" TIMESTAMPTZ(3),
     "enrollment_closes_at" TIMESTAMPTZ(3),
     "capacity" INTEGER,
-    "timezone" TEXT NOT NULL DEFAULT 'Asia/Kolkata',
     "status" "CohortStatus" NOT NULL DEFAULT 'DRAFT',
-    "community_url" TEXT,
     "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updated_at" TIMESTAMPTZ(3) NOT NULL,
 
@@ -549,7 +609,7 @@ CREATE TABLE "cohorts" (
 -- CreateTable
 CREATE TABLE "enrollments" (
     "id" UUID NOT NULL,
-    "organization_id" UUID NOT NULL,
+    "seller_organization_id" UUID NOT NULL,
     "user_id" UUID NOT NULL,
     "course_id" UUID NOT NULL,
     "cohort_id" UUID,
@@ -570,7 +630,7 @@ CREATE TABLE "enrollment_grants" (
     "source" "EnrollmentGrantSource" NOT NULL,
     "order_item_id" UUID,
     "subscription_id" UUID,
-    "org_license_id" UUID,
+    "license_id" UUID,
     "program_enrollment_id" UUID,
     "granted_by_id" UUID,
     "starts_at" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -605,21 +665,23 @@ CREATE TABLE "live_sessions" (
     "purpose" "LiveSessionPurpose" NOT NULL,
     "course_id" UUID,
     "cohort_id" UUID,
-    "project_instance_id" UUID,
-    "program_cohort_id" UUID,
+    "project_run_id" UUID,
+    "program_group_id" UUID,
     "title" TEXT NOT NULL,
     "description" TEXT,
     "scheduled_start_at" TIMESTAMPTZ(3) NOT NULL,
     "scheduled_end_at" TIMESTAMPTZ(3) NOT NULL,
-    "timezone" TEXT NOT NULL DEFAULT 'Asia/Kolkata',
     "provider" "LiveProvider" NOT NULL DEFAULT 'EXTERNAL_LINK',
     "provider_session_ref" TEXT,
     "join_url" TEXT,
-    "host_user_id" UUID NOT NULL,
+    "host_id" UUID NOT NULL,
     "status" "LiveSessionStatus" NOT NULL DEFAULT 'SCHEDULED',
     "started_at" TIMESTAMPTZ(3),
     "ended_at" TIMESTAMPTZ(3),
     "recording_video_asset_id" UUID,
+    "is_recorded" BOOLEAN NOT NULL DEFAULT false,
+    "recording_checked_at" TIMESTAMPTZ(3),
+    "recording_checked_by_id" UUID,
     "recording_lesson_id" UUID,
     "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updated_at" TIMESTAMPTZ(3) NOT NULL,
@@ -639,7 +701,6 @@ CREATE TABLE "quizzes" (
     "pass_bps" INTEGER NOT NULL DEFAULT 6000,
     "draw_count" INTEGER,
     "shuffle_questions" BOOLEAN NOT NULL DEFAULT true,
-    "shuffle_options" BOOLEAN NOT NULL DEFAULT true,
     "show_answers" "QuizShowAnswers" NOT NULL DEFAULT 'AFTER_ATTEMPT',
     "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updated_at" TIMESTAMPTZ(3) NOT NULL,
@@ -719,7 +780,7 @@ CREATE TABLE "quiz_answer_selections" (
 );
 
 -- CreateTable
-CREATE TABLE "assignments" (
+CREATE TABLE "course_assignments" (
     "id" UUID NOT NULL,
     "organization_id" UUID NOT NULL,
     "lesson_id" UUID NOT NULL,
@@ -735,7 +796,7 @@ CREATE TABLE "assignments" (
     "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updated_at" TIMESTAMPTZ(3) NOT NULL,
 
-    CONSTRAINT "assignments_pkey" PRIMARY KEY ("id")
+    CONSTRAINT "course_assignments_pkey" PRIMARY KEY ("id")
 );
 
 -- CreateTable
@@ -765,7 +826,7 @@ CREATE TABLE "assignment_submissions" (
 CREATE TABLE "submission_files" (
     "id" UUID NOT NULL,
     "assignment_submission_id" UUID,
-    "milestone_submission_id" UUID,
+    "step_submission_id" UUID,
     "media_asset_id" UUID NOT NULL,
     "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
@@ -776,23 +837,13 @@ CREATE TABLE "submission_files" (
 CREATE TABLE "projects" (
     "id" UUID NOT NULL,
     "organization_id" UUID NOT NULL,
-    "created_by_id" UUID,
-    "title" TEXT NOT NULL,
-    "slug" TEXT NOT NULL,
+    "product_type" "ProductType" NOT NULL DEFAULT 'PROJECT',
+    "author_id" UUID,
     "tier" "ProjectTier" NOT NULL,
-    "summary" TEXT NOT NULL,
-    "brief" TEXT NOT NULL,
     "tech_stack" TEXT[] DEFAULT ARRAY[]::TEXT[],
-    "category_id" UUID,
-    "tags" TEXT[] DEFAULT ARRAY[]::TEXT[],
-    "thumbnail_asset_id" UUID,
     "duration_weeks_min" INTEGER NOT NULL,
     "duration_weeks_max" INTEGER NOT NULL,
     "mentor_minutes_budget" INTEGER NOT NULL,
-    "status" "PublishStatus" NOT NULL DEFAULT 'DRAFT',
-    "visibility" "CatalogVisibility" NOT NULL DEFAULT 'MARKETPLACE',
-    "difficulty" "CourseLevel",
-    "rubric_id" UUID NOT NULL,
     "defense_required" BOOLEAN NOT NULL DEFAULT false,
     "partner_company_name" TEXT,
     "prerequisites" TEXT[] DEFAULT ARRAY[]::TEXT[],
@@ -800,7 +851,6 @@ CREATE TABLE "projects" (
     "certificate_enabled" BOOLEAN NOT NULL DEFAULT true,
     "certificate_template_id" UUID,
     "refundable_until_kickoff" BOOLEAN NOT NULL DEFAULT true,
-    "published_at" TIMESTAMPTZ(3),
     "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updated_at" TIMESTAMPTZ(3) NOT NULL,
 
@@ -808,61 +858,91 @@ CREATE TABLE "projects" (
 );
 
 -- CreateTable
-CREATE TABLE "milestones" (
+CREATE TABLE "project_versions" (
     "id" UUID NOT NULL,
     "organization_id" UUID NOT NULL,
     "project_id" UUID NOT NULL,
-    "title" TEXT NOT NULL,
-    "description" TEXT NOT NULL,
-    "position" INTEGER NOT NULL,
-    "expected_week" INTEGER,
-    "is_review_checkpoint" BOOLEAN NOT NULL DEFAULT false,
-    "weight_bps" INTEGER,
+    "number" INTEGER NOT NULL,
+    "brief" TEXT NOT NULL,
+    "rubric_id" UUID NOT NULL,
+    "included_reviews" INTEGER NOT NULL DEFAULT 2,
+    "submitted_at" TIMESTAMPTZ(3),
+    "approved_at" TIMESTAMPTZ(3),
     "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updated_at" TIMESTAMPTZ(3) NOT NULL,
 
-    CONSTRAINT "milestones_pkey" PRIMARY KEY ("id")
+    CONSTRAINT "project_versions_pkey" PRIMARY KEY ("id")
 );
 
 -- CreateTable
-CREATE TABLE "milestone_deliverables" (
-    "id" UUID NOT NULL,
-    "milestone_id" UUID NOT NULL,
-    "position" INTEGER NOT NULL,
-    "label" TEXT NOT NULL,
-
-    CONSTRAINT "milestone_deliverables_pkey" PRIMARY KEY ("id")
-);
-
--- CreateTable
-CREATE TABLE "project_instances" (
+CREATE TABLE "project_steps" (
     "id" UUID NOT NULL,
     "organization_id" UUID NOT NULL,
+    "project_version_id" UUID NOT NULL,
+    "title" TEXT NOT NULL,
+    "description" TEXT NOT NULL,
+    "deliverables" TEXT[] DEFAULT ARRAY[]::TEXT[],
+    "position" INTEGER NOT NULL,
+    "expected_week" INTEGER,
+    "is_review_checkpoint" BOOLEAN NOT NULL DEFAULT false,
+    "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updated_at" TIMESTAMPTZ(3) NOT NULL,
+
+    CONSTRAINT "project_steps_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "project_runs" (
+    "id" UUID NOT NULL,
+    "seller_organization_id" UUID NOT NULL,
     "project_id" UUID NOT NULL,
     "user_id" UUID NOT NULL,
-    "source" "ProjectInstanceSource" NOT NULL,
+    "source" "ProjectRunSource" NOT NULL,
     "order_item_id" UUID,
     "subscription_credit_id" UUID,
-    "org_license_id" UUID,
+    "license_id" UUID,
     "program_enrollment_id" UUID,
-    "status" "ProjectInstanceStatus" NOT NULL DEFAULT 'PENDING_KICKOFF',
+    "status" "ProjectRunStatus" NOT NULL DEFAULT 'PENDING_KICKOFF',
     "requested_mentor_level" "MentorLevel",
+    "project_version_id" UUID NOT NULL,
+    "extra_reviews" INTEGER NOT NULL DEFAULT 0,
     "mentor_kickoff_at" TIMESTAMPTZ(3),
+    "kickoff_outcome" "KickoffOutcome",
+    "mentor_missed_kickoff_at" TIMESTAMPTZ(3),
+    "student_missed_kickoff_at" TIMESTAMPTZ(3),
     "started_at" TIMESTAMPTZ(3),
     "due_at" TIMESTAMPTZ(3),
+    "final_marking_due_at" TIMESTAMPTZ(3),
     "completed_at" TIMESTAMPTZ(3),
     "final_score_bps" INTEGER,
     "repo_url" TEXT,
     "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updated_at" TIMESTAMPTZ(3) NOT NULL,
 
-    CONSTRAINT "project_instances_pkey" PRIMARY KEY ("id")
+    CONSTRAINT "project_runs_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "project_day_credits" (
+    "id" UUID NOT NULL,
+    "project_run_id" UUID NOT NULL,
+    "reason" "DayCreditReason" NOT NULL,
+    "days" INTEGER NOT NULL,
+    "from_day" DATE,
+    "to_day" DATE,
+    "project_review_id" UUID,
+    "refund_id" UUID,
+    "given_by_id" UUID NOT NULL,
+    "taken_back_at" TIMESTAMPTZ(3),
+    "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "project_day_credits_pkey" PRIMARY KEY ("id")
 );
 
 -- CreateTable
 CREATE TABLE "mentor_assignments" (
     "id" UUID NOT NULL,
-    "project_instance_id" UUID NOT NULL,
+    "project_run_id" UUID NOT NULL,
     "mentor_profile_id" UUID NOT NULL,
     "role" "MentorAssignmentRole" NOT NULL DEFAULT 'PRIMARY',
     "assigned_at" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -872,6 +952,7 @@ CREATE TABLE "mentor_assignments" (
     "final_fee_minor" BIGINT NOT NULL,
     "defense_fee_minor" BIGINT,
     "fee_currency" TEXT NOT NULL DEFAULT 'INR',
+    "kickoff_url" TEXT,
     "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updated_at" TIMESTAMPTZ(3) NOT NULL,
 
@@ -879,21 +960,21 @@ CREATE TABLE "mentor_assignments" (
 );
 
 -- CreateTable
-CREATE TABLE "milestone_submissions" (
+CREATE TABLE "step_submissions" (
     "id" UUID NOT NULL,
-    "project_instance_id" UUID NOT NULL,
-    "project_id" UUID NOT NULL,
-    "milestone_id" UUID NOT NULL,
+    "project_run_id" UUID NOT NULL,
+    "project_version_id" UUID NOT NULL,
+    "project_step_id" UUID NOT NULL,
     "attempt_no" INTEGER NOT NULL DEFAULT 1,
     "notes" TEXT,
     "repo_url" TEXT,
     "artifact_url" TEXT,
-    "status" "MilestoneSubmissionStatus" NOT NULL DEFAULT 'SUBMITTED',
+    "status" "StepSubmissionStatus" NOT NULL DEFAULT 'SUBMITTED',
     "submitted_at" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updated_at" TIMESTAMPTZ(3) NOT NULL,
 
-    CONSTRAINT "milestone_submissions_pkey" PRIMARY KEY ("id")
+    CONSTRAINT "step_submissions_pkey" PRIMARY KEY ("id")
 );
 
 -- CreateTable
@@ -937,8 +1018,8 @@ CREATE TABLE "rubric_levels" (
 -- CreateTable
 CREATE TABLE "project_reviews" (
     "id" UUID NOT NULL,
-    "project_instance_id" UUID NOT NULL,
-    "milestone_submission_id" UUID,
+    "project_run_id" UUID NOT NULL,
+    "step_submission_id" UUID,
     "kind" "ProjectReviewKind" NOT NULL,
     "reviewer_id" UUID,
     "mentor_assignment_id" UUID,
@@ -950,13 +1031,37 @@ CREATE TABLE "project_reviews" (
     "overall_score_bps" INTEGER,
     "summary" TEXT,
     "minutes_spent" INTEGER,
-    "turnaround_target_at" TIMESTAMPTZ(3),
+    "due_at" TIMESTAMPTZ(3),
     "started_at" TIMESTAMPTZ(3),
     "completed_at" TIMESTAMPTZ(3),
     "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updated_at" TIMESTAMPTZ(3) NOT NULL,
 
     CONSTRAINT "project_reviews_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "reviewed_submissions" (
+    "project_review_id" UUID NOT NULL,
+    "step_submission_id" UUID NOT NULL,
+    "project_run_id" UUID NOT NULL,
+
+    CONSTRAINT "reviewed_submissions_pkey" PRIMARY KEY ("project_review_id","step_submission_id")
+);
+
+-- CreateTable
+CREATE TABLE "verdict_appeals" (
+    "id" UUID NOT NULL,
+    "project_review_id" UUID NOT NULL,
+    "reason" TEXT NOT NULL,
+    "status" "AppealStatus" NOT NULL DEFAULT 'OPEN',
+    "decided_at" TIMESTAMPTZ(3),
+    "decided_by_id" UUID,
+    "decision_note" TEXT,
+    "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updated_at" TIMESTAMPTZ(3) NOT NULL,
+
+    CONSTRAINT "verdict_appeals_pkey" PRIMARY KEY ("id")
 );
 
 -- CreateTable
@@ -983,9 +1088,7 @@ CREATE TABLE "mentor_profiles" (
     "applied_at" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "vetted_by_id" UUID,
     "vetted_at" TIMESTAMPTZ(3),
-    "timezone" TEXT NOT NULL DEFAULT 'Asia/Kolkata',
-    "languages" TEXT[] DEFAULT ARRAY['en']::TEXT[],
-    "max_active_instances" INTEGER NOT NULL DEFAULT 5,
+    "max_active_runs" INTEGER NOT NULL DEFAULT 5,
     "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updated_at" TIMESTAMPTZ(3) NOT NULL,
 
@@ -995,11 +1098,9 @@ CREATE TABLE "mentor_profiles" (
 -- CreateTable
 CREATE TABLE "prices" (
     "id" UUID NOT NULL,
-    "item_type" "CommerceItemType" NOT NULL,
-    "course_id" UUID,
+    "product_id" UUID NOT NULL,
+    "product_type" "ProductType" NOT NULL,
     "cohort_id" UUID,
-    "project_id" UUID,
-    "plan_id" UUID,
     "currency" TEXT NOT NULL DEFAULT 'INR',
     "region" TEXT,
     "interval" "BillingInterval",
@@ -1007,12 +1108,22 @@ CREATE TABLE "prices" (
     "amount_minor" BIGINT NOT NULL,
     "compare_at_minor" BIGINT,
     "active" BOOLEAN NOT NULL DEFAULT true,
-    "effective_from" TIMESTAMPTZ(3),
-    "effective_to" TIMESTAMPTZ(3),
     "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updated_at" TIMESTAMPTZ(3) NOT NULL,
 
     CONSTRAINT "prices_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "price_periods" (
+    "id" UUID NOT NULL,
+    "price_id" UUID NOT NULL,
+    "amount_minor" BIGINT NOT NULL,
+    "on_sale" BOOLEAN NOT NULL,
+    "reduced" BOOLEAN NOT NULL,
+    "started_at" TIMESTAMPTZ(3) NOT NULL,
+
+    CONSTRAINT "price_periods_pkey" PRIMARY KEY ("id")
 );
 
 -- CreateTable
@@ -1033,11 +1144,9 @@ CREATE TABLE "carts" (
 CREATE TABLE "cart_items" (
     "id" UUID NOT NULL,
     "cart_id" UUID NOT NULL,
-    "item_type" "CommerceItemType" NOT NULL,
-    "course_id" UUID,
+    "product_id" UUID NOT NULL,
+    "product_type" "ProductType" NOT NULL,
     "cohort_id" UUID,
-    "project_id" UUID,
-    "plan_id" UUID,
     "quantity" INTEGER NOT NULL DEFAULT 1,
     "mentor_level" "MentorLevel",
     "added_at" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -1075,9 +1184,7 @@ CREATE TABLE "coupon_scope_items" (
     "coupon_id" UUID NOT NULL,
     "kind" "CouponScopeKind" NOT NULL,
     "item_type" "CommerceItemType",
-    "course_id" UUID,
-    "project_id" UUID,
-    "plan_id" UUID,
+    "product_id" UUID,
     "organization_id" UUID,
 
     CONSTRAINT "coupon_scope_items_pkey" PRIMARY KEY ("id")
@@ -1116,11 +1223,11 @@ CREATE TABLE "orders" (
     "billing_city" TEXT,
     "billing_state_code" TEXT,
     "billing_postal_code" TEXT,
-    "billing_country" TEXT NOT NULL DEFAULT 'IN',
     "place_of_supply_state_code" TEXT,
     "placed_at" TIMESTAMPTZ(3),
     "paid_at" TIMESTAMPTZ(3),
     "expires_at" TIMESTAMPTZ(3),
+    "request_key" UUID,
     "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updated_at" TIMESTAMPTZ(3) NOT NULL,
 
@@ -1131,25 +1238,25 @@ CREATE TABLE "orders" (
 CREATE TABLE "order_items" (
     "id" UUID NOT NULL,
     "order_id" UUID NOT NULL,
-    "item_type" "CommerceItemType" NOT NULL,
-    "course_id" UUID,
+    "product_id" UUID NOT NULL,
+    "product_type" "ProductType" NOT NULL,
     "cohort_id" UUID,
-    "project_id" UUID,
-    "plan_id" UUID,
     "seller_organization_id" UUID,
-    "title_snapshot" TEXT NOT NULL,
+    "title" TEXT NOT NULL,
     "price_id" UUID,
     "mentor_level" "MentorLevel",
+    "project_version_id" UUID,
     "unit_amount_minor" BIGINT NOT NULL,
     "quantity" INTEGER NOT NULL DEFAULT 1,
     "discount_minor" BIGINT NOT NULL DEFAULT 0,
     "tax_minor" BIGINT NOT NULL DEFAULT 0,
     "tax_rate_bps" INTEGER NOT NULL DEFAULT 0,
     "total_minor" BIGINT NOT NULL,
-    "commission_bps_snapshot" INTEGER,
+    "commission_bps" INTEGER,
     "platform_fee_minor" BIGINT,
     "seller_earnings_minor" BIGINT,
     "refund_window_days" INTEGER NOT NULL DEFAULT 14,
+    "refund_rule_version" INTEGER NOT NULL,
     "refundable_until" TIMESTAMPTZ(3),
     "fulfillment_status" "FulfillmentStatus" NOT NULL DEFAULT 'PENDING',
     "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -1163,17 +1270,21 @@ CREATE TABLE "payments" (
     "id" UUID NOT NULL,
     "order_id" UUID,
     "subscription_id" UUID,
-    "org_license_id" UUID,
+    "license_id" UUID,
     "provider" "PaymentProviderKind" NOT NULL,
     "mode" "ProviderMode",
     "provider_order_ref" TEXT,
     "provider_payment_ref" TEXT,
     "method" "PaymentMethod",
     "amount_minor" BIGINT NOT NULL,
+    "tax_deducted_minor" BIGINT NOT NULL DEFAULT 0,
     "currency" TEXT NOT NULL DEFAULT 'INR',
     "status" "PaymentStatus" NOT NULL DEFAULT 'CREATED',
     "failure_code" TEXT,
     "failure_message" TEXT,
+    "reversed_at" TIMESTAMPTZ(3),
+    "reversed_by_id" UUID,
+    "reversal_reason" TEXT,
     "captured_at" TIMESTAMPTZ(3),
     "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updated_at" TIMESTAMPTZ(3) NOT NULL,
@@ -1198,6 +1309,7 @@ CREATE TABLE "refunds" (
     "provider_refund_ref" TEXT,
     "processed_at" TIMESTAMPTZ(3),
     "failure_reason" TEXT,
+    "failure_closed_at" TIMESTAMPTZ(3),
     "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updated_at" TIMESTAMPTZ(3) NOT NULL,
 
@@ -1205,28 +1317,62 @@ CREATE TABLE "refunds" (
 );
 
 -- CreateTable
+CREATE TABLE "external_refunds" (
+    "id" UUID NOT NULL,
+    "payment_id" UUID NOT NULL,
+    "provider_refund_ref" TEXT NOT NULL,
+    "amount_minor" BIGINT NOT NULL,
+    "currency" TEXT NOT NULL,
+    "recorded_by_id" UUID NOT NULL,
+    "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "external_refunds_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "payment_disputes" (
+    "id" UUID NOT NULL,
+    "provider" "PaymentProviderKind" NOT NULL DEFAULT 'RAZORPAY',
+    "mode" "ProviderMode" NOT NULL,
+    "provider_dispute_ref" TEXT NOT NULL,
+    "provider_payment_ref" TEXT NOT NULL,
+    "payment_id" UUID,
+    "status" "DisputeStatus" NOT NULL,
+    "phase" TEXT,
+    "reason" TEXT,
+    "amount_minor" BIGINT NOT NULL,
+    "amount_deducted_minor" BIGINT NOT NULL DEFAULT 0,
+    "currency" TEXT NOT NULL DEFAULT 'INR',
+    "respond_by" TIMESTAMPTZ(3),
+    "last_event_at" TIMESTAMPTZ(3) NOT NULL,
+    "decided_at" TIMESTAMPTZ(3),
+    "settled_at" TIMESTAMPTZ(3),
+    "settled_minor" BIGINT,
+    "mandate_to_cancel" TEXT,
+    "staff_reason" "DisputeStaffReason",
+    "staff_decision" "DisputeStaffDecision",
+    "staff_decided_at" TIMESTAMPTZ(3),
+    "staff_decided_by_id" UUID,
+    "staff_note" TEXT,
+    "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updated_at" TIMESTAMPTZ(3) NOT NULL,
+
+    CONSTRAINT "payment_disputes_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
 CREATE TABLE "subscription_plans" (
     "id" UUID NOT NULL,
-    "code" TEXT NOT NULL,
+    "product_type" "ProductType" NOT NULL DEFAULT 'PLAN',
     "audience" "PlanAudience" NOT NULL DEFAULT 'LEARNER',
-    "name" TEXT NOT NULL,
     "tagline" TEXT,
     "description" TEXT,
-    "trial_days" INTEGER NOT NULL DEFAULT 0,
-    "sort" INTEGER NOT NULL DEFAULT 0,
-    "active" BOOLEAN NOT NULL DEFAULT true,
+    "position" INTEGER NOT NULL DEFAULT 0,
     "library_access" BOOLEAN NOT NULL DEFAULT false,
-    "cohort_access" "CohortAccessLevel" NOT NULL DEFAULT 'NONE',
     "capstone_discount_bps" INTEGER NOT NULL DEFAULT 0,
     "ala_carte_discount_bps" INTEGER NOT NULL DEFAULT 0,
     "sprint_credits_per_month" INTEGER NOT NULL DEFAULT 0,
     "flagship_credits_per_year" INTEGER NOT NULL DEFAULT 0,
-    "priority_mentor_matching" BOOLEAN NOT NULL DEFAULT false,
-    "hiring_visibility" BOOLEAN NOT NULL DEFAULT false,
-    "placement_support" BOOLEAN NOT NULL DEFAULT false,
-    "portfolio_tier" "PortfolioTier" NOT NULL DEFAULT 'BASIC',
-    "creator_commission_bps" INTEGER,
-    "creator_priority_support" BOOLEAN NOT NULL DEFAULT false,
     "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updated_at" TIMESTAMPTZ(3) NOT NULL,
 
@@ -1256,7 +1402,6 @@ CREATE TABLE "subscriptions" (
     "provider" "PaymentProviderKind" NOT NULL DEFAULT 'RAZORPAY',
     "mode" "ProviderMode",
     "provider_sub_ref" TEXT,
-    "origin_order_item_id" UUID,
     "status" "SubscriptionStatus" NOT NULL DEFAULT 'INCOMPLETE',
     "billing_state_code" TEXT,
     "billing_gstin" TEXT,
@@ -1265,12 +1410,8 @@ CREATE TABLE "subscriptions" (
     "current_period_end" TIMESTAMPTZ(3),
     "cancel_at_period_end" BOOLEAN NOT NULL DEFAULT false,
     "cancelled_at" TIMESTAMPTZ(3),
-    "pending_plan_id" UUID,
-    "pending_interval" "BillingInterval",
     "paused_at" TIMESTAMPTZ(3),
-    "resumes_at" TIMESTAMPTZ(3),
     "ended_at" TIMESTAMPTZ(3),
-    "trial_ends_at" TIMESTAMPTZ(3),
     "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updated_at" TIMESTAMPTZ(3) NOT NULL,
 
@@ -1297,9 +1438,11 @@ CREATE TABLE "invoices" (
     "kind" "InvoiceKind" NOT NULL,
     "order_id" UUID,
     "subscription_id" UUID,
-    "org_license_id" UUID,
+    "license_id" UUID,
     "payment_id" UUID,
     "refund_id" UUID,
+    "dispute_id" UUID,
+    "is_reversal" BOOLEAN NOT NULL DEFAULT false,
     "corrects_invoice_id" UUID,
     "number" TEXT NOT NULL,
     "series" TEXT NOT NULL DEFAULT 'INV',
@@ -1316,6 +1459,7 @@ CREATE TABLE "invoices" (
     "buyer_name" TEXT NOT NULL,
     "buyer_address" TEXT,
     "buyer_gstin" TEXT,
+    "purchase_order_ref" TEXT,
     "place_of_supply_state_code" TEXT,
     "sac_code" TEXT,
     "taxable_minor" BIGINT NOT NULL,
@@ -1323,7 +1467,7 @@ CREATE TABLE "invoices" (
     "sgst_minor" BIGINT NOT NULL DEFAULT 0,
     "igst_minor" BIGINT NOT NULL DEFAULT 0,
     "total_minor" BIGINT NOT NULL,
-    "pdf_asset_id" UUID,
+    "voided_at" TIMESTAMPTZ(3),
     "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
     CONSTRAINT "invoices_pkey" PRIMARY KEY ("id")
@@ -1357,6 +1501,43 @@ CREATE TABLE "invoice_series" (
 );
 
 -- CreateTable
+CREATE TABLE "proformas" (
+    "id" UUID NOT NULL,
+    "organization_id" UUID NOT NULL,
+    "license_id" UUID NOT NULL,
+    "replaces_id" UUID,
+    "number" TEXT NOT NULL,
+    "issued_at" TIMESTAMPTZ(3) NOT NULL,
+    "due_at" TIMESTAMPTZ(3) NOT NULL,
+    "currency" TEXT NOT NULL DEFAULT 'INR',
+    "seller_legal_name" TEXT NOT NULL,
+    "seller_address" TEXT NOT NULL,
+    "seller_cin" TEXT NOT NULL,
+    "seller_email" TEXT NOT NULL,
+    "seller_phone" TEXT NOT NULL,
+    "seller_website" TEXT NOT NULL,
+    "seller_gstin" TEXT,
+    "bank_account_name" TEXT NOT NULL,
+    "bank_name" TEXT NOT NULL,
+    "bank_account_number" TEXT NOT NULL,
+    "bank_ifsc" TEXT NOT NULL,
+    "buyer_name" TEXT NOT NULL,
+    "buyer_address" TEXT NOT NULL,
+    "buyer_gstin" TEXT,
+    "purchase_order_ref" TEXT,
+    "description" TEXT NOT NULL,
+    "tax_rate_bps" INTEGER NOT NULL DEFAULT 0,
+    "tax_minor" BIGINT NOT NULL DEFAULT 0,
+    "total_minor" BIGINT NOT NULL,
+    "cancelled_at" TIMESTAMPTZ(3),
+    "sent_at" TIMESTAMPTZ(3),
+    "reminded_at" TIMESTAMPTZ(3),
+    "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "proformas_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
 CREATE TABLE "ledger_accounts" (
     "id" UUID NOT NULL,
     "owner_kind" "LedgerOwnerKind" NOT NULL,
@@ -1380,10 +1561,12 @@ CREATE TABLE "ledger_transactions" (
     "payment_id" UUID,
     "order_item_id" UUID,
     "refund_id" UUID,
+    "dispute_id" UUID,
     "payout_id" UUID,
-    "project_instance_id" UUID,
+    "project_run_id" UUID,
     "project_review_id" UUID,
     "subscription_id" UUID,
+    "pool_redemption_id" UUID,
     "created_by_id" UUID,
     "posted_at" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
@@ -1412,8 +1595,6 @@ CREATE TABLE "payouts" (
     "method" "PayoutMethod" NOT NULL DEFAULT 'MANUAL',
     "provider_ref" TEXT,
     "period_start" TIMESTAMPTZ(3),
-    "period_end" TIMESTAMPTZ(3),
-    "statement_asset_id" UUID,
     "initiated_by_id" UUID,
     "approved_by_id" UUID,
     "processed_at" TIMESTAMPTZ(3),
@@ -1422,6 +1603,19 @@ CREATE TABLE "payouts" (
     "updated_at" TIMESTAMPTZ(3) NOT NULL,
 
     CONSTRAINT "payouts_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "payout_items" (
+    "id" UUID NOT NULL,
+    "payout_id" UUID NOT NULL,
+    "ledger_entry_id" UUID NOT NULL,
+    "account_id" UUID NOT NULL,
+    "amount_minor" BIGINT NOT NULL,
+    "released_at" TIMESTAMPTZ(3),
+    "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "payout_items_pkey" PRIMARY KEY ("id")
 );
 
 -- CreateTable
@@ -1446,9 +1640,8 @@ CREATE TABLE "program_items" (
     "organization_id" UUID NOT NULL,
     "program_id" UUID NOT NULL,
     "position" INTEGER NOT NULL,
-    "item_type" "ProgramItemType" NOT NULL,
-    "course_id" UUID,
-    "project_id" UUID,
+    "product_id" UUID NOT NULL,
+    "product_type" "ProductType" NOT NULL,
     "required" BOOLEAN NOT NULL DEFAULT true,
     "unlock_after_item_id" UUID,
 
@@ -1456,7 +1649,7 @@ CREATE TABLE "program_items" (
 );
 
 -- CreateTable
-CREATE TABLE "program_cohorts" (
+CREATE TABLE "program_groups" (
     "id" UUID NOT NULL,
     "organization_id" UUID NOT NULL,
     "program_id" UUID NOT NULL,
@@ -1464,19 +1657,19 @@ CREATE TABLE "program_cohorts" (
     "starts_at" TIMESTAMPTZ(3),
     "ends_at" TIMESTAMPTZ(3),
     "capacity" INTEGER,
-    "timezone" TEXT NOT NULL DEFAULT 'Asia/Kolkata',
     "status" "CohortStatus" NOT NULL DEFAULT 'DRAFT',
     "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updated_at" TIMESTAMPTZ(3) NOT NULL,
 
-    CONSTRAINT "program_cohorts_pkey" PRIMARY KEY ("id")
+    CONSTRAINT "program_groups_pkey" PRIMARY KEY ("id")
 );
 
 -- CreateTable
-CREATE TABLE "org_licenses" (
+CREATE TABLE "licenses" (
     "id" UUID NOT NULL,
     "organization_id" UUID NOT NULL,
     "kind" "LicenseKind" NOT NULL,
+    "basis" "LicenseBasis" NOT NULL DEFAULT 'PAID',
     "program_id" UUID,
     "seats" INTEGER NOT NULL,
     "starts_at" TIMESTAMPTZ(3) NOT NULL,
@@ -1486,6 +1679,7 @@ CREATE TABLE "org_licenses" (
     "confirmed_value_minor" BIGINT,
     "credit_allowance_minor" BIGINT NOT NULL DEFAULT 0,
     "activated_at" TIMESTAMPTZ(3),
+    "purchase_order_ref" TEXT,
     "activation_override_reason" TEXT,
     "currency" TEXT NOT NULL DEFAULT 'INR',
     "scope_all" BOOLEAN NOT NULL DEFAULT false,
@@ -1494,7 +1688,7 @@ CREATE TABLE "org_licenses" (
     "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updated_at" TIMESTAMPTZ(3) NOT NULL,
 
-    CONSTRAINT "org_licenses_pkey" PRIMARY KEY ("id")
+    CONSTRAINT "licenses_pkey" PRIMARY KEY ("id")
 );
 
 -- CreateTable
@@ -1508,20 +1702,19 @@ CREATE TABLE "license_scope_items" (
 );
 
 -- CreateTable
-CREATE TABLE "license_consumptions" (
+CREATE TABLE "pool_redemptions" (
     "id" UUID NOT NULL,
     "organization_id" UUID NOT NULL,
     "license_id" UUID NOT NULL,
     "user_id" UUID NOT NULL,
-    "item_type" "ProgramItemType" NOT NULL,
-    "course_id" UUID,
-    "project_id" UUID,
+    "product_id" UUID NOT NULL,
+    "product_type" "ProductType" NOT NULL,
     "amount_minor" BIGINT NOT NULL,
     "enrollment_id" UUID,
-    "project_instance_id" UUID,
+    "project_run_id" UUID,
     "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
-    CONSTRAINT "license_consumptions_pkey" PRIMARY KEY ("id")
+    CONSTRAINT "pool_redemptions_pkey" PRIMARY KEY ("id")
 );
 
 -- CreateTable
@@ -1545,7 +1738,7 @@ CREATE TABLE "license_seats" (
 CREATE TABLE "program_enrollments" (
     "id" UUID NOT NULL,
     "organization_id" UUID NOT NULL,
-    "program_cohort_id" UUID NOT NULL,
+    "program_group_id" UUID NOT NULL,
     "user_id" UUID NOT NULL,
     "license_seat_id" UUID,
     "status" "ProgramEnrollmentStatus" NOT NULL DEFAULT 'ENROLLED',
@@ -1563,7 +1756,7 @@ CREATE TABLE "report_exports" (
     "id" UUID NOT NULL,
     "organization_id" UUID NOT NULL,
     "kind" "ReportKind" NOT NULL,
-    "program_cohort_id" UUID,
+    "program_group_id" UUID,
     "status" "ReportStatus" NOT NULL DEFAULT 'QUEUED',
     "row_count" INTEGER,
     "inline_csv" TEXT,
@@ -1601,7 +1794,7 @@ CREATE TABLE "credentials" (
     "kind" "CredentialKind" NOT NULL,
     "enrollment_id" UUID,
     "course_id" UUID,
-    "project_instance_id" UUID,
+    "project_run_id" UUID,
     "program_enrollment_id" UUID,
     "template_id" UUID,
     "holder_name" TEXT NOT NULL,
@@ -1609,12 +1802,12 @@ CREATE TABLE "credentials" (
     "issuer_name" TEXT NOT NULL,
     "description" TEXT,
     "grade" TEXT,
+    "show_scores" BOOLEAN NOT NULL DEFAULT true,
     "co_brand_partner_name" TEXT,
     "issued_at" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "expires_at" TIMESTAMPTZ(3),
     "revoked_at" TIMESTAMPTZ(3),
     "revoke_reason" TEXT,
-    "pdf_asset_id" UUID,
     "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updated_at" TIMESTAMPTZ(3) NOT NULL,
 
@@ -1636,28 +1829,6 @@ CREATE TABLE "portfolio_profiles" (
 );
 
 -- CreateTable
-CREATE TABLE "portfolio_links" (
-    "id" UUID NOT NULL,
-    "portfolio_profile_id" UUID NOT NULL,
-    "position" INTEGER NOT NULL,
-    "label" TEXT NOT NULL,
-    "url" TEXT NOT NULL,
-
-    CONSTRAINT "portfolio_links_pkey" PRIMARY KEY ("id")
-);
-
--- CreateTable
-CREATE TABLE "portfolio_featured_items" (
-    "id" UUID NOT NULL,
-    "portfolio_profile_id" UUID NOT NULL,
-    "position" INTEGER NOT NULL,
-    "credential_id" UUID,
-    "project_instance_id" UUID,
-
-    CONSTRAINT "portfolio_featured_items_pkey" PRIMARY KEY ("id")
-);
-
--- CreateTable
 CREATE TABLE "discussion_threads" (
     "id" UUID NOT NULL,
     "organization_id" UUID NOT NULL,
@@ -1666,7 +1837,7 @@ CREATE TABLE "discussion_threads" (
     "cohort_id" UUID,
     "lesson_id" UUID,
     "project_id" UUID,
-    "project_instance_id" UUID,
+    "project_run_id" UUID,
     "author_id" UUID NOT NULL,
     "title" TEXT NOT NULL,
     "body" TEXT NOT NULL,
@@ -1687,14 +1858,93 @@ CREATE TABLE "discussion_posts" (
     "id" UUID NOT NULL,
     "thread_id" UUID NOT NULL,
     "author_id" UUID NOT NULL,
-    "parent_post_id" UUID,
     "body" TEXT NOT NULL,
     "status" "PostStatus" NOT NULL DEFAULT 'VISIBLE',
-    "edited_at" TIMESTAMPTZ(3),
     "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updated_at" TIMESTAMPTZ(3) NOT NULL,
 
     CONSTRAINT "discussion_posts_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "chats" (
+    "id" UUID NOT NULL,
+    "organization_id" UUID NOT NULL,
+    "project_run_id" UUID,
+    "cohort_id" UUID,
+    "ready_at" TIMESTAMPTZ(3),
+    "closed_at" TIMESTAMPTZ(3),
+    "checked_at" TIMESTAMPTZ(3),
+    "lease_until" TIMESTAMPTZ(3),
+    "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updated_at" TIMESTAMPTZ(3) NOT NULL,
+
+    CONSTRAINT "chats_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "chat_members" (
+    "id" UUID NOT NULL,
+    "chat_id" UUID NOT NULL,
+    "user_id" UUID NOT NULL,
+    "side" "ChatSide" NOT NULL,
+    "left_at" TIMESTAMPTZ(3),
+    "muted_at" TIMESTAMPTZ(3),
+    "last_read_at" TIMESTAMPTZ(3),
+    "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updated_at" TIMESTAMPTZ(3) NOT NULL,
+
+    CONSTRAINT "chat_members_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "chat_messages" (
+    "id" UUID NOT NULL,
+    "chat_id" UUID NOT NULL,
+    "provider_ref" TEXT NOT NULL,
+    "author_id" UUID NOT NULL,
+    "body" TEXT NOT NULL,
+    "announcement" BOOLEAN NOT NULL DEFAULT false,
+    "sent_at" TIMESTAMPTZ(3) NOT NULL,
+    "deleted_at" TIMESTAMPTZ(3),
+    "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "chat_messages_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "chat_reports" (
+    "id" UUID NOT NULL,
+    "chat_id" UUID NOT NULL,
+    "reporter_id" UUID NOT NULL,
+    "message_ref" TEXT,
+    "reason" "ChatReportReason" NOT NULL,
+    "details" TEXT,
+    "closed_at" TIMESTAMPTZ(3),
+    "closed_by_id" UUID,
+    "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "chat_reports_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "chat_blocks" (
+    "blocker_id" UUID NOT NULL,
+    "blocked_id" UUID NOT NULL,
+    "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "chat_blocks_pkey" PRIMARY KEY ("blocker_id","blocked_id")
+);
+
+-- CreateTable
+CREATE TABLE "chat_accounts" (
+    "user_id" UUID NOT NULL,
+    "last_connected_at" TIMESTAMPTZ(3),
+    "deleted_at" TIMESTAMPTZ(3),
+    "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updated_at" TIMESTAMPTZ(3) NOT NULL,
+
+    CONSTRAINT "chat_accounts_pkey" PRIMARY KEY ("user_id")
 );
 
 -- CreateTable
@@ -1726,9 +1976,13 @@ CREATE TABLE "video_assets" (
     "playback_url" TEXT,
     "title" TEXT,
     "duration_sec" INTEGER,
+    "reserved_sec" INTEGER,
+    "size_bytes" BIGINT,
     "status" "VideoStatus" NOT NULL DEFAULT 'UPLOAD_PENDING',
-    "drm_enabled" BOOLEAN NOT NULL DEFAULT false,
-    "source_asset_id" UUID,
+    "failure" "VideoFailure",
+    "target_lesson_id" UUID,
+    "target_live_session_id" UUID,
+    "remove_requested_at" TIMESTAMPTZ(3),
     "uploaded_by_id" UUID,
     "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updated_at" TIMESTAMPTZ(3) NOT NULL,
@@ -1756,6 +2010,30 @@ CREATE TABLE "webhook_events" (
 );
 
 -- CreateTable
+CREATE TABLE "outbox_emails" (
+    "id" UUID NOT NULL,
+    "user_id" UUID,
+    "invitation_id" UUID,
+    "kind" TEXT NOT NULL,
+    "about_id" UUID NOT NULL,
+    "about_at" TIMESTAMPTZ(3) NOT NULL,
+    "subject" TEXT NOT NULL,
+    "text" TEXT NOT NULL,
+    "due_at" TIMESTAMPTZ(3) NOT NULL,
+    "useful_until" TIMESTAMPTZ(3) NOT NULL,
+    "status" "OutboxEmailStatus" NOT NULL DEFAULT 'PENDING',
+    "attempts" INTEGER NOT NULL DEFAULT 0,
+    "next_attempt_at" TIMESTAMPTZ(3) NOT NULL,
+    "last_attempt_at" TIMESTAMPTZ(3),
+    "sent_at" TIMESTAMPTZ(3),
+    "provider_ref" TEXT,
+    "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updated_at" TIMESTAMPTZ(3) NOT NULL,
+
+    CONSTRAINT "outbox_emails_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
 CREATE TABLE "notifications" (
     "id" UUID NOT NULL,
     "user_id" UUID NOT NULL,
@@ -1763,6 +2041,7 @@ CREATE TABLE "notifications" (
     "title" TEXT NOT NULL,
     "body" TEXT,
     "action_url" TEXT,
+    "dedupe_key" TEXT,
     "read_at" TIMESTAMPTZ(3),
     "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
@@ -1770,9 +2049,66 @@ CREATE TABLE "notifications" (
 );
 
 -- CreateTable
+CREATE TABLE "content_decisions" (
+    "id" UUID NOT NULL,
+    "organization_id" UUID NOT NULL,
+    "course_id" UUID,
+    "project_id" UUID,
+    "kind" "ContentDecisionKind" NOT NULL,
+    "reason" TEXT NOT NULL,
+    "decided_by_id" UUID NOT NULL,
+    "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "content_decisions_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "content_changes" (
+    "id" UUID NOT NULL,
+    "organization_id" UUID NOT NULL,
+    "course_id" UUID,
+    "project_id" UUID,
+    "kinds" "ContentChangeKind"[],
+    "first_changed_at" TIMESTAMPTZ(3) NOT NULL,
+    "last_changed_at" TIMESTAMPTZ(3) NOT NULL,
+    "last_changed_by_id" UUID NOT NULL,
+    "seen_at" TIMESTAMPTZ(3),
+    "seen_by_id" UUID,
+
+    CONSTRAINT "content_changes_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "complaints" (
+    "id" UUID NOT NULL,
+    "number" TEXT NOT NULL,
+    "kind" "ComplaintKind" NOT NULL,
+    "status" "ComplaintStatus" NOT NULL DEFAULT 'OPEN',
+    "user_id" UUID,
+    "name" TEXT NOT NULL,
+    "email" TEXT NOT NULL,
+    "reference" TEXT,
+    "text" TEXT NOT NULL,
+    "acknowledge_by" TIMESTAMPTZ(3) NOT NULL,
+    "resolve_by" TIMESTAMPTZ(3) NOT NULL,
+    "acknowledged_at" TIMESTAMPTZ(3),
+    "answer" TEXT,
+    "closed_at" TIMESTAMPTZ(3),
+    "closed_by_id" UUID,
+    "copy_sent_at" TIMESTAMPTZ(3),
+    "answer_sent_at" TIMESTAMPTZ(3),
+    "copy_claimed_at" TIMESTAMPTZ(3),
+    "urgent_claimed_at" TIMESTAMPTZ(3),
+    "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updated_at" TIMESTAMPTZ(3) NOT NULL,
+
+    CONSTRAINT "complaints_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
 CREATE TABLE "audit_logs" (
     "id" UUID NOT NULL,
-    "actor_user_id" UUID,
+    "actor_id" UUID,
     "actor_kind" "ActorKind" NOT NULL DEFAULT 'USER',
     "organization_id" UUID,
     "action" TEXT NOT NULL,
@@ -1825,6 +2161,7 @@ CREATE TABLE "consent_records" (
     "notice_version_id" UUID NOT NULL,
     "decision" "ConsentDecision" NOT NULL,
     "live_session_id" UUID,
+    "organization_id" UUID,
     "recorded_at" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
     CONSTRAINT "consent_records_pkey" PRIMARY KEY ("id")
@@ -1848,10 +2185,6 @@ CREATE TABLE "platform_settings" (
     "id" INTEGER NOT NULL DEFAULT 1,
     "gst_rate_bps" INTEGER NOT NULL,
     "default_commission_bps" INTEGER NOT NULL,
-    "pro_commission_bps" INTEGER NOT NULL,
-    "prices_include_tax" BOOLEAN NOT NULL DEFAULT true,
-    "default_refund_window_days" INTEGER NOT NULL,
-    "refund_consumption_cap_bps" INTEGER NOT NULL,
     "gst_registered" BOOLEAN NOT NULL DEFAULT false,
     "seller_legal_name" TEXT,
     "seller_address" TEXT,
@@ -1862,19 +2195,26 @@ CREATE TABLE "platform_settings" (
     "seller_gstin" TEXT,
     "seller_state_code" TEXT,
     "seller_sac_code" TEXT,
+    "grievance_officer_name" TEXT,
+    "grievance_officer_title" TEXT,
+    "grievance_email" TEXT,
+    "grievance_phone" TEXT,
+    "support_landline" TEXT,
+    "grievance_landline" TEXT,
+    "dark_pattern_checked_at" TIMESTAMPTZ(3),
+    "bank_account_name" TEXT,
+    "bank_name" TEXT,
+    "bank_account_number" TEXT,
+    "bank_ifsc" TEXT,
+    "bank_changed_at" TIMESTAMPTZ(3),
+    "trial_max_students" INTEGER NOT NULL DEFAULT 30,
+    "trial_max_days" INTEGER NOT NULL DEFAULT 60,
     "gst_turnover_limit_minor" BIGINT NOT NULL DEFAULT 200000000,
+    "video_studio_minutes" INTEGER NOT NULL DEFAULT 3000,
+    "video_monthly_minutes" INTEGER NOT NULL DEFAULT 20000,
     "updated_at" TIMESTAMPTZ(3) NOT NULL,
 
     CONSTRAINT "platform_settings_pkey" PRIMARY KEY ("id")
-);
-
--- CreateTable
-CREATE TABLE "project_tier_settings" (
-    "tier" "ProjectTier" NOT NULL,
-    "review_sla_hours" INTEGER NOT NULL,
-    "updated_at" TIMESTAMPTZ(3) NOT NULL,
-
-    CONSTRAINT "project_tier_settings_pkey" PRIMARY KEY ("tier")
 );
 
 -- CreateTable
@@ -1890,9 +2230,6 @@ CREATE TABLE "mentor_fee_rates" (
 
 -- CreateIndex
 CREATE UNIQUE INDEX "users_email_key" ON "users"("email");
-
--- CreateIndex
-CREATE UNIQUE INDEX "users_pseudonymous_id_key" ON "users"("pseudonymous_id");
 
 -- CreateIndex
 CREATE INDEX "users_role_idx" ON "users"("role");
@@ -1928,10 +2265,7 @@ CREATE UNIQUE INDEX "organizations_slug_key" ON "organizations"("slug");
 CREATE INDEX "organizations_type_status_idx" ON "organizations"("type", "status");
 
 -- CreateIndex
-CREATE INDEX "organizations_logo_asset_id_idx" ON "organizations"("logo_asset_id");
-
--- CreateIndex
-CREATE INDEX "organizations_banner_asset_id_idx" ON "organizations"("banner_asset_id");
+CREATE UNIQUE INDEX "organizations_one_platform_key" ON "organizations"("is_platform") WHERE (is_platform);
 
 -- CreateIndex
 CREATE UNIQUE INDEX "org_social_links_organization_id_kind_key" ON "org_social_links"("organization_id", "kind");
@@ -1955,22 +2289,46 @@ CREATE INDEX "invitations_organization_id_status_idx" ON "invitations"("organiza
 CREATE INDEX "invitations_email_idx" ON "invitations"("email");
 
 -- CreateIndex
+CREATE INDEX "invitations_moved_to_user_id_idx" ON "invitations"("moved_to_user_id");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "invitations_pending_per_org_email_key" ON "invitations"("organization_id", "email") WHERE (status = 'PENDING');
+
+-- CreateIndex
 CREATE UNIQUE INDEX "categories_slug_key" ON "categories"("slug");
 
 -- CreateIndex
-CREATE INDEX "courses_status_visibility_idx" ON "courses"("status", "visibility");
+CREATE INDEX "products_type_status_visibility_idx" ON "products"("type", "status", "visibility");
 
 -- CreateIndex
-CREATE INDEX "courses_category_id_idx" ON "courses"("category_id");
+CREATE INDEX "products_category_id_idx" ON "products"("category_id");
 
 -- CreateIndex
-CREATE INDEX "courses_thumbnail_asset_id_idx" ON "courses"("thumbnail_asset_id");
+CREATE INDEX "products_organization_id_thumbnail_asset_id_idx" ON "products"("organization_id", "thumbnail_asset_id");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "courses_organization_id_slug_key" ON "courses"("organization_id", "slug");
+CREATE UNIQUE INDEX "products_organization_id_type_slug_key" ON "products"("organization_id", "type", "slug");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "products_organization_id_id_type_key" ON "products"("organization_id", "id", "type");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "products_id_type_key" ON "products"("id", "type");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "courses_organization_id_id_product_type_key" ON "courses"("organization_id", "id", "product_type");
 
 -- CreateIndex
 CREATE UNIQUE INDEX "courses_organization_id_id_key" ON "courses"("organization_id", "id");
+
+-- CreateIndex
+CREATE INDEX "course_instructors_organization_id_user_id_idx" ON "course_instructors"("organization_id", "user_id");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "course_instructors_course_id_user_id_key" ON "course_instructors"("course_id", "user_id");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "course_instructors_course_id_position_key" ON "course_instructors"("course_id", "position");
 
 -- CreateIndex
 CREATE INDEX "course_sections_course_id_position_idx" ON "course_sections"("course_id", "position");
@@ -2000,10 +2358,16 @@ CREATE INDEX "lesson_resources_media_asset_id_idx" ON "lesson_resources"("media_
 CREATE INDEX "cohorts_course_id_status_idx" ON "cohorts"("course_id", "status");
 
 -- CreateIndex
+CREATE INDEX "cohorts_organization_id_starts_at_idx" ON "cohorts"("organization_id", "starts_at");
+
+-- CreateIndex
 CREATE UNIQUE INDEX "cohorts_course_id_slug_key" ON "cohorts"("course_id", "slug");
 
 -- CreateIndex
 CREATE UNIQUE INDEX "cohorts_course_id_id_key" ON "cohorts"("course_id", "id");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "cohorts_organization_id_id_key" ON "cohorts"("organization_id", "id");
 
 -- CreateIndex
 CREATE INDEX "enrollments_course_id_idx" ON "enrollments"("course_id");
@@ -2012,7 +2376,7 @@ CREATE INDEX "enrollments_course_id_idx" ON "enrollments"("course_id");
 CREATE INDEX "enrollments_cohort_id_idx" ON "enrollments"("cohort_id");
 
 -- CreateIndex
-CREATE INDEX "enrollments_organization_id_course_id_idx" ON "enrollments"("organization_id", "course_id");
+CREATE INDEX "enrollments_seller_organization_id_course_id_idx" ON "enrollments"("seller_organization_id", "course_id");
 
 -- CreateIndex
 CREATE UNIQUE INDEX "enrollments_user_id_course_id_cohort_id_key" ON "enrollments"("user_id", "course_id", "cohort_id");
@@ -2030,7 +2394,7 @@ CREATE INDEX "enrollment_grants_order_item_id_idx" ON "enrollment_grants"("order
 CREATE INDEX "enrollment_grants_subscription_id_idx" ON "enrollment_grants"("subscription_id");
 
 -- CreateIndex
-CREATE INDEX "enrollment_grants_org_license_id_idx" ON "enrollment_grants"("org_license_id");
+CREATE INDEX "enrollment_grants_license_id_idx" ON "enrollment_grants"("license_id");
 
 -- CreateIndex
 CREATE INDEX "enrollment_grants_program_enrollment_id_idx" ON "enrollment_grants"("program_enrollment_id");
@@ -2045,7 +2409,7 @@ CREATE UNIQUE INDEX "enrollment_grants_open_order_item_key" ON "enrollment_grant
 CREATE UNIQUE INDEX "enrollment_grants_open_subscription_key" ON "enrollment_grants"("enrollment_id", "subscription_id") WHERE (subscription_id IS NOT NULL AND revoked_at IS NULL);
 
 -- CreateIndex
-CREATE UNIQUE INDEX "enrollment_grants_open_license_key" ON "enrollment_grants"("enrollment_id", "org_license_id") WHERE (source = 'ORG_LICENSE' AND revoked_at IS NULL);
+CREATE UNIQUE INDEX "enrollment_grants_open_license_key" ON "enrollment_grants"("enrollment_id", "license_id") WHERE (source = 'ORG_LICENSE' AND revoked_at IS NULL);
 
 -- CreateIndex
 CREATE UNIQUE INDEX "enrollment_grants_open_program_key" ON "enrollment_grants"("enrollment_id", "program_enrollment_id") WHERE (program_enrollment_id IS NOT NULL AND revoked_at IS NULL);
@@ -2066,19 +2430,19 @@ CREATE INDEX "live_sessions_cohort_id_scheduled_start_at_idx" ON "live_sessions"
 CREATE INDEX "live_sessions_organization_id_status_scheduled_start_at_idx" ON "live_sessions"("organization_id", "status", "scheduled_start_at");
 
 -- CreateIndex
-CREATE INDEX "live_sessions_project_instance_id_idx" ON "live_sessions"("project_instance_id");
-
--- CreateIndex
 CREATE INDEX "live_sessions_course_id_idx" ON "live_sessions"("course_id");
 
 -- CreateIndex
-CREATE INDEX "live_sessions_program_cohort_id_idx" ON "live_sessions"("program_cohort_id");
+CREATE INDEX "live_sessions_program_group_id_idx" ON "live_sessions"("program_group_id");
 
 -- CreateIndex
-CREATE INDEX "live_sessions_host_user_id_idx" ON "live_sessions"("host_user_id");
+CREATE INDEX "live_sessions_host_id_idx" ON "live_sessions"("host_id");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "live_sessions_project_instance_id_id_key" ON "live_sessions"("project_instance_id", "id");
+CREATE UNIQUE INDEX "live_sessions_project_run_id_id_key" ON "live_sessions"("project_run_id", "id");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "live_sessions_organization_id_id_key" ON "live_sessions"("organization_id", "id");
 
 -- CreateIndex
 CREATE UNIQUE INDEX "quizzes_lesson_id_key" ON "quizzes"("lesson_id");
@@ -2099,6 +2463,9 @@ CREATE UNIQUE INDEX "quiz_options_question_id_position_key" ON "quiz_options"("q
 CREATE INDEX "quiz_attempts_user_id_idx" ON "quiz_attempts"("user_id");
 
 -- CreateIndex
+CREATE INDEX "quiz_attempts_due_at_idx" ON "quiz_attempts"("due_at") WHERE (submitted_at IS NULL);
+
+-- CreateIndex
 CREATE INDEX "quiz_attempts_enrollment_id_idx" ON "quiz_attempts"("enrollment_id");
 
 -- CreateIndex
@@ -2108,10 +2475,10 @@ CREATE UNIQUE INDEX "quiz_attempts_quiz_id_user_id_attempt_no_key" ON "quiz_atte
 CREATE UNIQUE INDEX "quiz_answers_attempt_id_question_id_key" ON "quiz_answers"("attempt_id", "question_id");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "assignments_lesson_id_key" ON "assignments"("lesson_id");
+CREATE UNIQUE INDEX "course_assignments_lesson_id_key" ON "course_assignments"("lesson_id");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "assignments_organization_id_lesson_id_key" ON "assignments"("organization_id", "lesson_id");
+CREATE UNIQUE INDEX "course_assignments_organization_id_lesson_id_key" ON "course_assignments"("organization_id", "lesson_id");
 
 -- CreateIndex
 CREATE INDEX "assignment_submissions_assignment_id_status_idx" ON "assignment_submissions"("assignment_id", "status");
@@ -2129,88 +2496,109 @@ CREATE UNIQUE INDEX "assignment_submissions_assignment_id_user_id_attempt_no_key
 CREATE INDEX "submission_files_assignment_submission_id_idx" ON "submission_files"("assignment_submission_id");
 
 -- CreateIndex
-CREATE INDEX "submission_files_milestone_submission_id_idx" ON "submission_files"("milestone_submission_id");
+CREATE INDEX "submission_files_step_submission_id_idx" ON "submission_files"("step_submission_id");
 
 -- CreateIndex
 CREATE INDEX "submission_files_media_asset_id_idx" ON "submission_files"("media_asset_id");
 
 -- CreateIndex
-CREATE INDEX "projects_status_visibility_tier_idx" ON "projects"("status", "visibility", "tier");
+CREATE INDEX "projects_organization_id_author_id_idx" ON "projects"("organization_id", "author_id");
 
 -- CreateIndex
-CREATE INDEX "projects_category_id_idx" ON "projects"("category_id");
-
--- CreateIndex
-CREATE INDEX "projects_thumbnail_asset_id_idx" ON "projects"("thumbnail_asset_id");
-
--- CreateIndex
-CREATE UNIQUE INDEX "projects_organization_id_slug_key" ON "projects"("organization_id", "slug");
+CREATE UNIQUE INDEX "projects_organization_id_id_product_type_key" ON "projects"("organization_id", "id", "product_type");
 
 -- CreateIndex
 CREATE UNIQUE INDEX "projects_organization_id_id_key" ON "projects"("organization_id", "id");
 
 -- CreateIndex
-CREATE INDEX "milestones_project_id_position_idx" ON "milestones"("project_id", "position");
+CREATE INDEX "project_versions_rubric_id_idx" ON "project_versions"("rubric_id");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "milestones_project_id_id_key" ON "milestones"("project_id", "id");
+CREATE UNIQUE INDEX "project_versions_organization_id_id_key" ON "project_versions"("organization_id", "id");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "milestone_deliverables_milestone_id_position_key" ON "milestone_deliverables"("milestone_id", "position");
+CREATE UNIQUE INDEX "project_versions_project_id_id_key" ON "project_versions"("project_id", "id");
 
 -- CreateIndex
-CREATE INDEX "project_instances_project_id_status_idx" ON "project_instances"("project_id", "status");
+CREATE UNIQUE INDEX "project_versions_project_id_number_key" ON "project_versions"("project_id", "number");
 
 -- CreateIndex
-CREATE INDEX "project_instances_user_id_status_idx" ON "project_instances"("user_id", "status");
+CREATE UNIQUE INDEX "project_versions_one_open_key" ON "project_versions"("project_id") WHERE (approved_at IS NULL);
 
 -- CreateIndex
-CREATE INDEX "project_instances_org_license_id_idx" ON "project_instances"("org_license_id");
+CREATE INDEX "project_steps_project_version_id_position_idx" ON "project_steps"("project_version_id", "position");
 
 -- CreateIndex
-CREATE INDEX "project_instances_subscription_credit_id_idx" ON "project_instances"("subscription_credit_id");
+CREATE UNIQUE INDEX "project_steps_project_version_id_id_key" ON "project_steps"("project_version_id", "id");
 
 -- CreateIndex
-CREATE INDEX "project_instances_program_enrollment_id_idx" ON "project_instances"("program_enrollment_id");
+CREATE UNIQUE INDEX "project_runs_order_item_id_key" ON "project_runs"("order_item_id");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "project_instances_one_per_order_item_key" ON "project_instances"("order_item_id") WHERE (order_item_id IS NOT NULL);
+CREATE INDEX "project_runs_project_id_status_idx" ON "project_runs"("project_id", "status");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "project_instances_one_per_program_project_key" ON "project_instances"("program_enrollment_id", "project_id") WHERE (program_enrollment_id IS NOT NULL AND status <> 'WITHDRAWN');
+CREATE INDEX "project_runs_user_id_status_idx" ON "project_runs"("user_id", "status");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "project_instances_organization_id_id_key" ON "project_instances"("organization_id", "id");
+CREATE INDEX "project_runs_status_due_at_idx" ON "project_runs"("status", "due_at");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "project_instances_project_id_id_key" ON "project_instances"("project_id", "id");
+CREATE INDEX "project_runs_final_marking_due_at_idx" ON "project_runs"("final_marking_due_at") WHERE (final_marking_due_at IS NOT NULL);
 
 -- CreateIndex
-CREATE UNIQUE INDEX "project_instances_user_id_id_key" ON "project_instances"("user_id", "id");
+CREATE INDEX "project_runs_license_id_idx" ON "project_runs"("license_id");
 
 -- CreateIndex
-CREATE INDEX "mentor_assignments_project_instance_id_idx" ON "mentor_assignments"("project_instance_id");
+CREATE INDEX "project_runs_subscription_credit_id_idx" ON "project_runs"("subscription_credit_id");
+
+-- CreateIndex
+CREATE INDEX "project_runs_program_enrollment_id_idx" ON "project_runs"("program_enrollment_id");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "project_runs_one_per_program_project_key" ON "project_runs"("program_enrollment_id", "project_id") WHERE (program_enrollment_id IS NOT NULL AND status <> 'WITHDRAWN');
+
+-- CreateIndex
+CREATE UNIQUE INDEX "project_runs_seller_organization_id_id_key" ON "project_runs"("seller_organization_id", "id");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "project_runs_project_version_id_id_key" ON "project_runs"("project_version_id", "id");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "project_runs_user_id_id_key" ON "project_runs"("user_id", "id");
+
+-- CreateIndex
+CREATE INDEX "project_day_credits_project_run_id_idx" ON "project_day_credits"("project_run_id");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "project_day_credits_one_extension_key" ON "project_day_credits"("project_run_id") WHERE (reason = 'STUDENT_EXTENSION');
+
+-- CreateIndex
+CREATE UNIQUE INDEX "project_day_credits_wait_once_key" ON "project_day_credits"("project_run_id", "reason", "from_day") WHERE (taken_back_at IS NULL AND from_day IS NOT NULL);
+
+-- CreateIndex
+CREATE UNIQUE INDEX "project_day_credits_time_to_fix_once_key" ON "project_day_credits"("project_review_id") WHERE (reason = 'TIME_TO_FIX');
 
 -- CreateIndex
 CREATE INDEX "mentor_assignments_mentor_profile_id_unassigned_at_idx" ON "mentor_assignments"("mentor_profile_id", "unassigned_at");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "mentor_assignments_project_instance_id_id_key" ON "mentor_assignments"("project_instance_id", "id");
+CREATE UNIQUE INDEX "mentor_assignments_project_run_id_id_key" ON "mentor_assignments"("project_run_id", "id");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "mentor_assignments_one_active_primary_key" ON "mentor_assignments"("project_instance_id") WHERE (role = 'PRIMARY' AND unassigned_at IS NULL);
+CREATE UNIQUE INDEX "mentor_assignments_one_active_primary_key" ON "mentor_assignments"("project_run_id") WHERE (role = 'PRIMARY' AND unassigned_at IS NULL);
 
 -- CreateIndex
-CREATE INDEX "milestone_submissions_status_idx" ON "milestone_submissions"("status");
+CREATE INDEX "step_submissions_status_idx" ON "step_submissions"("status");
 
 -- CreateIndex
-CREATE INDEX "milestone_submissions_milestone_id_idx" ON "milestone_submissions"("milestone_id");
+CREATE INDEX "step_submissions_project_step_id_idx" ON "step_submissions"("project_step_id");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "milestone_submissions_project_instance_id_milestone_id_atte_key" ON "milestone_submissions"("project_instance_id", "milestone_id", "attempt_no");
+CREATE UNIQUE INDEX "step_submissions_project_run_id_project_step_id_attempt_no_key" ON "step_submissions"("project_run_id", "project_step_id", "attempt_no");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "milestone_submissions_project_instance_id_id_key" ON "milestone_submissions"("project_instance_id", "id");
+CREATE UNIQUE INDEX "step_submissions_project_run_id_id_key" ON "step_submissions"("project_run_id", "id");
 
 -- CreateIndex
 CREATE INDEX "rubric_criteria_rubric_id_position_idx" ON "rubric_criteria"("rubric_id", "position");
@@ -2219,16 +2607,13 @@ CREATE INDEX "rubric_criteria_rubric_id_position_idx" ON "rubric_criteria"("rubr
 CREATE UNIQUE INDEX "rubric_levels_criterion_id_position_key" ON "rubric_levels"("criterion_id", "position");
 
 -- CreateIndex
-CREATE INDEX "project_reviews_project_instance_id_kind_idx" ON "project_reviews"("project_instance_id", "kind");
-
--- CreateIndex
-CREATE INDEX "project_reviews_status_turnaround_target_at_idx" ON "project_reviews"("status", "turnaround_target_at");
+CREATE INDEX "project_reviews_status_due_at_idx" ON "project_reviews"("status", "due_at");
 
 -- CreateIndex
 CREATE INDEX "project_reviews_reviewer_id_idx" ON "project_reviews"("reviewer_id");
 
 -- CreateIndex
-CREATE INDEX "project_reviews_milestone_submission_id_idx" ON "project_reviews"("milestone_submission_id");
+CREATE INDEX "project_reviews_step_submission_id_idx" ON "project_reviews"("step_submission_id");
 
 -- CreateIndex
 CREATE INDEX "project_reviews_mentor_assignment_id_idx" ON "project_reviews"("mentor_assignment_id");
@@ -2237,16 +2622,31 @@ CREATE INDEX "project_reviews_mentor_assignment_id_idx" ON "project_reviews"("me
 CREATE INDEX "project_reviews_live_session_id_idx" ON "project_reviews"("live_session_id");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "project_reviews_one_original_verdict_key" ON "project_reviews"("project_instance_id", "kind") WHERE ((kind = 'MENTOR_FINAL' OR kind = 'DEFENSE') AND status = 'COMPLETED' AND supersedes_review_id IS NULL AND second_mark_of_id IS NULL);
+CREATE UNIQUE INDEX "project_reviews_project_run_id_id_key" ON "project_reviews"("project_run_id", "id");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "project_reviews_project_instance_id_kind_id_key" ON "project_reviews"("project_instance_id", "kind", "id");
+CREATE UNIQUE INDEX "project_reviews_one_original_verdict_key" ON "project_reviews"("project_run_id", "kind") WHERE ((kind = 'MENTOR_FINAL' OR kind = 'DEFENSE') AND status = 'COMPLETED' AND supersedes_review_id IS NULL AND second_mark_of_id IS NULL);
 
 -- CreateIndex
-CREATE UNIQUE INDEX "project_reviews_superseded_once_key" ON "project_reviews"("project_instance_id", "kind", "supersedes_review_id");
+CREATE UNIQUE INDEX "project_reviews_project_run_id_kind_id_key" ON "project_reviews"("project_run_id", "kind", "id");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "project_reviews_second_marked_once_key" ON "project_reviews"("project_instance_id", "kind", "second_mark_of_id");
+CREATE UNIQUE INDEX "project_reviews_superseded_once_key" ON "project_reviews"("project_run_id", "kind", "supersedes_review_id");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "project_reviews_second_marked_once_key" ON "project_reviews"("project_run_id", "kind", "second_mark_of_id");
+
+-- CreateIndex
+CREATE INDEX "reviewed_submissions_step_submission_id_idx" ON "reviewed_submissions"("step_submission_id");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "verdict_appeals_project_review_id_key" ON "verdict_appeals"("project_review_id");
+
+-- CreateIndex
+CREATE INDEX "verdict_appeals_status_created_at_idx" ON "verdict_appeals"("status", "created_at");
+
+-- CreateIndex
+CREATE INDEX "verdict_appeals_decided_by_id_idx" ON "verdict_appeals"("decided_by_id");
 
 -- CreateIndex
 CREATE UNIQUE INDEX "rubric_scores_project_review_id_rubric_criterion_id_key" ON "rubric_scores"("project_review_id", "rubric_criterion_id");
@@ -2258,22 +2658,16 @@ CREATE UNIQUE INDEX "mentor_profiles_user_id_key" ON "mentor_profiles"("user_id"
 CREATE INDEX "mentor_profiles_status_level_idx" ON "mentor_profiles"("status", "level");
 
 -- CreateIndex
-CREATE INDEX "prices_item_type_currency_region_active_idx" ON "prices"("item_type", "currency", "region", "active");
-
--- CreateIndex
-CREATE INDEX "prices_course_id_idx" ON "prices"("course_id");
-
--- CreateIndex
 CREATE INDEX "prices_cohort_id_idx" ON "prices"("cohort_id");
 
 -- CreateIndex
-CREATE INDEX "prices_project_id_idx" ON "prices"("project_id");
+CREATE UNIQUE INDEX "prices_one_active_key" ON "prices"("product_id", "cohort_id", "currency", "region", "interval", "mentor_level") WHERE (active);
 
 -- CreateIndex
-CREATE INDEX "prices_plan_id_idx" ON "prices"("plan_id");
+CREATE UNIQUE INDEX "prices_product_id_id_key" ON "prices"("product_id", "id");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "prices_one_active_key" ON "prices"("course_id", "cohort_id", "project_id", "plan_id", "currency", "region", "interval", "mentor_level") WHERE (active);
+CREATE INDEX "price_periods_price_id_started_at_idx" ON "price_periods"("price_id", "started_at");
 
 -- CreateIndex
 CREATE INDEX "carts_user_id_status_idx" ON "carts"("user_id", "status");
@@ -2288,16 +2682,10 @@ CREATE UNIQUE INDEX "carts_one_active_per_user_key" ON "carts"("user_id") WHERE 
 CREATE INDEX "cart_items_cart_id_idx" ON "cart_items"("cart_id");
 
 -- CreateIndex
-CREATE INDEX "cart_items_course_id_idx" ON "cart_items"("course_id");
-
--- CreateIndex
 CREATE INDEX "cart_items_cohort_id_idx" ON "cart_items"("cohort_id");
 
 -- CreateIndex
-CREATE INDEX "cart_items_project_id_idx" ON "cart_items"("project_id");
-
--- CreateIndex
-CREATE INDEX "cart_items_plan_id_idx" ON "cart_items"("plan_id");
+CREATE INDEX "cart_items_product_id_idx" ON "cart_items"("product_id");
 
 -- CreateIndex
 CREATE INDEX "coupons_organization_id_active_idx" ON "coupons"("organization_id", "active");
@@ -2309,13 +2697,7 @@ CREATE INDEX "coupons_campaign_idx" ON "coupons"("campaign");
 CREATE INDEX "coupon_scope_items_coupon_id_idx" ON "coupon_scope_items"("coupon_id");
 
 -- CreateIndex
-CREATE INDEX "coupon_scope_items_course_id_idx" ON "coupon_scope_items"("course_id");
-
--- CreateIndex
-CREATE INDEX "coupon_scope_items_project_id_idx" ON "coupon_scope_items"("project_id");
-
--- CreateIndex
-CREATE INDEX "coupon_scope_items_plan_id_idx" ON "coupon_scope_items"("plan_id");
+CREATE INDEX "coupon_scope_items_product_id_idx" ON "coupon_scope_items"("product_id");
 
 -- CreateIndex
 CREATE INDEX "coupon_scope_items_organization_id_idx" ON "coupon_scope_items"("organization_id");
@@ -2342,19 +2724,19 @@ CREATE INDEX "orders_status_created_at_idx" ON "orders"("status", "created_at");
 CREATE INDEX "orders_status_expires_at_idx" ON "orders"("status", "expires_at");
 
 -- CreateIndex
+CREATE UNIQUE INDEX "orders_user_id_request_key_key" ON "orders"("user_id", "request_key");
+
+-- CreateIndex
 CREATE INDEX "order_items_order_id_idx" ON "order_items"("order_id");
 
 -- CreateIndex
 CREATE INDEX "order_items_seller_organization_id_created_at_idx" ON "order_items"("seller_organization_id", "created_at");
 
 -- CreateIndex
-CREATE INDEX "order_items_course_id_idx" ON "order_items"("course_id");
-
--- CreateIndex
 CREATE INDEX "order_items_cohort_id_idx" ON "order_items"("cohort_id");
 
 -- CreateIndex
-CREATE INDEX "order_items_project_id_idx" ON "order_items"("project_id");
+CREATE INDEX "order_items_product_id_idx" ON "order_items"("product_id");
 
 -- CreateIndex
 CREATE INDEX "order_items_fulfillment_status_idx" ON "order_items"("fulfillment_status");
@@ -2366,10 +2748,16 @@ CREATE INDEX "payments_order_id_idx" ON "payments"("order_id");
 CREATE INDEX "payments_subscription_id_idx" ON "payments"("subscription_id");
 
 -- CreateIndex
-CREATE INDEX "payments_org_license_id_idx" ON "payments"("org_license_id");
+CREATE INDEX "payments_license_id_idx" ON "payments"("license_id");
 
 -- CreateIndex
 CREATE INDEX "payments_status_created_at_idx" ON "payments"("status", "created_at");
+
+-- CreateIndex
+CREATE INDEX "payments_captured_at_idx" ON "payments"("captured_at");
+
+-- CreateIndex
+CREATE INDEX "payments_reversed_by_id_idx" ON "payments"("reversed_by_id");
 
 -- CreateIndex
 CREATE UNIQUE INDEX "payments_provider_provider_payment_ref_key" ON "payments"("provider", "provider_payment_ref");
@@ -2393,7 +2781,28 @@ CREATE INDEX "refunds_status_created_at_idx" ON "refunds"("status", "created_at"
 CREATE UNIQUE INDEX "refunds_open_per_order_item_key" ON "refunds"("order_item_id") WHERE (order_item_id IS NOT NULL AND (status = 'REQUESTED' OR status = 'APPROVED' OR status = 'PROCESSING' OR status = 'PROCESSED'));
 
 -- CreateIndex
-CREATE UNIQUE INDEX "subscription_plans_code_key" ON "subscription_plans"("code");
+CREATE UNIQUE INDEX "external_refunds_provider_refund_ref_key" ON "external_refunds"("provider_refund_ref");
+
+-- CreateIndex
+CREATE INDEX "external_refunds_payment_id_idx" ON "external_refunds"("payment_id");
+
+-- CreateIndex
+CREATE INDEX "external_refunds_recorded_by_id_idx" ON "external_refunds"("recorded_by_id");
+
+-- CreateIndex
+CREATE INDEX "payment_disputes_payment_id_idx" ON "payment_disputes"("payment_id");
+
+-- CreateIndex
+CREATE INDEX "payment_disputes_status_respond_by_idx" ON "payment_disputes"("status", "respond_by");
+
+-- CreateIndex
+CREATE INDEX "payment_disputes_staff_decided_by_id_idx" ON "payment_disputes"("staff_decided_by_id");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "payment_disputes_provider_provider_dispute_ref_key" ON "payment_disputes"("provider", "provider_dispute_ref");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "subscription_plans_id_product_type_key" ON "subscription_plans"("id", "product_type");
 
 -- CreateIndex
 CREATE UNIQUE INDEX "plan_provider_refs_plan_id_provider_mode_interval_currency_key" ON "plan_provider_refs"("plan_id", "provider", "mode", "interval", "currency");
@@ -2417,6 +2826,12 @@ CREATE UNIQUE INDEX "subscriptions_one_live_per_user_key" ON "subscriptions"("us
 CREATE UNIQUE INDEX "subscription_credits_subscription_id_credit_type_period_sta_key" ON "subscription_credits"("subscription_id", "credit_type", "period_start");
 
 -- CreateIndex
+CREATE UNIQUE INDEX "invoices_refund_id_key" ON "invoices"("refund_id");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "invoices_dispute_id_key" ON "invoices"("dispute_id");
+
+-- CreateIndex
 CREATE UNIQUE INDEX "invoices_number_key" ON "invoices"("number");
 
 -- CreateIndex
@@ -2429,10 +2844,7 @@ CREATE INDEX "invoices_order_id_idx" ON "invoices"("order_id");
 CREATE INDEX "invoices_subscription_id_idx" ON "invoices"("subscription_id");
 
 -- CreateIndex
-CREATE INDEX "invoices_org_license_id_idx" ON "invoices"("org_license_id");
-
--- CreateIndex
-CREATE INDEX "invoices_pdf_asset_id_idx" ON "invoices"("pdf_asset_id");
+CREATE INDEX "invoices_license_id_idx" ON "invoices"("license_id");
 
 -- CreateIndex
 CREATE INDEX "invoices_corrects_invoice_id_idx" ON "invoices"("corrects_invoice_id");
@@ -2444,13 +2856,25 @@ CREATE UNIQUE INDEX "invoices_one_per_payment_key" ON "invoices"("payment_id") W
 CREATE UNIQUE INDEX "invoices_one_per_order_key" ON "invoices"("order_id") WHERE (order_id IS NOT NULL AND (kind = 'INVOICE' OR kind = 'TAX_INVOICE'));
 
 -- CreateIndex
-CREATE UNIQUE INDEX "invoices_credit_per_refund_key" ON "invoices"("refund_id") WHERE (kind = 'CREDIT_NOTE');
+CREATE UNIQUE INDEX "invoices_credit_per_reversal_key" ON "invoices"("payment_id") WHERE (is_reversal);
 
 -- CreateIndex
 CREATE UNIQUE INDEX "invoice_lines_invoice_id_position_key" ON "invoice_lines"("invoice_id", "position");
 
 -- CreateIndex
 CREATE UNIQUE INDEX "invoice_series_series_financial_year_key" ON "invoice_series"("series", "financial_year");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "proformas_replaces_id_key" ON "proformas"("replaces_id");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "proformas_number_key" ON "proformas"("number");
+
+-- CreateIndex
+CREATE INDEX "proformas_organization_id_license_id_idx" ON "proformas"("organization_id", "license_id");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "proformas_one_open_per_license_key" ON "proformas"("license_id") WHERE (cancelled_at IS NULL);
 
 -- CreateIndex
 CREATE INDEX "ledger_accounts_owner_kind_kind_currency_idx" ON "ledger_accounts"("owner_kind", "kind", "currency");
@@ -2483,6 +2907,9 @@ CREATE UNIQUE INDEX "ledger_accounts_user_key" ON "ledger_accounts"("user_id", "
 CREATE UNIQUE INDEX "ledger_transactions_idempotency_key_key" ON "ledger_transactions"("idempotency_key");
 
 -- CreateIndex
+CREATE UNIQUE INDEX "ledger_transactions_pool_redemption_id_key" ON "ledger_transactions"("pool_redemption_id");
+
+-- CreateIndex
 CREATE INDEX "ledger_transactions_kind_posted_at_idx" ON "ledger_transactions"("kind", "posted_at");
 
 -- CreateIndex
@@ -2490,6 +2917,9 @@ CREATE INDEX "ledger_transactions_order_item_id_idx" ON "ledger_transactions"("o
 
 -- CreateIndex
 CREATE INDEX "ledger_transactions_refund_id_idx" ON "ledger_transactions"("refund_id");
+
+-- CreateIndex
+CREATE INDEX "ledger_transactions_dispute_id_idx" ON "ledger_transactions"("dispute_id");
 
 -- CreateIndex
 CREATE INDEX "ledger_transactions_payout_id_idx" ON "ledger_transactions"("payout_id");
@@ -2501,7 +2931,7 @@ CREATE INDEX "ledger_transactions_payment_id_idx" ON "ledger_transactions"("paym
 CREATE INDEX "ledger_transactions_subscription_id_idx" ON "ledger_transactions"("subscription_id");
 
 -- CreateIndex
-CREATE INDEX "ledger_transactions_project_instance_id_idx" ON "ledger_transactions"("project_instance_id");
+CREATE INDEX "ledger_transactions_project_run_id_idx" ON "ledger_transactions"("project_run_id");
 
 -- CreateIndex
 CREATE UNIQUE INDEX "ledger_transactions_one_mentor_fee_per_review_key" ON "ledger_transactions"("project_review_id") WHERE (kind = 'MENTOR_FEE');
@@ -2513,16 +2943,25 @@ CREATE INDEX "ledger_entries_account_id_created_at_idx" ON "ledger_entries"("acc
 CREATE INDEX "ledger_entries_transaction_id_idx" ON "ledger_entries"("transaction_id");
 
 -- CreateIndex
+CREATE UNIQUE INDEX "ledger_entries_id_account_id_key" ON "ledger_entries"("id", "account_id");
+
+-- CreateIndex
 CREATE INDEX "payouts_account_id_status_idx" ON "payouts"("account_id", "status");
 
 -- CreateIndex
 CREATE INDEX "payouts_status_created_at_idx" ON "payouts"("status", "created_at");
 
 -- CreateIndex
-CREATE INDEX "payouts_statement_asset_id_idx" ON "payouts"("statement_asset_id");
+CREATE UNIQUE INDEX "payouts_id_account_id_key" ON "payouts"("id", "account_id");
 
 -- CreateIndex
 CREATE UNIQUE INDEX "payouts_account_id_provider_ref_key" ON "payouts"("account_id", "provider_ref");
+
+-- CreateIndex
+CREATE INDEX "payout_items_payout_id_idx" ON "payout_items"("payout_id");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "payout_items_one_live_per_entry_key" ON "payout_items"("ledger_entry_id") WHERE (released_at IS NULL);
 
 -- CreateIndex
 CREATE UNIQUE INDEX "programs_organization_id_slug_key" ON "programs"("organization_id", "slug");
@@ -2534,37 +2973,49 @@ CREATE UNIQUE INDEX "programs_organization_id_id_key" ON "programs"("organizatio
 CREATE INDEX "program_items_program_id_position_idx" ON "program_items"("program_id", "position");
 
 -- CreateIndex
-CREATE INDEX "program_cohorts_program_id_status_idx" ON "program_cohorts"("program_id", "status");
+CREATE INDEX "program_items_product_id_idx" ON "program_items"("product_id");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "program_cohorts_organization_id_id_key" ON "program_cohorts"("organization_id", "id");
+CREATE INDEX "program_groups_program_id_status_idx" ON "program_groups"("program_id", "status");
 
 -- CreateIndex
-CREATE INDEX "org_licenses_organization_id_status_idx" ON "org_licenses"("organization_id", "status");
+CREATE UNIQUE INDEX "program_groups_organization_id_id_key" ON "program_groups"("organization_id", "id");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "org_licenses_organization_id_id_key" ON "org_licenses"("organization_id", "id");
+CREATE INDEX "licenses_organization_id_status_idx" ON "licenses"("organization_id", "status");
+
+-- CreateIndex
+CREATE INDEX "licenses_status_ends_at_idx" ON "licenses"("status", "ends_at");
+
+-- CreateIndex
+CREATE INDEX "licenses_organization_id_program_id_idx" ON "licenses"("organization_id", "program_id");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "licenses_organization_id_id_key" ON "licenses"("organization_id", "id");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "licenses_one_running_trial_key" ON "licenses"("organization_id") WHERE (basis = 'TRIAL' AND status = 'ACTIVE');
 
 -- CreateIndex
 CREATE UNIQUE INDEX "license_scope_items_license_id_course_id_key" ON "license_scope_items"("license_id", "course_id");
 
 -- CreateIndex
-CREATE INDEX "license_consumptions_license_id_created_at_idx" ON "license_consumptions"("license_id", "created_at");
+CREATE INDEX "pool_redemptions_product_id_idx" ON "pool_redemptions"("product_id");
 
 -- CreateIndex
-CREATE INDEX "license_consumptions_user_id_idx" ON "license_consumptions"("user_id");
+CREATE INDEX "pool_redemptions_license_id_created_at_idx" ON "pool_redemptions"("license_id", "created_at");
 
 -- CreateIndex
-CREATE INDEX "license_consumptions_enrollment_id_idx" ON "license_consumptions"("enrollment_id");
+CREATE INDEX "pool_redemptions_user_id_idx" ON "pool_redemptions"("user_id");
 
 -- CreateIndex
-CREATE INDEX "license_consumptions_project_instance_id_idx" ON "license_consumptions"("project_instance_id");
+CREATE INDEX "pool_redemptions_enrollment_id_idx" ON "pool_redemptions"("enrollment_id");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "license_consumptions_license_id_user_id_course_id_key" ON "license_consumptions"("license_id", "user_id", "course_id");
+CREATE INDEX "pool_redemptions_project_run_id_idx" ON "pool_redemptions"("project_run_id");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "license_consumptions_license_id_user_id_project_id_key" ON "license_consumptions"("license_id", "user_id", "project_id");
+CREATE UNIQUE INDEX "pool_redemptions_license_id_user_id_product_id_key" ON "pool_redemptions"("license_id", "user_id", "product_id");
 
 -- CreateIndex
 CREATE INDEX "license_seats_license_id_status_idx" ON "license_seats"("license_id", "status");
@@ -2573,16 +3024,22 @@ CREATE INDEX "license_seats_license_id_status_idx" ON "license_seats"("license_i
 CREATE INDEX "license_seats_user_id_idx" ON "license_seats"("user_id");
 
 -- CreateIndex
+CREATE INDEX "license_seats_invite_email_idx" ON "license_seats"("invite_email");
+
+-- CreateIndex
 CREATE UNIQUE INDEX "license_seats_license_id_user_id_key" ON "license_seats"("license_id", "user_id");
 
 -- CreateIndex
-CREATE INDEX "program_enrollments_user_id_idx" ON "program_enrollments"("user_id");
+CREATE UNIQUE INDEX "license_seats_invited_email_key" ON "license_seats"("license_id", "invite_email") WHERE (user_id IS NULL AND invite_email IS NOT NULL);
+
+-- CreateIndex
+CREATE INDEX "program_enrollments_organization_id_idx" ON "program_enrollments"("organization_id");
 
 -- CreateIndex
 CREATE INDEX "program_enrollments_license_seat_id_idx" ON "program_enrollments"("license_seat_id");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "program_enrollments_program_cohort_id_user_id_key" ON "program_enrollments"("program_cohort_id", "user_id");
+CREATE UNIQUE INDEX "program_enrollments_program_group_id_user_id_key" ON "program_enrollments"("program_group_id", "user_id");
 
 -- CreateIndex
 CREATE UNIQUE INDEX "program_enrollments_user_id_id_key" ON "program_enrollments"("user_id", "id");
@@ -2606,19 +3063,16 @@ CREATE INDEX "credentials_enrollment_id_idx" ON "credentials"("enrollment_id");
 CREATE INDEX "credentials_course_id_idx" ON "credentials"("course_id");
 
 -- CreateIndex
-CREATE INDEX "credentials_project_instance_id_idx" ON "credentials"("project_instance_id");
+CREATE INDEX "credentials_project_run_id_idx" ON "credentials"("project_run_id");
 
 -- CreateIndex
 CREATE INDEX "credentials_program_enrollment_id_idx" ON "credentials"("program_enrollment_id");
 
 -- CreateIndex
-CREATE INDEX "credentials_pdf_asset_id_idx" ON "credentials"("pdf_asset_id");
-
--- CreateIndex
 CREATE UNIQUE INDEX "credentials_one_per_course_key" ON "credentials"("user_id", "course_id") WHERE (kind = 'COURSE' AND revoked_at IS NULL);
 
 -- CreateIndex
-CREATE UNIQUE INDEX "credentials_one_per_project_instance_key" ON "credentials"("project_instance_id") WHERE (kind = 'PROJECT' AND revoked_at IS NULL);
+CREATE UNIQUE INDEX "credentials_one_per_project_run_key" ON "credentials"("project_run_id") WHERE (kind = 'PROJECT' AND revoked_at IS NULL);
 
 -- CreateIndex
 CREATE UNIQUE INDEX "credentials_one_per_program_enrollment_key" ON "credentials"("program_enrollment_id") WHERE (kind = 'PROGRAM' AND revoked_at IS NULL);
@@ -2628,15 +3082,6 @@ CREATE UNIQUE INDEX "portfolio_profiles_user_id_key" ON "portfolio_profiles"("us
 
 -- CreateIndex
 CREATE UNIQUE INDEX "portfolio_profiles_slug_key" ON "portfolio_profiles"("slug");
-
--- CreateIndex
-CREATE UNIQUE INDEX "portfolio_links_portfolio_profile_id_position_key" ON "portfolio_links"("portfolio_profile_id", "position");
-
--- CreateIndex
-CREATE UNIQUE INDEX "portfolio_featured_items_portfolio_profile_id_position_key" ON "portfolio_featured_items"("portfolio_profile_id", "position");
-
--- CreateIndex
-CREATE UNIQUE INDEX "discussion_threads_accepted_post_id_key" ON "discussion_threads"("accepted_post_id");
 
 -- CreateIndex
 CREATE INDEX "discussion_threads_course_id_last_activity_at_idx" ON "discussion_threads"("course_id", "last_activity_at");
@@ -2651,7 +3096,7 @@ CREATE INDEX "discussion_threads_lesson_id_idx" ON "discussion_threads"("lesson_
 CREATE INDEX "discussion_threads_project_id_idx" ON "discussion_threads"("project_id");
 
 -- CreateIndex
-CREATE INDEX "discussion_threads_project_instance_id_idx" ON "discussion_threads"("project_instance_id");
+CREATE INDEX "discussion_threads_project_run_id_idx" ON "discussion_threads"("project_run_id");
 
 -- CreateIndex
 CREATE INDEX "discussion_threads_organization_id_last_activity_at_idx" ON "discussion_threads"("organization_id", "last_activity_at");
@@ -2660,10 +3105,58 @@ CREATE INDEX "discussion_threads_organization_id_last_activity_at_idx" ON "discu
 CREATE INDEX "discussion_threads_author_id_idx" ON "discussion_threads"("author_id");
 
 -- CreateIndex
+CREATE UNIQUE INDEX "discussion_threads_id_accepted_post_id_key" ON "discussion_threads"("id", "accepted_post_id");
+
+-- CreateIndex
 CREATE INDEX "discussion_posts_thread_id_created_at_idx" ON "discussion_posts"("thread_id", "created_at");
 
 -- CreateIndex
 CREATE INDEX "discussion_posts_author_id_idx" ON "discussion_posts"("author_id");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "discussion_posts_thread_id_id_key" ON "discussion_posts"("thread_id", "id");
+
+-- CreateIndex
+CREATE INDEX "chats_closed_at_idx" ON "chats"("closed_at");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "chats_organization_id_project_run_id_key" ON "chats"("organization_id", "project_run_id");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "chats_organization_id_cohort_id_key" ON "chats"("organization_id", "cohort_id");
+
+-- CreateIndex
+CREATE INDEX "chat_members_user_id_idx" ON "chat_members"("user_id");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "chat_members_chat_id_user_id_key" ON "chat_members"("chat_id", "user_id");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "chat_messages_provider_ref_key" ON "chat_messages"("provider_ref");
+
+-- CreateIndex
+CREATE INDEX "chat_messages_chat_id_sent_at_idx" ON "chat_messages"("chat_id", "sent_at");
+
+-- CreateIndex
+CREATE INDEX "chat_messages_author_id_idx" ON "chat_messages"("author_id");
+
+-- CreateIndex
+CREATE INDEX "chat_reports_chat_id_idx" ON "chat_reports"("chat_id");
+
+-- CreateIndex
+CREATE INDEX "chat_reports_closed_at_created_at_idx" ON "chat_reports"("closed_at", "created_at");
+
+-- CreateIndex
+CREATE INDEX "chat_reports_reporter_id_idx" ON "chat_reports"("reporter_id");
+
+-- CreateIndex
+CREATE INDEX "chat_reports_closed_by_id_idx" ON "chat_reports"("closed_by_id");
+
+-- CreateIndex
+CREATE INDEX "chat_blocks_blocked_id_idx" ON "chat_blocks"("blocked_id");
+
+-- CreateIndex
+CREATE INDEX "chat_accounts_last_connected_at_idx" ON "chat_accounts"("last_connected_at");
 
 -- CreateIndex
 CREATE INDEX "media_assets_organization_id_kind_idx" ON "media_assets"("organization_id", "kind");
@@ -2672,10 +3165,16 @@ CREATE INDEX "media_assets_organization_id_kind_idx" ON "media_assets"("organiza
 CREATE INDEX "media_assets_uploaded_by_id_idx" ON "media_assets"("uploaded_by_id");
 
 -- CreateIndex
-CREATE INDEX "video_assets_organization_id_status_idx" ON "video_assets"("organization_id", "status");
+CREATE UNIQUE INDEX "media_assets_organization_id_id_key" ON "media_assets"("organization_id", "id");
 
 -- CreateIndex
-CREATE INDEX "video_assets_source_asset_id_idx" ON "video_assets"("source_asset_id");
+CREATE UNIQUE INDEX "video_assets_target_lesson_id_key" ON "video_assets"("target_lesson_id");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "video_assets_target_live_session_id_key" ON "video_assets"("target_live_session_id");
+
+-- CreateIndex
+CREATE INDEX "video_assets_organization_id_status_idx" ON "video_assets"("organization_id", "status");
 
 -- CreateIndex
 CREATE UNIQUE INDEX "video_assets_provider_provider_video_ref_key" ON "video_assets"("provider", "provider_video_ref");
@@ -2690,7 +3189,85 @@ CREATE INDEX "webhook_events_provider_status_received_at_idx" ON "webhook_events
 CREATE UNIQUE INDEX "webhook_events_provider_event_ref_key" ON "webhook_events"("provider", "event_ref");
 
 -- CreateIndex
-CREATE INDEX "notifications_user_id_read_at_created_at_idx" ON "notifications"("user_id", "read_at", "created_at");
+CREATE INDEX "outbox_emails_status_next_attempt_at_idx" ON "outbox_emails"("status", "next_attempt_at");
+
+-- CreateIndex
+CREATE INDEX "outbox_emails_last_attempt_at_idx" ON "outbox_emails"("last_attempt_at");
+
+-- CreateIndex
+CREATE INDEX "outbox_emails_user_id_idx" ON "outbox_emails"("user_id");
+
+-- CreateIndex
+CREATE INDEX "outbox_emails_invitation_id_idx" ON "outbox_emails"("invitation_id");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "outbox_emails_kind_about_id_about_at_user_id_key" ON "outbox_emails"("kind", "about_id", "about_at", "user_id");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "outbox_emails_kind_about_at_invitation_id_key" ON "outbox_emails"("kind", "about_at", "invitation_id");
+
+-- CreateIndex
+CREATE INDEX "notifications_user_id_created_at_idx" ON "notifications"("user_id", "created_at" DESC);
+
+-- CreateIndex
+CREATE UNIQUE INDEX "notifications_user_id_dedupe_key_key" ON "notifications"("user_id", "dedupe_key");
+
+-- CreateIndex
+CREATE INDEX "content_decisions_course_id_created_at_idx" ON "content_decisions"("course_id", "created_at");
+
+-- CreateIndex
+CREATE INDEX "content_decisions_project_id_created_at_idx" ON "content_decisions"("project_id", "created_at");
+
+-- CreateIndex
+CREATE INDEX "content_decisions_organization_id_idx" ON "content_decisions"("organization_id");
+
+-- CreateIndex
+CREATE INDEX "content_decisions_decided_by_id_idx" ON "content_decisions"("decided_by_id");
+
+-- CreateIndex
+CREATE INDEX "content_changes_organization_id_idx" ON "content_changes"("organization_id");
+
+-- CreateIndex
+CREATE INDEX "content_changes_course_id_idx" ON "content_changes"("course_id");
+
+-- CreateIndex
+CREATE INDEX "content_changes_project_id_idx" ON "content_changes"("project_id");
+
+-- CreateIndex
+CREATE INDEX "content_changes_last_changed_by_id_idx" ON "content_changes"("last_changed_by_id");
+
+-- CreateIndex
+CREATE INDEX "content_changes_seen_by_id_idx" ON "content_changes"("seen_by_id");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "content_changes_one_open_per_course_key" ON "content_changes"("course_id") WHERE (seen_at IS NULL);
+
+-- CreateIndex
+CREATE UNIQUE INDEX "content_changes_one_open_per_project_key" ON "content_changes"("project_id") WHERE (seen_at IS NULL);
+
+-- CreateIndex
+CREATE UNIQUE INDEX "content_changes_one_open_per_organization_key" ON "content_changes"("organization_id") WHERE (course_id IS NULL AND project_id IS NULL AND seen_at IS NULL);
+
+-- CreateIndex
+CREATE UNIQUE INDEX "complaints_number_key" ON "complaints"("number");
+
+-- CreateIndex
+CREATE INDEX "complaints_status_resolve_by_idx" ON "complaints"("status", "resolve_by");
+
+-- CreateIndex
+CREATE INDEX "complaints_email_created_at_idx" ON "complaints"("email", "created_at");
+
+-- CreateIndex
+CREATE INDEX "complaints_copy_claimed_at_idx" ON "complaints"("copy_claimed_at");
+
+-- CreateIndex
+CREATE INDEX "complaints_urgent_claimed_at_idx" ON "complaints"("urgent_claimed_at");
+
+-- CreateIndex
+CREATE INDEX "complaints_user_id_idx" ON "complaints"("user_id");
+
+-- CreateIndex
+CREATE INDEX "complaints_closed_by_id_idx" ON "complaints"("closed_by_id");
 
 -- CreateIndex
 CREATE INDEX "audit_logs_entity_type_entity_id_idx" ON "audit_logs"("entity_type", "entity_id");
@@ -2699,7 +3276,7 @@ CREATE INDEX "audit_logs_entity_type_entity_id_idx" ON "audit_logs"("entity_type
 CREATE INDEX "audit_logs_organization_id_created_at_idx" ON "audit_logs"("organization_id", "created_at");
 
 -- CreateIndex
-CREATE INDEX "audit_logs_actor_user_id_created_at_idx" ON "audit_logs"("actor_user_id", "created_at");
+CREATE INDEX "audit_logs_actor_id_created_at_idx" ON "audit_logs"("actor_id", "created_at");
 
 -- CreateIndex
 CREATE INDEX "audit_log_changes_audit_log_id_idx" ON "audit_log_changes"("audit_log_id");
@@ -2715,6 +3292,9 @@ CREATE UNIQUE INDEX "notice_versions_purpose_id_key" ON "notice_versions"("purpo
 
 -- CreateIndex
 CREATE INDEX "consent_records_user_id_purpose_live_session_id_recorded_at_idx" ON "consent_records"("user_id", "purpose", "live_session_id", "recorded_at");
+
+-- CreateIndex
+CREATE INDEX "consent_records_organization_id_idx" ON "consent_records"("organization_id");
 
 -- CreateIndex
 CREATE INDEX "consent_records_notice_version_id_idx" ON "consent_records"("notice_version_id");
@@ -2733,12 +3313,6 @@ ALTER TABLE "accounts" ADD CONSTRAINT "accounts_user_id_fkey" FOREIGN KEY ("user
 
 -- AddForeignKey
 ALTER TABLE "two_factors" ADD CONSTRAINT "two_factors_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE CASCADE;
-
--- AddForeignKey
-ALTER TABLE "organizations" ADD CONSTRAINT "organizations_logo_asset_id_fkey" FOREIGN KEY ("logo_asset_id") REFERENCES "media_assets"("id") ON DELETE SET NULL ON UPDATE CASCADE;
-
--- AddForeignKey
-ALTER TABLE "organizations" ADD CONSTRAINT "organizations_banner_asset_id_fkey" FOREIGN KEY ("banner_asset_id") REFERENCES "media_assets"("id") ON DELETE SET NULL ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "organizations" ADD CONSTRAINT "organizations_approved_by_id_fkey" FOREIGN KEY ("approved_by_id") REFERENCES "users"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
@@ -2762,22 +3336,37 @@ ALTER TABLE "invitations" ADD CONSTRAINT "invitations_inviter_id_fkey" FOREIGN K
 ALTER TABLE "invitations" ADD CONSTRAINT "invitations_accepted_by_id_fkey" FOREIGN KEY ("accepted_by_id") REFERENCES "users"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "categories" ADD CONSTRAINT "categories_parent_id_fkey" FOREIGN KEY ("parent_id") REFERENCES "categories"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "invitations" ADD CONSTRAINT "invitations_moved_to_user_id_fkey" FOREIGN KEY ("moved_to_user_id") REFERENCES "users"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "products" ADD CONSTRAINT "products_organization_id_fkey" FOREIGN KEY ("organization_id") REFERENCES "organizations"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "products" ADD CONSTRAINT "products_created_by_id_fkey" FOREIGN KEY ("created_by_id") REFERENCES "users"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "products" ADD CONSTRAINT "products_category_id_fkey" FOREIGN KEY ("category_id") REFERENCES "categories"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "products" ADD CONSTRAINT "products_organization_id_thumbnail_asset_id_fkey" FOREIGN KEY ("organization_id", "thumbnail_asset_id") REFERENCES "media_assets"("organization_id", "id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "products" ADD CONSTRAINT "products_id_published_version_id_fkey" FOREIGN KEY ("id", "published_version_id") REFERENCES "project_versions"("project_id", "id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "courses" ADD CONSTRAINT "courses_organization_id_fkey" FOREIGN KEY ("organization_id") REFERENCES "organizations"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "courses" ADD CONSTRAINT "courses_created_by_id_fkey" FOREIGN KEY ("created_by_id") REFERENCES "users"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
-
--- AddForeignKey
-ALTER TABLE "courses" ADD CONSTRAINT "courses_category_id_fkey" FOREIGN KEY ("category_id") REFERENCES "categories"("id") ON DELETE SET NULL ON UPDATE CASCADE;
-
--- AddForeignKey
-ALTER TABLE "courses" ADD CONSTRAINT "courses_thumbnail_asset_id_fkey" FOREIGN KEY ("thumbnail_asset_id") REFERENCES "media_assets"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+ALTER TABLE "courses" ADD CONSTRAINT "courses_organization_id_id_product_type_fkey" FOREIGN KEY ("organization_id", "id", "product_type") REFERENCES "products"("organization_id", "id", "type") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "courses" ADD CONSTRAINT "courses_certificate_template_id_fkey" FOREIGN KEY ("certificate_template_id") REFERENCES "certificate_templates"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "course_instructors" ADD CONSTRAINT "course_instructors_organization_id_course_id_fkey" FOREIGN KEY ("organization_id", "course_id") REFERENCES "courses"("organization_id", "id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "course_instructors" ADD CONSTRAINT "course_instructors_organization_id_user_id_fkey" FOREIGN KEY ("organization_id", "user_id") REFERENCES "memberships"("organization_id", "user_id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "course_sections" ADD CONSTRAINT "course_sections_organization_id_fkey" FOREIGN KEY ("organization_id") REFERENCES "organizations"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
@@ -2804,7 +3393,7 @@ ALTER TABLE "lesson_resources" ADD CONSTRAINT "lesson_resources_organization_id_
 ALTER TABLE "lesson_resources" ADD CONSTRAINT "lesson_resources_organization_id_lesson_id_fkey" FOREIGN KEY ("organization_id", "lesson_id") REFERENCES "lessons"("organization_id", "id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "lesson_resources" ADD CONSTRAINT "lesson_resources_media_asset_id_fkey" FOREIGN KEY ("media_asset_id") REFERENCES "media_assets"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "lesson_resources" ADD CONSTRAINT "lesson_resources_organization_id_media_asset_id_fkey" FOREIGN KEY ("organization_id", "media_asset_id") REFERENCES "media_assets"("organization_id", "id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "cohorts" ADD CONSTRAINT "cohorts_organization_id_fkey" FOREIGN KEY ("organization_id") REFERENCES "organizations"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
@@ -2813,13 +3402,13 @@ ALTER TABLE "cohorts" ADD CONSTRAINT "cohorts_organization_id_fkey" FOREIGN KEY 
 ALTER TABLE "cohorts" ADD CONSTRAINT "cohorts_organization_id_course_id_fkey" FOREIGN KEY ("organization_id", "course_id") REFERENCES "courses"("organization_id", "id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "enrollments" ADD CONSTRAINT "enrollments_organization_id_fkey" FOREIGN KEY ("organization_id") REFERENCES "organizations"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "enrollments" ADD CONSTRAINT "enrollments_seller_organization_id_fkey" FOREIGN KEY ("seller_organization_id") REFERENCES "organizations"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "enrollments" ADD CONSTRAINT "enrollments_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "users"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "enrollments" ADD CONSTRAINT "enrollments_organization_id_course_id_fkey" FOREIGN KEY ("organization_id", "course_id") REFERENCES "courses"("organization_id", "id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "enrollments" ADD CONSTRAINT "enrollments_seller_organization_id_course_id_fkey" FOREIGN KEY ("seller_organization_id", "course_id") REFERENCES "courses"("organization_id", "id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "enrollments" ADD CONSTRAINT "enrollments_course_id_cohort_id_fkey" FOREIGN KEY ("course_id", "cohort_id") REFERENCES "cohorts"("course_id", "id") ON DELETE RESTRICT ON UPDATE CASCADE;
@@ -2834,7 +3423,7 @@ ALTER TABLE "enrollment_grants" ADD CONSTRAINT "enrollment_grants_order_item_id_
 ALTER TABLE "enrollment_grants" ADD CONSTRAINT "enrollment_grants_subscription_id_fkey" FOREIGN KEY ("subscription_id") REFERENCES "subscriptions"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "enrollment_grants" ADD CONSTRAINT "enrollment_grants_org_license_id_fkey" FOREIGN KEY ("org_license_id") REFERENCES "org_licenses"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "enrollment_grants" ADD CONSTRAINT "enrollment_grants_license_id_fkey" FOREIGN KEY ("license_id") REFERENCES "licenses"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "enrollment_grants" ADD CONSTRAINT "enrollment_grants_program_enrollment_id_fkey" FOREIGN KEY ("program_enrollment_id") REFERENCES "program_enrollments"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
@@ -2858,19 +3447,22 @@ ALTER TABLE "live_sessions" ADD CONSTRAINT "live_sessions_organization_id_course
 ALTER TABLE "live_sessions" ADD CONSTRAINT "live_sessions_course_id_cohort_id_fkey" FOREIGN KEY ("course_id", "cohort_id") REFERENCES "cohorts"("course_id", "id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "live_sessions" ADD CONSTRAINT "live_sessions_organization_id_project_instance_id_fkey" FOREIGN KEY ("organization_id", "project_instance_id") REFERENCES "project_instances"("organization_id", "id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "live_sessions" ADD CONSTRAINT "live_sessions_organization_id_project_run_id_fkey" FOREIGN KEY ("organization_id", "project_run_id") REFERENCES "project_runs"("seller_organization_id", "id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "live_sessions" ADD CONSTRAINT "live_sessions_organization_id_program_cohort_id_fkey" FOREIGN KEY ("organization_id", "program_cohort_id") REFERENCES "program_cohorts"("organization_id", "id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "live_sessions" ADD CONSTRAINT "live_sessions_organization_id_program_group_id_fkey" FOREIGN KEY ("organization_id", "program_group_id") REFERENCES "program_groups"("organization_id", "id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "live_sessions" ADD CONSTRAINT "live_sessions_host_user_id_fkey" FOREIGN KEY ("host_user_id") REFERENCES "users"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "live_sessions" ADD CONSTRAINT "live_sessions_host_id_fkey" FOREIGN KEY ("host_id") REFERENCES "users"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "live_sessions" ADD CONSTRAINT "live_sessions_recording_video_asset_id_fkey" FOREIGN KEY ("recording_video_asset_id") REFERENCES "video_assets"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+ALTER TABLE "live_sessions" ADD CONSTRAINT "live_sessions_organization_id_recording_video_asset_id_fkey" FOREIGN KEY ("organization_id", "recording_video_asset_id") REFERENCES "video_assets"("organization_id", "id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "live_sessions" ADD CONSTRAINT "live_sessions_recording_lesson_id_fkey" FOREIGN KEY ("recording_lesson_id") REFERENCES "lessons"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+ALTER TABLE "live_sessions" ADD CONSTRAINT "live_sessions_recording_checked_by_id_fkey" FOREIGN KEY ("recording_checked_by_id") REFERENCES "users"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "live_sessions" ADD CONSTRAINT "live_sessions_organization_id_recording_lesson_id_fkey" FOREIGN KEY ("organization_id", "recording_lesson_id") REFERENCES "lessons"("organization_id", "id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "quizzes" ADD CONSTRAINT "quizzes_organization_id_fkey" FOREIGN KEY ("organization_id") REFERENCES "organizations"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
@@ -2909,16 +3501,16 @@ ALTER TABLE "quiz_answer_selections" ADD CONSTRAINT "quiz_answer_selections_answ
 ALTER TABLE "quiz_answer_selections" ADD CONSTRAINT "quiz_answer_selections_option_id_fkey" FOREIGN KEY ("option_id") REFERENCES "quiz_options"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "assignments" ADD CONSTRAINT "assignments_organization_id_fkey" FOREIGN KEY ("organization_id") REFERENCES "organizations"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "course_assignments" ADD CONSTRAINT "course_assignments_organization_id_fkey" FOREIGN KEY ("organization_id") REFERENCES "organizations"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "assignments" ADD CONSTRAINT "assignments_organization_id_lesson_id_fkey" FOREIGN KEY ("organization_id", "lesson_id") REFERENCES "lessons"("organization_id", "id") ON DELETE CASCADE ON UPDATE CASCADE;
+ALTER TABLE "course_assignments" ADD CONSTRAINT "course_assignments_organization_id_lesson_id_fkey" FOREIGN KEY ("organization_id", "lesson_id") REFERENCES "lessons"("organization_id", "id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "assignments" ADD CONSTRAINT "assignments_rubric_id_fkey" FOREIGN KEY ("rubric_id") REFERENCES "rubrics"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "course_assignments" ADD CONSTRAINT "course_assignments_rubric_id_fkey" FOREIGN KEY ("rubric_id") REFERENCES "rubrics"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "assignment_submissions" ADD CONSTRAINT "assignment_submissions_assignment_id_fkey" FOREIGN KEY ("assignment_id") REFERENCES "assignments"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "assignment_submissions" ADD CONSTRAINT "assignment_submissions_assignment_id_fkey" FOREIGN KEY ("assignment_id") REFERENCES "course_assignments"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "assignment_submissions" ADD CONSTRAINT "assignment_submissions_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "users"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
@@ -2933,7 +3525,7 @@ ALTER TABLE "assignment_submissions" ADD CONSTRAINT "assignment_submissions_grad
 ALTER TABLE "submission_files" ADD CONSTRAINT "submission_files_assignment_submission_id_fkey" FOREIGN KEY ("assignment_submission_id") REFERENCES "assignment_submissions"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "submission_files" ADD CONSTRAINT "submission_files_milestone_submission_id_fkey" FOREIGN KEY ("milestone_submission_id") REFERENCES "milestone_submissions"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+ALTER TABLE "submission_files" ADD CONSTRAINT "submission_files_step_submission_id_fkey" FOREIGN KEY ("step_submission_id") REFERENCES "step_submissions"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "submission_files" ADD CONSTRAINT "submission_files_media_asset_id_fkey" FOREIGN KEY ("media_asset_id") REFERENCES "media_assets"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
@@ -2942,52 +3534,64 @@ ALTER TABLE "submission_files" ADD CONSTRAINT "submission_files_media_asset_id_f
 ALTER TABLE "projects" ADD CONSTRAINT "projects_organization_id_fkey" FOREIGN KEY ("organization_id") REFERENCES "organizations"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "projects" ADD CONSTRAINT "projects_created_by_id_fkey" FOREIGN KEY ("created_by_id") REFERENCES "users"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "projects" ADD CONSTRAINT "projects_organization_id_id_product_type_fkey" FOREIGN KEY ("organization_id", "id", "product_type") REFERENCES "products"("organization_id", "id", "type") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "projects" ADD CONSTRAINT "projects_category_id_fkey" FOREIGN KEY ("category_id") REFERENCES "categories"("id") ON DELETE SET NULL ON UPDATE CASCADE;
-
--- AddForeignKey
-ALTER TABLE "projects" ADD CONSTRAINT "projects_thumbnail_asset_id_fkey" FOREIGN KEY ("thumbnail_asset_id") REFERENCES "media_assets"("id") ON DELETE SET NULL ON UPDATE CASCADE;
-
--- AddForeignKey
-ALTER TABLE "projects" ADD CONSTRAINT "projects_rubric_id_fkey" FOREIGN KEY ("rubric_id") REFERENCES "rubrics"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "projects" ADD CONSTRAINT "projects_organization_id_author_id_fkey" FOREIGN KEY ("organization_id", "author_id") REFERENCES "memberships"("organization_id", "user_id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "projects" ADD CONSTRAINT "projects_certificate_template_id_fkey" FOREIGN KEY ("certificate_template_id") REFERENCES "certificate_templates"("id") ON DELETE SET NULL ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "milestones" ADD CONSTRAINT "milestones_organization_id_fkey" FOREIGN KEY ("organization_id") REFERENCES "organizations"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "project_versions" ADD CONSTRAINT "project_versions_organization_id_project_id_fkey" FOREIGN KEY ("organization_id", "project_id") REFERENCES "projects"("organization_id", "id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "milestones" ADD CONSTRAINT "milestones_organization_id_project_id_fkey" FOREIGN KEY ("organization_id", "project_id") REFERENCES "projects"("organization_id", "id") ON DELETE CASCADE ON UPDATE CASCADE;
+ALTER TABLE "project_versions" ADD CONSTRAINT "project_versions_rubric_id_fkey" FOREIGN KEY ("rubric_id") REFERENCES "rubrics"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "milestone_deliverables" ADD CONSTRAINT "milestone_deliverables_milestone_id_fkey" FOREIGN KEY ("milestone_id") REFERENCES "milestones"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+ALTER TABLE "project_steps" ADD CONSTRAINT "project_steps_organization_id_fkey" FOREIGN KEY ("organization_id") REFERENCES "organizations"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "project_instances" ADD CONSTRAINT "project_instances_organization_id_fkey" FOREIGN KEY ("organization_id") REFERENCES "organizations"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "project_steps" ADD CONSTRAINT "project_steps_organization_id_project_version_id_fkey" FOREIGN KEY ("organization_id", "project_version_id") REFERENCES "project_versions"("organization_id", "id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "project_instances" ADD CONSTRAINT "project_instances_organization_id_project_id_fkey" FOREIGN KEY ("organization_id", "project_id") REFERENCES "projects"("organization_id", "id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "project_runs" ADD CONSTRAINT "project_runs_seller_organization_id_fkey" FOREIGN KEY ("seller_organization_id") REFERENCES "organizations"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "project_instances" ADD CONSTRAINT "project_instances_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "users"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "project_runs" ADD CONSTRAINT "project_runs_seller_organization_id_project_id_fkey" FOREIGN KEY ("seller_organization_id", "project_id") REFERENCES "projects"("organization_id", "id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "project_instances" ADD CONSTRAINT "project_instances_order_item_id_fkey" FOREIGN KEY ("order_item_id") REFERENCES "order_items"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "project_runs" ADD CONSTRAINT "project_runs_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "users"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "project_instances" ADD CONSTRAINT "project_instances_subscription_credit_id_fkey" FOREIGN KEY ("subscription_credit_id") REFERENCES "subscription_credits"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "project_runs" ADD CONSTRAINT "project_runs_order_item_id_fkey" FOREIGN KEY ("order_item_id") REFERENCES "order_items"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "project_instances" ADD CONSTRAINT "project_instances_org_license_id_fkey" FOREIGN KEY ("org_license_id") REFERENCES "org_licenses"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "project_runs" ADD CONSTRAINT "project_runs_subscription_credit_id_fkey" FOREIGN KEY ("subscription_credit_id") REFERENCES "subscription_credits"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "project_instances" ADD CONSTRAINT "project_instances_program_enrollment_id_fkey" FOREIGN KEY ("program_enrollment_id") REFERENCES "program_enrollments"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "project_runs" ADD CONSTRAINT "project_runs_license_id_fkey" FOREIGN KEY ("license_id") REFERENCES "licenses"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "mentor_assignments" ADD CONSTRAINT "mentor_assignments_project_instance_id_fkey" FOREIGN KEY ("project_instance_id") REFERENCES "project_instances"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "project_runs" ADD CONSTRAINT "project_runs_program_enrollment_id_fkey" FOREIGN KEY ("program_enrollment_id") REFERENCES "program_enrollments"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "project_runs" ADD CONSTRAINT "project_runs_project_id_project_version_id_fkey" FOREIGN KEY ("project_id", "project_version_id") REFERENCES "project_versions"("project_id", "id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "project_day_credits" ADD CONSTRAINT "project_day_credits_project_run_id_fkey" FOREIGN KEY ("project_run_id") REFERENCES "project_runs"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "project_day_credits" ADD CONSTRAINT "project_day_credits_project_run_id_project_review_id_fkey" FOREIGN KEY ("project_run_id", "project_review_id") REFERENCES "project_reviews"("project_run_id", "id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "project_day_credits" ADD CONSTRAINT "project_day_credits_refund_id_fkey" FOREIGN KEY ("refund_id") REFERENCES "refunds"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "project_day_credits" ADD CONSTRAINT "project_day_credits_given_by_id_fkey" FOREIGN KEY ("given_by_id") REFERENCES "users"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "mentor_assignments" ADD CONSTRAINT "mentor_assignments_project_run_id_fkey" FOREIGN KEY ("project_run_id") REFERENCES "project_runs"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "mentor_assignments" ADD CONSTRAINT "mentor_assignments_mentor_profile_id_fkey" FOREIGN KEY ("mentor_profile_id") REFERENCES "mentor_profiles"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
@@ -2996,10 +3600,10 @@ ALTER TABLE "mentor_assignments" ADD CONSTRAINT "mentor_assignments_mentor_profi
 ALTER TABLE "mentor_assignments" ADD CONSTRAINT "mentor_assignments_assigned_by_id_fkey" FOREIGN KEY ("assigned_by_id") REFERENCES "users"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "milestone_submissions" ADD CONSTRAINT "milestone_submissions_project_id_project_instance_id_fkey" FOREIGN KEY ("project_id", "project_instance_id") REFERENCES "project_instances"("project_id", "id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "step_submissions" ADD CONSTRAINT "step_submissions_project_version_id_project_run_id_fkey" FOREIGN KEY ("project_version_id", "project_run_id") REFERENCES "project_runs"("project_version_id", "id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "milestone_submissions" ADD CONSTRAINT "milestone_submissions_project_id_milestone_id_fkey" FOREIGN KEY ("project_id", "milestone_id") REFERENCES "milestones"("project_id", "id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "step_submissions" ADD CONSTRAINT "step_submissions_project_version_id_project_step_id_fkey" FOREIGN KEY ("project_version_id", "project_step_id") REFERENCES "project_steps"("project_version_id", "id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "rubrics" ADD CONSTRAINT "rubrics_organization_id_fkey" FOREIGN KEY ("organization_id") REFERENCES "organizations"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
@@ -3011,25 +3615,37 @@ ALTER TABLE "rubric_criteria" ADD CONSTRAINT "rubric_criteria_rubric_id_fkey" FO
 ALTER TABLE "rubric_levels" ADD CONSTRAINT "rubric_levels_criterion_id_fkey" FOREIGN KEY ("criterion_id") REFERENCES "rubric_criteria"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "project_reviews" ADD CONSTRAINT "project_reviews_project_instance_id_fkey" FOREIGN KEY ("project_instance_id") REFERENCES "project_instances"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "project_reviews" ADD CONSTRAINT "project_reviews_project_run_id_fkey" FOREIGN KEY ("project_run_id") REFERENCES "project_runs"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "project_reviews" ADD CONSTRAINT "project_reviews_project_instance_id_milestone_submission_i_fkey" FOREIGN KEY ("project_instance_id", "milestone_submission_id") REFERENCES "milestone_submissions"("project_instance_id", "id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "project_reviews" ADD CONSTRAINT "project_reviews_project_run_id_step_submission_id_fkey" FOREIGN KEY ("project_run_id", "step_submission_id") REFERENCES "step_submissions"("project_run_id", "id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "project_reviews" ADD CONSTRAINT "project_reviews_reviewer_id_fkey" FOREIGN KEY ("reviewer_id") REFERENCES "users"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "project_reviews" ADD CONSTRAINT "project_reviews_project_instance_id_mentor_assignment_id_fkey" FOREIGN KEY ("project_instance_id", "mentor_assignment_id") REFERENCES "mentor_assignments"("project_instance_id", "id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "project_reviews" ADD CONSTRAINT "project_reviews_project_run_id_mentor_assignment_id_fkey" FOREIGN KEY ("project_run_id", "mentor_assignment_id") REFERENCES "mentor_assignments"("project_run_id", "id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "project_reviews" ADD CONSTRAINT "project_reviews_project_instance_id_live_session_id_fkey" FOREIGN KEY ("project_instance_id", "live_session_id") REFERENCES "live_sessions"("project_instance_id", "id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "project_reviews" ADD CONSTRAINT "project_reviews_project_run_id_live_session_id_fkey" FOREIGN KEY ("project_run_id", "live_session_id") REFERENCES "live_sessions"("project_run_id", "id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "project_reviews" ADD CONSTRAINT "project_reviews_project_instance_id_kind_supersedes_review_fkey" FOREIGN KEY ("project_instance_id", "kind", "supersedes_review_id") REFERENCES "project_reviews"("project_instance_id", "kind", "id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "project_reviews" ADD CONSTRAINT "project_reviews_project_run_id_kind_supersedes_review_id_fkey" FOREIGN KEY ("project_run_id", "kind", "supersedes_review_id") REFERENCES "project_reviews"("project_run_id", "kind", "id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "project_reviews" ADD CONSTRAINT "project_reviews_project_instance_id_kind_second_mark_of_id_fkey" FOREIGN KEY ("project_instance_id", "kind", "second_mark_of_id") REFERENCES "project_reviews"("project_instance_id", "kind", "id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "project_reviews" ADD CONSTRAINT "project_reviews_project_run_id_kind_second_mark_of_id_fkey" FOREIGN KEY ("project_run_id", "kind", "second_mark_of_id") REFERENCES "project_reviews"("project_run_id", "kind", "id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "reviewed_submissions" ADD CONSTRAINT "reviewed_submissions_project_run_id_project_review_id_fkey" FOREIGN KEY ("project_run_id", "project_review_id") REFERENCES "project_reviews"("project_run_id", "id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "reviewed_submissions" ADD CONSTRAINT "reviewed_submissions_project_run_id_step_submission_id_fkey" FOREIGN KEY ("project_run_id", "step_submission_id") REFERENCES "step_submissions"("project_run_id", "id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "verdict_appeals" ADD CONSTRAINT "verdict_appeals_project_review_id_fkey" FOREIGN KEY ("project_review_id") REFERENCES "project_reviews"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "verdict_appeals" ADD CONSTRAINT "verdict_appeals_decided_by_id_fkey" FOREIGN KEY ("decided_by_id") REFERENCES "users"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "rubric_scores" ADD CONSTRAINT "rubric_scores_project_review_id_fkey" FOREIGN KEY ("project_review_id") REFERENCES "project_reviews"("id") ON DELETE CASCADE ON UPDATE CASCADE;
@@ -3044,16 +3660,13 @@ ALTER TABLE "mentor_profiles" ADD CONSTRAINT "mentor_profiles_user_id_fkey" FORE
 ALTER TABLE "mentor_profiles" ADD CONSTRAINT "mentor_profiles_vetted_by_id_fkey" FOREIGN KEY ("vetted_by_id") REFERENCES "users"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "prices" ADD CONSTRAINT "prices_course_id_fkey" FOREIGN KEY ("course_id") REFERENCES "courses"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "prices" ADD CONSTRAINT "prices_product_id_product_type_fkey" FOREIGN KEY ("product_id", "product_type") REFERENCES "products"("id", "type") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "prices" ADD CONSTRAINT "prices_cohort_id_fkey" FOREIGN KEY ("cohort_id") REFERENCES "cohorts"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "prices" ADD CONSTRAINT "prices_product_id_cohort_id_fkey" FOREIGN KEY ("product_id", "cohort_id") REFERENCES "cohorts"("course_id", "id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "prices" ADD CONSTRAINT "prices_project_id_fkey" FOREIGN KEY ("project_id") REFERENCES "projects"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
-
--- AddForeignKey
-ALTER TABLE "prices" ADD CONSTRAINT "prices_plan_id_fkey" FOREIGN KEY ("plan_id") REFERENCES "subscription_plans"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "price_periods" ADD CONSTRAINT "price_periods_price_id_fkey" FOREIGN KEY ("price_id") REFERENCES "prices"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "carts" ADD CONSTRAINT "carts_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "users"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
@@ -3065,16 +3678,10 @@ ALTER TABLE "carts" ADD CONSTRAINT "carts_converted_order_id_fkey" FOREIGN KEY (
 ALTER TABLE "cart_items" ADD CONSTRAINT "cart_items_cart_id_fkey" FOREIGN KEY ("cart_id") REFERENCES "carts"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "cart_items" ADD CONSTRAINT "cart_items_course_id_fkey" FOREIGN KEY ("course_id") REFERENCES "courses"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+ALTER TABLE "cart_items" ADD CONSTRAINT "cart_items_product_id_product_type_fkey" FOREIGN KEY ("product_id", "product_type") REFERENCES "products"("id", "type") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "cart_items" ADD CONSTRAINT "cart_items_cohort_id_fkey" FOREIGN KEY ("cohort_id") REFERENCES "cohorts"("id") ON DELETE CASCADE ON UPDATE CASCADE;
-
--- AddForeignKey
-ALTER TABLE "cart_items" ADD CONSTRAINT "cart_items_project_id_fkey" FOREIGN KEY ("project_id") REFERENCES "projects"("id") ON DELETE CASCADE ON UPDATE CASCADE;
-
--- AddForeignKey
-ALTER TABLE "cart_items" ADD CONSTRAINT "cart_items_plan_id_fkey" FOREIGN KEY ("plan_id") REFERENCES "subscription_plans"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+ALTER TABLE "cart_items" ADD CONSTRAINT "cart_items_product_id_cohort_id_fkey" FOREIGN KEY ("product_id", "cohort_id") REFERENCES "cohorts"("course_id", "id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "coupons" ADD CONSTRAINT "coupons_organization_id_fkey" FOREIGN KEY ("organization_id") REFERENCES "organizations"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
@@ -3086,13 +3693,7 @@ ALTER TABLE "coupons" ADD CONSTRAINT "coupons_created_by_id_fkey" FOREIGN KEY ("
 ALTER TABLE "coupon_scope_items" ADD CONSTRAINT "coupon_scope_items_coupon_id_fkey" FOREIGN KEY ("coupon_id") REFERENCES "coupons"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "coupon_scope_items" ADD CONSTRAINT "coupon_scope_items_course_id_fkey" FOREIGN KEY ("course_id") REFERENCES "courses"("id") ON DELETE CASCADE ON UPDATE CASCADE;
-
--- AddForeignKey
-ALTER TABLE "coupon_scope_items" ADD CONSTRAINT "coupon_scope_items_project_id_fkey" FOREIGN KEY ("project_id") REFERENCES "projects"("id") ON DELETE CASCADE ON UPDATE CASCADE;
-
--- AddForeignKey
-ALTER TABLE "coupon_scope_items" ADD CONSTRAINT "coupon_scope_items_plan_id_fkey" FOREIGN KEY ("plan_id") REFERENCES "subscription_plans"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+ALTER TABLE "coupon_scope_items" ADD CONSTRAINT "coupon_scope_items_product_id_fkey" FOREIGN KEY ("product_id") REFERENCES "products"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "coupon_scope_items" ADD CONSTRAINT "coupon_scope_items_organization_id_fkey" FOREIGN KEY ("organization_id") REFERENCES "organizations"("id") ON DELETE CASCADE ON UPDATE CASCADE;
@@ -3116,22 +3717,22 @@ ALTER TABLE "orders" ADD CONSTRAINT "orders_coupon_id_fkey" FOREIGN KEY ("coupon
 ALTER TABLE "order_items" ADD CONSTRAINT "order_items_order_id_fkey" FOREIGN KEY ("order_id") REFERENCES "orders"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "order_items" ADD CONSTRAINT "order_items_course_id_fkey" FOREIGN KEY ("course_id") REFERENCES "courses"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "order_items" ADD CONSTRAINT "order_items_product_id_product_type_fkey" FOREIGN KEY ("product_id", "product_type") REFERENCES "products"("id", "type") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "order_items" ADD CONSTRAINT "order_items_cohort_id_fkey" FOREIGN KEY ("cohort_id") REFERENCES "cohorts"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
-
--- AddForeignKey
-ALTER TABLE "order_items" ADD CONSTRAINT "order_items_project_id_fkey" FOREIGN KEY ("project_id") REFERENCES "projects"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
-
--- AddForeignKey
-ALTER TABLE "order_items" ADD CONSTRAINT "order_items_plan_id_fkey" FOREIGN KEY ("plan_id") REFERENCES "subscription_plans"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "order_items" ADD CONSTRAINT "order_items_product_id_cohort_id_fkey" FOREIGN KEY ("product_id", "cohort_id") REFERENCES "cohorts"("course_id", "id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "order_items" ADD CONSTRAINT "order_items_seller_organization_id_fkey" FOREIGN KEY ("seller_organization_id") REFERENCES "organizations"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "order_items" ADD CONSTRAINT "order_items_price_id_fkey" FOREIGN KEY ("price_id") REFERENCES "prices"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "order_items" ADD CONSTRAINT "order_items_seller_organization_id_product_id_product_type_fkey" FOREIGN KEY ("seller_organization_id", "product_id", "product_type") REFERENCES "products"("organization_id", "id", "type") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "order_items" ADD CONSTRAINT "order_items_product_id_price_id_fkey" FOREIGN KEY ("product_id", "price_id") REFERENCES "prices"("product_id", "id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "order_items" ADD CONSTRAINT "order_items_product_id_project_version_id_fkey" FOREIGN KEY ("product_id", "project_version_id") REFERENCES "project_versions"("project_id", "id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "payments" ADD CONSTRAINT "payments_order_id_fkey" FOREIGN KEY ("order_id") REFERENCES "orders"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
@@ -3140,7 +3741,10 @@ ALTER TABLE "payments" ADD CONSTRAINT "payments_order_id_fkey" FOREIGN KEY ("ord
 ALTER TABLE "payments" ADD CONSTRAINT "payments_subscription_id_fkey" FOREIGN KEY ("subscription_id") REFERENCES "subscriptions"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "payments" ADD CONSTRAINT "payments_org_license_id_fkey" FOREIGN KEY ("org_license_id") REFERENCES "org_licenses"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "payments" ADD CONSTRAINT "payments_license_id_fkey" FOREIGN KEY ("license_id") REFERENCES "licenses"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "payments" ADD CONSTRAINT "payments_reversed_by_id_fkey" FOREIGN KEY ("reversed_by_id") REFERENCES "users"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "refunds" ADD CONSTRAINT "refunds_payment_id_fkey" FOREIGN KEY ("payment_id") REFERENCES "payments"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
@@ -3155,6 +3759,21 @@ ALTER TABLE "refunds" ADD CONSTRAINT "refunds_requested_by_id_fkey" FOREIGN KEY 
 ALTER TABLE "refunds" ADD CONSTRAINT "refunds_decided_by_id_fkey" FOREIGN KEY ("decided_by_id") REFERENCES "users"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
+ALTER TABLE "external_refunds" ADD CONSTRAINT "external_refunds_payment_id_fkey" FOREIGN KEY ("payment_id") REFERENCES "payments"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "external_refunds" ADD CONSTRAINT "external_refunds_recorded_by_id_fkey" FOREIGN KEY ("recorded_by_id") REFERENCES "users"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "payment_disputes" ADD CONSTRAINT "payment_disputes_payment_id_fkey" FOREIGN KEY ("payment_id") REFERENCES "payments"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "payment_disputes" ADD CONSTRAINT "payment_disputes_staff_decided_by_id_fkey" FOREIGN KEY ("staff_decided_by_id") REFERENCES "users"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "subscription_plans" ADD CONSTRAINT "subscription_plans_id_product_type_fkey" FOREIGN KEY ("id", "product_type") REFERENCES "products"("id", "type") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
 ALTER TABLE "plan_provider_refs" ADD CONSTRAINT "plan_provider_refs_plan_id_fkey" FOREIGN KEY ("plan_id") REFERENCES "subscription_plans"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
@@ -3167,12 +3786,6 @@ ALTER TABLE "subscriptions" ADD CONSTRAINT "subscriptions_organization_id_fkey" 
 ALTER TABLE "subscriptions" ADD CONSTRAINT "subscriptions_plan_id_fkey" FOREIGN KEY ("plan_id") REFERENCES "subscription_plans"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "subscriptions" ADD CONSTRAINT "subscriptions_origin_order_item_id_fkey" FOREIGN KEY ("origin_order_item_id") REFERENCES "order_items"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
-
--- AddForeignKey
-ALTER TABLE "subscriptions" ADD CONSTRAINT "subscriptions_pending_plan_id_fkey" FOREIGN KEY ("pending_plan_id") REFERENCES "subscription_plans"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
-
--- AddForeignKey
 ALTER TABLE "subscription_credits" ADD CONSTRAINT "subscription_credits_subscription_id_fkey" FOREIGN KEY ("subscription_id") REFERENCES "subscriptions"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
@@ -3182,7 +3795,7 @@ ALTER TABLE "invoices" ADD CONSTRAINT "invoices_order_id_fkey" FOREIGN KEY ("ord
 ALTER TABLE "invoices" ADD CONSTRAINT "invoices_subscription_id_fkey" FOREIGN KEY ("subscription_id") REFERENCES "subscriptions"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "invoices" ADD CONSTRAINT "invoices_org_license_id_fkey" FOREIGN KEY ("org_license_id") REFERENCES "org_licenses"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "invoices" ADD CONSTRAINT "invoices_license_id_fkey" FOREIGN KEY ("license_id") REFERENCES "licenses"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "invoices" ADD CONSTRAINT "invoices_payment_id_fkey" FOREIGN KEY ("payment_id") REFERENCES "payments"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
@@ -3191,16 +3804,25 @@ ALTER TABLE "invoices" ADD CONSTRAINT "invoices_payment_id_fkey" FOREIGN KEY ("p
 ALTER TABLE "invoices" ADD CONSTRAINT "invoices_refund_id_fkey" FOREIGN KEY ("refund_id") REFERENCES "refunds"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "invoices" ADD CONSTRAINT "invoices_corrects_invoice_id_fkey" FOREIGN KEY ("corrects_invoice_id") REFERENCES "invoices"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "invoices" ADD CONSTRAINT "invoices_dispute_id_fkey" FOREIGN KEY ("dispute_id") REFERENCES "payment_disputes"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "invoices" ADD CONSTRAINT "invoices_pdf_asset_id_fkey" FOREIGN KEY ("pdf_asset_id") REFERENCES "media_assets"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "invoices" ADD CONSTRAINT "invoices_corrects_invoice_id_fkey" FOREIGN KEY ("corrects_invoice_id") REFERENCES "invoices"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "invoice_lines" ADD CONSTRAINT "invoice_lines_invoice_id_fkey" FOREIGN KEY ("invoice_id") REFERENCES "invoices"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "invoice_lines" ADD CONSTRAINT "invoice_lines_order_item_id_fkey" FOREIGN KEY ("order_item_id") REFERENCES "order_items"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "proformas" ADD CONSTRAINT "proformas_organization_id_fkey" FOREIGN KEY ("organization_id") REFERENCES "organizations"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "proformas" ADD CONSTRAINT "proformas_organization_id_license_id_fkey" FOREIGN KEY ("organization_id", "license_id") REFERENCES "licenses"("organization_id", "id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "proformas" ADD CONSTRAINT "proformas_replaces_id_fkey" FOREIGN KEY ("replaces_id") REFERENCES "proformas"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "ledger_accounts" ADD CONSTRAINT "ledger_accounts_organization_id_fkey" FOREIGN KEY ("organization_id") REFERENCES "organizations"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
@@ -3221,16 +3843,22 @@ ALTER TABLE "ledger_transactions" ADD CONSTRAINT "ledger_transactions_order_item
 ALTER TABLE "ledger_transactions" ADD CONSTRAINT "ledger_transactions_refund_id_fkey" FOREIGN KEY ("refund_id") REFERENCES "refunds"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
+ALTER TABLE "ledger_transactions" ADD CONSTRAINT "ledger_transactions_dispute_id_fkey" FOREIGN KEY ("dispute_id") REFERENCES "payment_disputes"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
 ALTER TABLE "ledger_transactions" ADD CONSTRAINT "ledger_transactions_payout_id_fkey" FOREIGN KEY ("payout_id") REFERENCES "payouts"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "ledger_transactions" ADD CONSTRAINT "ledger_transactions_project_instance_id_fkey" FOREIGN KEY ("project_instance_id") REFERENCES "project_instances"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "ledger_transactions" ADD CONSTRAINT "ledger_transactions_project_run_id_fkey" FOREIGN KEY ("project_run_id") REFERENCES "project_runs"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "ledger_transactions" ADD CONSTRAINT "ledger_transactions_project_review_id_fkey" FOREIGN KEY ("project_review_id") REFERENCES "project_reviews"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "ledger_transactions" ADD CONSTRAINT "ledger_transactions_subscription_id_fkey" FOREIGN KEY ("subscription_id") REFERENCES "subscriptions"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "ledger_transactions" ADD CONSTRAINT "ledger_transactions_pool_redemption_id_fkey" FOREIGN KEY ("pool_redemption_id") REFERENCES "pool_redemptions"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "ledger_transactions" ADD CONSTRAINT "ledger_transactions_created_by_id_fkey" FOREIGN KEY ("created_by_id") REFERENCES "users"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
@@ -3245,13 +3873,16 @@ ALTER TABLE "ledger_entries" ADD CONSTRAINT "ledger_entries_account_id_fkey" FOR
 ALTER TABLE "payouts" ADD CONSTRAINT "payouts_account_id_currency_fkey" FOREIGN KEY ("account_id", "currency") REFERENCES "ledger_accounts"("id", "currency") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "payouts" ADD CONSTRAINT "payouts_statement_asset_id_fkey" FOREIGN KEY ("statement_asset_id") REFERENCES "media_assets"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
-
--- AddForeignKey
 ALTER TABLE "payouts" ADD CONSTRAINT "payouts_initiated_by_id_fkey" FOREIGN KEY ("initiated_by_id") REFERENCES "users"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "payouts" ADD CONSTRAINT "payouts_approved_by_id_fkey" FOREIGN KEY ("approved_by_id") REFERENCES "users"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "payout_items" ADD CONSTRAINT "payout_items_payout_id_account_id_fkey" FOREIGN KEY ("payout_id", "account_id") REFERENCES "payouts"("id", "account_id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "payout_items" ADD CONSTRAINT "payout_items_ledger_entry_id_account_id_fkey" FOREIGN KEY ("ledger_entry_id", "account_id") REFERENCES "ledger_entries"("id", "account_id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "programs" ADD CONSTRAINT "programs_organization_id_fkey" FOREIGN KEY ("organization_id") REFERENCES "organizations"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
@@ -3269,61 +3900,55 @@ ALTER TABLE "program_items" ADD CONSTRAINT "program_items_organization_id_fkey" 
 ALTER TABLE "program_items" ADD CONSTRAINT "program_items_organization_id_program_id_fkey" FOREIGN KEY ("organization_id", "program_id") REFERENCES "programs"("organization_id", "id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "program_items" ADD CONSTRAINT "program_items_course_id_fkey" FOREIGN KEY ("course_id") REFERENCES "courses"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
-
--- AddForeignKey
-ALTER TABLE "program_items" ADD CONSTRAINT "program_items_project_id_fkey" FOREIGN KEY ("project_id") REFERENCES "projects"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "program_items" ADD CONSTRAINT "program_items_product_id_product_type_fkey" FOREIGN KEY ("product_id", "product_type") REFERENCES "products"("id", "type") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "program_items" ADD CONSTRAINT "program_items_unlock_after_item_id_fkey" FOREIGN KEY ("unlock_after_item_id") REFERENCES "program_items"("id") ON DELETE SET NULL ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "program_cohorts" ADD CONSTRAINT "program_cohorts_organization_id_fkey" FOREIGN KEY ("organization_id") REFERENCES "organizations"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "program_groups" ADD CONSTRAINT "program_groups_organization_id_fkey" FOREIGN KEY ("organization_id") REFERENCES "organizations"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "program_cohorts" ADD CONSTRAINT "program_cohorts_organization_id_program_id_fkey" FOREIGN KEY ("organization_id", "program_id") REFERENCES "programs"("organization_id", "id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "program_groups" ADD CONSTRAINT "program_groups_organization_id_program_id_fkey" FOREIGN KEY ("organization_id", "program_id") REFERENCES "programs"("organization_id", "id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "org_licenses" ADD CONSTRAINT "org_licenses_organization_id_fkey" FOREIGN KEY ("organization_id") REFERENCES "organizations"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "licenses" ADD CONSTRAINT "licenses_organization_id_fkey" FOREIGN KEY ("organization_id") REFERENCES "organizations"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "org_licenses" ADD CONSTRAINT "org_licenses_program_id_fkey" FOREIGN KEY ("program_id") REFERENCES "programs"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "licenses" ADD CONSTRAINT "licenses_organization_id_program_id_fkey" FOREIGN KEY ("organization_id", "program_id") REFERENCES "programs"("organization_id", "id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "license_scope_items" ADD CONSTRAINT "license_scope_items_organization_id_fkey" FOREIGN KEY ("organization_id") REFERENCES "organizations"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "license_scope_items" ADD CONSTRAINT "license_scope_items_organization_id_license_id_fkey" FOREIGN KEY ("organization_id", "license_id") REFERENCES "org_licenses"("organization_id", "id") ON DELETE CASCADE ON UPDATE CASCADE;
+ALTER TABLE "license_scope_items" ADD CONSTRAINT "license_scope_items_organization_id_license_id_fkey" FOREIGN KEY ("organization_id", "license_id") REFERENCES "licenses"("organization_id", "id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "license_scope_items" ADD CONSTRAINT "license_scope_items_course_id_fkey" FOREIGN KEY ("course_id") REFERENCES "courses"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "license_consumptions" ADD CONSTRAINT "license_consumptions_organization_id_fkey" FOREIGN KEY ("organization_id") REFERENCES "organizations"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "pool_redemptions" ADD CONSTRAINT "pool_redemptions_organization_id_fkey" FOREIGN KEY ("organization_id") REFERENCES "organizations"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "license_consumptions" ADD CONSTRAINT "license_consumptions_organization_id_license_id_fkey" FOREIGN KEY ("organization_id", "license_id") REFERENCES "org_licenses"("organization_id", "id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "pool_redemptions" ADD CONSTRAINT "pool_redemptions_organization_id_license_id_fkey" FOREIGN KEY ("organization_id", "license_id") REFERENCES "licenses"("organization_id", "id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "license_consumptions" ADD CONSTRAINT "license_consumptions_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "users"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "pool_redemptions" ADD CONSTRAINT "pool_redemptions_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "users"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "license_consumptions" ADD CONSTRAINT "license_consumptions_course_id_fkey" FOREIGN KEY ("course_id") REFERENCES "courses"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "pool_redemptions" ADD CONSTRAINT "pool_redemptions_product_id_product_type_fkey" FOREIGN KEY ("product_id", "product_type") REFERENCES "products"("id", "type") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "license_consumptions" ADD CONSTRAINT "license_consumptions_project_id_fkey" FOREIGN KEY ("project_id") REFERENCES "projects"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "pool_redemptions" ADD CONSTRAINT "pool_redemptions_enrollment_id_fkey" FOREIGN KEY ("enrollment_id") REFERENCES "enrollments"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "license_consumptions" ADD CONSTRAINT "license_consumptions_enrollment_id_fkey" FOREIGN KEY ("enrollment_id") REFERENCES "enrollments"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
-
--- AddForeignKey
-ALTER TABLE "license_consumptions" ADD CONSTRAINT "license_consumptions_project_instance_id_fkey" FOREIGN KEY ("project_instance_id") REFERENCES "project_instances"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "pool_redemptions" ADD CONSTRAINT "pool_redemptions_project_run_id_fkey" FOREIGN KEY ("project_run_id") REFERENCES "project_runs"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "license_seats" ADD CONSTRAINT "license_seats_organization_id_fkey" FOREIGN KEY ("organization_id") REFERENCES "organizations"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "license_seats" ADD CONSTRAINT "license_seats_organization_id_license_id_fkey" FOREIGN KEY ("organization_id", "license_id") REFERENCES "org_licenses"("organization_id", "id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "license_seats" ADD CONSTRAINT "license_seats_organization_id_license_id_fkey" FOREIGN KEY ("organization_id", "license_id") REFERENCES "licenses"("organization_id", "id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "license_seats" ADD CONSTRAINT "license_seats_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "users"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
@@ -3332,7 +3957,7 @@ ALTER TABLE "license_seats" ADD CONSTRAINT "license_seats_user_id_fkey" FOREIGN 
 ALTER TABLE "program_enrollments" ADD CONSTRAINT "program_enrollments_organization_id_fkey" FOREIGN KEY ("organization_id") REFERENCES "organizations"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "program_enrollments" ADD CONSTRAINT "program_enrollments_organization_id_program_cohort_id_fkey" FOREIGN KEY ("organization_id", "program_cohort_id") REFERENCES "program_cohorts"("organization_id", "id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "program_enrollments" ADD CONSTRAINT "program_enrollments_organization_id_program_group_id_fkey" FOREIGN KEY ("organization_id", "program_group_id") REFERENCES "program_groups"("organization_id", "id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "program_enrollments" ADD CONSTRAINT "program_enrollments_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "users"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
@@ -3344,7 +3969,7 @@ ALTER TABLE "program_enrollments" ADD CONSTRAINT "program_enrollments_license_se
 ALTER TABLE "report_exports" ADD CONSTRAINT "report_exports_organization_id_fkey" FOREIGN KEY ("organization_id") REFERENCES "organizations"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "report_exports" ADD CONSTRAINT "report_exports_program_cohort_id_fkey" FOREIGN KEY ("program_cohort_id") REFERENCES "program_cohorts"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "report_exports" ADD CONSTRAINT "report_exports_organization_id_program_group_id_fkey" FOREIGN KEY ("organization_id", "program_group_id") REFERENCES "program_groups"("organization_id", "id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "report_exports" ADD CONSTRAINT "report_exports_file_asset_id_fkey" FOREIGN KEY ("file_asset_id") REFERENCES "media_assets"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
@@ -3365,7 +3990,7 @@ ALTER TABLE "credentials" ADD CONSTRAINT "credentials_user_id_course_id_enrollme
 ALTER TABLE "credentials" ADD CONSTRAINT "credentials_course_id_fkey" FOREIGN KEY ("course_id") REFERENCES "courses"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "credentials" ADD CONSTRAINT "credentials_user_id_project_instance_id_fkey" FOREIGN KEY ("user_id", "project_instance_id") REFERENCES "project_instances"("user_id", "id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "credentials" ADD CONSTRAINT "credentials_user_id_project_run_id_fkey" FOREIGN KEY ("user_id", "project_run_id") REFERENCES "project_runs"("user_id", "id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "credentials" ADD CONSTRAINT "credentials_user_id_program_enrollment_id_fkey" FOREIGN KEY ("user_id", "program_enrollment_id") REFERENCES "program_enrollments"("user_id", "id") ON DELETE RESTRICT ON UPDATE CASCADE;
@@ -3374,22 +3999,7 @@ ALTER TABLE "credentials" ADD CONSTRAINT "credentials_user_id_program_enrollment
 ALTER TABLE "credentials" ADD CONSTRAINT "credentials_template_id_fkey" FOREIGN KEY ("template_id") REFERENCES "certificate_templates"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "credentials" ADD CONSTRAINT "credentials_pdf_asset_id_fkey" FOREIGN KEY ("pdf_asset_id") REFERENCES "media_assets"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
-
--- AddForeignKey
 ALTER TABLE "portfolio_profiles" ADD CONSTRAINT "portfolio_profiles_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "users"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
-
--- AddForeignKey
-ALTER TABLE "portfolio_links" ADD CONSTRAINT "portfolio_links_portfolio_profile_id_fkey" FOREIGN KEY ("portfolio_profile_id") REFERENCES "portfolio_profiles"("id") ON DELETE CASCADE ON UPDATE CASCADE;
-
--- AddForeignKey
-ALTER TABLE "portfolio_featured_items" ADD CONSTRAINT "portfolio_featured_items_portfolio_profile_id_fkey" FOREIGN KEY ("portfolio_profile_id") REFERENCES "portfolio_profiles"("id") ON DELETE CASCADE ON UPDATE CASCADE;
-
--- AddForeignKey
-ALTER TABLE "portfolio_featured_items" ADD CONSTRAINT "portfolio_featured_items_credential_id_fkey" FOREIGN KEY ("credential_id") REFERENCES "credentials"("id") ON DELETE CASCADE ON UPDATE CASCADE;
-
--- AddForeignKey
-ALTER TABLE "portfolio_featured_items" ADD CONSTRAINT "portfolio_featured_items_project_instance_id_fkey" FOREIGN KEY ("project_instance_id") REFERENCES "project_instances"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "discussion_threads" ADD CONSTRAINT "discussion_threads_organization_id_fkey" FOREIGN KEY ("organization_id") REFERENCES "organizations"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
@@ -3407,13 +4017,13 @@ ALTER TABLE "discussion_threads" ADD CONSTRAINT "discussion_threads_lesson_id_fk
 ALTER TABLE "discussion_threads" ADD CONSTRAINT "discussion_threads_project_id_fkey" FOREIGN KEY ("project_id") REFERENCES "projects"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "discussion_threads" ADD CONSTRAINT "discussion_threads_project_instance_id_fkey" FOREIGN KEY ("project_instance_id") REFERENCES "project_instances"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+ALTER TABLE "discussion_threads" ADD CONSTRAINT "discussion_threads_project_run_id_fkey" FOREIGN KEY ("project_run_id") REFERENCES "project_runs"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "discussion_threads" ADD CONSTRAINT "discussion_threads_author_id_fkey" FOREIGN KEY ("author_id") REFERENCES "users"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "discussion_threads" ADD CONSTRAINT "discussion_threads_accepted_post_id_fkey" FOREIGN KEY ("accepted_post_id") REFERENCES "discussion_posts"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+ALTER TABLE "discussion_threads" ADD CONSTRAINT "discussion_threads_id_accepted_post_id_fkey" FOREIGN KEY ("id", "accepted_post_id") REFERENCES "discussion_posts"("thread_id", "id") ON DELETE NO ACTION ON UPDATE NO ACTION;
 
 -- AddForeignKey
 ALTER TABLE "discussion_posts" ADD CONSTRAINT "discussion_posts_thread_id_fkey" FOREIGN KEY ("thread_id") REFERENCES "discussion_threads"("id") ON DELETE CASCADE ON UPDATE CASCADE;
@@ -3422,7 +4032,43 @@ ALTER TABLE "discussion_posts" ADD CONSTRAINT "discussion_posts_thread_id_fkey" 
 ALTER TABLE "discussion_posts" ADD CONSTRAINT "discussion_posts_author_id_fkey" FOREIGN KEY ("author_id") REFERENCES "users"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "discussion_posts" ADD CONSTRAINT "discussion_posts_parent_post_id_fkey" FOREIGN KEY ("parent_post_id") REFERENCES "discussion_posts"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+ALTER TABLE "chats" ADD CONSTRAINT "chats_organization_id_fkey" FOREIGN KEY ("organization_id") REFERENCES "organizations"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "chats" ADD CONSTRAINT "chats_organization_id_project_run_id_fkey" FOREIGN KEY ("organization_id", "project_run_id") REFERENCES "project_runs"("seller_organization_id", "id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "chats" ADD CONSTRAINT "chats_organization_id_cohort_id_fkey" FOREIGN KEY ("organization_id", "cohort_id") REFERENCES "cohorts"("organization_id", "id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "chat_members" ADD CONSTRAINT "chat_members_chat_id_fkey" FOREIGN KEY ("chat_id") REFERENCES "chats"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "chat_members" ADD CONSTRAINT "chat_members_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "users"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "chat_messages" ADD CONSTRAINT "chat_messages_chat_id_fkey" FOREIGN KEY ("chat_id") REFERENCES "chats"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "chat_messages" ADD CONSTRAINT "chat_messages_author_id_fkey" FOREIGN KEY ("author_id") REFERENCES "users"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "chat_reports" ADD CONSTRAINT "chat_reports_chat_id_fkey" FOREIGN KEY ("chat_id") REFERENCES "chats"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "chat_reports" ADD CONSTRAINT "chat_reports_reporter_id_fkey" FOREIGN KEY ("reporter_id") REFERENCES "users"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "chat_reports" ADD CONSTRAINT "chat_reports_closed_by_id_fkey" FOREIGN KEY ("closed_by_id") REFERENCES "users"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "chat_blocks" ADD CONSTRAINT "chat_blocks_blocker_id_fkey" FOREIGN KEY ("blocker_id") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "chat_blocks" ADD CONSTRAINT "chat_blocks_blocked_id_fkey" FOREIGN KEY ("blocked_id") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "chat_accounts" ADD CONSTRAINT "chat_accounts_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "users"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "media_assets" ADD CONSTRAINT "media_assets_organization_id_fkey" FOREIGN KEY ("organization_id") REFERENCES "organizations"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
@@ -3434,16 +4080,58 @@ ALTER TABLE "media_assets" ADD CONSTRAINT "media_assets_uploaded_by_id_fkey" FOR
 ALTER TABLE "video_assets" ADD CONSTRAINT "video_assets_organization_id_fkey" FOREIGN KEY ("organization_id") REFERENCES "organizations"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "video_assets" ADD CONSTRAINT "video_assets_source_asset_id_fkey" FOREIGN KEY ("source_asset_id") REFERENCES "media_assets"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+ALTER TABLE "video_assets" ADD CONSTRAINT "video_assets_organization_id_target_lesson_id_fkey" FOREIGN KEY ("organization_id", "target_lesson_id") REFERENCES "lessons"("organization_id", "id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "video_assets" ADD CONSTRAINT "video_assets_organization_id_target_live_session_id_fkey" FOREIGN KEY ("organization_id", "target_live_session_id") REFERENCES "live_sessions"("organization_id", "id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "video_assets" ADD CONSTRAINT "video_assets_uploaded_by_id_fkey" FOREIGN KEY ("uploaded_by_id") REFERENCES "users"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
+ALTER TABLE "outbox_emails" ADD CONSTRAINT "outbox_emails_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "outbox_emails" ADD CONSTRAINT "outbox_emails_invitation_id_fkey" FOREIGN KEY ("invitation_id") REFERENCES "invitations"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
 ALTER TABLE "notifications" ADD CONSTRAINT "notifications_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "audit_logs" ADD CONSTRAINT "audit_logs_actor_user_id_fkey" FOREIGN KEY ("actor_user_id") REFERENCES "users"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "content_decisions" ADD CONSTRAINT "content_decisions_organization_id_fkey" FOREIGN KEY ("organization_id") REFERENCES "organizations"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "content_decisions" ADD CONSTRAINT "content_decisions_organization_id_course_id_fkey" FOREIGN KEY ("organization_id", "course_id") REFERENCES "courses"("organization_id", "id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "content_decisions" ADD CONSTRAINT "content_decisions_organization_id_project_id_fkey" FOREIGN KEY ("organization_id", "project_id") REFERENCES "projects"("organization_id", "id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "content_decisions" ADD CONSTRAINT "content_decisions_decided_by_id_fkey" FOREIGN KEY ("decided_by_id") REFERENCES "users"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "content_changes" ADD CONSTRAINT "content_changes_organization_id_fkey" FOREIGN KEY ("organization_id") REFERENCES "organizations"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "content_changes" ADD CONSTRAINT "content_changes_organization_id_course_id_fkey" FOREIGN KEY ("organization_id", "course_id") REFERENCES "courses"("organization_id", "id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "content_changes" ADD CONSTRAINT "content_changes_organization_id_project_id_fkey" FOREIGN KEY ("organization_id", "project_id") REFERENCES "projects"("organization_id", "id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "content_changes" ADD CONSTRAINT "content_changes_last_changed_by_id_fkey" FOREIGN KEY ("last_changed_by_id") REFERENCES "users"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "content_changes" ADD CONSTRAINT "content_changes_seen_by_id_fkey" FOREIGN KEY ("seen_by_id") REFERENCES "users"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "complaints" ADD CONSTRAINT "complaints_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "users"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "complaints" ADD CONSTRAINT "complaints_closed_by_id_fkey" FOREIGN KEY ("closed_by_id") REFERENCES "users"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "audit_logs" ADD CONSTRAINT "audit_logs_actor_id_fkey" FOREIGN KEY ("actor_id") REFERENCES "users"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "audit_logs" ADD CONSTRAINT "audit_logs_organization_id_fkey" FOREIGN KEY ("organization_id") REFERENCES "organizations"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
@@ -3464,19 +4152,25 @@ ALTER TABLE "consent_records" ADD CONSTRAINT "consent_records_purpose_notice_ver
 ALTER TABLE "consent_records" ADD CONSTRAINT "consent_records_live_session_id_fkey" FOREIGN KEY ("live_session_id") REFERENCES "live_sessions"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "feature_flags" ADD CONSTRAINT "feature_flags_updated_by_id_fkey" FOREIGN KEY ("updated_by_id") REFERENCES "users"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "consent_records" ADD CONSTRAINT "consent_records_organization_id_fkey" FOREIGN KEY ("organization_id") REFERENCES "organizations"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "mentor_fee_rates" ADD CONSTRAINT "mentor_fee_rates_tier_fkey" FOREIGN KEY ("tier") REFERENCES "project_tier_settings"("tier") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "feature_flags" ADD CONSTRAINT "feature_flags_updated_by_id_fkey" FOREIGN KEY ("updated_by_id") REFERENCES "users"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- ═══════════════════════════════════════════════════════════════════════════════════════════════
 -- Hand-written invariants
 --
 -- Everything below is part of the schema contract but cannot be expressed in prisma/schema.prisma:
--- CHECK constraints, expression and NULLS NOT DISTINCT uniques, full-text indexes, ledger and audit
--- triggers, reference rows, row-level security and privileges. tests/integration/schema.test.ts,
--- tests/integration/ledger-immutability.test.ts and tests/integration/data-model.test.ts assert them.
+-- CHECK constraints, expression and NULLS NOT DISTINCT uniques, full-text indexes, triggers, reference
+-- rows, row-level security and privileges. The integration tests assert them, first of all
+-- tests/integration/schema.test.ts, schema-rules.test.ts, ledger-immutability.test.ts and data-model.test.ts.
 -- Requires PostgreSQL 15 or later (NULLS NOT DISTINCT).
+--
+-- Order: rules of one row (1 to 5), search (6), functions and triggers (7 to 12), reference rows (13),
+-- and access last (14), because it closes every table and function made above it.
+--
+-- Three rules compare an enum as text ("status"::text). The migrations before the clean start had to write
+-- them so, and they are kept word for word: the comparison in CI proves that nothing changed (ADR 0035).
 -- ═══════════════════════════════════════════════════════════════════════════════════════════════
 
 -- ─── 1. Uniqueness Prisma cannot express ─────────────────────────────────────────────────────────
@@ -3486,85 +4180,87 @@ DROP INDEX "enrollments_user_id_course_id_cohort_id_key";
 CREATE UNIQUE INDEX "enrollments_user_id_course_id_cohort_id_key"
   ON "enrollments" ("user_id", "course_id", "cohort_id") NULLS NOT DISTINCT;
 
--- At most one active price per target, currency, region, interval and mentor level, with NULLs counted as
+-- A plan has no seller, and two plans still can't share a code.
+DROP INDEX "products_organization_id_type_slug_key";
+CREATE UNIQUE INDEX "products_organization_id_type_slug_key"
+  ON "products" ("organization_id", "type", "slug") NULLS NOT DISTINCT;
+
+-- At most one active price per product, cohort, currency, region, interval and mentor level, with NULLs counted as
 -- values. Checkout reads the active price with findFirst, so two would make the charged amount arbitrary.
 DROP INDEX "prices_one_active_key";
 CREATE UNIQUE INDEX "prices_one_active_key"
-  ON "prices" ("course_id", "cohort_id", "project_id", "plan_id", "currency", "region", "interval", "mentor_level")
+  ON "prices" ("product_id", "cohort_id", "currency", "region", "interval", "mentor_level")
   NULLS NOT DISTINCT WHERE "active";
 
--- Case-insensitive identity and codes.
-CREATE UNIQUE INDEX "users_email_ci_key" ON "users" (lower("email"));
+-- Coupon codes ignore capitals.
 CREATE UNIQUE INDEX "coupons_code_ci_key" ON "coupons" (lower("code"));
 
--- One PENDING invitation per organization and email.
-CREATE UNIQUE INDEX "invitations_pending_per_org_email_key"
-  ON "invitations" ("organization_id", lower("email"))
-  WHERE "status" = 'PENDING';
+-- ─── 2. What a row is about: the reference that is set matches its type ──────────────────────────
 
--- The same email cannot hold two unclaimed seats on one licence.
-CREATE UNIQUE INDEX "license_seats_invited_email_key"
-  ON "license_seats" ("license_id", lower("invite_email"))
-  WHERE "user_id" IS NULL AND "invite_email" IS NOT NULL;
+-- Each table holds one type, so with the keys above a product can't be two things, or have a row of another type.
+ALTER TABLE "courses" ADD CONSTRAINT "courses_product_type_fixed" CHECK ("product_type" = 'COURSE');
+ALTER TABLE "projects" ADD CONSTRAINT "projects_product_type_fixed" CHECK ("product_type" = 'PROJECT');
+ALTER TABLE "subscription_plans" ADD CONSTRAINT "subscription_plans_product_type_fixed" CHECK ("product_type" = 'PLAN');
 
--- ─── 2. Polymorphic targets: the FK that is set matches the discriminator ───────────────────────
+ALTER TABLE "products" ADD CONSTRAINT "products_seller_matches_type"
+  CHECK (("type" = 'PLAN') = ("organization_id" IS NULL));
+-- A project on sale has a version that is. It never waits for staff itself: its open version does.
+ALTER TABLE "products" ADD CONSTRAINT "projects_on_sale_has_version" CHECK (
+  "type" <> 'PROJECT' OR ("status" <> 'IN_REVIEW' AND ("status" <> 'PUBLISHED' OR "published_version_id" IS NOT NULL))
+);
+ALTER TABLE "products" ADD CONSTRAINT "products_project_has_summary" CHECK ("type" <> 'PROJECT' OR "summary" IS NOT NULL);
 
-ALTER TABLE "prices" ADD CONSTRAINT "prices_target_matches_item_type" CHECK (
-  ("item_type" = 'COURSE'      AND "course_id"  IS NOT NULL AND num_nonnulls("cohort_id", "project_id", "plan_id") = 0) OR
-  ("item_type" = 'COHORT_SEAT' AND "cohort_id"  IS NOT NULL AND num_nonnulls("course_id", "project_id", "plan_id") = 0) OR
-  ("item_type" = 'PROJECT'     AND "project_id" IS NOT NULL AND num_nonnulls("course_id", "cohort_id", "plan_id") = 0) OR
-  ("item_type" = 'PLAN'        AND "plan_id"    IS NOT NULL AND num_nonnulls("course_id", "cohort_id", "project_id") = 0)
-);
-ALTER TABLE "cart_items" ADD CONSTRAINT "cart_items_target_matches_item_type" CHECK (
-  ("item_type" = 'COURSE'      AND "course_id"  IS NOT NULL AND num_nonnulls("cohort_id", "project_id", "plan_id") = 0) OR
-  ("item_type" = 'COHORT_SEAT' AND "cohort_id"  IS NOT NULL AND num_nonnulls("course_id", "project_id", "plan_id") = 0) OR
-  ("item_type" = 'PROJECT'     AND "project_id" IS NOT NULL AND num_nonnulls("course_id", "cohort_id", "plan_id") = 0) OR
-  ("item_type" = 'PLAN'        AND "plan_id"    IS NOT NULL AND num_nonnulls("course_id", "cohort_id", "project_id") = 0)
-);
-ALTER TABLE "order_items" ADD CONSTRAINT "order_items_target_matches_item_type" CHECK (
-  ("item_type" = 'COURSE'      AND "course_id"  IS NOT NULL AND num_nonnulls("cohort_id", "project_id", "plan_id") = 0) OR
-  ("item_type" = 'COHORT_SEAT' AND "cohort_id"  IS NOT NULL AND num_nonnulls("course_id", "project_id", "plan_id") = 0) OR
-  ("item_type" = 'PROJECT'     AND "project_id" IS NOT NULL AND num_nonnulls("course_id", "cohort_id", "plan_id") = 0) OR
-  ("item_type" = 'PLAN'        AND "plan_id"    IS NOT NULL AND num_nonnulls("course_id", "cohort_id", "project_id") = 0)
-);
-ALTER TABLE "program_items" ADD CONSTRAINT "program_items_target_matches_item_type" CHECK (
-  ("item_type" = 'COURSE'  AND "course_id"  IS NOT NULL AND "project_id" IS NULL) OR
-  ("item_type" = 'PROJECT' AND "project_id" IS NOT NULL AND "course_id"  IS NULL)
-);
-ALTER TABLE "license_consumptions" ADD CONSTRAINT "license_consumptions_target_matches_item_type" CHECK (
-  ("item_type" = 'COURSE'  AND "course_id"  IS NOT NULL AND "project_id" IS NULL) OR
-  ("item_type" = 'PROJECT' AND "project_id" IS NOT NULL AND "course_id"  IS NULL)
-);
+-- A price, a cart line and an order line name a product and, for a seat, one of that product's cohorts.
+ALTER TABLE "prices" ADD CONSTRAINT "prices_cohort_only_on_course" CHECK ("cohort_id" IS NULL OR "product_type" = 'COURSE');
+ALTER TABLE "cart_items" ADD CONSTRAINT "cart_items_cohort_only_on_course" CHECK ("cohort_id" IS NULL OR "product_type" = 'COURSE');
+ALTER TABLE "order_items" ADD CONSTRAINT "order_items_cohort_only_on_course" CHECK ("cohort_id" IS NULL OR "product_type" = 'COURSE');
+ALTER TABLE "order_items" ADD CONSTRAINT "order_items_version_matches_type" CHECK (("product_type" = 'PROJECT') = ("project_version_id" IS NOT NULL));
+ALTER TABLE "order_items" ADD CONSTRAINT "order_items_seller_matches_type" CHECK (("product_type" = 'PLAN') = ("seller_organization_id" IS NULL));
+
+-- What a programme holds, what credit paid for and what a coupon is limited to.
+ALTER TABLE "program_items" ADD CONSTRAINT "program_items_no_plan" CHECK ("product_type" <> 'PLAN');
+ALTER TABLE "pool_redemptions" ADD CONSTRAINT "pool_redemptions_no_plan" CHECK ("product_type" <> 'PLAN');
 ALTER TABLE "coupon_scope_items" ADD CONSTRAINT "coupon_scope_items_target_matches_kind" CHECK (
-  ("kind" = 'ITEM_TYPE'    AND "item_type"       IS NOT NULL AND num_nonnulls("course_id", "project_id", "plan_id", "organization_id") = 0) OR
-  ("kind" = 'COURSE'       AND "course_id"       IS NOT NULL AND num_nonnulls("project_id", "plan_id", "organization_id") = 0 AND "item_type" IS NULL) OR
-  ("kind" = 'PROJECT'      AND "project_id"      IS NOT NULL AND num_nonnulls("course_id", "plan_id", "organization_id") = 0 AND "item_type" IS NULL) OR
-  ("kind" = 'PLAN'         AND "plan_id"         IS NOT NULL AND num_nonnulls("course_id", "project_id", "organization_id") = 0 AND "item_type" IS NULL) OR
-  ("kind" = 'ORGANIZATION' AND "organization_id" IS NOT NULL AND num_nonnulls("course_id", "project_id", "plan_id") = 0 AND "item_type" IS NULL)
+  num_nonnulls("item_type", "product_id", "organization_id") = 1 AND
+  CASE "kind" WHEN 'ITEM_TYPE' THEN "item_type" IS NOT NULL
+              WHEN 'PRODUCT' THEN "product_id" IS NOT NULL
+              ELSE "organization_id" IS NOT NULL END
 );
+
 ALTER TABLE "credentials" ADD CONSTRAINT "credentials_source_matches_kind" CHECK (
-  ("kind" = 'COURSE'  AND "course_id"             IS NOT NULL AND num_nonnulls("project_instance_id", "program_enrollment_id") = 0) OR
-  ("kind" = 'PROJECT' AND "project_instance_id"   IS NOT NULL AND num_nonnulls("course_id", "enrollment_id", "program_enrollment_id") = 0) OR
-  ("kind" = 'PROGRAM' AND "program_enrollment_id" IS NOT NULL AND num_nonnulls("course_id", "enrollment_id", "project_instance_id") = 0)
+  ("kind" = 'COURSE'  AND "course_id"             IS NOT NULL AND num_nonnulls("project_run_id", "program_enrollment_id") = 0) OR
+  ("kind" = 'PROJECT' AND "project_run_id"        IS NOT NULL AND num_nonnulls("course_id", "enrollment_id", "program_enrollment_id") = 0) OR
+  ("kind" = 'PROGRAM' AND "program_enrollment_id" IS NOT NULL AND num_nonnulls("course_id", "enrollment_id", "project_run_id") = 0)
 );
 ALTER TABLE "submission_files" ADD CONSTRAINT "submission_files_exactly_one_parent"
-  CHECK (num_nonnulls("assignment_submission_id", "milestone_submission_id") = 1);
+  CHECK (num_nonnulls("assignment_submission_id", "step_submission_id") = 1);
 ALTER TABLE "payments" ADD CONSTRAINT "payments_exactly_one_target"
-  CHECK (num_nonnulls("order_id", "subscription_id", "org_license_id") = 1);
+  CHECK (num_nonnulls("order_id", "subscription_id", "license_id") = 1);
 ALTER TABLE "subscriptions" ADD CONSTRAINT "subscriptions_exactly_one_owner"
   CHECK (num_nonnulls("user_id", "organization_id") = 1);
-ALTER TABLE "portfolio_featured_items" ADD CONSTRAINT "portfolio_featured_items_exactly_one_target"
-  CHECK (num_nonnulls("credential_id", "project_instance_id") = 1);
 ALTER TABLE "carts" ADD CONSTRAINT "carts_has_owner"
   CHECK (num_nonnulls("user_id", "anonymous_id") >= 1);
 ALTER TABLE "license_seats" ADD CONSTRAINT "license_seats_has_holder"
   CHECK (num_nonnulls("user_id", "invite_email") >= 1);
+ALTER TABLE "chats" ADD CONSTRAINT "chats_exactly_one_subject"
+  CHECK (num_nonnulls("project_run_id", "cohort_id") = 1);
+ALTER TABLE "chat_blocks" ADD CONSTRAINT "chat_blocks_not_oneself"
+  CHECK ("blocker_id" <> "blocked_id");
+ALTER TABLE "content_decisions" ADD CONSTRAINT "content_decisions_exactly_one_item"
+  CHECK (num_nonnulls("course_id", "project_id") = 1);
+-- Neither a course nor a project means the organization itself.
+ALTER TABLE "content_changes" ADD CONSTRAINT "content_changes_at_most_one_item"
+  CHECK (num_nonnulls("course_id", "project_id") <= 1);
+ALTER TABLE "content_changes" ADD CONSTRAINT "content_changes_has_kinds" CHECK (coalesce(cardinality("kinds"), 0) > 0);
+-- A reminder goes to an account or to the address of an invitation, never to both or to nobody.
+ALTER TABLE "outbox_emails" ADD CONSTRAINT "outbox_emails_exactly_one_recipient"
+  CHECK (num_nonnulls("user_id", "invitation_id") = 1);
 ALTER TABLE "discussion_threads" ADD CONSTRAINT "discussion_threads_scope_matches_type" CHECK (
-  ("scope_type" = 'COURSE'           AND "course_id"           IS NOT NULL) OR
-  ("scope_type" = 'COHORT'           AND "cohort_id"           IS NOT NULL) OR
-  ("scope_type" = 'LESSON'           AND "lesson_id"           IS NOT NULL) OR
-  ("scope_type" = 'PROJECT'          AND "project_id"          IS NOT NULL) OR
-  ("scope_type" = 'PROJECT_INSTANCE' AND "project_instance_id" IS NOT NULL)
+  ("scope_type" = 'COURSE'      AND "course_id"      IS NOT NULL) OR
+  ("scope_type" = 'COHORT'      AND "cohort_id"      IS NOT NULL) OR
+  ("scope_type" = 'LESSON'      AND "lesson_id"      IS NOT NULL) OR
+  ("scope_type" = 'PROJECT'     AND "project_id"     IS NOT NULL) OR
+  ("scope_type" = 'PROJECT_RUN' AND "project_run_id" IS NOT NULL)
 );
 ALTER TABLE "media_assets" ADD CONSTRAINT "media_assets_storage_location" CHECK (
   ("storage" = 'SUPABASE'     AND "bucket" IS NOT NULL AND "path" IS NOT NULL) OR
@@ -3572,7 +4268,7 @@ ALTER TABLE "media_assets" ADD CONSTRAINT "media_assets_storage_location" CHECK 
 );
 ALTER TABLE "ledger_accounts" ADD CONSTRAINT "ledger_accounts_owner_matches_kind" CHECK (
   ("owner_kind" = 'PLATFORM'     AND num_nonnulls("organization_id", "mentor_profile_id", "user_id") = 0
-                                 AND "kind" IN ('GATEWAY_CLEARING', 'PLATFORM_REVENUE', 'TAX_PAYABLE', 'REFUNDS_PAYABLE')) OR
+                                 AND "kind"::text IN ('GATEWAY_CLEARING', 'PLATFORM_REVENUE', 'TAX_PAYABLE', 'REFUNDS_PAYABLE', 'TAX_DEDUCTED')) OR
   ("owner_kind" = 'ORGANIZATION' AND "organization_id" IS NOT NULL AND num_nonnulls("mentor_profile_id", "user_id") = 0
                                  AND "kind" = 'EARNINGS_PAYABLE') OR
   ("owner_kind" = 'MENTOR'       AND "mentor_profile_id" IS NOT NULL AND num_nonnulls("organization_id", "user_id") = 0
@@ -3584,12 +4280,12 @@ ALTER TABLE "ledger_accounts" ADD CONSTRAINT "ledger_accounts_owner_matches_kind
 -- An access grant carries exactly the reference its source names. A PROGRAM grant may also name the licence
 -- whose seat paid for it, so ending the licence ends the grant. Revoking always records why.
 ALTER TABLE "enrollment_grants" ADD CONSTRAINT "enrollment_grants_reference_matches_source" CHECK (
-  ("source" = 'PURCHASE'     AND "order_item_id"         IS NOT NULL AND num_nonnulls("subscription_id", "org_license_id", "program_enrollment_id", "granted_by_id") = 0) OR
-  ("source" = 'SUBSCRIPTION' AND "subscription_id"       IS NOT NULL AND num_nonnulls("order_item_id", "org_license_id", "program_enrollment_id", "granted_by_id") = 0) OR
-  ("source" = 'ORG_LICENSE'  AND "org_license_id"        IS NOT NULL AND num_nonnulls("order_item_id", "subscription_id", "program_enrollment_id", "granted_by_id") = 0) OR
+  ("source" = 'PURCHASE'     AND "order_item_id"         IS NOT NULL AND num_nonnulls("subscription_id", "license_id", "program_enrollment_id", "granted_by_id") = 0) OR
+  ("source" = 'SUBSCRIPTION' AND "subscription_id"       IS NOT NULL AND num_nonnulls("order_item_id", "license_id", "program_enrollment_id", "granted_by_id") = 0) OR
+  ("source" = 'ORG_LICENSE'  AND "license_id"            IS NOT NULL AND num_nonnulls("order_item_id", "subscription_id", "program_enrollment_id", "granted_by_id") = 0) OR
   ("source" = 'PROGRAM'      AND "program_enrollment_id" IS NOT NULL AND num_nonnulls("order_item_id", "subscription_id", "granted_by_id") = 0) OR
-  ("source" = 'FREE'         AND num_nonnulls("order_item_id", "subscription_id", "org_license_id", "program_enrollment_id", "granted_by_id") = 0) OR
-  ("source" = 'ADMIN_GRANT'  AND "granted_by_id"         IS NOT NULL AND num_nonnulls("order_item_id", "subscription_id", "org_license_id", "program_enrollment_id") = 0)
+  ("source" = 'FREE'         AND num_nonnulls("order_item_id", "subscription_id", "license_id", "program_enrollment_id", "granted_by_id") = 0) OR
+  ("source" = 'ADMIN_GRANT'  AND "granted_by_id"         IS NOT NULL AND num_nonnulls("order_item_id", "subscription_id", "license_id", "program_enrollment_id") = 0)
 );
 ALTER TABLE "enrollment_grants" ADD CONSTRAINT "enrollment_grants_window_and_end" CHECK (
   ("expires_at" IS NULL OR "expires_at" > "starts_at") AND
@@ -3597,20 +4293,20 @@ ALTER TABLE "enrollment_grants" ADD CONSTRAINT "enrollment_grants_window_and_end
 );
 
 -- A project run carries exactly the reference its source names; only a PROGRAM run may name a licence too.
-ALTER TABLE "project_instances" ADD CONSTRAINT "project_instances_reference_matches_source" CHECK (
-  ("source" = 'PURCHASE'            AND "order_item_id"          IS NOT NULL AND num_nonnulls("subscription_credit_id", "org_license_id", "program_enrollment_id") = 0) OR
-  ("source" = 'SUBSCRIPTION_CREDIT' AND "subscription_credit_id" IS NOT NULL AND num_nonnulls("order_item_id", "org_license_id", "program_enrollment_id") = 0) OR
-  ("source" = 'ORG_LICENSE'         AND "org_license_id"         IS NOT NULL AND num_nonnulls("order_item_id", "subscription_credit_id", "program_enrollment_id") = 0) OR
+ALTER TABLE "project_runs" ADD CONSTRAINT "project_runs_reference_matches_source" CHECK (
+  ("source" = 'PURCHASE'            AND "order_item_id"          IS NOT NULL AND num_nonnulls("subscription_credit_id", "license_id", "program_enrollment_id") = 0) OR
+  ("source" = 'SUBSCRIPTION_CREDIT' AND "subscription_credit_id" IS NOT NULL AND num_nonnulls("order_item_id", "license_id", "program_enrollment_id") = 0) OR
+  ("source" = 'ORG_LICENSE'         AND "license_id"             IS NOT NULL AND num_nonnulls("order_item_id", "subscription_credit_id", "program_enrollment_id") = 0) OR
   ("source" = 'PROGRAM'             AND "program_enrollment_id"  IS NOT NULL AND num_nonnulls("order_item_id", "subscription_credit_id") = 0) OR
-  ("source" = 'ADMIN_GRANT'         AND num_nonnulls("order_item_id", "subscription_credit_id", "org_license_id", "program_enrollment_id") = 0)
+  ("source" = 'ADMIN_GRANT'         AND num_nonnulls("order_item_id", "subscription_credit_id", "license_id", "program_enrollment_id") = 0)
 );
 
 -- A live session names what it is for, ends after it starts, and an external one has a web link to join.
 ALTER TABLE "live_sessions" ADD CONSTRAINT "live_sessions_target_matches_purpose" CHECK (
-  ("purpose" = 'COHORT_CLASS'      AND "cohort_id" IS NOT NULL AND "course_id" IS NOT NULL AND num_nonnulls("project_instance_id", "program_cohort_id") = 0) OR
-  ("purpose" = 'MENTOR_CHECKPOINT' AND "project_instance_id" IS NOT NULL AND num_nonnulls("course_id", "cohort_id", "program_cohort_id") = 0) OR
-  ("purpose" = 'DEFENSE'           AND "project_instance_id" IS NOT NULL AND num_nonnulls("course_id", "cohort_id", "program_cohort_id") = 0) OR
-  ("purpose" = 'PROGRAM_SESSION'   AND "program_cohort_id" IS NOT NULL AND num_nonnulls("course_id", "cohort_id", "project_instance_id") = 0)
+  ("purpose" = 'COHORT_CLASS'      AND "cohort_id" IS NOT NULL AND "course_id" IS NOT NULL AND num_nonnulls("project_run_id", "program_group_id") = 0) OR
+  ("purpose" = 'MENTOR_CHECKPOINT' AND "project_run_id" IS NOT NULL AND num_nonnulls("course_id", "cohort_id", "program_group_id") = 0) OR
+  ("purpose" = 'DEFENSE'           AND "project_run_id" IS NOT NULL AND num_nonnulls("course_id", "cohort_id", "program_group_id") = 0) OR
+  ("purpose" = 'PROGRAM_SESSION'   AND "program_group_id" IS NOT NULL AND num_nonnulls("course_id", "cohort_id", "project_run_id") = 0)
 );
 ALTER TABLE "live_sessions" ADD CONSTRAINT "live_sessions_ends_after_start"
   CHECK ("scheduled_end_at" > "scheduled_start_at");
@@ -3618,6 +4314,146 @@ ALTER TABLE "live_sessions" ADD CONSTRAINT "live_sessions_join_link" CHECK (
   ("join_url" IS NULL OR "join_url" ~* '^https?://') AND
   ("provider" <> 'EXTERNAL_LINK' OR "join_url" IS NOT NULL)
 );
+
+-- Mentor calls, kickoffs and defenses are never recorded.
+ALTER TABLE "live_sessions" ADD CONSTRAINT "live_sessions_recording_only_of_cohort_class" CHECK (
+  "purpose" = 'COHORT_CLASS'
+  OR (NOT "is_recorded" AND "recording_video_asset_id" IS NULL AND "recording_lesson_id" IS NULL
+      AND "recording_checked_at" IS NULL)
+);
+-- A recording is of a class that students knew was recorded, and somebody checked who is in it.
+ALTER TABLE "live_sessions" ADD CONSTRAINT "live_sessions_recording_announced_and_checked"
+  CHECK ("recording_video_asset_id" IS NULL OR ("is_recorded" AND "recording_checked_at" IS NOT NULL));
+ALTER TABLE "live_sessions" ADD CONSTRAINT "live_sessions_recording_checked_by_someone"
+  CHECK (("recording_checked_at" IS NULL) = ("recording_checked_by_id" IS NULL));
+
+-- An upload is for one lesson or one class.
+ALTER TABLE "video_assets" ADD CONSTRAINT "video_assets_one_target"
+  CHECK (num_nonnulls("target_lesson_id", "target_live_session_id") <= 1);
+ALTER TABLE "video_assets" ADD CONSTRAINT "video_assets_failure_matches_status"
+  CHECK ("failure" IS NULL OR "status" = 'FAILED');
+
+-- Money that moved through the gateway says in which account, test or live; a manual or free row has none.
+ALTER TABLE "payments" ADD CONSTRAINT "payments_mode_matches_provider"
+  CHECK (("provider" = 'RAZORPAY') = ("mode" IS NOT NULL));
+ALTER TABLE "subscriptions" ADD CONSTRAINT "subscriptions_mode_matches_provider"
+  CHECK (("provider" = 'RAZORPAY') = ("mode" IS NOT NULL));
+ALTER TABLE "webhook_events" ADD CONSTRAINT "webhook_events_mode_matches_provider"
+  CHECK (("provider" = 'RAZORPAY') = ("mode" IS NOT NULL));
+
+-- An invoice is for exactly one order, subscription or licence. A credit note answers one refund, one lost dispute or
+-- one contract payment taken back.
+ALTER TABLE "invoices" ADD CONSTRAINT "invoices_exactly_one_target"
+  CHECK (num_nonnulls("order_id", "subscription_id", "license_id") = 1);
+ALTER TABLE "invoices" ADD CONSTRAINT "invoices_credit_note_has_cause"
+  CHECK (num_nonnulls("refund_id", "dispute_id") + "is_reversal"::int = CASE WHEN "kind" = 'CREDIT_NOTE' THEN 1 ELSE 0 END AND
+         ("kind" = 'CREDIT_NOTE') = ("corrects_invoice_id" IS NOT NULL) AND
+         (NOT "is_reversal" OR "payment_id" IS NOT NULL));
+-- Only the credit note of a refund can turn out to be for nothing.
+ALTER TABLE "invoices" ADD CONSTRAINT "invoices_only_refund_note_voided"
+  CHECK ("voided_at" IS NULL OR "refund_id" IS NOT NULL);
+
+-- Which links each kind of ledger transaction has: first what it must name, then what it must not. An ADJUSTMENT stays
+-- open to later corrections, but it never names a review or a redemption. A kind that is not listed is refused, so a new
+-- one has to be added here.
+ALTER TABLE "ledger_transactions" ADD CONSTRAINT "ledger_transactions_links_match_kind" CHECK (
+  CASE "kind"
+    WHEN 'SALE' THEN
+      num_nulls("payment_id", "order_item_id") = 0 AND
+      num_nonnulls("refund_id", "dispute_id", "payout_id", "subscription_id", "project_run_id", "project_review_id", "pool_redemption_id") = 0
+    WHEN 'CONTRACT_PAYMENT' THEN
+      "payment_id" IS NOT NULL AND
+      num_nonnulls("order_item_id", "refund_id", "dispute_id", "payout_id", "subscription_id", "project_run_id", "project_review_id", "pool_redemption_id") = 0
+    WHEN 'CONTRACT_PAYMENT_REVERSAL' THEN
+      "payment_id" IS NOT NULL AND
+      num_nonnulls("order_item_id", "refund_id", "dispute_id", "payout_id", "subscription_id", "project_run_id", "project_review_id", "pool_redemption_id") = 0
+    -- A project taken from the pool names its run too.
+    WHEN 'POOL_REDEMPTION' THEN
+      "pool_redemption_id" IS NOT NULL AND
+      num_nonnulls("payment_id", "order_item_id", "refund_id", "dispute_id", "payout_id", "subscription_id", "project_review_id") = 0
+    WHEN 'SUBSCRIPTION_SALE' THEN
+      num_nulls("payment_id", "subscription_id") = 0 AND
+      num_nonnulls("order_item_id", "refund_id", "dispute_id", "payout_id", "project_run_id", "project_review_id", "pool_redemption_id") = 0
+    WHEN 'REFUND' THEN
+      num_nulls("payment_id", "order_item_id", "refund_id") = 0 AND
+      num_nonnulls("dispute_id", "payout_id", "subscription_id", "project_run_id", "project_review_id", "pool_redemption_id") = 0
+    -- It takes back either an order item or a subscription charge.
+    WHEN 'CHARGEBACK' THEN
+      num_nulls("payment_id", "dispute_id") = 0 AND
+      num_nonnulls("order_item_id", "subscription_id") = 1 AND
+      num_nonnulls("refund_id", "payout_id", "project_run_id", "project_review_id", "pool_redemption_id") = 0
+    WHEN 'MENTOR_FEE' THEN
+      num_nulls("project_review_id", "project_run_id") = 0 AND
+      num_nonnulls("payment_id", "order_item_id", "refund_id", "dispute_id", "payout_id", "subscription_id", "pool_redemption_id") = 0
+    WHEN 'PAYOUT' THEN
+      "payout_id" IS NOT NULL AND
+      num_nonnulls("payment_id", "order_item_id", "refund_id", "dispute_id", "subscription_id", "project_run_id", "project_review_id", "pool_redemption_id") = 0
+    WHEN 'ADJUSTMENT' THEN
+      ("refund_id" IS NULL OR "order_item_id" IS NOT NULL) AND
+      num_nonnulls("project_review_id", "pool_redemption_id") = 0
+    ELSE false
+  END
+);
+ALTER TABLE "mentor_fee_rates" ADD CONSTRAINT "mentor_fee_rates_human_reviews_only"
+  CHECK ("review_kind" <> 'AI_FIRST_PASS');
+
+-- Recording consent is per session, and what an organization can see is answered per organization; every other purpose
+-- is neither.
+ALTER TABLE "consent_records" ADD CONSTRAINT "consent_records_session_matches_purpose"
+  CHECK (("purpose" = 'SESSION_RECORDING') = ("live_session_id" IS NOT NULL));
+ALTER TABLE "consent_records" ADD CONSTRAINT "consent_records_organization_matches_purpose"
+  CHECK (("purpose"::text = 'ORGANIZATION_ACCESS') = ("organization_id" IS NOT NULL));
+
+-- Coupons: percent coupons carry a rate, fixed coupons an amount and currency.
+ALTER TABLE "coupons" ADD CONSTRAINT "coupons_discount_matches_type" CHECK (
+  ("discount_type" = 'PERCENT'      AND "percent_bps" BETWEEN 1 AND 10000 AND "amount_minor" IS NULL) OR
+  ("discount_type" = 'FIXED_AMOUNT' AND "amount_minor" > 0 AND "currency" IS NOT NULL AND "percent_bps" IS NULL)
+);
+
+-- A free trial asks for nothing, and each kind of licence has only the columns that it uses.
+ALTER TABLE "licenses" ADD CONSTRAINT "licenses_trial_is_free" CHECK (
+  "basis" = 'PAID' OR
+  ("kind" <> 'CREDIT_POOL' AND "seats" > 0 AND
+   num_nonnulls("contract_value_minor", "confirmed_value_minor", "activation_override_reason", "purchase_order_ref") = 0)
+);
+ALTER TABLE "licenses" ADD CONSTRAINT "licenses_shape_matches_kind" CHECK (
+  ("kind" = 'PROGRAM') = ("program_id" IS NOT NULL) AND
+  (NOT "scope_all" OR "kind" = 'CATALOG') AND
+  ("credit_allowance_minor" = 0 OR "kind" = 'CREDIT_POOL')
+);
+
+-- An organization can sell, buy, or wait for an approval of one of the two (ADR 0028).
+ALTER TABLE "organizations" ADD CONSTRAINT "organizations_has_a_side"
+  CHECK ("sell_status" <> 'NONE' OR "buy_status" <> 'NONE');
+-- For now. An owner or admin also counts as a teacher, and the notice of a college promises that its administrators don't
+-- see marks. Drop this one rule when those roles are separate (ADR 0028).
+ALTER TABLE "organizations" ADD CONSTRAINT "organizations_one_side_for_now"
+  CHECK ("sell_status" = 'NONE' OR "buy_status" = 'NONE');
+-- The platform's own organization sells, and its legal details have one home, `platform_settings`.
+ALTER TABLE "organizations" ADD CONSTRAINT "organizations_platform_sells"
+  CHECK (NOT "is_platform" OR "sell_status" <> 'NONE');
+ALTER TABLE "organizations" ADD CONSTRAINT "organizations_platform_details_in_settings" CHECK (
+  NOT "is_platform" OR num_nonnulls("gstin", "state_code", "legal_name", "billing_address") = 0
+);
+
+-- Exactly one settings row.
+ALTER TABLE "platform_settings" ADD CONSTRAINT "platform_settings_single_row" CHECK ("id" = 1);
+
+-- ─── 3. A status agrees with its dates and people ────────────────────────────────────────────────
+
+ALTER TABLE "lesson_progress" ADD CONSTRAINT "lesson_progress_completed_has_date"
+  CHECK (("status" = 'COMPLETED') = ("completed_at" IS NOT NULL));
+-- Nobody grades their own homework. A quiz is marked by the system, so it has no grader.
+ALTER TABLE "assignment_submissions" ADD CONSTRAINT "assignment_submissions_graded_by_someone_else"
+  CHECK ("graded_by_id" <> "user_id");
+
+-- A reopened project run loses both its completion date and its result.
+ALTER TABLE "project_runs" ADD CONSTRAINT "project_runs_result_matches_status" CHECK (
+  num_nonnulls("completed_at", "final_score_bps") = CASE WHEN "status" IN ('PASSED', 'FAILED') THEN 2 ELSE 0 END
+);
+-- A report is about a kickoff that had a time, so a cancelled one has none.
+ALTER TABLE "project_runs" ADD CONSTRAINT "project_runs_kickoff_outcome_has_time"
+  CHECK ("kickoff_outcome" IS NULL OR "mentor_kickoff_at" IS NOT NULL);
 
 -- A review has a decision exactly when it is completed, and only one its kind allows. A completed human review
 -- names its reviewer and the assignment it was done under; a completed defense names the session it was held in.
@@ -3641,45 +4477,111 @@ ALTER TABLE "project_reviews" ADD CONSTRAINT "project_reviews_links_valid" CHECK
   ("kind" <> 'AI_FIRST_PASS' OR num_nonnulls("supersedes_review_id", "second_mark_of_id", "mentor_assignment_id") = 0) AND
   ("minutes_spent" IS NULL OR "minutes_spent" > 0)
 );
+-- An appeal is open until someone decides it, and declining it says why.
+ALTER TABLE "verdict_appeals" ADD CONSTRAINT "verdict_appeals_decision_complete" CHECK (
+  num_nonnulls("decided_at", "decided_by_id") = CASE WHEN "status" = 'OPEN' THEN 0 ELSE 2 END AND
+  ("status" = 'DECLINED') = ("decision_note" IS NOT NULL AND btrim("decision_note") <> '')
+);
 
--- Money that moved through the gateway says in which account, test or live; a manual or free row has none.
-ALTER TABLE "payments" ADD CONSTRAINT "payments_mode_matches_provider"
-  CHECK (("provider" = 'RAZORPAY') = ("mode" IS NOT NULL));
-ALTER TABLE "subscriptions" ADD CONSTRAINT "subscriptions_mode_matches_provider"
-  CHECK (("provider" = 'RAZORPAY') = ("mode" IS NOT NULL));
-ALTER TABLE "webhook_events" ADD CONSTRAINT "webhook_events_mode_matches_provider"
-  CHECK (("provider" = 'RAZORPAY') = ("mode" IS NOT NULL));
+-- Days added to a due date. A wait names its days, and time that was given has none.
+ALTER TABLE "project_day_credits" ADD CONSTRAINT "project_day_credits_days_positive" CHECK ("days" > 0);
+ALTER TABLE "project_day_credits" ADD CONSTRAINT "project_day_credits_wait_has_days" CHECK (
+  CASE WHEN "reason" IN ('LATE_REVIEW', 'NO_MENTOR', 'MISSED_KICKOFF', 'REFUND_HOLD')
+    THEN num_nulls("from_day", "to_day") = 0 AND "days" = "to_day" - "from_day" + 1
+    ELSE num_nonnulls("from_day", "to_day") = 0 END
+);
+-- Nullable for a final marking, but never the wrong kind of cause.
+ALTER TABLE "project_day_credits" ADD CONSTRAINT "project_day_credits_cause_matches_reason" CHECK (
+  ("project_review_id" IS NULL OR "reason" IN ('LATE_REVIEW', 'TIME_TO_FIX')) AND
+  ("refund_id" IS NULL OR "reason" = 'REFUND_HOLD') AND
+  ("reason" <> 'TIME_TO_FIX' OR "project_review_id" IS NOT NULL)
+);
+ALTER TABLE "project_day_credits" ADD CONSTRAINT "project_day_credits_only_kickoff_taken_back"
+  CHECK ("taken_back_at" IS NULL OR "reason" = 'MISSED_KICKOFF');
 
--- An invoice is for exactly one order, subscription or licence. A credit note always answers a refund.
-ALTER TABLE "invoices" ADD CONSTRAINT "invoices_exactly_one_target"
-  CHECK (num_nonnulls("order_id", "subscription_id", "org_license_id") = 1);
-ALTER TABLE "invoices" ADD CONSTRAINT "invoices_refund_matches_kind"
-  CHECK (("kind" = 'CREDIT_NOTE') = ("refund_id" IS NOT NULL) AND
-         ("kind" = 'CREDIT_NOTE') = ("corrects_invoice_id" IS NOT NULL));
+ALTER TABLE "licenses" ADD CONSTRAINT "licenses_active_has_time"
+  CHECK ("status" <> 'ACTIVE' OR "activated_at" IS NOT NULL);
+ALTER TABLE "license_seats" ADD CONSTRAINT "license_seats_status_matches_dates" CHECK (
+  ("status" <> 'ACTIVATED' OR num_nulls("user_id", "activated_at") = 0) AND
+  ("status" = 'REVOKED') = ("revoked_at" IS NOT NULL)
+);
+ALTER TABLE "invitations" ADD CONSTRAINT "invitations_answer_matches_status" CHECK (
+  ("status" = 'ACCEPTED') = ("accepted_by_id" IS NOT NULL) AND
+  ("status" NOT IN ('ACCEPTED', 'DECLINED') OR "responded_at" IS NOT NULL)
+);
+-- The name and email an organization keeps of someone who left: both or neither.
+ALTER TABLE "memberships" ADD CONSTRAINT "memberships_left_name_with_email"
+  CHECK (("left_name" IS NULL) = ("left_email" IS NULL));
 
--- A mentor fee pays for one review; no other posting names one.
-ALTER TABLE "ledger_transactions" ADD CONSTRAINT "ledger_transactions_mentor_fee_has_review"
-  CHECK ("kind" <> 'MENTOR_FEE' OR "project_review_id" IS NOT NULL);
-ALTER TABLE "mentor_fee_rates" ADD CONSTRAINT "mentor_fee_rates_human_reviews_only"
-  CHECK ("review_kind" <> 'AI_FIRST_PASS');
-
--- A paid payout carries the bank reference it was paid under, without stray spaces that would defeat its unique.
+ALTER TABLE "orders" ADD CONSTRAINT "orders_paid_has_date"
+  CHECK (("status" IN ('PAID', 'PARTIALLY_REFUNDED', 'REFUNDED')) = ("paid_at" IS NOT NULL));
+-- A contract payment taken back keeps the date it was received, and says when, by whom and why it was taken back.
+ALTER TABLE "payments" ADD CONSTRAINT "payments_captured_has_date"
+  CHECK (("status" IN ('CREATED', 'FAILED')) = ("captured_at" IS NULL));
+ALTER TABLE "payments" ADD CONSTRAINT "payments_reversal_complete" CHECK (
+  num_nonnulls("reversed_at", "reversed_by_id", "reversal_reason") = CASE WHEN "status"::text = 'REVERSED' THEN 3 ELSE 0 END AND
+  ("status"::text <> 'REVERSED' OR ("license_id" IS NOT NULL AND "provider" = 'MANUAL'))
+);
+-- A refund can still fail at the bank after it was processed, and then keeps the date. Only a refund that failed can stop
+-- being owed without being paid.
+ALTER TABLE "refunds" ADD CONSTRAINT "refunds_processed_has_date" CHECK (
+  ("status" <> 'PROCESSED' OR "processed_at" IS NOT NULL) AND
+  ("processed_at" IS NULL OR "status" IN ('PROCESSED', 'FAILED'))
+);
+ALTER TABLE "refunds" ADD CONSTRAINT "refunds_only_failed_closed"
+  CHECK ("failure_closed_at" IS NULL OR "status" = 'FAILED');
+-- A paid payout has its date and the bank reference it was paid under, without stray spaces that would defeat its unique.
+ALTER TABLE "payouts" ADD CONSTRAINT "payouts_paid_has_date"
+  CHECK ("status" <> 'PAID' OR "processed_at" IS NOT NULL);
 ALTER TABLE "payouts" ADD CONSTRAINT "payouts_reference_present" CHECK (
   ("status" <> 'PAID' OR "provider_ref" IS NOT NULL) AND
   ("provider_ref" IS NULL OR ("provider_ref" <> '' AND "provider_ref" = btrim("provider_ref")))
 );
 
--- Recording consent is per session; every other purpose is not.
-ALTER TABLE "consent_records" ADD CONSTRAINT "consent_records_session_matches_purpose"
-  CHECK (("purpose" = 'SESSION_RECORDING') = ("live_session_id" IS NOT NULL));
-
--- Coupons: percent coupons carry a rate, fixed coupons an amount and currency.
-ALTER TABLE "coupons" ADD CONSTRAINT "coupons_discount_matches_type" CHECK (
-  ("discount_type" = 'PERCENT'      AND "percent_bps" BETWEEN 1 AND 10000 AND "amount_minor" IS NULL) OR
-  ("discount_type" = 'FIXED_AMOUNT' AND "amount_minor" > 0 AND "currency" IS NOT NULL AND "percent_bps" IS NULL)
+-- A dispute has a decision date exactly when it is decided, no payment exactly when staff must find it, and is
+-- settled only when a payment of ours was lost, or when staff found that the customer has the money.
+ALTER TABLE "payment_disputes" ADD CONSTRAINT "payment_disputes_is_gateway" CHECK ("provider" = 'RAZORPAY');
+ALTER TABLE "payment_disputes" ADD CONSTRAINT "payment_disputes_decided_when_final"
+  CHECK (("status" IN ('WON', 'LOST', 'CLOSED')) = ("decided_at" IS NOT NULL));
+ALTER TABLE "payment_disputes" ADD CONSTRAINT "payment_disputes_unknown_payment_flagged"
+  CHECK (("payment_id" IS NULL) = ("staff_reason" IS NOT DISTINCT FROM 'UNKNOWN_PAYMENT'));
+ALTER TABLE "payment_disputes" ADD CONSTRAINT "payment_disputes_settled_when_lost"
+  CHECK (("settled_at" IS NULL AND "settled_minor" IS NULL) OR
+         ("settled_at" IS NOT NULL AND "settled_minor" > 0 AND "payment_id" IS NOT NULL AND
+          ("status" = 'LOST' OR "staff_decision" IS NOT DISTINCT FROM 'MONEY_RETURNED')));
+-- Staff decide only what was stopped for them after Razorpay's own decision, and say who, when and why.
+ALTER TABLE "payment_disputes" ADD CONSTRAINT "payment_disputes_staff_decision_complete" CHECK (
+  num_nonnulls("staff_decision", "staff_decided_at", "staff_decided_by_id", "staff_note") = 0 OR
+  (num_nulls("staff_decision", "staff_decided_at", "staff_decided_by_id", "staff_note", "staff_reason",
+             "decided_at", "payment_id") = 0 AND btrim("staff_note") <> '')
 );
 
--- ─── 3. Money and range sanity ───────────────────────────────────────────────────────────────────
+-- An open complaint is not closed by anyone, an answered one has its answer, and nothing is answered as spam.
+ALTER TABLE "complaints" ADD CONSTRAINT "complaints_status_matches_facts" CHECK (
+  ("status" IN ('CLOSED', 'SPAM')) = ("closed_at" IS NOT NULL)
+  AND ("closed_at" IS NULL) = ("closed_by_id" IS NULL)
+  AND ("status" = 'CLOSED') = ("answer" IS NOT NULL)
+  AND ("status" NOT IN ('ACKNOWLEDGED', 'CLOSED') OR "acknowledged_at" IS NOT NULL)
+  AND ("status" <> 'OPEN' OR "acknowledged_at" IS NULL)
+  AND ("answer_sent_at" IS NULL OR "status" = 'CLOSED')
+);
+-- A report is closed by somebody, at a time.
+ALTER TABLE "chat_reports" ADD CONSTRAINT "chat_reports_closed_by_someone"
+  CHECK (("closed_at" IS NULL) = ("closed_by_id" IS NULL));
+ALTER TABLE "content_changes" ADD CONSTRAINT "content_changes_seen_by_someone"
+  CHECK (("seen_at" IS NULL) = ("seen_by_id" IS NULL));
+ALTER TABLE "content_decisions" ADD CONSTRAINT "content_decisions_has_reason" CHECK (btrim("reason") <> '');
+
+-- Resend forgets an idempotency key after 24 hours. Every attempt falls between these two times, so no retry can
+-- come after that and send the message twice.
+ALTER TABLE "outbox_emails" ADD CONSTRAINT "outbox_emails_useful_within_a_day"
+  CHECK ("useful_until" > "due_at" AND "useful_until" - "due_at" <= INTERVAL '24 hours' AND "next_attempt_at" >= "due_at");
+ALTER TABLE "outbox_emails" ADD CONSTRAINT "outbox_emails_attempts_recorded"
+  CHECK ("attempts" >= 0 AND ("attempts" > 0) = ("last_attempt_at" IS NOT NULL));
+ALTER TABLE "outbox_emails" ADD CONSTRAINT "outbox_emails_sent_has_time"
+  CHECK (("status" = 'SENT') = ("sent_at" IS NOT NULL));
+
+-- ─── 4. Money ────────────────────────────────────────────────────────────────────────────────────
 
 ALTER TABLE "prices" ADD CONSTRAINT "prices_amounts_nonnegative"
   CHECK ("amount_minor" >= 0 AND ("compare_at_minor" IS NULL OR "compare_at_minor" >= 0));
@@ -3698,11 +4600,19 @@ ALTER TABLE "order_items" ADD CONSTRAINT "order_items_amounts_nonnegative"
          AND "quantity" > 0
          AND ("platform_fee_minor" IS NULL OR "platform_fee_minor" >= 0)
          AND ("seller_earnings_minor" IS NULL OR "seller_earnings_minor" >= 0));
+ALTER TABLE "cart_items" ADD CONSTRAINT "cart_items_quantity_positive" CHECK ("quantity" > 0);
 ALTER TABLE "payments" ADD CONSTRAINT "payments_amount_nonnegative" CHECK ("amount_minor" >= 0);
+-- Only a contract payment, recorded by hand, can have income tax deducted from it.
+ALTER TABLE "payments" ADD CONSTRAINT "payments_tax_deducted_on_contracts"
+  CHECK ("tax_deducted_minor" = 0 OR
+         ("tax_deducted_minor" > 0 AND "license_id" IS NOT NULL AND "provider" = 'MANUAL'));
+ALTER TABLE "payment_disputes" ADD CONSTRAINT "payment_disputes_amounts_valid"
+  CHECK ("amount_minor" > 0 AND "amount_deducted_minor" >= 0);
 ALTER TABLE "refunds" ADD CONSTRAINT "refunds_amount_positive" CHECK ("amount_minor" > 0);
+ALTER TABLE "external_refunds" ADD CONSTRAINT "external_refunds_amount_positive" CHECK ("amount_minor" > 0);
 ALTER TABLE "coupon_redemptions" ADD CONSTRAINT "coupon_redemptions_discount_nonnegative" CHECK ("discount_minor" >= 0);
-ALTER TABLE "license_consumptions" ADD CONSTRAINT "license_consumptions_amount_positive" CHECK ("amount_minor" > 0);
-ALTER TABLE "org_licenses" ADD CONSTRAINT "org_licenses_values_valid"
+ALTER TABLE "pool_redemptions" ADD CONSTRAINT "pool_redemptions_amount_positive" CHECK ("amount_minor" > 0);
+ALTER TABLE "licenses" ADD CONSTRAINT "licenses_values_valid"
   CHECK ("seats" >= 0 AND ("contract_value_minor" IS NULL OR "contract_value_minor" >= 0) AND "ends_at" > "starts_at"
          AND ("confirmed_value_minor" IS NULL OR "confirmed_value_minor" > 0) AND "credit_allowance_minor" >= 0);
 ALTER TABLE "mentor_fee_rates" ADD CONSTRAINT "mentor_fee_rates_amount_positive" CHECK ("amount_minor" > 0);
@@ -3710,6 +4620,7 @@ ALTER TABLE "mentor_assignments" ADD CONSTRAINT "mentor_assignments_fees_positiv
   CHECK ("checkpoint_fee_minor" > 0 AND "final_fee_minor" > 0 AND ("defense_fee_minor" IS NULL OR "defense_fee_minor" > 0));
 ALTER TABLE "ledger_entries" ADD CONSTRAINT "ledger_entries_amount_positive" CHECK ("amount_minor" > 0);
 ALTER TABLE "payouts" ADD CONSTRAINT "payouts_amount_positive" CHECK ("amount_minor" > 0);
+
 ALTER TABLE "invoices" ADD CONSTRAINT "invoices_amounts_nonnegative"
   CHECK ("taxable_minor" >= 0 AND "cgst_minor" >= 0 AND "sgst_minor" >= 0 AND "igst_minor" >= 0 AND "total_minor" >= 0);
 -- A supplier without a GSTIN charges no tax and issues no tax invoice. One with a GSTIN states its service code and
@@ -3729,17 +4640,46 @@ ALTER TABLE "invoices" ADD CONSTRAINT "invoices_tax_matches_supplier" CHECK (
 ALTER TABLE "invoices" ADD CONSTRAINT "invoices_number_length" CHECK (char_length("number") BETWEEN 1 AND 16);
 ALTER TABLE "invoice_lines" ADD CONSTRAINT "invoice_lines_amounts_nonnegative"
   CHECK ("taxable_minor" >= 0 AND "tax_minor" >= 0 AND "total_minor" >= 0 AND "quantity" > 0);
-ALTER TABLE "cart_items" ADD CONSTRAINT "cart_items_quantity_positive" CHECK ("quantity" > 0);
+
+-- A proforma asks for money, has a number that no invoice can have, and shows GST only when the supplier is registered.
+ALTER TABLE "proformas" ADD CONSTRAINT "proformas_number_format" CHECK ("number" ~ '^PRO-[0-9]{4}-[0-9]{6,7}$');
+ALTER TABLE "proformas" ADD CONSTRAINT "proformas_amounts_valid"
+  CHECK ("total_minor" > 0 AND "tax_minor" >= 0 AND "tax_minor" < "total_minor" AND "tax_rate_bps" BETWEEN 0 AND 10000);
+ALTER TABLE "proformas" ADD CONSTRAINT "proformas_tax_matches_supplier"
+  CHECK ("seller_gstin" IS NOT NULL OR ("tax_minor" = 0 AND "tax_rate_bps" = 0));
+ALTER TABLE "proformas" ADD CONSTRAINT "proformas_replaces_another"
+  CHECK ("replaces_id" IS NULL OR "replaces_id" <> "id");
+ALTER TABLE "proformas" ADD CONSTRAINT "proformas_reminded_after_sent"
+  CHECK ("reminded_at" IS NULL OR "sent_at" IS NOT NULL);
 
 -- Currency codes are upper-case ISO 4217, so 'inr' cannot open a second set of ledger accounts.
+ALTER TABLE "carts" ADD CONSTRAINT "carts_currency_format" CHECK ("currency" ~ '^[A-Z]{3}$');
+ALTER TABLE "coupons" ADD CONSTRAINT "coupons_currency_format" CHECK ("currency" ~ '^[A-Z]{3}$');
+ALTER TABLE "external_refunds" ADD CONSTRAINT "external_refunds_currency_format" CHECK ("currency" ~ '^[A-Z]{3}$');
+ALTER TABLE "invoices" ADD CONSTRAINT "invoices_currency_format" CHECK ("currency" ~ '^[A-Z]{3}$');
 ALTER TABLE "ledger_accounts" ADD CONSTRAINT "ledger_accounts_currency_format" CHECK ("currency" ~ '^[A-Z]{3}$');
 ALTER TABLE "ledger_transactions" ADD CONSTRAINT "ledger_transactions_currency_format" CHECK ("currency" ~ '^[A-Z]{3}$');
-ALTER TABLE "prices" ADD CONSTRAINT "prices_currency_format" CHECK ("currency" ~ '^[A-Z]{3}$');
-ALTER TABLE "orders" ADD CONSTRAINT "orders_currency_format" CHECK ("currency" ~ '^[A-Z]{3}$');
-ALTER TABLE "payments" ADD CONSTRAINT "payments_currency_format" CHECK ("currency" ~ '^[A-Z]{3}$');
-
+ALTER TABLE "licenses" ADD CONSTRAINT "licenses_currency_format" CHECK ("currency" ~ '^[A-Z]{3}$');
 ALTER TABLE "mentor_assignments" ADD CONSTRAINT "mentor_assignments_currency_format" CHECK ("fee_currency" ~ '^[A-Z]{3}$');
 ALTER TABLE "mentor_fee_rates" ADD CONSTRAINT "mentor_fee_rates_currency_format" CHECK ("currency" ~ '^[A-Z]{3}$');
+ALTER TABLE "orders" ADD CONSTRAINT "orders_currency_format" CHECK ("currency" ~ '^[A-Z]{3}$');
+ALTER TABLE "payment_disputes" ADD CONSTRAINT "payment_disputes_currency_format" CHECK ("currency" ~ '^[A-Z]{3}$');
+ALTER TABLE "payments" ADD CONSTRAINT "payments_currency_format" CHECK ("currency" ~ '^[A-Z]{3}$');
+ALTER TABLE "plan_provider_refs" ADD CONSTRAINT "plan_provider_refs_currency_format" CHECK ("currency" ~ '^[A-Z]{3}$');
+ALTER TABLE "prices" ADD CONSTRAINT "prices_currency_format" CHECK ("currency" ~ '^[A-Z]{3}$');
+ALTER TABLE "proformas" ADD CONSTRAINT "proformas_currency_format" CHECK ("currency" ~ '^[A-Z]{3}$');
+
+-- ─── 5. Formats and ranges ───────────────────────────────────────────────────────────────────────
+
+-- Addresses are compared exactly, so they are stored one way.
+ALTER TABLE "users" ADD CONSTRAINT "users_email_lower_case" CHECK ("email" = lower("email"));
+ALTER TABLE "invitations" ADD CONSTRAINT "invitations_email_lower_case" CHECK ("email" = lower("email"));
+ALTER TABLE "license_seats" ADD CONSTRAINT "license_seats_invite_email_lower_case"
+  CHECK ("invite_email" = lower("invite_email"));
+ALTER TABLE "complaints" ADD CONSTRAINT "complaints_email_lower_case" CHECK ("email" = lower("email"));
+
+ALTER TABLE "mentor_assignments" ADD CONSTRAINT "mentor_assignments_kickoff_link"
+  CHECK ("kickoff_url" IS NULL OR "kickoff_url" ~* '^https://');
 
 -- GST state codes are two digits, and a GSTIN starts with its state's.
 ALTER TABLE "organizations" ADD CONSTRAINT "organizations_gst_format" CHECK (
@@ -3768,13 +4708,32 @@ ALTER TABLE "platform_settings" ADD CONSTRAINT "platform_settings_registered_is_
 );
 ALTER TABLE "platform_settings" ADD CONSTRAINT "platform_settings_turnover_limit_positive"
   CHECK ("gst_turnover_limit_minor" > 0);
+-- The bank account is complete or absent, so a proforma never shows half of one, and says since when it is this one.
+ALTER TABLE "platform_settings" ADD CONSTRAINT "platform_settings_bank_complete" CHECK (
+  num_nulls("bank_account_name", "bank_name", "bank_account_number", "bank_ifsc", "bank_changed_at") IN (0, 5) AND
+  ("bank_account_number" IS NULL OR "bank_account_number" ~ '^[0-9]{6,18}$') AND
+  ("bank_ifsc" IS NULL OR "bank_ifsc" ~ '^[A-Z]{4}0[A-Z0-9]{6}$')
+);
+ALTER TABLE "platform_settings" ADD CONSTRAINT "platform_settings_trial_limits"
+  CHECK ("trial_max_students" BETWEEN 1 AND 500 AND "trial_max_days" BETWEEN 1 AND 366);
+ALTER TABLE "platform_settings" ADD CONSTRAINT "platform_settings_video_minutes_positive"
+  CHECK ("video_studio_minutes" > 0 AND "video_monthly_minutes" > 0);
+ALTER TABLE "video_assets" ADD CONSTRAINT "video_assets_amounts_positive"
+  CHECK ("reserved_sec" > 0 AND "size_bytes" > 0 AND "duration_sec" >= 0);
+
+-- A first review and the final marking at least. The maximum is `MAX_INCLUDED_REVIEWS`; only an approved version, which
+-- is frozen, can have more.
+ALTER TABLE "project_versions" ADD CONSTRAINT "project_versions_values_valid" CHECK (
+  "number" > 0 AND "included_reviews" >= 2 AND ("included_reviews" <= 10 OR "approved_at" IS NOT NULL)
+);
+ALTER TABLE "project_runs" ADD CONSTRAINT "project_runs_extra_reviews_nonnegative" CHECK ("extra_reviews" >= 0);
 
 -- Basis points are 0..10000.
 ALTER TABLE "organizations" ADD CONSTRAINT "organizations_commission_bps_range"
   CHECK ("commission_bps" IS NULL OR "commission_bps" BETWEEN 0 AND 10000);
 ALTER TABLE "order_items" ADD CONSTRAINT "order_items_bps_range"
   CHECK ("tax_rate_bps" BETWEEN 0 AND 10000
-         AND ("commission_bps_snapshot" IS NULL OR "commission_bps_snapshot" BETWEEN 0 AND 10000));
+         AND ("commission_bps" IS NULL OR "commission_bps" BETWEEN 0 AND 10000));
 ALTER TABLE "enrollments" ADD CONSTRAINT "enrollments_progress_bps_range" CHECK ("progress_bps" BETWEEN 0 AND 10000);
 ALTER TABLE "quizzes" ADD CONSTRAINT "quizzes_pass_bps_range" CHECK ("pass_bps" BETWEEN 0 AND 10000);
 ALTER TABLE "rubric_criteria" ADD CONSTRAINT "rubric_criteria_weight_bps_range" CHECK ("weight_bps" BETWEEN 0 AND 10000);
@@ -3782,35 +4741,29 @@ ALTER TABLE "rubric_levels" ADD CONSTRAINT "rubric_levels_score_bps_range" CHECK
 ALTER TABLE "rubric_scores" ADD CONSTRAINT "rubric_scores_score_bps_range" CHECK ("score_bps" BETWEEN 0 AND 10000);
 ALTER TABLE "project_reviews" ADD CONSTRAINT "project_reviews_score_bps_range"
   CHECK ("overall_score_bps" IS NULL OR "overall_score_bps" BETWEEN 0 AND 10000);
-ALTER TABLE "project_instances" ADD CONSTRAINT "project_instances_score_bps_range"
+ALTER TABLE "project_runs" ADD CONSTRAINT "project_runs_score_bps_range"
   CHECK ("final_score_bps" IS NULL OR "final_score_bps" BETWEEN 0 AND 10000);
-ALTER TABLE "milestones" ADD CONSTRAINT "milestones_weight_bps_range"
-  CHECK ("weight_bps" IS NULL OR "weight_bps" BETWEEN 0 AND 10000);
 ALTER TABLE "platform_settings" ADD CONSTRAINT "platform_settings_bps_range"
-  CHECK ("gst_rate_bps" BETWEEN 0 AND 10000
-         AND "default_commission_bps" BETWEEN 0 AND 10000
-         AND "pro_commission_bps" BETWEEN 0 AND 10000
-         AND "refund_consumption_cap_bps" BETWEEN 0 AND 10000);
+  CHECK ("gst_rate_bps" BETWEEN 0 AND 10000 AND "default_commission_bps" BETWEEN 0 AND 10000);
 ALTER TABLE "subscription_plans" ADD CONSTRAINT "subscription_plans_bps_range"
-  CHECK ("capstone_discount_bps" BETWEEN 0 AND 10000
-         AND "ala_carte_discount_bps" BETWEEN 0 AND 10000
-         AND ("creator_commission_bps" IS NULL OR "creator_commission_bps" BETWEEN 0 AND 10000));
-ALTER TABLE "project_tier_settings" ADD CONSTRAINT "project_tier_settings_sla_positive"
-  CHECK ("review_sla_hours" > 0);
+  CHECK ("capstone_discount_bps" BETWEEN 0 AND 10000 AND "ala_carte_discount_bps" BETWEEN 0 AND 10000);
 
--- Exactly one settings row.
-ALTER TABLE "platform_settings" ADD CONSTRAINT "platform_settings_single_row" CHECK ("id" = 1);
+-- ─── 6. Full-text search ─────────────────────────────────────────────────────────────────────────
 
--- ─── 4. Full-text search (src/lib/catalog.ts searchPublishedCourseIds / searchPublishedProjectIds) ───
-
-CREATE INDEX "courses_fts_idx" ON "courses" USING GIN (
-  to_tsvector('english', coalesce("title", '') || ' ' || coalesce("subtitle", ''))
-);
-CREATE INDEX "projects_fts_idx" ON "projects" USING GIN (
+-- src/lib/catalog.ts searches with exactly this expression.
+CREATE INDEX "products_fts_idx" ON "products" USING GIN (
   to_tsvector('english', coalesce("title", '') || ' ' || coalesce("summary", ''))
 );
 
--- ─── 5. Double-entry ledger ──────────────────────────────────────────────────────────────────────
+-- ─── 7. Double-entry ledger ──────────────────────────────────────────────────────────────────────
+
+-- For a row that is final: used by the triggers below, here and in section 8.
+CREATE FUNCTION reject_mutation() RETURNS trigger
+LANGUAGE plpgsql SET search_path = public, pg_temp AS $$
+BEGIN
+  RAISE EXCEPTION '% on % is not allowed: rows are append-only', TG_OP, TG_TABLE_NAME
+    USING ERRCODE = 'restrict_violation';
+END $$;
 
 -- A transaction balances (Σ debit = Σ credit), has at least two entries, and every entry's account is in
 -- the transaction's currency. Checked at COMMIT, so a transaction and its entries are written together.
@@ -3903,13 +4856,6 @@ CREATE TRIGGER "ledger_entries_open_transaction_only"
 
 -- Ledger and audit rows are immutable: a correction is a new transaction or a new audit row. A ledger
 -- account keeps its owner, kind and currency for life, and is never deleted.
-CREATE FUNCTION reject_mutation() RETURNS trigger
-LANGUAGE plpgsql SET search_path = public, pg_temp AS $$
-BEGIN
-  RAISE EXCEPTION '% on % is not allowed: rows are append-only', TG_OP, TG_TABLE_NAME
-    USING ERRCODE = 'restrict_violation';
-END $$;
-
 CREATE TRIGGER "ledger_transactions_immutable"
   BEFORE UPDATE OR DELETE ON "ledger_transactions"
   FOR EACH ROW EXECUTE FUNCTION reject_mutation();
@@ -3927,7 +4873,7 @@ CREATE TRIGGER "audit_log_changes_immutable"
   BEFORE UPDATE OR DELETE ON "audit_log_changes"
   FOR EACH ROW EXECUTE FUNCTION reject_mutation();
 
--- ─── 6. Records that are final once written ──────────────────────────────────────────────────────
+-- ─── 8. Records that are final once written ──────────────────────────────────────────────────────
 
 -- The text a person was shown and what they answered.
 CREATE TRIGGER "notice_versions_immutable"
@@ -3939,14 +4885,52 @@ CREATE TRIGGER "consent_records_immutable"
 
 -- What an access grant is for never changes, a grant is never deleted, and a revoked one stays revoked.
 CREATE TRIGGER "enrollment_grants_identity_immutable"
-  BEFORE UPDATE OF "enrollment_id", "source", "order_item_id", "subscription_id", "org_license_id",
+  BEFORE UPDATE OF "enrollment_id", "source", "order_item_id", "subscription_id", "license_id",
                    "program_enrollment_id", "granted_by_id", "starts_at" OR DELETE ON "enrollment_grants"
   FOR EACH ROW EXECUTE FUNCTION reject_mutation();
 CREATE TRIGGER "enrollment_grants_revoked_is_final"
   BEFORE UPDATE ON "enrollment_grants"
   FOR EACH ROW WHEN (OLD."revoked_at" IS NOT NULL) EXECUTE FUNCTION reject_mutation();
 
--- An invoice may only gain its payment (when issued before it) and its PDF, each once.
+-- What a product is and who sells it never change: prices, orders and the books are about exactly that.
+CREATE TRIGGER "products_identity_immutable"
+  BEFORE UPDATE OF "id", "type", "organization_id" ON "products" FOR EACH ROW
+  WHEN ((OLD."id", OLD."type", OLD."organization_id") IS DISTINCT FROM (NEW."id", NEW."type", NEW."organization_id"))
+  EXECUTE FUNCTION reject_mutation();
+-- A price stays with what it was made for: orders and the price history point at it.
+CREATE TRIGGER "prices_target_immutable"
+  BEFORE UPDATE OF "product_id", "product_type", "cohort_id" ON "prices" FOR EACH ROW
+  WHEN ((OLD."product_id", OLD."product_type", OLD."cohort_id")
+        IS DISTINCT FROM (NEW."product_id", NEW."product_type", NEW."cohort_id"))
+  EXECUTE FUNCTION reject_mutation();
+
+-- Neither an order nor an enrolment changes its person, nor a line its order. Section 9 compares the two people.
+CREATE TRIGGER "orders_buyer_immutable"
+  BEFORE UPDATE OF "user_id" ON "orders" FOR EACH ROW
+  WHEN (OLD."user_id" IS DISTINCT FROM NEW."user_id") EXECUTE FUNCTION reject_mutation();
+CREATE TRIGGER "order_items_order_immutable"
+  BEFORE UPDATE OF "order_id" ON "order_items" FOR EACH ROW
+  WHEN (OLD."order_id" IS DISTINCT FROM NEW."order_id") EXECUTE FUNCTION reject_mutation();
+CREATE TRIGGER "enrollments_learner_immutable"
+  BEFORE UPDATE OF "user_id" ON "enrollments" FOR EACH ROW
+  WHEN (OLD."user_id" IS DISTINCT FROM NEW."user_id") EXECUTE FUNCTION reject_mutation();
+
+-- What was sold stays as it was once the order is paid. Compared as a whole, so a column added later is frozen too unless
+-- it is named here.
+CREATE FUNCTION order_items_frozen_once_paid() RETURNS trigger
+LANGUAGE plpgsql SET search_path = public, pg_temp AS $$
+DECLARE may_change text[] := ARRAY['fulfillment_status', 'refundable_until', 'updated_at'];
+BEGIN
+  IF TG_OP = 'UPDATE' AND to_jsonb(NEW) - may_change = to_jsonb(OLD) - may_change THEN RETURN NEW; END IF;
+  IF EXISTS (SELECT 1 FROM "orders" o WHERE o."id" = OLD."order_id" AND o."paid_at" IS NOT NULL) THEN
+    RAISE EXCEPTION '% on order_items is not allowed: the order is paid', TG_OP USING ERRCODE = 'restrict_violation';
+  END IF;
+  RETURN CASE WHEN TG_OP = 'DELETE' THEN OLD ELSE NEW END;
+END $$;
+CREATE TRIGGER "order_items_frozen_once_paid" BEFORE UPDATE OR DELETE ON "order_items"
+  FOR EACH ROW EXECUTE FUNCTION order_items_frozen_once_paid();
+
+-- An invoice may only gain its payment (when issued before it) and the date it was voided, each once.
 CREATE FUNCTION invoices_guard() RETURNS trigger
 LANGUAGE plpgsql SET search_path = public, pg_temp AS $$
 DECLARE
@@ -3959,15 +4943,15 @@ BEGIN
   IF TG_OP = 'UPDATE' THEN
     allowed := OLD;
     IF OLD."payment_id" IS NULL THEN allowed."payment_id" := NEW."payment_id"; END IF;
-    IF OLD."pdf_asset_id" IS NULL THEN allowed."pdf_asset_id" := NEW."pdf_asset_id"; END IF;
+    IF OLD."voided_at" IS NULL THEN allowed."voided_at" := NEW."voided_at"; END IF;
     IF NEW IS DISTINCT FROM allowed THEN
       RAISE EXCEPTION 'UPDATE on invoices is not allowed: an issued invoice is final' USING ERRCODE = 'restrict_violation';
     END IF;
   END IF;
   IF NEW."payment_id" IS NOT NULL THEN
-    SELECT p."order_id", p."subscription_id", p."org_license_id" INTO paid_for FROM "payments" p WHERE p."id" = NEW."payment_id";
-    IF (NEW."order_id", NEW."subscription_id", NEW."org_license_id")
-       IS DISTINCT FROM (paid_for."order_id", paid_for."subscription_id", paid_for."org_license_id") THEN
+    SELECT p."order_id", p."subscription_id", p."license_id" INTO paid_for FROM "payments" p WHERE p."id" = NEW."payment_id";
+    IF (NEW."order_id", NEW."subscription_id", NEW."license_id")
+       IS DISTINCT FROM (paid_for."order_id", paid_for."subscription_id", paid_for."license_id") THEN
       RAISE EXCEPTION 'invoice % is not for what its payment paid', NEW."number" USING ERRCODE = 'check_violation';
     END IF;
   END IF;
@@ -3980,11 +4964,142 @@ CREATE TRIGGER "invoice_lines_immutable"
   BEFORE UPDATE OR DELETE ON "invoice_lines"
   FOR EACH ROW EXECUTE FUNCTION reject_mutation();
 
+-- An issued proforma is final. It may only be cancelled, once, and note when it was emailed.
+CREATE FUNCTION proformas_guard() RETURNS trigger
+LANGUAGE plpgsql SET search_path = public, pg_temp AS $$
+DECLARE
+  allowed "proformas"%ROWTYPE;
+BEGIN
+  allowed := OLD;
+  allowed."sent_at" := NEW."sent_at";
+  allowed."reminded_at" := NEW."reminded_at";
+  IF OLD."cancelled_at" IS NULL THEN allowed."cancelled_at" := NEW."cancelled_at"; END IF;
+  IF NEW IS DISTINCT FROM allowed THEN
+    RAISE EXCEPTION 'UPDATE on proformas is not allowed: issue a new version' USING ERRCODE = 'restrict_violation';
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER "proformas_guard"
+  BEFORE UPDATE ON "proformas"
+  FOR EACH ROW EXECUTE FUNCTION proformas_guard();
+CREATE TRIGGER "proformas_no_delete"
+  BEFORE DELETE ON "proformas"
+  FOR EACH ROW EXECUTE FUNCTION reject_mutation();
+
+-- A final status never goes back, a settled dispute stays settled, its payment never changes, and no row is deleted.
+CREATE TRIGGER "payment_disputes_final"
+  BEFORE UPDATE ON "payment_disputes"
+  FOR EACH ROW WHEN (
+    (OLD."decided_at" IS NOT NULL AND NEW."status" IS DISTINCT FROM OLD."status") OR
+    (OLD."settled_at" IS NOT NULL AND
+      (NEW."settled_at", NEW."settled_minor") IS DISTINCT FROM (OLD."settled_at", OLD."settled_minor")) OR
+    (OLD."payment_id" IS NOT NULL AND NEW."payment_id" IS DISTINCT FROM OLD."payment_id")
+  ) EXECUTE FUNCTION reject_mutation();
+CREATE TRIGGER "payment_disputes_no_delete"
+  BEFORE DELETE ON "payment_disputes"
+  FOR EACH ROW EXECUTE FUNCTION reject_mutation();
+
+-- What the provider reported is final once recorded.
+CREATE TRIGGER "external_refunds_immutable"
+  BEFORE UPDATE OR DELETE ON "external_refunds"
+  FOR EACH ROW EXECUTE FUNCTION reject_mutation();
+
+-- A payout line is final. Only letting go of its entry is allowed, once.
+CREATE TRIGGER "payout_items_only_released" BEFORE UPDATE ON "payout_items" FOR EACH ROW
+  WHEN (OLD."released_at" IS NOT NULL OR NEW."released_at" IS NULL
+        OR (OLD."id", OLD."payout_id", OLD."ledger_entry_id", OLD."account_id", OLD."amount_minor", OLD."created_at")
+           IS DISTINCT FROM
+           (NEW."id", NEW."payout_id", NEW."ledger_entry_id", NEW."account_id", NEW."amount_minor", NEW."created_at"))
+  EXECUTE FUNCTION reject_mutation();
+CREATE TRIGGER "payout_items_not_deleted" BEFORE DELETE ON "payout_items"
+  FOR EACH ROW EXECUTE FUNCTION reject_mutation();
+-- A paid payout is in the ledger, and the entries of a failed or cancelled one may be in another by now.
+CREATE TRIGGER "payouts_final" BEFORE UPDATE ON "payouts" FOR EACH ROW
+  WHEN (OLD."status" IN ('PAID', 'FAILED', 'CANCELLED')) EXECUTE FUNCTION reject_mutation();
+
+-- An approved project version is final (ADR 0027), and a run keeps the version it started with.
+CREATE TRIGGER "project_versions_frozen"
+  BEFORE UPDATE OR DELETE ON "project_versions"
+  FOR EACH ROW WHEN (OLD."approved_at" IS NOT NULL) EXECUTE FUNCTION reject_mutation();
+CREATE TRIGGER "project_runs_version_immutable"
+  BEFORE UPDATE OF "project_version_id" ON "project_runs"
+  FOR EACH ROW EXECUTE FUNCTION reject_mutation();
+
+-- The steps and the guide of an approved version are final too. The share lock makes a change wait for an approval in
+-- progress, and an approval for a change.
+CREATE FUNCTION require_open_project_version(version_id uuid) RETURNS void
+LANGUAGE plpgsql SET search_path = public, pg_temp AS $$
+DECLARE approved timestamptz;
+BEGIN
+  SELECT p."approved_at" INTO approved FROM "project_versions" p WHERE p."id" = version_id FOR SHARE;
+  IF approved IS NOT NULL THEN
+    RAISE EXCEPTION 'project version % is approved, so its steps are final', version_id USING ERRCODE = 'restrict_violation';
+  END IF;
+END $$;
+CREATE FUNCTION project_steps_guard() RETURNS trigger
+LANGUAGE plpgsql SET search_path = public, pg_temp AS $$
+BEGIN
+  IF TG_OP <> 'INSERT' THEN PERFORM require_open_project_version(OLD."project_version_id"); END IF;
+  IF TG_OP = 'DELETE' THEN RETURN OLD; END IF;
+  PERFORM require_open_project_version(NEW."project_version_id");
+  RETURN NEW;
+END $$;
+CREATE TRIGGER "project_steps_guard"
+  BEFORE INSERT OR UPDATE OR DELETE ON "project_steps"
+  FOR EACH ROW EXECUTE FUNCTION project_steps_guard();
+
+CREATE FUNCTION require_open_rubric(guide_id uuid) RETURNS void
+LANGUAGE plpgsql SET search_path = public, pg_temp AS $$
+DECLARE v record;
+BEGIN
+  FOR v IN SELECT p."approved_at" FROM "project_versions" p WHERE p."rubric_id" = guide_id ORDER BY p."id" FOR SHARE LOOP
+    IF v."approved_at" IS NOT NULL THEN
+      RAISE EXCEPTION 'rubric % is the guide of an approved project version, so it is final', guide_id
+        USING ERRCODE = 'restrict_violation';
+    END IF;
+  END LOOP;
+END $$;
+CREATE FUNCTION rubrics_guard() RETURNS trigger
+LANGUAGE plpgsql SET search_path = public, pg_temp AS $$
+BEGIN
+  PERFORM require_open_rubric(OLD."id");
+  IF TG_OP = 'DELETE' THEN RETURN OLD; END IF;
+  RETURN NEW;
+END $$;
+CREATE FUNCTION rubric_criteria_guard() RETURNS trigger
+LANGUAGE plpgsql SET search_path = public, pg_temp AS $$
+BEGIN
+  IF TG_OP <> 'INSERT' THEN PERFORM require_open_rubric(OLD."rubric_id"); END IF;
+  IF TG_OP = 'DELETE' THEN RETURN OLD; END IF;
+  PERFORM require_open_rubric(NEW."rubric_id");
+  RETURN NEW;
+END $$;
+CREATE FUNCTION rubric_levels_guard() RETURNS trigger
+LANGUAGE plpgsql SET search_path = public, pg_temp AS $$
+BEGIN
+  IF TG_OP <> 'INSERT' THEN
+    PERFORM require_open_rubric(c."rubric_id") FROM "rubric_criteria" c WHERE c."id" = OLD."criterion_id";
+  END IF;
+  IF TG_OP = 'DELETE' THEN RETURN OLD; END IF;
+  PERFORM require_open_rubric(c."rubric_id") FROM "rubric_criteria" c WHERE c."id" = NEW."criterion_id";
+  RETURN NEW;
+END $$;
+CREATE TRIGGER "rubrics_guard" BEFORE UPDATE OR DELETE ON "rubrics"
+  FOR EACH ROW EXECUTE FUNCTION rubrics_guard();
+CREATE TRIGGER "rubric_criteria_guard" BEFORE INSERT OR UPDATE OR DELETE ON "rubric_criteria"
+  FOR EACH ROW EXECUTE FUNCTION rubric_criteria_guard();
+CREATE TRIGGER "rubric_levels_guard" BEFORE INSERT OR UPDATE OR DELETE ON "rubric_levels"
+  FOR EACH ROW EXECUTE FUNCTION rubric_levels_guard();
+
 -- A completed review is final. An appeal or a second mark points at a completed review; a second mark is someone
--- else's; a defense was held in a DEFENSE session.
+-- else's; the reviewer is the mentor of the assignment; a defense was held in a DEFENSE session. A marking whose appeal
+-- was accepted is replaced by someone else's, about exactly the same hand-ins. Another review that staff allow without
+-- an appeal can be the same mentor's.
 CREATE FUNCTION project_reviews_guard() RETURNS trigger
 LANGUAGE plpgsql SET search_path = public, pg_temp AS $$
-DECLARE target record;
+DECLARE
+  target record;
+  appealed boolean;
 BEGIN
   IF TG_OP <> 'INSERT' AND OLD."status" = 'COMPLETED' THEN
     RAISE EXCEPTION '% on a completed review is not allowed: record an appeal instead', TG_OP
@@ -4001,6 +5116,28 @@ BEGIN
     IF NEW."second_mark_of_id" IS NOT NULL AND NEW."reviewer_id" = target."reviewer_id" THEN
       RAISE EXCEPTION 'a second mark is made by a different reviewer' USING ERRCODE = 'check_violation';
     END IF;
+    appealed := EXISTS (
+      SELECT 1 FROM "verdict_appeals" a
+       WHERE a."project_review_id" = NEW."supersedes_review_id" AND a."status" = 'ACCEPTED'
+    );
+    IF appealed AND NEW."reviewer_id" = target."reviewer_id" THEN
+      RAISE EXCEPTION 'an appealed marking is replaced by a different reviewer' USING ERRCODE = 'check_violation';
+    END IF;
+    IF appealed AND NEW."status" = 'COMPLETED' AND EXISTS (
+      SELECT 1 FROM "reviewed_submissions" w WHERE w."project_review_id" = NEW."supersedes_review_id"
+    ) AND EXISTS (
+      SELECT 1 FROM "reviewed_submissions" w
+       WHERE w."project_review_id" IN (NEW."id", NEW."supersedes_review_id")
+       GROUP BY w."step_submission_id" HAVING count(*) <> 2
+    ) THEN
+      RAISE EXCEPTION 'an appealed marking is replaced by one about the same hand-ins' USING ERRCODE = 'check_violation';
+    END IF;
+  END IF;
+  IF num_nonnulls(NEW."reviewer_id", NEW."mentor_assignment_id") = 2 AND NOT EXISTS (
+    SELECT 1 FROM "mentor_assignments" a JOIN "mentor_profiles" m ON m."id" = a."mentor_profile_id"
+     WHERE a."id" = NEW."mentor_assignment_id" AND m."user_id" = NEW."reviewer_id"
+  ) THEN
+    RAISE EXCEPTION 'the reviewer is not the mentor of this assignment' USING ERRCODE = 'check_violation';
   END IF;
   IF NEW."live_session_id" IS NOT NULL AND NOT EXISTS (
     SELECT 1 FROM "live_sessions" s WHERE s."id" = NEW."live_session_id" AND s."purpose" = 'DEFENSE'
@@ -4013,7 +5150,8 @@ CREATE TRIGGER "project_reviews_guard"
   BEFORE INSERT OR UPDATE OR DELETE ON "project_reviews"
   FOR EACH ROW EXECUTE FUNCTION project_reviews_guard();
 
--- Scores are written before their review completes. The share lock makes a concurrent completion wait.
+-- Scores, and which hand-ins a review looked at, are written before their review completes. The share lock makes a
+-- concurrent completion wait.
 CREATE FUNCTION rubric_scores_guard() RETURNS trigger
 LANGUAGE plpgsql SET search_path = public, pg_temp AS $$
 BEGIN
@@ -4031,22 +5169,69 @@ END $$;
 CREATE TRIGGER "rubric_scores_guard"
   BEFORE INSERT OR UPDATE OR DELETE ON "rubric_scores"
   FOR EACH ROW EXECUTE FUNCTION rubric_scores_guard();
+CREATE FUNCTION reviewed_submissions_guard() RETURNS trigger
+LANGUAGE plpgsql SET search_path = public, pg_temp AS $$
+BEGIN
+  IF TG_OP = 'UPDATE' THEN
+    RAISE EXCEPTION 'UPDATE on reviewed_submissions is not allowed' USING ERRCODE = 'restrict_violation';
+  END IF;
+  IF EXISTS (
+    SELECT 1 FROM (
+      SELECT r."status" FROM "project_reviews" r
+       WHERE r."id" = CASE WHEN TG_OP = 'INSERT' THEN NEW."project_review_id" ELSE OLD."project_review_id" END
+         FOR SHARE
+    ) locked WHERE locked."status" = 'COMPLETED'
+  ) THEN
+    RAISE EXCEPTION '% on the hand-ins of a completed review is not allowed', TG_OP USING ERRCODE = 'restrict_violation';
+  END IF;
+  RETURN CASE WHEN TG_OP = 'DELETE' THEN OLD ELSE NEW END;
+END $$;
+CREATE TRIGGER "reviewed_submissions_guard"
+  BEFORE INSERT OR UPDATE OR DELETE ON "reviewed_submissions"
+  FOR EACH ROW EXECUTE FUNCTION reviewed_submissions_guard();
 
--- Row triggers do not see TRUNCATE, which would empty a table that rejects DELETE.
+-- Only a final marking that ended in FAIL can be appealed. A decision never changes, and no appeal is deleted.
+-- The student's own words can still be blanked for an erasure request.
+CREATE FUNCTION verdict_appeals_guard() RETURNS trigger
+LANGUAGE plpgsql SET search_path = public, pg_temp AS $$
+BEGIN
+  IF TG_OP = 'DELETE' THEN
+    RAISE EXCEPTION 'DELETE on verdict_appeals is not allowed' USING ERRCODE = 'restrict_violation';
+  END IF;
+  IF TG_OP = 'UPDATE' AND (NEW."project_review_id" <> OLD."project_review_id" OR (OLD."status" <> 'OPEN' AND
+       (NEW."status", NEW."decided_at", NEW."decided_by_id", NEW."decision_note") IS DISTINCT FROM
+       (OLD."status", OLD."decided_at", OLD."decided_by_id", OLD."decision_note"))) THEN
+    RAISE EXCEPTION 'a decided appeal is final' USING ERRCODE = 'restrict_violation';
+  END IF;
+  IF TG_OP = 'INSERT' AND NOT EXISTS (
+    SELECT 1 FROM "project_reviews" r WHERE r."id" = NEW."project_review_id"
+       AND r."kind" = 'MENTOR_FINAL' AND r."status" = 'COMPLETED' AND r."decision" = 'FAIL'
+  ) THEN
+    RAISE EXCEPTION 'only a failed final marking can be appealed' USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER "verdict_appeals_guard"
+  BEFORE INSERT OR UPDATE OR DELETE ON "verdict_appeals"
+  FOR EACH ROW EXECUTE FUNCTION verdict_appeals_guard();
+
+-- Row triggers do not see TRUNCATE, which would empty a table that rejects DELETE. A guarded table that is not here can
+-- only be truncated together with one that is.
 DO $$
 DECLARE table_name text;
 BEGIN
   FOREACH table_name IN ARRAY ARRAY[
     'ledger_transactions', 'ledger_entries', 'ledger_accounts', 'audit_logs', 'audit_log_changes',
-    'invoices', 'invoice_lines', 'notice_versions', 'consent_records', 'enrollment_grants',
-    'project_reviews', 'rubric_scores'
+    'invoices', 'invoice_lines', 'proformas', 'payment_disputes', 'external_refunds', 'payout_items',
+    'notice_versions', 'consent_records', 'enrollment_grants', 'project_versions', 'rubric_levels',
+    'project_reviews', 'rubric_scores', 'reviewed_submissions', 'verdict_appeals'
   ] LOOP
     EXECUTE format('CREATE TRIGGER %I BEFORE TRUNCATE ON %I FOR EACH STATEMENT EXECUTE FUNCTION reject_mutation()',
       table_name || '_no_truncate', table_name);
   END LOOP;
 END $$;
 
--- ─── 7. Rules across rows ────────────────────────────────────────────────────────────────────────
+-- ─── 9. Rules across rows ────────────────────────────────────────────────────────────────────────
 
 -- The live refunds of a payment never exceed it, nor those of an order item its price. The payment's row lock
 -- makes two concurrent refunds count each other.
@@ -4079,7 +5264,149 @@ CREATE TRIGGER "refunds_within_paid_amount"
   BEFORE INSERT OR UPDATE OF "amount_minor", "status", "payment_id", "order_item_id", "currency" ON "refunds"
   FOR EACH ROW EXECUTE FUNCTION refunds_within_paid_amount();
 
--- A project or assignment uses the platform's rubrics (no organization) or its own organization's. A composite
+-- When the transaction ends, a prepared or paid payout is exactly the sum of its live lines, a failed or cancelled one has
+-- none, and each line is its entry's amount: minus for a debit, which takes back.
+CREATE FUNCTION payout_adds_up() RETURNS trigger
+LANGUAGE plpgsql SET search_path = public, pg_temp AS $$
+DECLARE
+  target uuid;
+  payout record;
+  live record;
+BEGIN
+  IF TG_TABLE_NAME = 'payout_items' THEN
+    target := NEW."payout_id";
+    IF NOT EXISTS (
+      SELECT 1 FROM "ledger_entries" e WHERE e."id" = NEW."ledger_entry_id"
+         AND NEW."amount_minor" = CASE e."direction" WHEN 'CREDIT' THEN e."amount_minor" ELSE -e."amount_minor" END
+    ) THEN
+      RAISE EXCEPTION 'payout line % is not the amount of its ledger entry', NEW."id" USING ERRCODE = 'check_violation';
+    END IF;
+  ELSE
+    target := NEW."id";
+  END IF;
+  SELECT p."status", p."amount_minor" INTO payout FROM "payouts" p WHERE p."id" = target;
+  SELECT count(*) AS "lines", coalesce(sum(i."amount_minor"), 0) AS "total" INTO live
+    FROM "payout_items" i WHERE i."payout_id" = target AND i."released_at" IS NULL;
+  IF payout."status" IN ('FAILED', 'CANCELLED') THEN
+    IF live."lines" > 0 THEN
+      RAISE EXCEPTION 'payout % is over but still holds % lines', target, live."lines" USING ERRCODE = 'check_violation';
+    END IF;
+  ELSIF live."total" <> payout."amount_minor" THEN
+    RAISE EXCEPTION 'payout % is % but its lines add up to %', target, payout."amount_minor", live."total"
+      USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN NULL;
+END $$;
+CREATE CONSTRAINT TRIGGER "payouts_add_up" AFTER INSERT OR UPDATE ON "payouts"
+  DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION payout_adds_up();
+CREATE CONSTRAINT TRIGGER "payout_items_add_up" AFTER INSERT OR UPDATE ON "payout_items"
+  DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION payout_adds_up();
+
+-- Every product has its course, project or plan by the time the transaction ends. The keys above allow no second one.
+CREATE FUNCTION product_has_its_row() RETURNS trigger
+LANGUAGE plpgsql SET search_path = public, pg_temp AS $$
+DECLARE product_id uuid := CASE WHEN TG_OP = 'DELETE' THEN OLD."id" ELSE NEW."id" END;
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM "products" p WHERE p."id" = product_id
+       AND NOT EXISTS (SELECT 1 FROM "courses" c WHERE c."id" = p."id")
+       AND NOT EXISTS (SELECT 1 FROM "projects" j WHERE j."id" = p."id")
+       AND NOT EXISTS (SELECT 1 FROM "subscription_plans" s WHERE s."id" = p."id")
+  ) THEN
+    RAISE EXCEPTION 'product % has no course, project or plan', product_id USING ERRCODE = 'integrity_constraint_violation';
+  END IF;
+  RETURN NULL;
+END $$;
+CREATE CONSTRAINT TRIGGER "products_have_their_row" AFTER INSERT ON "products"
+  DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION product_has_its_row();
+CREATE CONSTRAINT TRIGGER "courses_leave_no_product" AFTER DELETE ON "courses"
+  DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION product_has_its_row();
+CREATE CONSTRAINT TRIGGER "projects_leave_no_product" AFTER DELETE ON "projects"
+  DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION product_has_its_row();
+CREATE CONSTRAINT TRIGGER "subscription_plans_leave_no_product" AFTER DELETE ON "subscription_plans"
+  DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION product_has_its_row();
+
+-- A line for a seat was priced as that seat, and a line for the course as the course. The key above can't say "or null".
+CREATE FUNCTION order_item_price_matches_cohort() RETURNS trigger
+LANGUAGE plpgsql SET search_path = public, pg_temp AS $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM "prices" p WHERE p."id" = NEW."price_id" AND p."cohort_id" IS DISTINCT FROM NEW."cohort_id"
+  ) THEN
+    RAISE EXCEPTION 'price % is for another cohort, or for the course itself', NEW."price_id" USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER "order_items_price_matches_cohort" BEFORE INSERT OR UPDATE OF "price_id", "cohort_id" ON "order_items"
+  FOR EACH ROW EXECUTE FUNCTION order_item_price_matches_cohort();
+
+-- What an order line opened belongs to the person of that order: there are no gifts. The line has no person of its own, so
+-- this is a trigger and not a foreign key. A missing row is left to the foreign keys.
+CREATE FUNCTION order_line_belongs_to_learner() RETURNS trigger
+LANGUAGE plpgsql SET search_path = public, pg_temp AS $$
+DECLARE
+  buyer uuid;
+  learner uuid;
+BEGIN
+  IF NEW."order_item_id" IS NULL THEN RETURN NEW; END IF;
+  SELECT o."user_id" INTO buyer
+    FROM "order_items" i JOIN "orders" o ON o."id" = i."order_id" WHERE i."id" = NEW."order_item_id";
+  IF TG_TABLE_NAME = 'project_runs' THEN
+    learner := NEW."user_id";
+  ELSE
+    SELECT e."user_id" INTO learner FROM "enrollments" e WHERE e."id" = NEW."enrollment_id";
+  END IF;
+  IF buyer <> learner THEN
+    RAISE EXCEPTION 'order item % was bought by someone else', NEW."order_item_id" USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER "enrollment_grants_order_line_of_learner"
+  BEFORE INSERT OR UPDATE OF "order_item_id", "enrollment_id" ON "enrollment_grants"
+  FOR EACH ROW EXECUTE FUNCTION order_line_belongs_to_learner();
+CREATE TRIGGER "project_runs_order_line_of_learner"
+  BEFORE INSERT OR UPDATE OF "order_item_id", "user_id" ON "project_runs"
+  FOR EACH ROW EXECUTE FUNCTION order_line_belongs_to_learner();
+
+-- Nothing is sold or started from a version that staff have not approved. The argument is the column to check.
+CREATE FUNCTION project_version_must_be_approved() RETURNS trigger
+LANGUAGE plpgsql SET search_path = public, pg_temp AS $$
+DECLARE version_id uuid := (to_jsonb(NEW) ->> TG_ARGV[0])::uuid;
+BEGIN
+  IF version_id IS NOT NULL AND NOT EXISTS (
+    SELECT 1 FROM "project_versions" v WHERE v."id" = version_id AND v."approved_at" IS NOT NULL
+  ) THEN
+    RAISE EXCEPTION 'project version % is not approved', version_id USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER "products_version_approved" BEFORE INSERT OR UPDATE OF "published_version_id" ON "products"
+  FOR EACH ROW EXECUTE FUNCTION project_version_must_be_approved('published_version_id');
+CREATE TRIGGER "order_items_version_approved" BEFORE INSERT OR UPDATE OF "project_version_id" ON "order_items"
+  FOR EACH ROW EXECUTE FUNCTION project_version_must_be_approved('project_version_id');
+CREATE TRIGGER "project_runs_version_approved" BEFORE INSERT ON "project_runs"
+  FOR EACH ROW EXECUTE FUNCTION project_version_must_be_approved('project_version_id');
+
+-- Nobody reviews their own work: the mentor of a run is not its student. Neither a run nor a mentor profile changes its
+-- person, so checking the assignment is enough.
+CREATE FUNCTION mentor_assignments_guard() RETURNS trigger
+LANGUAGE plpgsql SET search_path = public, pg_temp AS $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM "project_runs" r JOIN "mentor_profiles" m ON m."user_id" = r."user_id"
+     WHERE r."id" = NEW."project_run_id" AND m."id" = NEW."mentor_profile_id"
+  ) THEN
+    RAISE EXCEPTION 'a mentor cannot review their own project' USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER "mentor_assignments_guard"
+  BEFORE INSERT OR UPDATE OF "project_run_id", "mentor_profile_id" ON "mentor_assignments"
+  FOR EACH ROW EXECUTE FUNCTION mentor_assignments_guard();
+
+-- ─── 10. Rubrics and certificate templates stay inside one organization ──────────────────────────
+
+-- A project version or assignment uses the platform's rubrics (no organization) or its own organization's. A composite
 -- foreign key cannot say "or NULL". A rubric never changes owner, so checking the referencing row is enough.
 CREATE FUNCTION rubric_owner_allowed() RETURNS trigger
 LANGUAGE plpgsql SET search_path = public, pg_temp AS $$
@@ -4092,17 +5419,149 @@ BEGIN
   END IF;
   RETURN NEW;
 END $$;
-CREATE TRIGGER "projects_rubric_owner"
-  BEFORE INSERT OR UPDATE OF "rubric_id", "organization_id" ON "projects"
+CREATE TRIGGER "project_versions_rubric_owner"
+  BEFORE INSERT OR UPDATE OF "rubric_id", "organization_id" ON "project_versions"
   FOR EACH ROW EXECUTE FUNCTION rubric_owner_allowed();
-CREATE TRIGGER "assignments_rubric_owner"
-  BEFORE INSERT OR UPDATE OF "rubric_id", "organization_id" ON "assignments"
+CREATE TRIGGER "course_assignments_rubric_owner"
+  BEFORE INSERT OR UPDATE OF "rubric_id", "organization_id" ON "course_assignments"
   FOR EACH ROW EXECUTE FUNCTION rubric_owner_allowed();
 CREATE TRIGGER "rubrics_owner_immutable"
   BEFORE UPDATE OF "organization_id" ON "rubrics"
   FOR EACH ROW EXECUTE FUNCTION reject_mutation();
 
--- ─── 8. Close Supabase's Data API over this schema ───────────────────────────────────────────────
+-- The same for the certificate templates of a course, project or program.
+CREATE FUNCTION certificate_template_owner_allowed() RETURNS trigger
+LANGUAGE plpgsql SET search_path = public, pg_temp AS $$
+BEGIN
+  IF NEW."certificate_template_id" IS NOT NULL AND EXISTS (
+    SELECT 1 FROM "certificate_templates" t WHERE t."id" = NEW."certificate_template_id"
+       AND t."organization_id" IS NOT NULL AND t."organization_id" <> NEW."organization_id"
+  ) THEN
+    RAISE EXCEPTION 'certificate template % belongs to another organization', NEW."certificate_template_id"
+      USING ERRCODE = 'foreign_key_violation';
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER "courses_certificate_template_owner"
+  BEFORE INSERT OR UPDATE OF "certificate_template_id", "organization_id" ON "courses"
+  FOR EACH ROW EXECUTE FUNCTION certificate_template_owner_allowed();
+CREATE TRIGGER "projects_certificate_template_owner"
+  BEFORE INSERT OR UPDATE OF "certificate_template_id", "organization_id" ON "projects"
+  FOR EACH ROW EXECUTE FUNCTION certificate_template_owner_allowed();
+CREATE TRIGGER "programs_certificate_template_owner"
+  BEFORE INSERT OR UPDATE OF "certificate_template_id", "organization_id" ON "programs"
+  FOR EACH ROW EXECUTE FUNCTION certificate_template_owner_allowed();
+CREATE TRIGGER "certificate_templates_owner_immutable"
+  BEFORE UPDATE OF "organization_id" ON "certificate_templates"
+  FOR EACH ROW EXECUTE FUNCTION reject_mutation();
+
+-- ─── 11. The two sides of an organization ────────────────────────────────────────────────────────
+
+-- A row that is inserted without either side (demo data, SQL by hand) gets them from its type and status: a studio sells,
+-- a company or college buys.
+CREATE FUNCTION organizations_fill_sides() RETURNS trigger
+LANGUAGE plpgsql SET search_path = public, pg_temp AS $$
+DECLARE side "OrgSideStatus";
+BEGIN
+  side := CASE NEW."status" WHEN 'APPROVED' THEN 'APPROVED'
+                            WHEN 'SUSPENDED' THEN 'SUSPENDED'
+                            WHEN 'CLOSED' THEN 'SUSPENDED'
+                            ELSE 'PENDING' END;
+  IF NEW."type" = 'STUDIO' THEN NEW."sell_status" := side; ELSE NEW."buy_status" := side; END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER "organizations_fill_sides"
+  BEFORE INSERT ON "organizations" FOR EACH ROW
+  WHEN (NEW."sell_status" = 'NONE' AND NEW."buy_status" = 'NONE')
+  EXECUTE FUNCTION organizations_fill_sides();
+
+-- ─── 12. Price history ───────────────────────────────────────────────────────────────────────────
+
+-- What each price was and whether it was on sale, from each change on. Triggers, so that the app, the seed and SQL by
+-- hand are all recorded. "On sale" is `isPurchasable` in src/lib/commerce/pricing.ts, with self-paced access for a course
+-- and an open cohort for a seat. A row is written only when something differs from the last one. One save can write two
+-- tables (a course's visibility and its self-paced switch), so the history is written when the transaction ends: it then
+-- sees both, and there is one row for the save instead of one for a state that nobody could ever see.
+CREATE FUNCTION record_price_periods(changed uuid[]) RETURNS void
+LANGUAGE plpgsql SET search_path = public, pg_temp AS $$
+BEGIN
+  -- A publication and a new price at the same moment wait for each other here, so the later one sees both.
+  PERFORM 1 FROM "prices" WHERE "id" = ANY (changed) ORDER BY "id" FOR NO KEY UPDATE;
+  INSERT INTO "price_periods" ("id", "price_id", "amount_minor", "on_sale", "reduced", "started_at")
+  SELECT gen_random_uuid(), p."id", p."amount_minor", p."on_sale", p."reduced",
+         -- Two changes within a millisecond keep their order.
+         greatest(date_trunc('milliseconds', clock_timestamp()), last."started_at" + interval '1 millisecond')
+    FROM (
+      SELECT pr."id", pr."amount_minor",
+             coalesce(pr."compare_at_minor" > pr."amount_minor", false) AS "reduced",
+             pr."active" AND (pr."product_type" = 'PLAN' OR (
+               pd."status" = 'PUBLISHED' AND pd."visibility" <> 'PRIVATE'
+               AND o."status" = 'APPROVED' AND o."sell_status" = 'APPROVED'
+               AND CASE WHEN pr."cohort_id" IS NOT NULL THEN ch."status" = 'OPEN'
+                        ELSE coalesce(c."self_paced_enabled", true) END
+             )) AS "on_sale"
+        FROM "prices" pr
+        JOIN "products" pd ON pd."id" = pr."product_id"
+        LEFT JOIN "organizations" o ON o."id" = pd."organization_id"
+        LEFT JOIN "courses" c ON c."id" = pr."product_id"
+        LEFT JOIN "cohorts" ch ON ch."id" = pr."cohort_id"
+       WHERE pr."id" = ANY (changed)
+    ) p
+    LEFT JOIN LATERAL (
+      SELECT * FROM "price_periods" pp WHERE pp."price_id" = p."id" ORDER BY pp."started_at" DESC LIMIT 1
+    ) last ON true
+   WHERE (p."amount_minor", p."on_sale", p."reduced")
+         IS DISTINCT FROM (last."amount_minor", last."on_sale", last."reduced");
+END $$;
+
+CREATE FUNCTION price_periods_on_price() RETURNS trigger
+LANGUAGE plpgsql SET search_path = public, pg_temp AS $$
+BEGIN
+  PERFORM record_price_periods(ARRAY[NEW."id"]);
+  RETURN NULL;
+END $$;
+CREATE CONSTRAINT TRIGGER "prices_record_period"
+  AFTER INSERT OR UPDATE ON "prices" DEFERRABLE INITIALLY DEFERRED FOR EACH ROW
+  EXECUTE FUNCTION price_periods_on_price();
+
+-- For the tables that decide whether something is on sale. NEW."id" is the product, course, cohort or organization.
+CREATE FUNCTION price_periods_on_item() RETURNS trigger
+LANGUAGE plpgsql SET search_path = public, pg_temp AS $$
+BEGIN
+  PERFORM record_price_periods(ARRAY(
+    SELECT pr."id" FROM "prices" pr
+     WHERE CASE TG_TABLE_NAME
+             WHEN 'cohorts' THEN pr."cohort_id" = NEW."id"
+             WHEN 'organizations' THEN pr."product_id" IN
+               (SELECT pd."id" FROM "products" pd WHERE pd."organization_id" = NEW."id")
+             ELSE pr."product_id" = NEW."id"
+           END));
+  RETURN NULL;
+END $$;
+CREATE CONSTRAINT TRIGGER "products_record_price_periods"
+  AFTER UPDATE OF "status", "visibility" ON "products" DEFERRABLE INITIALLY DEFERRED FOR EACH ROW
+  WHEN ((OLD."status", OLD."visibility") IS DISTINCT FROM (NEW."status", NEW."visibility"))
+  EXECUTE FUNCTION price_periods_on_item();
+CREATE CONSTRAINT TRIGGER "courses_record_price_periods"
+  AFTER UPDATE OF "self_paced_enabled" ON "courses" DEFERRABLE INITIALLY DEFERRED FOR EACH ROW
+  WHEN (OLD."self_paced_enabled" IS DISTINCT FROM NEW."self_paced_enabled")
+  EXECUTE FUNCTION price_periods_on_item();
+CREATE CONSTRAINT TRIGGER "cohorts_record_price_periods"
+  AFTER UPDATE OF "status" ON "cohorts" DEFERRABLE INITIALLY DEFERRED FOR EACH ROW
+  WHEN (OLD."status" IS DISTINCT FROM NEW."status")
+  EXECUTE FUNCTION price_periods_on_item();
+CREATE CONSTRAINT TRIGGER "organizations_record_price_periods"
+  AFTER UPDATE OF "status", "sell_status" ON "organizations" DEFERRABLE INITIALLY DEFERRED FOR EACH ROW
+  WHEN ((OLD."status", OLD."sell_status") IS DISTINCT FROM (NEW."status", NEW."sell_status"))
+  EXECUTE FUNCTION price_periods_on_item();
+
+-- ─── 13. Reference rows ──────────────────────────────────────────────────────────────────────────
+
+-- Off until the owner has approved the wording students see (ADR 0032). Switched on at /admin/flags.
+INSERT INTO "feature_flags" ("id", "key", "description", "enabled", "updated_at")
+VALUES (gen_random_uuid(), 'class-recordings', 'Teachers can add a recording to a class of a cohort. Turn on only after the wording is approved.', false, now());
+
+-- ─── 14. Close Supabase's Data API over this schema ──────────────────────────────────────────────
 
 -- The application reads and writes through Prisma as the table owner, which row-level security does
 -- not restrict unless forced. Enabling RLS with NO policies denies the API roles everything.
