@@ -462,7 +462,7 @@ const nameOf = ({ projectRun, cohort }: Prisma.ChatGetPayload<{ select: typeof c
   projectRun?.project.product.title ?? (cohort ? `${cohort.course.product.title}, ${cohort.name}` : "");
 
 async function whatElse(userId: string) {
-  const [mentor, reviewsGiven, made, teaches, wrote, classes, emails, notices, choices, complaints, requests, actions, consent] =
+  const [mentor, reviewsGiven, made, teaches, wrote, classes, emails, notices, choices, quietHours, complaints, requests, actions, consent] =
     await Promise.all([
       db.mentorProfile.findUnique({
         where: { userId },
@@ -517,6 +517,7 @@ async function whatElse(userId: string) {
         where: { userId },
         select: { kind: true, channel: true, enabled: true, changedAt: true },
       }),
+      db.noticeSettings.findUnique({ where: { userId }, select: { quietFrom: true, quietUntil: true, updatedAt: true } }),
       db.complaint.findMany({
         // Sent from their account. Not by the address alone: anybody can type one.
         where: { userId },
@@ -574,7 +575,7 @@ async function whatElse(userId: string) {
       classesGiven: classes,
     },
     emails,
-    notices: { received: notices, choices },
+    notices: { received: notices, choices, quietHours },
     complaints,
     privacyRequests: requests,
     actions: actions.map(({ requestContext, ...a }) => ({

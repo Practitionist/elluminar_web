@@ -438,11 +438,12 @@ export const PERSONAL_DATA = {
     rows: "DELETED",
     why: "Emails that were or would be sent to the person.",
     people: ["userId"],
-    other: ["kind", "subject", "text", "providerRef"],
+    other: ["kind", "subject", "text", "providerRef", "noticeKey"],
     copy: "emails",
   },
   Notification: { rows: "DELETED", why: "Notices to the person.", people: ["userId"], other: ["title", "body", "actionUrl", "dedupeKey"], copy: "notices" },
   NoticePreference: { rows: "DELETED", why: "Choices about notices.", people: ["userId"], other: ["kind"], copy: "notices" },
+  NoticeSettings: { rows: "DELETED", why: "When the person wants no messages.", people: ["userId"], copy: "notices" },
   ContentDecision: { rows: "STAYS", why: STAFF_WORK, people: ["decidedById"], mayHold: ["reason"], notCopied: STAFF_WORK },
   ContentChange: { rows: "STAYS", why: STAFF_WORK, people: ["lastChangedById", "seenById"], notCopied: STAFF_WORK },
   Complaint: {

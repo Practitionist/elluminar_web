@@ -18,7 +18,7 @@ vi.mock("@/lib/email", () => ({ sendEmail: vi.fn() }));
 import { db } from "@/lib/db";
 import { REMINDER_EMAILS } from "@/lib/email/outbox";
 import { noticeKey, notify, notifyOnce } from "@/lib/notices";
-import { isOn, NOTICE_KINDS, type NoticeKind, reachesBanned, ruleOf } from "@/lib/notices/kinds";
+import { isOn, NOTICE_KINDS, type NoticeKind, patienceOf, reachesBanned, ruleOf } from "@/lib/notices/kinds";
 import { unreadLabel } from "@/lib/notices/unread";
 import { notifyStaffDaily } from "@/lib/observability/staff-notice";
 
@@ -100,6 +100,8 @@ describe("the kinds of notice", () => {
     ["consent", undefined, false, false],
     ["consent", true, false, false],
     ["consent", undefined, true, true],
+    ["opt-in", undefined, true, false],
+    ["opt-in", true, false, true],
     [null, true, true, false],
   ] as const)("rule %s, stored %s, agreed %s: arrives %s", (rule, stored, agreed, arrives) => {
     expect(isOn(rule, { stored, agreed })).toBe(arrives);
@@ -135,9 +137,24 @@ describe("the kinds of notice", () => {
     expect(using(/\boutboxEmail\s*\.\s*(create|upsert)|\boutboxEmails:\s*\{\s*create/)).toEqual([
       "lib/email/outbox.ts",
     ]);
+    expect(using(/\bnoticeSettings\s*\.\s*(create|upsert|update)/)).toEqual(["lib/notices/settings.ts"]);
     expect(using(/\bnoticePreference\s*\.\s*(create|upsert|update|delete)/)).toEqual([
       "lib/notices/choices.ts",
     ]);
+  });
+});
+
+describe("email that is sent at once instead of through the outbox", () => {
+  it("is of a kind that does not wait at night, or that its reader has just asked for", () => {
+    const kinds = readdirSync("src", { recursive: true, encoding: "utf8" })
+      .filter((file) => /\.tsx?$/.test(file) && !file.startsWith("generated") && file !== "lib/email/outbox.ts")
+      .flatMap((file) => [
+        ...readFileSync(join("src", file), "utf8").matchAll(/\bsendEmail\(\s*\{\s*(?:kind: "([\w-]+)"|kind\b)/g),
+      ])
+      .map(([, kind]) => kind);
+    // `undefined` is the mail about a complaint, which passes its kind on.
+    expect(new Set(kinds)).toEqual(new Set(["sign-in", "invitation", "payment", "case", "staff", undefined]));
+    for (const kind of kinds) if (kind) expect(patienceOf(kind as NoticeKind, true), kind).toBe("now");
   });
 });
 

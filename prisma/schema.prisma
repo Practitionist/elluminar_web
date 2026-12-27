@@ -120,6 +120,7 @@ model User {
   twoFactors TwoFactor[]
 
   noticePreferences NoticePreference[]
+  noticeSettings    NoticeSettings?
 
   memberships            Membership[]
   invitationsSent        Invitation[]     @relation("InvitationInviter")
@@ -3848,6 +3849,14 @@ model OutboxEmail {
   lastAttemptAt DateTime?         @map("last_attempt_at") @db.Timestamptz(3)
   sentAt        DateTime?         @map("sent_at") @db.Timestamptz(3)
   providerRef   String?           @map("provider_ref")
+  /// Waits for its reader's daily summary of this moment, for a person who chose one.
+  summaryAt     DateTime?         @map("summary_at") @db.Timestamptz(3)
+  /// The daily summary it is a line of. It counts as that one email and is never sent by itself.
+  summaryId     String?           @map("summary_id") @db.Uuid
+  summary       OutboxEmail?      @relation("SummaryLines", fields: [summaryId], references: [id], onDelete: SetNull)
+  lines         OutboxEmail[]     @relation("SummaryLines")
+  /// The `dedupeKey` of the notice in the app about the same thing. Once that is read, the summary leaves this out.
+  noticeKey     String?           @map("notice_key")
   createdAt     DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt     DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
 
@@ -3860,6 +3869,7 @@ model OutboxEmail {
   @@index([userId])
   @@index([invitationId])
   @@index([interestId])
+  @@index([summaryId])
   @@map("outbox_emails")
 }
 
@@ -3869,7 +3879,8 @@ enum OutboxEmailStatus {
   SENT
   /// Kept back by the delivery guard (src/lib/email/delivery-guard.ts).
   HELD
-  /// Its time passed and it was never tried: no longer wanted, over the daily limit, or the sweep was down.
+  /// Its time passed and it was never tried: no longer wanted, over the daily limit, or the sweep was down. Also a line of
+  /// a daily summary that was read in the app before.
   EXPIRED
   /// Tried and not sent, and reported.
   FAILED
@@ -3928,6 +3939,18 @@ model NoticePreference {
 
   @@unique([userId, kind, channel])
   @@map("notice_preferences")
+}
+
+/// When a person wants no messages. Without a row: 22:00 to 08:00 (src/lib/notices/quiet-hours.ts).
+model NoticeSettings {
+  userId     String   @id @map("user_id") @db.Uuid
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// Minutes after midnight in the person's time zone, and at most 16 hours apart (SQL CHECK). Both empty: no quiet hours.
+  quietFrom  Int?     @map("quiet_from")
+  quietUntil Int?     @map("quiet_until")
+  updatedAt  DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@map("notice_settings")
 }
 
 enum NoticeChannel {

@@ -15,6 +15,7 @@ export const DISPOSABLE_RELATIONS = [
   "notifications",
   "outboxEmails",
   "noticePreferences",
+  "noticeSettings",
   "complaints",
   "carts",
   "chatBlocksMade",
