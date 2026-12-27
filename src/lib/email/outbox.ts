@@ -7,12 +7,13 @@ import { db } from "@/lib/db";
 import { sendEmail } from "@/lib/email";
 import { firstOwnLink } from "@/lib/email/layout";
 import { invitationStopLinks, withInvitationLinks } from "@/lib/enterprise/invitation-links";
-import { interestStopLinks } from "@/lib/interests/links";
+import { interestStopLinks, withConfirmLink } from "@/lib/interests/links";
 import { whoGets } from "@/lib/notices/choices";
 import { type EmailKind, isStoppableEmail } from "@/lib/notices/kinds";
 import { stopLinks } from "@/lib/notices/stop-links";
 import { notifyStaffDaily } from "@/lib/observability/staff-notice";
 import { createRunReporter } from "@/lib/observability/throttled-capture";
+import { keptSince } from "@/lib/retention";
 
 /**
  * Email that waits for its time in `OutboxEmail` and is sent by the 15-minute sweep: reminders, and results and refunds,
@@ -42,8 +43,13 @@ export const CHAT_DAILY_LIMIT = 15;
 /** Asking for a review. A cohort that finishes on one day must not use up the due dates' share. */
 const REVIEW_KINDS = ["review-request"];
 export const REVIEW_DAILY_LIMIT = 10;
-/** "Notify me". Something many people wait for opens to them over several days. */
-const INTEREST_KINDS = ["notify-me"];
+/**
+ * "Notify me": the messages, and the questions to typed addresses, which any visitor can cause. Both come out of the share of
+ * reminders and never out of the reserve. Something many people wait for opens to them over several days.
+ */
+const QUESTION_KINDS = ["notify-me-question"];
+export const QUESTION_DAILY_LIMIT = 10;
+const INTEREST_KINDS = ["notify-me", ...QUESTION_KINDS];
 export const INTEREST_DAILY_LIMIT = 20;
 /**
  * Email that can wait for tomorrow's share, by its key in REMINDER_EMAILS. It gets a part of the outbox's share, so that a
@@ -74,7 +80,6 @@ const RUN_BUDGET_MS = 60_000;
 const SEND_TIMEOUT_MS = 10_000;
 /** So many failures in a row are the provider's, not one address's: the rest wait for the next run. */
 const STOP_AFTER_FAILURES = 3;
-const RETENTION_MS = 30 * 24 * 60 * MINUTE;
 
 /** Any constant: it only has to be the same for every claim. */
 const CLAIM_LOCK = 26_001;
@@ -115,6 +120,7 @@ export const REMINDER_EMAILS = {
   "chat-unread": reminder("chat-message", `you use ${BRAND.name}`, "Open"),
   "review-request": reminder("review-request", "you finished this course or project", "Write a review"),
   "notify-me": reminder("notify-me", "you asked for this one message", "See the page"),
+  "notify-me-question": reminder("notify-me", `this address was typed on ${BRAND.name}`, "Answer"),
   "invitation-waiting": INVITED,
   "invitation-last-call": INVITED,
 };
@@ -133,6 +139,7 @@ const SHARES: Array<{ kinds: readonly string[]; limit: number; tellStaff?: true 
   { kinds: CHAT_KINDS, limit: CHAT_DAILY_LIMIT },
   { kinds: REVIEW_KINDS, limit: REVIEW_DAILY_LIMIT },
   { kinds: INTEREST_KINDS, limit: INTEREST_DAILY_LIMIT },
+  { kinds: QUESTION_KINDS, limit: QUESTION_DAILY_LIMIT },
 ];
 
 /**
@@ -162,7 +169,7 @@ export async function queueEmails(
 const RECIPIENT = {
   user: { select: { id: true, email: true } },
   invitation: { select: { id: true, email: true, tokenHash: true } },
-  interest: { select: { id: true, email: true, user: { select: { id: true, email: true } } } },
+  interest: { select: { waiterKey: true, email: true, user: { select: { id: true, email: true } } } },
 } satisfies Prisma.OutboxEmailInclude;
 type Waiting = Prisma.OutboxEmailGetPayload<{ include: typeof RECIPIENT }>;
 
@@ -186,6 +193,8 @@ async function readerWants(notice: EmailKind, email: Waiting): Promise<boolean> 
 export async function sendDueEmails(
   stillWanted: (email: OutboxEmail, at: Date) => Promise<boolean>,
   now = new Date(),
+  /** Only this one, for an email that somebody waits for. */
+  only?: { kind: ReminderKind; aboutId: string },
 ) {
   const startedAt = Date.now();
   const clock = () => new Date(now.getTime() + Date.now() - startedAt);
@@ -201,7 +210,8 @@ export async function sendDueEmails(
         attempts: { lt: RETRY_AFTER_MINUTES.length },
         nextAttemptAt: { lte: at },
         usefulUntil: { gt: at },
-        kind: { notIn: [...usedUp] },
+        kind: { equals: only?.kind, notIn: [...usedUp] },
+        aboutId: only?.aboutId,
       },
       orderBy: [{ usefulUntil: "asc" }, { id: "asc" }],
       include: RECIPIENT,
@@ -231,7 +241,11 @@ export async function sendDueEmails(
 
     const { invitation, interest } = email;
     const to = addressOf(email);
-    const text = invitation ? withInvitationLinks(email.text, invitation) : email.text;
+    const text = invitation
+      ? withInvitationLinks(email.text, invitation)
+      : interest && email.kind === "notify-me-question"
+        ? withConfirmLink(email.text, interest.waiterKey)
+        : email.text;
     const { notice, why, button } = layout;
     const url = firstOwnLink(text, env.NEXT_PUBLIC_APP_URL);
     let id: string;
@@ -249,7 +263,7 @@ export async function sendDueEmails(
                 stop: invitation
                   ? invitationStopLinks(invitation.id)
                   : interest
-                    ? interestStopLinks(interest.id)
+                    ? interestStopLinks(interest.waiterKey)
                     : stopLinks({ userId: email.user!.id, kind: notice }),
               }
             : { kind: notice }),
@@ -273,10 +287,10 @@ export async function sendDueEmails(
   return results;
 }
 
-/** Deletes emails whose time passed 30 days ago. */
+/** Deletes emails whose time has long passed. */
 export async function purgeOutbox(now = new Date()): Promise<number> {
   const { count } = await db.outboxEmail.deleteMany({
-    where: { usefulUntil: { lt: new Date(now.getTime() - RETENTION_MS) } },
+    where: { usefulUntil: { lt: keptSince("outboxEmails", now) } },
   });
   return count;
 }

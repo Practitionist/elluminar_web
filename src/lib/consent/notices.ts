@@ -1,4 +1,5 @@
 import { BRAND } from "@/lib/brand";
+import { RETENTION } from "@/lib/retention";
 
 /**
  * The words people are shown when they confirm their age and accept the legal pages. Each acceptance
@@ -42,8 +43,14 @@ export const CONTENT_NAME_NOTICE =
 export const REVIEW_NAME_NOTICE =
   "Show my first name and the first letter of my last name, for example \u201cAsha M.\u201d, with this review and with every other review where I tick this. Anyone can open these pages, and search engines can list them. Nothing else about me is shown. Without a tick the review says \u201cA student\u201d. I can take the tick away at any time, and my name then disappears from the review.";
 
+/**
+ * DRAFT, waiting for the owner. Beside the button that shares a portfolio. Kept word for word with each answer.
+ */
+export const PORTFOLIO_NOTICE =
+  "Show my portfolio page to anyone who opens its address: my name, the headline, text and links I wrote, and the projects and certificates I chose, with my links to the work and the date of each. A project also shows my result, unless I hid my scores. Each of them links to its own public page, which names who issued it. The page never shows my email address, my phone number, my mentor's name, or a college or company, unless a title I chose or a text I wrote names it. Search engines are asked not to list the page unless I switch that on. I can hide the page at any time. It is then gone from this site at once, but a search engine or another person can still have a copy.";
+
 /** How long a recording of a class stays after its cohort has ended. Part of what students agree to. */
-export const RECORDING_KEEP_DAYS = 90;
+export const RECORDING_KEEP_DAYS = RETENTION.classRecordings.days;
 
 /**
  * DRAFT, waiting for the owner. Shown before joining a class that is recorded, and kept word for word with each answer.

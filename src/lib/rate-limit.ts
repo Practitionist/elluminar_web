@@ -38,15 +38,19 @@ export const ACTION_RATE_LIMITS = {
   "lesson-preview": { requests: 120, window: "10 m" },
   "discussion-post": { requests: 20, window: "10 m" },
   "review-save": { requests: 20, window: "1 h" },
+  "portfolio-save": { requests: 40, window: "1 h" },
   "review-report": { requests: 10, window: "1 d" },
   // One for each page opened and each hour on it.
   "chat-connect": { requests: 60, window: "10 m" },
   "chat-report": { requests: 10, window: "1 h" },
   // Sends mail to an address the caller typed; `COPIES_PER_ADDRESS` is the cap that holds without Redis.
   complaint: { requests: 5, window: "1 h" },
-  // Sends mail to an address the caller typed too; the caps without Redis are in `src/lib/interests/mail.ts`.
+  // Sends mail to an address the caller typed too; the caps without Redis are the shares in `src/lib/email/outbox.ts`.
   "notify-me": { requests: 10, window: "1 h" },
   "complaint-status": { requests: 20, window: "10 m" },
+  // `COPIES_PER_DAY` is the cap that holds without Redis.
+  "data-copy": { requests: 5, window: "1 h" },
+  "data-erasure": { requests: 10, window: "1 h" },
   "tenant-application": { requests: 5, window: "1 h" },
   // These send mail to addresses the caller typed, so they also count per organization
   // (`perOrganization`). `INVITATIONS_PER_DAY` is the cap that holds without Redis.

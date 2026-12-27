@@ -10,9 +10,15 @@ import { ReviewDecision, ReviewReasonDialog } from "./review-decisions";
 
 export const metadata = { title: "Reviews" };
 
-export default async function AdminReviewsPage() {
+export default async function AdminReviewsPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ page?: string | string[] }>;
+}) {
   await requirePlatformAdmin();
-  const { held, reported, takenDown, surges } = await loadStaffReviews();
+  const asked = Number((await searchParams).page);
+  const page = Number.isInteger(asked) && asked > 0 && asked < 10_000 ? asked : 1;
+  const { held, reported, takenDown, takenDownTotal, pages, surges } = await loadStaffReviews(page);
   const list = (rows: StaffReview[], actions: (row: StaffReview, about: { reviewId: string; seen: string }) => React.ReactNode) =>
     rows.length === 0 ? (
       <p className="text-sm text-muted-foreground">Nothing now.</p>
@@ -85,10 +91,27 @@ export default async function AdminReviewsPage() {
         ))}
       </section>
       <section className="space-y-4">
-        <h2 className="text-base font-extrabold">Taken down in the last 90 days ({takenDown.length})</h2>
+        <h2 className="text-base font-extrabold">Taken down ({takenDownTotal})</h2>
         {list(takenDown, (_row, about) => (
           <ReviewDecision {...about} what="put-back" />
         ))}
+        {pages > 1 ? (
+          <nav aria-label="Reviews taken down" className="flex flex-wrap items-center gap-4 text-sm">
+            {page > 1 ? (
+              <Link href={`/admin/reviews?page=${page - 1}`} className="underline underline-offset-4">
+                Newer
+              </Link>
+            ) : null}
+            <span>
+              Page {page} of {pages}
+            </span>
+            {page < pages ? (
+              <Link href={`/admin/reviews?page=${page + 1}`} className="underline underline-offset-4">
+                Older
+              </Link>
+            ) : null}
+          </nav>
+        ) : null}
       </section>
     </div>
   );

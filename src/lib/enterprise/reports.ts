@@ -1,6 +1,7 @@
 import "server-only";
 
-import type { EnrollmentGrantSource } from "@/generated/prisma/enums";
+import type { Prisma } from "@/generated/prisma/client";
+import type { EnrollmentGrantSource, ReportStatus } from "@/generated/prisma/enums";
 import { db } from "@/lib/db";
 import {
   courseView,
@@ -10,6 +11,7 @@ import {
   shownPersonSelect,
 } from "@/lib/enterprise/organization-view";
 import { formatIstDate } from "@/lib/ist";
+import { keptSince } from "@/lib/retention";
 import { isStorageConfigured, STORAGE_BUCKETS, uploadBufferAsAsset } from "@/lib/storage";
 
 /** Minimal CSV escaping (quotes, commas, and both line-break characters). */
@@ -198,4 +200,61 @@ export async function generateReport(reportExportId: string) {
     });
     throw err;
   }
+}
+
+/** A finished report whose file has been deleted. The page offers to make a new one. */
+export const isReportDeleted = (report: {
+  status: ReportStatus;
+  fileAssetId: string | null;
+  inlineCsv: string | null;
+}) => report.status === "READY" && report.fileAssetId === null && report.inlineCsv === null;
+
+const OLD_BATCH = 100;
+
+/**
+ * Takes the file and the text away from old reports, which hold names and addresses. The file is only marked here:
+ * `clearUnfinishedUploads` runs next, deletes it from storage and tries again when storage fails. Safe to repeat.
+ */
+export async function deleteOldReportFiles(now = new Date()) {
+  const old = {
+    status: "READY",
+    completedAt: { lt: keptSince("reportFiles", now) },
+    OR: [{ fileAssetId: { not: null } }, { inlineCsv: { not: null } }],
+  } satisfies Prisma.ReportExportWhereInput;
+  let reportFilesDeleted = 0;
+  for (;;) {
+    const batch = await db.reportExport.findMany({
+      where: old,
+      orderBy: { completedAt: "asc" },
+      take: OLD_BATCH,
+      select: { id: true, fileAssetId: true },
+    });
+    reportFilesDeleted += await db.$transaction(async (tx) => {
+      const { count } = await tx.reportExport.updateMany({
+        where: { ...old, id: { in: batch.map((r) => r.id) } },
+        data: { fileAssetId: null, inlineCsv: null },
+      });
+      await tx.mediaAsset.updateMany({
+        where: { id: { in: batch.flatMap((r) => r.fileAssetId ?? []) }, reportExports: { none: {} } },
+        data: { status: "DELETED" },
+      });
+      return count;
+    });
+    if (batch.length < OLD_BATCH) break;
+  }
+  // A file whose report failed after it was stored: nothing points to it. Only reports are stored here by the server.
+  await db.mediaAsset.updateMany({
+    where: {
+      bucket: STORAGE_BUCKETS.submissions,
+      uploadedById: null,
+      status: "READY",
+      createdAt: { lt: old.completedAt.lt },
+      reportExports: { none: {} },
+      submissionFiles: { none: {} },
+      lessonResources: { none: {} },
+      productThumbnails: { none: {} },
+    },
+    data: { status: "DELETED" },
+  });
+  return { reportFilesDeleted };
 }

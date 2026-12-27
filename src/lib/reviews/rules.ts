@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { ProductReviewSource, ReviewRemovalReason } from "@/generated/prisma/enums";
 import { holdsContact } from "@/lib/chat/text";
 import { sanitizeName, withoutHidden } from "@/lib/names";
+import { RETENTION } from "@/lib/retention";
 
 /**
  * The rules of reviews that need no database (docs/decisions/0039-reviews-from-buyers.md). Read in the browser too. In
@@ -18,7 +19,7 @@ export const COURSE_REVIEW_FROM_BPS = 3333;
 /** Below this only the reviews themselves are shown, no average and no number. */
 export const AVERAGE_FROM = 5;
 /** How long an earlier text is kept for complaints. */
-export const REVIEW_VERSION_DAYS = 90;
+export const REVIEW_VERSION_DAYS = RETENTION.reviewTexts.days;
 /** Days after somebody finished when we ask once by email. */
 export const REVIEW_REQUEST_AFTER_DAYS = 7;
 
@@ -49,7 +50,7 @@ export const REVIEW_REASONS = Object.keys(REVIEW_REMOVAL_REASONS) as [
 const tidy = (text: string) => withoutHidden(text).replace(/\n{3,}/g, "\n\n").trim();
 
 /** Counted as the database counts them, so that a letter outside the first plane is one. */
-const plainText = (min: number, max: number, tooShort: string) =>
+export const plainText = (min: number, max: number, tooShort: string) =>
   z
     .string()
     .max(max * 4)
@@ -65,6 +66,8 @@ export const saveReviewSchema = z.object({
   stars: z.number().int().min(1, "Choose 1 to 5 stars.").max(5),
   body: plainText(REVIEW_MIN, REVIEW_MAX, `Write at least ${REVIEW_MIN} characters.`),
   showName: z.boolean(),
+  /** Whether the name was shown when the form was opened: a tick that only came along is no new yes. */
+  nameWasShown: z.boolean(),
   saysPassed: z.boolean(),
 });
 export const answerSchema = plainText(2, ANSWER_MAX, "Write your answer.");
@@ -98,6 +101,8 @@ const INSULTS = [
   "कमीना",
 ];
 const INSULT = new RegExp(`(?<![\\p{L}\\p{M}\\p{N}])(?:${INSULTS.join("|")})(?![\\p{L}\\p{M}\\p{N}])`, "iu");
+/** Whether the text insults somebody. */
+export const holdsInsult = (text: string): boolean => INSULT.test(text.normalize("NFKC"));
 /** Ten or more digits in a row, of any script, however they are spaced out. */
 const LONG_NUMBER = /(?:\p{Nd}[\s().+-]*){10,}/u;
 
@@ -107,7 +112,7 @@ const LONG_NUMBER = /(?:\p{Nd}[\s().+-]*){10,}/u;
  */
 export function needsALook(text: string): boolean {
   const plain = text.normalize("NFKC");
-  return INSULT.test(plain) || LONG_NUMBER.test(plain) || holdsContact(plain);
+  return holdsInsult(plain) || LONG_NUMBER.test(plain) || holdsContact(plain);
 }
 
 /** "Asha M." for Asha Mehta, and "Asha" for someone with one name. */

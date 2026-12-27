@@ -1,8 +1,15 @@
-import { stopEntry } from "@/lib/interests/entries";
+import { z } from "zod";
+
+import { stopEntries } from "@/lib/interests/entries";
 import { stopRoute } from "@/lib/notices/stop-links";
 
 /**
- * The button of `/notify-me/stop/<token>`, and of the mail program. A link we made always gets the same answer, whatever has
- * become of the entry.
+ * The buttons of `/notify-me/stop/<token>`: one entry, or everything. The mail program's own button names no entry, so it
+ * ends everything. A link we made always gets the same answer, whatever has become of the entries.
  */
-export const { GET, POST } = stopRoute("/notify-me/stop", stopEntry);
+export const { GET, POST } = stopRoute("/notify-me/stop", async (token, form) => {
+  const entry = form.get("entry");
+  if (entry === null) return stopEntries(token);
+  const id = z.uuid().safeParse(entry);
+  return id.success && stopEntries(token, id.data);
+});

@@ -11,15 +11,12 @@ import type { ChatProvider } from "@/lib/chat/provider";
 import { db } from "@/lib/db";
 import { notifyStaffDaily } from "@/lib/observability/staff-notice";
 import { createRunReporter } from "@/lib/observability/throttled-capture";
+import { keptSince } from "@/lib/retention";
 
 /**
  * Makes the provider's chats match `desiredChats`. Doors that take access away call `chatsChanged`; the sweep repeats
  * the comparison for all chats every 15 minutes, which also catches what ends by date and whatever a door missed.
  */
-
-/** How long a chat and our copy of it are kept after it closed. */
-export const CHAT_RETENTION_DAYS = 365;
-const EVENT_RETENTION_DAYS = 30;
 
 const MINUTE = 60_000;
 const DAY = 1_440 * MINUTE;
@@ -166,6 +163,31 @@ export function chatsChanged(scope: ChatScope) {
   });
 }
 
+/** Deletes an erased person at the service and empties our copy. False while an open report still needs their words. */
+async function forgetPerson(provider: ChatProvider, userId: string, now: Date): Promise<boolean> {
+  await provider.deleteUser(userId);
+  // What an open report is about stays until staff have closed it; the next run finds the account again.
+  const kept = await db.chatMessage.count({
+    where: { authorId: userId, chat: { reports: { some: { closedAt: null } } } },
+  });
+  await db.chatMessage.updateMany({
+    where: { authorId: userId, chat: { reports: { none: { closedAt: null } } } },
+    data: { body: "", deletedAt: now },
+  });
+  if (kept > 0) return false;
+  await db.chatAccount.update({ where: { userId }, data: { deletedAt: now } });
+  return true;
+}
+
+/** The same for one person, right after their erasure. True once nothing of them is left, or they never had a chat. */
+export async function forgetInChats(userId: string, now = new Date()): Promise<boolean> {
+  const account = await db.chatAccount.findUnique({ where: { userId }, select: { deletedAt: true } });
+  if (!account || account.deletedAt) return true;
+  const provider = await configuredProvider();
+  // Without keys nothing can be deleted there, and an account means that there were keys.
+  return provider ? forgetPerson(provider, userId, now) : false;
+}
+
 /**
  * The daily part: people who were erased, chats past their time, and the provider's limit of people per month. Also
  * while staff have switched chat off, because the first two are owed either way.
@@ -183,18 +205,7 @@ export async function maintainChats(now = new Date()) {
   });
   for (const { userId } of erased) {
     try {
-      await provider.deleteUser(userId);
-      // What an open report is about stays until staff have closed it; the next run finds the account again.
-      const kept = await db.chatMessage.count({
-        where: { authorId: userId, chat: { reports: { some: { closedAt: null } } } },
-      });
-      await db.chatMessage.updateMany({
-        where: { authorId: userId, chat: { reports: { none: { closedAt: null } } } },
-        data: { body: "", deletedAt: now },
-      });
-      if (kept > 0) continue;
-      await db.chatAccount.update({ where: { userId }, data: { deletedAt: now } });
-      results.chatPeopleErased += 1;
+      if (await forgetPerson(provider, userId, now)) results.chatPeopleErased += 1;
     } catch (err) {
       failures.add("chat-person-not-erased", err, { userId });
     }
@@ -202,7 +213,7 @@ export async function maintainChats(now = new Date()) {
 
   const old = await db.chat.findMany({
     where: {
-      closedAt: { lt: new Date(now.getTime() - CHAT_RETENTION_DAYS * DAY) },
+      closedAt: { lt: keptSince("chats", now) },
       reports: { none: { closedAt: null } },
     },
     select: { id: true, projectRunId: true },
@@ -223,7 +234,7 @@ export async function maintainChats(now = new Date()) {
   failures.flush();
   // The messages have their own table; these rows only prove that an event was handled.
   await db.webhookEvent.deleteMany({
-    where: { provider: "STREAM", receivedAt: { lt: new Date(now.getTime() - EVENT_RETENTION_DAYS * DAY) } },
+    where: { provider: "STREAM", receivedAt: { lt: keptSince("chatEvents", now) } },
   });
 
   const users = await db.chatAccount.count({

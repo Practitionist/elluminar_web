@@ -48,9 +48,13 @@ export function stopLinks(subject: Subject): StopLinks {
  * The two ways to press "stop": the button of `page`, a form with the token in its body, and a mail program, which posts
  * to the address in the email's header, with the token in it. Only a POST acts, because link scanners open links; a GET of
  * the header's address, which older mail programs open in a browser, goes to the page. The signed token is the whole
- * permission, so there is no session to check. `stop` says whether we made the token.
+ * permission, so there is no session to check. `stop` says whether we made the token. It gets the fields of the page's form
+ * too; a mail program sends none that count.
  */
-export function stopRoute(page: `/${string}`, stop: (token: string) => Promise<boolean>) {
+export function stopRoute(
+  page: `/${string}`,
+  stop: (token: string, form: URLSearchParams) => Promise<boolean>,
+) {
   const seeOther = (path: string) =>
     // Relative, and 303, so the browser opens the answer with a GET.
     new Response(null, { status: 303, headers: { Location: path, "Cache-Control": "no-store" } });
@@ -63,11 +67,8 @@ export function stopRoute(page: `/${string}`, stop: (token: string) => Promise<b
     },
     async POST(request: Request) {
       const fromMailProgram = tokenInUrl(request);
-      const token =
-        fromMailProgram ??
-        new URLSearchParams((await readBodyCapped(request, 2_048)) ?? "").get("token") ??
-        "";
-      if (!(await stop(token))) return refuse();
+      const form = new URLSearchParams(fromMailProgram ? "" : ((await readBodyCapped(request, 2_048)) ?? ""));
+      if (!(await stop(fromMailProgram ?? form.get("token") ?? "", form))) return refuse();
       // A mail program does not follow a redirect.
       return fromMailProgram ? new Response("Stopped.") : seeOther(`${page}/stopped`);
     },

@@ -13,7 +13,7 @@ import { dayFromToday, loadOwedReviews, loadRunsWithWorkLeft } from "@/lib/learn
 import { accessGrantingEnrollmentWhere } from "@/lib/learning/enrollment";
 import { STARTED_RUN_STATUSES } from "@/lib/learning/project-runs";
 import { findWaitingInvitations } from "@/lib/enterprise/waiting-invitations";
-import { interestEmails } from "@/lib/interests/mail";
+import { interestEmails, interestQuestions, questionsToAsk } from "@/lib/interests/mail";
 import { titleForEmail } from "@/lib/names";
 import { createRunReporter } from "@/lib/observability/throttled-capture";
 import { reviewRequests } from "@/lib/reviews/daily";
@@ -298,6 +298,9 @@ const reviewRequest: FindReminders = (now, only) => {
   return reviewRequests(istDay(at), window, only);
 };
 
+/** A typed address is asked whether it wants the message below. */
+const notifyMeQuestion: FindReminders = (now, only) => interestQuestions(now, mailDay(now).window, only);
+
 /** Something people wait for can be had now: once to each, the first ten a day for one free seat. */
 const notifyMe: FindReminders = (now, only) => interestEmails(now, mailDay(now).window, only);
 
@@ -311,6 +314,7 @@ const REMINDERS: Record<ReminderKind, FindReminders> = {
   "review-due": reviewDue,
   "chat-unread": unreadChatEmails,
   "review-request": reviewRequest,
+  "notify-me-question": notifyMeQuestion,
   "notify-me": notifyMe,
   "invitation-waiting": invitationWaiting("invitation-waiting", { from: 3, to: 9 }),
   "invitation-last-call": invitationWaiting("invitation-last-call", { from: 10, to: 13 }),
@@ -329,6 +333,13 @@ export async function sweepReminders(now = new Date()) {
   }
   failures.flush();
   return { queued, ...(await sendDueEmails(stillWanted, now)) };
+}
+
+/** Asks a typed address at once instead of with the next sweep, which takes over whatever does not work here. */
+export async function askNow(waiterKey: string, now = new Date()): Promise<void> {
+  const kind = "notify-me-question";
+  await queueEmails(kind, await questionsToAsk(now, mailDay(now).window, waiterKey));
+  await sendDueEmails(stillWanted, now, { kind, aboutId: waiterKey });
 }
 
 async function stillWanted(email: OutboxEmail, at: Date): Promise<boolean> {
