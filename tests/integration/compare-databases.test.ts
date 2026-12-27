@@ -80,6 +80,11 @@ const CHANGES: Array<[what: string, change: string, named: string]> = [
     "CHANGED column public.users.name",
   ],
   [
+    "a column's options",
+    `ALTER TABLE "users" ALTER COLUMN "name" SET (n_distinct = 5)`,
+    "CHANGED column public.users.name",
+  ],
+  [
     "a column's storage",
     `ALTER TABLE "users" ALTER COLUMN "name" SET STORAGE EXTERNAL`,
     "CHANGED column public.users.name",
@@ -218,6 +223,13 @@ it("finds nothing when nothing changed", async () => {
 it.each(CHANGES)("notices %s", async (_what, change, named) => {
   const { differences } = await comparedAfter(change);
   expect(differences.map((d) => d.split("\n")[0]).join("\n")).toContain(named);
+});
+
+it("sees no difference where there is none", async () => {
+  expect((await comparedAfter("SELECT 1")).differences).toEqual([]);
+  // The stamp that Postgres puts on a new column is not one either.
+  const again = `CREATE TABLE "extra" ("id" int); DROP TABLE "extra"`;
+  expect((await comparedAfter(again)).differences).toEqual([]);
 });
 
 it("reports columns in another order, and does not count them as a difference", async () => {
