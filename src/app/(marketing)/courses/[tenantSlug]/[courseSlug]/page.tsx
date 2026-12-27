@@ -7,12 +7,16 @@ import { cache } from "react";
 import { AddToCartButton } from "@/components/catalog/add-to-cart-button";
 import { EnrolFreeButton } from "@/components/catalog/enrol-free-button";
 import { GradientThumb, Pill } from "@/components/shared";
-import { canOpenItem, canPreviewItem } from "@/lib/catalog-visibility";
+import { JsonLd } from "@/components/shared/json-ld";
+import { env } from "@/env";
+import { canOpenItem, canPreviewItem, isPublicItem } from "@/lib/catalog-visibility";
 import { OWN_LIST_PRICE } from "@/lib/commerce/list-price";
 import { joinNames, NAMED_MEMBER, publicInstructorNames } from "@/lib/content-names";
 import { db } from "@/lib/db";
 import { formatIstDate } from "@/lib/ist";
 import { accessGrantingEnrollmentWhere } from "@/lib/learning/enrollment";
+import { courseJsonLd } from "@/lib/seo/course-json-ld";
+import { shareMetadata, shortText, unsharedMetadata } from "@/lib/seo/share";
 import { PRIOR_PRICE_NOTE, priceDisplay, type PriceDisplay } from "@/lib/ui/price";
 import { cn } from "@/lib/utils";
 
@@ -65,7 +69,14 @@ export async function generateMetadata({
   const { tenantSlug, courseSlug } = await params;
   const course = await loadCourse(tenantSlug, courseSlug);
   if (!course) return {};
-  return { title: course.product.title, description: course.product.summary ?? undefined };
+  const { title, summary, status } = course.product;
+  // A preview is for the studio and staff only, so its link has nothing to show to others.
+  if (status !== "PUBLISHED" || !isPublicItem(course)) return unsharedMetadata(title);
+  return shareMetadata({
+    title,
+    description: summary || course.description,
+    path: `/courses/${tenantSlug}/${courseSlug}`,
+  });
 }
 
 const LESSON_ICON = { VIDEO: Play, QUIZ: HelpCircle } as const;
@@ -88,6 +99,8 @@ export default async function CourseDetailPage({
   const description = course.description;
   const lessonCount = course.sections.reduce((n, s) => n + s.lessons.length, 0);
 
+  const studioUrl = `${env.NEXT_PUBLIC_APP_URL}/c/${course.organization.slug}`;
+
   return (
     <div className="mx-auto w-full max-w-6xl px-4 py-12">
       {preview ? (
@@ -95,6 +108,24 @@ export default async function CourseDetailPage({
           <strong>Preview.</strong> This is the page as a buyer will see it. The course is not on sale, so
           nothing can be bought here, and only the studio and our team can open this page.
         </div>
+      ) : null}
+      {!preview && isPublicItem(course) ? (
+        <JsonLd
+          data={courseJsonLd({
+            title: course.product.title,
+            description: shortText(course.product.summary || course.description || course.product.title, 500),
+            url: `${env.NEXT_PUBLIC_APP_URL}/courses/${tenantSlug}/${courseSlug}`,
+            studio: { name: course.organization.displayName, url: studioUrl },
+            estimatedMinutes: course.estimatedMinutes,
+            selfPacedPrice: course.selfPacedEnabled ? (course.product.prices[0] ?? null) : null,
+            cohorts: course.cohorts.map((c) => ({
+              name: c.name,
+              startsAt: c.startsAt,
+              price: c.prices[0] ?? null,
+              full: c.capacity != null && c._count.enrollments >= c.capacity,
+            })),
+          })}
+        />
       ) : null}
       <div className="grid gap-10 lg:grid-cols-[1fr_340px]">
         <div>

@@ -107,6 +107,7 @@ async function sendEmailCode(user: { email: string; name: string }): Promise<voi
       `It works for ${EMAIL_CODE.expiresInSeconds / 60} minutes. Only the newest code works.`,
       "If it was not you, ignore this email and do not share the code. Nothing is active until the address is confirmed.",
     ].join("\n\n"),
+    why: "You got this email because this address was used to create an elluminar account.",
   });
 }
 
@@ -121,6 +122,7 @@ async function sendEmailChangeCode(email: string, code: string): Promise<void> {
       `It works for ${EMAIL_CODE.expiresInSeconds / 60} minutes. Only the newest code works.`,
       "If it was not you, ignore this email and do not share the code.",
     ].join("\n\n"),
+    why: "You got this email because someone asked to use this address for an elluminar account.",
   });
 }
 
@@ -170,6 +172,8 @@ export const auth = betterAuth({
         to: user.email,
         subject: "Reset your password",
         text: `Hi ${sanitizeName(user.name, "there")},\n\nReset your password: ${url}\n\nIf you didn't request this, ignore this email.`,
+        why: "You got this email because someone asked to reset the password of the account with this address.",
+        action: { label: "Reset your password", url },
       });
     },
   },
