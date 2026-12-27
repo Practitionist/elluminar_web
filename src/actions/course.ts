@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { writeAudit } from "@/lib/audit";
 import { amountInputToMinor } from "@/lib/commerce/amounts";
 import { saveListPrice } from "@/lib/commerce/list-price";
+import { nameableWhere, NAMING_ROLES } from "@/lib/content-names";
 import { db } from "@/lib/db";
 import { lessonBodyForType, videoAssetIdForLessonType } from "@/lib/learning/lesson-fields";
 import { findEmptyQuizLesson } from "@/lib/learning/quiz";
@@ -17,6 +18,7 @@ import {
   deleteQuizQuestionSchema,
   reorderSchema,
   reviewCourseSchema,
+  setCourseInstructorsSchema,
   setCoursePriceSchema,
   submitCourseForReviewSchema,
   updateCourseSettingsSchema,
@@ -115,6 +117,52 @@ export const updateCourseSettings = editorClient
     });
     revalidatePath(`/studio/${ctx.tenant.slug}/courses/${parsedInput.courseId}`);
     revalidatePath(`/c/${ctx.tenant.slug}`);
+    return { ok: true };
+  });
+
+/**
+ * Replaces the names on the course's page. Like the title, it takes effect at once, without another
+ * staff review.
+ */
+export const setCourseInstructors = studioActionClient(NAMING_ROLES)
+  .inputSchema(setCourseInstructorsSchema)
+  .action(async ({ parsedInput, ctx }) => {
+    const { courseId, userIds } = parsedInput;
+    const organizationId = ctx.tenant.id;
+    await db.$transaction(async (tx) => {
+      // Two people saving at once take turns.
+      const owned = await tx.$queryRaw<Array<{ id: string }>>`
+        SELECT "id" FROM "courses"
+        WHERE "id" = ${courseId}::uuid AND "organization_id" = ${organizationId}::uuid FOR UPDATE`;
+      if (owned.length !== 1) throw new ActionError("Course not found.");
+      const allowed = await tx.membership.count({
+        where: { ...nameableWhere(organizationId), userId: { in: userIds } },
+      });
+      if (allowed !== userIds.length) {
+        throw new ActionError("Only people on your team who can teach can be named. Reload the page.");
+      }
+      const before = await tx.courseInstructor.findMany({
+        where: { courseId, organizationId },
+        orderBy: { position: "asc" },
+        select: { userId: true },
+      });
+      const change = { before: before.map((i) => i.userId).join(","), after: userIds.join(",") };
+      if (change.before === change.after) return;
+      await tx.courseInstructor.deleteMany({ where: { courseId, organizationId } });
+      await tx.courseInstructor.createMany({
+        data: userIds.map((userId, position) => ({ organizationId, courseId, userId, position })),
+      });
+      await writeAudit(tx, {
+        actorId: ctx.session.user.id,
+        actorKind: ctx.membership ? "USER" : "ADMIN",
+        organizationId,
+        action: "course.instructors_changed",
+        entityType: "Course",
+        entityId: courseId,
+        changes: [{ field: "instructors", ...change }],
+      });
+    });
+    revalidatePath(`/studio/${ctx.tenant.slug}/courses/${courseId}`);
     return { ok: true };
   });
 

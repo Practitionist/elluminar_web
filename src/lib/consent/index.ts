@@ -3,7 +3,7 @@ import "server-only";
 import type { ConsentDecision, ConsentPurpose } from "@/generated/prisma/enums";
 import type { Prisma } from "@/generated/prisma/client";
 import { assertConsentScope, isConsentGranted } from "@/lib/consent/current";
-import { MENTOR_NAME_NOTICE, PRIVACY_NOTICE, TERMS_NOTICE } from "@/lib/consent/notices";
+import { CONTENT_NAME_NOTICE, MENTOR_NAME_NOTICE, PRIVACY_NOTICE, TERMS_NOTICE } from "@/lib/consent/notices";
 import { db } from "@/lib/db";
 import { isUniqueViolationOn } from "@/lib/prisma-error";
 
@@ -109,15 +109,42 @@ export async function hasConsent(input: {
   return isConsentGranted(await answersOf(db, input));
 }
 
-/** A mentor turns their name on public credentials on or off. Asking for what it already is records nothing. */
-export async function setMentorNamePublic(userId: string, show: boolean): Promise<void> {
-  const purpose = "MENTOR_NAME_PUBLIC";
+/** Which of these people's latest answer is a yes, for a purpose that is agreed to for the account. */
+export async function consentedUserIds(
+  userIds: string[],
+  purpose: ConsentPurpose,
+): Promise<Set<string>> {
+  assertConsentScope(purpose, null);
+  if (userIds.length === 0) return new Set();
+  const records = await db.consentRecord.findMany({
+    where: { purpose, userId: { in: userIds } },
+    select: { userId: true, decision: true, recordedAt: true },
+  });
+  const byUser = Map.groupBy(records, (r) => r.userId);
+  return new Set(
+    [...byUser].filter(([, answers]) => isConsentGranted(answers)).map(([userId]) => userId),
+  );
+}
+
+const NAME_NOTICES = {
+  /** A mentor's name on public credentials. */
+  MENTOR_NAME_PUBLIC: MENTOR_NAME_NOTICE,
+  /** An instructor's or author's name on the pages of their courses and projects. */
+  CONTENT_NAME_PUBLIC: CONTENT_NAME_NOTICE,
+} as const;
+
+/** A person turns their public name on or off. Asking for what it already is records nothing. */
+export async function setNamePublic(
+  userId: string,
+  purpose: keyof typeof NAME_NOTICES,
+  show: boolean,
+): Promise<void> {
   if (!show) {
     await withdrawConsent({ userId, purpose });
     return;
   }
   if (await hasConsent({ userId, purpose })) return;
-  const notice = await publishedNotice(purpose, MENTOR_NAME_NOTICE);
+  const notice = await publishedNotice(purpose, NAME_NOTICES[purpose]);
   await recordConsent(db, { userId, purpose, noticeVersionId: notice.id, decision: "GRANTED" });
 }
 

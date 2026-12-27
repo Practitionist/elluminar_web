@@ -9,6 +9,7 @@ import { amountInputToMinor } from "@/lib/commerce/amounts";
 import { saveListPrice } from "@/lib/commerce/list-price";
 import { getGstRateBps } from "@/lib/commerce/pricing";
 import { PRICE_FLOOR_SELLER_MESSAGE, projectNetBlocker } from "@/lib/commerce/project-price-floor";
+import { nameableWhere, NAMING_ROLES } from "@/lib/content-names";
 import { db } from "@/lib/db";
 import { licencesFacingMoreReviews } from "@/lib/enterprise/project-licences";
 import { projectGaps } from "@/lib/learning/project-content";
@@ -117,6 +118,48 @@ export const updateProjectBasics = editorClient
       },
     });
     revalidatePath(`/studio/${ctx.tenant.slug}/projects/${parsedInput.projectId}`);
+    return { ok: true };
+  });
+
+/**
+ * Sets the name on the project's page. Like the title and summary, it takes effect at once, without
+ * another staff review.
+ */
+export const setProjectAuthor = studioActionClient(NAMING_ROLES)
+  .inputSchema(
+    z.object({ tenantSlug: slugSchema, projectId: z.uuid(), userId: z.uuid().nullable() }),
+  )
+  .action(async ({ parsedInput, ctx }) => {
+    const { projectId, userId } = parsedInput;
+    const organizationId = ctx.tenant.id;
+    const project = await assertProjectInTenant(projectId, organizationId);
+    // Also keeps an author who has left since.
+    if (project.authorId === userId) return { ok: true };
+    await db.$transaction(async (tx) => {
+      if (userId) {
+        const allowed = await tx.membership.count({
+          where: { ...nameableWhere(organizationId), userId },
+        });
+        if (allowed !== 1) {
+          throw new ActionError("Only people on your team who can teach can be named. Reload the page.");
+        }
+      }
+      const { count } = await tx.project.updateMany({
+        where: { id: projectId, organizationId, authorId: project.authorId },
+        data: { authorId: userId },
+      });
+      if (count !== 1) throw new ActionError(EDITED_MEANWHILE);
+      await writeAudit(tx, {
+        actorId: ctx.session.user.id,
+        actorKind: ctx.membership ? "USER" : "ADMIN",
+        organizationId,
+        action: "project.author_changed",
+        entityType: "Project",
+        entityId: projectId,
+        changes: [{ field: "authorId", before: project.authorId, after: userId }],
+      });
+    });
+    revalidatePath(`/studio/${ctx.tenant.slug}/projects/${projectId}`);
     return { ok: true };
   });
 

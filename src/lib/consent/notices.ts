@@ -31,4 +31,8 @@ export const ACCOUNT_KEPT_MESSAGE = `You're signed out. This account holds recor
 export const MENTOR_NAME_NOTICE =
   "Show my name on the credentials of students I passed. Anyone who has a credential's link or code can then see that I gave the final marking. My email address and what I wrote to the student are never shown. I can turn this off at any time, and my name then disappears from all of them.";
 
+/** An instructor's or author's own choice, off until they turn it on. Kept word for word with each answer. */
+export const CONTENT_NAME_NOTICE =
+  "Show my name on the public pages of the courses I teach and the projects I wrote, for every studio I work with. Anyone can open these pages, and search engines can list them. Only my name is shown, never my email address or picture. A course stops showing my name when I leave its studio. A project I wrote keeps showing it, because I wrote it. I can turn this off at any time, and my name then disappears from all of these pages.";
+
 export const ACCEPT_REQUIRED_MESSAGE = "Please accept the Terms of Service to continue.";

@@ -1,0 +1,255 @@
+import { describe, expect, it } from "vitest";
+
+import { chooseContentNamePublic } from "@/actions/consent";
+import { setCourseInstructors } from "@/actions/course";
+import { removeMember } from "@/actions/members";
+import { setProjectAuthor } from "@/actions/projects";
+import CoursePage from "@/app/(marketing)/courses/[tenantSlug]/[courseSlug]/page";
+import ProjectPage from "@/app/(marketing)/projects/[tenantSlug]/[projectSlug]/page";
+import type { MemberRole } from "@/generated/prisma/enums";
+import { loadOwnNaming } from "@/lib/content-names";
+import { db } from "@/lib/db";
+
+import { renderPage, textOf } from "../support/render";
+import {
+  createCourse,
+  createProjectRun,
+  createTenant,
+  createUser,
+  type TestUser,
+} from "./support/fixtures";
+import { actAs } from "./support/session";
+
+/** Who teaches a course and who wrote a project: who may be named, by whom, and what the public sees. */
+
+async function studio() {
+  const { tenant, owner } = await createTenant();
+  const { course } = await createCourse(tenant.id);
+  const run = await createProjectRun({ organizationId: tenant.id, learnerId: (await createUser()).id });
+  const project = await db.project.update({
+    where: { id: run.project.id },
+    data: { status: "PUBLISHED", visibility: "MARKETPLACE" },
+  });
+  const join = async (role: MemberRole = "INSTRUCTOR") => {
+    const user = await createUser();
+    await db.membership.create({ data: { organizationId: tenant.id, userId: user.id, role } });
+    return user;
+  };
+  const membershipOf = (user: TestUser) => ({
+    organizationId_userId: { organizationId: tenant.id, userId: user.id },
+  });
+  const teach = (...people: TestUser[]) =>
+    setCourseInstructors({
+      tenantSlug: tenant.slug,
+      courseId: course.id,
+      userIds: people.map((p) => p.id),
+    });
+  const wrote = (person: TestUser | null) =>
+    setProjectAuthor({
+      tenantSlug: tenant.slug,
+      projectId: project.id,
+      userId: person?.id ?? null,
+    });
+  /** What a visitor who is not signed in reads. */
+  const pages = async () => {
+    actAs(null);
+    const params = { tenantSlug: tenant.slug };
+    return {
+      course: textOf(
+        await renderPage(
+          CoursePage({ params: Promise.resolve({ ...params, courseSlug: course.slug }) }),
+        ),
+      ),
+      project: textOf(
+        await renderPage(
+          ProjectPage({ params: Promise.resolve({ ...params, projectSlug: project.slug }) }),
+        ),
+      ),
+    };
+  };
+  return { tenant, owner, course, project, join, membershipOf, teach, wrote, pages };
+}
+
+const agree = async (person: TestUser, show = true) => {
+  actAs(person);
+  return chooseContentNamePublic({ show });
+};
+
+describe("what the public pages show", () => {
+  it("content without names looks as it did", async () => {
+    const s = await studio();
+    const { course, project } = await s.pages();
+    expect(course).toContain(`By ${s.tenant.displayName}`);
+    expect(course).not.toContain("Taught by");
+    expect(project).toContain(`By ${s.tenant.displayName}`);
+    expect(project).not.toContain("Written by");
+  });
+
+  it("a name appears only while its person agrees, in the studio's order", async () => {
+    const s = await studio();
+    const [first, second] = [await s.join(), await s.join("ADMIN")];
+    actAs(s.owner);
+    expect((await s.teach(second, first))?.serverError).toBeUndefined();
+    expect((await s.wrote(first))?.serverError).toBeUndefined();
+
+    let seen = await s.pages();
+    for (const text of [seen.course, seen.project]) {
+      expect(text).toContain(s.tenant.displayName);
+      expect(text).not.toContain(first.name);
+      expect(text).not.toContain(second.name);
+    }
+
+    await agree(first);
+    seen = await s.pages();
+    expect(seen.course).toContain(`Taught by ${first.name}`);
+    expect(seen.course).not.toContain(second.name);
+    expect(seen.project).toContain(`Written by ${first.name}`);
+    expect(seen.project).not.toContain(first.email);
+
+    await agree(second);
+    expect((await s.pages()).course).toContain(`Taught by ${second.name} and ${first.name}`);
+
+    await agree(first, false);
+    seen = await s.pages();
+    expect(seen.course).toContain(`Taught by ${second.name}`);
+    expect(seen.course).not.toContain(first.name);
+    expect(seen.project).not.toContain("Written by");
+    expect(
+      await db.consentRecord.count({ where: { purpose: "CONTENT_NAME_PUBLIC", userId: first.id } }),
+    ).toBe(2);
+  });
+
+  it("someone who leaves stops being an instructor and stays the author, until they object", async () => {
+    const s = await studio();
+    const person = await s.join();
+    actAs(s.owner);
+    await s.teach(person);
+    await s.wrote(person);
+    await agree(person);
+    const membership = await db.membership.findUniqueOrThrow({ where: s.membershipOf(person) });
+    actAs(s.owner);
+    const removed = await removeMember({ tenantSlug: s.tenant.slug, membershipId: membership.id });
+    expect(removed?.serverError).toBeUndefined();
+
+    let seen = await s.pages();
+    expect(seen.course).not.toContain(person.name);
+    expect(seen.project).toContain(`Written by ${person.name}`);
+    expect((await loadOwnNaming(person.id))?.pages.map((p) => p.id)).toEqual([s.project.id]);
+
+    // Outside the studio they still reach the switch.
+    expect((await agree(person, false))?.serverError).toBeUndefined();
+    seen = await s.pages();
+    expect(seen.project).not.toContain(person.name);
+  });
+
+  it("a suspended member, and a banned or erased account, is not named", async () => {
+    const s = await studio();
+    const person = await s.join();
+    actAs(s.owner);
+    await s.teach(person);
+    await s.wrote(person);
+    await agree(person);
+    const hidden = async () => {
+      const { course, project } = await s.pages();
+      return !course.includes(person.name) && !project.includes(person.name);
+    };
+    expect(await hidden()).toBe(false);
+    const where = s.membershipOf(person);
+    await db.membership.update({ where, data: { status: "SUSPENDED" } });
+    expect(await hidden()).toBe(true);
+    await db.membership.update({ where, data: { status: "ACTIVE" } });
+    await db.user.update({ where: { id: person.id }, data: { banned: true } });
+    expect(await hidden()).toBe(true);
+    await db.user.update({ where: { id: person.id }, data: { banned: false, erasedAt: new Date() } });
+    expect(await hidden()).toBe(true);
+  });
+});
+
+describe("who may be named, and by whom", () => {
+  it("only the owner or an admin chooses", async () => {
+    const s = await studio();
+    const [teacher, admin] = [await s.join(), await s.join("ADMIN")];
+    actAs(teacher);
+    expect((await s.teach(teacher))?.serverError).toContain("permission");
+    expect((await s.wrote(teacher))?.serverError).toContain("permission");
+    actAs(admin);
+    expect((await s.teach(teacher))?.serverError).toBeUndefined();
+    expect((await s.wrote(teacher))?.serverError).toBeUndefined();
+    expect(
+      await db.auditLog.count({
+        where: { action: { in: ["course.instructors_changed", "project.author_changed"] } },
+      }),
+    ).toBe(2);
+  });
+
+  it("refuses a member who does not teach, someone who left, and a stranger", async () => {
+    const s = await studio();
+    const [member, left] = [await s.join("MEMBER"), await s.join()];
+    await db.membership.update({ where: s.membershipOf(left), data: { status: "REMOVED" } });
+    const stranger = (await createTenant()).owner;
+    actAs(s.owner);
+    for (const person of [member, left, stranger]) {
+      expect((await s.teach(s.owner, person))?.serverError).toContain("Only people on your team");
+      expect((await s.wrote(person))?.serverError).toContain("Only people on your team");
+    }
+    expect(await db.courseInstructor.count()).toBe(0);
+    expect((await db.project.findUniqueOrThrow({ where: { id: s.project.id } })).authorId).toBeNull();
+  });
+
+  it("cannot reach another studio's course or project", async () => {
+    const [mine, theirs] = [await studio(), await studio()];
+    actAs(mine.owner);
+    const course = await setCourseInstructors({
+      tenantSlug: mine.tenant.slug,
+      courseId: theirs.course.id,
+      userIds: [mine.owner.id],
+    });
+    expect(course?.serverError).toBe("Course not found.");
+    const project = await setProjectAuthor({
+      tenantSlug: mine.tenant.slug,
+      projectId: theirs.project.id,
+      userId: mine.owner.id,
+    });
+    expect(project?.serverError).toBe("Project not found.");
+    expect(await db.courseInstructor.count()).toBe(0);
+  });
+
+  it("the database refuses someone from another studio, and the same person twice", async () => {
+    const [mine, theirs] = [await studio(), await studio()];
+    const row = { organizationId: mine.tenant.id, courseId: mine.course.id };
+    await expect(
+      db.courseInstructor.create({ data: { ...row, userId: theirs.owner.id, position: 0 } }),
+    ).rejects.toThrow();
+    await expect(
+      db.project.update({ where: { id: mine.project.id }, data: { authorId: theirs.owner.id } }),
+    ).rejects.toThrow();
+    await db.courseInstructor.create({ data: { ...row, userId: mine.owner.id, position: 0 } });
+    await expect(
+      db.courseInstructor.create({ data: { ...row, userId: mine.owner.id, position: 1 } }),
+    ).rejects.toThrow();
+  });
+
+  it("a published course and project stay published when the names change", async () => {
+    const s = await studio();
+    actAs(s.owner);
+    await s.teach(s.owner);
+    await s.wrote(s.owner);
+    await s.teach();
+    await s.wrote(null);
+    expect(await db.courseInstructor.count()).toBe(0);
+    expect((await db.course.findUniqueOrThrow({ where: { id: s.course.id } })).status).toBe("PUBLISHED");
+    const project = await db.project.findUniqueOrThrow({ where: { id: s.project.id } });
+    expect([project.status, project.authorId]).toEqual(["PUBLISHED", null]);
+  });
+});
+
+describe("agreeing", () => {
+  it("is for people who teach in a studio or are named", async () => {
+    const outsider = await createUser();
+    expect((await agree(outsider))?.serverError).toContain("Only an instructor or author");
+    expect(await loadOwnNaming(outsider.id)).toBeNull();
+    const college = await createTenant({ type: "COLLEGE" });
+    expect((await agree(college.owner))?.serverError).toContain("Only an instructor or author");
+    expect(await db.consentRecord.count({ where: { purpose: "CONTENT_NAME_PUBLIC" } })).toBe(0);
+  });
+});

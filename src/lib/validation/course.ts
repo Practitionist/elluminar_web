@@ -45,6 +45,16 @@ export const updateCourseSettingsSchema = z.object({
   certificateEnabled: z.boolean(),
 });
 
+export const setCourseInstructorsSchema = z.object({
+  tenantSlug: slugSchema,
+  courseId: z.uuid(),
+  /** In the order the names are shown. */
+  userIds: z
+    .array(z.uuid())
+    .max(10, { message: "Name at most 10 people." })
+    .refine((ids) => new Set(ids).size === ids.length, { message: "Name each person once." }),
+});
+
 export const courseIdInput = z.object({
   tenantSlug: slugSchema,
   courseId: z.uuid(),

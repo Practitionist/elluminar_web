@@ -1,0 +1,132 @@
+import "server-only";
+
+import type { Prisma } from "@/generated/prisma/client";
+import { CONTENT_TEAM_ROLES, hasOrgRole, type OrgRole } from "@/lib/auth/roles";
+import { consentedUserIds, hasConsent } from "@/lib/consent";
+import { db } from "@/lib/db";
+
+/**
+ * Who teaches a course and who wrote a project. Being named is credit only: no right and no payment
+ * may ever be derived from it.
+ *
+ * - The studio's owner or admin chooses, among its active members who may teach (`nameableWhere`).
+ * - A public page shows a name only while that person agrees to it (`CONTENT_NAME_PUBLIC`), and never
+ *   for a banned or an erased account.
+ * - An instructor is shown while they are on the studio's team: they teach the course today. An author
+ *   stays after leaving, because they still wrote it, and can take their consent back at any time.
+ */
+
+const PURPOSE = "CONTENT_NAME_PUBLIC";
+
+/** The members an owner or admin may name. */
+export const nameableWhere = (organizationId: string) =>
+  ({
+    organizationId,
+    status: "ACTIVE",
+    role: { in: [...CONTENT_TEAM_ROLES] },
+    user: { banned: false, erasedAt: null },
+  }) satisfies Prisma.MembershipWhereInput;
+
+/** What the rules below need of a named person's membership. */
+export const NAMED_MEMBER = {
+  select: {
+    status: true,
+    role: true,
+    user: { select: { id: true, name: true, banned: true, erasedAt: true } },
+  },
+} satisfies { select: Prisma.MembershipSelect };
+
+export type NamedMember = Prisma.MembershipGetPayload<typeof NAMED_MEMBER>;
+
+const reachable = ({ user }: NamedMember) => !user.banned && !user.erasedAt;
+
+export const mayShowInstructor = (m: NamedMember) =>
+  reachable(m) && m.status === "ACTIVE" && hasOrgRole(m.role, CONTENT_TEAM_ROLES);
+
+export const mayShowAuthor = (m: NamedMember) => reachable(m) && m.status !== "SUSPENDED";
+
+/** The names a course's page shows, in the studio's order. */
+export async function publicInstructorNames(
+  instructors: Array<{ membership: NamedMember }>,
+): Promise<string[]> {
+  const people = instructors.map((i) => i.membership).filter(mayShowInstructor);
+  const agreed = await consentedUserIds(people.map((p) => p.user.id), PURPOSE);
+  return people.filter((p) => agreed.has(p.user.id)).map((p) => p.user.name);
+}
+
+/** The name a project's page shows, or null. */
+export async function publicAuthorName(author: NamedMember | null): Promise<string | null> {
+  if (!author || !mayShowAuthor(author)) return null;
+  return (await hasConsent({ userId: author.user.id, purpose: PURPOSE })) ? author.user.name : null;
+}
+
+const LIST = new Intl.ListFormat("en-GB", { type: "conjunction" });
+export const joinNames = (names: string[]) => LIST.format(names);
+
+/** Only an owner or an admin of the studio, or platform staff, chooses who is named. */
+export const NAMING_ROLES = ["OWNER", "ADMIN"] as const satisfies readonly OrgRole[];
+
+export type NameChoice = { userId: string; name: string; agreed: boolean };
+
+/** Everyone a studio's owner or admin may name, and whether their name would be shown. */
+export async function loadNameChoices(organizationId: string): Promise<NameChoice[]> {
+  const members = await db.membership.findMany({
+    where: nameableWhere(organizationId),
+    orderBy: { createdAt: "asc" },
+    select: { user: { select: { id: true, name: true } } },
+  });
+  const agreed = await consentedUserIds(members.map((m) => m.user.id), PURPOSE);
+  return members.map(({ user }) => ({
+    userId: user.id,
+    name: user.name,
+    agreed: agreed.has(user.id),
+  }));
+}
+
+/**
+ * What a person needs to choose about their own name: whether it is shown, and the published pages
+ * they are named on. Null when it does not concern them.
+ */
+export async function loadOwnNaming(userId: string) {
+  const published = { status: "PUBLISHED" } as const;
+  const studio = { select: { displayName: true } };
+  const [shown, onTeam, taught, written] = await Promise.all([
+    hasConsent({ userId, purpose: PURPOSE }),
+    mayAgreeToNaming(userId),
+    db.courseInstructor.findMany({
+      where: { userId, course: published },
+      select: {
+        membership: NAMED_MEMBER,
+        course: { select: { id: true, title: true, organization: studio } },
+      },
+    }),
+    db.project.findMany({
+      where: { authorId: userId, ...published },
+      select: { id: true, title: true, author: NAMED_MEMBER, organization: studio },
+    }),
+  ]);
+  if (!shown && !onTeam) return null;
+  return {
+    shown,
+    pages: [
+      ...taught.filter((t) => mayShowInstructor(t.membership)).map((t) => t.course),
+      ...written.filter((p) => p.author && mayShowAuthor(p.author)),
+    ].map((p) => ({ id: p.id, title: p.title, studio: p.organization.displayName })),
+  };
+}
+
+/** Someone who may teach in a studio, or who is named already, can agree. Anyone can take it back. */
+export async function mayAgreeToNaming(userId: string): Promise<boolean> {
+  const count = await db.membership.count({
+    where: {
+      userId,
+      organization: { type: "STUDIO" },
+      OR: [
+        { status: "ACTIVE", role: { in: [...CONTENT_TEAM_ROLES] } },
+        { coursesTaught: { some: {} } },
+        { projectsWritten: { some: {} } },
+      ],
+    },
+  });
+  return count > 0;
+}
