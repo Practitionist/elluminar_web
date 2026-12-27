@@ -3,7 +3,7 @@ import type { ProjectRunStatus } from "@/generated/prisma/enums";
 import { appealBlocker, appealableVerdictSelect, type AppealableVerdict } from "@/lib/learning/appeals";
 import { isGrantLive } from "@/lib/learning/enrollment";
 import { DAY_MS, isStartedRun } from "@/lib/learning/project-runs";
-import { paymentEnded, paymentSelect } from "@/lib/learning/reopen";
+import { newerLicence, paymentEnded, paymentSelect } from "@/lib/learning/reopen";
 import { currentVerdictWhere } from "@/lib/learning/verdict";
 
 /**
@@ -46,16 +46,17 @@ export const projectResultSelect = {
 /**
  * Whether a project did not pass or was stopped is not told apart. One that did not pass is still in
  * progress while the student can appeal it or waits for the answer. When what paid for it ends, every
- * project that was not passed becomes "not completed" at the same moment, so none stands out.
+ * project that was not passed becomes "not completed" at the same moment, so none stands out. A student who
+ * moved to another licence can still appeal, so until then the project looks like the unfinished ones that moved.
  */
 export function projectResult(
   run: { status: ProjectRunStatus; projectReviews: AppealableVerdict[] } & Parameters<
-    typeof paymentEnded
+    typeof newerLicence
   >[0],
   now = new Date(),
 ): ProjectResult {
   if (run.status === "PASSED") return "passed";
-  if (paymentEnded(run, now)) return "not completed";
+  if (paymentEnded(run, now) && !newerLicence(run, now)) return "not completed";
   if (run.status === "PENDING_KICKOFF") return "not started";
   if (isStartedRun(run.status)) return "in progress";
   const verdict = run.projectReviews[0] ?? null;

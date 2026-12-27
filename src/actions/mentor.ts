@@ -65,8 +65,8 @@ import {
 } from "@/lib/learning/project-runs";
 import { fundReopening, lockRunForExtraReview } from "@/lib/learning/reopen";
 import {
-  isStepDone,
   loadRunProgress,
+  readyForFinalMarking,
   REVIEW_ROUND_GRANTED,
   stepsOutOfReviews,
 } from "@/lib/learning/review-rounds";
@@ -452,7 +452,7 @@ export const replaceMentor = adminActionClient
       });
       const { steps } = await loadRunProgress(tx, run);
       const finalMarkingOwed =
-        appeal !== null || (moved.count === 0 && steps.length > 0 && steps.every(isStepDone));
+        appeal !== null || (moved.count === 0 && readyForFinalMarking(steps));
       const updated = await tx.projectRun.updateMany({
         where: { id: run.id, status: run.status },
         data: {

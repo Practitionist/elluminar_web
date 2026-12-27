@@ -61,6 +61,7 @@ export function extensionBlocker(
     vacant: boolean;
     refundOpen: boolean;
     markedAgain: boolean;
+    /** `readyForFinalMarking`: only the mentor's marking is left. */
     allDone: boolean;
   },
   now: Date,
@@ -77,7 +78,7 @@ export function extensionBlocker(
     return "You have no mentor now, and your due date will move by the days you wait. You can take the extension once you have a new mentor.";
   }
   if (run.notOpen) return run.notOpen;
-  if (run.allDone) return "You have handed in everything, so you don't need more time.";
+  if (run.allDone) return "You have handed in everything your mentor marks, so you don't need more time.";
   // The new date is good until the end of its day, as every due date.
   if (istDay(now) > istDay(run.dueAt) + EXTENSION_DAYS) {
     return "The due date passed too long ago for the extension. Contact support.";

@@ -3,8 +3,10 @@ import { describe, expect, it } from "vitest";
 import {
   attemptsAllowed,
   isStepDone,
+  readyForFinalMarking,
   reviewPlan,
   stepsOutOfReviews,
+  stepsToMark,
   type RunStep,
 } from "@/lib/learning/review-rounds";
 
@@ -112,6 +114,21 @@ describe("the steps of a run", () => {
     expect(isStepDone(step("a", true, "CHANGES_REQUESTED"))).toBe(false);
     expect(isStepDone(step("a", true, "SUBMITTED"))).toBe(true);
     expect(isStepDone(step("a", true, "APPROVED"))).toBe(true);
+  });
+
+  it("the final marking waits for the steps a mentor reviews, and never for a self-check", () => {
+    const own = step("own", false);
+    expect(readyForFinalMarking([step("a", true, "APPROVED"), own])).toBe(true);
+    expect(readyForFinalMarking([step("a", true, "SUBMITTED"), step("b", true), own])).toBe(false);
+    const ticked = step("own", false, "SUBMITTED");
+    for (const status of [undefined, "IN_REVIEW", "CHANGES_REQUESTED"] as const) {
+      expect(readyForFinalMarking([step("a", true, status), ticked])).toBe(false);
+    }
+    expect(stepsToMark([step("a", true), own]).map((s) => s.id)).toEqual(["a"]);
+    // Nothing would be left to wait for, so a project with no reviewed step is ready once all is ticked off.
+    expect(readyForFinalMarking([own])).toBe(false);
+    expect(readyForFinalMarking([ticked])).toBe(true);
+    expect(readyForFinalMarking([])).toBe(false);
   });
 
   it("staff can add a review only where one is missing", () => {

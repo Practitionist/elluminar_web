@@ -249,8 +249,8 @@ export async function moveSeatToProgramGroup(input: {
 }
 
 /**
- * Whether a programme licence still pays for a mentored run of this project for this learner. The
- * caller holds the licence's lock.
+ * Whether a programme licence still pays for a mentored run of this project for this learner. Whoever
+ * then gives one holds the licence's lock.
  *
  * A licence of N seats pays for at most N mentored runs of each project in the programme, however
  * often seats are revoked, given back or passed on. A withdrawn run counts once a mentor was on it when
@@ -259,7 +259,7 @@ export async function moveSeatToProgramGroup(input: {
  * by losing the seat and getting it again.
  */
 export async function mentoredRunAvailable(
-  tx: Tx,
+  tx: Pick<Tx, "$queryRaw">,
   input: { licenseId: string; projectId: string; userId: string },
 ): Promise<boolean> {
   const { licenseId, projectId, userId } = input;

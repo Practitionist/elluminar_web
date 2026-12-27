@@ -49,6 +49,23 @@ type RunReview = {
 export const isStepDone = (step: Pick<RunStep, "latest">) =>
   step.latest?.status === "APPROVED" || step.latest?.status === "SUBMITTED";
 
+/**
+ * The steps the final marking is about: those a mentor reviews. It never waits for the ones the student checks
+ * alone. A project needs a reviewed step to be approved; without one, all its steps count.
+ */
+export function stepsToMark<S extends Pick<RunStep, "isReviewCheckpoint">>(steps: S[]): S[] {
+  const reviewed = steps.filter((s) => s.isReviewCheckpoint);
+  return reviewed.length > 0 ? reviewed : steps;
+}
+
+/** Whether the mentor has everything they mark. The final marking is due from then on. */
+export function readyForFinalMarking(
+  steps: Array<Pick<RunStep, "isReviewCheckpoint" | "latest">>,
+): boolean {
+  const marked = stepsToMark(steps);
+  return marked.length > 0 && marked.every(isStepDone);
+}
+
 /** Where a run stands with its paid reviews. A cancelled review was never paid, so it does not count. */
 export function reviewPlan(run: {
   includedReviews: number;

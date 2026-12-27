@@ -12,27 +12,33 @@ import { ActionError } from "@/lib/safe-action";
  * payment was taken back.
  */
 
-/** What `paymentEnded` reads of a run. */
+/** What `paymentEnded` and `newerLicence` read of a run. */
 export const paymentSelect = {
+  licenseId: true,
   orderItem: { select: { fulfillmentStatus: true } },
   license: { select: { status: true, endsAt: true } },
-  programEnrollment: { select: { status: true, licenseSeat: { select: { status: true } } } },
-} satisfies Prisma.ProjectRunSelect;
-
-const include = {
-  project: { select: { title: true, tier: true, defenseRequired: true } },
-  ...paymentSelect,
   programEnrollment: {
     select: {
       status: true,
       licenseSeat: {
-        select: { status: true, licenseId: true, license: paymentSelect.license },
+        select: {
+          status: true,
+          licenseId: true,
+          license: { select: { status: true, endsAt: true } },
+        },
       },
     },
   },
-} satisfies Prisma.ProjectRunInclude;
+} satisfies Prisma.ProjectRunSelect;
 
-type ReopenableRun = Prisma.ProjectRunGetPayload<{ include: typeof include }>;
+type PaidRun = Prisma.ProjectRunGetPayload<{ select: typeof paymentSelect }>;
+
+const include = {
+  project: { select: { title: true, tier: true, defenseRequired: true } },
+  orderItem: paymentSelect.orderItem,
+  license: paymentSelect.license,
+  programEnrollment: paymentSelect.programEnrollment,
+} satisfies Prisma.ProjectRunInclude;
 
 /** Locks and reads the run. The mentor locked is the one given, or else its current primary one. */
 export async function lockRunForExtraReview(
@@ -82,7 +88,7 @@ export async function lockRunForExtraReview(
 
 /** Whether what paid for a finished run has ended. A finished run outlives it; one in progress does not. */
 export function paymentEnded(
-  run: Prisma.ProjectRunGetPayload<{ select: typeof paymentSelect }>,
+  run: Omit<PaidRun, "licenseId">,
   now: Date,
 ): boolean {
   const seat = run.programEnrollment?.licenseSeat;
@@ -95,35 +101,48 @@ export function paymentEnded(
 }
 
 /**
- * Call it before a finished run is opened again. A student who was enrolled again on another licence has
- * a seat there, but the enrolment moves only unfinished runs, so the run moves now, by the same rule: the
- * new licence must have a mentored run of this project left. Otherwise it stays with the licence that
- * started it. Refuses when nothing pays for the run. The caller holds the locks of `lockRunForExtraReview`.
+ * The licence of the student's seat when it is another than the run's and pays now. Enrolling someone again
+ * on another licence moves only their unfinished runs, so a finished one still names the old licence.
+ */
+export function newerLicence(run: PaidRun, now: Date): string | null {
+  const seat = run.programEnrollment?.licenseSeat;
+  if (!seat || seat.licenseId === run.licenseId) return null;
+  return paymentEnded({ ...run, license: seat.license }, now) ? null : seat.licenseId;
+}
+
+/**
+ * What would pay for a finished run if it were opened again, or null when nothing would. `moveTo` is the newer
+ * licence, when it has a mentored run of this project left: the same rule as for unfinished runs. Otherwise the
+ * run stays with what paid for it. The student's page, an appeal and `fundReopening` all ask this. Only the last
+ * holds the licences' locks, so only its answer is certain.
+ */
+export async function reopeningFunding(
+  tx: Pick<Prisma.TransactionClient, "$queryRaw">,
+  run: PaidRun & { projectId: string; userId: string },
+  now: Date,
+): Promise<{ moveTo: string | null } | null> {
+  const licenseId = newerLicence(run, now);
+  const { projectId, userId } = run;
+  if (licenseId && (await mentoredRunAvailable(tx, { licenseId, projectId, userId }))) {
+    return { moveTo: licenseId };
+  }
+  return paymentEnded(run, now) ? null : { moveTo: null };
+}
+
+/**
+ * Call it before a finished run is opened again: moves it to the newer licence, and refuses when nothing pays
+ * for it. The caller holds the locks of `lockRunForExtraReview`.
  */
 export async function fundReopening(
   tx: Prisma.TransactionClient,
-  run: ReopenableRun,
+  run: PaidRun & { id: string; projectId: string; userId: string },
   now: Date,
 ): Promise<void> {
-  const seat = run.programEnrollment?.licenseSeat;
-  if (seat && seat.licenseId !== run.licenseId) {
-    const moved = { ...run, licenseId: seat.licenseId, license: seat.license };
-    if (
-      !paymentEnded(moved, now) &&
-      (await mentoredRunAvailable(tx, {
-        licenseId: seat.licenseId,
-        projectId: run.projectId,
-        userId: run.userId,
-      }))
-    ) {
-      await tx.projectRun.update({
-        where: { id: run.id },
-        data: { licenseId: seat.licenseId },
-      });
-      return;
-    }
+  const funding = await reopeningFunding(tx, run, now);
+  if (!funding) throw new ActionError(PAYMENT_ENDED);
+  if (funding.moveTo) {
+    await tx.projectRun.update({ where: { id: run.id }, data: { licenseId: funding.moveTo } });
   }
-  if (paymentEnded(run, now)) throw new ActionError(PAYMENT_ENDED);
 }
 
 const PAYMENT_ENDED =

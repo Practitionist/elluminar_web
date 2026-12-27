@@ -25,8 +25,8 @@ import { hasOpenRefund, lockRun } from "@/lib/learning/project-runs";
 import {
   fundReopening,
   lockRunForExtraReview,
-  paymentEnded,
   paymentSelect,
+  reopeningFunding,
 } from "@/lib/learning/reopen";
 import { loadRunSteps } from "@/lib/learning/review-rounds";
 import { notifyStaff } from "@/lib/observability/staff-notice";
@@ -49,6 +49,8 @@ export const requestAppeal = ownerActionClient
         where: { id: projectRunId, userId },
         select: {
           id: true,
+          projectId: true,
+          userId: true,
           status: true,
           sellerOrganizationId: true,
           orderItemId: true,
@@ -58,10 +60,12 @@ export const requestAppeal = ownerActionClient
         },
       });
       if (!run) throw new ActionError("Project not found.");
+      const now = new Date();
       const verdict = await loadVerdict(tx, run.id);
-      const blocked = appealBlocker(run, verdict, new Date());
+      const blocked = appealBlocker(run, verdict, now);
       if (blocked || !verdict) throw new ActionError(blocked ?? "Project not found.");
-      if (paymentEnded(run, new Date())) {
+      // As when it is accepted, so an appeal that could only be turned down is not taken.
+      if (!(await reopeningFunding(tx, run, now))) {
         throw new ActionError(
           "What paid for this project was refunded or has ended, so its final marking can't be appealed.",
         );

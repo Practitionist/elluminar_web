@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { decideAppeal, requestAppeal } from "@/actions/appeals";
 import { grantReviewRound } from "@/actions/mentor";
 import { cancelLicense, confirmLicenseValue } from "@/actions/license";
 import { finalizeProjectRun, submitStep } from "@/actions/project-work";
@@ -551,6 +552,86 @@ describe("a failed run opened again after the student moved to another licence",
     expect(await statusOf(ctx.run.id)).toBe("WITHDRAWN");
   });
 
+  /** The mentor's FAIL that an appeal is about. */
+  const verdictOf = async (ctx: Seated) => {
+    const assignment = await db.mentorAssignment.findFirstOrThrow({
+      where: { projectRunId: ctx.run.id },
+    });
+    await db.stepSubmission.create({
+      data: {
+        projectRunId: ctx.run.id,
+        projectVersionId: ctx.run.projectVersionId,
+        projectStepId: ctx.projectStep.id,
+        status: "SUBMITTED",
+      },
+    });
+    return db.projectReview.create({
+      data: {
+        projectRunId: ctx.run.id,
+        kind: "MENTOR_FINAL",
+        reviewerId: ctx.mentor.id,
+        mentorAssignmentId: assignment.id,
+        status: "COMPLETED",
+        decision: "FAIL",
+        overallScoreBps: 3000,
+        completedAt: new Date(),
+      },
+    });
+  };
+  const appeal = (ctx: Seated) => {
+    actAs(ctx.learner);
+    return requestAppeal({
+      projectRunId: ctx.run.id,
+      reason: "The tests I handed in were not counted.",
+    });
+  };
+  const accept = async (ctx: Awaited<ReturnType<typeof failedAndEnded>>) => {
+    const { id } = await db.verdictAppeal.findFirstOrThrow();
+    const other = await db.mentorProfile.create({
+      data: { userId: (await createUser()).id, headline: "Other", status: "ACTIVE" },
+    });
+    actAs(ctx.admin);
+    return decideAppeal({ decision: "ACCEPTED", appealId: id, mentorProfileId: other.id });
+  };
+
+  it("can be appealed once the new licence pays, and an accepted appeal moves it there", async () => {
+    const ctx = await failedAndEnded();
+    await verdictOf(ctx);
+    expect((await appeal(ctx))?.serverError).toContain("refunded or has ended");
+
+    const renewed = await licence(ctx, 5);
+    const seat = await newSeat(ctx, renewed.id, ctx.learner.id);
+    await enrolIn(ctx, ctx.cohort.id, [seat.id]);
+    expect((await appeal(ctx))?.serverError).toBeUndefined();
+    // Asking moves nothing, and the usual rule holds: once.
+    expect(await runOf(ctx)).toMatchObject({ status: "FAILED", licenseId: ctx.license.id });
+    expect((await appeal(ctx))?.serverError).toContain("already appealed");
+
+    expect((await accept(ctx))?.serverError).toBeUndefined();
+    expect(await runOf(ctx)).toMatchObject({
+      status: "IN_PROGRESS",
+      extraReviews: 1,
+      licenseId: renewed.id,
+    });
+  });
+
+  it("an appeal is not accepted when the new licence has ended since", async () => {
+    const ctx = await failedAndEnded();
+    await verdictOf(ctx);
+    const renewed = await licence(ctx, 5);
+    const seat = await newSeat(ctx, renewed.id, ctx.learner.id);
+    await enrolIn(ctx, ctx.cohort.id, [seat.id]);
+    expect((await appeal(ctx))?.serverError).toBeUndefined();
+    await db.license.update({
+      where: { id: renewed.id },
+      data: { endsAt: new Date(Date.now() - 1000) },
+    });
+
+    expect((await accept(ctx))?.serverError).toContain("refunded or has ended");
+    expect(await runOf(ctx)).toMatchObject({ status: "FAILED", licenseId: ctx.license.id });
+    expect((await db.verdictAppeal.findFirstOrThrow()).status).toBe("OPEN");
+  });
+
   it("stays closed when the new licence has no mentored run of the project left", async () => {
     const ctx = await failedAndEnded();
     const renewed = await licence(ctx, 1);
@@ -563,6 +644,8 @@ describe("a failed run opened again after the student moved to another licence",
     expect((await enrolIn(ctx, ctx.cohort.id, [seat.id]))?.data?.enrolled).toBe(1);
 
     expect((await reopen(ctx))?.serverError).toContain("refunded or has ended");
+    await verdictOf(ctx);
+    expect((await appeal(ctx))?.serverError).toContain("refunded or has ended");
     expect(await runOf(ctx)).toMatchObject({ status: "FAILED", licenseId: ctx.license.id });
   });
 });

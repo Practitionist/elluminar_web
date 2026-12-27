@@ -482,7 +482,8 @@ is then refunded for free. A run has the number of paid reviews that its version
 default for the whole project, counted on the run, so a new mentor does not start the count again. The last
 one is always the final marking; the others are for the steps a mentor reviews, each of which is sure of its
 first (`reviewPlan`). Work handed in after that waits for the final marking. Steps that the student checks
-alone open no review and earn no fee. A FAIL needs every step done, or a due date that passed, and no review waiting. Staff can
+alone open no review and earn no fee. A FAIL needs every reviewed step done, or a due date that passed, and no review waiting; the final
+marking never waits for a self-check (`stepsToMark`). Staff can
 allow one more review on the admin projects page (`grantReviewRound`): for a step, or after a FAIL, which
 opens the run again. A failed run whose student was enrolled again on another licence moves to that one then, if it has
 a mentored run left (`fundReopening`). `ProjectRun.extraReviews` counts them and the audit log keeps who and when. Why:
@@ -681,7 +682,8 @@ usual fee of a final marking and the first one keeps theirs. Staff choose the ne
 and the mentor who gave the FAIL is refused. A member of staff who gave it can accept its appeal, but not
 decline it. Work with a reviewed step never handed in cannot be appealed: staff can allow another review
 instead. The work is marked as it was handed in; nothing can be added
-meanwhile. While an appeal is open, no other extra review can be allowed.
+meanwhile. While an appeal is open, no other extra review can be allowed. A student who moved to another licence can appeal
+while that one pays for a mentored run of the project (`reopeningFunding`, also asked when it is accepted).
 
 **Recovery.** A sweeper (`/api/cron/sweep`) retries failed webhook events, finishes refunds left
 in PROCESSING, and asks Razorpay about orders about to expire

@@ -21,7 +21,7 @@ A project had a due date that nobody was reminded of. The day after it the mento
 
 **Days are days of the Indian calendar.** Work handed in on Monday, at any hour, is due for review by the end of Thursday. A due date has passed when its day is over, because the student is shown a day and not a time.
 
-**The final marking is a review.** It has no row until it is given, so the run keeps when it is due (`ProjectRun.finalMarkingDueAt`): 3 days after the last step was done, a new mentor took over or an appeal was accepted. Handing in a finished step again does not restart it. Steps the student checks alone are never waited for.
+**The final marking is a review.** It has no row until it is given, so the run keeps when it is due (`ProjectRun.finalMarkingDueAt`): 3 days after the last step a mentor reviews was done, a new mentor took over or an appeal was accepted. Handing in a finished step again does not restart it. Steps the student checks alone are never waited for: not by the date, not by a PASS and not by a FAIL (confirmed by the owner on 27 December 2026).
 
 **A day is given back once.** Late reviews, a time without a mentor and a missed kickoff all move the due date and can cover the same days. Each reason has its own rows in `ProjectDayCredit`, and the date moves only by days that no reason had yet (`giveDaysBack` in `src/lib/learning/due-dates.ts`). When staff correct a wrong report of a missed kickoff, the days given for it are taken away again, but not those lost for another reason too. The days of a late review are given when it is completed, when its mentor is replaced or leaves, and before staff add time counted from today.
 
@@ -33,7 +33,7 @@ A project had a due date that nobody was reminded of. The day after it the mento
 
 ## Decided by engineering, waiting for the owner
 
-1. **The extension can also be taken after the due date**, until the mentor has marked the work or the new date would be past too. It always counts from the old date. It is refused before the project starts, while a kickoff is owed, during a refund request, without a mentor, while an appeal is marked and when everything is handed in: it would be wasted or the date moves anyway.
+1. **The extension can also be taken after the due date**, until the mentor has marked the work or the new date would be past too. It always counts from the old date. It is refused before the project starts, while a kickoff is owed, during a refund request, without a mentor, while an appeal is marked and when everything the mentor marks is handed in: it would be wasted or the date moves anyway.
 2. **Staff can add 1 to 90 days** on the projects page, from the due date or, if that has passed, from today. Not for a project of their own.
 3. **A refund request decided on the day it was made gives no days.** Otherwise asking would be a way to get time.
 4. **One period for every size of project.** The review time that used to be set per size (`ProjectTierSetting`) is gone.
