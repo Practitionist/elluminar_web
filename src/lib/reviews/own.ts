@@ -19,7 +19,7 @@ const STATE: Record<Exclude<ProductReviewStatus, "DELETED">, string> = {
 };
 
 const isOutsider = async (userId: string, product: ReviewedProduct) =>
-  (await db.user.count({ where: { id: userId, ...outsiderWhere(product) } })) > 0;
+  (await db.user.count({ where: { AND: [{ id: userId }, await outsiderWhere(product)] } })) > 0;
 
 /** A person's own reviews, and what they could review and have not. */
 export async function ownReviews(userId: string) {

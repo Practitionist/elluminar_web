@@ -62,7 +62,7 @@ export async function reviewRequests(
   const found = await Promise.all(
     products.map(async (product) => {
       const user = {
-        ...outsiderWhere(product),
+        ...(await outsiderWhere(product)),
         erasedAt: null,
         banned: false,
         productReviews: { none: { productId: product.id } },
