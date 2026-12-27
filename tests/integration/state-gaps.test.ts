@@ -266,7 +266,7 @@ describe("licences and seats", () => {
   }
 
   const licence = (tenantId: string, data: Record<string, unknown> = {}) =>
-    db.orgLicense.create({
+    db.license.create({
       data: {
         organizationId: tenantId,
         kind: "CATALOG",
@@ -288,11 +288,11 @@ describe("licences and seats", () => {
       await db.organization.update({ where: { id: tenant.id }, data: { stateCode: "27" } });
       const payment = { licenseId: l.id, amountRupees: 1000, reference: `UTR-${status}` };
       expect((await recordLicensePayment(payment))?.serverError).toContain("nothing is owed on it");
-      expect(await db.payment.count({ where: { orgLicenseId: l.id } })).toBe(0);
+      expect(await db.payment.count({ where: { licenseId: l.id } })).toBe(0);
       const arrived = await recordLicensePayment({ ...payment, acceptExcess: true });
       expect(arrived?.data?.activated).toBe(false);
-      expect(await db.invoice.count({ where: { orgLicenseId: l.id } })).toBe(1);
-      expect((await db.orgLicense.findUniqueOrThrow({ where: { id: l.id } })).status).toBe(status);
+      expect(await db.invoice.count({ where: { licenseId: l.id } })).toBe(1);
+      expect((await db.license.findUniqueOrThrow({ where: { id: l.id } })).status).toBe(status);
     }
   });
 
@@ -307,9 +307,9 @@ describe("licences and seats", () => {
       reference: "UTR-1",
     });
     expect(result?.serverError).toBeUndefined();
-    expect((await db.orgLicense.findUniqueOrThrow({ where: { id: l.id } })).status).toBe("ACTIVE");
+    expect((await db.license.findUniqueOrThrow({ where: { id: l.id } })).status).toBe("ACTIVE");
     // The contract money is posted once, as cash in against GST and platform revenue.
-    const payment = await db.payment.findFirstOrThrow({ where: { orgLicenseId: l.id } });
+    const payment = await db.payment.findFirstOrThrow({ where: { licenseId: l.id } });
     const posted = await db.ledgerTransaction.findMany({
       where: { paymentId: payment.id },
       include: { entries: true },

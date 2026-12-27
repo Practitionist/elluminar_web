@@ -46,7 +46,7 @@ async function seatedLearner() {
   const cohort = await db.programCohort.create({
     data: { organizationId: tenant.id, programId: program.id, name: "C1", status: "OPEN" },
   });
-  const license = await db.orgLicense.create({
+  const license = await db.license.create({
     data: {
       organizationId: tenant.id,
       kind: "PROGRAM",
@@ -129,10 +129,10 @@ async function underReview(ctx: Awaited<ReturnType<typeof seatedLearner>>) {
 describe("a licence seat or licence ends", () => {
   it("the fan-out names the licence on both the course grant and the run", async () => {
     const ctx = await seatedLearner();
-    expect(ctx.run).toMatchObject({ source: "PROGRAM", orgLicenseId: ctx.license.id });
+    expect(ctx.run).toMatchObject({ source: "PROGRAM", licenseId: ctx.license.id });
     expect(await db.enrollmentGrant.findFirstOrThrow()).toMatchObject({
       source: "PROGRAM",
-      orgLicenseId: ctx.license.id,
+      licenseId: ctx.license.id,
       expiresAt: ctx.license.endsAt,
     });
     expect(await ctx.canOpen()).toBe(true);
@@ -203,7 +203,7 @@ describe("a licence seat or licence ends", () => {
 
   it("the daily job does the same for a licence past its end", async () => {
     const ctx = await seatedLearner();
-    await db.orgLicense.update({
+    await db.license.update({
       where: { id: ctx.license.id },
       data: { endsAt: new Date(Date.now() - 1000) },
     });
@@ -421,26 +421,26 @@ describe("one seat pays for one enrolment and one mentored run", () => {
 
   it("passing seats on never starts more mentored runs than the licence has seats", async () => {
     const ctx = await seatedLearner();
-    await db.orgLicense.update({ where: { id: ctx.license.id }, data: { seats: 1 } });
+    await db.license.update({ where: { id: ctx.license.id }, data: { seats: 1 } });
     await kickedOff(ctx, ctx.run, -1);
     actAs(ctx.owner);
     await revokeSeat({ tenantSlug: ctx.tenant.slug, seatId: ctx.seat.id });
     const replacement = await newSeat(ctx);
     const enrolled = await enrolIn(ctx, ctx.cohort.id, [replacement.id]);
     expect(enrolled?.data).toMatchObject({ enrolled: 1, runsUsedUp: [ctx.project.title] });
-    expect(await db.projectRun.count({ where: { orgLicenseId: ctx.license.id } })).toBe(1);
+    expect(await db.projectRun.count({ where: { licenseId: ctx.license.id } })).toBe(1);
 
     // Two learners at once cannot both take the one run that is left.
-    await db.orgLicense.update({ where: { id: ctx.license.id }, data: { seats: 2 } });
+    await db.license.update({ where: { id: ctx.license.id }, data: { seats: 2 } });
     const [a, b] = [await newSeat(ctx), await newSeat(ctx)];
     await Promise.all([a, b].map((s) => enrolIn(ctx, ctx.cohort.id, [s.id])));
-    expect(await db.projectRun.count({ where: { orgLicenseId: ctx.license.id } })).toBe(2);
+    expect(await db.projectRun.count({ where: { licenseId: ctx.license.id } })).toBe(2);
   });
 });
 
 describe("a renewed licence", () => {
   const renew = (ctx: Seated) =>
-    db.orgLicense.create({
+    db.license.create({
       data: {
         organizationId: ctx.tenant.id,
         kind: "PROGRAM",
@@ -484,7 +484,7 @@ describe("a renewed licence", () => {
       expect.objectContaining({
         id: ctx.run.id,
         status: "PENDING_KICKOFF",
-        orgLicenseId: licence.id,
+        licenseId: licence.id,
       }),
     ]);
   });
@@ -493,7 +493,7 @@ describe("a renewed licence", () => {
 describe("the items of a programme", () => {
   it("are frozen from the moment staff confirm what its draft licence is worth", async () => {
     const ctx = await seatedLearner();
-    await db.orgLicense.update({ where: { id: ctx.license.id }, data: { status: "DRAFT" } });
+    await db.license.update({ where: { id: ctx.license.id }, data: { status: "DRAFT" } });
     const { course } = await createCourse(ctx.course.organizationId);
     const add = () => {
       actAs(ctx.owner);

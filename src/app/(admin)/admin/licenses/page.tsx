@@ -27,7 +27,7 @@ export const metadata = { title: "Contracts" };
 export default async function AdminLicensesPage() {
   await requirePlatformAdmin();
   const [licenses, organizations, courses, settings] = await Promise.all([
-    db.orgLicense.findMany({
+    db.license.findMany({
       orderBy: { endsAt: "asc" },
       include: {
         organization: { select: { displayName: true, slug: true, type: true } },

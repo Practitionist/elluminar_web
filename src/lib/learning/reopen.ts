@@ -13,7 +13,7 @@ import { lockRun } from "@/lib/learning/project-runs";
 /** What `paymentEnded` reads of a run. */
 export const paymentSelect = {
   orderItem: { select: { fulfillmentStatus: true } },
-  orgLicense: { select: { status: true, endsAt: true } },
+  license: { select: { status: true, endsAt: true } },
   programEnrollment: { select: { status: true, licenseSeat: { select: { status: true } } } },
 } satisfies Prisma.ProjectRunSelect;
 
@@ -33,7 +33,7 @@ export async function lockRunForExtraReview(
   const paidBy = await tx.projectRun.findUnique({
     where: { id: projectRunId },
     select: {
-      orgLicenseId: true,
+      licenseId: true,
       orderItemId: true,
       mentorAssignments: {
         where: { role: "PRIMARY", unassignedAt: null },
@@ -41,7 +41,7 @@ export async function lockRunForExtraReview(
       },
     },
   });
-  if (paidBy?.orgLicenseId) await lockLicenses(tx, [paidBy.orgLicenseId]);
+  if (paidBy?.licenseId) await lockLicenses(tx, [paidBy.licenseId]);
   if (paidBy?.orderItemId) {
     // `reverseOrderItem` changes the item before the run, so a sale taken back is seen here.
     await tx.$queryRaw`SELECT "id" FROM "order_items" WHERE "id" = ${paidBy.orderItemId}::uuid FOR SHARE`;
@@ -55,7 +55,7 @@ export async function lockRunForExtraReview(
 
 /** Whether what paid for a finished run has ended. A finished run outlives it; one in progress does not. */
 export function paymentEnded(
-  run: Pick<ReopenableRun, "orderItem" | "orgLicense" | "programEnrollment">,
+  run: Pick<ReopenableRun, "orderItem" | "license" | "programEnrollment">,
   now: Date,
 ): boolean {
   const seat = run.programEnrollment?.licenseSeat;
@@ -63,7 +63,7 @@ export function paymentEnded(
     run.orderItem?.fulfillmentStatus === "REFUNDED" ||
       run.programEnrollment?.status === "DROPPED" ||
       (seat && seat.status !== "ACTIVATED") ||
-      (run.orgLicense && (run.orgLicense.status !== "ACTIVE" || run.orgLicense.endsAt <= now)),
+      (run.license && (run.license.status !== "ACTIVE" || run.license.endsAt <= now)),
   );
 }
 

@@ -23,7 +23,7 @@ const page = async (seats: number) => {
     {
       organization: {
         displayName: "Riverside College",
-        orgLicenses: [
+        licenses: [
           { id: "licence", kind: "PROGRAM", program: { title: "Backend Foundations" }, seatsAssigned: Array(seats).fill({}) },
         ],
       },

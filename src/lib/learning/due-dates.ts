@@ -87,7 +87,7 @@ export function extensionBlocker(
 
 /** The licence a run ends with (`endLicensedAccess`): the one that pays for it, or that of the programme seat. */
 export const fundingSelect = {
-  orgLicense: { select: { status: true, endsAt: true } },
+  license: { select: { status: true, endsAt: true } },
   programEnrollment: {
     select: { licenseSeat: { select: { license: { select: { status: true, endsAt: true } } } } },
   },
@@ -96,7 +96,7 @@ export const fundingSelect = {
 type FundedRun = Prisma.ProjectRunGetPayload<{ select: typeof fundingSelect }>;
 
 export const fundingLicense = (run: FundedRun) =>
-  run.orgLicense ?? run.programEnrollment?.licenseSeat?.license ?? null;
+  run.license ?? run.programEnrollment?.licenseSeat?.license ?? null;
 
 /**
  * `next`, a later due date than `dueAt`, but never after the licence that pays for the project: the project ends

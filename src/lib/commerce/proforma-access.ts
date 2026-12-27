@@ -23,7 +23,7 @@ export async function findReadableProforma(
     include: {
       replaces: { select: { number: true } },
       replacedBy: { select: { number: true } },
-      orgLicense: {
+      license: {
         select: {
           confirmedValueMinor: true,
           payments: {
@@ -35,15 +35,15 @@ export async function findReadableProforma(
     },
   });
   if (!found) return null;
-  const { orgLicense, ...proforma } = found;
-  const settled = settledMinor(orgLicense.payments);
+  const { license, ...proforma } = found;
+  const settled = settledMinor(license.payments);
   const settings = await db.platformSettings.findUniqueOrThrow({
     where: { id: 1 },
     select: { bankAccountNumber: true, bankIfsc: true },
   });
   return {
     ...proforma,
-    owedMinor: owedMinor({ ...orgLicense, settledMinor: settled }),
+    owedMinor: owedMinor({ ...license, settledMinor: settled }),
     bankIsCurrent: sameBankAccount(proforma, settings),
   };
 }

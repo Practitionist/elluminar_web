@@ -53,7 +53,7 @@ export type FanoutResult = {
  */
 export async function lockLicenses(tx: Tx, licenseIds: string[]) {
   for (const id of [...new Set(licenseIds)].sort()) {
-    await tx.$queryRaw`SELECT "id" FROM "org_licenses" WHERE "id" = ${id}::uuid FOR UPDATE`;
+    await tx.$queryRaw`SELECT "id" FROM "licenses" WHERE "id" = ${id}::uuid FOR UPDATE`;
   }
 }
 
@@ -261,16 +261,16 @@ export async function moveSeatToProgramCohort(input: {
  */
 async function mentoredRunAvailable(
   tx: Tx,
-  input: { orgLicenseId: string; projectId: string; userId: string },
+  input: { licenseId: string; projectId: string; userId: string },
 ): Promise<boolean> {
-  const { orgLicenseId, projectId, userId } = input;
+  const { licenseId, projectId, userId } = input;
   const [row] = await tx.$queryRaw<Array<{ seats: number; used: number; usedByLearner: number }>>`
     SELECT l."seats",
            count(i."id")::int AS "used",
            (count(i."id") FILTER (WHERE i."user_id" = ${userId}::uuid))::int AS "usedByLearner"
-    FROM "org_licenses" l
+    FROM "licenses" l
     LEFT JOIN "project_runs" i
-      ON i."org_license_id" = l."id" AND i."project_id" = ${projectId}::uuid
+      ON i."license_id" = l."id" AND i."project_id" = ${projectId}::uuid
      AND (i."status" <> 'WITHDRAWN' OR EXISTS (
            SELECT 1 FROM "mentor_assignments" a
             WHERE a."project_run_id" = i."id"
@@ -281,7 +281,7 @@ async function mentoredRunAvailable(
            SELECT 1 FROM "project_reviews" r
             WHERE r."project_run_id" = i."id"
               AND r."kind" <> 'AI_FIRST_PASS' AND r."status" = 'COMPLETED'))
-    WHERE l."id" = ${orgLicenseId}::uuid
+    WHERE l."id" = ${licenseId}::uuid
     GROUP BY l."id"`;
   return row !== undefined && row.usedByLearner === 0 && row.used < row.seats;
 }
@@ -358,12 +358,12 @@ async function syncInTx(
     return { created: 0, comingSoon: [], runsUsedUp: [] };
   }
   // Names the licence paying for it, so ending the seat or the licence finds exactly these.
-  const orgLicenseId = seat?.licenseId ?? null;
-  if (orgLicenseId !== lockedLicenseId) {
+  const licenseId = seat?.licenseId ?? null;
+  if (licenseId !== lockedLicenseId) {
     throw new Error("the licence paying for this enrolment changed meanwhile; run it again");
   }
   const runAvailable = async (projectId: string) =>
-    !orgLicenseId || mentoredRunAvailable(tx, { orgLicenseId, projectId, userId: pe.userId });
+    !licenseId || mentoredRunAvailable(tx, { licenseId, projectId, userId: pe.userId });
 
   let created = 0;
   const comingSoon: LeftOutProject[] = [];
@@ -380,7 +380,7 @@ async function syncInTx(
       await grantCourseAccess(tx, {
         userId: pe.userId,
         courseId: item.courseId,
-        grant: { source: "PROGRAM", programEnrollmentId: pe.id, orgLicenseId },
+        grant: { source: "PROGRAM", programEnrollmentId: pe.id, licenseId },
         expiresAt,
       });
       if (open === 0) created += 1;
@@ -395,19 +395,19 @@ async function syncInTx(
           projectId: item.projectId,
           status: { not: "WITHDRAWN" },
         },
-        select: { id: true, status: true, orgLicenseId: true },
+        select: { id: true, status: true, licenseId: true },
       });
       if (existing) {
         // The licence that pays now takes over an unfinished run, so the old one's end does not
         // withdraw it. With no run left to give, the run stays with the licence that started it.
         if (
-          existing.orgLicenseId !== orgLicenseId &&
+          existing.licenseId !== licenseId &&
           isUnfinishedRun(existing.status) &&
           (await runAvailable(item.projectId))
         ) {
           await tx.projectRun.updateMany({
             where: { id: existing.id, status: { in: UNFINISHED_RUN_STATUSES } },
-            data: { orgLicenseId },
+            data: { licenseId },
           });
         }
       } else if (isProjectComingSoon(item.project) || item.project.status !== "PUBLISHED") {
@@ -423,7 +423,7 @@ async function syncInTx(
             userId: pe.userId,
             source: "PROGRAM",
             programEnrollmentId: pe.id,
-            orgLicenseId,
+            licenseId,
             requestedMentorLevel: null,
             ...runTerms(item.project),
           },

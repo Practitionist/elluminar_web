@@ -443,7 +443,7 @@ describe("invoices", () => {
 
   it("can precede the payment, which is then attached instead of invoiced again", async () => {
     const { tenant } = await createTenant({ type: "COMPANY" });
-    const license = await db.orgLicense.create({
+    const license = await db.license.create({
       data: {
         organizationId: tenant.id,
         kind: "CATALOG",
@@ -453,7 +453,7 @@ describe("invoices", () => {
       },
     });
     const input = {
-      target: { orgLicenseId: license.id },
+      target: { licenseId: license.id },
       currency: "INR",
       buyer: { name: "Acme", address: null, gstin: null, stateCode: "29" },
       lines: [chargeLine("Licence", 118_000n, 1800)],
@@ -462,7 +462,7 @@ describe("invoices", () => {
     expect(issued.issued).toBe(true);
     const payment = await db.payment.create({
       data: {
-        orgLicenseId: license.id,
+        licenseId: license.id,
         provider: "MANUAL",
         providerPaymentRef: "UTR-1",
         amountMinor: 118_000n,

@@ -110,7 +110,7 @@ export const createLicense = orgAdminClient
     }
 
     const license = await db.$transaction(async (tx) => {
-      const created = await tx.orgLicense.create({
+      const created = await tx.license.create({
         data: {
           organizationId: ctx.tenant.id,
           kind: parsedInput.kind,
@@ -142,7 +142,7 @@ export const createLicense = orgAdminClient
         actorKind: "USER",
         organizationId: ctx.tenant.id,
         action: "license.created",
-        entityType: "OrgLicense",
+        entityType: "License",
         entityId: created.id,
         changes: [
           { field: "kind", after: created.kind },
@@ -165,7 +165,7 @@ export const cancelLicense = orgAdminClient
   .inputSchema(licenseIdInput)
   .action(async ({ parsedInput, ctx }) => {
     await db.$transaction(async (tx) => {
-      const cancelled = await tx.orgLicense.updateMany({
+      const cancelled = await tx.license.updateMany({
         where: {
           id: parsedInput.licenseId,
           organizationId: ctx.tenant.id,
@@ -186,7 +186,7 @@ export const cancelLicense = orgAdminClient
       // What was used before it was paid is still owed, so its proforma stays open and staff keep hearing of it.
       if (!debt && contract.owedMinor > 0n) {
         await tx.proforma.updateMany({
-          where: { orgLicenseId: parsedInput.licenseId, cancelledAt: null },
+          where: { licenseId: parsedInput.licenseId, cancelledAt: null },
           data: { cancelledAt: new Date() },
         });
       }
@@ -195,11 +195,11 @@ export const cancelLicense = orgAdminClient
         actorKind: actorKindOf(ctx),
         organizationId: ctx.tenant.id,
         action: "license.cancelled",
-        entityType: "OrgLicense",
+        entityType: "License",
         entityId: parsedInput.licenseId,
         changes: [{ field: "status", after: "CANCELLED" }],
       });
-      await endLicensedAccess(tx, { orgLicenseId: parsedInput.licenseId }, "LICENSE_ENDED");
+      await endLicensedAccess(tx, { licenseId: parsedInput.licenseId }, "LICENSE_ENDED");
     }, LICENSE_TX_OPTIONS);
     revalidatePath(`/org/${ctx.tenant.slug}/licenses`);
     revalidatePath("/admin/licenses", "layout");
@@ -214,7 +214,7 @@ export const cancelLicense = orgAdminClient
 export const recordLicensePayment = adminActionClient
   .inputSchema(recordLicensePaymentSchema)
   .action(async ({ parsedInput, ctx }) => {
-    const license = await db.orgLicense.findUnique({
+    const license = await db.license.findUnique({
       where: { id: parsedInput.licenseId },
       include: { organization: true },
     });
@@ -232,7 +232,7 @@ export const recordLicensePayment = adminActionClient
     const activated = await db.$transaction(async (tx) => {
       // First statement on purpose: it takes the licence's row lock, so a
       // cancellation racing this payment waits for it.
-      const open = await tx.orgLicense.updateMany({
+      const open = await tx.license.updateMany({
         where: { id: license.id, ...PAYING_ORG },
         data: { updatedAt: new Date() },
       });
@@ -248,7 +248,7 @@ export const recordLicensePayment = adminActionClient
       const payment = await tx.payment
         .create({
           data: {
-            orgLicenseId: license.id,
+            licenseId: license.id,
             provider: "MANUAL",
             providerPaymentRef: ref,
             amountMinor,
@@ -291,7 +291,7 @@ export const recordLicensePayment = adminActionClient
         memo: `Organisation contract: ${license.organization.displayName} (${license.kind})`,
       });
       const invoice = await issueInvoice(tx, {
-        target: { orgLicenseId: license.id },
+        target: { licenseId: license.id },
         paymentId: payment.id,
         currency: license.currency,
         buyer: buyerFrom(contract.organization),
@@ -306,7 +306,7 @@ export const recordLicensePayment = adminActionClient
         actorKind: "ADMIN",
         organizationId: license.organizationId,
         action: "license.payment.recorded",
-        entityType: "OrgLicense",
+        entityType: "License",
         entityId: license.id,
         changes: [
           { field: "amountMinor", after: amountMinor.toString() },
@@ -343,7 +343,7 @@ export const reverseLicensePayment = adminActionClient
         actorKind: "ADMIN",
         organizationId: reversed.organizationId,
         action: "license.payment.reversed",
-        entityType: "OrgLicense",
+        entityType: "License",
         entityId: reversed.licenseId,
         changes: [
           { field: "paymentId", after: parsedInput.paymentId },
@@ -367,8 +367,8 @@ export const confirmLicenseValue = adminActionClient
   .action(async ({ parsedInput, ctx }) => {
     const confirmedValueMinor = amountInputToMinor(parsedInput.valueRupees);
     const activated = await db.$transaction(async (tx) => {
-      const before = await tx.orgLicense.findUnique({ where: { id: parsedInput.licenseId } });
-      const { count } = await tx.orgLicense.updateMany({
+      const before = await tx.license.findUnique({ where: { id: parsedInput.licenseId } });
+      const { count } = await tx.license.updateMany({
         where: {
           id: parsedInput.licenseId,
           status: "DRAFT",
@@ -388,7 +388,7 @@ export const confirmLicenseValue = adminActionClient
         actorKind: "ADMIN",
         organizationId: before.organizationId,
         action: "license.value.confirmed",
-        entityType: "OrgLicense",
+        entityType: "License",
         entityId: before.id,
         changes: [
           {
@@ -415,10 +415,10 @@ export const setLicenseCreditAllowance = adminActionClient
   .action(async ({ parsedInput, ctx }) => {
     const creditAllowanceMinor = amountInputToMinor(parsedInput.allowanceRupees);
     await db.$transaction(async (tx) => {
-      const before = await tx.orgLicense.findFirst({
+      const before = await tx.license.findFirst({
         where: { id: parsedInput.licenseId, kind: "CREDIT_POOL" },
       });
-      const { count } = await tx.orgLicense.updateMany({
+      const { count } = await tx.license.updateMany({
         where: {
           id: parsedInput.licenseId,
           kind: "CREDIT_POOL",
@@ -442,7 +442,7 @@ export const setLicenseCreditAllowance = adminActionClient
         actorKind: "ADMIN",
         organizationId: before.organizationId,
         action: "license.credit_allowance.set",
-        entityType: "OrgLicense",
+        entityType: "License",
         entityId: before.id,
         changes: [
           {
@@ -476,7 +476,7 @@ export const activateLicense = adminActionClient
       }
       // DRAFT is the only state a pilot activation starts from. An unconditional
       // write would also revive a CANCELLED or EXPIRED license.
-      const [license] = await tx.orgLicense.updateManyAndReturn({
+      const [license] = await tx.license.updateManyAndReturn({
         where: { id: parsedInput.licenseId, status: "DRAFT", ...APPROVED_ORG },
         data: {
           status: "ACTIVE",
@@ -495,7 +495,7 @@ export const activateLicense = adminActionClient
         actorKind: "ADMIN",
         organizationId: license.organizationId,
         action: "license.activated_without_payment",
-        entityType: "OrgLicense",
+        entityType: "License",
         entityId: license.id,
         changes: [
           ACTIVATED,

@@ -53,7 +53,7 @@ type Course = Parameters<typeof courseView>[0] & {
   courseId: string;
   grants: Array<
     Parameters<typeof courseView>[1][number] &
-      Parameters<typeof isPersonalGrant>[0] & { orgLicense: { organizationId: string } | null }
+      Parameters<typeof isPersonalGrant>[0] & { license: { organizationId: string } | null }
   >;
 };
 type Run = Parameters<typeof projectResult>[0] & { projectId: string };
@@ -73,7 +73,7 @@ function itemState(
   const { enrollment } = course;
   const view = courseView(
     enrollment,
-    enrollment.grants.filter((g) => g.orgLicense?.organizationId === organizationId),
+    enrollment.grants.filter((g) => g.license?.organizationId === organizationId),
   );
   if (view?.completed) return "done";
   // A course they also hold themselves shows only once complete.
@@ -127,7 +127,7 @@ export default async function OrgReportsPage({
                         startsAt: true,
                         expiresAt: true,
                         revokedAt: true,
-                        orgLicense: { select: { organizationId: true } },
+                        license: { select: { organizationId: true } },
                       },
                     },
                   },

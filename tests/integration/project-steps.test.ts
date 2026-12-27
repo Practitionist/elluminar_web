@@ -555,7 +555,7 @@ describe("editing a project", () => {
     const cohort = await db.programCohort.create({
       data: { organizationId, programId: program.id, name: "C1", status: "OPEN" },
     });
-    const license = await db.orgLicense.create({
+    const license = await db.license.create({
       data: {
         organizationId,
         kind: "PROGRAM",
@@ -610,7 +610,7 @@ describe("editing a project", () => {
     expect((await approve([]))?.serverError).toContain("Another licence now includes");
     expect((await approve([license.id]))?.serverError).toBeUndefined();
 
-    await db.orgLicense.update({ where: { id: license.id }, data: { status: "CANCELLED" } });
+    await db.license.update({ where: { id: license.id }, data: { status: "CANCELLED" } });
     expect(await facing(3, 2)).toEqual([]);
   });
 

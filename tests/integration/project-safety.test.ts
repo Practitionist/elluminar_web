@@ -170,7 +170,7 @@ describe("a project that needs a live defense", () => {
     await db.membership.create({
       data: { organizationId: tenant.id, userId: member.id, role: "MEMBER" },
     });
-    const pool = await db.orgLicense.create({
+    const pool = await db.license.create({
       data: {
         organizationId: tenant.id,
         kind: "CREDIT_POOL",
@@ -225,7 +225,7 @@ describe("a project that needs a live defense", () => {
     const cohort = await db.programCohort.create({
       data: { organizationId: tenant.id, programId: program.id, name: "C1", status: "OPEN" },
     });
-    const license = await db.orgLicense.create({
+    const license = await db.license.create({
       data: {
         organizationId: tenant.id,
         kind: "PROGRAM",

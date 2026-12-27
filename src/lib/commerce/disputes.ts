@@ -287,7 +287,7 @@ async function settle(tx: Tx, disputeId: string): Promise<AfterCommit> {
     });
     return {};
   }
-  if (payment.orgLicenseId) return { report: await stopForStaff(tx, disputeId, "LICENSE_PAYMENT") };
+  if (payment.licenseId) return { report: await stopForStaff(tx, disputeId, "LICENSE_PAYMENT") };
 
   // Its money may be leaving right now. The refund sweep finds out, and then this runs again.
   const inFlight = await tx.refund.count({

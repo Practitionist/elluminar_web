@@ -92,7 +92,7 @@ export async function proformaFor(
   licenseId: string,
   opts: { valueMinor?: bigint; dueAt?: Date } = {},
 ) {
-  const license = await db.orgLicense.update({
+  const license = await db.license.update({
     where: { id: licenseId },
     data: { confirmedValueMinor: opts.valueMinor ?? 100_000n },
   });

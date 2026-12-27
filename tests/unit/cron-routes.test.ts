@@ -13,7 +13,7 @@ const db = vi.hoisted(() => {
   const tables = {
     cart: table("cart"),
     order: table("order"),
-    orgLicense: table("orgLicense"),
+    license: table("license"),
     enrollmentGrant: table("enrollmentGrant"),
     auditRequestContext: table("auditRequestContext"),
     webhookEvent: table("webhookEvent"),
@@ -148,13 +148,13 @@ describe("daily maintenance", () => {
   });
 
   it("ends what each expired licence paid for, and one that fails does not stop the rest", async () => {
-    db.orgLicense.findMany.mockResolvedValueOnce([{ id: "a" }, { id: "b" }, { id: "c" }]);
-    db.orgLicense.updateMany.mockResolvedValueOnce({ count: 0 }); // "a" was cancelled meanwhile
+    db.license.findMany.mockResolvedValueOnce([{ id: "a" }, { id: "b" }, { id: "c" }]);
+    db.license.updateMany.mockResolvedValueOnce({ count: 0 }); // "a" was cancelled meanwhile
     steps.endLicensedAccess.mockRejectedValueOnce(new Error("lock timeout"));
     const { results } = await (await maintenance(request())).json();
     expect(steps.endLicensedAccess.mock.calls.map((call: unknown[]) => call[1])).toEqual([
-      { orgLicenseId: "b" },
-      { orgLicenseId: "c" },
+      { licenseId: "b" },
+      { licenseId: "c" },
     ]);
     expect(results).toMatchObject({
       licensesExpired: 1,

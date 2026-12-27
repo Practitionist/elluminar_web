@@ -10,13 +10,13 @@ import { db } from "@/lib/db";
  */
 export async function licencesFacingMoreReviews(
   project: { id: string; includedReviews: number; approvedReviews: number | null },
-  client: Pick<Prisma.TransactionClient, "orgLicense"> = db,
+  client: Pick<Prisma.TransactionClient, "license"> = db,
   now = new Date(),
 ) {
   if (project.approvedReviews === null || project.includedReviews <= project.approvedReviews) {
     return [];
   }
-  return client.orgLicense.findMany({
+  return client.license.findMany({
     where: {
       kind: "PROGRAM",
       endsAt: { gt: now },

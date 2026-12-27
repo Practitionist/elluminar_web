@@ -15,7 +15,7 @@ import {
   activateSeatsOnLicense,
   claimSeatForEmail,
   importRosterRows,
-  lockOrgLicense,
+  lockLicense,
   parseRosterCsv,
   revokeSeatCore,
   RosterError,
@@ -32,7 +32,7 @@ import {
 const orgAdminClient = orgActionClient(["OWNER", "ADMIN"], { requireApproved: true });
 
 async function assertLicenseInTenant(licenseId: string, organizationId: string) {
-  const license = await db.orgLicense.findFirst({ where: { id: licenseId, organizationId } });
+  const license = await db.license.findFirst({ where: { id: licenseId, organizationId } });
   if (!license) throw new ActionError("License not found.");
   return license;
 }
@@ -120,7 +120,7 @@ export const importRoster = orgAdminClient
         actorKind: "USER",
         organizationId: ctx.tenant.id,
         action: "roster.adults_confirmed",
-        entityType: "OrgLicense",
+        entityType: "License",
         entityId: license.id,
         changes: [
           { field: "allListedAre18OrOlder", after: "true" },
@@ -189,8 +189,8 @@ export const transferSeat = orgAdminClient
     const organizationId = ctx.tenant.id;
     await db
       .$transaction(async (tx) => {
-        await lockOrgLicense(tx, organizationId, seat.licenseId);
-        const license = await tx.orgLicense.count({
+        await lockLicense(tx, organizationId, seat.licenseId);
+        const license = await tx.license.count({
           where: { id: seat.licenseId, organizationId, status: "ACTIVE" },
         });
         if (license !== 1) throw new ActionError("This license isn't active.");

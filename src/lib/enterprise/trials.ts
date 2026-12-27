@@ -66,7 +66,7 @@ export async function createTrial(tx: Prisma.TransactionClient, trial: NewTrial,
   ) {
     throw new ActionError("One of the selected courses isn't available.");
   }
-  return tx.orgLicense
+  return tx.license
     .create({
       data: {
         organizationId,
@@ -95,13 +95,13 @@ export async function createTrial(tx: Prisma.TransactionClient, trial: NewTrial,
  * before the trial ends, because unfinished projects are withdrawn then.
  */
 export async function moveTrialStudents(input: { trialId: string; licenseId: string }) {
-  const trial = await db.orgLicense.findFirst({
+  const trial = await db.license.findFirst({
     where: { id: input.trialId, basis: "TRIAL" },
     select: { organizationId: true, kind: true, programId: true, endsAt: true },
   });
   if (!trial) throw new ActionError("Free trial not found.");
   const { organizationId } = trial;
-  const contract = await db.orgLicense.findFirst({
+  const contract = await db.license.findFirst({
     where: {
       id: input.licenseId,
       organizationId,
@@ -182,7 +182,7 @@ const TRIAL_NOTICE_DAYS = 7;
 
 export async function remindAboutTrialEnds(now = new Date()) {
   const today = istDay(now);
-  const trials = await db.orgLicense.findMany({
+  const trials = await db.license.findMany({
     where: {
       basis: "TRIAL",
       status: "ACTIVE",

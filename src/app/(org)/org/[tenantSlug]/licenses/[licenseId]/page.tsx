@@ -26,7 +26,7 @@ export default async function LicenseDetailPage({
   const { tenant, membership } = await requireOrgTenant(tenantSlug, ["OWNER", "ADMIN"]);
 
   const licenseId = parseUuidParam(rawLicenseId);
-  const license = await db.orgLicense.findFirst({
+  const license = await db.license.findFirst({
     where: { id: licenseId, organizationId: tenant.id },
     include: {
       _count: { select: { scopeItems: true } },

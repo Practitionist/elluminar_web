@@ -178,7 +178,7 @@ describe("the student's extension", () => {
 describe("more time on a licensed project", () => {
   async function licensed(endsAt: Date) {
     const ctx = await running();
-    const license = await db.orgLicense.create({
+    const license = await db.license.create({
       data: {
         organizationId: ctx.tenant.id,
         kind: "CATALOG",
@@ -191,7 +191,7 @@ describe("more time on a licensed project", () => {
     });
     await db.projectRun.update({
       where: { id: ctx.id },
-      data: { source: "ORG_LICENSE", orderItemId: null, orgLicenseId: license.id },
+      data: { source: "ORG_LICENSE", orderItemId: null, licenseId: license.id },
     });
     return ctx;
   }

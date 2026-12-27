@@ -16,16 +16,22 @@ ALTER TYPE "ThreadScopeType" RENAME VALUE 'PROJECT_INSTANCE' TO 'PROJECT_RUN';
 ALTER TABLE "milestones" RENAME TO "project_steps";
 ALTER TABLE "project_instances" RENAME TO "project_runs";
 ALTER TABLE "milestone_submissions" RENAME TO "step_submissions";
+ALTER TABLE "org_licenses" RENAME TO "licenses";
 
 -- The columns
+ALTER TABLE "enrollment_grants" RENAME COLUMN "org_license_id" TO "license_id";
 ALTER TABLE "live_sessions" RENAME COLUMN "project_instance_id" TO "project_run_id";
 ALTER TABLE "submission_files" RENAME COLUMN "milestone_submission_id" TO "step_submission_id";
+ALTER TABLE "project_runs" RENAME COLUMN "org_license_id" TO "license_id";
 ALTER TABLE "mentor_assignments" RENAME COLUMN "project_instance_id" TO "project_run_id";
 ALTER TABLE "step_submissions" RENAME COLUMN "project_instance_id" TO "project_run_id";
 ALTER TABLE "step_submissions" RENAME COLUMN "milestone_id" TO "project_step_id";
 ALTER TABLE "project_reviews" RENAME COLUMN "project_instance_id" TO "project_run_id";
 ALTER TABLE "project_reviews" RENAME COLUMN "milestone_submission_id" TO "step_submission_id";
 ALTER TABLE "mentor_profiles" RENAME COLUMN "max_active_instances" TO "max_active_runs";
+ALTER TABLE "payments" RENAME COLUMN "org_license_id" TO "license_id";
+ALTER TABLE "invoices" RENAME COLUMN "org_license_id" TO "license_id";
+ALTER TABLE "proformas" RENAME COLUMN "org_license_id" TO "license_id";
 ALTER TABLE "ledger_transactions" RENAME COLUMN "project_instance_id" TO "project_run_id";
 ALTER TABLE "license_consumptions" RENAME COLUMN "project_instance_id" TO "project_run_id";
 ALTER TABLE "credentials" RENAME COLUMN "project_instance_id" TO "project_run_id";
@@ -35,6 +41,8 @@ ALTER TABLE "discussion_threads" RENAME COLUMN "project_instance_id" TO "project
 ALTER TABLE "project_steps" RENAME CONSTRAINT "milestones_pkey" TO "project_steps_pkey";
 ALTER TABLE "project_runs" RENAME CONSTRAINT "project_instances_pkey" TO "project_runs_pkey";
 ALTER TABLE "step_submissions" RENAME CONSTRAINT "milestone_submissions_pkey" TO "step_submissions_pkey";
+ALTER TABLE "licenses" RENAME CONSTRAINT "org_licenses_pkey" TO "licenses_pkey";
+ALTER TABLE "enrollment_grants" RENAME CONSTRAINT "enrollment_grants_org_license_id_fkey" TO "enrollment_grants_license_id_fkey";
 ALTER TABLE "live_sessions" RENAME CONSTRAINT "live_sessions_organization_id_project_instance_id_fkey" TO "live_sessions_organization_id_project_run_id_fkey";
 ALTER TABLE "submission_files" RENAME CONSTRAINT "submission_files_milestone_submission_id_fkey" TO "submission_files_step_submission_id_fkey";
 ALTER TABLE "project_steps" RENAME CONSTRAINT "milestones_organization_id_fkey" TO "project_steps_organization_id_fkey";
@@ -44,7 +52,7 @@ ALTER TABLE "project_runs" RENAME CONSTRAINT "project_instances_organization_id_
 ALTER TABLE "project_runs" RENAME CONSTRAINT "project_instances_user_id_fkey" TO "project_runs_user_id_fkey";
 ALTER TABLE "project_runs" RENAME CONSTRAINT "project_instances_order_item_id_fkey" TO "project_runs_order_item_id_fkey";
 ALTER TABLE "project_runs" RENAME CONSTRAINT "project_instances_subscription_credit_id_fkey" TO "project_runs_subscription_credit_id_fkey";
-ALTER TABLE "project_runs" RENAME CONSTRAINT "project_instances_org_license_id_fkey" TO "project_runs_org_license_id_fkey";
+ALTER TABLE "project_runs" RENAME CONSTRAINT "project_instances_org_license_id_fkey" TO "project_runs_license_id_fkey";
 ALTER TABLE "project_runs" RENAME CONSTRAINT "project_instances_program_enrollment_id_fkey" TO "project_runs_program_enrollment_id_fkey";
 ALTER TABLE "project_runs" RENAME CONSTRAINT "project_instances_rubric_id_fkey" TO "project_runs_rubric_id_fkey";
 ALTER TABLE "mentor_assignments" RENAME CONSTRAINT "mentor_assignments_project_instance_id_fkey" TO "mentor_assignments_project_run_id_fkey";
@@ -56,12 +64,18 @@ ALTER TABLE "project_reviews" RENAME CONSTRAINT "project_reviews_project_instanc
 ALTER TABLE "project_reviews" RENAME CONSTRAINT "project_reviews_project_instance_id_live_session_id_fkey" TO "project_reviews_project_run_id_live_session_id_fkey";
 ALTER TABLE "project_reviews" RENAME CONSTRAINT "project_reviews_project_instance_id_kind_supersedes_review_fkey" TO "project_reviews_project_run_id_kind_supersedes_review_id_fkey";
 ALTER TABLE "project_reviews" RENAME CONSTRAINT "project_reviews_project_instance_id_kind_second_mark_of_id_fkey" TO "project_reviews_project_run_id_kind_second_mark_of_id_fkey";
+ALTER TABLE "payments" RENAME CONSTRAINT "payments_org_license_id_fkey" TO "payments_license_id_fkey";
+ALTER TABLE "invoices" RENAME CONSTRAINT "invoices_org_license_id_fkey" TO "invoices_license_id_fkey";
+ALTER TABLE "proformas" RENAME CONSTRAINT "proformas_organization_id_org_license_id_fkey" TO "proformas_organization_id_license_id_fkey";
 ALTER TABLE "ledger_transactions" RENAME CONSTRAINT "ledger_transactions_project_instance_id_fkey" TO "ledger_transactions_project_run_id_fkey";
+ALTER TABLE "licenses" RENAME CONSTRAINT "org_licenses_organization_id_fkey" TO "licenses_organization_id_fkey";
+ALTER TABLE "licenses" RENAME CONSTRAINT "org_licenses_organization_id_program_id_fkey" TO "licenses_organization_id_program_id_fkey";
 ALTER TABLE "license_consumptions" RENAME CONSTRAINT "license_consumptions_project_instance_id_fkey" TO "license_consumptions_project_run_id_fkey";
 ALTER TABLE "credentials" RENAME CONSTRAINT "credentials_user_id_project_instance_id_fkey" TO "credentials_user_id_project_run_id_fkey";
 ALTER TABLE "discussion_threads" RENAME CONSTRAINT "discussion_threads_project_instance_id_fkey" TO "discussion_threads_project_run_id_fkey";
 
 -- Indexes
+ALTER INDEX "enrollment_grants_org_license_id_idx" RENAME TO "enrollment_grants_license_id_idx";
 ALTER INDEX "live_sessions_project_instance_id_idx" RENAME TO "live_sessions_project_run_id_idx";
 ALTER INDEX "live_sessions_project_instance_id_id_key" RENAME TO "live_sessions_project_run_id_id_key";
 ALTER INDEX "submission_files_milestone_submission_id_idx" RENAME TO "submission_files_step_submission_id_idx";
@@ -70,7 +84,7 @@ ALTER INDEX "milestones_project_id_id_key" RENAME TO "project_steps_project_id_i
 ALTER INDEX "project_instances_project_id_status_idx" RENAME TO "project_runs_project_id_status_idx";
 ALTER INDEX "project_instances_user_id_status_idx" RENAME TO "project_runs_user_id_status_idx";
 ALTER INDEX "project_instances_status_due_at_idx" RENAME TO "project_runs_status_due_at_idx";
-ALTER INDEX "project_instances_org_license_id_idx" RENAME TO "project_runs_org_license_id_idx";
+ALTER INDEX "project_instances_org_license_id_idx" RENAME TO "project_runs_license_id_idx";
 ALTER INDEX "project_instances_subscription_credit_id_idx" RENAME TO "project_runs_subscription_credit_id_idx";
 ALTER INDEX "project_instances_program_enrollment_id_idx" RENAME TO "project_runs_program_enrollment_id_idx";
 ALTER INDEX "project_instances_one_per_order_item_key" RENAME TO "project_runs_one_per_order_item_key";
@@ -87,7 +101,14 @@ ALTER INDEX "milestone_submissions_project_instance_id_id_key" RENAME TO "step_s
 ALTER INDEX "project_reviews_project_instance_id_kind_idx" RENAME TO "project_reviews_project_run_id_kind_idx";
 ALTER INDEX "project_reviews_milestone_submission_id_idx" RENAME TO "project_reviews_step_submission_id_idx";
 ALTER INDEX "project_reviews_project_instance_id_kind_id_key" RENAME TO "project_reviews_project_run_id_kind_id_key";
+ALTER INDEX "payments_org_license_id_idx" RENAME TO "payments_license_id_idx";
+ALTER INDEX "invoices_org_license_id_idx" RENAME TO "invoices_license_id_idx";
+ALTER INDEX "proformas_organization_id_org_license_id_idx" RENAME TO "proformas_organization_id_license_id_idx";
 ALTER INDEX "ledger_transactions_project_instance_id_idx" RENAME TO "ledger_transactions_project_run_id_idx";
+ALTER INDEX "org_licenses_organization_id_status_idx" RENAME TO "licenses_organization_id_status_idx";
+ALTER INDEX "org_licenses_organization_id_program_id_idx" RENAME TO "licenses_organization_id_program_id_idx";
+ALTER INDEX "org_licenses_organization_id_id_key" RENAME TO "licenses_organization_id_id_key";
+ALTER INDEX "org_licenses_one_running_trial_key" RENAME TO "licenses_one_running_trial_key";
 ALTER INDEX "license_consumptions_project_instance_id_idx" RENAME TO "license_consumptions_project_run_id_idx";
 ALTER INDEX "credentials_project_instance_id_idx" RENAME TO "credentials_project_run_id_idx";
 ALTER INDEX "credentials_one_per_project_instance_key" RENAME TO "credentials_one_per_project_run_key";
@@ -95,8 +116,40 @@ ALTER INDEX "discussion_threads_project_instance_id_idx" RENAME TO "discussion_t
 
 -- Rules written by hand, whose names Prisma does not know
 ALTER TABLE "project_runs" RENAME CONSTRAINT "project_instances_reference_matches_source" TO "project_runs_reference_matches_source";
+ALTER TABLE "licenses" RENAME CONSTRAINT "org_licenses_values_valid" TO "licenses_values_valid";
 ALTER TABLE "project_runs" RENAME CONSTRAINT "project_instances_score_bps_range" TO "project_runs_score_bps_range";
 ALTER TABLE "project_steps" RENAME CONSTRAINT "milestones_version_positive" TO "project_steps_version_positive";
 ALTER TABLE "project_runs" RENAME CONSTRAINT "project_instances_reviews_range" TO "project_runs_reviews_range";
 ALTER TABLE "project_runs" RENAME CONSTRAINT "project_instances_kickoff_outcome_has_time" TO "project_runs_kickoff_outcome_has_time";
+ALTER TABLE "licenses" RENAME CONSTRAINT "org_licenses_trial_is_free" TO "licenses_trial_is_free";
+ALTER TABLE "licenses" RENAME CONSTRAINT "org_licenses_shape_matches_kind" TO "licenses_shape_matches_kind";
+ALTER TABLE "licenses" RENAME CONSTRAINT "org_licenses_active_has_time" TO "licenses_active_has_time";
 ALTER TRIGGER "project_instances_terms_immutable" ON "project_runs" RENAME TO "project_runs_terms_immutable";
+
+-- The one function that names a renamed column. Nothing else in it changes since 20261227233000.
+CREATE OR REPLACE FUNCTION invoices_guard() RETURNS trigger
+LANGUAGE plpgsql SET search_path = public, pg_temp AS $$
+DECLARE
+  allowed "invoices"%ROWTYPE;
+  paid_for record;
+BEGIN
+  IF TG_OP = 'DELETE' THEN
+    RAISE EXCEPTION 'DELETE on invoices is not allowed: issue a credit note' USING ERRCODE = 'restrict_violation';
+  END IF;
+  IF TG_OP = 'UPDATE' THEN
+    allowed := OLD;
+    IF OLD."payment_id" IS NULL THEN allowed."payment_id" := NEW."payment_id"; END IF;
+    IF OLD."voided_at" IS NULL THEN allowed."voided_at" := NEW."voided_at"; END IF;
+    IF NEW IS DISTINCT FROM allowed THEN
+      RAISE EXCEPTION 'UPDATE on invoices is not allowed: an issued invoice is final' USING ERRCODE = 'restrict_violation';
+    END IF;
+  END IF;
+  IF NEW."payment_id" IS NOT NULL THEN
+    SELECT p."order_id", p."subscription_id", p."license_id" INTO paid_for FROM "payments" p WHERE p."id" = NEW."payment_id";
+    IF (NEW."order_id", NEW."subscription_id", NEW."license_id")
+       IS DISTINCT FROM (paid_for."order_id", paid_for."subscription_id", paid_for."license_id") THEN
+      RAISE EXCEPTION 'invoice % is not for what its payment paid', NEW."number" USING ERRCODE = 'check_violation';
+    END IF;
+  END IF;
+  RETURN NEW;
+END $$;

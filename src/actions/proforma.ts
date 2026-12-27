@@ -28,7 +28,7 @@ export const issueContractProforma = adminActionClient
         entityId: issued.id,
         changes: [
           { field: "number", after: issued.number },
-          { field: "licenseId", after: issued.orgLicenseId },
+          { field: "licenseId", after: issued.licenseId },
           { field: "totalMinor", after: issued.totalMinor.toString() },
           { field: "dueAt", after: issued.dueAt.toISOString() },
           ...(issued.replacesId ? [{ field: "replacesId", after: issued.replacesId }] : []),

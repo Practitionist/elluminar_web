@@ -16,9 +16,9 @@ type Tx = Prisma.TransactionClient;
 export type AccessSource =
   | { source: "PURCHASE"; orderItemId: string }
   | { source: "SUBSCRIPTION"; subscriptionId: string }
-  | { source: "ORG_LICENSE"; orgLicenseId: string }
-  /** `orgLicenseId` names the licence whose seat paid for the programme, so ending it ends the grant. */
-  | { source: "PROGRAM"; programEnrollmentId: string; orgLicenseId: string | null }
+  | { source: "ORG_LICENSE"; licenseId: string }
+  /** `licenseId` names the licence whose seat paid for the programme, so ending it ends the grant. */
+  | { source: "PROGRAM"; programEnrollmentId: string; licenseId: string | null }
   | { source: "FREE" }
   | { source: "ADMIN_GRANT"; grantedById: string };
 
@@ -30,7 +30,7 @@ function openGrantKey(source: AccessSource): Prisma.EnrollmentGrantWhereInput {
     case "SUBSCRIPTION":
       return { source: "SUBSCRIPTION", subscriptionId: source.subscriptionId };
     case "ORG_LICENSE":
-      return { source: "ORG_LICENSE", orgLicenseId: source.orgLicenseId };
+      return { source: "ORG_LICENSE", licenseId: source.licenseId };
     case "PROGRAM":
       return { source: "PROGRAM", programEnrollmentId: source.programEnrollmentId };
     default:
@@ -83,13 +83,13 @@ export async function grantCourseAccess(
 
   const open = await tx.enrollmentGrant.findFirst({
     where: { enrollmentId: enrollment.id, revokedAt: null, ...openGrantKey(input.grant) },
-    select: { id: true, expiresAt: true, orgLicenseId: true },
+    select: { id: true, expiresAt: true, licenseId: true },
   });
   // What a grant is for never changes, so a programme now paid for by another licence gets a new one.
   const replaced =
     open !== null &&
     input.grant.source === "PROGRAM" &&
-    open.orgLicenseId !== input.grant.orgLicenseId;
+    open.licenseId !== input.grant.licenseId;
   if (replaced) {
     await tx.enrollmentGrant.updateMany({
       where: { id: open.id, revokedAt: null },
@@ -111,7 +111,7 @@ export async function grantCourseAccess(
 
 /** Which source is ending. A licence ends for everyone, or for one person whose seat was revoked. */
 export type EndedSource =
-  { orderItemId: string } | { subscriptionId: string } | { orgLicenseId: string; userId?: string };
+  { orderItemId: string } | { subscriptionId: string } | { licenseId: string; userId?: string };
 
 /** Revokes exactly the open grants of one source; every other grant on those enrollments stands. */
 export async function revokeCourseAccess(
@@ -121,9 +121,9 @@ export async function revokeCourseAccess(
 ): Promise<number> {
   const { count } = await tx.enrollmentGrant.updateMany({
     where:
-      "orgLicenseId" in ended
+      "licenseId" in ended
         ? {
-            orgLicenseId: ended.orgLicenseId,
+            licenseId: ended.licenseId,
             ...(ended.userId ? { enrollment: { userId: ended.userId } } : {}),
             revokedAt: null,
           }

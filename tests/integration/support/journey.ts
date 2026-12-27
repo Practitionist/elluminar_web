@@ -406,11 +406,11 @@ export async function checkBooks(when: string) {
   const paidBy = (kind: string) =>
     transactions.filter((t) => t.kind === kind).map((t) => t.paymentId);
   const unique = (ids: Array<string | null>) => [...new Set(ids)].sort();
-  const paidFor = (target: "orderId" | "orgLicenseId" | "subscriptionId") =>
+  const paidFor = (target: "orderId" | "licenseId" | "subscriptionId") =>
     payments.filter((p) => p[target]).map((p) => p.id).sort();
   // An order has one sale per item; a contract payment and a membership charge have one each.
   expect(unique(paidBy("SALE")), `${when}: sales`).toEqual(paidFor("orderId"));
-  expect(paidBy("CONTRACT_PAYMENT").sort(), `${when}: contracts`).toEqual(paidFor("orgLicenseId"));
+  expect(paidBy("CONTRACT_PAYMENT").sort(), `${when}: contracts`).toEqual(paidFor("licenseId"));
   expect(paidBy("SUBSCRIPTION_SALE").sort(), `${when}: memberships`).toEqual(paidFor("subscriptionId"));
 
   const fees = transactions.filter((t) => t.kind === "MENTOR_FEE");

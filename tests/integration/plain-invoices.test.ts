@@ -52,7 +52,7 @@ const NO_TAX = {
 };
 
 function licenceFor(organizationId: string) {
-  return db.orgLicense.create({
+  return db.license.create({
     data: {
       organizationId,
       kind: "CATALOG",
@@ -218,7 +218,7 @@ describe("switching GST on or off", () => {
     const { sellerLegalName, sellerAddress, sellerCin, sellerEmail, sellerPhone, sellerWebsite } =
       TEST_SETTINGS;
     const row = {
-      orgLicenseId: license.id,
+      licenseId: license.id,
       sellerLegalName,
       sellerAddress,
       sellerCin,
@@ -301,7 +301,7 @@ describe("who can open an invoice", () => {
     const license = await licenceFor(tenant.id);
     await db.$transaction((tx) =>
       issueInvoice(tx, {
-        target: { orgLicenseId: license.id },
+        target: { licenseId: license.id },
         currency: "INR",
         buyer: { name: "College", address: null, gstin: null, stateCode: "29" },
         lines: [chargeLine("Licence", 118_000n, TEST_SETTINGS.gstRateBps)],
@@ -337,7 +337,7 @@ describe("the GST registration limit", () => {
     const receive = (reference: string, amountMinor: bigint, capturedAt = now) =>
       db.payment.create({
         data: {
-          orgLicenseId: license.id,
+          licenseId: license.id,
           provider: "MANUAL",
           providerPaymentRef: reference,
           amountMinor,

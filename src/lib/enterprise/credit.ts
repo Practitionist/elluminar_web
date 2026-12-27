@@ -35,9 +35,9 @@ export async function redeemFromCreditPool(input: {
   const { gstRateBps, defaultCommissionBps } = await getPlatformSettings();
 
   return db.$transaction(async (tx) => {
-    await tx.$queryRaw`SELECT "id" FROM "org_licenses" WHERE "id" = ${input.licenseId}::uuid FOR UPDATE`;
+    await tx.$queryRaw`SELECT "id" FROM "licenses" WHERE "id" = ${input.licenseId}::uuid FOR UPDATE`;
 
-    const license = await tx.orgLicense.findUniqueOrThrow({
+    const license = await tx.license.findUniqueOrThrow({
       where: { id: input.licenseId },
     });
     const now = new Date();
@@ -163,7 +163,7 @@ export async function redeemFromCreditPool(input: {
       const enrollment = await grantCourseAccess(tx, {
         userId: input.userId,
         courseId: input.courseId!,
-        grant: { source: "ORG_LICENSE", orgLicenseId: license.id },
+        grant: { source: "ORG_LICENSE", licenseId: license.id },
         expiresAt: license.endsAt,
       });
       enrollmentId = enrollment.id;
@@ -176,7 +176,7 @@ export async function redeemFromCreditPool(input: {
           projectId: input.projectId!,
           userId: input.userId,
           source: "ORG_LICENSE",
-          orgLicenseId: license.id,
+          licenseId: license.id,
           requestedMentorLevel: null,
           ...terms!,
         },

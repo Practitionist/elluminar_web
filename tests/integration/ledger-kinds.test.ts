@@ -93,7 +93,7 @@ async function everyKindOfSale() {
 
   const { tenant: college } = await createTenant({ type: "COLLEGE" });
   await db.organization.update({ where: { id: college.id }, data: { stateCode: "27" } });
-  const pool = await db.orgLicense.create({
+  const pool = await db.license.create({
     data: {
       organizationId: college.id,
       kind: "CREDIT_POOL",
@@ -318,7 +318,7 @@ describe("a contract payment and a redemption are not a plain sale", () => {
     await db.membership.create({
       data: { organizationId: college.id, userId: student.id, role: "MEMBER" },
     });
-    const pool = await db.orgLicense.create({
+    const pool = await db.license.create({
       data: {
         organizationId: college.id,
         kind: "CREDIT_POOL",

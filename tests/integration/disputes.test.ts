@@ -707,7 +707,7 @@ describe("a dispute of another kind of payment", () => {
   it("for a licence leaves the licence and the books to staff", async () => {
     // No code takes a licence payment through Razorpay today; the row is made by hand.
     const { tenant } = await createTenant({ type: "COMPANY" });
-    const license = await db.orgLicense.create({
+    const license = await db.license.create({
       data: {
         organizationId: tenant.id,
         kind: "CATALOG",
@@ -721,7 +721,7 @@ describe("a dispute of another kind of payment", () => {
     });
     await db.payment.create({
       data: {
-        orgLicenseId: license.id,
+        licenseId: license.id,
         provider: "RAZORPAY",
         mode: "TEST",
         providerPaymentRef: "pay_licence",
@@ -732,7 +732,7 @@ describe("a dispute of another kind of payment", () => {
     });
     await deliver(disputeEvent("lost", "pay_licence"));
     expect(await onlyDispute()).toMatchObject({ staffReason: "LICENSE_PAYMENT", settledAt: null });
-    expect((await db.orgLicense.findUniqueOrThrow({ where: { id: license.id } })).status).toBe(
+    expect((await db.license.findUniqueOrThrow({ where: { id: license.id } })).status).toBe(
       "ACTIVE",
     );
   });

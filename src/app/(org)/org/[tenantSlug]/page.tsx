@@ -25,7 +25,7 @@ export default async function OrgOverviewPage({
 
   const [licenses, memberCount, programCount, activeCohorts] =
     await Promise.all([
-      db.orgLicense.findMany({
+      db.license.findMany({
         where: { organizationId: tenant.id, status: "ACTIVE" },
         include: {
           seatsAssigned: {

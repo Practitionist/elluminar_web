@@ -21,7 +21,7 @@ export const IS_INVOICE = {
 } satisfies Prisma.InvoiceWhereInput;
 
 export type InvoiceTarget =
-  { orderId: string } | { subscriptionId: string } | { orgLicenseId: string };
+  { orderId: string } | { subscriptionId: string } | { licenseId: string };
 
 export type InvoiceOutcome =
   | { issued: true; invoiceId: string }
@@ -150,7 +150,7 @@ export async function issueCreditNote(
       kind: "CREDIT_NOTE",
       orderId: original.orderId,
       subscriptionId: original.subscriptionId,
-      orgLicenseId: original.orgLicenseId,
+      licenseId: original.licenseId,
       paymentId: input.paymentId,
       ...input.cause,
       correctsInvoiceId: original.id,

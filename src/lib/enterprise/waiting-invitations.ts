@@ -61,7 +61,7 @@ export async function findWaitingInvitations(input: {
       where: { organizationId, inviteEmail: emails, status: "INVITED", license: live },
       select: { organizationId: true, inviteEmail: true },
     }),
-    db.orgLicense.findMany({
+    db.license.findMany({
       where: { organizationId, kind: "CREDIT_POOL", ...live },
       select: { organizationId: true },
     }),

@@ -60,13 +60,13 @@ export async function resolveCourseAccess(userId: string, courseId: string) {
     const enrollment = await db.$transaction(async (tx) => {
       // Share locks: a seat being revoked or a licence being cancelled finishes first, and is then seen.
       await tx.$queryRaw`
-        SELECT s."id" FROM "license_seats" s JOIN "org_licenses" l ON l."id" = s."license_id"
+        SELECT s."id" FROM "license_seats" s JOIN "licenses" l ON l."id" = s."license_id"
         WHERE s."id" = ${seat.id}::uuid FOR SHARE`;
       if (!(await tx.licenseSeat.findFirst({ where: { ...seatWhere, id: seat.id } }))) return null;
       return grantCourseAccess(tx, {
         userId,
         courseId,
-        grant: { source: "ORG_LICENSE", orgLicenseId: seat.licenseId },
+        grant: { source: "ORG_LICENSE", licenseId: seat.licenseId },
         expiresAt: seat.license.endsAt,
       });
     });

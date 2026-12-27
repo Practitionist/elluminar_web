@@ -440,7 +440,7 @@ describe("contract money", () => {
   async function draft(kind: "CATALOG" | "CREDIT_POOL" = "CATALOG") {
     const { tenant } = await createTenant({ type: "COMPANY" });
     await db.organization.update({ where: { id: tenant.id }, data: { stateCode: "27" } });
-    const license = await db.orgLicense.create({
+    const license = await db.license.create({
       data: {
         organizationId: tenant.id,
         kind,
@@ -453,7 +453,7 @@ describe("contract money", () => {
     });
     actAs(await createUser({ role: "admin" }));
     const status = async () =>
-      (await db.orgLicense.findUniqueOrThrow({ where: { id: license.id } })).status;
+      (await db.license.findUniqueOrThrow({ where: { id: license.id } })).status;
     return { license, status };
   }
 
@@ -471,7 +471,7 @@ describe("contract money", () => {
     expect(await status()).toBe("ACTIVE");
 
     // Each instalment has its own invoice, to the organization's state.
-    const invoices = await db.invoice.findMany({ where: { orgLicenseId: license.id } });
+    const invoices = await db.invoice.findMany({ where: { licenseId: license.id } });
     expect(invoices).toHaveLength(3);
     expect(invoices.every((i) => i.paymentId && i.placeOfSupplyStateCode === "27")).toBe(true);
   });
@@ -504,7 +504,7 @@ describe("contract money", () => {
     expect(others).toEqual([]);
     expect(JSON.stringify(entry!.changes)).not.toContain("Purchase order");
     expect(
-      (await db.orgLicense.findUniqueOrThrow({ where: { id: pool.license.id } })).notes,
+      (await db.license.findUniqueOrThrow({ where: { id: pool.license.id } })).notes,
     ).toContain("Purchase order is on its way.");
   });
 
@@ -522,7 +522,7 @@ describe("contract money", () => {
     });
     expect(JSON.stringify(entry.changes)).not.toContain("by phone");
     expect(
-      (await db.orgLicense.findUniqueOrThrow({ where: { id: license.id } }))
+      (await db.license.findUniqueOrThrow({ where: { id: license.id } }))
         .activationOverrideReason,
     ).toContain("by phone");
   });

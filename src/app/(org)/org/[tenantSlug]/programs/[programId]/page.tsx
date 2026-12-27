@@ -67,7 +67,7 @@ export default async function ProgramBuilderPage({
   });
   if (!program) notFound();
   const frozen =
-    (await db.orgLicense.count({
+    (await db.license.count({
       where: { programId: program.id, organizationId: tenant.id, ...freezingLicenseWhere },
     })) > 0;
   // Platform staff may still change them; the action writes that to the audit log.

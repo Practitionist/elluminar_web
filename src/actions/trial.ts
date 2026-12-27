@@ -25,7 +25,7 @@ export const createFreeTrial = adminActionClient
         actorKind: "ADMIN",
         organizationId: created.organizationId,
         action: "license.trial.created",
-        entityType: "OrgLicense",
+        entityType: "License",
         entityId: created.id,
         changes: [
           { field: "kind", after: created.kind },
@@ -58,7 +58,7 @@ export const moveStudentsToContract = adminActionClient
         actorKind: "ADMIN",
         organizationId,
         action: "license.trial.students_moved",
-        entityType: "OrgLicense",
+        entityType: "License",
         entityId: parsedInput.trialId,
         changes: [
           { field: "toLicenseId", after: parsedInput.licenseId },

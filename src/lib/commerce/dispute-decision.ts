@@ -50,7 +50,7 @@ async function loadWaiting(tx: Reader, disputeId: string, asked: Asked) {
     }),
   ]);
   const choices = staffChoices(dispute, left, {
-    forLicense: payment.orgLicenseId !== null,
+    forLicense: payment.licenseId !== null,
     sameCurrency: dispute.currency === payment.currency,
     refundBlocker: unexplained > 0 ? (asked.refundBlocker ?? REFUND_ON_ITS_WAY) : null,
     providerRefundedMinor: asked.facts?.refundedMinor ?? null,

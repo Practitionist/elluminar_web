@@ -874,14 +874,14 @@ async function seedEnterpriseDemo() {
     ],
   );
 
-  type LicenseData = Parameters<typeof db.orgLicense.create>[0]["data"];
+  type LicenseData = Parameters<typeof db.license.create>[0]["data"];
   const mkLicense = async (
     key: string,
     organizationId: string,
     data: Omit<LicenseData, "organizationId" | "contractRef">,
   ) =>
-    (await db.orgLicense.findFirst({ where: { organizationId, contractRef: key } })) ??
-    db.orgLicense.create({ data: { ...data, organizationId, contractRef: key } as LicenseData });
+    (await db.license.findFirst({ where: { organizationId, contractRef: key } })) ??
+    db.license.create({ data: { ...data, organizationId, contractRef: key } as LicenseData });
 
   const window = { startsAt: daysAgo(30), endsAt: daysFromNow(335) };
   const acmeCatalog = await mkLicense("SEED-ACME-CATALOG", acme.id, {
@@ -924,14 +924,14 @@ async function seedEnterpriseDemo() {
     status: "ACTIVE", // deliberately stale: the expiry sweep should find it
   });
 
-  const mkManualPayment = async (ref: string, orgLicenseId: string, amountMinor: bigint) => {
+  const mkManualPayment = async (ref: string, licenseId: string, amountMinor: bigint) => {
     if (await db.payment.findFirst({ where: { provider: "MANUAL", providerPaymentRef: ref } }))
       return;
     await db.payment.create({
       data: {
         provider: "MANUAL",
         providerPaymentRef: ref,
-        orgLicenseId,
+        licenseId,
         method: "BANK_TRANSFER",
         amountMinor,
         currency: INR,
@@ -1009,7 +1009,7 @@ async function seedEnterpriseDemo() {
           grant: {
             source: "PROGRAM",
             programEnrollmentId: pe.id,
-            orgLicenseId: nalandaLicense.id,
+            licenseId: nalandaLicense.id,
             expiresAt: nalandaLicense.endsAt,
           },
         });
@@ -1029,7 +1029,7 @@ async function seedEnterpriseDemo() {
               userId: student.id,
               source: "PROGRAM",
               programEnrollmentId: pe.id,
-              orgLicenseId: nalandaLicense.id,
+              licenseId: nalandaLicense.id,
             },
           });
         }
@@ -1096,7 +1096,7 @@ async function seedEnterpriseDemo() {
       organizationId: demo.id,
       userId: acmeUsers.m1.id,
       courseId: apiCourse.id,
-      grant: { source: "ORG_LICENSE", orgLicenseId: acmePool.id, expiresAt: acmePool.endsAt },
+      grant: { source: "ORG_LICENSE", licenseId: acmePool.id, expiresAt: acmePool.endsAt },
     });
     await db.licenseConsumption.create({
       data: {
@@ -1122,7 +1122,7 @@ async function seedEnterpriseDemo() {
         projectId: sprint.id,
         userId: acmeUsers.m2.id,
         source: "ORG_LICENSE",
-        orgLicenseId: acmePool.id,
+        licenseId: acmePool.id,
       },
     });
     await db.licenseConsumption.create({

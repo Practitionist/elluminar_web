@@ -63,7 +63,7 @@ export const savePurchaseOrder = ownerClient
   .action(async ({ parsedInput, ctx }) => {
     const { tenantSlug, licenseId, purchaseOrderRef } = parsedInput;
     await db.$transaction(async (tx) => {
-      const { count } = await tx.orgLicense.updateMany({
+      const { count } = await tx.license.updateMany({
         where: {
           id: licenseId,
           organizationId: ctx.tenant.id,
@@ -77,7 +77,7 @@ export const savePurchaseOrder = ownerClient
         ...actorOf(ctx),
         organizationId: ctx.tenant.id,
         action: "license.purchase_order.saved",
-        entityType: "OrgLicense",
+        entityType: "License",
         entityId: licenseId,
         changes: [{ field: "purchaseOrderRef", after: purchaseOrderRef ? "CHANGED" : "REMOVED" }],
       });

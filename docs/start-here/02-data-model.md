@@ -42,7 +42,7 @@ erDiagram
   Organization ||--o{ Course : sells
   Organization ||--o{ Project : sells
   Organization ||--o{ Program : runs
-  Organization ||--o{ OrgLicense : buys
+  Organization ||--o{ License : buys
   Course ||--o{ CourseSection : has
   CourseSection ||--o{ Lesson : has
   Lesson ||--o| Quiz : "may have"
@@ -63,7 +63,7 @@ erDiagram
   OrderItem ||--o{ LedgerTransaction : posts
   LedgerTransaction ||--|{ LedgerEntry : "balances"
   LedgerAccount ||--o{ LedgerEntry : records
-  OrgLicense ||--o{ LicenseSeat : "seats"
+  License ||--o{ LicenseSeat : "seats"
   Program ||--o{ ProgramCohort : "runs as"
   ProgramCohort ||--o{ ProgramEnrollment : enrols
   User ||--o{ Credential : earns
@@ -80,7 +80,7 @@ erDiagram
 | Projects and mentorship | Project, ProjectStep, ProjectRun, MentorAssignment, StepSubmission, Rubric, RubricCriterion, RubricLevel, ProjectReview, RubricScore, VerdictAppeal, MentorProfile |
 | Commerce | Price, PricePeriod, Cart, CartItem, Coupon, CouponScopeItem, CouponRedemption, Order, OrderItem, Payment, Refund, ExternalRefund, PaymentDispute, SubscriptionPlan, PlanProviderRef, Subscription, SubscriptionCredit, Invoice, InvoiceLine, InvoiceSeries, Proforma |
 | Ledger | LedgerAccount, LedgerTransaction, LedgerEntry, Payout |
-| Enterprise | Program, ProgramItem, ProgramCohort, OrgLicense, LicenseScopeItem, LicenseConsumption, LicenseSeat, ProgramEnrollment, ReportExport |
+| Enterprise | Program, ProgramItem, ProgramCohort, License, LicenseScopeItem, LicenseConsumption, LicenseSeat, ProgramEnrollment, ReportExport |
 | Credentials and portfolio | CertificateTemplate, Credential, PortfolioProfile |
 | Community | DiscussionThread, DiscussionPost |
 | Platform | MediaAsset, VideoAsset, WebhookEvent, Notification, OutboxEmail, Complaint, AuditLog, AuditLogChange, AuditRequestContext, NoticeVersion, ConsentRecord, FeatureFlag, PlatformSettings, MentorFeeRate |
@@ -143,7 +143,7 @@ gets a refund. His purchase grant ends, his licence grant does not, and he keeps
 progress.
 
 A `ProjectRun` is a run and has exactly one source. A run paid for by a licence names it in
-`orgLicenseId`, directly or through a programme seat. When the seat is revoked, or the licence is
+`licenseId`, directly or through a programme seat. When the seat is revoked, or the licence is
 cancelled or expires, `endLicensedAccess` (`src/lib/enterprise/licensed-access.ts`) revokes the
 licence's grants and withdraws its unfinished runs, with their open reviews and booked calls.
 Finished runs and credentials stay.
@@ -265,7 +265,7 @@ Unique and partial-unique indexes on plain columns are declared in `prisma/schem
 | An invoice is for exactly one order, subscription or licence and matches its payment; without a supplier GSTIN it carries no tax, with one its split matches the two states; its number has at most 16 characters; once issued it only gains its payment, and the credit note of a failed refund a void date | `invoices_*` CHECKs, trigger `invoices_guard` (SQL) |
 | A proforma has a number no invoice can have, shows GST only with a supplier GSTIN, and once issued can only be cancelled and note its emails; one is open per licence | `proformas_*` CHECKs, trigger `proformas_guard` (SQL), partial unique `proformas_one_open_per_license_key` (schema) |
 | Income tax is deducted only from a contract payment recorded by hand, and our bank account is whole or absent | `payments_tax_deducted_on_contracts`, `platform_settings_bank_complete` (SQL) |
-| A licence has only what its kind uses, names a programme of its own organisation, and has a start time once active; a free trial has no value, and one runs per organisation | `org_licenses_*` CHECKs (SQL), composite foreign key, partial unique `org_licenses_one_running_trial_key` (schema) |
+| A licence has only what its kind uses, names a programme of its own organisation, and has a start time once active; a free trial has no value, and one runs per organisation | `licenses_*` CHECKs (SQL), composite foreign key, partial unique `licenses_one_running_trial_key` (schema) |
 | A payment taken back says who, when and why, and was a contract payment recorded by hand | `payments_reversal_complete` (SQL) |
 | GST is on only when the supplier's registration is complete | `platform_settings_registered_is_complete` (SQL) |
 | One active cart per signed-in user | Partial unique `carts_one_active_per_user_key` (schema) |

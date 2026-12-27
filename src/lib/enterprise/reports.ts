@@ -34,7 +34,7 @@ export const isPersonalGrant = (grant: { source: EnrollmentGrantSource; revokedA
   grant.revokedAt === null && personalGrantWhere.source.in.some((s) => s === grant.source);
 
 /** Grants this organization's licences paid for, directly or through one of its programmes. */
-const fundedGrantWhere = (organizationId: string) => ({ orgLicense: { organizationId } });
+const fundedGrantWhere = (organizationId: string) => ({ license: { organizationId } });
 
 /**
  * Learning this organization paid for. A programme or a licence can open a course the learner also

@@ -14,7 +14,7 @@ export const freezingLicenseWhere = {
     { status: "DRAFT", confirmedValueMinor: { not: null } },
     { status: "DRAFT", payments: { some: { status: "CAPTURED" } } },
   ],
-} satisfies Prisma.OrgLicenseWhereInput;
+} satisfies Prisma.LicenseWhereInput;
 
 export const PROGRAM_FROZEN_MESSAGE =
   "This program is licensed, so its items can't change. Ask us if the agreement has changed.";
@@ -30,10 +30,10 @@ export async function lockAndCheckProgramFrozen(
   programId: string,
 ): Promise<boolean> {
   await tx.$queryRaw`
-    SELECT id FROM org_licenses
+    SELECT id FROM licenses
     WHERE program_id = ${programId}::uuid AND organization_id = ${organizationId}::uuid
     FOR SHARE`;
-  const freezing = await tx.orgLicense.count({
+  const freezing = await tx.license.count({
     where: { programId, organizationId, ...freezingLicenseWhere },
   });
   return freezing > 0;

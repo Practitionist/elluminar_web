@@ -47,7 +47,7 @@ async function enterprise(status: "APPROVED" | "APPLIED" = "APPROVED") {
 }
 
 const licence = (organizationId: string, data: Record<string, unknown> = {}) =>
-  db.orgLicense.create({
+  db.license.create({
     data: {
       organizationId,
       kind: "CATALOG",
@@ -141,7 +141,7 @@ describe("an organization that is not approved", () => {
     );
     const paid = await recordLicensePayment({ licenseId: l.id, amountRupees: 10, reference: "R1" });
     expect(paid?.serverError).toContain("Approve the organisation first");
-    expect((await db.orgLicense.findUniqueOrThrow({ where: { id: l.id } })).status).toBe("DRAFT");
+    expect((await db.license.findUniqueOrThrow({ where: { id: l.id } })).status).toBe("DRAFT");
     expect(await db.payment.count()).toBe(0);
   });
 
@@ -426,7 +426,7 @@ describe("programme items are frozen once licensed", () => {
     });
     await db.payment.create({
       data: {
-        orgLicenseId: l.id,
+        licenseId: l.id,
         provider: "MANUAL",
         providerPaymentRef: "R3",
         amountMinor: 100n,
@@ -669,7 +669,7 @@ describe("employer exports", () => {
     const paidFor = {
       source: "PROGRAM" as const,
       programEnrollmentId: pe.id,
-      orgLicenseId: l.id,
+      licenseId: l.id,
     };
     await enrol(learner, first.id, { grant: paidFor });
     // Their own course, which the programme opens as well.

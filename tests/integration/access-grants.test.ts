@@ -68,7 +68,7 @@ async function enterprise() {
 }
 
 const licence = (organizationId: string, data: Record<string, unknown> = {}) =>
-  db.orgLicense.create({
+  db.license.create({
     data: {
       organizationId,
       kind: "CATALOG",
@@ -117,7 +117,7 @@ describe("lazy course access over an existing enrollment", () => {
 
     const result = await resolveCourseAccess(learner.id, course.id);
     expect(result.enrollment).toMatchObject({ id: old.id, progressBps: 4000 }); // history stays
-    const grant = await db.enrollmentGrant.findFirstOrThrow({ where: { orgLicenseId: l.id } });
+    const grant = await db.enrollmentGrant.findFirstOrThrow({ where: { licenseId: l.id } });
     expect(grant).toMatchObject({
       enrollmentId: old.id,
       source: "ORG_LICENSE",
@@ -181,7 +181,7 @@ describe("each source ends only its own access", () => {
     const l = await licence(tenant.id);
     const learner = await createUser();
     const row = await enrol(learner, course.id, {
-      grant: { source: "ORG_LICENSE", orgLicenseId: l.id, expiresAt: l.endsAt },
+      grant: { source: "ORG_LICENSE", licenseId: l.id, expiresAt: l.endsAt },
     });
     const bought = await buy(learner, [course.id]);
     await refundItem(bought.orderId);
@@ -257,7 +257,7 @@ describe("seats, membership and credit pools", () => {
     await expect(redeem()).rejects.toThrow("Insufficient pool balance");
     await db.payment.create({
       data: {
-        orgLicenseId: pool.id,
+        licenseId: pool.id,
         provider: "MANUAL",
         providerPaymentRef: "UTR-POOL",
         amountMinor: 49_999n,
@@ -265,13 +265,13 @@ describe("seats, membership and credit pools", () => {
       },
     });
     await expect(redeem()).rejects.toThrow("Insufficient pool balance"); // one paisa short
-    await db.orgLicense.update({ where: { id: pool.id }, data: { creditAllowanceMinor: 1n } });
+    await db.license.update({ where: { id: pool.id }, data: { creditAllowanceMinor: 1n } });
 
     const redeemed = await redeem();
     expect(redeemed.enrollmentId).toBe(old.id);
     expect(await canOpen(learner, course.id)).toBe(true);
     expect(
-      await db.enrollmentGrant.findFirstOrThrow({ where: { orgLicenseId: pool.id } }),
+      await db.enrollmentGrant.findFirstOrThrow({ where: { licenseId: pool.id } }),
     ).toMatchObject({ enrollmentId: old.id, source: "ORG_LICENSE", expiresAt: pool.endsAt });
   });
 

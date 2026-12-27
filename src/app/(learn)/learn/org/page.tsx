@@ -29,7 +29,7 @@ export default async function LearnOrgPage() {
     include: {
       organization: {
         include: {
-          orgLicenses: {
+          licenses: {
             where: { status: "ACTIVE", startsAt: { lte: now }, endsAt: { gte: now } },
             include: {
               seatsAssigned: { where: { userId: session.user.id, status: "ACTIVATED" } },
@@ -46,7 +46,7 @@ export default async function LearnOrgPage() {
 
   const orgs = memberships
     .map((m) => m.organization)
-    .filter((t) => t.orgLicenses.length > 0);
+    .filter((t) => t.licenses.length > 0);
 
   if (orgs.length === 0) {
     return (
@@ -89,7 +89,7 @@ export default async function LearnOrgPage() {
       </h1>
 
       {orgs.map((tenant) =>
-        tenant.orgLicenses.map((license) => {
+        tenant.licenses.map((license) => {
           if (license.kind === "CATALOG") {
             const hasSeat = license.seatsAssigned.length > 0;
             // An explicit scope list with scopeAll unset covers only the listed courses.

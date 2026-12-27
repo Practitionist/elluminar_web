@@ -30,7 +30,7 @@ export default async function OrgLicensesPage({
   const { tenant } = await requireOrgTenant(tenantSlug, ["OWNER", "ADMIN"]);
 
   const [licenses, programs, courses] = await Promise.all([
-    db.orgLicense.findMany({
+    db.license.findMany({
       where: { organizationId: tenant.id },
       orderBy: { createdAt: "desc" },
       include: {

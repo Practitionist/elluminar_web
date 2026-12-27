@@ -607,7 +607,7 @@ it("a college, from the contract to the end of its licence", { timeout: JOURNEY_
 
   // ── Day 41: the licence ended last night ─────────────────────────
   await liveUntil(41);
-  expect((await db.orgLicense.findUniqueOrThrow({ where: { id: licenseId } })).status).toBe("EXPIRED");
+  expect((await db.license.findUniqueOrThrow({ where: { id: licenseId } })).status).toBe("EXPIRED");
   // Everything that was not passed reads the same, so nobody stands out as having failed.
   await checkReports([["passed", passed]], "not completed");
   expect(

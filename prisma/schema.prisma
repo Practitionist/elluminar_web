@@ -312,7 +312,7 @@ model Organization {
   programItems         ProgramItem[]
   programCohorts       ProgramCohort[]
   programEnrollments   ProgramEnrollment[]
-  orgLicenses          OrgLicense[]
+  licenses          License[]
   proformas            Proforma[]
   licenseScopeItems    LicenseScopeItem[]
   licenseSeats         LicenseSeat[]
@@ -690,8 +690,8 @@ model EnrollmentGrant {
   subscriptionId      String?                   @map("subscription_id") @db.Uuid
   subscription        Subscription?             @relation(fields: [subscriptionId], references: [id], onDelete: Restrict)
   /// Set for ORG_LICENSE, and for a PROGRAM grant paid for by a licence seat.
-  orgLicenseId        String?                   @map("org_license_id") @db.Uuid
-  orgLicense          OrgLicense?               @relation(fields: [orgLicenseId], references: [id], onDelete: Restrict)
+  licenseId        String?                   @map("license_id") @db.Uuid
+  license          License?               @relation(fields: [licenseId], references: [id], onDelete: Restrict)
   programEnrollmentId String?                   @map("program_enrollment_id") @db.Uuid
   programEnrollment   ProgramEnrollment?        @relation(fields: [programEnrollmentId], references: [id], onDelete: Restrict)
   /// The staff member behind an ADMIN_GRANT.
@@ -707,13 +707,13 @@ model EnrollmentGrant {
 
   @@unique([orderItemId], map: "enrollment_grants_open_order_item_key", where: raw("order_item_id IS NOT NULL AND revoked_at IS NULL"))
   @@unique([enrollmentId, subscriptionId], map: "enrollment_grants_open_subscription_key", where: raw("subscription_id IS NOT NULL AND revoked_at IS NULL"))
-  @@unique([enrollmentId, orgLicenseId], map: "enrollment_grants_open_license_key", where: raw("source = 'ORG_LICENSE' AND revoked_at IS NULL"))
+  @@unique([enrollmentId, licenseId], map: "enrollment_grants_open_license_key", where: raw("source = 'ORG_LICENSE' AND revoked_at IS NULL"))
   @@unique([enrollmentId, programEnrollmentId], map: "enrollment_grants_open_program_key", where: raw("program_enrollment_id IS NOT NULL AND revoked_at IS NULL"))
   @@unique([enrollmentId, source], map: "enrollment_grants_open_unreferenced_key", where: raw("(source = 'FREE' OR source = 'ADMIN_GRANT') AND revoked_at IS NULL"))
   @@index([enrollmentId, revokedAt])
   @@index([orderItemId])
   @@index([subscriptionId])
-  @@index([orgLicenseId])
+  @@index([licenseId])
   @@index([programEnrollmentId])
   @@index([grantedById])
   @@map("enrollment_grants")
@@ -1164,8 +1164,8 @@ model ProjectRun {
   subscriptionCreditId   String?               @map("subscription_credit_id") @db.Uuid
   subscriptionCredit     SubscriptionCredit?   @relation(fields: [subscriptionCreditId], references: [id], onDelete: Restrict)
   /// The licence paying for the run: always for ORG_LICENSE, and for PROGRAM when a licence seat paid.
-  orgLicenseId           String?               @map("org_license_id") @db.Uuid
-  orgLicense             OrgLicense?           @relation(fields: [orgLicenseId], references: [id], onDelete: Restrict)
+  licenseId           String?               @map("license_id") @db.Uuid
+  license             License?           @relation(fields: [licenseId], references: [id], onDelete: Restrict)
   programEnrollmentId    String?               @map("program_enrollment_id") @db.Uuid
   programEnrollment      ProgramEnrollment?    @relation(fields: [programEnrollmentId], references: [id], onDelete: Restrict)
   status                 ProjectRunStatus @default(PENDING_KICKOFF)
@@ -1214,7 +1214,7 @@ model ProjectRun {
   @@index([projectId, status])
   @@index([userId, status])
   @@index([status, dueAt])
-  @@index([orgLicenseId])
+  @@index([licenseId])
   @@index([subscriptionCreditId])
   @@index([programEnrollmentId])
   @@map("project_runs")
@@ -1851,8 +1851,8 @@ model Payment {
   order              Order?              @relation(fields: [orderId], references: [id], onDelete: Restrict)
   subscriptionId     String?             @map("subscription_id") @db.Uuid
   subscription       Subscription?       @relation(fields: [subscriptionId], references: [id], onDelete: Restrict)
-  orgLicenseId       String?             @map("org_license_id") @db.Uuid
-  orgLicense         OrgLicense?         @relation(fields: [orgLicenseId], references: [id], onDelete: Restrict)
+  licenseId       String?             @map("license_id") @db.Uuid
+  license         License?         @relation(fields: [licenseId], references: [id], onDelete: Restrict)
   provider           PaymentProviderKind
   /// The provider account the money moved in — required for a gateway payment (SQL CHECK).
   mode               ProviderMode?
@@ -1889,7 +1889,7 @@ model Payment {
   @@unique([provider, providerOrderRef])
   @@index([orderId])
   @@index([subscriptionId])
-  @@index([orgLicenseId])
+  @@index([licenseId])
   @@index([status, createdAt])
   @@index([reversedById])
   @@map("payments")
@@ -2213,8 +2213,8 @@ model Invoice {
   order                  Order?          @relation(fields: [orderId], references: [id], onDelete: Restrict)
   subscriptionId         String?         @map("subscription_id") @db.Uuid
   subscription           Subscription?   @relation(fields: [subscriptionId], references: [id], onDelete: Restrict)
-  orgLicenseId           String?         @map("org_license_id") @db.Uuid
-  orgLicense             OrgLicense?     @relation(fields: [orgLicenseId], references: [id], onDelete: Restrict)
+  licenseId           String?         @map("license_id") @db.Uuid
+  license             License?     @relation(fields: [licenseId], references: [id], onDelete: Restrict)
   paymentId              String?         @map("payment_id") @db.Uuid
   payment                Payment?        @relation(fields: [paymentId], references: [id], onDelete: Restrict)
   refundId               String?         @map("refund_id") @db.Uuid
@@ -2267,7 +2267,7 @@ model Invoice {
   @@index([paymentId])
   @@index([orderId])
   @@index([subscriptionId])
-  @@index([orgLicenseId])
+  @@index([licenseId])
   @@index([correctsInvoiceId])
   @@map("invoices")
 }
@@ -2316,8 +2316,8 @@ model Proforma {
   id                String       @id @default(uuid(7)) @db.Uuid
   organizationId    String       @map("organization_id") @db.Uuid
   organization      Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
-  orgLicenseId      String       @map("org_license_id") @db.Uuid
-  orgLicense        OrgLicense   @relation(fields: [organizationId, orgLicenseId], references: [organizationId, id], onDelete: Restrict)
+  licenseId      String       @map("license_id") @db.Uuid
+  license        License   @relation(fields: [organizationId, licenseId], references: [organizationId, id], onDelete: Restrict)
   /// The version this one replaces.
   replacesId        String?      @unique @map("replaces_id") @db.Uuid
   replaces          Proforma?    @relation("ProformaVersions", fields: [replacesId], references: [id], onDelete: Restrict)
@@ -2354,8 +2354,8 @@ model Proforma {
   remindedAt        DateTime?    @map("reminded_at") @db.Timestamptz(3)
   createdAt         DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
 
-  @@unique([orgLicenseId], map: "proformas_one_open_per_license_key", where: raw("cancelled_at IS NULL"))
-  @@index([organizationId, orgLicenseId])
+  @@unique([licenseId], map: "proformas_one_open_per_license_key", where: raw("cancelled_at IS NULL"))
+  @@index([organizationId, licenseId])
   @@map("proformas")
 }
 
@@ -2564,7 +2564,7 @@ model Program {
 
   items    ProgramItem[]
   cohorts  ProgramCohort[]
-  licenses OrgLicense[]
+  licenses License[]
 
   @@unique([organizationId, slug])
   @@unique([organizationId, id])
@@ -2625,7 +2625,7 @@ model ProgramCohort {
 /// A licence bought by an enterprise or university: catalog seats, one program, or a prepaid credit pool
 /// drawn down at catalog prices through LicenseConsumption. A CATALOG licence covers either the whole
 /// catalog (scopeAll) or the courses in LicenseScopeItem.
-model OrgLicense {
+model License {
   id                       String        @id @default(uuid(7)) @db.Uuid
   organizationId           String        @map("organization_id") @db.Uuid
   organization             Organization  @relation(fields: [organizationId], references: [id], onDelete: Restrict)
@@ -2666,10 +2666,10 @@ model OrgLicense {
   proformas        Proforma[]
 
   @@unique([organizationId, id])
-  @@unique([organizationId], map: "org_licenses_one_running_trial_key", where: raw("basis = 'TRIAL' AND status = 'ACTIVE'"))
+  @@unique([organizationId], map: "licenses_one_running_trial_key", where: raw("basis = 'TRIAL' AND status = 'ACTIVE'"))
   @@index([organizationId, status])
   @@index([organizationId, programId])
-  @@map("org_licenses")
+  @@map("licenses")
 }
 
 enum LicenseBasis {
@@ -2695,7 +2695,7 @@ model LicenseScopeItem {
   organizationId String       @map("organization_id") @db.Uuid
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   licenseId      String       @map("license_id") @db.Uuid
-  license        OrgLicense   @relation(fields: [organizationId, licenseId], references: [organizationId, id], onDelete: Cascade)
+  license        License   @relation(fields: [organizationId, licenseId], references: [organizationId, id], onDelete: Cascade)
   courseId       String       @map("course_id") @db.Uuid
   course         Course       @relation(fields: [courseId], references: [id], onDelete: Restrict)
 
@@ -2710,7 +2710,7 @@ model LicenseConsumption {
   organizationId    String           @map("organization_id") @db.Uuid
   organization      Organization     @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   licenseId         String           @map("license_id") @db.Uuid
-  license           OrgLicense       @relation(fields: [organizationId, licenseId], references: [organizationId, id], onDelete: Restrict)
+  license           License       @relation(fields: [organizationId, licenseId], references: [organizationId, id], onDelete: Restrict)
   userId            String           @map("user_id") @db.Uuid
   user              User             @relation(fields: [userId], references: [id], onDelete: Restrict)
   itemType          ProgramItemType  @map("item_type")
@@ -2743,7 +2743,7 @@ model LicenseSeat {
   organizationId String       @map("organization_id") @db.Uuid
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   licenseId      String       @map("license_id") @db.Uuid
-  license        OrgLicense   @relation(fields: [organizationId, licenseId], references: [organizationId, id], onDelete: Restrict)
+  license        License   @relation(fields: [organizationId, licenseId], references: [organizationId, id], onDelete: Restrict)
   userId         String?      @map("user_id") @db.Uuid
   user           User?        @relation(fields: [userId], references: [id], onDelete: Restrict)
   /// Always lower case (SQL CHECK).

@@ -195,7 +195,7 @@ async function startPaidContracts(
   organizationId: string,
   staffUserId: string,
 ): Promise<string[]> {
-  const waiting = await tx.orgLicense.findMany({
+  const waiting = await tx.license.findMany({
     where: { organizationId, status: "DRAFT", confirmedValueMinor: { not: null } },
     select: { id: true },
   });
@@ -210,7 +210,7 @@ async function startPaidContracts(
       actorKind: "ADMIN",
       organizationId,
       action: "license.activated_on_approval",
-      entityType: "OrgLicense",
+      entityType: "License",
       entityId: id,
       changes: [{ field: "status", before: "DRAFT", after: "ACTIVE" }],
     });
