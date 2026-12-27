@@ -1,6 +1,6 @@
 import Link from "next/link";
 
-import { Pill, type PillTone } from "@/components/shared";
+import { Pill } from "@/components/shared";
 import {
   Table,
   TableBody,
@@ -12,20 +12,14 @@ import {
 import { requireOrgTenant } from "@/lib/auth/session";
 import { LISTED_WHERE } from "@/lib/catalog-visibility";
 import { db } from "@/lib/db";
-import { licenseFundsMinor, poolBalanceMinor } from "@/lib/enterprise/credit-math";
+import { contractState } from "@/lib/enterprise/contract-state";
+import { licenseFundsMinor, poolBalanceMinor, settledMinor } from "@/lib/enterprise/credit-math";
 import { formatIstDate } from "@/lib/ist";
 import { formatMoney } from "@/lib/money";
 
 import { CreateLicenseDialog } from "./create-license-dialog";
 
-export const metadata = { title: "Licenses" };
-
-const LICENSE_STATUS_TONE: Record<string, PillTone> = {
-  DRAFT: "neutral",
-  ACTIVE: "success",
-  EXPIRED: "distinction",
-  CANCELLED: "destructive",
-};
+export const metadata = { title: "Contracts" };
 
 export default async function OrgLicensesPage({
   params,
@@ -43,7 +37,8 @@ export default async function OrgLicensesPage({
         program: { select: { title: true } },
         seatsAssigned: { where: { status: { in: ["INVITED", "ACTIVATED"] } } },
         consumptions: { select: { amountMinor: true } },
-        payments: { where: { status: "CAPTURED" }, select: { amountMinor: true } },
+        payments: { where: { status: "CAPTURED" }, select: { amountMinor: true, taxDeductedMinor: true } },
+        proformas: { where: { cancelledAt: null }, select: { dueAt: true } },
       },
     }),
     db.program.findMany({
@@ -58,11 +53,13 @@ export default async function OrgLicensesPage({
     }),
   ]);
 
+  const now = new Date();
+
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between">
         <h1 className="font-display text-2xl font-medium tracking-tight sm:text-3xl">
-          Licenses
+          Contracts
         </h1>
         <CreateLicenseDialog
           tenantSlug={tenantSlug}
@@ -72,8 +69,8 @@ export default async function OrgLicensesPage({
       </div>
       {licenses.length === 0 ? (
         <div className="rounded-2xl border border-border bg-card px-6 py-8 text-center text-sm text-muted-foreground">
-          No licenses yet. Create one — it activates once we have confirmed its value
-          and received your payment.
+          No contracts yet. Create one. We confirm its value and send you a proforma invoice; it
+          activates when your payment arrives.
         </div>
       ) : (
         <div className="rounded-2xl border border-border bg-card p-5">
@@ -88,6 +85,14 @@ export default async function OrgLicensesPage({
             </TableHeader>
             <TableBody>
               {licenses.map((l) => {
+                const state = contractState(
+                  {
+                    ...l,
+                    settledMinor: settledMinor(l.payments),
+                    dueAt: l.proformas[0]?.dueAt ?? null,
+                  },
+                  now,
+                );
                 const consumed = l.consumptions.reduce((s, c) => s + c.amountMinor, 0n);
                 return (
                   <TableRow key={l.id}>
@@ -112,13 +117,11 @@ export default async function OrgLicensesPage({
                     </TableCell>
                     <TableCell className="text-sm">
                       {l.kind === "CREDIT_POOL"
-                        ? `${formatMoney(poolBalanceMinor(licenseFundsMinor(l), consumed))} left of ${formatMoney(licenseFundsMinor(l))} received`
+                        ? `${formatMoney(poolBalanceMinor(licenseFundsMinor(l), consumed))} left of ${formatMoney(licenseFundsMinor(l))} paid`
                         : `${l.seatsAssigned.length} / ${l.seats} seats`}
                     </TableCell>
                     <TableCell>
-                      <Pill tone={LICENSE_STATUS_TONE[l.status] ?? "neutral"}>
-                        {l.status.toLowerCase()}
-                      </Pill>
+                      <Pill tone={state.tone}>{state.label}</Pill>
                     </TableCell>
                   </TableRow>
                 );

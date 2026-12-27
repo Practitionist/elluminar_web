@@ -100,7 +100,7 @@ signs up through the real endpoints and acts through server actions, and the clo
 daily job and a sweep called through their routes. `tests/integration/support/journey.ts` holds these tools,
 and `checkBooks`, which compares the ledger, the payments, the invoices and credit notes, and the mentor fees.
 
-- **A college**: the contract is paid in two parts; 25 lines of a roster with wrong, repeated and look-alike
+- **A college**: it gets a proforma, a corrected one, and an invoice for each of two payments, the second with income tax deducted; 25 lines of a roster with wrong, repeated and look-alike
   addresses; people accept, decline or never answer; ten projects with kickoffs, one missed by the mentor and
   one by the student; reviews, passes, fails and two appeals; someone leaves; the licence ends. At five moments
   the administrators' file and page are compared with what happened, and neither may show a fail, an appeal, a mark or a time.
@@ -170,6 +170,10 @@ session or a user to the local database; nothing else is written by hand.
   the invoice or the credit note; GST cannot be half switched on; an order priced before the switch is not
   invoiced; numbers restart each financial year without gaps, also under concurrency; only the buyer, or the
   buying organisation's owners and admins, can open one; staff are told near the registration limit.
+- **Billing a college** (`contract-billing.test.ts`): a proforma is final, has one open version also when two people issue at
+  once, and is read by staff and the college's owner and admins only; emails go once and never by themselves; nobody gets
+  in before the contract starts; an early start needs a date, is reminded of and still takes its money after it ended; deducted
+  tax is never cash; a payment waits for the state once we are registered for GST.
 - **Disputes and payouts** (`disputes.test.ts`): events that repeat, come late or come first; the hold on
   refunds and payouts; a loss reversed once, also after the seller was paid; a refund asked for, unsent or
   already sent when the dispute arrives; partial, unknown, subscription and licence payments; what staff can

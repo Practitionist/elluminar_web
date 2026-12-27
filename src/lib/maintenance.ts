@@ -9,6 +9,7 @@ import { remindAboutGstLimit } from "@/lib/commerce/turnover";
 import { issueMissingProjectCredentials } from "@/lib/credentials/retry";
 import { db } from "@/lib/db";
 import { purgeOutbox } from "@/lib/email/outbox";
+import { remindAboutContractPayments } from "@/lib/enterprise/contract-payments";
 import { endLicensedAccess } from "@/lib/enterprise/licensed-access";
 import { revokeLapsedSubscriptionAccess } from "@/lib/learning/access-grants";
 import { remindAboutDueDates } from "@/lib/learning/due-date-reminders";
@@ -148,6 +149,11 @@ const STEPS: Record<string, Step> = {
   /** Yearly sales against the turnover at which GST registration is due. */
   async gstLimit(now) {
     return remindAboutGstLimit(now);
+  },
+
+  /** Contracts of colleges and companies whose payment is due soon or late: staff are reminded. */
+  async contractPayments(now) {
+    return remindAboutContractPayments(now);
   },
 
   /** Projects in progress without a mentor: staff are reminded, and the refund option is announced. */

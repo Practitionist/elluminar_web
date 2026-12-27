@@ -187,7 +187,7 @@ export async function ledgerAccountBalances(
 }
 
 /**
- * Gapless numbering: the one source of invoice (`INV`) and credit note (`CN`) numbers. The row for a
+ * Gapless numbering: the one source of invoice (`INV`), credit note (`CN`) and proforma (`PRO`) numbers. The row for a
  * series and financial year is created or incremented in one statement and stays locked until `tx`
  * ends, so a rolled-back document gives its number back and two at once cannot share one.
  */

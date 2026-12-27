@@ -298,6 +298,7 @@ describe("licences and seats", () => {
   it("a draft licence is activated by paying the value staff confirmed", async () => {
     const { tenant, admin } = await enterprise();
     const l = await licence(tenant.id, { status: "DRAFT", confirmedValueMinor: 100_000n });
+    await db.organization.update({ where: { id: tenant.id }, data: { stateCode: "27" } });
     actAs(admin);
     const result = await recordLicensePayment({
       licenseId: l.id,

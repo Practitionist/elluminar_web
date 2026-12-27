@@ -59,6 +59,7 @@ const INDEX_COLUMNS: Record<string, string[]> = {
     "interval",
     "mentor_level",
   ],
+  proformas_one_open_per_license_key: ["org_license_id"],
   project_instances_one_per_order_item_key: ["order_item_id"],
   project_instances_one_per_program_project_key: ["program_enrollment_id", "project_id"],
   project_reviews_one_original_verdict_key: ["project_instance_id", "kind"],

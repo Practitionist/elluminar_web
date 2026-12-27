@@ -365,7 +365,7 @@ const sum = (amounts: bigint[]) => amounts.reduce((total, amount) => total + amo
  * Everything about money that must be true at any moment:
  *  - every ledger transaction balances;
  *  - the cash account holds what was captured less what was refunded;
- *  - every captured payment has one invoice of its amount, every refund one credit note of its amount;
+ *  - every captured payment has one invoice of its amount and the tax deducted from it, every refund one credit note of its amount;
  *  - every completed mentor review has one fee, of the agreed amount, and nothing else has one.
  */
 export async function checkBooks(when: string) {
@@ -396,7 +396,7 @@ export async function checkBooks(when: string) {
   expect(
     pairs(invoices.filter((i) => i.kind !== "CREDIT_NOTE").map((i) => [i.paymentId, i.totalMinor])),
     `${when}: an invoice for each payment`,
-  ).toEqual(pairs(payments.map((p) => [p.id, p.amountMinor])));
+  ).toEqual(pairs(payments.map((p) => [p.id, p.amountMinor + p.taxDeductedMinor])));
   expect(
     pairs(invoices.filter((i) => i.kind === "CREDIT_NOTE").map((i) => [i.refundId, i.totalMinor])),
     `${when}: a credit note for each refund`,

@@ -4,13 +4,16 @@ import type { Prisma } from "@/generated/prisma/client";
 
 type Tx = Prisma.TransactionClient;
 
-/** Money actually received for a licence. */
-export async function capturedLicensePaymentsMinor(tx: Tx, orgLicenseId: string): Promise<bigint> {
+/**
+ * How much of a contract is settled: the money received, and the income tax the buyer deducted from it and
+ * pays to the government for us.
+ */
+export async function settledOnLicenseMinor(tx: Tx, orgLicenseId: string): Promise<bigint> {
   const sum = await tx.payment.aggregate({
     where: { orgLicenseId, status: "CAPTURED" },
-    _sum: { amountMinor: true },
+    _sum: { amountMinor: true, taxDeductedMinor: true },
   });
-  return sum._sum.amountMinor ?? 0n;
+  return (sum._sum.amountMinor ?? 0n) + (sum._sum.taxDeductedMinor ?? 0n);
 }
 
 /**
@@ -24,7 +27,7 @@ export async function activateLicenseIfPaid(tx: Tx, orgLicenseId: string): Promi
     select: { status: true, confirmedValueMinor: true },
   });
   if (license.status !== "DRAFT" || license.confirmedValueMinor == null) return false;
-  if ((await capturedLicensePaymentsMinor(tx, orgLicenseId)) < license.confirmedValueMinor) {
+  if ((await settledOnLicenseMinor(tx, orgLicenseId)) < license.confirmedValueMinor) {
     return false;
   }
   const activated = await tx.orgLicense.updateMany({

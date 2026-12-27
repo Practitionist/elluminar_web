@@ -48,6 +48,11 @@ rules; a change here needs one that fails without it.
 16. A FAILED refund is owed until `failureClosedAt`. Another attempt is a new row made only by `nextAttempt` in
     `refunds.ts`, which keeps the amount, reason and moment of asking. Never set a refund FAILED except through
     `failRefund` or where the same transaction closes it or announces it.
+17. A proforma is not an invoice: it comes only from `proformas.ts`, posts nothing and is never counted as a sale. It is final
+    once issued; a correction is a new version. Its date is the contract's only due date, so a contract that started before it
+    was paid never loses its open proforma ([ADR 0025](../../../docs/decisions/0025-billing-a-college.md)).
+18. What settles a contract is `amountMinor` plus `taxDeductedMinor` of its payments (`settledMinor`). Only `amountMinor` is
+    money received; the tax goes to `TAX_DEDUCTED`, never to `GATEWAY_CLEARING`.
 
 ## Lock order
 

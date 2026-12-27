@@ -1,3 +1,4 @@
+import { issueProforma } from "@/lib/commerce/proformas";
 import { db } from "@/lib/db";
 import { runTerms } from "@/lib/learning/review-rounds";
 
@@ -88,6 +89,45 @@ export async function unregisterSupplier() {
     where: { id: 1 },
     data: { gstRegistered: false, sellerGstin: null, sellerStateCode: null, sellerSacCode: null },
   });
+}
+
+/** An invented account to pay into, as staff would enter it. */
+export const TEST_BANK = {
+  bankAccountName: "Test Supplier",
+  bankName: "Test Bank",
+  bankAccountNumber: "000000000000",
+  bankIfsc: "TEST0000000",
+} as const;
+
+/**
+ * A contract that staff can start before it is paid: its value is confirmed, everything a proforma needs is on
+ * record, and the proforma is issued by the real code.
+ */
+export async function proformaFor(
+  licenseId: string,
+  opts: { valueMinor?: bigint; dueAt?: Date } = {},
+) {
+  const license = await db.orgLicense.update({
+    where: { id: licenseId },
+    data: { confirmedValueMinor: opts.valueMinor ?? 100_000n },
+  });
+  await db.organization.update({
+    where: { id: license.organizationId },
+    data: {
+      legalName: "Test Buyer Trust",
+      billingAddress: "2 Buyer Road, Test City 000000",
+      stateCode: "27",
+      billingEmail: "accounts@buyer.test",
+    },
+  });
+  await db.platformSettings.update({ where: { id: 1 }, data: TEST_BANK });
+  return db.$transaction((tx) =>
+    issueProforma(tx, {
+      licenseId,
+      dueAt: opts.dueAt ?? new Date(Date.now() + 10 * 86_400_000),
+      replacesId: null,
+    }),
+  );
 }
 
 export type TestUser = { id: string; email: string; name: string; role: PlatformRole };

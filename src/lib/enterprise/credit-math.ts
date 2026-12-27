@@ -21,22 +21,26 @@ export function computeConsumptionEconomics(input: {
 }
 
 /**
- * What a pool may spend in total: the payments captured for it, plus an allowance staff set on
+ * What a pool may spend in total: the payments settled for it, plus an allowance staff set on
  * purpose. The contract value is only a promise and never spendable.
  */
 export function poolFundsMinor(capturedMinor: bigint, allowanceMinor: bigint): bigint {
   return capturedMinor + allowanceMinor;
 }
 
+/** What captured payments settle: the money received and the income tax deducted from it (TDS). */
+export function settledMinor(
+  payments: Array<{ amountMinor: bigint; taxDeductedMinor: bigint }>,
+): bigint {
+  return payments.reduce((sum, p) => sum + p.amountMinor + p.taxDeductedMinor, 0n);
+}
+
 /** `poolFundsMinor` for a licence loaded with its captured payments. */
 export function licenseFundsMinor(license: {
   creditAllowanceMinor: bigint;
-  payments: Array<{ amountMinor: bigint }>;
+  payments: Array<{ amountMinor: bigint; taxDeductedMinor: bigint }>;
 }): bigint {
-  return poolFundsMinor(
-    license.payments.reduce((sum, p) => sum + p.amountMinor, 0n),
-    license.creditAllowanceMinor,
-  );
+  return poolFundsMinor(settledMinor(license.payments), license.creditAllowanceMinor);
 }
 
 /** Remaining pool balance; never below zero for display purposes. */

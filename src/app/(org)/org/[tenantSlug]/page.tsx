@@ -32,7 +32,7 @@ export default async function OrgOverviewPage({
             where: { status: { in: ["INVITED", "ACTIVATED"] } },
           },
           consumptions: { select: { amountMinor: true } },
-          payments: { where: { status: "CAPTURED" }, select: { amountMinor: true } },
+          payments: { where: { status: "CAPTURED" }, select: { amountMinor: true, taxDeductedMinor: true } },
         },
       }),
       db.membership.count({ where: { organizationId: tenant.id, status: "ACTIVE" } }),
@@ -66,7 +66,7 @@ export default async function OrgOverviewPage({
     tone: PillTone;
   }[] = [
     {
-      label: "Active licenses",
+      label: "Active contracts",
       value: String(licenses.length),
       icon: "licenses",
       tone: "primary",
@@ -120,7 +120,7 @@ export default async function OrgOverviewPage({
       <div className="rounded-2xl border border-border bg-card p-6">
         <div className="text-sm font-extrabold">Getting started</div>
         <p className="mt-2 text-sm text-muted-foreground">
-          1. Create a license (seats or credit pool) · 2. Import your{" "}
+          1. Ask for a contract (seats or credit pool) · 2. Import your{" "}
           {labels.members.toLowerCase()} roster · 3. Build a program and enroll a
           cohort · 4. Track completion in Reports.
         </p>

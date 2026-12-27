@@ -18,6 +18,7 @@ const PROTECTED_PREFIXES = [
   "/billing",
   "/onboarding",
   "/invoices",
+  "/proformas",
 ];
 
 export default function proxy(request: NextRequest) {
@@ -60,6 +61,7 @@ export const config = {
     "/billing/:path*",
     "/onboarding/:path*",
     "/invoices/:path*",
+    "/proformas/:path*",
     "/learn",
     "/studio",
     "/mentor",

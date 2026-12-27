@@ -13,6 +13,13 @@ export type InvoiceDocumentData = Prisma.InvoiceGetPayload<{
   include: typeof invoiceDocumentInclude;
 }>;
 
+/** Organizations whose papers this person may read: an owner or admin, while it is not switched off. */
+export const managedBy = (userId: string) =>
+  ({
+    status: { notIn: ["SUSPENDED", "CLOSED"] },
+    memberships: { some: { userId, status: "ACTIVE", role: { in: ["OWNER", "ADMIN"] } } },
+  }) satisfies Prisma.OrganizationWhereInput;
+
 /**
  * An invoice or credit note, if this person may read it: the buyer, or an owner or admin of the
  * organization that bought. Anyone else gets null, the same as for an id that does not exist.
@@ -21,10 +28,7 @@ export function findReadableInvoice(
   invoiceId: string,
   userId: string,
 ): Promise<InvoiceDocumentData | null> {
-  const managedByReader = {
-    status: { notIn: ["SUSPENDED", "CLOSED"] },
-    memberships: { some: { userId, status: "ACTIVE", role: { in: ["OWNER", "ADMIN"] } } },
-  } satisfies Prisma.OrganizationWhereInput;
+  const managedByReader = managedBy(userId);
   return db.invoice.findFirst({
     where: {
       id: invoiceId,

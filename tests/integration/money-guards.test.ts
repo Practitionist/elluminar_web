@@ -23,6 +23,7 @@ import {
   createLedgerAccount,
   createTenant,
   createUser,
+  proformaFor,
   setCartToCourses,
   TEST_SETTINGS,
   type TestUser,
@@ -509,6 +510,7 @@ describe("contract money", () => {
 
   it("the reason for activating early stays on the licence, not in the audit log", async () => {
     const { license } = await draft();
+    await proformaFor(license.id);
     const activated = await activateLicense({
       licenseId: license.id,
       reason: "Agreed with the buyer by phone.",

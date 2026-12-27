@@ -1,4 +1,6 @@
-import { Pill, type PillTone } from "@/components/shared";
+import Link from "next/link";
+
+import { Pill } from "@/components/shared";
 import {
   Table,
   TableBody,
@@ -9,19 +11,12 @@ import {
 } from "@/components/ui/table";
 import { requirePlatformAdmin } from "@/lib/auth/session";
 import { db } from "@/lib/db";
+import { contractState } from "@/lib/enterprise/contract-state";
+import { settledMinor } from "@/lib/enterprise/credit-math";
 import { formatIstDate } from "@/lib/ist";
 import { formatMoney } from "@/lib/money";
 
-import { LicenseAdminButtons } from "./license-admin-buttons";
-
-export const metadata = { title: "Organisation licenses" };
-
-const LICENSE_STATUS_TONE: Record<string, PillTone> = {
-  DRAFT: "distinction",
-  ACTIVE: "success",
-  EXPIRED: "destructive",
-  CANCELLED: "destructive",
-};
+export const metadata = { title: "Contracts" };
 
 export default async function AdminLicensesPage() {
   await requirePlatformAdmin();
@@ -30,7 +25,11 @@ export default async function AdminLicensesPage() {
     include: {
       organization: { select: { displayName: true, slug: true, type: true } },
       program: { select: { title: true } },
-      payments: { where: { status: "CAPTURED" }, select: { amountMinor: true } },
+      payments: {
+        where: { status: "CAPTURED" },
+        select: { amountMinor: true, taxDeductedMinor: true },
+      },
+      proformas: { where: { cancelledAt: null }, select: { dueAt: true } },
     },
   });
 
@@ -41,12 +40,12 @@ export default async function AdminLicensesPage() {
     <div className="space-y-6">
       <div>
         <h1 className="font-display text-2xl font-medium tracking-tight sm:text-3xl">
-          Organisation licenses
+          Contracts
         </h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          Confirm what a contract is worth, then record its payments: a draft
-          activates once the confirmed value is paid. Licenses ending within 60
-          days are flagged for renewal.
+          Open a contract to agree its value, issue a proforma and record its
+          payments. Students can start once it is paid, or earlier if you say so.
+          Contracts ending within 60 days are flagged for renewal.
         </p>
       </div>
       <div className="overflow-x-auto rounded-2xl border border-border">
@@ -69,7 +68,7 @@ export default async function AdminLicensesPage() {
                 Status
               </TableHead>
               <TableHead className="text-right text-xs font-bold uppercase text-muted-foreground">
-                Actions
+                Contract
               </TableHead>
             </TableRow>
           </TableHeader>
@@ -77,12 +76,16 @@ export default async function AdminLicensesPage() {
             {licenses.length === 0 ? (
               <TableRow>
                 <TableCell colSpan={6} className="text-center text-muted-foreground">
-                  No licenses yet.
+                  No contracts yet.
                 </TableCell>
               </TableRow>
             ) : (
               licenses.map((l) => {
-                const paid = l.payments.reduce((s, p) => s + p.amountMinor, 0n);
+                const paid = settledMinor(l.payments);
+                const state = contractState(
+                  { ...l, settledMinor: paid, dueAt: l.proformas[0]?.dueAt ?? null },
+                  now,
+                );
                 const renewalDue = l.status === "ACTIVE" && l.endsAt < soon;
                 return (
                   <TableRow key={l.id} className="border-t border-border">
@@ -129,9 +132,7 @@ export default async function AdminLicensesPage() {
                       )}
                     </TableCell>
                     <TableCell>
-                      <Pill tone={LICENSE_STATUS_TONE[l.status] ?? "neutral"}>
-                        {l.status.toLowerCase()}
-                      </Pill>
+                      <Pill tone={state.tone}>{state.label}</Pill>
                       {[l.activationOverrideReason, l.notes].map((text, i) =>
                         text ? (
                           <p
@@ -144,17 +145,12 @@ export default async function AdminLicensesPage() {
                       )}
                     </TableCell>
                     <TableCell className="text-right">
-                      <LicenseAdminButtons
-                        licenseId={l.id}
-                        status={l.status}
-                        isPool={l.kind === "CREDIT_POOL"}
-                        valueRupees={
-                          (l.confirmedValueMinor ?? l.contractValueMinor) != null
-                            ? Number(l.confirmedValueMinor ?? l.contractValueMinor) / 100
-                            : undefined
-                        }
-                        allowanceRupees={Number(l.creditAllowanceMinor) / 100}
-                      />
+                      <Link
+                        href={`/admin/licenses/${l.id}`}
+                        className="text-sm font-semibold text-primary hover:underline"
+                      >
+                        Open
+                      </Link>
                     </TableCell>
                   </TableRow>
                 );

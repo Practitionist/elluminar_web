@@ -47,6 +47,8 @@ export async function issueInvoice(
       gstin: string | null;
       stateCode: string | null;
     };
+    /** The buyer's own purchase-order number. */
+    purchaseOrderRef?: string | null;
     lines: InvoiceLineInput[];
   },
 ): Promise<InvoiceOutcome> {
@@ -103,6 +105,7 @@ export async function issueInvoice(
       buyerAddress: input.buyer.address,
       // A tax number belongs on a tax document only.
       buyerGstin: gst ? input.buyer.gstin : null,
+      purchaseOrderRef: input.purchaseOrderRef,
       placeOfSupplyStateCode,
       ...invoiceTotals(amounts),
       lines: { create: amounts.lines },
@@ -166,6 +169,7 @@ export async function issueCreditNote(
       buyerName: original.buyerName,
       buyerAddress: original.buyerAddress,
       buyerGstin: original.buyerGstin,
+      purchaseOrderRef: original.purchaseOrderRef,
       placeOfSupplyStateCode,
       ...invoiceTotals(amounts),
       lines: { create: amounts.lines },

@@ -7,6 +7,7 @@ vi.hoisted(() => {
 
 import { updateProfile } from "@/actions/account";
 import { decideAppeal, requestAppeal } from "@/actions/appeals";
+import { saveBankDetails, saveBillingDetails, savePurchaseOrder } from "@/actions/billing";
 import { adminCreateEnterpriseTenant } from "@/actions/enterprise-tenant";
 import { recordKickoffOutcome, setKickoffLink } from "@/actions/kickoff";
 import { markLessonProgress } from "@/actions/learning";
@@ -20,6 +21,7 @@ import {
   upsertProgramCohort,
 } from "@/actions/program";
 import { submitMilestone } from "@/actions/project-work";
+import { issueContractProforma, sendContractProforma } from "@/actions/proforma";
 import { requestReport } from "@/actions/reports";
 import { importRoster, revokeSeat } from "@/actions/roster";
 import { acceptInvitation, declineInvitation } from "@/actions/tenant";
@@ -31,6 +33,8 @@ import OverviewPage from "@/app/(org)/org/[tenantSlug]/page";
 import ReportsPage from "@/app/(org)/org/[tenantSlug]/reports/page";
 import RosterPage from "@/app/(org)/org/[tenantSlug]/roster/page";
 import JoinKickoffPage from "@/app/join/kickoff/[id]/page";
+import ProformaPage from "@/app/proformas/[proformaId]/page";
+import { formatInvoiceNumber, indianFinancialYear } from "@/lib/commerce/invoice-number";
 import { ORGANIZATION_NOTICE, ORGANIZATION_NOTICE_KEY } from "@/lib/consent/organization-notice";
 import { db } from "@/lib/db";
 import { activityLabel, type ProjectResult } from "@/lib/enterprise/organization-view";
@@ -164,12 +168,77 @@ it("a college, from the contract to the end of its licence", { timeout: JOURNEY_
     confirmLicenseValue({ licenseId, valueRupees: 50_000 }),
   );
   expect(confirmed.activated).toBe(false);
-  const pay = (amountRupees: number, reference: string) => () =>
-    recordLicensePayment({ licenseId, amountRupees, reference });
+
+  // The college cannot pay without a paper to pay against. Nothing on it is guessed.
+  const payBy = dayAt(20, 23, 59);
+  const issue = (replacesId: string | null) => () => issueContractProforma({ licenseId, dueAt: payBy, replacesId });
+  expect(await isRefused(staff, "a proforma without our bank account", issue(null))).toContain("bank details are not set");
+  await does(staff, "enter our bank account", () =>
+    saveBankDetails({
+      bankAccountName: "Test Supplier",
+      bankName: "Test Bank, Test City",
+      bankAccountNumber: "000000000000",
+      bankIfsc: "TEST0000000",
+    }),
+  );
+  expect(await isRefused(staff, "a proforma to nobody in particular", issue(null))).toContain("legal name and address");
+  await does(admin, "enter the college's billing details", () =>
+    saveBillingDetails({
+      tenantSlug: SLUG,
+      legalName: "Riverside Education Trust",
+      billingAddress: "2 College Road\nRiverside 000000",
+      stateCode: "27",
+      gstin: "",
+      billingEmail: `accounts${AT}`,
+    }),
+  );
+  const first = await does(staff, "issue the proforma", issue(null));
+  await does(admin, "add the college's order number", () =>
+    savePurchaseOrder({ tenantSlug: SLUG, licenseId, purchaseOrderRef: "RET/26/118" }),
+  );
+  const second = await does(staff, "issue it again with the order number", issue(first.proformaId));
+  const proNumber = (n: number) => formatInvoiceNumber("PRO", indianFinancialYear(new Date()), n);
+  expect([first.number, second.number]).toEqual([proNumber(1), proNumber(2)]);
+  await does(staff, "email it", () => sendContractProforma({ proformaId: second.proformaId }));
+  expect(mailTo(`accounts${AT}`).map((m) => m.subject)).toEqual([
+    `Proforma invoice ${second.number} from Test Supplier`,
+  ]);
+  const paper = async (proformaId: string) =>
+    textOf(await renderPage(ProformaPage({ params: Promise.resolve({ proformaId }) })));
+  actAs(admin);
+  const proforma = await paper(second.proformaId);
+  for (const line of [
+    "Not a tax invoice. No payment has been received.",
+    "Riverside Education Trust",
+    "RET/26/118",
+    "Programme “Backend Foundations” for 25 students",
+    "₹50,000",
+    "000000000000",
+  ]) {
+    expect(proforma).toContain(line);
+  }
+  expect(await paper(first.proformaId)).toContain(`replaced by ${second.number}`);
+  // Asking for money is no sale, and opens nothing.
+  expect(await db.invoice.count()).toBe(0);
+  expect(await db.ledgerTransaction.count()).toBe(0);
+  expect(await isRefused(admin, "a roster on the strength of a proforma", importIt)).toContain("isn't active yet");
+
+  const pay = (amountRupees: number, reference: string, taxDeductedRupees = 0) => () =>
+    recordLicensePayment({ licenseId, amountRupees, taxDeductedRupees, reference });
   expect((await does(staff, "record a part payment", pay(20_000, "UTR-0001"))).activated).toBe(false);
   expect(await isRefused(staff, "the same transfer twice", pay(20_000, "UTR-0001"))).toContain("already been recorded");
-  expect((await does(staff, "record the rest", pay(30_000, "UTR-0002"))).activated).toBe(true);
-  expect(await checkBooks("the contract is paid")).toEqual({ captured: 5_000_000n, refunded: 0n, fees: 0 });
+  // The college keeps back 3,000 as income tax and transfers the rest.
+  expect((await does(staff, "record the rest", pay(27_000, "UTR-0002", 3_000))).activated).toBe(true);
+  expect(await checkBooks("the contract is paid")).toEqual({ captured: 4_700_000n, refunded: 0n, fees: 0 });
+  expect(await db.invoice.findMany({ orderBy: { number: "asc" } })).toMatchObject(
+    [2_000_000n, 3_000_000n].map((totalMinor) => ({
+      kind: "INVOICE",
+      totalMinor,
+      buyerName: "Riverside Education Trust",
+      buyerAddress: "2 College Road\nRiverside 000000\nMaharashtra",
+      purchaseOrderRef: "RET/26/118",
+    })),
+  );
 
   actAs(admin);
   const licencePage = textOf(
@@ -560,7 +629,7 @@ it("a college, from the contract to the end of its licence", { timeout: JOURNEY_
 
   // Two for each of the eight who were marked, one more for the appeal, one each for the two who stopped.
   expect(await checkBooks("the licence has ended")).toEqual({
-    captured: 5_000_000n,
+    captured: 4_700_000n,
     refunded: 0n,
     fees: 19,
   });

@@ -277,6 +277,10 @@ model Organization {
   /// GST state code (two digits) of the organization, used as the buyer state on contract invoices.
   stateCode     String?     @map("state_code")
   supportEmail  String?     @map("support_email")
+  /// How a college or company is named and addressed on its documents, and where its bills go. Set by its owner or by staff.
+  legalName      String?    @map("legal_name")
+  billingAddress String?    @map("billing_address") @db.Text
+  billingEmail   String?    @map("billing_email")
   /// Per-organization override; null means the platform default in PlatformSettings.
   commissionBps Int?        @map("commission_bps")
   creatorPlan   CreatorPlan @default(STANDARD) @map("creator_plan")
@@ -315,6 +319,7 @@ model Organization {
   programCohorts       ProgramCohort[]
   programEnrollments   ProgramEnrollment[]
   orgLicenses          OrgLicense[]
+  proformas            Proforma[]
   licenseScopeItems    LicenseScopeItem[]
   licenseSeats         LicenseSeat[]
   licenseConsumptions  LicenseConsumption[]
@@ -1880,6 +1885,9 @@ model Payment {
   providerPaymentRef String?             @map("provider_payment_ref")
   method             PaymentMethod?
   amountMinor        BigInt              @map("amount_minor")
+  /// Income tax a college or company kept back from this payment and pays to the government for us (TDS). It settles the
+  /// contract and is on the invoice, but it is not money received: amountMinor is. Contract payments only (SQL CHECK).
+  taxDeductedMinor   BigInt              @default(0) @map("tax_deducted_minor")
   currency           String              @default("INR")
   status             PaymentStatus       @default(CREATED)
   failureCode        String?             @map("failure_code")
@@ -2277,6 +2285,7 @@ model Invoice {
   buyerName              String          @map("buyer_name")
   buyerAddress           String?         @map("buyer_address") @db.Text
   buyerGstin             String?         @map("buyer_gstin")
+  purchaseOrderRef       String?         @map("purchase_order_ref")
   placeOfSupplyStateCode String?         @map("place_of_supply_state_code")
   sacCode                String?         @map("sac_code")
   taxableMinor           BigInt          @map("taxable_minor")
@@ -2344,6 +2353,55 @@ model InvoiceSeries {
   @@map("invoice_series")
 }
 
+/// A numbered request for payment of a contract, before it is paid. Not an invoice: it has its own numbers, posts nothing
+/// to the ledger and is no sale. Final once issued (trigger); a correction is a new version that replaces it.
+model Proforma {
+  id                String       @id @default(uuid(7)) @db.Uuid
+  organizationId    String       @map("organization_id") @db.Uuid
+  organization      Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  orgLicenseId      String       @map("org_license_id") @db.Uuid
+  orgLicense        OrgLicense   @relation(fields: [organizationId, orgLicenseId], references: [organizationId, id], onDelete: Restrict)
+  /// The version this one replaces.
+  replacesId        String?      @unique @map("replaces_id") @db.Uuid
+  replaces          Proforma?    @relation("ProformaVersions", fields: [replacesId], references: [id], onDelete: Restrict)
+  replacedBy        Proforma?    @relation("ProformaVersions")
+  number            String       @unique
+  issuedAt          DateTime     @map("issued_at") @db.Timestamptz(3)
+  dueAt             DateTime     @map("due_at") @db.Timestamptz(3)
+  currency          String       @default("INR")
+  sellerLegalName   String       @map("seller_legal_name")
+  sellerAddress     String       @map("seller_address") @db.Text
+  sellerCin         String       @map("seller_cin")
+  sellerEmail       String       @map("seller_email")
+  sellerPhone       String       @map("seller_phone")
+  sellerWebsite     String       @map("seller_website")
+  /// Null when the supplier is not registered for GST.
+  sellerGstin       String?      @map("seller_gstin")
+  bankAccountName   String       @map("bank_account_name")
+  bankName          String       @map("bank_name")
+  bankAccountNumber String       @map("bank_account_number")
+  bankIfsc          String       @map("bank_ifsc")
+  buyerName         String       @map("buyer_name")
+  buyerAddress      String       @map("buyer_address") @db.Text
+  buyerGstin        String?      @map("buyer_gstin")
+  purchaseOrderRef  String?      @map("purchase_order_ref")
+  description       String
+  /// The GST inside the total, and its rate. Both 0 without a supplier GSTIN (SQL CHECK).
+  taxRateBps        Int          @default(0) @map("tax_rate_bps")
+  taxMinor          BigInt       @default(0) @map("tax_minor")
+  totalMinor        BigInt       @map("total_minor")
+  /// Set once: cancelled, or replaced by a new version.
+  cancelledAt       DateTime?    @map("cancelled_at") @db.Timestamptz(3)
+  /// The last time it, or a reminder of it, was emailed to the billing contact.
+  sentAt            DateTime?    @map("sent_at") @db.Timestamptz(3)
+  remindedAt        DateTime?    @map("reminded_at") @db.Timestamptz(3)
+  createdAt         DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@unique([orgLicenseId], map: "proformas_one_open_per_license_key", where: raw("cancelled_at IS NULL"))
+  @@index([organizationId, orgLicenseId])
+  @@map("proformas")
+}
+
 //////////////////////////////////////////////////////////////// LEDGER (double-entry) ////////////////////////////////////////////////////////////////
 // Every money movement is one LedgerTransaction whose entries balance (Σ debit = Σ credit, same currency),
 // checked at COMMIT by a deferred constraint trigger. Transactions and entries are immutable: a correction
@@ -2385,7 +2443,8 @@ enum LedgerOwnerKind {
   USER
 }
 
-/// Chart of accounts. PLATFORM owns GATEWAY_CLEARING, PLATFORM_REVENUE, TAX_PAYABLE and REFUNDS_PAYABLE;
+/// Chart of accounts. PLATFORM owns GATEWAY_CLEARING, PLATFORM_REVENUE, TAX_PAYABLE, REFUNDS_PAYABLE
+/// and TAX_DEDUCTED (income tax buyers kept back for us, until it is credited);
 /// ORGANIZATION and MENTOR own EARNINGS_PAYABLE; USER owns CREDIT.
 enum LedgerAccountKind {
   GATEWAY_CLEARING
@@ -2394,6 +2453,7 @@ enum LedgerAccountKind {
   REFUNDS_PAYABLE
   EARNINGS_PAYABLE
   CREDIT
+  TAX_DEDUCTED
 }
 
 model LedgerTransaction {
@@ -2622,7 +2682,9 @@ model OrgLicense {
   /// What staff allow a credit pool to spend on top of captured payments.
   creditAllowanceMinor     BigInt        @default(0) @map("credit_allowance_minor")
   activatedAt              DateTime?     @map("activated_at") @db.Timestamptz(3)
-  /// Why staff activated the licence before it was paid.
+  /// The buyer's own purchase-order number, printed on its documents.
+  purchaseOrderRef         String?       @map("purchase_order_ref")
+  /// Why staff activated the licence before it was paid. Set on a contract that started early, and only on those.
   activationOverrideReason String?       @map("activation_override_reason")
   currency                 String        @default("INR")
   scopeAll                 Boolean       @default(false) @map("scope_all")
@@ -2638,6 +2700,7 @@ model OrgLicense {
   enrollmentGrants EnrollmentGrant[]
   projectInstances ProjectInstance[]
   invoices         Invoice[]
+  proformas        Proforma[]
 
   @@unique([organizationId, id])
   @@index([organizationId, status])
@@ -3422,6 +3485,11 @@ model PlatformSettings {
   sellerStateCode         String?  @map("seller_state_code")
   /// Service accounting code printed on a tax invoice.
   sellerSacCode           String?  @map("seller_sac_code")
+  /// The account a college or company pays into, printed on a proforma. All four or none (SQL CHECK); set by staff in the app.
+  bankAccountName         String?  @map("bank_account_name")
+  bankName                String?  @map("bank_name")
+  bankAccountNumber       String?  @map("bank_account_number")
+  bankIfsc                String?  @map("bank_ifsc")
   /// Yearly turnover at which GST registration becomes due. The default is the public legal figure, Rs 20 lakh.
   gstTurnoverLimitMinor   BigInt   @default(200000000) @map("gst_turnover_limit_minor")
   updatedAt               DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)

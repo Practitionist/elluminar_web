@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { organizationNameSchema } from "@/lib/names";
+import { gstinSchema, gstStateCodeSchema } from "@/lib/validation/gst";
 import { slugSchema } from "@/lib/validation/tenant";
 
 // ── Tenant creation ──────────────────────────────────────────────────
@@ -65,11 +66,77 @@ export const createLicenseSchema = z
     message: "End date must be after the start date.",
   });
 
-export const recordLicensePaymentSchema = z.object({
+export const recordLicensePaymentSchema = z
+  .object({
+    licenseId: z.uuid(),
+    /** What reached our account. Zero only for tax deducted from an earlier transfer. */
+    amountRupees: z.number().min(0).max(100_000_000),
+    /** Income tax the buyer kept back (TDS). */
+    taxDeductedRupees: z.number().min(0).max(100_000_000).default(0),
+    // Required: it is the idempotency key for the payment (unique per provider).
+    reference: z.string().trim().min(1).max(120),
+    /** Staff checked that more than the contract's value really arrived. */
+    acceptExcess: z.boolean().default(false),
+  })
+  .refine((v) => v.amountRupees + v.taxDeductedRupees >= 0.01, {
+    message: "Enter the amount received.",
+    path: ["amountRupees"],
+  });
+
+export const issueProformaSchema = z.object({
   licenseId: z.uuid(),
-  amountRupees: z.number().min(0.01).max(100_000_000),
-  // Required: it is the idempotency key for the payment (unique per provider).
-  reference: z.string().trim().min(1).max(120),
+  dueAt: z.coerce.date(),
+  /** The open proforma the page showed, which the new one replaces. */
+  replacesId: z.uuid().nullable(),
+});
+
+export const proformaIdSchema = z.object({ proformaId: z.uuid() });
+
+// ── Billing ──────────────────────────────────────────────────────────
+
+/** Trimmed, and an empty field means none. */
+const optionalText = (max: number) =>
+  z
+    .string()
+    .trim()
+    .max(max)
+    .transform((v) => v || null);
+
+export const billingDetailsSchema = z
+  .object({
+    tenantSlug: slugSchema,
+    legalName: z.string().trim().min(2, "Enter the legal name.").max(200),
+    billingAddress: z.string().trim().min(10, "Enter the full address.").max(500),
+    stateCode: gstStateCodeSchema,
+    gstin: z
+      .literal("")
+      .transform(() => null)
+      .or(gstinSchema),
+    billingEmail: z.email("Enter the billing contact's email."),
+  })
+  .refine((v) => !v.gstin || v.gstin.startsWith(v.stateCode), {
+    message: "This GSTIN belongs to another state.",
+    path: ["gstin"],
+  });
+
+export const purchaseOrderSchema = z.object({
+  tenantSlug: slugSchema,
+  licenseId: z.uuid(),
+  purchaseOrderRef: optionalText(60),
+});
+
+export const bankDetailsSchema = z.object({
+  bankAccountName: z.string().trim().min(2).max(200),
+  bankName: z.string().trim().min(2).max(200),
+  bankAccountNumber: z
+    .string()
+    .trim()
+    .regex(/^\d{6,18}$/, "Enter the account number, digits only."),
+  bankIfsc: z
+    .string()
+    .trim()
+    .toUpperCase()
+    .regex(/^[A-Z]{4}0[A-Z0-9]{6}$/, "Enter a valid 11-character IFSC."),
 });
 
 export const confirmLicenseValueSchema = z.object({
