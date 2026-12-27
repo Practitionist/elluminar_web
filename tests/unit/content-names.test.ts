@@ -6,6 +6,7 @@ import {
   joinNames,
   mayShowAuthor,
   mayShowInstructor,
+  namedNotice,
   type NamedMember,
 } from "@/lib/content-names";
 import { setCourseInstructorsSchema } from "@/lib/validation/course";
@@ -38,6 +39,27 @@ describe("whose name a public page may show", () => {
     expect(joinNames(["Asha"])).toBe("Asha");
     expect(joinNames(["Asha", "Ravi"])).toBe("Asha and Ravi");
     expect(joinNames(["Asha", "Ravi", "Meera"])).toBe("Asha, Ravi and Meera");
+  });
+});
+
+describe("what a named person reads", () => {
+  const notice = (published: boolean, shown: boolean, as: "instructor" | "author" = "instructor") =>
+    namedNotice({ as, studio: "Demo Academy", title: "Testing", published, shown });
+
+  it("says who, what, whether the name is shown, and how to object", () => {
+    const { title, body, actionUrl } = notice(true, false);
+    expect(title).toBe("Demo Academy named you as instructor of a course");
+    expect(body).toContain("Testing: The public page shows your name only if you agree");
+    expect(body).toContain("If you don't teach this course, ask the studio");
+    expect(body).toContain("/complaints");
+    expect(actionUrl).toBe("/account/consent");
+    expect(notice(true, false, "author").body).toContain("If you didn't write this project");
+  });
+
+  it("says that the name is shown only when it is", () => {
+    expect(notice(true, true).body).toContain("your name is now shown");
+    expect(notice(false, true).body).toContain("once it is published");
+    expect(notice(false, true).body).not.toContain("now shown");
   });
 });
 

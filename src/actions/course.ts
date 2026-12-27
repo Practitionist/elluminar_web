@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import { writeAudit } from "@/lib/audit";
 import { amountInputToMinor } from "@/lib/commerce/amounts";
 import { saveListPrice } from "@/lib/commerce/list-price";
-import { nameableWhere, NAMING_ROLES } from "@/lib/content-names";
+import { nameableWhere, NAMING_ROLES, notifyNamed } from "@/lib/content-names";
 import { db } from "@/lib/db";
 import { lessonBodyForType, videoAssetIdForLessonType } from "@/lib/learning/lesson-fields";
 import { findEmptyQuizLesson } from "@/lib/learning/quiz";
@@ -131,10 +131,10 @@ export const setCourseInstructors = studioActionClient(NAMING_ROLES)
     const organizationId = ctx.tenant.id;
     await db.$transaction(async (tx) => {
       // Two people saving at once take turns.
-      const owned = await tx.$queryRaw<Array<{ id: string }>>`
-        SELECT "id" FROM "courses"
+      const [course] = await tx.$queryRaw<Array<{ title: string; published: boolean }>>`
+        SELECT "title", "status" = 'PUBLISHED' AS "published" FROM "courses"
         WHERE "id" = ${courseId}::uuid AND "organization_id" = ${organizationId}::uuid FOR UPDATE`;
-      if (owned.length !== 1) throw new ActionError("Course not found.");
+      if (!course) throw new ActionError("Course not found.");
       const allowed = await tx.membership.count({
         where: { ...nameableWhere(organizationId), userId: { in: userIds } },
       });
@@ -160,6 +160,13 @@ export const setCourseInstructors = studioActionClient(NAMING_ROLES)
         entityType: "Course",
         entityId: courseId,
         changes: [{ field: "instructors", ...change }],
+      });
+      await notifyNamed(tx, {
+        userIds: userIds.filter((id) => !before.some((i) => i.userId === id)),
+        actorId: ctx.session.user.id,
+        as: "instructor",
+        studio: ctx.tenant.displayName,
+        ...course,
       });
     });
     revalidatePath(`/studio/${ctx.tenant.slug}/courses/${courseId}`);

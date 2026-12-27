@@ -130,3 +130,51 @@ export async function mayAgreeToNaming(userId: string): Promise<boolean> {
   });
   return count > 0;
 }
+
+/** What someone reads when a studio names them. `shown` is whether they had already agreed to it. */
+export function namedNotice(input: {
+  as: "instructor" | "author";
+  studio: string;
+  title: string;
+  published: boolean;
+  shown: boolean;
+}) {
+  const kind = input.as === "instructor" ? "course" : "project";
+  const visibility = !input.shown
+    ? "The public page shows your name only if you agree, in your account under Consent."
+    : input.published
+      ? "You agreed to this before, so your name is now shown on its public page. You can turn that off in your account under Consent."
+      : "You agreed to this before, so your name will be shown on its public page once it is published. You can turn that off in your account under Consent.";
+  const object =
+    input.as === "instructor" ? "If you don't teach this course" : "If you didn't write this project";
+  return {
+    category: "CONTENT" as const,
+    title: `${input.studio} named you as ${input.as} of a ${kind}`,
+    body: `${input.title}: ${visibility}\n${object}, ask the studio to take your name off, or write to us on the complaints page (/complaints).`,
+    actionUrl: "/account/consent",
+  };
+}
+
+/** Tells the people who were just named. Whoever named themselves knows already. */
+export async function notifyNamed(
+  tx: Prisma.TransactionClient,
+  input: {
+    userIds: string[];
+    actorId: string;
+    as: "instructor" | "author";
+    studio: string;
+    title: string;
+    published: boolean;
+  },
+) {
+  const { userIds, actorId, ...what } = input;
+  const told = userIds.filter((id) => id !== actorId);
+  if (told.length === 0) return;
+  const agreed = await consentedUserIds(told, PURPOSE, tx);
+  await tx.notification.createMany({
+    data: told.map((userId) => ({
+      userId,
+      ...namedNotice({ ...what, shown: agreed.has(userId) }),
+    })),
+  });
+}

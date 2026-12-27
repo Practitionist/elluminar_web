@@ -9,7 +9,7 @@ import { amountInputToMinor } from "@/lib/commerce/amounts";
 import { saveListPrice } from "@/lib/commerce/list-price";
 import { getGstRateBps } from "@/lib/commerce/pricing";
 import { PRICE_FLOOR_SELLER_MESSAGE, projectNetBlocker } from "@/lib/commerce/project-price-floor";
-import { nameableWhere, NAMING_ROLES } from "@/lib/content-names";
+import { nameableWhere, NAMING_ROLES, notifyNamed } from "@/lib/content-names";
 import { db } from "@/lib/db";
 import { licencesFacingMoreReviews } from "@/lib/enterprise/project-licences";
 import { projectGaps } from "@/lib/learning/project-content";
@@ -157,6 +157,14 @@ export const setProjectAuthor = studioActionClient(NAMING_ROLES)
         entityType: "Project",
         entityId: projectId,
         changes: [{ field: "authorId", before: project.authorId, after: userId }],
+      });
+      await notifyNamed(tx, {
+        userIds: userId ? [userId] : [],
+        actorId: ctx.session.user.id,
+        as: "author",
+        studio: ctx.tenant.displayName,
+        title: project.title,
+        published: project.status === "PUBLISHED",
       });
     });
     revalidatePath(`/studio/${ctx.tenant.slug}/projects/${projectId}`);

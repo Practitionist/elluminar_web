@@ -113,10 +113,11 @@ export async function hasConsent(input: {
 export async function consentedUserIds(
   userIds: string[],
   purpose: ConsentPurpose,
+  client: Client = db,
 ): Promise<Set<string>> {
   assertConsentScope(purpose, null);
   if (userIds.length === 0) return new Set();
-  const records = await db.consentRecord.findMany({
+  const records = await client.consentRecord.findMany({
     where: { purpose, userId: { in: userIds } },
     select: { userId: true, decision: true, recordedAt: true },
   });

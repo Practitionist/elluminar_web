@@ -3280,6 +3280,8 @@ enum NotificationCategory {
   LIVE
   DISCUSSION
   COMPLAINT
+  /// A person is named on a course or project.
+  CONTENT
 }
 
 /// A complaint from anyone, with or without an account, and what became of it. Holds personal data: the daily job

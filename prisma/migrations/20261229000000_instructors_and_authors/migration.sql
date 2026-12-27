@@ -4,6 +4,9 @@
 -- AlterEnum
 ALTER TYPE "ConsentPurpose" ADD VALUE 'CONTENT_NAME_PUBLIC';
 
+-- AlterEnum
+ALTER TYPE "NotificationCategory" ADD VALUE 'CONTENT';
+
 -- AlterTable
 ALTER TABLE "projects" ADD COLUMN     "author_id" UUID;
 

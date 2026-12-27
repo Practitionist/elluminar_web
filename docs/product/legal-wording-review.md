@@ -301,13 +301,14 @@ Compared with the code: the 14 days, the 30% rule, the kickoff, the half refund 
 
 ## Waiting for the owner's approval
 
-Not part of what was approved on 27 December 2026. The first two are what an instructor or author reads and agrees to; they are in the
-code and must be approved before release. The third is not on the page yet.
+Not part of what was approved on 27 December 2026. The first three are what an instructor or author reads; they
+are in the code and must be approved before release. The last is not on the page yet.
 
 | Where | Wording | Why |
 |---|---|---|
 | Account, Consent (`CONTENT_NAME_NOTICE`) | Show my name on the public pages of the courses I teach and the projects I wrote, for every studio I work with. Anyone can open these pages, and search engines can list them. Only my name is shown, never my email address or picture. A course stops showing my name when I leave its studio. A project I wrote keeps showing it, because I wrote it. I can turn this off at any time, and my name then disappears from all of these pages. | A name is personal data, so the person agrees first. |
 | Studio, course and project editors | Being named gives no access and no money. The public page shows a name only if that person agreed, under Account, Consent. | Being named is credit only. |
+| In-app notice to the person named (`namedNotice`), here for a course | [studio] named you as instructor of a course. [course]: The public page shows your name only if you agree, in your account under Consent. If you don't teach this course, ask the studio to take your name off, or write to us on the complaints page (/complaints). **If they had agreed:** You agreed to this before, so your name is now shown on its public page (before publishing: will be shown on its public page once it is published). You can turn that off in your account under Consent. | Nobody is named without knowing it. |
 | Privacy Policy, section 4, Public pages, to add at the start | The page of a course or project names the people who teach or wrote it only if they agreed, and they can take that back at any time in their account. It shows only their name. | The policy says which personal data is public. |
 
 ## Questions for the lawyer

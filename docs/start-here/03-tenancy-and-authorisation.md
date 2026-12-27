@@ -299,6 +299,9 @@ A public page shows a name only while that person agrees to it (`CONTENT_NAME_PU
 | Left the studio, or lost the teaching role | Hidden: they no longer teach it | Shown: they still wrote it |
 | Membership suspended, account banned or erased | Hidden | Hidden |
 
+Whoever is newly named gets one in-app notice (`notifyNamed`), unless they named themselves: which studio, which course or
+project, whether their name is shown, and how to object. A new order or an unchanged save sends nothing.
+
 The record stays in every case, so a name comes back if the reason ends. `tests/integration/content-names.test.ts` holds
 these cases.
 

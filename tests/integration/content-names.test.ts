@@ -243,6 +243,41 @@ describe("who may be named, and by whom", () => {
   });
 });
 
+describe("the notice to a named person", () => {
+  it("goes once to each person newly named, and not for a new order or no change", async () => {
+    const s = await studio();
+    const [first, second] = [await s.join(), await s.join()];
+    await agree(second);
+    const notices = (user: TestUser) =>
+      db.notification.findMany({ where: { userId: user.id, category: "CONTENT" }, orderBy: { id: "asc" } });
+
+    actAs(s.owner);
+    await s.teach(s.owner, first);
+    await s.teach(s.owner, first);
+    await s.teach(first, s.owner);
+    await s.teach(first, s.owner, second);
+    const [toFirst, ...more] = await notices(first);
+    expect(more).toEqual([]);
+    expect(toFirst!.title).toContain(s.tenant.displayName);
+    expect(toFirst!.body).toContain(s.course.title);
+    expect(toFirst!.body).toContain("only if you agree");
+    expect(toFirst!.actionUrl).toBe("/account/consent");
+    expect((await notices(second)).map((n) => n.body)).toEqual([
+      expect.stringContaining("your name is now shown"),
+    ]);
+
+    await s.wrote(first);
+    await s.wrote(first);
+    const all = await notices(first);
+    expect(all).toHaveLength(2);
+    expect(all[1]!.body).toContain(s.project.title);
+
+    await s.wrote(s.owner);
+    await s.wrote(null);
+    expect(await notices(s.owner)).toEqual([]);
+  });
+});
+
 describe("agreeing", () => {
   it("is for people who teach in a studio or are named", async () => {
     const outsider = await createUser();
