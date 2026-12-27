@@ -2,12 +2,14 @@ import "server-only";
 
 import { db } from "@/lib/db";
 import { issueProgramCredential } from "@/lib/credentials/issue";
+import { TAKEN_BACK_WHERE } from "@/lib/credentials/revoke";
 
 /**
  * Rolls program progress up from the fanned-out enrollments/runs.
  * A program completes when every REQUIRED item is complete:
  *   COURSE item  → the enrollment the program grants, with completedAt
  *   PROJECT item → a ProjectRun (program-attributed) with status PASSED
+ * Work whose certificate our staff took back counts for neither.
  * Completion issues the co-branded PROGRAM credential (idempotent).
  */
 export async function recomputeProgramProgress(programEnrollmentId: string) {
@@ -20,7 +22,7 @@ export async function recomputeProgramProgress(programEnrollmentId: string) {
         where: { revokedAt: null },
         select: { enrollment: { select: { courseId: true, completedAt: true } } },
       },
-      projectRuns: { select: { projectId: true, status: true } },
+      projectRuns: { select: { id: true, projectId: true, status: true } },
     },
   });
   if (!pe || pe.status === "DROPPED") return null;
@@ -28,14 +30,20 @@ export async function recomputeProgramProgress(programEnrollmentId: string) {
   const required = pe.programGroup.program.items.filter((i) => i.required);
   if (required.length === 0) return null;
 
+  const takenBack = await db.credential.findMany({
+    where: { userId: pe.userId, ...TAKEN_BACK_WHERE },
+    select: { courseId: true, projectRunId: true },
+  });
   const completedCourseIds = new Set(
     pe.enrollmentGrants
       .map((g) => g.enrollment)
-      .filter((e) => e.completedAt)
+      .filter((e) => e.completedAt && !takenBack.some((c) => c.courseId === e.courseId))
       .map((e) => e.courseId),
   );
   const passedProjectIds = new Set(
-    pe.projectRuns.filter((i) => i.status === "PASSED").map((i) => i.projectId),
+    pe.projectRuns
+      .filter((i) => i.status === "PASSED" && !takenBack.some((c) => c.projectRunId === i.id))
+      .map((i) => i.projectId),
   );
 
   const allDone = required.every((item) =>

@@ -177,8 +177,8 @@ async function afterChange(userId: string) {
   for (const { product } of reviews) refreshReviews(product);
 }
 
-/** False when the email could not go out. The block stands either way. */
-async function tell({ name, email }: Person, key: string, subject: string, lines: string[]): Promise<boolean> {
+/** Writes to a person about what staff decided. False when the email could not go out: the decision stands either way. */
+export async function tell({ name, email }: Person, key: string, subject: string, lines: string[]): Promise<boolean> {
   try {
     await sendEmail(
       {

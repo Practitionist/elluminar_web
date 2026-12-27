@@ -6,7 +6,7 @@ import type { Prisma } from "@/generated/prisma/client";
 import { consentedUserIds } from "@/lib/consent";
 import { db } from "@/lib/db";
 import { averageOf, NAMELESS, shortName, SOURCE_TEXT } from "@/lib/reviews/rules";
-import { type ReviewedProduct, shownReviewWhere } from "@/lib/reviews/standing";
+import { passedRunWhere, type ReviewedProduct, shownReviewWhere } from "@/lib/reviews/standing";
 
 /** The only reader of reviews for other people: what a page shows of one, and nothing else about its writer. */
 
@@ -66,7 +66,7 @@ export async function toPublicReviews(rows: Row[]): Promise<PublicReview[]> {
       ? []
       : db.projectRun.findMany({
           where: {
-            status: "PASSED",
+            ...passedRunWhere,
             OR: claims.map((r) => ({ userId: r.userId, projectId: r.product.id })),
           },
           select: { userId: true, projectId: true },

@@ -3,6 +3,7 @@ import "server-only";
 import type { Prisma } from "@/generated/prisma/client";
 import type { ProductReviewSource, ProjectRunSource } from "@/generated/prisma/enums";
 import { rolesWith } from "@/lib/auth/permissions";
+import { TAKEN_BACK_WHERE } from "@/lib/credentials/revoke";
 import { db } from "@/lib/db";
 import { currentVerdictWhere } from "@/lib/learning/verdict";
 import { COURSE_REVIEW_FROM_BPS } from "@/lib/reviews/rules";
@@ -202,9 +203,15 @@ export async function findProof(
   return null;
 }
 
+/** Runs that let a review say "passed". Staff took the certificate of none of them back. */
+export const passedRunWhere = {
+  status: "PASSED",
+  credentials: { none: TAKEN_BACK_WHERE },
+} satisfies Prisma.ProjectRunWhereInput;
+
 /** Whether this person passed this project, in any of their runs. */
 export async function hasPassed(client: Client, userId: string, projectId: string): Promise<boolean> {
-  return (await client.projectRun.count({ where: { userId, projectId, status: "PASSED" } })) > 0;
+  return (await client.projectRun.count({ where: { userId, projectId, ...passedRunWhere } })) > 0;
 }
 
 export type Standing =
