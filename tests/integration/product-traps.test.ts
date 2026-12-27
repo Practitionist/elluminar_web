@@ -54,7 +54,7 @@ async function pooledStudent() {
   const { tenant: college } = await createTenant({ type: "COLLEGE" });
   const student = await createUser();
   await db.membership.create({
-    data: { organizationId: college.id, userId: student.id, role: "MEMBER" },
+    data: { organizationId: college.id, userId: student.id, role: "ORG_STUDENT" },
   });
   const pool = await db.license.create({
     data: {
