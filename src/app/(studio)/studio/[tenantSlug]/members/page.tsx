@@ -13,7 +13,7 @@ export default async function StudioMembersPage({
 }) {
   const { tenantSlug } = await params;
   // Lists member emails and pending invitations — not for instructors.
-  const { tenant, membership } = await requireStudioTenant(tenantSlug, ["OWNER", "ADMIN"]);
+  const { tenant, membership } = await requireStudioTenant(tenantSlug, ["ORG_OWNER", "ORG_ADMIN"]);
 
   return (
     <div className="max-w-2xl space-y-6">

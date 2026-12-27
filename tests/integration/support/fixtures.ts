@@ -3,7 +3,7 @@ import { db } from "@/lib/db";
 
 import type { Prisma } from "@/generated/prisma/client";
 import type {
-  MemberRole,
+  OrganizationRole,
   OrgSideStatus,
   OrgStatus,
   OrgType,
@@ -161,7 +161,7 @@ export async function createTenant(
     type?: OrgType;
     status?: OrgStatus;
     sides?: { sellStatus?: OrgSideStatus; buyStatus?: OrgSideStatus };
-    ownerRole?: MemberRole;
+    ownerRole?: OrganizationRole;
   } = {},
 ) {
   const t = tag();
@@ -176,7 +176,7 @@ export async function createTenant(
     },
   });
   await db.membership.create({
-    data: { organizationId: tenant.id, userId: owner.id, role: opts.ownerRole ?? "OWNER" },
+    data: { organizationId: tenant.id, userId: owner.id, role: opts.ownerRole ?? "ORG_OWNER" },
   });
   return { tenant, owner };
 }

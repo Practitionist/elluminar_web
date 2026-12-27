@@ -5,7 +5,7 @@ import type { OrgSideStatus, OrgStatus, OrgType } from "@/generated/prisma/enums
  * projects) and a buying side (the org portal: contracts, rosters, programmes, credit), and staff
  * approve each on its own. `Organization.type` says only what it calls itself: never decide with it.
  *
- * Membership and org role say nothing about this. A college's OWNER is a legitimate member of a
+ * Membership and org role say nothing about this. A college's ORG_OWNER is a legitimate member of a
  * legitimate tenant, and would sail through a membership+role gate on `/studio/<their-slug>` and
  * start authoring marketplace courses. Hiding the surface in the sidebar (`lib/nav/surfaces.ts`) is
  * UX, not authorization. Keep the predicates pure and in one place so the route guard, the

@@ -167,8 +167,8 @@ describe("a proforma", () => {
     const member = await createUser();
     const admin = await createUser();
     for (const [user, role] of [
-      [member, "MEMBER"],
-      [admin, "ADMIN"],
+      [member, "ORG_STUDENT"],
+      [admin, "ORG_ADMIN"],
     ] as const) {
       await db.membership.create({ data: { organizationId: tenant.id, userId: user.id, role } });
     }
@@ -251,7 +251,7 @@ describe("a contract that starts before it is paid", () => {
     });
     const student = await createUser();
     await db.membership.create({
-      data: { organizationId: tenant.id, userId: student.id, role: "MEMBER" },
+      data: { organizationId: tenant.id, userId: student.id, role: "ORG_STUDENT" },
     });
     const start = () => activateLicense({ licenseId: license.id, reason: REASON });
     const importOne = () =>
@@ -471,7 +471,7 @@ describe("billing details", () => {
     const { tenant, slug, license, owner, staff } = await contract();
     const admin = await createUser();
     await db.membership.create({
-      data: { organizationId: tenant.id, userId: admin.id, role: "ADMIN" },
+      data: { organizationId: tenant.id, userId: admin.id, role: "ORG_ADMIN" },
     });
     const other = await contract();
     const save = (legalName: string) =>
@@ -773,7 +773,7 @@ describe("the pages", () => {
 
     const admin = await createUser();
     await db.membership.create({
-      data: { organizationId: tenant.id, userId: admin.id, role: "ADMIN" },
+      data: { organizationId: tenant.id, userId: admin.id, role: "ORG_ADMIN" },
     });
     actAs(admin);
     const theirs = textOf(

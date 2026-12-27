@@ -64,7 +64,7 @@ async function assignmentLearner() {
   const { tenant } = await createTenant();
   const { course, lesson } = await createCourse(tenant.id);
   await db.lesson.update({ where: { id: lesson.id }, data: { type: "ASSIGNMENT" } });
-  await db.assignment.create({
+  await db.courseAssignment.create({
     data: {
       organizationId: tenant.id,
       lessonId: lesson.id,

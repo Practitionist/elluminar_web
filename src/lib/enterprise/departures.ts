@@ -28,7 +28,7 @@ export async function recordDepartures(
       FROM (
         SELECT x."id", u."name", u."email",
                x."status" <> 'REMOVED' AND (
-                 x."role" <> 'MEMBER'
+                 x."role" <> 'ORG_STUDENT'
                  OR EXISTS (
                    SELECT 1 FROM "license_seats" s JOIN "licenses" l ON l."id" = s."license_id"
                     WHERE s."organization_id" = x."organization_id" AND s."user_id" = x."user_id"

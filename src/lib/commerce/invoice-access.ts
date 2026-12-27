@@ -18,7 +18,7 @@ export type InvoiceDocumentData = Prisma.InvoiceGetPayload<{
 export const managedBy = (userId: string, except: OrgStatus[] = ["SUSPENDED", "CLOSED"]) =>
   ({
     status: { notIn: except },
-    memberships: { some: { userId, status: "ACTIVE", role: { in: ["OWNER", "ADMIN"] } } },
+    memberships: { some: { userId, status: "ACTIVE", role: { in: ["ORG_OWNER", "ORG_ADMIN"] } } },
   }) satisfies Prisma.OrganizationWhereInput;
 
 /**

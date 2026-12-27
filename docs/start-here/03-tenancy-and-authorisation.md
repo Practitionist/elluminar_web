@@ -27,13 +27,13 @@ both amended by ADR 0015, and [ADR 0028](../decisions/0028-buy-and-sell-sides.md
   platform itself is not an organisation: it is the `PLATFORM` owner in the ledger
   ([Commerce and ledger](04-commerce-and-ledger.md)).
 - A **member** is a `Membership` row: one user, one organisation, one `role`
-  (`MemberRole` enum: OWNER, ADMIN, INSTRUCTOR, MEMBER) and a `status`
+  (`OrganizationRole` enum: ORG_OWNER, ORG_ADMIN, ORG_INSTRUCTOR, ORG_STUDENT) and a `status`
   (`MemberStatus`: ACTIVE, SUSPENDED, REMOVED). `(organizationId, userId)` is unique, so a
   person holds exactly one role per organisation. A role is one enum value, not a
   comma-separated string, so a typo cannot be stored.
-- A **platform role** is `User.role` (`PlatformRole` enum: USER, SUPPORT, ADMIN), read by
+- A **platform role** is `User.role` (`PlatformRole` enum: USER, STAFF, ADMIN), read by
   better-auth's admin plugin, whose own endpoints are switched off ([Security](06-security.md)). Only ADMIN is checked anywhere. `isPlatformAdmin` in
-  `src/lib/auth/roles.ts` is the one predicate to use. SUPPORT exists in the enum and grants
+  `src/lib/auth/roles.ts` is the one predicate to use. STAFF exists in the enum and grants
   nothing yet. `getSession` gives a staff role only to a session that has passed two-factor
   ([Security](06-security.md), "Two-factor for platform staff").
 - A **mentor** is a user with a `MentorProfile`; access to a project run comes from a
@@ -53,14 +53,14 @@ roles an action needs; `hasOrgRole` passes if the caller's role grants any of th
 
 | Membership role | May act as |
 |---|---|
-| OWNER | OWNER, ADMIN, INSTRUCTOR, MEMBER |
-| ADMIN | ADMIN, INSTRUCTOR, MEMBER |
-| INSTRUCTOR | INSTRUCTOR, MEMBER |
-| MEMBER | MEMBER |
+| ORG_OWNER | ORG_OWNER, ORG_ADMIN, ORG_INSTRUCTOR, ORG_STUDENT |
+| ORG_ADMIN | ORG_ADMIN, ORG_INSTRUCTOR, ORG_STUDENT |
+| ORG_INSTRUCTOR | ORG_INSTRUCTOR, ORG_STUDENT |
+| ORG_STUDENT | ORG_STUDENT |
 
-`CONTENT_TEAM_ROLES` (OWNER, ADMIN, INSTRUCTOR) is the default for studio actions.
-`canGrade` lets platform admins and the content team grade learner work; a plain MEMBER never
-grades, because enterprise and university learners are provisioned as MEMBER. The matrix is
+`CONTENT_TEAM_ROLES` (ORG_OWNER, ORG_ADMIN, ORG_INSTRUCTOR) is the default for studio actions.
+`canGrade` lets platform admins and the content team grade learner work; an ORG_STUDENT never
+grades, because enterprise and university learners are provisioned as ORG_STUDENT. The matrix is
 pinned by `tests/unit/org-roles.test.ts`. Nothing else defines roles: the former second system
 of better-auth access-control statements is gone.
 
@@ -90,7 +90,7 @@ Pages turn a denial into a redirect to the tenant's own home (`tenantHomePath`);
 an `ActionError` with a message from `TENANT_DENIAL_MESSAGE` in `src/lib/safe-action.ts`.
 `studioActionClient` allows organisations that sell and defaults to the content team.
 `orgActionClient` allows organisations that buy and has no default role list: every
-caller states its roles, so INSTRUCTOR is never granted licence and roster work by accident.
+caller states its roles, so ORG_INSTRUCTOR is never granted licence and roster work by accident.
 Platform admins pass every membership, surface and status check.
 
 ## The 18+ gate
@@ -118,7 +118,7 @@ organisation and SSO plugins are removed (ADR 0015), so there is no vendor endpo
 organisations (old#97); nothing of it exists today.
 
 **Creating an organisation** is `createOrganizationWithOwner` in `src/lib/auth/organizations.ts`.
-It inserts the `Organization`, the creator's OWNER `Membership` and the audit row in one
+It inserts the `Organization`, the creator's ORG_OWNER `Membership` and the audit row in one
 transaction, so an organisation never exists without an owner. Non-staff users may own at most
 `OWNED_ORGANIZATION_LIMIT` (3) organisations; a taken slug is caught as a unique violation
 (`slug-taken`). It has three callers:
@@ -127,7 +127,7 @@ transaction, so an organisation never exists without an owner. Non-staff users m
   `src/actions/enterprise-tenant.ts`: self-service, rate-limited, status APPLIED.
 - `adminCreateEnterpriseTenant` in `src/actions/enterprise-tenant.ts`: the sales-led path. A
   platform admin creates an APPROVED COMPANY or COLLEGE organisation (recording
-  `approvedById` and `approvedAt`) and invites the customer's first admin as OWNER.
+  `approvedById` and `approvedAt`) and invites the customer's first admin as ORG_OWNER.
 
 `reviewTenant` in `src/actions/tenant.ts` is the approval step: platform admins only, and a
 compare-and-swap on the status the admin saw, so two reviews cannot both apply.
@@ -136,7 +136,7 @@ compare-and-swap on the status the admin saw, so two reviews cannot both apply.
 stores only its SHA-256 (`tokenHash`, unique); the plain token exists only in the emailed link
 (`/accept-invitation/<token>`), so a database read cannot be turned into a membership. Rules it
 enforces: the email is lower-cased, an ACTIVE member cannot be invited again, a lapsed PENDING
-invitation (`invitationTtlMs`: 14 days for a MEMBER, 72 hours for a role with powers) is first moved to EXPIRED, and a second PENDING
+invitation (`invitationTtlMs`: 14 days for an ORG_STUDENT, 72 hours for a role with powers) is first moved to EXPIRED, and a second PENDING
 invitation for the same organisation and email is refused. The last rule is also held by the
 partial unique index `invitations_pending_per_org_email_key` in
 `prisma/migrations/0_init/migration.sql`.
@@ -153,8 +153,9 @@ An import or a transfer never writes again to an address that declined, and
 answers why (`addressesNotToInvite`). Stopping the reminders is no refusal: anyone who holds the email can do it. Only an owner can send a declined one again, one at a time.
 
 Callers: `inviteMember` and `acceptInvitation` in `src/actions/tenant.ts` (studio invitations
-are offered only to ADMIN, INSTRUCTOR and MEMBER; nobody invites an OWNER through the form),
-`adminCreateEnterpriseTenant` (OWNER), and the roster actions in `src/actions/roster.ts` (MEMBER).
+are offered only to ORG_ADMIN and ORG_INSTRUCTOR; nobody invites an ORG_OWNER through the form, and an
+ORG_STUDENT comes in through a roster. Studios have older ORG_STUDENT rows from before; they stay valid),
+`adminCreateEnterpriseTenant` (ORG_OWNER), and the roster actions in `src/actions/roster.ts` (ORG_STUDENT).
 
 **Limits.** Inviting and importing need an APPROVED organisation. They are rate limited per user
 and per organisation, and an organisation (and an inviter) may send at most `INVITATIONS_PER_DAY`
@@ -165,8 +166,8 @@ seats, and sends its mail after the response in small batches
 (`src/lib/enterprise/invitation-mail.ts`).
 
 **Managing the team** is owner-only: `src/actions/members.ts` removes a member, changes a role, and
-cancels or resends an invitation, also a declined one, for studio and org alike. Every change that could remove an OWNER
-takes the organisation's row lock and is refused when no other active OWNER is left. Removing a
+cancels or resends an invitation, also a declined one, for studio and org alike. Every change that could remove an ORG_OWNER
+takes the organisation's row lock and is refused when no other active ORG_OWNER is left. Removing a
 member also revokes their licence seats and cancels the pending invitations they sent in that
 organisation and the learner invitations to them, under every address it knew them by. A seat reserved by a cancelled invitation stays reserved: revoke it and import the
 address again to send a new one. Resending replaces the token, so the old link stops working.
@@ -290,9 +291,9 @@ transaction-mode pooler.
 
 ## Who is named on a course or project
 
-An OWNER or ADMIN of the studio chooses the instructors of a course (`setCourseInstructors`) and the author of a project
+An ORG_OWNER or ORG_ADMIN of the studio chooses the instructors of a course (`setCourseInstructors`) and the author of a project
 (`setProjectAuthor`), among active members with a teaching role (`nameableWhere` in `src/lib/content-names.ts`). An
-INSTRUCTOR sees the names and cannot change them. The change is audited and, like the title and summary, takes effect
+ORG_INSTRUCTOR sees the names and cannot change them. The change is audited and, like the title and summary, takes effect
 on a published page at once, without another staff review. Being named is never read by an access check.
 
 A public page shows a name only while that person agrees to it (`CONTENT_NAME_PUBLIC`, off by default, chosen in

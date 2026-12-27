@@ -198,7 +198,7 @@ export async function remindAboutTrialEnds(now = new Date()) {
           slug: true,
           displayName: true,
           memberships: {
-            where: { status: "ACTIVE", role: { in: ["OWNER", "ADMIN"] } },
+            where: { status: "ACTIVE", role: { in: ["ORG_OWNER", "ORG_ADMIN"] } },
             select: { userId: true },
           },
         },

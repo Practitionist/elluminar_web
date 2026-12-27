@@ -241,7 +241,7 @@ describe("seats, membership and credit pools", () => {
     });
 
     await db.membership.create({
-      data: { organizationId: tenant.id, userId: learner.id, role: "MEMBER" },
+      data: { organizationId: tenant.id, userId: learner.id, role: "ORG_STUDENT" },
     });
     await importRosterRows(tenant.id, seats.id, [{ email: learner.email }]);
     expect(await activateSeatsForUser(learner.id, learner.email)).toBe(1);
@@ -284,7 +284,7 @@ describe("seats, membership and credit pools", () => {
     const { tenant } = await enterprise();
     const learner = await createUser();
     await db.membership.create({
-      data: { organizationId: tenant.id, userId: learner.id, role: "MEMBER" },
+      data: { organizationId: tenant.id, userId: learner.id, role: "ORG_STUDENT" },
     });
     const pool = await licence(tenant.id, {
       kind: "CREDIT_POOL",
@@ -350,8 +350,8 @@ describe("seats, membership and credit pools", () => {
     const admin = await createUser();
     await db.membership.createMany({
       data: [
-        { organizationId: tenant.id, userId: removed.id, role: "ADMIN", status: "REMOVED" },
-        { organizationId: tenant.id, userId: admin.id, role: "ADMIN", status: "ACTIVE" },
+        { organizationId: tenant.id, userId: removed.id, role: "ORG_ADMIN", status: "REMOVED" },
+        { organizationId: tenant.id, userId: admin.id, role: "ORG_ADMIN", status: "ACTIVE" },
       ],
     });
     await db.licenseSeat.createMany({
@@ -371,7 +371,7 @@ describe("seats, membership and credit pools", () => {
     });
     expect(roles.find((m) => m.userId === removed.id)).toMatchObject({ status: "REMOVED" });
     expect(roles.find((m) => m.userId === admin.id)).toMatchObject({
-      role: "ADMIN",
+      role: "ORG_ADMIN",
       status: "ACTIVE",
     });
   });
@@ -383,8 +383,8 @@ describe("seats, membership and credit pools", () => {
     const admin = await createUser();
     await db.membership.createMany({
       data: [
-        { organizationId: tenant.id, userId: member.id, role: "MEMBER", status: "ACTIVE" },
-        { organizationId: tenant.id, userId: admin.id, role: "ADMIN", status: "ACTIVE" },
+        { organizationId: tenant.id, userId: member.id, role: "ORG_STUDENT", status: "ACTIVE" },
+        { organizationId: tenant.id, userId: admin.id, role: "ORG_ADMIN", status: "ACTIVE" },
       ],
     });
     await db.licenseSeat.createMany({
@@ -409,7 +409,7 @@ describe("seats, membership and credit pools", () => {
     });
     expect(after.find((m) => m.userId === member.id)).toMatchObject({ status: "REMOVED" });
     expect(after.find((m) => m.userId === admin.id)).toMatchObject({
-      role: "ADMIN",
+      role: "ORG_ADMIN",
       status: "ACTIVE",
     });
   });

@@ -28,7 +28,7 @@ const SEAT_STATUS_TONE: Record<SeatStatus, PillTone> = {
 
 export default async function RosterPage({ params }: { params: Promise<{ tenantSlug: string }> }) {
   const { tenantSlug } = await params;
-  const { tenant, membership } = await requireOrgTenant(tenantSlug, ["OWNER", "ADMIN"]);
+  const { tenant, membership } = await requireOrgTenant(tenantSlug, ["ORG_OWNER", "ORG_ADMIN"]);
   const labels = tenantLabels(tenant.type);
 
   const licenses = await db.license.findMany({
@@ -75,7 +75,7 @@ export default async function RosterPage({ params }: { params: Promise<{ tenantS
         </div>
       ) : (
         licenses.map((license) => {
-          // A credit pool has no seats: importing its roster sends MEMBER invitations, and an
+          // A credit pool has no seats: importing its roster sends ORG_STUDENT invitations, and an
           // accepted invitation is what lets the learner redeem from the pool.
           if (license.kind === "CREDIT_POOL") {
             return (

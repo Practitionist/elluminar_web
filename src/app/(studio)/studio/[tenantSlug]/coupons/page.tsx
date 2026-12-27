@@ -12,7 +12,7 @@ export default async function StudioCouponsPage({
   params: Promise<{ tenantSlug: string }>;
 }) {
   const { tenantSlug } = await params;
-  const { tenant } = await requireStudioTenant(tenantSlug, ["OWNER", "ADMIN"]);
+  const { tenant } = await requireStudioTenant(tenantSlug, ["ORG_OWNER", "ORG_ADMIN"]);
 
   const coupons = await db.coupon.findMany({
     where: { organizationId: tenant.id },

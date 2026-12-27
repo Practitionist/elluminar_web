@@ -13,10 +13,10 @@ export default async function OrgSettingsPage({
   params: Promise<{ tenantSlug: string }>;
 }) {
   const { tenantSlug } = await params;
-  const { tenant, membership } = await requireOrgTenant(tenantSlug, ["OWNER", "ADMIN"]);
+  const { tenant, membership } = await requireOrgTenant(tenantSlug, ["ORG_OWNER", "ORG_ADMIN"]);
   const details = billingDetailsOf(tenant);
   // No membership here means platform staff.
-  const mayEdit = !membership || hasOrgRole(membership.role, ["OWNER"]);
+  const mayEdit = !membership || hasOrgRole(membership.role, ["ORG_OWNER"]);
 
   return (
     <div className="max-w-2xl space-y-6">

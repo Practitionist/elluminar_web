@@ -3,7 +3,7 @@ import "server-only";
 import { createHash, randomBytes } from "node:crypto";
 
 import { Prisma } from "@/generated/prisma/client";
-import type { MemberRole, OrgSideStatus, OrgStatus, OrgType } from "@/generated/prisma/enums";
+import type { OrganizationRole, OrgSideStatus, OrgStatus, OrgType } from "@/generated/prisma/enums";
 import { env } from "@/env";
 import { type AuditEntry, writeAudit } from "@/lib/audit";
 import { isSeller, sidesFor } from "@/lib/auth/tenant-access";
@@ -28,8 +28,8 @@ export const INVITATION_TTL_MS = 72 * 60 * 60 * 1000;
 /** A learner's, long enough for the reminders on day 3 and day 10 (`src/lib/reminders.ts`). */
 export const MEMBER_INVITATION_TTL_MS = 14 * 24 * 60 * 60 * 1000;
 
-export const invitationTtlMs = (role: MemberRole) =>
-  role === "MEMBER" ? MEMBER_INVITATION_TTL_MS : INVITATION_TTL_MS;
+export const invitationTtlMs = (role: OrganizationRole) =>
+  role === "ORG_STUDENT" ? MEMBER_INVITATION_TTL_MS : INVITATION_TTL_MS;
 
 /**
  * Invitation emails one organization, and separately one person, may send in 24 hours. Counted from
@@ -46,7 +46,7 @@ export type CreateOrganizationResult =
   | { ok: false; reason: "slug-taken" | "limit" };
 
 /**
- * Creates an Organization, the creator's OWNER membership and the audit row in one transaction.
+ * Creates an Organization, the creator's ORG_OWNER membership and the audit row in one transaction.
  * Non-staff creators are capped at `OWNED_ORGANIZATION_LIMIT` owned organizations.
  */
 export async function createOrganizationWithOwner(input: {
@@ -64,7 +64,7 @@ export async function createOrganizationWithOwner(input: {
 }): Promise<CreateOrganizationResult> {
   if (!input.ownerIsPlatformAdmin) {
     const owned = await db.membership.count({
-      where: { userId: input.ownerId, role: "OWNER", status: "ACTIVE" },
+      where: { userId: input.ownerId, role: "ORG_OWNER", status: "ACTIVE" },
     });
     if (owned >= OWNED_ORGANIZATION_LIMIT) return { ok: false, reason: "limit" };
   }
@@ -82,7 +82,7 @@ export async function createOrganizationWithOwner(input: {
           supportEmail: input.supportEmail || null,
           approvedById: approved ? (input.approvedById ?? null) : null,
           approvedAt: approved ? new Date() : null,
-          memberships: { create: { userId: input.ownerId, role: "OWNER" } },
+          memberships: { create: { userId: input.ownerId, role: "ORG_OWNER" } },
         },
         select: { id: true, slug: true, sellStatus: true },
       });
@@ -119,7 +119,7 @@ export type CreateInvitationResult =
 export async function createOrgInvitation(input: {
   organizationId: string;
   email: string;
-  role: MemberRole;
+  role: OrganizationRole;
   inviterId: string;
 }): Promise<CreateInvitationResult> {
   const email = input.email.trim().toLowerCase();
@@ -220,7 +220,7 @@ export type AcceptInvitationResult =
       organizationSlug: string;
       /** Its team works in the studio. */
       organizationSells: boolean;
-      role: MemberRole;
+      role: OrganizationRole;
     }
   | {
       ok: false;
@@ -266,7 +266,7 @@ export async function openInvitation(input: { token: string; userId: string; use
   }
   if (
     invitation.email.toLowerCase() !== input.userEmail.toLowerCase() &&
-    !(invitation.role === "MEMBER" && invitation.movedToUserId === input.userId)
+    !(invitation.role === "ORG_STUDENT" && invitation.movedToUserId === input.userId)
   ) {
     return { ok: false as const, reason: "wrong-recipient" as const };
   }
@@ -401,7 +401,7 @@ export async function declineOrgInvitation(input: {
       data: { status: "DECLINED", respondedAt: new Date() },
     });
     if (count !== 1) return { ok: false as const, reason: "invalid" as const };
-    if (invitation.role === "MEMBER") {
+    if (invitation.role === "ORG_STUDENT") {
       await closeInvitationsOf(
         tx,
         { organizationId: invitation.organizationId, userId: input.userId },
@@ -429,7 +429,7 @@ export async function declineOrgInvitation(input: {
  */
 export async function keepInvitationsAfterEmailChange(userId: string, oldEmail: string) {
   await db.invitation.updateMany({
-    where: { email: oldEmail.toLowerCase(), role: "MEMBER", status: "PENDING" },
+    where: { email: oldEmail.toLowerCase(), role: "ORG_STUDENT", status: "PENDING" },
     data: { movedToUserId: userId },
   });
 }

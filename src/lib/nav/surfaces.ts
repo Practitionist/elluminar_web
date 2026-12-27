@@ -40,7 +40,7 @@ export const getAccessibleSurfaces = cache(
       (t) =>
         isBuyer(t) &&
         // Learners hold a plain membership; the portal is for the people who run it.
-        hasOrgRole(t.memberships[0]?.role, ["OWNER", "ADMIN"]),
+        hasOrgRole(t.memberships[0]?.role, ["ORG_OWNER", "ORG_ADMIN"]),
     );
 
     const mentor = await db.mentorProfile.findUnique({

@@ -13,7 +13,7 @@ import { z } from "zod";
 
 import { orgActionClient, rateLimit } from "@/lib/safe-action";
 
-const action = orgActionClient(["OWNER"])
+const action = orgActionClient(["ORG_OWNER"])
   .use(rateLimit("roster-import", { perOrganization: true }))
   .inputSchema(z.object({ tenantSlug: z.string() }))
   .action(async () => ({ ok: true }));

@@ -15,13 +15,20 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { ORGANIZATION_ROLE_LABEL } from "@/lib/auth/roles";
+import { INVITABLE_ROLES } from "@/lib/validation/tenant";
 
-const INVITABLE_ROLES = ["ADMIN", "INSTRUCTOR", "MEMBER"] as const;
 type InvitableRole = (typeof INVITABLE_ROLES)[number];
+
+/** The closed box shows the chosen item's label only when the list is given to `Select` as well. */
+const ITEMS = INVITABLE_ROLES.map((value) => {
+  const label = ORGANIZATION_ROLE_LABEL[value];
+  return { value, label: label[0].toUpperCase() + label.slice(1) };
+});
 
 export function InviteMemberForm({ tenantSlug }: { tenantSlug: string }) {
   const router = useRouter();
-  const [role, setRole] = useState<InvitableRole>("INSTRUCTOR");
+  const [role, setRole] = useState<InvitableRole>("ORG_INSTRUCTOR");
   const { execute, isPending: pending } = useAction(inviteMember, {
     onSuccess: () => {
       toast.success("Invitation sent");
@@ -40,14 +47,20 @@ export function InviteMemberForm({ tenantSlug }: { tenantSlug: string }) {
       className="flex gap-2"
     >
       <Input name="email" type="email" placeholder="colleague@studio.dev" required className="flex-1" />
-      <Select value={role} onValueChange={(v) => setRole(INVITABLE_ROLES.find((r) => r === v) ?? "INSTRUCTOR")}>
+      <Select
+        items={ITEMS}
+        value={role}
+        onValueChange={(v) => setRole(INVITABLE_ROLES.find((r) => r === v) ?? "ORG_INSTRUCTOR")}
+      >
         <SelectTrigger className="w-36">
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
-          <SelectItem value="ADMIN">Admin</SelectItem>
-          <SelectItem value="INSTRUCTOR">Instructor</SelectItem>
-          <SelectItem value="MEMBER">Member</SelectItem>
+          {ITEMS.map(({ value, label }) => (
+            <SelectItem key={value} value={value}>
+              {label}
+            </SelectItem>
+          ))}
         </SelectContent>
       </Select>
       <Button type="submit" disabled={pending} className="rounded-full">

@@ -23,7 +23,7 @@ export default async function LicenseDetailPage({
   params: Promise<{ tenantSlug: string; licenseId: string }>;
 }) {
   const { tenantSlug, licenseId: rawLicenseId } = await params;
-  const { tenant, membership } = await requireOrgTenant(tenantSlug, ["OWNER", "ADMIN"]);
+  const { tenant, membership } = await requireOrgTenant(tenantSlug, ["ORG_OWNER", "ORG_ADMIN"]);
 
   const licenseId = parseUuidParam(rawLicenseId);
   const license = await db.license.findFirst({
@@ -72,7 +72,7 @@ export default async function LicenseDetailPage({
   const trial = license.basis === "TRIAL";
   const value = license.confirmedValueMinor ?? license.contractValueMinor;
   // No membership here means platform staff.
-  const mayEditBilling = !membership || hasOrgRole(membership.role, ["OWNER"]);
+  const mayEditBilling = !membership || hasOrgRole(membership.role, ["ORG_OWNER"]);
   const consumed = license.redemptions.reduce((s, c) => s + c.amountMinor, 0n);
 
   return (

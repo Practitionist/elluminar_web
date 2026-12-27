@@ -38,7 +38,7 @@ import {
   setCreditAllowanceSchema,
 } from "@/lib/validation/enterprise";
 
-const orgAdminClient = orgActionClient(["OWNER", "ADMIN"], { requireApproved: true });
+const orgAdminClient = orgActionClient(["ORG_OWNER", "ORG_ADMIN"], { requireApproved: true });
 
 /** Only an approved organization's licence can become active, whoever activates it. */
 const APPROVED_ORG = { organization: APPROVED_BUYER };

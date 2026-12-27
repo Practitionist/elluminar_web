@@ -17,7 +17,7 @@ export default async function StudioOverviewPage({
   const { session, tenant, membership } = await requireStudioTenant(tenantSlug);
   // Content team only, like the other studio pages — but checked here rather
   // than through the guard: its denial redirect is the tenant home, which is
-  // this page, so a plain MEMBER would loop. Platform admins pass, as in the guard.
+  // this page, so an ORG_STUDENT would loop. Platform admins pass, as in the guard.
   if (!hasOrgRole(membership?.role, CONTENT_TEAM_ROLES) && !isPlatformAdmin(session.user.role)) {
     redirect("/learn");
   }

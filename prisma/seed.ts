@@ -253,7 +253,7 @@ async function seedPlatformOrg() {
 /** Staff sign in with seed-domain addresses; the dev-only 2FA bypass keys off this domain. */
 async function seedStaff() {
   await ensureUser(db, `admin@${SEED_EMAIL_DOMAIN}`, "Seed Admin", "ADMIN");
-  await ensureUser(db, `support@${SEED_EMAIL_DOMAIN}`, "Seed Support", "SUPPORT");
+  await ensureUser(db, `support@${SEED_EMAIL_DOMAIN}`, "Seed Support", "STAFF");
   console.log("✓ Staff accounts (admin, support)");
 }
 
@@ -266,7 +266,7 @@ async function seedDemoContent() {
     status: "APPROVED",
     about: "Hands-on engineering courses by industry practitioners.",
   });
-  await ensureMember(db, org.id, ownerUser.id, "OWNER");
+  await ensureMember(db, org.id, ownerUser.id, "ORG_OWNER");
 
   const category = await db.category.findUniqueOrThrow({ where: { slug: "web-development" } });
 
@@ -412,7 +412,7 @@ async function seedDemoContent() {
     const assignmentLesson = await db.lesson.findFirstOrThrow({
       where: { courseId: course.id, type: "ASSIGNMENT" },
     });
-    await db.assignment.create({
+    await db.courseAssignment.create({
       data: {
         organizationId: org.id,
         lessonId: assignmentLesson.id,
@@ -708,10 +708,10 @@ async function seedEnterpriseDemo() {
     m2: await mkUser("sneha@acme.test", "Sneha Gupta"),
     m3: await mkUser("kabir@acme.test", "Kabir Khan"),
   };
-  await ensureMember(db, acme.id, acmeUsers.owner.id, "OWNER");
-  await ensureMember(db, acme.id, acmeUsers.admin.id, "ADMIN");
+  await ensureMember(db, acme.id, acmeUsers.owner.id, "ORG_OWNER");
+  await ensureMember(db, acme.id, acmeUsers.admin.id, "ORG_ADMIN");
   for (const u of [acmeUsers.m1, acmeUsers.m2, acmeUsers.m3])
-    await ensureMember(db, acme.id, u.id, "MEMBER");
+    await ensureMember(db, acme.id, u.id, "ORG_STUDENT");
 
   const nalandaUsers = {
     owner: await mkUser("registrar@nalanda.test", "Prof. Meenakshi Iyer"),
@@ -720,10 +720,10 @@ async function seedEnterpriseDemo() {
     s2: await mkUser("rahul@nalanda.test", "Rahul Nair"),
     s3: await mkUser("zoya@nalanda.test", "Zoya Ahmed"),
   };
-  await ensureMember(db, nalanda.id, nalandaUsers.owner.id, "OWNER");
-  await ensureMember(db, nalanda.id, nalandaUsers.admin.id, "ADMIN");
+  await ensureMember(db, nalanda.id, nalandaUsers.owner.id, "ORG_OWNER");
+  await ensureMember(db, nalanda.id, nalandaUsers.admin.id, "ORG_ADMIN");
   for (const u of [nalandaUsers.s1, nalandaUsers.s2, nalandaUsers.s3])
-    await ensureMember(db, nalanda.id, u.id, "MEMBER");
+    await ensureMember(db, nalanda.id, u.id, "ORG_STUDENT");
 
   const mkTemplate = async (organizationId: string, partner: string) =>
     (await db.certificateTemplate.findFirst({ where: { organizationId, kind: "PROGRAM" } })) ??

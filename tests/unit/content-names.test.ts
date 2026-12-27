@@ -16,7 +16,7 @@ const member = (
   user: Partial<NamedMember["user"]> = {},
 ): NamedMember => ({
   status: "ACTIVE",
-  role: "INSTRUCTOR",
+  role: "ORG_INSTRUCTOR",
   ...over,
   user: { id: "u", name: "Asha", banned: false, erasedAt: null, ...user },
 });
@@ -25,7 +25,7 @@ describe("whose name a public page may show", () => {
   it.each([
     ["on the team", member(), true, true],
     ["left the studio", member({ status: "REMOVED" }), false, true],
-    ["lost the teaching role", member({ role: "MEMBER" }), false, true],
+    ["lost the teaching role", member({ role: "ORG_STUDENT" }), false, true],
     ["suspended in the studio", member({ status: "SUSPENDED" }), false, false],
     ["banned", member({}, { banned: true }), false, false],
     ["erased", member({}, { erasedAt: new Date() }), false, false],

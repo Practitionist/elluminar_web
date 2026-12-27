@@ -32,9 +32,9 @@ export default async function CourseEditorPage({
   const { tenantSlug, courseId: rawCourseId } = await params;
   const courseId = parseUuidParam(rawCourseId);
   const { tenant, session, membership } = await requireStudioTenant(tenantSlug, [
-    "OWNER",
-    "ADMIN",
-    "INSTRUCTOR",
+    "ORG_OWNER",
+    "ORG_ADMIN",
+    "ORG_INSTRUCTOR",
   ]);
 
   const course = await db.course.findFirst({

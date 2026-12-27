@@ -177,7 +177,7 @@ describe("a project that needs a live defense", () => {
     const { tenant } = await createTenant({ type: "COMPANY" });
     const member = await createUser();
     await db.membership.create({
-      data: { organizationId: tenant.id, userId: member.id, role: "MEMBER" },
+      data: { organizationId: tenant.id, userId: member.id, role: "ORG_STUDENT" },
     });
     const pool = await db.license.create({
       data: {
