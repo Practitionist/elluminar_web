@@ -25,11 +25,34 @@ export function isQuietHours({ from, until }: QuietHours): boolean {
 /** The time zone of an account, or India's when it holds none that exists. Any text can be stored there. */
 export function zoneOf(timezone: string | null | undefined): string {
   try {
-    if (timezone) return new Intl.DateTimeFormat("en", { timeZone: timezone }).resolvedOptions().timeZone;
+    if (timezone) {
+      new Intl.DateTimeFormat("en", { timeZone: timezone });
+      return timezone;
+    }
   } catch {
     // Not a time zone.
   }
   return INDIA;
+}
+
+/** Old spellings that browsers still give for places that have another name today. */
+const NEW_SPELLING: Record<string, string> = {
+  "Asia/Calcutta": INDIA,
+  "Asia/Katmandu": "Asia/Kathmandu",
+  "Asia/Rangoon": "Asia/Yangon",
+  "Asia/Saigon": "Asia/Ho_Chi_Minh",
+  "Europe/Kiev": "Europe/Kyiv",
+  "America/Godthab": "America/Nuuk",
+  "America/Buenos_Aires": "America/Argentina/Buenos_Aires",
+  "Atlantic/Faeroe": "Atlantic/Faroe",
+};
+
+/** A time zone as a person reads it: "India (IST)", "New York (America)". */
+export function zoneName(zone: string): string {
+  const today = NEW_SPELLING[zone] ?? zone;
+  if (today === INDIA) return "India (IST)";
+  const [area = "", ...place] = today.replaceAll("_", " ").split("/");
+  return place.length > 0 ? `${place.at(-1)} (${area})` : area;
 }
 
 /** How far the clocks of a zone are ahead of UTC at this moment, in minutes. */
@@ -55,27 +78,33 @@ export function localTime(at: Date, zone: string) {
   return { day, minute: minutes - day * DAY_MINUTES };
 }
 
-/** The moment that clocks in the zone show this minute of this day. One that a clock change skips becomes the one after it. */
+/**
+ * The moment that clocks in the zone show this minute of this day: the first one when a clock change repeats it, and the one
+ * after it when a clock change skips it.
+ */
 export function momentOf(day: number, minute: number, zone: string): Date {
   const wall = (day * DAY_MINUTES + minute) * MINUTE;
-  const first = new Date(wall - offsetAt(new Date(wall), zone) * MINUTE);
-  const second = new Date(wall - offsetAt(first, zone) * MINUTE);
-  const { day: d, minute: m } = localTime(second, zone);
-  return d === day && m === minute ? second : new Date(Math.max(first.getTime(), second.getTime()));
+  // The offsets before and after a change on that day.
+  const moments = [-1, 1]
+    .map((side) => new Date(wall - offsetAt(new Date(wall + side * DAY_MINUTES * MINUTE), zone) * MINUTE))
+    .sort((a, b) => a.getTime() - b.getTime());
+  const shown = moments.find((at) => {
+    const there = localTime(at, zone);
+    return there.day === day && there.minute === minute;
+  });
+  return shown ?? moments[1]!;
 }
 
 /** When the quiet time ends that this moment is in, or null outside of it. The first quiet minute is in it, the last end is not. */
 export function quietUntil(at: Date, quiet: QuietHours | null, zone: string): Date | null {
   if (!quiet) return null;
-  const { day, minute } = localTime(at, zone);
-  const overMidnight = quiet.from > quiet.until;
-  const inside = overMidnight
-    ? minute >= quiet.from || minute < quiet.until
-    : minute >= quiet.from && minute < quiet.until;
-  if (!inside) return null;
-  const end = momentOf(overMidnight && minute >= quiet.from ? day + 1 : day, quiet.until, zone);
-  // An hour that a clock change repeats: its first pass has ended the quiet time.
-  return end > at ? end : null;
+  const today = localTime(at, zone).day;
+  // Compared as moments and not as clock times, so that a clock change in the night opens no gap and no second quiet time.
+  for (const day of [today - 1, today]) {
+    const end = momentOf(quiet.from > quiet.until ? day + 1 : day, quiet.until, zone);
+    if (momentOf(day, quiet.from, zone) <= at && at < end) return end;
+  }
+  return null;
 }
 
 /** The next daily summary after this moment: at 08:00, or when the quiet time ends that 08:00 is in. */

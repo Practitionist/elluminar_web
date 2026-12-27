@@ -375,7 +375,7 @@ may see progress, and there is still no analytics cookie.
 | Where | Wording | Why |
 |---|---|---|
 | Account, Notifications, "Quiet hours" | What can wait comes when they end. Codes, receipts, and a class that starts soon or has moved don't wait. | On for everybody at first, so the page says what it does. |
-| Same page, "One email a day" | At 08:00 you get one email with everything that could wait, instead of single emails. On a day without news you get none. Codes, receipts, and a class that starts soon still come at once. What you have read on this site is left out. | Nobody should miss a class because of it. |
+| Same page, "One email a day" | At 08:00, or when your quiet hours end, if that is later, you get one email with everything that could wait, instead of single emails. On a day without news you get none. Codes, receipts, and a class that starts soon still come at once. What you have read on this site is left out. | Nobody should miss a class because of it. |
 | The email | Your daily summary: 3 messages / This is what waited for you: / [each with its link] / You got this email because you chose one email a day for everything that can wait. | |
 | Page behind its "stop" link | End the daily summary? / You then get single emails again, as before. To stop some of them, sign in and choose on the next page. | It ends the summary, not the emails. |
 | Privacy Policy, section 2, after "timezone" (not published yet) | , when you want no messages and which ones you want | New personal data. |
