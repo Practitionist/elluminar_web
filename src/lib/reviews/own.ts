@@ -3,10 +3,12 @@ import "server-only";
 import type { ProductReviewStatus } from "@/generated/prisma/enums";
 import { db } from "@/lib/db";
 import {
+  findReviewedProduct,
   outsiderWhere,
   REVIEWED_PRODUCT,
   reviewableEnrollmentWhere,
   reviewableRunWhere,
+  reviewStanding,
   type ReviewedProduct,
 } from "@/lib/reviews/standing";
 
@@ -54,7 +56,10 @@ export async function ownReviews(userId: string) {
 
 /** The label of the link to a person's review of this item, or null when they have none and can't write one. */
 export async function reviewLinkLabel(userId: string, productId: string): Promise<string | null> {
-  const { written, open } = await ownReviews(userId);
-  if (written.some((r) => r.productId === productId)) return "Your review";
-  return open.some((item) => item.id === productId) ? "Write a review" : null;
+  const written = await db.productReview.count({
+    where: { userId, productId, status: { not: "DELETED" } },
+  });
+  if (written > 0) return "Your review";
+  const product = await findReviewedProduct(productId);
+  return product && (await reviewStanding(db, userId, product)).may ? "Write a review" : null;
 }
