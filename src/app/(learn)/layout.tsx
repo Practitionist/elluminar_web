@@ -13,6 +13,7 @@ const nav = (messages: boolean): NavSection[] => [
       { href: "/learn/projects", label: "My projects", icon: "projects" },
       ...(messages ? [{ href: "/learn/messages", label: "Messages", icon: "messages" }] : []),
       { href: "/learn/programs", label: "My programs", icon: "programs" },
+      { href: "/learn/portfolio", label: "Your portfolio", icon: "profile" },
       { href: "/learn/reviews", label: "Your reviews", icon: "ratings" },
       { href: "/learn/community", label: "Community", icon: "community" },
       { href: "/learn/org", label: "Org benefits", icon: "org" },

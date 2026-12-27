@@ -88,7 +88,6 @@ const PLANS: Plan[] = [
     features: [
       "Everything in Practice",
       "Planned: courses and projects in sequence",
-      "Planned: a portfolio page you can share",
     ],
     dark: true,
   },
