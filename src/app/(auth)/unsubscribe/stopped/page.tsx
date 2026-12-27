@@ -12,7 +12,8 @@ export default function EmailsStoppedPage() {
           You get no more of these emails
         </CardTitle>
         <CardDescription>
-          We stopped this kind of email, and nothing else. You can close this page.
+          We stopped this kind of email, and nothing else. After a daily summary, single emails come again. You can close
+          this page.
         </CardDescription>
       </CardHeader>
       <CardContent className="text-sm">

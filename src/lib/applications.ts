@@ -1,4 +1,5 @@
 import type { MentorStatus, OrgSideStatus, OrgStatus } from "@/generated/prisma/enums";
+import { HOW_TO_OBJECT } from "@/lib/learning/mentor-decisions";
 import { buyingStatus, isSeller, sellingStatus } from "@/lib/auth/tenant-access";
 
 /**
@@ -74,7 +75,7 @@ export function mentorApplication(status: MentorStatus, reason?: string | null):
       return {
         label: "Not approved",
         tone: "neutral",
-        next: `We didn't approve your application. The reason: ${reason} If you don't agree, or something has changed, write to us through the contact page, and we look at it again.`,
+        next: `We didn't approve your application. The reason: ${reason} ${HOW_TO_OBJECT}`,
       };
     case "SUSPENDED":
       return reason ? { ...REFUSED, next: `We switched off your mentor access. The reason: ${reason} If you don't agree, write to us through the contact page, and we look at it again.` } : REFUSED;

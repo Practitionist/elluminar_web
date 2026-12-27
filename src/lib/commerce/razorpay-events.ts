@@ -4,7 +4,7 @@ import * as Sentry from "@sentry/nextjs";
 
 import { lockPayment } from "@/lib/commerce/dispute-hold";
 import { recordDisputeEvent } from "@/lib/commerce/disputes";
-import { isExhausted, MAX_EVENT_ATTEMPTS, retryDueWhere } from "@/lib/commerce/event-retry";
+import { isExhausted, MAX_EVENT_ATTEMPTS, PERMANENT_PREFIX, retryDueWhere } from "@/lib/commerce/event-retry";
 import {
   fulfillCapturedPayment,
   PaymentMismatchError,
@@ -390,8 +390,6 @@ export async function rerunStoredEvent(
   });
   return outcome.ok ? "recovered" : "still-failing";
 }
-
-export const PERMANENT_PREFIX = "PERMANENT: ";
 
 /** Recorded, never processed, never retried. */
 export async function markSkipped(eventId: string, reason: string) {

@@ -286,7 +286,7 @@ describe("coupon caps", () => {
     expect(others).toEqual([]);
     expect(refund).toMatchObject({ status: "REQUESTED", kind: "ORDER", orderItemId: null });
     actAs(admin);
-    const rejected = await decideRefund({ refundId: refund!.id, decision: "REJECTED" });
+    const rejected = await decideRefund({ refundId: refund!.id, decision: "REJECTED", reason: "The rules give nothing back here." });
     expect(rejected?.serverError).toContain("can only be refunded");
     const approved = await decideRefund({ refundId: refund!.id, decision: "APPROVED" });
     expect(approved?.data?.status).toBe("processed");

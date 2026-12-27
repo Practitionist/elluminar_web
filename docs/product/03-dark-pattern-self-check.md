@@ -34,8 +34,9 @@ this list yet.** Do that, then record it on `/admin/company`. The contact page s
 
 - **Notice before a renewal.** We send none. Whether the bank's or Razorpay's own message before a
   debit is enough was not checked. Memberships are not on sale; decide before they are.
-- **A cohort that is cancelled or moved** is refunded by hand, after the student writes. Not a dark
-  pattern, but rule 7(4) of the E-Commerce Rules forbids refusing such a refund. For the lawyer.
+- **A cohort that is cancelled or moved.** Built: cancelled, every buyer gets the money back without asking; moved, they can ask
+  until the new start. The refund policy still says that they have to write to us. Its new wording waits for the owner
+  in `docs/product/legal-wording-review.md`.
 
 ## How to do it each year
 

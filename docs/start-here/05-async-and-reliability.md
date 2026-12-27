@@ -24,7 +24,9 @@ after it. Decision:
 | Money-path sweeper, every 15 minutes on Hobby, 10 on Pro | Vercel Schedule calling `/api/cron/sweep` with the same secret | `vercel.ts`, `src/app/api/cron/sweep/route.ts` |
 | Report export | `after()` in the action, with the daily job as backstop | `src/actions/reports.ts` |
 | Email | Inline, awaited, after the transaction commits; one choke point, `sendEmail` | `src/lib/email/` |
+| Email and browser message about a class or call that changed and is near | `after()` in the action, from the same two queues; the sweeper takes over what fails | `src/lib/class-changes.ts`, `sendChangeNow` in `src/lib/reminders.ts` |
 | Reminder email | The last step of the sweeper, from the `OutboxEmail` table | `src/lib/reminders.ts`, `src/lib/email/outbox.ts` |
+| Messages in the browser | Queued with the notice; sent by the sweeper from the `BrowserMessage` table | `src/lib/browser-messages/` |
 | Notices in the app | Inline, with the event, through one function, `notify` | `src/lib/notices/` |
 
 There is no queue, worker or retry service. Postgres is the only durable store.
@@ -77,6 +79,8 @@ one step failing does not skip the others:
 3. **Disputes** that named a payment we did not have yet are matched to it, and a lost one that waited
    for a refund in flight is settled (`sweepDisputes`), 50 per run. A
    mandate that Razorpay has not confirmed as cancelled is tried again hourly.
+   Then **seats of cancelled cohorts** for which nobody asked the money back yet get their refund request
+   (`requestCohortRefunds`), 100 per run, for staff to approve.
 4. **Orders that expired in the last 24 hours** are checked with the provider and fulfilled if
    they were paid (`reconcileUnpaidOrders`), which covers a webhook that never landed and a
    browser that loaded an older build mid-payment. An order is asked about at most every 10
@@ -86,6 +90,8 @@ one step failing does not skip the others:
    delays a check but does not lose it. An order paid later than that needs a manual check.
 5. **Reminder email** that is due is queued and sent (`sweepReminders`), see "Reminder email" below. It
    comes after the money steps and stops after a minute, so a slow email provider never holds up the money steps.
+
+   **Messages in the browser** come next, for at most 30 seconds (`sweepBrowserMessages`).
 
 6. **Uploaded videos** that should be ready by now are asked about at the host (`sweepVideos` in
    `src/lib/video/jobs.ts`), 20 per run for at most 30 seconds, the one asked about longest ago first. It is the net
@@ -101,21 +107,21 @@ One endpoint, wrapped in the Sentry cron monitor `daily-maintenance`, runs the s
 pending orders, end the access of subscriptions that lapsed past their paid period, and delete what has had its time:
 addresses behind audit rows, outbox email, closed complaints, old notices, what a review said before it was changed or deleted, and who waited for a course or project. It empties the text of old payment
 messages and takes the files off old reports. It erases accounts whose owners asked for it 7 days ago, if nothing is in the way,
-asks suppliers again that had not finished, and reminds staff of requests about personal data
+and asks suppliers again that had not finished
 ([ADR 0038](../decisions/0038-privacy-requests.md)). All times: [Security](06-security.md), "How long data is kept". It removes
 uploads that never became usable within a day and files marked for deletion, first
 the stored file and then the row (`clearUnfinishedUploads` in `src/lib/storage.ts`); finished files stay. Then it counts unrecovered webhook events and
 licence renewals into the audit log and expires each licence past its end in its own transaction,
 together with the access and unfinished project runs it paid for. It reminds staff, daily, of each dispute
-whose reply is due within three days (`remindAboutDisputes`). It tells them once a day how many complaints
-wait and how many are past a legal limit, and sends answers, then copies, that could not be emailed
-(`src/lib/complaints/daily.ts`). It tells staff, weekly, when
+whose reply is due within three days (`remindAboutDisputes`). It sends answers to complaints, then copies, that could not be
+emailed (`src/lib/complaints/daily.ts`). It tells staff, weekly, when
 the year's sales near the GST registration limit (`src/lib/commerce/turnover.ts`), and in one notice about all contracts, weekly
 when a payment is due within 7 days and daily when one is late (`src/lib/enterprise/contract-payments.ts`). Students and administrators of a free trial
 are told in the app before it ends (`src/lib/enterprise/trials.ts`). It looks for projects in progress
-without a mentor (`src/lib/learning/vacancy-reminders.ts`): staff get one in-app reminder a day, and a
+without a mentor (`src/lib/learning/vacancy-reminders.ts`): a
 learner who paid is told once when the refund option opens after 7 days. It looks at due dates
-(`src/lib/learning/due-date-reminders.ts`), see "Due dates" below. It issues the credential of any
+(`src/lib/learning/due-date-reminders.ts`), see "Due dates" below. Then it tells staff in one notice what waits for them, see
+"What waits for staff". It issues the credential of any
 project that passed without one (`src/lib/credentials/retry.ts`), gives back a course certificate that a refund took
 away once its learner has enrolled again, and tells staff when one is still missing
 after a day. Before that it grades timed quiz attempts that ran out and were never opened again, on the
@@ -153,7 +159,7 @@ can each send one event per window):
 Every notice in the app and every email has a kind from one list, `NOTICE_KINDS` in `src/lib/notices/kinds.ts`. The list
 says for each kind, separately for the app and for email, whether a person can switch it off, and if not, why. Without a kind
 the code does not compile, and `tests/unit/notices.test.ts` fails when a file goes around the module. The same test holds
-what cannot be switched off as a fixed list: codes, payments, results, changes of a project, class or access, complaints, a
+what cannot be switched off as a fixed list: codes, payments, results, changes of a project, class, cohort or access, complaints, a
 first invitation, reviews of steps, and the work of mentors, studios and staff.
 
 - **One question before anything goes out**: `whoGets` (`src/lib/notices/choices.ts`) says which people get a kind one way.
@@ -171,6 +177,108 @@ first invitation, reviews of steps, and the work of mentors, studios and staff.
 - **News and offers** need a yes (`MARKETING_EMAIL`), and their link takes it back. Nothing sends any yet.
 - **The number on the bell** counts at most ten rows of an index that holds only unread notices. An open page asks again once
   a minute while it can be seen, and that does not extend the session. Opening a notice marks it as read.
+
+## What waits for staff
+
+`src/lib/staff-work.ts` counts everything that waits for a person, each thing once: projects without a mentor, appeals, late
+reviews, refunds, payment messages that failed for good, disputes, applications, content sent for approval, complaints, requests about personal data, reviews, chats,
+portfolios and payouts. The dashboard at `/admin` lists it, the longest wait first, and the menu shows the same numbers. Add a new
+queue there and nowhere else.
+
+- **At once**, as a notice in the app: what somebody paid for (a refund request, a payment to return, a project without its first
+  mentor) and what has a deadline (complaints, requests about personal data, disputes, appeals). Projects that a college's programme
+  starts come many at a time, so they are left to the daily notice. The refunds of a cancelled cohort come with one notice for all.
+- **Once a day**, one notice about all of it, with what is new and the next deadline, and none when nothing waits. It took the place of
+  four daily notices about single queues. Staff who have not read it by 9 am get the same by email, in the share of mail that
+  can wait.
+
+## Teachers
+
+A new question and homework are told in the app to the instructors that the course names, or to everybody on the team who may
+teach when it names none (`src/lib/learning/course-news.ts`). Each question has a notice. Homework has one for each lesson until
+it is read, because a whole class hands in the same. The email is off until a teacher switches it on: at 9 am, one for each
+course, about what came in the day before and still waits, at most `COURSE_NEWS_DAILY_LIMIT` a day in all.
+
+## A class or call that changes
+
+Its notice and its message in the browser are queued with the change, as before. When it begins within 24 hours, at its old time
+or its new one, an email is queued too, because a reminder with the old time may be out. Both leave right after the answer to
+whoever changed it, not with the next sweep. They are the rows that the sweep would send, and each is claimed before it is sent,
+so none goes out twice. The key holds the class and the moment of the change, and an email or message whose change is not the
+newest any more is not sent. A cancelled cohort has one notice for all its classes, and what still waits about one of them is dropped. A class of 60 uses up the day's share of reminders.
+
+## Quiet hours and the daily summary
+
+Everybody has quiet hours from 22:00 to 08:00 until they choose others or none on their account page (`NoticeSettings`; no
+row means the default). The times are in the account's time zone (`User.timezone`) if it names a real one, otherwise in
+India's. No page asks for the zone, so every account made with our form has India's today.
+
+- **Who waits** is said by each kind in `NOTICE_KINDS` (`quiet`), and a kind without it does not compile. `now` never waits:
+  codes, a first invitation, complaints and requests, work for staff. The others wait until the quiet hours end, if at least
+  so many minutes of their use are left then (`leaves`): half an hour for most, so that two runs of the sweep fit in, an hour
+  for a class or call, four hours for a class or cohort that was moved or cancelled, which means one tomorrow before noon is told at
+  once.
+- **Too late in the morning means at once**, never "before the quiet hours". A reminder is only known once it is due, and for
+  a class at 08:30 an email at 07:15 is better than one the evening before.
+- **What somebody has just asked for** does not wait: a receipt goes out directly with `sendEmail`, and the question to an
+  address that was just typed is marked `asked` in `REMINDER_EMAILS`.
+- **Where:** the outbox asks right before sending and moves `nextAttemptAt`. A change of the choices makes everything that
+  waits be looked at again. An address without an account has the default hours.
+- **The wave at 08:00** stays inside the shares of the day, because they are counted at each send. Email that can't wait goes
+  first, then what waited (`PATIENT_KINDS`). A class at 08:30 was told between 07:15 and 07:30, so it does not meet the wave.
+  A class of 200 is still larger than the day's share: the first 60 get an email, and staff are told.
+
+**One email a day** is a choice, off at first (`daily-summary`, kept as a `NoticePreference`). What can wait gets `summaryAt`, the
+next 08:00, or the end of the quiet hours if 08:00 is in them. It goes alone if that would be too late: so does something that
+became due in the half hour after a summary, because an email lives 24 hours.
+
+1. At that moment `startSummary` asks about each waiting email once more. One that is no longer wanted goes back to waiting,
+   one whose notice in the app was read (`noticeKey`), after what it is about, is closed. With none left there is no summary.
+2. The summary is an outbox row of its own. Its key holds the person and the day, so two runs make one. The emails in it point
+   to it (`summaryId`) and are sent with it, all of them or there is no summary. It counts as one email in the shares, and they count as none.
+3. Its words are stored with the first attempt and never change, so a retry is recognised by Resend.
+4. If the day has no place for it, the lines go by themselves. A result or refund then still has its own share.
+5. After a failure it matters whether the provider **refused** it (`EmailRefusedError`) or the outcome is **unknown**, as after a timeout or
+   when the run died (`inDoubt`). A refused one did not arrive: if the person stops something meanwhile, or its first line
+   loses its use, the lines still wanted go by themselves. One that may have arrived is only ever tried again as it is, because its
+   lines have other keys and would come twice. If the person stops something then, nothing more is sent, and its lines are lost
+   with it; what they are about is on the site. A ban stops it too, except while a refund is in it.
+
+Reminders of an invitation are never in it, because their links are made when they are sent. The link to stop, in the
+summary, ends the summary and leads to all choices.
+
+## Messages in the browser
+
+A person can allow messages on each device, under Account, Notifications. It is a way of its own in `NOTICE_KINDS` (`browser`),
+next to the app and email: null for codes, money, rights and offers, and otherwise a choice. Without the two `WEB_PUSH_*` keys
+the feature is nowhere. The code is in `src/lib/browser-messages/`.
+
+- **Allowing** needs a press on our own button. Only then the browser asks its own question and `public/sw.js` is registered. That
+  script shows a message and opens a page of ours on a click. It keeps no page and sees no request.
+- **A device is a session** (`BrowserSubscription.sessionId`, deleted with it). So messages end when the person signs out there or
+  signs that device out from another one, when a new password ends all sessions, and with an erasure. The sweep also ends those of
+  a banned person and of a sign-in that ran out. A device that the push service calls gone (404 or 410) is deleted.
+- **What it says** comes from `words.ts` alone, one sentence for each kind: no title, mark, result, amount or name, because it can be
+  read on a locked screen. It is encrypted for the one browser, so its maker's servers carry it without reading it.
+- **When it is queued**: `notify` queues it with a notice that is new, in the same transaction. A reminder before a class has no
+  notice, so the sweep queues it with the email.
+- **When it is sent**: by the sweep, so up to 15 minutes later, on the free hosting plan up to 30. Before each one it asks whether
+  the notice was read, the kind switched off, the class cancelled, and whether it is night. A class that was moved or cancelled
+  names its first time (`startsAt`), so one before noon is told at once. The daily summary is for email only.
+- **Failures**: a service that is busy or down is asked again after 10, 30 and 120 minutes, and one that refuses is not. A message
+  tried twice carries one tag, so a browser shows it once. There is no key as at Resend: a try that timed out and arrived can make a phone ring twice.
+- **Limit**: `BROWSER_DAILY_LIMIT` in 24 hours for one person, of which `PATIENT_BROWSER_LIMIT` for what is not about a class.
+- **Where we send**: only to the four known push services, over https (`endpoints.ts`), checked when stored and before each
+  message, and no redirect is followed. Anybody can send us an address, and our server would otherwise write to it. A browser with another service can't be allowed; add
+  its host there.
+- **iPhone and iPad** show messages only for a site on the home screen (iOS 16.4 or later). `src/app/manifest.ts` makes that possible,
+  and the page says how.
+
+**The package** is `web-push`, the library of the web-push-libs project, pinned to one version. We use it to encrypt and sign, and
+send with our own `fetch`. Reasons on 27 December 2026: a version from November 2026, about 15 million downloads a week, four direct
+dependencies (`jws`, `asn1.js`, `http_ece`, `https-proxy-agent`). `@pushforge/builder` and
+`@block65/webcrypto-web-push` have fewer dependencies, but each has one maintainer and far fewer users. Writing the
+encryption ourselves was rejected. `tests/unit/browser-messages.test.ts` opens a message as a browser would.
 
 ## Email delivery
 
@@ -195,11 +303,11 @@ is logged and swallowed: it never undoes the purchase.
 
 ## Email about results and refunds
 
-A final marking, the decision on an appeal and a refund that went out are also told by email, because the 14 days to appeal
+A final marking, the decision on an appeal and a refund that went out or was refused are also told by email, because the 14 days to appeal
 run from the first, and a banned buyer cannot open the site. `queueEventEmail` (`src/lib/event-emails.ts`) queues it in the
 transaction of the event, and the next sweep sends it. The key is the row and the moment, so each marking is told once. The
 email about a marking says that there is a result and until when it can be appealed, and never the score or the mentor's
-words. A review of a step stays in the app.
+words. The one about a refused refund has the reason and how to object in it. A review of a step stays in the app.
 
 It has its own share of `EVENT_DAILY_LIMIT` a day, taken from the reserve of receipts and codes and not from the
 reminders, so no number of reminders holds it back. If that share is used up, staff are told, and it goes out when the
@@ -242,6 +350,13 @@ second email. The exceptions: if the recipient's address, our sender address or 
 between an attempt that timed out and its retry, the key differs and both may arrive. A class cancelled in
 the instant between the check and the send is still announced.
 
+**A cohort that was moved or cancelled** is told in the app at once and by email with the next sweep
+(`src/lib/learning/cohort-notices.ts`). At most `COHORT_DAILY_LIMIT` of these go out a day, so that classes still get their
+reminders. Neither the email nor the message in the browser waits for the morning when the next moment somebody would come for
+is near: the first class that was called off, or the old or new start. Whoever finds no place gets theirs on one of the next days, for 14 days: each day is a new key, and nobody whose
+email was tried before gets another one. A cancelled cohort's email goes to everybody who was in it at that moment, also when
+the refund has ended their access since.
+
 ## Due dates
 
 The rules are in [ADR 0024](../decisions/0024-due-dates.md). In-app notices come from the daily job, at 5:30 am
@@ -256,7 +371,7 @@ window is open. What is still waiting at 9 am expires unsent; the notice in the 
 | Student | The day after, with work still missing | Yes | Yes |
 | Mentor | Work is handed in, or everything the mentor reviews is done | Yes, at once | No |
 | Mentor | The day before a review is due (2 days after the hand-in) | Yes | Yes |
-| Staff | Daily, while a review or a project is late | One notice for all | No |
+| Staff | Daily, while a review or a project is late | In the one notice about all that waits | If that notice is unread |
 
 A notice is sent once: its key (`Notification.dedupeKey`) names the project, the date and the stage, so only a date that
 moved makes a new one. Its words are not compared and can change. The database allows one notice per person and key, so
@@ -331,7 +446,7 @@ notice a day.
 there says what it returns. Give it its kind of notice in `REMINDER_EMAILS` (`src/lib/email/outbox.ts`). No migration is needed.
 
 **Personal data.** Rows are deleted 30 days after their time and with the account. Erasing a person by hand
-must delete their `outbox_emails`, `notice_preferences` and `product_interests` rows too, the last also by their address
+must delete their `outbox_emails`, `notice_preferences`, `notice_settings` and `product_interests` rows too, the last also by their address
 (`product_interests.email`), with the outbox rows of invitations to it,
 and overwrite `left_name` and `left_email` in their `memberships`.
 

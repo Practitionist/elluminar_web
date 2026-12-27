@@ -30,7 +30,7 @@ export type HeroCourseRow = {
   level: string | null;
   liveEnabled: boolean;
   selfPacedEnabled: boolean;
-  /** A cohort that is OPEN or RUNNING exists. */
+  /** A cohort that can still be joined exists. */
   hasOpenCohort: boolean;
 };
 

@@ -26,6 +26,7 @@ import { loadOwedReviews } from "@/lib/learning/due-dates";
 import { mentorBlocker } from "@/lib/learning/mentor-assignments";
 import { requireMentorOfRun } from "@/lib/learning/run-guards";
 import { loadOwnPortfolio } from "@/lib/portfolio/own";
+import { loadStaffWork, menuNumbers } from "@/lib/staff-work";
 import { RETENTION } from "@/lib/retention";
 import { loadProductReviews } from "@/lib/reviews/public";
 
@@ -33,10 +34,12 @@ import { renderPage, textOf } from "../support/render";
 import { buy, deliverWebhook, startCheckout } from "./support/checkout";
 import { fakeProvider } from "./support/fake-provider";
 import {
+  createCohort,
   createCourse,
   createProjectRun,
   createTenant,
   createUser,
+  enrol,
   platformShop,
   setCartToCourses,
   TEST_SETTINGS,
@@ -115,6 +118,29 @@ describe("finding a person", () => {
     expect(text).not.toContain("secret trouble");
     await expect(look(learner.email, learner)).rejects.toThrow("REDIRECT:/");
     expect(await audits("user.viewed")).toHaveLength(1);
+  });
+
+  it("shows a cancelled cohort and why a refund was refused", async () => {
+    const { course } = await createCourse((await createTenant()).tenant.id);
+    const learner = await createUser();
+    const cohort = await createCohort(course);
+    await enrol(learner, course.id, { cohortId: cohort.id });
+    await db.cohort.update({
+      where: { id: cohort.id },
+      data: { status: "CANCELLED", cancelledAt: new Date(), cancelReason: "The teacher is ill." },
+    });
+    const { orderId } = await buy(learner, [(await createCourse(course.organizationId)).course.id]);
+    const payment = await db.payment.findFirstOrThrow({ where: { orderId } });
+    await db.refund.create({
+      data: {
+        paymentId: payment.id, amountMinor: payment.amountMinor, reason: "WITHIN_WINDOW", status: "REJECTED", decidedAt: new Date(),
+        refusalReason: "More than 30% was done.", orderItemId: (await db.orderItem.findFirstOrThrow({ where: { orderId } })).id,
+      },
+    });
+    const text = await look(learner.id);
+    expect(text).toContain(`${cohort.name}`);
+    expect(text).toContain("The cohort was cancelled: The teacher is ill.");
+    expect(text).toContain("What the person reads: More than 30% was done.");
   });
 
   it("the orders page finds any order by its number", async () => {
@@ -460,6 +486,8 @@ describe("a payment message that failed for good", () => {
     expect(text).toContain("An order was paid");
     expect(text).toContain("Database was away");
     expect(text).not.toContain(buyer.email);
+    const work = (await loadStaffWork()).filter((w) => w.count > 0);
+    expect(menuNumbers(work).get("/admin/payment-messages")).toBe(1);
 
     const both = await Promise.all([retry(event.id), retry(event.id)]);
     expect(both.map((r) => r?.data?.outcome).filter(Boolean)).toEqual(["recovered"]);

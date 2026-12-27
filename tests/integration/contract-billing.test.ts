@@ -617,7 +617,7 @@ describe("a college that is suspended", () => {
     const { tenant, owner, staff, license, now, pay } = await contract();
     const { id } = await proformaFor(license.id);
     actAs(staff);
-    await reviewTenant({ tenantId: tenant.id, side: "buy", decision: "SUSPENDED" });
+    await reviewTenant({ tenantId: tenant.id, side: "buy", decision: "SUSPENDED", reason: "Nobody answers our letters." });
     expect(await findReadableProforma(id, { userId: owner.id, isStaff: false })).toMatchObject({
       owedMinor: 100_000n,
     });

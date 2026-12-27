@@ -2,9 +2,9 @@ import "server-only";
 
 import type { Prisma } from "@/generated/prisma/client";
 import { writeAudit } from "@/lib/audit";
-import { MAX_EVENT_ATTEMPTS } from "@/lib/commerce/event-retry";
+import { failedForGoodWhere } from "@/lib/commerce/event-retry";
 import { errorWords } from "@/lib/commerce/message-words";
-import { PERMANENT_PREFIX, rerunStoredEvent } from "@/lib/commerce/razorpay-events";
+import { rerunStoredEvent } from "@/lib/commerce/razorpay-events";
 import { db } from "@/lib/db";
 import { getPaymentProvider } from "@/lib/payments";
 
@@ -13,26 +13,9 @@ import { getPaymentProvider } from "@/lib/payments";
  * booked is decided by the handler alone (`processRazorpayEvent`): staff can only let it try again, or say that nothing is left to do.
  */
 
-const HOUR_MS = 3_600_000;
 const SHOWN = 100;
 /** The note of a closed one starts with this, in the column that held the last error. */
 const CLOSED_PREFIX = "Closed by our team: ";
-
-/** Failed for good: no retry can fix it, or every try was used. One whose last try broke off an hour ago counts too. */
-export const failedForGoodWhere = (now = new Date()) =>
-  ({
-    provider: "RAZORPAY",
-    signatureValid: true,
-    OR: [
-      { status: "FAILED", error: { startsWith: PERMANENT_PREFIX } },
-      { status: "FAILED", attempts: { gte: MAX_EVENT_ATTEMPTS } },
-      {
-        status: "PROCESSING",
-        attempts: { gte: MAX_EVENT_ATTEMPTS },
-        lastAttemptedAt: { lt: new Date(now.getTime() - HOUR_MS) },
-      },
-    ],
-  }) satisfies Prisma.WebhookEventWhereInput;
 
 /** Never the text of a message: it holds the buyer's name, email and phone number. */
 const LISTED = {

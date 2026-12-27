@@ -1,7 +1,8 @@
 import "server-only";
 
 import type { Prisma } from "@/generated/prisma/client";
-import { refundRuleOf } from "@/lib/commerce/refund-rule";
+import { formatIstDateTime } from "@/lib/ist";
+import { REFUND_RULE_VERSION, refundRuleOf } from "@/lib/commerce/refund-rule";
 
 /**
  * Whether a course or cohort seat can still be refunded. `requestRefund` asks as of now and
@@ -15,6 +16,8 @@ const MAX_CONSUMED = 0.3;
 export type CourseRefundState = {
   refundRuleVersion: number;
   refundableUntil: Date | null;
+  /** Only for a seat in a cohort: whether it was cancelled, and when its start was moved since the seat was ordered. */
+  cohort?: { cancelled: boolean; movedAt: Date[] } | null;
   /** Null when the purchase opened no course. */
   enrollment: {
     completedAt: Date | null;
@@ -30,9 +33,71 @@ const RULES: Record<number, (state: CourseRefundState, at: Date) => string | nul
   1: courseRefundBlockerV1,
 };
 
+export type CourseRefundTerms = {
+  /** What the refund stands on: its window, or what we did to the cohort. */
+  why: "WINDOW" | "COHORT_MOVED" | "COHORT_CANCELLED";
+  /** The reason in words for the learner, or null when the refund is allowed. */
+  blocked: string | null;
+  /** The last moment at which it can be asked for, unless too many lessons are completed before. Null: no such moment. */
+  until: Date | null;
+};
+
+/**
+ * What holds for a sale at a moment. The one answer behind the request, the decision, the Orders page and the course page.
+ *
+ * What we do to a cohort counts whatever version it was sold under, because it only ever gives the buyer more:
+ *  - cancelled: all of it, always. The window, the start and completed lessons don't count;
+ *  - moved after the seat was ordered: the window stays open until the new start. Everything else holds as before.
+ */
+export function courseRefundTerms(state: CourseRefundState, at: Date): CourseRefundTerms {
+  const rule = refundRuleOf(RULES, state.refundRuleVersion);
+  if (state.cohort?.cancelled) return { why: "COHORT_CANCELLED", blocked: null, until: null };
+  const startsAt = state.enrollment?.cohortStartsAt ?? null;
+  const window = state.refundableUntil;
+  const moved =
+    startsAt !== null &&
+    (window === null || window < startsAt) &&
+    (state.cohort?.movedAt.some((movedAt) => movedAt <= at) ?? false);
+  const refundableUntil = moved ? startsAt : window;
+  const lastBeforeStart = startsAt && new Date(startsAt.getTime() - 1);
+  return {
+    why: moved ? "COHORT_MOVED" : "WINDOW",
+    blocked: rule({ ...state, refundableUntil }, at),
+    until:
+      refundableUntil && lastBeforeStart && lastBeforeStart < refundableUntil
+        ? lastBeforeStart
+        : refundableUntil,
+  };
+}
+
+/** What the buyer reads beside their order. To the minute, because the rule is. */
+export function courseRefundInWords({ why, blocked, until }: CourseRefundTerms): string {
+  if (why === "COHORT_CANCELLED") return "This cohort was cancelled. You get back everything you paid for it.";
+  if (until === null) return "Not refundable.";
+  if (blocked) return blocked;
+  const moved = why === "COHORT_MOVED" ? "This cohort was moved. " : "";
+  return `${moved}Refundable until ${formatIstDateTime(until)}, as long as you have completed no more than 30% of the lessons.`;
+}
+
 /** The reason in words for the learner, or null when the refund is allowed. */
 export const courseRefundBlocker = (state: CourseRefundState, at: Date): string | null =>
-  refundRuleOf(RULES, state.refundRuleVersion)(state, at);
+  courseRefundTerms(state, at).blocked;
+
+/** Until when a seat bought at `now` could be refunded, for the course page. Null: not at all. */
+export const seatRefundableUntil = (
+  seat: { refundWindowDays: number; startsAt: Date },
+  now: Date,
+): Date | null =>
+  seat.refundWindowDays > 0
+    ? courseRefundTerms(
+        {
+          refundRuleVersion: REFUND_RULE_VERSION,
+          refundableUntil: new Date(now.getTime() + seat.refundWindowDays * 86_400_000),
+          enrollment: { completedAt: null, cohortStartsAt: seat.startsAt, lessons: [], completions: [] },
+        },
+        now,
+      ).until
+    : null;
 
 function courseRefundBlockerV1(state: CourseRefundState, at: Date): string | null {
   if (!state.refundableUntil || state.refundableUntil < at) {
@@ -61,47 +126,62 @@ function courseRefundBlockerV1(state: CourseRefundState, at: Date): string | nul
   return null;
 }
 
-export async function loadCourseRefundState(
-  tx: Prisma.TransactionClient,
-  orderItemId: string,
-): Promise<CourseRefundState> {
-  const item = await tx.orderItem.findUniqueOrThrow({
-    where: { id: orderItemId },
+/** What the rule needs of an order item beside its own columns. */
+export const courseRefundInclude = {
+  cohort: {
+    select: { startsAt: true, status: true, moves: { select: { createdAt: true } } },
+  },
+  enrollmentGrants: {
+    orderBy: { createdAt: "desc" },
+    take: 1,
     select: {
-      refundRuleVersion: true,
-      refundableUntil: true,
-      enrollmentGrants: {
-        orderBy: { createdAt: "desc" },
-        take: 1,
+      enrollment: {
         select: {
-          enrollment: {
-            select: {
-              completedAt: true,
-              cohort: { select: { startsAt: true } },
-              lessonProgress: {
-                where: { status: "COMPLETED" },
-                select: { lessonId: true, completedAt: true },
-              },
-              course: {
-                select: { lessons: { select: { id: true, createdAt: true, archivedAt: true } } },
-              },
-            },
+          completedAt: true,
+          lessonProgress: {
+            where: { status: "COMPLETED" },
+            select: { lessonId: true, completedAt: true },
+          },
+          course: {
+            select: { lessons: { select: { id: true, createdAt: true, archivedAt: true } } },
           },
         },
       },
     },
-  });
+  },
+} satisfies Prisma.OrderItemInclude;
+
+export function courseRefundStateOf(
+  item: Prisma.OrderItemGetPayload<{ include: typeof courseRefundInclude }>,
+): CourseRefundState {
   const enrollment = item.enrollmentGrants[0]?.enrollment;
   return {
     refundRuleVersion: item.refundRuleVersion,
     refundableUntil: item.refundableUntil,
+    cohort: item.cohort && {
+      cancelled: item.cohort.status === "CANCELLED",
+      // The day somebody saw when they ordered is the one that counts, also when they paid a little later.
+      movedAt: item.cohort.moves.map((m) => m.createdAt).filter((movedAt) => movedAt > item.createdAt),
+    },
     enrollment: enrollment
       ? {
           completedAt: enrollment.completedAt,
-          cohortStartsAt: enrollment.cohort?.startsAt ?? null,
+          cohortStartsAt: item.cohort?.startsAt ?? null,
           lessons: enrollment.course.lessons,
           completions: enrollment.lessonProgress,
         }
       : null,
   };
+}
+
+export async function loadCourseRefundState(
+  tx: Prisma.TransactionClient,
+  orderItemId: string,
+): Promise<CourseRefundState> {
+  return courseRefundStateOf(
+    await tx.orderItem.findUniqueOrThrow({
+      where: { id: orderItemId },
+      include: courseRefundInclude,
+    }),
+  );
 }

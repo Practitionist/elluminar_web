@@ -87,7 +87,7 @@ export async function personRecord(person: { id: string; email: string }, now = 
       select: {
         id: true, orderNo: true, status: true, totalMinor: true, createdAt: true,
         items: { select: { title: true } },
-        payments: { select: { refunds: { select: { status: true } } } },
+        payments: { select: { refunds: { select: { id: true, status: true, refusalReason: true } } } },
       },
     }),
     db.enrollment.findMany({
@@ -95,6 +95,7 @@ export async function personRecord(person: { id: string; email: string }, now = 
       ...newest,
       select: {
         id: true, progressBps: true, completedAt: true, activatedAt: true, course: title,
+        cohort: { select: { name: true, status: true, cancelReason: true } },
         grants: { select: { startsAt: true, expiresAt: true, revokedAt: true } },
       },
     }),
@@ -128,7 +129,7 @@ export async function personRecord(person: { id: string; email: string }, now = 
   return {
     orders: orders.map(({ payments, ...order }) => ({
       ...order,
-      refunds: payments.flatMap((p) => p.refunds.map((r) => r.status)),
+      refunds: payments.flatMap((p) => p.refunds),
     })),
     enrollments: enrollments.map(({ grants, ...e }) => ({ ...e, open: grants.some((g) => isGrantLive(g, now)) })),
     runs,

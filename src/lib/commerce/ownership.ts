@@ -15,10 +15,24 @@ import { UNFINISHED_RUN_STATUSES } from "@/lib/learning/project-runs";
  * What a licence, a programme or a membership gives is not a purchase and never stands in the way of one.
  */
 export async function owningOrderId(
-  client: Pick<Prisma.TransactionClient, "enrollmentGrant" | "projectRun">,
+  client: OwnershipClient,
   userId: string,
-  line: { productType: string; productId: string; cohortId: string | null },
+  line: OwnedLine,
 ): Promise<string | null> {
+  return (await findOwned(client, userId, line))?.orderId ?? null;
+}
+
+/** What "Go to the course" or "Go to the project" opens for such a line, or null. By the same rule. */
+export async function ownedHref(client: OwnershipClient, userId: string, line: OwnedLine): Promise<string | null> {
+  const owned = await findOwned(client, userId, line);
+  if (!owned) return null;
+  return owned.runId ? `/learn/projects/${owned.runId}` : `/learn/courses/${line.productId}`;
+}
+
+type OwnershipClient = Pick<Prisma.TransactionClient, "enrollmentGrant" | "projectRun">;
+type OwnedLine = { productType: string; productId: string; cohortId: string | null };
+
+async function findOwned(client: OwnershipClient, userId: string, line: OwnedLine) {
   const orderOf = { orderItem: { select: { orderId: true } } } as const;
   if (line.productType === "PROJECT") {
     const run = await client.projectRun.findFirst({
@@ -28,9 +42,9 @@ export async function owningOrderId(
         source: "PURCHASE",
         status: { in: UNFINISHED_RUN_STATUSES },
       },
-      select: orderOf,
+      select: { id: true, ...orderOf },
     });
-    return run?.orderItem?.orderId ?? null;
+    return run?.orderItem ? { orderId: run.orderItem.orderId, runId: run.id } : null;
   }
   if (line.productType !== "COURSE") return null;
   const grant = await client.enrollmentGrant.findFirst({
@@ -41,7 +55,7 @@ export async function owningOrderId(
     },
     select: orderOf,
   });
-  return grant?.orderItem?.orderId ?? null;
+  return grant?.orderItem ? { orderId: grant.orderItem.orderId, runId: null } : null;
 }
 
 /** What the checkout says about such a line. */

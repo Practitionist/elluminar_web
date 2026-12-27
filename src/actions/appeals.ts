@@ -6,7 +6,7 @@ import { z } from "zod";
 import { writeAudit } from "@/lib/audit";
 import { chatsChanged } from "@/lib/chat/sync";
 import { db } from "@/lib/db";
-import { queueEventEmail } from "@/lib/event-emails";
+import { eventNoticeKey, queueEventEmail } from "@/lib/event-emails";
 import { formatIstDate } from "@/lib/ist";
 import {
   APPEAL_DECIDED,
@@ -187,6 +187,7 @@ export const decideAppeal = adminActionClient
           title: "Your appeal was declined",
           body: `The final marking of “${run.project.product.title}” stands. The reason is on the project page.`,
           actionUrl: `/learn/projects/${run.id}`,
+          dedupeKey: eventNoticeKey("appeal-decided", appealId),
         });
         await writeAudit(tx, { ...audit, changes: [status] });
         return;
@@ -254,6 +255,7 @@ export const decideAppeal = adminActionClient
           title: "Your appeal was accepted",
           body: `A different mentor will mark “${run.project.product.title}” once more, as you handed it in.${defenseFirst ? " First they hold one more live defense with you." : ""} That result is final.`,
           actionUrl: `/learn/projects/${run.id}`,
+          dedupeKey: eventNoticeKey("appeal-decided", appealId),
         },
         {
           userId: mentor.profile.userId,

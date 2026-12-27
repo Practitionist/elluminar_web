@@ -13,7 +13,7 @@ from the first real customer data; until then the baseline may still be correcte
 ([ADR 0014](../decisions/0014-single-file-schema-rewrite.md)). It is one file again since 27 December 2026
 ([ADR 0035](../decisions/0035-one-clean-start.md)).
 
-The schema has 116 models and 111 enums in one file. It is applied to a new, empty Supabase project;
+The schema has 121 models and 114 enums in one file. It is applied to a new, empty Supabase project;
 no data is carried over from the old database, which held seed data only.
 
 ## Conventions
@@ -90,7 +90,7 @@ erDiagram
 | Enterprise | Program, ProgramItem, ProgramGroup, License, LicenseScopeItem, PoolRedemption, LicenseSeat, ProgramEnrollment, ReportExport |
 | Credentials and portfolio | CertificateTemplate, Credential, PortfolioProfile, PortfolioLink, PortfolioItem, PortfolioHeldAddress |
 | Community | DiscussionThread, DiscussionPost, Chat, ChatMember, ChatMessage, ChatReport, ChatBlock, ChatAccount, ProductInterest, ProductReview, ProductReviewVersion, ProductReviewReport |
-| Platform | MediaAsset, VideoAsset, WebhookEvent, Notification, NoticePreference, OutboxEmail, ContentDecision, ContentChange, Complaint, PrivacyRequest, AuditLog, AuditLogChange, AuditRequestContext, NoticeVersion, ConsentRecord, FeatureFlag, PlatformSettings, MentorFeeRate |
+| Platform | MediaAsset, VideoAsset, WebhookEvent, Notification, NoticePreference, NoticeSettings, BrowserSubscription, BrowserMessage, OutboxEmail, ContentDecision, OrganizationDecision, ContentChange, Complaint, PrivacyRequest, AuditLog, AuditLogChange, AuditRequestContext, NoticeVersion, ConsentRecord, FeatureFlag, PlatformSettings, MentorFeeRate |
 
 ## Identity, organizations and roles
 
@@ -351,7 +351,7 @@ Unique and partial-unique indexes on plain columns are declared in `prisma/schem
 | Completed lesson progress, taken and revoked seats, paid orders, received payments, paid payouts, processed refunds and answered invitations have their dates | `lesson_progress_completed_has_date`, `license_seats_status_matches_dates`, `orders_paid_has_date`, `payments_captured_has_date`, `payouts_paid_has_date`, `refunds_processed_has_date`, `invitations_answer_matches_status` (SQL) |
 | An approved project version, its steps and its guide never change, and neither does the version of a run | Triggers `project_versions_frozen`, `project_steps_guard`, `rubrics_guard`, `rubric_criteria_guard`, `rubric_levels_guard`, `project_runs_version_immutable` (SQL) |
 | Only an approved version is on sale, sold or started, and only one of the same project; a published project has one | Triggers `*_version_approved`, `projects_on_sale_has_version`, `order_items_version_matches_type` (SQL), composite foreign keys (schema) |
-| One open row of changes per course, project or organisation; a decision of staff is about one item and has a reason | Partial uniques `content_changes_one_open_per_*_key` (schema), `content_changes_at_most_one_item`, `content_changes_has_kinds`, `content_changes_seen_by_someone`, `content_decisions_exactly_one_item`, `content_decisions_has_reason` (SQL) |
+| One open row of changes per course, project or organisation; a decision of staff is about one item and has a reason; so has every decision about an organisation but an approval, and only a refused refund has one | Partial uniques `content_changes_one_open_per_*_key` (schema), `content_changes_at_most_one_item`, `content_changes_has_kinds`, `content_changes_seen_by_someone`, `content_decisions_exactly_one_item`, `content_decisions_has_reason`, `organization_decisions_say_why`, `refunds_only_a_refusal_has_a_reason` (SQL) |
 | One open version per project, with 2 to 10 reviews | Partial unique `project_versions_one_open_key` (schema), `project_versions_values_valid` (SQL) |
 | Work is handed in to a step of the run's own version | Two composite foreign keys on `StepSubmission` (schema) |
 | An organization sells or buys, and not both for now. A row inserted without either gets it from its type and status | `organizations_has_a_side`, `organizations_one_side_for_now`, trigger `organizations_fill_sides` (SQL) |
@@ -425,6 +425,8 @@ Unique and partial-unique indexes on plain columns are declared in `prisma/schem
 | A lesson belongs to a section of its own course, in its own organization | Composite foreign keys (schema) |
 | An outbox email is unique per kind, subject, time and recipient, and is only tried within 24 hours | Uniques on `outbox_emails` (schema), `outbox_emails_useful_within_a_day` (SQL) |
 | An outbox email goes to an account, to an invitation's address or to somebody who waits for an item, and only to one of them | `outbox_emails_exactly_one_recipient` (SQL) |
+| Quiet hours have both ends or none, and last at most 16 hours. A daily summary goes to an account and is no line of another | `notice_settings_quiet_hours_valid`, `outbox_emails_summary_is_alone` (SQL) |
+| A browser is allowed once per session and goes with it; its address starts with https; a message is stored once per browser and key, and a reminder in it names all of what it is about or nothing | Uniques and cascades on `browser_subscriptions` and `browser_messages` (schema), `browser_subscriptions_https_only`, `browser_messages_own_page`, `browser_messages_reminder_complete`, `browser_messages_attempts_recorded` (SQL) |
 | One entry per account or address and item that somebody waits for, with "no cohort" counted as a value; an address is lower case, only an address is asked to confirm, and one question or message is stored per address or entry and day | `product_interests_one_per_user_key`, `product_interests_one_per_email_key` (schema, recreated `NULLS NOT DISTINCT` in SQL), `outbox_emails_one_per_interest_key` (schema), `product_interests_*` CHECKs (SQL) |
 | The Supabase Data API can read and write nothing | Row-level security on every table with no policies; `REVOKE` from `anon`, `authenticated` and `service_role`, including default privileges; function execution revoked from `PUBLIC`; every function pins `search_path` (SQL) |
 

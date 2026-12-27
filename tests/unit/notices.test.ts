@@ -4,21 +4,21 @@ import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
-  createMany: vi.fn(async ({ data }: { data: unknown[] }) => ({ count: data.length })),
+  createMany: vi.fn(async ({ data }: { data: unknown[] }) => data.map(() => ({ id: "n" }))),
   /** Everybody asked about, staff or not, and nobody has switched anything off. */
   findPeople: vi.fn(async (query: { where: { id?: { in: string[] } } }) =>
     (query.where.id?.in ?? ["s1", "s2"]).map((id) => ({ id, noticePreferences: [] })),
   ),
 }));
 vi.mock("@/lib/db", () => ({
-  db: { notification: { createMany: mocks.createMany }, user: { findMany: mocks.findPeople } },
+  db: { notification: { createManyAndReturn: mocks.createMany }, user: { findMany: mocks.findPeople } },
 }));
 vi.mock("@/lib/email", () => ({ sendEmail: vi.fn() }));
 
 import { db } from "@/lib/db";
-import { REMINDER_EMAILS } from "@/lib/email/outbox";
+import { DAILY_EMAIL_LIMIT, REMINDER_EMAILS, SHARES, SUMMARY_KIND } from "@/lib/email/outbox";
 import { noticeKey, notify, notifyOnce } from "@/lib/notices";
-import { isOn, NOTICE_KINDS, type NoticeKind, reachesBanned, ruleOf } from "@/lib/notices/kinds";
+import { isOn, NOTICE_KINDS, type NoticeKind, patienceOf, reachesBanned, ruleOf } from "@/lib/notices/kinds";
 import { unreadLabel } from "@/lib/notices/unread";
 import { notifyStaffDaily } from "@/lib/observability/staff-notice";
 
@@ -34,7 +34,7 @@ describe("a notice that is sent once", () => {
     const row = { userId: "u", category: "PROJECT" as const, title: "T", dedupeKey: "k" };
     const notice = { ...row, kind: "due-soon" as const };
     expect(await notifyOnce([notice])).toBe(1);
-    expect(mocks.createMany).toHaveBeenCalledWith({ data: [row], skipDuplicates: true });
+    expect(mocks.createMany).toHaveBeenCalledWith(expect.objectContaining({ data: [row], skipDuplicates: true }));
     expect(await notifyOnce([])).toBe(0);
     expect(mocks.createMany).toHaveBeenCalledOnce();
   });
@@ -42,13 +42,13 @@ describe("a notice that is sent once", () => {
   it("goes to staff by kind and day, whatever it says", async () => {
     const now = new Date("2027-01-10T12:00:00Z");
     const say = (title: string) =>
-      notifyStaffDaily("late-work", { category: "MENTOR", title, body: "", actionUrl: "/admin" }, now);
+      notifyStaffDaily("staff-waiting", { category: "MENTOR", title, body: "", actionUrl: "/admin" }, now);
     expect(await say("Old words")).toBe(2);
     await say("New words");
     const keys = mocks.createMany.mock.calls.map(([{ data }]) =>
       (data as Array<{ dedupeKey: string }>).map((n) => n.dedupeKey),
     );
-    expect(keys).toEqual([Array(2).fill("late-work:2027-01-10"), Array(2).fill("late-work:2027-01-10")]);
+    expect(keys).toEqual([Array(2).fill("staff-waiting:2027-01-10"), Array(2).fill("staff-waiting:2027-01-10")]);
     expect(JSON.stringify(mocks.findPeople.mock.calls)).not.toContain("words");
   });
 });
@@ -63,6 +63,8 @@ describe("the kinds of notice", () => {
       "payment",
       "result",
       "project-change",
+      "cohort-change",
+      "application",
       "invitation",
       "case",
       "staff",
@@ -73,7 +75,9 @@ describe("the kinds of notice", () => {
       "review",
       "project-change",
       "class-change",
+      "cohort-change",
       "due-soon",
+      "application",
       "case",
       "mentor-work",
       "studio",
@@ -100,6 +104,8 @@ describe("the kinds of notice", () => {
     ["consent", undefined, false, false],
     ["consent", true, false, false],
     ["consent", undefined, true, true],
+    ["opt-in", undefined, true, false],
+    ["opt-in", true, false, true],
     [null, true, true, false],
   ] as const)("rule %s, stored %s, agreed %s: arrives %s", (rule, stored, agreed, arrives) => {
     expect(isOn(rule, { stored, agreed })).toBe(arrives);
@@ -118,6 +124,8 @@ describe("the kinds of notice", () => {
       notify(db, notice),
       // @ts-expect-error codes are sent by email only
       notify(db, { ...notice, kind: "sign-in" }),
+      // @ts-expect-error a class that moved says when, because a near one does not wait at night
+      notify(db, { ...notice, kind: "class-change" }),
     ];
     expect(wrong).toBeTypeOf("function");
   });
@@ -135,9 +143,42 @@ describe("the kinds of notice", () => {
     expect(using(/\boutboxEmail\s*\.\s*(create|upsert)|\boutboxEmails:\s*\{\s*create/)).toEqual([
       "lib/email/outbox.ts",
     ]);
+    expect(using(/\bbrowserMessage\s*\.\s*(create|upsert)/)).toEqual(["lib/browser-messages/outbox.ts"]);
+    expect(using(/\bbrowserSubscription\s*\.\s*(create|upsert)/)).toEqual(["lib/browser-messages/devices.ts"]);
+    expect(using(/from "web-push"/)).toEqual(["lib/browser-messages/push.ts"]);
+    expect(using(/requestPermission/)).toEqual(["app/(learn)/account/notifications/browser-messages.tsx"]);
+    expect(using(/\bnoticeSettings\s*\.\s*(create|upsert|update)/)).toEqual(["lib/notices/settings.ts"]);
     expect(using(/\bnoticePreference\s*\.\s*(create|upsert|update|delete)/)).toEqual([
       "lib/notices/choices.ts",
     ]);
+  });
+});
+
+describe("the shares of the day's email", () => {
+  it("leave room for mail that goes out at once, whatever kinds there are", () => {
+    const [events, others, ...parts] = SHARES;
+    for (const kind of [...Object.keys(REMINDER_EMAILS), SUMMARY_KIND]) {
+      expect([events!, others!].filter((s) => s.kinds.includes(kind)), kind).toHaveLength(1);
+    }
+    expect(events!.limit + others!.limit).toBeLessThan(DAILY_EMAIL_LIMIT);
+    for (const part of parts) {
+      expect(part.limit).toBeLessThan(others!.limit);
+      expect(part.kinds.every((kind) => others!.kinds.includes(kind))).toBe(true);
+    }
+  });
+});
+
+describe("email that is sent at once instead of through the outbox", () => {
+  it("is of a kind that does not wait at night, or that its reader has just asked for", () => {
+    const kinds = readdirSync("src", { recursive: true, encoding: "utf8" })
+      .filter((file) => /\.tsx?$/.test(file) && !file.startsWith("generated") && file !== "lib/email/outbox.ts")
+      .flatMap((file) => [
+        ...readFileSync(join("src", file), "utf8").matchAll(/\bsendEmail\(\s*\{\s*(?:kind: "([\w-]+)"|kind\b)/g),
+      ])
+      .map(([, kind]) => kind);
+    // `undefined` is the mail about a complaint, which passes its kind on.
+    expect(new Set(kinds)).toEqual(new Set(["sign-in", "invitation", "payment", "case", "staff", undefined]));
+    for (const kind of kinds) if (kind) expect(patienceOf(kind as NoticeKind, true), kind).toBe("now");
   });
 });
 

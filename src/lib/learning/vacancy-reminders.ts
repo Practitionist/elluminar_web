@@ -4,7 +4,6 @@ import type { Prisma } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
 import { vacancyOptionText } from "@/lib/learning/mentor-assignments";
 import {
-  DAY_MS,
   hasOpenRefund,
   isBeforeKickoff,
   lockRun,
@@ -15,15 +14,14 @@ import {
   vacantSince,
 } from "@/lib/learning/project-runs";
 import { notifyOnce } from "@/lib/notices";
-import { notifyStaffDaily } from "@/lib/observability/staff-notice";
 import { createRunReporter } from "@/lib/observability/throttled-capture";
 
 /** The audit row that says the learner was told. */
 const REFUND_OPENED = "project.mentor_vacancy.refund_opened";
 
 /**
- * The daily look at runs in progress without a mentor. Staff get one reminder naming how many and
- * the longest wait; a learner who paid is told once, when the refund option opens.
+ * The daily look at runs in progress without a mentor: a learner who paid is told once, when the refund option opens. Staff
+ * read how many wait in their daily notice (`src/lib/staff-work.ts`).
  */
 export async function remindAboutVacancies(now = new Date()) {
   const runs = await db.projectRun.findMany({
@@ -35,7 +33,6 @@ export async function remindAboutVacancies(now = new Date()) {
     const since = vacantSince(run);
     return since ? [{ id: run.id, since }] : [];
   });
-  const staffReminded = waits.length > 0 ? await remindStaff(waits, now) : 0;
 
   let refundOptionsOpened = 0;
   const failures = createRunReporter("maintenance");
@@ -49,22 +46,7 @@ export async function remindAboutVacancies(now = new Date()) {
     }
   }
   failures.flush();
-  return { runsWithoutMentor: runs.length, staffReminded, refundOptionsOpened };
-}
-
-async function remindStaff(waits: Array<{ since: Date }>, now: Date): Promise<number> {
-  const longest = Math.max(...waits.map((w) => now.getTime() - w.since.getTime()));
-  const days = Math.floor(longest / DAY_MS);
-  return notifyStaffDaily(
-    "mentor-vacancies",
-    {
-      category: "MENTOR",
-      title: "Projects need a mentor",
-      body: `In progress without a mentor: ${waits.length}. Longest wait: ${days} ${days === 1 ? "day" : "days"}. After ${MENTOR_VACANCY_REFUND_DAYS} days the student may choose a full refund.`,
-      actionUrl: "/admin/projects",
-    },
-    now,
-  );
+  return { runsWithoutMentor: runs.length, refundOptionsOpened };
 }
 
 /** Everything is read again under the run's lock: a mentor may have been assigned meanwhile. */

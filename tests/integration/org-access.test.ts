@@ -154,7 +154,7 @@ describe("an organization that is not approved", () => {
     expect(await has()).toBe(true);
     actAs(await createUser({ role: "admin" }));
     expect(
-      (await reviewTenant({ tenantId: tenant.id, side: "sell", decision: "SUSPENDED" }))?.serverError,
+      (await reviewTenant({ tenantId: tenant.id, side: "sell", decision: "SUSPENDED", reason: "The studio copied a course." }))?.serverError,
     ).toBeUndefined();
     expect(await has()).toBe(false);
   });

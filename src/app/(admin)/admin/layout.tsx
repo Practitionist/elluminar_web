@@ -3,6 +3,7 @@ import type { NavSection } from "@/components/dashboard/types";
 import { requirePlatformAdmin } from "@/lib/auth/session";
 import { TWO_FACTOR_SETUP_PATH } from "@/lib/auth/two-factor";
 import { BRAND } from "@/lib/brand";
+import { menuNumbers, staffWork } from "@/lib/staff-work";
 import { getAccessibleSurfaces, toShellUser } from "@/lib/nav/surfaces";
 
 const NAV: NavSection[] = [
@@ -53,11 +54,15 @@ export default async function AdminLayout({
   children: React.ReactNode;
 }) {
   const session = await requirePlatformAdmin();
-  const surfaces = await getAccessibleSurfaces(session);
+  const [surfaces, work] = await Promise.all([getAccessibleSurfaces(session), staffWork()]);
+  const numbers = menuNumbers(work);
   return (
     <DashboardShell
       brand={{ label: "Platform admin", sublabel: BRAND.name, href: "/admin" }}
-      nav={NAV}
+      nav={NAV.map((section) => ({
+        ...section,
+        items: section.items.map((item) => ({ ...item, badge: numbers.get(item.href) })),
+      }))}
       surfaces={surfaces}
       user={toShellUser(session.user)}
     >

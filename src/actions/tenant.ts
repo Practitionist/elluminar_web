@@ -13,6 +13,7 @@ import {
   createOrgInvitation,
   sendInvitationEmail,
 } from "@/lib/auth/organizations";
+import { answerOrganization } from "@/lib/application-answers";
 import { writeAudit } from "@/lib/audit";
 import { invitableRoles, roleMay } from "@/lib/auth/permissions";
 import { isPlatformAdmin } from "@/lib/auth/roles";
@@ -210,7 +211,8 @@ async function startPaidContracts(
 
 /**
  * Platform admin: approve or suspend one side of an organization. The account follows: it is open while a side
- * is approved, and suspended when none is left. An account that is switched off opens only by an approval.
+ * is approved, and suspended when none is left. An account that is switched off opens only by an approval. Its owners hear of
+ * every decision that changes something, with the reason when it is a refusal.
  */
 export const reviewTenant = adminActionClient
   .inputSchema(reviewTenantSchema)
@@ -254,6 +256,16 @@ export const reviewTenant = adminActionClient
           ...(status === tenant.status ? [] : [{ field: "status", before: tenant.status, after: status }]),
         ],
       });
+      // Pressed again, it changes nothing and nobody hears of it twice.
+      if (tenant[field] !== decision || tenant.status !== status) {
+        await answerOrganization(tx, {
+          organization: tenant,
+          side,
+          kind: approved ? "APPROVED" : tenant[field] === "PENDING" ? "REFUSED" : "SWITCHED_OFF",
+          reason: parsedInput.decision === "SUSPENDED" ? parsedInput.reason : null,
+          staffId: ctx.session.user.id,
+        });
+      }
       return approved && side === "buy" ? await startPaidContracts(tx, tenant.id, ctx.session.user.id) : [];
     });
     chatsChanged({ all: true });

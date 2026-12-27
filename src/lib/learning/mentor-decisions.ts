@@ -28,6 +28,10 @@ export const mayDecide = (status: MentorStatus, decision: MentorDecision): boole
 
 export const FEES_STAY = "Your fees for the reviews you completed are not affected.";
 
+/** To somebody who was refused, in the notice and the email. */
+export const HOW_TO_OBJECT =
+  "If you don't agree, or something has changed, write to us through the contact page, and we look at it again.";
+
 /** The notice for a decision taken while the mentor was in `before`. DRAFT, waiting for the owner. */
 export function mentorDecisionNotice(before: MentorStatus, decision: MentorDecision, reason: string | null) {
   switch (decision) {
@@ -51,7 +55,7 @@ export function mentorDecisionNotice(before: MentorStatus, decision: MentorDecis
     case "REFUSED":
       return {
         title: "Your mentor application was not approved",
-        body: `The reason: ${reason} If you don't agree, or something has changed, write to us through the contact page.`,
+        body: `The reason: ${reason} ${HOW_TO_OBJECT}`,
       };
     case "IN_REVIEW":
       return {

@@ -6,6 +6,7 @@ import { endMembership } from "@/lib/auth/members";
 import { forgetInChats } from "@/lib/chat/sync";
 import { recordConsent } from "@/lib/consent";
 import { isConsentGranted } from "@/lib/consent/current";
+import { forgetBrowsers } from "@/lib/browser-messages/devices";
 import { TAKEN_BACK_WHERE } from "@/lib/credentials/revoke";
 import { db } from "@/lib/db";
 import { revokeSeatCore } from "@/lib/enterprise/roster";
@@ -288,7 +289,16 @@ async function clearRecords(tx: Tx, user: { id: string }, addresses: string[], n
   await tx.cart.deleteMany({ where: { userId } });
   await tx.notification.deleteMany({ where: { userId } });
   await forgetChoices(tx, userId);
-  await tx.refund.updateMany({ where: { requestedById: userId, note: { not: null } }, data: { note: null } });
+  await forgetBrowsers(tx, userId);
+  await tx.refund.updateMany({
+    where: { requestedById: userId, note: { not: null } },
+    data: { note: null },
+  });
+  // Also of a refund that we asked for ourselves, such as for a cancelled cohort.
+  await tx.refund.updateMany({
+    where: { payment: { order: { userId } }, refusalReason: { not: null } },
+    data: { refusalReason: null },
+  });
   await tx.complaint.updateMany({
     where: { OR: [{ userId }, { email: { in: addresses } }] },
     data: { name: GONE.name, email: erasedAddress(userId) },

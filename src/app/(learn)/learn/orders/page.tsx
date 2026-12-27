@@ -1,15 +1,26 @@
+import Link from "next/link";
+
 import { InvoiceLinks, Pill, type PillTone } from "@/components/shared";
 import { requireUser } from "@/lib/auth/session";
+import {
+  courseRefundInclude,
+  courseRefundInWords,
+  courseRefundStateOf,
+  courseRefundTerms,
+} from "@/lib/commerce/course-refund";
 import {
   projectRefund,
   refundInWords,
   refundMinor,
   refundStateSelect,
 } from "@/lib/commerce/project-refund";
+import { unpaidOrderBlocker } from "@/lib/commerce/pay-now";
 import { db } from "@/lib/db";
 import { formatIstDate } from "@/lib/ist";
 import { formatMoney } from "@/lib/money";
+import { getPaymentProvider } from "@/lib/payments";
 
+import { PayNowButton } from "./pay-now-button";
 import { RequestRefundButton } from "./request-refund-button";
 
 export const metadata = { title: "Orders & refunds" };
@@ -44,10 +55,13 @@ export default async function OrdersPage() {
         orderBy: { issuedAt: "asc" },
         select: { id: true, number: true, kind: true, voidedAt: true },
       },
+      payments: { select: { status: true, mode: true } },
       items: {
         include: {
+          product: { select: { status: true } },
           refunds: { orderBy: { createdAt: "desc" } },
           projectRun: { select: refundStateSelect },
+          ...courseRefundInclude,
         },
       },
     },
@@ -64,6 +78,7 @@ export default async function OrdersPage() {
   }
 
   const now = new Date();
+  const mode = getPaymentProvider().mode();
 
   return (
     <div className="space-y-6">
@@ -95,6 +110,13 @@ export default async function OrdersPage() {
               <InvoiceLinks invoices={order.invoices} />
             </div>
           )}
+          {order.status === "PENDING_PAYMENT" || order.status === "EXPIRED" ? (
+            <div className="mt-2 text-sm">
+              {unpaidOrderBlocker(order, mode, now) ?? (
+                <PayNowButton orderId={order.id} email={session.user.email} />
+              )}
+            </div>
+          ) : null}
           <div className="mt-3 space-y-2">
             {order.items.map((item) => {
               const openRefund = item.refunds.find((r) =>
@@ -103,10 +125,14 @@ export default async function OrdersPage() {
               const owedRefund = item.refunds.find(
                 (r) => r.status === "FAILED" && !r.failureClosedAt,
               );
+              // Only while nothing came after it. One that a dispute closed was decided by nobody here.
+              const refused = item.refunds[0]?.status === "REJECTED" ? item.refunds[0] : null;
               const processedRefund = item.refunds.find((r) => r.status === "PROCESSED");
               const run = item.projectRun;
               const refund = run ? projectRefund(run, now) : null;
               const terms = run && refund ? refundInWords(refund, run, item, now) : null;
+              const course =
+                item.productType === "PROJECT" ? null : courseRefundTerms(courseRefundStateOf(item), now);
               const refundableNow =
                 item.totalMinor > 0n &&
                 order.status !== "REFUNDED" &&
@@ -114,7 +140,9 @@ export default async function OrdersPage() {
                 !openRefund &&
                 (item.productType === "PROJECT"
                   ? !owedRefund && refund !== null && refund.share !== "NONE"
-                  : Boolean(item.refundableUntil && item.refundableUntil > now));
+                  : course!.blocked === null);
+              // Said only while it can still be acted on.
+              const isOpenSale = item.fulfillmentStatus === "FULFILLED" && !openRefund;
 
               return (
                 <div
@@ -127,13 +155,13 @@ export default async function OrdersPage() {
                       {item.totalMinor === 0n
                         ? "Free: nothing to refund"
                         : item.productType === "PROJECT"
-                          ? // Said only while it can still be acted on.
-                            item.fulfillmentStatus === "FULFILLED" && !openRefund && !owedRefund
+                          ? isOpenSale && !owedRefund
                             ? terms
                             : null
-                          : item.refundableUntil
-                            ? `Refundable until ${formatIstDate(item.refundableUntil)}`
-                            : "Non-refundable"}
+                          : // Not "you get back everything" above a refusal.
+                            isOpenSale && !(refused && course!.why === "COHORT_CANCELLED")
+                            ? courseRefundInWords(course!)
+                            : null}
                     </div>
                   </div>
                   <div className="flex items-center gap-2">
@@ -171,6 +199,26 @@ export default async function OrdersPage() {
                       />
                     )}
                   </div>
+                  {refused ? (
+                    <div className="border-border w-full space-y-1 border-t pt-2">
+                      <Pill tone="destructive">{refused.decidedById ? "refund refused" : "refund request closed"}</Pill>
+                      <p className="text-xs">
+                        {refused.decidedAt ? `${formatIstDate(refused.decidedAt)}. ` : ""}
+                        {refused.refusalReason ? (
+                          <span className="break-words whitespace-pre-line">Why: {refused.refusalReason}</span>
+                        ) : (
+                          "We have no reason on record."
+                        )}
+                      </p>
+                      <p className="text-muted-foreground text-xs">
+                        You don&apos;t agree? Send us a complaint on the{" "}
+                        <Link href="/complaints" className="underline underline-offset-4">
+                          complaints page
+                        </Link>
+                        . We answer it within one month.
+                      </p>
+                    </div>
+                  ) : null}
                 </div>
               );
             })}

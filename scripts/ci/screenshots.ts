@@ -14,6 +14,8 @@ import { join } from "node:path";
 import { chromium, type Browser, type BrowserContext } from "@playwright/test";
 import { Client } from "pg";
 
+import { blockWords } from "../../src/lib/auth/block-reasons";
+import { summaryContent } from "../../src/lib/email/daily-summary";
 import { renderEmail, type EmailContent } from "../../src/lib/email/layout";
 import { totpFor } from "./totp";
 
@@ -55,6 +57,8 @@ type Target = {
   click?: string;
   /** Name of a tab to open before the shot. */
   tab?: string;
+  /** Runs in the page before its own scripts, to stand for another browser. */
+  before?: string;
   /** For a picture of the page that is meant to be missing. */
   notFound?: boolean;
 };
@@ -102,6 +106,12 @@ const PUBLIC_COURSE = `
   select c.id, o.id as "organizationId", o.slug as tenant, c.slug from products c join organizations o on o.id = c.organization_id
   where c.type = 'COURSE' and c.status = 'PUBLISHED'
   order by (select count(*) from enrollments e where e.course_id = c.id) desc limit 1`;
+
+/** The course that the studio's detail pages show: it has the quiz and the assignment. */
+const STUDIO_COURSE = `
+  select c.id, c.slug, o.slug as tenant, o.id as "organizationId" from products c join organizations o on o.id = c.organization_id
+  where o.slug = 'demo-academy' and c.type = 'COURSE' and c.status = 'PUBLISHED'
+  order by (select count(*) from lessons l where l.course_id = c.id and l.type in ('QUIZ','ASSIGNMENT')) desc limit 1`;
 
 const REVIEWER = (n: number) => `reviewer${n}@demo.test`;
 /** Invented reviews: the stars, the text, and whether the short name is shown. The last two wait for staff. */
@@ -225,6 +235,126 @@ async function prepareInterests() {
   }
 }
 
+const REFUSED = REVIEWER(3);
+
+/** A refund that staff refused, one that waits for them, and a studio that was refused. All invented. */
+async function prepareAnswers() {
+  const course = await one("refunded course", PUBLIC_COURSE);
+  if (!course) return;
+  const PAID = 100_000; // Invented.
+  for (const [email, refused] of [[REFUSED, true], [REVIEWER(5), false]] as const) {
+    const [orderId, itemId, paymentId] = [randomUUID(), randomUUID(), randomUUID()];
+    await db.query(
+      `insert into orders (id, user_id, status, subtotal_minor, total_minor, billing_name, billing_email, created_at, paid_at, updated_at)
+       select $1, id, 'PAID', $2, $2, name, email, now() - interval '9 days', now() - interval '9 days', now() from users where email = $3`,
+      [orderId, PAID, email],
+    );
+    await db.query(
+      `insert into order_items (id, order_id, product_id, product_type, seller_organization_id, title, unit_amount_minor,
+         total_minor, refund_rule_version, fulfillment_status, refundable_until, updated_at)
+       select $1, $2, p.id, 'COURSE', p.organization_id, p.title, $3, $3, 1, 'FULFILLED', now() + interval '5 days', now()
+       from products p where p.id = $4`,
+      [itemId, orderId, PAID, course.id],
+    );
+    await db.query(
+      `insert into payments (id, order_id, provider, mode, provider_order_ref, amount_minor, status, captured_at, updated_at)
+       values ($1, $2, 'RAZORPAY', 'TEST', $3, $4, 'CAPTURED', now() - interval '9 days', now())`,
+      [paymentId, orderId, `order_answer_${orderId}`, PAID],
+    );
+    await db.query(
+      `insert into refunds (id, payment_id, order_item_id, amount_minor, reason, note, status, refusal_reason, requested_by_id,
+         decided_by_id, decided_at, created_at, updated_at)
+       select $1, $2, $3, $4, 'WITHIN_WINDOW', 'I have no time for it.', $5::"RefundStatus", $6, b.id,
+         case when $6::text is not null then s.id end, case when $6::text is not null then now() end, now() - interval '2 days', now()
+       from users b, users s where b.email = $7 and s.email = $8`,
+      [randomUUID(), paymentId, itemId, PAID, refused ? "REJECTED" : "REQUESTED",
+        refused ? "You had finished more than 30% of the course when you asked, and the refund rules end there." : null, email, ADMIN],
+    );
+  }
+  const studioId = randomUUID();
+  await db.query(
+    `insert into organizations (id, slug, display_name, type, status, sell_status, updated_at)
+     values ($1, 'refused-studio', 'Refused Studio', 'STUDIO', 'SUSPENDED', 'SUSPENDED', now())`,
+    [studioId],
+  );
+  await db.query(
+    `insert into memberships (id, organization_id, user_id, role, updated_at)
+     select $1, $2, id, 'ORG_OWNER', now() from users where email = $3`,
+    [randomUUID(), studioId, REFUSED],
+  );
+  await db.query(
+    `insert into organization_decisions (id, organization_id, side, kind, reason, decided_by_id)
+     select $1, $2, 'SELL', 'REFUSED', 'We could not tell from the page who teaches. Add a few words about yourself and apply again.', id
+     from users where email = $3`,
+    [randomUUID(), studioId, ADMIN],
+  );
+}
+
+/**
+ * Cohorts of the academy's course in every state, and a buyer with a seat in one that was moved, one that was cancelled and
+ * one that has started. All invented.
+ */
+const SEAT_BUYER = "seat-buyer@demo.test";
+async function prepareCohortEnds() {
+  const course = await one("academy course", STUDIO_COURSE);
+  if (!course) return;
+  const buyerId = randomUUID();
+  await db.query(
+    `insert into users (id, name, email, email_verified, adult_confirmed_at, updated_at)
+     values ($1, 'Asha Example', $2, true, now(), now())`,
+    [buyerId, SEAT_BUYER],
+  );
+  for (const [i, [name, starts, closes, reason, bought]] of (
+    [
+      ["Invented moved cohort", 40, 39, null, true],
+      ["Invented cohort, joining closed", 12, -1, null, false],
+      ["Invented cancelled cohort", 25, 24, "Invented reason. The instructor is ill for some weeks, and nobody can take the classes.", true],
+      ["Invented running cohort", -3, -4, null, true],
+    ] as const
+  ).entries()) {
+    const [cohortId, priceId, orderId, itemId, enrollmentId] = Array.from({ length: 5 }, () => randomUUID());
+    await db.query(
+      `insert into cohorts (id, organization_id, course_id, name, slug, starts_at, enrollment_closes_at, capacity, status, cancelled_at, cancel_reason, updated_at)
+       values ($1, $2, $3, $4, $5, now() + make_interval(days => $6), now() + make_interval(days => $7), 30,
+         case when $8::text is null then 'OPEN'::"CohortStatus" else 'CANCELLED'::"CohortStatus" end,
+         case when $8::text is not null then now() end, $8, now())`,
+      [cohortId, course.organizationId, course.id, name, `invented-end-${i}`, starts, closes, reason],
+    );
+    await db.query(
+      `insert into prices (id, product_type, product_id, cohort_id, amount_minor, updated_at)
+       values ($1, 'COURSE', $2, $3, 100000, now())`,
+      [priceId, course.id, cohortId],
+    );
+    if (!bought) continue;
+    await db.query(
+      `insert into orders (id, user_id, status, subtotal_minor, total_minor, billing_name, billing_email, placed_at, paid_at, created_at, updated_at)
+       values ($1, $2, 'PAID', 100000, 100000, 'Asha Example', $3, now(), now(), now() - interval '20 days', now())`,
+      [orderId, buyerId, SEAT_BUYER],
+    );
+    await db.query(
+      `insert into order_items (id, order_id, product_id, product_type, cohort_id, seller_organization_id, title, price_id, unit_amount_minor,
+         total_minor, refund_rule_version, refundable_until, fulfillment_status, created_at, updated_at)
+       values ($1, $2, $3, 'COURSE', $4, $5, $6, $7, 100000, 100000, 1, now() - interval '6 days', 'FULFILLED', now() - interval '20 days', now())`,
+      [itemId, orderId, course.id, cohortId, course.organizationId, `Example course — ${name}`, priceId],
+    );
+    await db.query(
+      `insert into enrollments (id, seller_organization_id, user_id, course_id, cohort_id, updated_at) values ($1, $2, $3, $4, $5, now())`,
+      [enrollmentId, course.organizationId, buyerId, course.id, cohortId],
+    );
+    await db.query(
+      `insert into enrollment_grants (id, enrollment_id, source, order_item_id, updated_at) values ($1, $2, 'PURCHASE', $3, now())`,
+      [randomUUID(), enrollmentId, itemId],
+    );
+    if (i === 0) {
+      await db.query(
+        `insert into cohort_moves (id, organization_id, cohort_id, from_starts_at, to_starts_at)
+         select $1, organization_id, id, starts_at - interval '20 days', starts_at from cohorts where id = $2`,
+        [randomUUID(), cohortId],
+      );
+    }
+  }
+}
+
 const GRADUATE = "graduate@demo.test";
 const HIDDEN = "hidden@demo.test";
 
@@ -247,6 +377,17 @@ async function prepareHiddenPortfolios() {
       [randomUUID(), userId, slug, headline, reworked, ADMIN],
     );
   }
+}
+
+const BLOCKED = "blocked@demo.test";
+
+/** An invented person whose account staff blocked. */
+async function prepareBlockedAccount() {
+  await db.query(
+    `insert into users (id, name, email, email_verified, adult_confirmed_at, banned, ban_reason, updated_at)
+     values ($1, 'Kiran Example', $2, true, now(), true, $3, now())`,
+    [randomUUID(), BLOCKED, blockWords("SHARING", "Five people used this invented account in one week.")],
+  );
 }
 
 /** An invented person with two passed projects, a finished course, and a public page that shows them. */
@@ -466,6 +607,94 @@ async function prepareNumbers() {
   }
 }
 
+/** Somebody who bought alone: an open course with its certificate, one that ended, and two unpaid orders. */
+const STUDENT = "student-lists@demo.test";
+const OWN_CODE = "DEMA-OWN2-FAKE";
+
+async function prepareStudent() {
+  const { rows: courses } = await db.query<Row>(
+    `select c.id, c.organization_id as "organizationId", c.title, o.slug as tenant, c.slug
+     from products c join organizations o on o.id = c.organization_id
+     where c.type = 'COURSE' and c.status = 'PUBLISHED' and c.visibility = 'MARKETPLACE'
+       and c.slug <> 'invented-planned-course'
+       and exists (select 1 from lessons l where l.course_id = c.id)
+     order by (select count(*) from enrollments e where e.course_id = c.id) desc limit 2`,
+  );
+  const [bought, ended = bought] = courses;
+  if (!bought) return;
+  const userId = randomUUID();
+  await db.query(
+    `insert into users (id, name, email, email_verified, adult_confirmed_at, updated_at)
+     values ($1, 'Asha Example', $2, true, now(), now())`,
+    [userId, STUDENT],
+  );
+  const order = async (course: Row, status: string, expires: string) => {
+    const [orderId, itemId] = [randomUUID(), randomUUID()];
+    await db.query(
+      `insert into orders (id, user_id, status, subtotal_minor, total_minor, billing_name, billing_email, paid_at, expires_at, updated_at)
+       values ($1, $2, $3::"OrderStatus", 100000, 100000, 'Asha Example', $4,
+         case when $6::boolean then now() end, now() + $5::interval, now())`,
+      [orderId, userId, status, STUDENT, expires, status === "PAID"],
+    );
+    await db.query(
+      `insert into order_items (id, order_id, product_id, product_type, seller_organization_id, title,
+         unit_amount_minor, total_minor, refund_rule_version, updated_at)
+       values ($1, $2, $3, 'COURSE', $4, $5, 100000, 100000, 1, now())`,
+      [itemId, orderId, course.id, course.organizationId, course.title],
+    );
+    if (status === "PENDING_PAYMENT") {
+      await db.query(
+        `insert into payments (id, order_id, provider, mode, amount_minor, updated_at)
+         values ($1, $2, 'RAZORPAY', 'TEST', 100000, now())`,
+        [randomUUID(), orderId],
+      );
+    }
+    return itemId;
+  };
+  const enrol = async (course: Row, itemId: string | null) => {
+    const enrollmentId = randomUUID();
+    await db.query(
+      `insert into enrollments (id, seller_organization_id, user_id, course_id, progress_bps, completed_at, updated_at)
+       values ($1, $2, $3, $4, $5, case when $5 = 10000 then now() end, now())`,
+      [enrollmentId, course.organizationId, userId, course.id, itemId ? 10000 : 3000],
+    );
+    await db.query(
+      `insert into enrollment_grants (id, enrollment_id, source, order_item_id, starts_at, expires_at, updated_at)
+       values ($1, $2, $3::"EnrollmentGrantSource", $4, now() - interval '30 days', $5, now())`,
+      [randomUUID(), enrollmentId, itemId ? "PURCHASE" : "FREE", itemId, itemId ? null : new Date(Date.now() - 86_400_000)],
+    );
+    return enrollmentId;
+  };
+  const enrollmentId = await enrol(bought, await order(bought, "PAID", "0 minutes"));
+  if (ended !== bought) await enrol(ended!, null);
+  await order(ended!, "EXPIRED", "-1 day");
+  await order(ended!, "PENDING_PAYMENT", "3 hours");
+  // Older than the seed's own, which other pictures take as the newest.
+  await db.query(
+    `insert into credentials (id, verification_code, user_id, kind, course_id, enrollment_id, holder_name, title, issuer_name, issued_at, updated_at)
+     values ($1, $2, $3, 'COURSE', $4, $5, 'Asha Example', $6, 'Demo Academy', now() - interval '200 days', now())`,
+    [randomUUID(), OWN_CODE, userId, bought.id, enrollmentId, bought.title],
+  );
+
+  const learner = (name: string, route: string, path = route, mobile = false) =>
+    add({ area: "learner", name, route, path, email: STUDENT, mobile });
+  learner("home-bought-alone", "/learn", "/learn", true);
+  learner("my-courses", "/learn/courses", "/learn/courses", true);
+  learner("my-certificates", "/learn/certificates");
+  learner("orders-unpaid", "/learn/orders", "/learn/orders", true);
+  learner("course-with-certificate", "/learn/courses/[courseId]", `/learn/courses/${bought.id}`);
+  add({
+    area: "marketing",
+    name: "course-detail-owned",
+    route: "/courses/[tenantSlug]/[courseSlug]",
+    path: `/courses/${bought.tenant}/${bought.slug}`,
+    email: STUDENT,
+    mobile: true,
+  });
+  add({ area: "marketing", name: "verify-code-own", route: "/verify/[code]", path: `/verify/${OWN_CODE}`, email: STUDENT });
+  add({ area: "mentor", name: "apply", route: "/mentor", path: "/mentor", email: STUDENT });
+}
+
 async function prepareData() {
   // Throwaway rows the demo seed does not create. Ids and `updated_at` have no database default.
   await db.query(
@@ -490,6 +719,29 @@ async function prepareData() {
        from organizations o, users u where o.slug = $4 and u.email = $5
        on conflict do nothing`,
       [randomUUID(), NEWCOMER, createHash("sha256").update(token).digest("hex"), slug, inviter],
+    );
+  }
+  await db.query(
+    `insert into notice_settings (user_id, updated_at) select id, now() from users where email = $1 on conflict do nothing`,
+    [NEWCOMER],
+  );
+  await db.query(
+    `insert into notice_preferences (id, user_id, kind, channel, enabled, changed_from)
+     select gen_random_uuid(), id, 'daily-summary', 'EMAIL', true, 'PAGE' from users where email = $1 on conflict do nothing`,
+    [NEWCOMER],
+  );
+  // Two devices with messages in the browser.
+  for (const agent of ["Mozilla/5.0 (Linux; Android 15) Chrome/130.0 Mobile", "Mozilla/5.0 (Windows NT 10.0) Firefox/140.0"]) {
+    const session = randomUUID();
+    await db.query(
+      `insert into sessions (id, token, user_id, expires_at, user_agent, updated_at)
+       select $1, $2, id, now() + interval '6 days', $3, now() from users where email = $4`,
+      [session, randomUUID(), agent, SEEDED("learner1")],
+    );
+    await db.query(
+      `insert into browser_subscriptions (id, user_id, session_id, endpoint, p256dh, auth)
+       select gen_random_uuid(), id, $1, $2, 'x', 'x' from users where email = $3`,
+      [session, `https://fcm.googleapis.com/fcm/send/${session}`, SEEDED("learner1")],
     );
   }
   // More unread notices than the bell counts.
@@ -745,8 +997,10 @@ async function buildTargets() {
   });
   // As `stopToken` in src/lib/notices/stop-links.ts makes it, which only the server can load.
   const learnerId = await userByEmail(LEARNER);
-  const stopSignature = createHmac("sha256", secret).update(`notice-stop:${learnerId}:due-soon`).digest("base64url");
-  pub("unsubscribe", "/unsubscribe/[token]", `/unsubscribe/${learnerId}.due-soon.${stopSignature}`, true);
+  for (const [name, kind] of [["unsubscribe", "due-soon"], ["unsubscribe-summary", "daily-summary"]] as const) {
+    const signature = createHmac("sha256", secret).update(`notice-stop:${learnerId}:${kind}`).digest("base64url");
+    pub(name, "/unsubscribe/[token]", `/unsubscribe/${learnerId}.${kind}.${signature}`, true);
+  }
   pub("unsubscribe-stopped", "/unsubscribe/stopped");
   // The demo seed's passed project.
   const PROJECT_CODE = "PRJ2-DEMA-7KXW";
@@ -754,6 +1008,7 @@ async function buildTargets() {
   pub("certificate-project", "/verify/[code]/certificate", `/verify/${PROJECT_CODE}/certificate`);
   add({ area: "marketing", name: "onboarding", route: "/onboarding", path: "/onboarding", email: NEWCOMER });
   add({ area: "marketing", name: "onboarding-applied", route: "/onboarding", path: "/onboarding", email: APPLICANT, mobile: true });
+  add({ area: "marketing", name: "onboarding-refused", route: "/onboarding", path: "/onboarding", email: REFUSED, mobile: true });
   add({
     area: "marketing",
     name: "invitations",
@@ -784,6 +1039,8 @@ async function buildTargets() {
   learn("projects", "/learn/projects");
   learn("programs", "/learn/programs", "aditi@nalanda.test");
   learn("orders", "/learn/orders");
+  learn("orders-refund-refused", "/learn/orders", REFUSED, true);
+  learn("orders-cohort-ends", "/learn/orders", SEAT_BUYER, true);
   learn("notifications", "/learn/notifications");
   learn("community", "/learn/community");
   learn("org", "/learn/org", "arjun@acme.test");
@@ -795,6 +1052,19 @@ async function buildTargets() {
   learn("account-email", "/account/email");
   learn("account-devices", "/account/devices");
   learn("account-notifications", "/account/notifications", LEARNER, true);
+  // An iPhone that has not put the site on its home screen, and a browser that has not been asked yet.
+  add({
+    area: "learner", name: "account-notifications-iphone", route: "/account/notifications", path: "/account/notifications",
+    email: APPLICANT, mobile: true,
+    before: `delete window.PushManager; Object.defineProperty(navigator, "userAgent", { get: () => "iPhone" });`,
+  });
+  add({
+    area: "learner", name: "account-notifications-allow", route: "/account/notifications", path: "/account/notifications",
+    email: APPLICANT, mobile: true,
+    before: `Object.defineProperty(Notification, "permission", { get: () => "default" });`,
+  });
+  // Without quiet hours, and with one email a day.
+  learn("account-notifications-summary", "/account/notifications", NEWCOMER);
   learn("account-consent", "/account/consent");
   learn("account-data", "/account/data", LEARNER, true);
   learn("account-data-erasure-waiting", "/account/data", NEWCOMER, true);
@@ -963,9 +1233,7 @@ async function buildTargets() {
   const OWNER = "owner@demo-academy.test";
   const studioCourse = await one(
     "studio course",
-    `select c.id from products c join organizations o on o.id = c.organization_id
-     where o.slug = 'demo-academy' and c.type = 'COURSE' and c.status = 'PUBLISHED'
-     order by (select count(*) from lessons l where l.course_id = c.id and l.type in ('QUIZ','ASSIGNMENT')) desc limit 1`,
+    STUDIO_COURSE,
   );
   addDynamic(
     studioCourse,
@@ -984,6 +1252,31 @@ async function buildTargets() {
     },
     (r) => `/studio/demo-academy/courses/${r.id}`,
   );
+  for (const [name, click] of [
+    ["course-editor-cohorts", undefined],
+    ["course-editor-cohort-new", "Schedule cohort"],
+    ["course-editor-cohort-cancel", "Cancel cohort Invented moved cohort"],
+  ] as const) {
+    addDynamic(
+      studioCourse,
+      {
+        area: "studio",
+        name,
+        route: "/studio/[tenantSlug]/courses/[courseId]",
+        email: OWNER,
+        mobile: true,
+        tab: "Cohorts",
+        click,
+      },
+      (r) => `/studio/demo-academy/courses/${r.id}`,
+    );
+  }
+  addDynamic(
+    studioCourse,
+    { area: "marketing", name: "course-cohort-ends", route: "/courses/[tenantSlug]/[courseSlug]", mobile: true },
+    (r) => `/courses/${r.tenant}/${r.slug}`,
+  );
+  add({ area: "studio", name: "cohorts-ended", route: "/studio/[tenantSlug]/cohorts", path: "/studio/demo-academy/cohorts", email: OWNER, mobile: true });
   for (const [kind, table] of [["quiz", "quizzes"], ["assignment", "course_assignments"]]) {
     addDynamic(
       await one(
@@ -1122,7 +1415,16 @@ async function buildTargets() {
   for (const [name, q] of [["portfolios", ""], ["portfolio-online", "asha-example"], ["portfolio-changed", "ravi-example"]]) {
     add({ area: "admin", name, route: "/admin/portfolios", path: `/admin/portfolios${q ? `?q=${q}` : ""}`, email: ADMIN, mobile: !q });
   }
-  add({ area: "admin", name: "accounts", route: "/admin/accounts", path: "/admin/accounts", email: ADMIN });
+  for (const [name, q] of [["accounts", ""], ["account-to-block", LEARNER], ["account-blocked", BLOCKED]] as const) {
+    add({
+      area: "admin",
+      name,
+      route: "/admin/accounts",
+      path: `/admin/accounts${q ? `?q=${encodeURIComponent(q)}` : ""}`,
+      email: ADMIN,
+      mobile: q === LEARNER,
+    });
+  }
   add({ area: "admin", name: "person", route: "/admin/accounts", path: `/admin/accounts?q=${encodeURIComponent(LOOKED_UP)}`, email: ADMIN, mobile: true });
   add({ area: "admin", name: "mentors-refused", route: "/admin/mentors", path: "/admin/mentors?state=refused", email: ADMIN, mobile: true });
   add({ area: "mentor", name: "paused", route: "/mentor", path: "/mentor", email: PAUSED_MENTOR });
@@ -1231,6 +1533,7 @@ async function capture(browser: Browser, t: Target, mobile: boolean): Promise<Re
   const page = await context.newPage();
   // tsx keeps function names by wrapping them in `__name`, which the browser does not have.
   await page.addInitScript("globalThis.__name = (fn) => fn;");
+  if (t.before) await page.addInitScript(t.before);
   page.on("console", (m) => {
     if (m.type() === "error") result.consoleErrors.push(m.text().slice(0, 300));
   });
@@ -1372,6 +1675,71 @@ const EMAILS: Array<[string, EmailContent]> = [
     },
   ],
   [
+    "refund-refused",
+    {
+      text: `We looked at your request for a refund of “Example course” and refused it. You keep what you bought.\n\nYour orders: ${link("/learn/orders")}\n\nWhy: You had finished more than 30% of the course when you asked, and the refund rules end there.\n\nIf you don't agree, send us a complaint: ${link("/complaints")}. We answer it within one month.`,
+      why: "You got this email because you asked for a refund.",
+      action: { label: "See your orders", url: link("/learn/orders") },
+    },
+  ],
+  [
+    "studio-refused",
+    {
+      text: `Example Studio was not approved.\n\nSee where it stands: ${link("/onboarding")}\n\nWhy: We could not tell from the page who teaches.\n\nIf you want us to look at it again, write to us through the contact page.`,
+      why: "You got this email because you are an owner of this organisation.",
+      action: { label: "See where it stands", url: link("/onboarding") },
+    },
+  ],
+  [
+    "mentor-approved",
+    {
+      text: `You are approved as a mentor on elluminar. Projects to review come to your mentor desk.\n\nSee where it stands: ${link("/mentor")}`,
+      why: "You got this email because you applied to be a mentor.",
+      action: { label: "See where it stands", url: link("/mentor") },
+    },
+  ],
+  [
+    "class-changed",
+    {
+      text: `Now 12 May 2027, 6:00 pm IST, not 12 May 2027, 4:00 pm IST. If you added it to your calendar, add it again.\n\nOpen the page: ${link("/learn")}`,
+      why: "You got this email because you take part in this class or call.",
+      stopUrl: link("/unsubscribe/example"),
+      action: { label: "Open the page", url: link("/learn") },
+    },
+  ],
+  [
+    "course-news",
+    {
+      text: `This came in for “Example course” in the last day and still waits:\n\nQuestions without an answer: 2\n${link("/learn/courses/example/discussions")}\n\nHomework to grade: 5\n${link("/studio/example/grading")}`,
+      why: "You got this email because you teach this course and asked for one email a day about it.",
+      stopUrl: link("/unsubscribe/example"),
+      action: { label: "Open", url: link("/learn/courses/example/discussions") },
+    },
+  ],
+  [
+    "staff-waiting",
+    {
+      text: `Refund requests: 2, new: 1, the oldest from 10 May 2027\nComplaints: 1, the oldest from 11 May 2027, next deadline 13 May 2027\nProjects without a first mentor: 1, new: 1, the oldest from 12 May 2027\n\nOpen the dashboard: ${link("/admin")}`,
+      why: "You got this email because you are on the elluminar staff.",
+      action: { label: "Open the dashboard", url: link("/admin") },
+    },
+  ],
+  [
+    "daily-summary",
+    {
+      ...summaryContent(
+        [
+          { subject: "The result of your project: Example project", text: link("/learn/projects/example") },
+          { subject: "Due on 12 May 2027: Another example", text: link("/learn/projects/another") },
+          { subject: "New message: Example project", text: link("/learn/messages/example") },
+        ],
+        BASE,
+      ),
+      why: "You got this email because you chose one email a day for everything that can wait.",
+      stopUrl: link("/unsubscribe/example"),
+    },
+  ],
+  [
     "notify-me-question",
     {
       text: `Someone typed this address on elluminar and asked us to write to it once, when “Example course” opens.\n\nIf that was you, say yes on the page below. If it was not you, do nothing: you get no message, and we delete the address after 3 days.\n\nOpen this page to answer: ${link("/notify-me/example")}`,
@@ -1404,6 +1772,22 @@ const EMAILS: Array<[string, EmailContent]> = [
       text: `Hi Asha,\n\nWe have taken back your certificate for “Example project”.\n\nThe reason: The work, or a large part of it, was copied from somebody else. Step 2 is the same as a public repository.\n\nAnybody who checks its code now reads that it is revoked, and since when, but not why. It is no longer on your portfolio page. Your access to the course or project is not touched by this.\n\nIf you don't agree, write to us on the complaints page and tell us why. Somebody reads what you write and answers you, and we give the certificate back if we were wrong.`,
       why: "You got this email because it is about the elluminar account with this address.",
       action: { label: "Write to us", url: link("/complaints") },
+    },
+  ],
+  [
+    "cohort-moved",
+    {
+      text: `The start of “Example course, May cohort” was moved.\n\nIt now starts on 12 May 2027, not on 3 May 2027. The times of the classes are under Live classes; you are told when one of them changes.\n\nIf the new date doesn't suit you, you can ask for a full refund on your Orders page until the cohort starts, as long as you have completed no more than 30% of the lessons.\n\nYour orders: ${link("/learn/orders")}`,
+      why: "You got this email because you have a seat in this cohort.",
+      action: { label: "Open your dashboard", url: link("/learn/orders") },
+    },
+  ],
+  [
+    "cohort-cancelled",
+    {
+      text: `“Example course, May cohort” was cancelled.\n\nThis cohort won't take place, and its planned classes are called off.\n\nThe reason: Invented reason. The instructor is ill for some weeks.\n\nYou get back everything you paid for your seat. You don't have to ask: the refund is prepared, and a person on our team confirms it. Your access to the lessons ends when the refund is sent.\n\nYour orders: ${link("/learn/orders")}`,
+      why: "You got this email because you had a seat in this cohort.",
+      action: { label: "Open your dashboard", url: link("/learn/orders") },
     },
   ],
   [
@@ -1470,9 +1854,13 @@ async function main() {
   await db.connect();
   await prepareData();
   await prepareReviews();
+  await prepareAnswers();
   await prepareInterests();
+  await prepareCohortEnds();
   await preparePortfolio();
+  await prepareBlockedAccount();
   await prepareNumbers();
+  await prepareStudent();
   await prepareStaffTools();
   await buildTargets();
 

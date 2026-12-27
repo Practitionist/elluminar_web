@@ -3,10 +3,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   createMany: vi.fn<(query: unknown) => Promise<{ count: number }>>(async () => ({ count: 1 })),
   deleteMany: vi.fn<(query: unknown) => Promise<{ count: number }>>(async () => ({ count: 1 })),
+  askAgain: vi.fn(async () => ({ count: 1 })),
   withdraw: vi.fn<(input: unknown) => Promise<boolean>>(async () => true),
 }));
 vi.mock("@/lib/db", () => ({
-  db: { noticePreference: { createMany: mocks.createMany, deleteMany: mocks.deleteMany } },
+  db: {
+    noticePreference: { createMany: mocks.createMany, deleteMany: mocks.deleteMany },
+    outboxEmail: { updateMany: mocks.askAgain },
+  },
 }));
 vi.mock("@/lib/consent", () => ({ withdrawConsent: mocks.withdraw, consentedUserIds: vi.fn() }));
 
@@ -84,6 +88,13 @@ describe("pressing it", () => {
     expect((await POST(new Request(`${oneClick}x`, { method: "POST" }))).status).toBe(400);
     expect(mocks.createMany).not.toHaveBeenCalled();
     expect(mocks.withdraw).not.toHaveBeenCalled();
+  });
+
+  it("ends the daily summary, and what waited for it is looked at again", async () => {
+    expect((await form(stopToken({ userId, kind: "daily-summary" }))).status).toBe(303);
+    expect(mocks.deleteMany).toHaveBeenCalledWith({ where: { userId, kind: "daily-summary", channel: "EMAIL" } });
+    expect(mocks.createMany).not.toHaveBeenCalled();
+    expect(mocks.askAgain).toHaveBeenCalledOnce();
   });
 
   it("takes back the consent for news and offers", async () => {

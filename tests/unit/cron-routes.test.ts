@@ -24,6 +24,7 @@ const db = vi.hoisted(() => {
     projectRun: table("projectRun"),
     projectReview: table("projectReview"),
     outboxEmail: table("outboxEmail"),
+    browserMessage: table("browserMessage"),
     quizAttempt: table("quizAttempt"),
     complaint: table("complaint"),
     proforma: table("proforma"),
@@ -63,11 +64,15 @@ vi.mock("@/lib/commerce/disputes", () => ({
   sweepDisputes: async () => ({}),
   remindAboutDisputes: async () => ({}),
 }));
+vi.mock("@/lib/commerce/cohort-refunds", () => ({ requestCohortRefunds: async () => ({}) }));
 vi.mock("@/lib/commerce/turnover", () => ({ remindAboutGstLimit: async () => ({}) }));
 vi.mock("@/lib/privacy/erase", () => ({ runErasures: async () => ({}) }));
-vi.mock("@/lib/privacy/requests", () => ({ remindAboutRequests: async () => ({}) }));
+vi.mock("@/lib/staff-work", () => ({ tellStaffWhatWaits: async () => ({}) }));
 vi.mock("@/lib/commerce/refunds", () => ({ sweepStuckRefunds: steps.refunds }));
-vi.mock("@/lib/reminders", () => ({ sweepReminders: steps.reminders }));
+vi.mock("@/lib/reminders", () => ({
+  sweepReminders: steps.reminders,
+  sweepBrowserMessages: async () => ({}),
+}));
 vi.mock("@/lib/email", () => ({ sendEmail: vi.fn() }));
 vi.mock("@/lib/commerce/reconcile", () => ({ reconcileUnpaidOrders: steps.orders }));
 vi.mock("@sentry/nextjs", () => ({
@@ -149,6 +154,7 @@ describe("daily maintenance", () => {
     expect(order.at(-1)).toBe("credit");
     expect(order.slice(0, -1).sort()).toEqual([
       "auditRequestContext.deleteMany",
+      "browserMessage.deleteMany",
       "cart.updateMany",
       "complaint.deleteMany",
       "enrollmentGrant.updateMany",

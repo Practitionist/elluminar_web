@@ -7,6 +7,7 @@ vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
 import { lookupKind, orderNoOf } from "@/lib/auth/find-person";
 import { errorWords, messageKind } from "@/lib/commerce/message-words";
 import { certificateWords } from "@/lib/credentials/certificate-reasons";
+import { NOTICE_KINDS } from "@/lib/notices/kinds";
 import { asSentence, mayDecide, MENTOR_DECISION_CODES, mentorDecisionNotice } from "@/lib/learning/mentor-decisions";
 
 describe("what staff typed to find a person", () => {
@@ -64,6 +65,10 @@ describe("decisions about a mentor", () => {
     expect(asSentence("Too little experience")).toBe("Too little experience.");
     expect(asSentence("Really?")).toBe("Really?");
   });
+});
+
+it("a certificate that was taken back is told at once, never in a browser message", () => {
+  expect(NOTICE_KINDS.case).toMatchObject({ app: "always", email: "always", browser: null, quiet: "now" });
 });
 
 it("a certificate is taken back in exactly the words staff saw", () => {

@@ -53,7 +53,12 @@ export function PersonRecord({ record, own }: { record: Awaited<ReturnType<typeo
                   <Link href="/admin/refunds" className={linked}>
                     Refunds
                   </Link>
-                  : {o.refunds.map(words).join(", ")}.
+                  : {o.refunds.map((r) => (
+                    <span key={r.id} className="block">
+                      {r.status === "REJECTED" ? "refused" : words(r.status)}.
+                      {r.refusalReason ? ` What the person reads: ${r.refusalReason}` : ""}
+                    </span>
+                  ))}
                 </>
               ) : null}
             </>
@@ -64,9 +69,13 @@ export function PersonRecord({ record, own }: { record: Awaited<ReturnType<typeo
         title="Courses"
         rows={record.enrollments.map((e) => ({
           id: e.id,
-          content: `${e.course.product.title}, since ${formatIstDate(e.activatedAt)}. ${
+          content: `${e.course.product.title}${e.cohort ? `, ${e.cohort.name}` : ""}, since ${formatIstDate(e.activatedAt)}. ${
             e.completedAt ? `Finished ${formatIstDate(e.completedAt)}` : `${Math.round(e.progressBps / 100)}% done`
-          }, access ${e.open ? "open" : "ended"}.`,
+          }, access ${e.open ? "open" : "ended"}.${
+            e.cohort?.status === "CANCELLED"
+              ? ` The cohort was cancelled${e.cohort.cancelReason ? `: ${e.cohort.cancelReason}` : "."}`
+              : ""
+          }`,
         }))}
       />
       <Group

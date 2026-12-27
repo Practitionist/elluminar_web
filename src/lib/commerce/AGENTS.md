@@ -8,7 +8,7 @@ rules; a change here needs one that fails without it.
    is zero and holds no project: it has no payment, ledger entry or invoice. A paid order comes from
    the `Payment` row matched by provider order reference, never from a caller's id, and the paid
    amount must equal `Payment.amountMinor` and `Order.totalMinor`. A capture for an order with something that staff took
-   off sale (`offSaleItemWhere`), or that the buyer already has (`owningOrderId` in `ownership.ts`, the same rule that the
+   off sale or whose cohort was cancelled (`offSaleItemWhere`), or that the buyer already has (`owningOrderId` in `ownership.ts`, the same rule that the
    checkout refuses by), is held for a refund instead (`holdForRefund`).
 2. Every status change is `updateMany({ where: { id, status: EXPECTED } })` and requires
    `count === 1`: orders, order items, refunds, subscriptions.
@@ -65,10 +65,19 @@ rules; a change here needs one that fails without it.
 21. A seat in a cohort is a line for the course's product with a `cohortId`. Never read a price, a line or a purchase of a course
     without saying which: `OWN_LIST_PRICE` (`list-price.ts`) or the cohort. What a line is called is `itemTypeOf`.
 
+22. Whether a cohort can be joined is decided only by `cohort-seats.ts`, and its status is shown through `cohortStatusAt`:
+    whether it has started or is over is read from its dates and never written. `Cohort.status` is set only by
+    `src/lib/learning/cohort-changes.ts`, under the cohort's lock.
+23. Until when a course or a seat can be refunded comes only from `courseRefundTerms` (`course-refund.ts`), also for what a page
+    says. The money of a cancelled cohort is asked for only by `requestCohortRefunds`, and staff approve it like any other.
+
 ## Lock order
 
 A transaction that takes several of these row locks takes them in this order, and rows of one kind
 in id order. Skipping some is fine; going back up is a deadlock.
+
+A cohort that is saved, moved or cancelled takes only the cohort's lock; its refunds follow in transactions of their own,
+each under its payment's lock.
 
 1. The buyer's user row (`lockBuyer`; checkout and fulfilment, always first), then order, coupon, cohorts, cart (checkout and fulfilment).
    A new order line then takes a key-share lock on its product and price.

@@ -102,6 +102,43 @@ describe("devices", () => {
   });
 });
 
+describe("messages in the browser", () => {
+  const allow = (sessionId: string) =>
+    db.browserSubscription.create({
+      data: { userId, sessionId, endpoint: `https://fcm.googleapis.com/fcm/send/${sessionId}`, p256dh: "x", auth: "x" },
+    });
+  const allowed = async () =>
+    (await db.browserSubscription.findMany({ where: { userId } })).map((b) => b.sessionId);
+
+  it("end on a device with the sign-in there, and stay on the others", async () => {
+    const [first, second] = [await signIn(), await signIn()];
+    await allow(first);
+    await allow(second);
+    await signOutOtherDevices();
+    expect(await allowed()).toEqual([second]);
+    const response = await auth.handler(
+      new Request("http://localhost:3000/api/auth/sign-out", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          origin: "http://localhost:3000",
+          cookie: request.headers.get("cookie")!,
+        },
+        body: "{}",
+      }),
+    );
+    expect(response.status).toBe(200);
+    expect(await allowed()).toEqual([]);
+  });
+
+  it("end everywhere with a new password, which ends all sessions", async () => {
+    await allow(await signIn());
+    await allow(await signIn());
+    await changePassword({ currentPassword: PASSWORD, newPassword: "another long password" });
+    expect(await allowed()).toEqual([]);
+  });
+});
+
 describe("password and email", () => {
   it("changes the password, leaving one session and an audit row", async () => {
     await signIn();

@@ -184,6 +184,9 @@ session or a user to the local database; nothing else is written by hand.
 - **What staff do by themselves** (`staff-tools.test.ts`): a person is found four ways and every look is recorded; a certificate is taken back
   and given back, also around a refund and in a programme; a coupon that is stopped, also in the middle of a checkout; a mentor who is paused,
   refused, or gets another level; a payment message that is tried again or closed. For each: only an admin, never about themselves.
+- **The end of a cohort** (`cohort-end.test.ts`): no seat is sold after the last day to join or the start, also when that comes
+  while a checkout runs; a move and a cancelling tell everybody once; each buyer's money is asked for once, however often it
+  runs; a payment that arrives after the cancelling goes back.
 - **Blocking an account** (`block-account.test.ts`): the reason, the sessions, the chats, the email and the audit row; only an
   admin, never about themselves or the team; what still runs is listed and left alone.
 - **Uploaded video** (`video.test.ts`, `class-recordings.test.ts`): a lesson gets a video only once the host says it is
@@ -236,6 +239,14 @@ session or a user to the local database; nothing else is written by hand.
 - **Due dates** (`due-dates.test.ts`): the extension and time from staff are added once by two clicks; a late review
   moves the due date once, and never for a day that a vacancy or a missed kickoff gave back; no FAIL is given
   while a review waits; days on hold for a refund are given back; each reminder is sent once and stops when its reason is gone.
+- **Quiet hours and the daily summary** (`quiet-hours.test.ts`): what waits and what does not, the wave at 08:00 inside the day's
+  share, one summary by two jobs at once, none when it would be empty, and what happens when it fails. All other tests run
+  without quiet hours, because CI runs at any time of day (`setup.ts`).
+- **Nobody waits in silence** (`people-told.test.ts`): a refused refund with its reason, what waits for staff, the answers to studios
+  and mentors, teachers, and a class that changes, each told once also when two people click at once.
+- **Messages in the browser** (`browser-messages.test.ts`, with `support/fake-push.ts` for the push services): one device each, what
+  ends it, once per message, limits, retries, quiet hours. `account.test.ts` signs out and changes the password through the real
+  sign-in. No test sends a real message, so try one device of each kind by hand (runbook, section 4a).
 - **Notices and choices** (`notice-choices.test.ts`): a switched-off reminder is not sent, also when it already waits; a
   receipt and a result arrive whatever the switches say; the link in an email changes one kind of one person, and a changed
   signature does nothing; an erased person gets nothing, and a banned one only news of payments and complaints; the number of unread notices.

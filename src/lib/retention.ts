@@ -19,6 +19,8 @@ export const RETENTION = {
   /** IP address and browser behind an audit row. The row itself stays. */
   auditAddresses: { days: 90, confirmed: "AGREED", from: "the action" },
   outboxEmails: { days: 30, confirmed: "AGREED", from: "the time the email was for" },
+  /** Messages to a browser. Longer than a reminder can come up again. */
+  browserMessages: { days: 7, confirmed: "PROPOSAL", from: "the time the message was for" },
   /** A person has 2 years to go to a consumer commission (Consumer Protection Act 2019, section 69). */
   complaints: { days: 2 * 365, confirmed: "AGREED", from: "the answer" },
   spamComplaints: { days: 90, confirmed: "AGREED", from: "closing it" },

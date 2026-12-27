@@ -368,6 +368,76 @@ may see progress, and there is still no analytics cookie.
 |---|---|---|
 | Privacy Policy, section 3, after "legal obligations (invoices, accounting records)." (not published yet) | We also count, from the data we keep anyway, how many people sign up, buy, learn and finish, so that we and the instructors can improve the site and the courses; these counts name nobody, instructors see them only in groups of five or more, and nothing is sent to an analytics service. | A new purpose for data we already have. |
 
+## Quiet hours and the daily summary
+
+**Waiting for the owner.** Drafts of 27 December 2026 (issue #54, part 2).
+
+| Where | Wording | Why |
+|---|---|---|
+| Account, Notifications, "Quiet hours" | What can wait comes when they end. Codes, receipts, and a class that starts soon or has moved don't wait. | On for everybody at first, so the page says what it does. |
+| Same page, "One email a day" | At 08:00, or when your quiet hours end, if that is later, you get one email with everything that could wait, instead of single emails. On a day without news you get none. Codes, receipts, and a class that starts soon still come at once. What you have read on this site is left out. | Nobody should miss a class because of it. |
+| The email | Your daily summary: 3 messages / This is what waited for you: / [each with its link] / You got this email because you chose one email a day for everything that can wait. | |
+| Page behind its "stop" link | End the daily summary? / You then get single emails again, as before. To stop some of them, sign in and choose on the next page. | It ends the summary, not the emails. |
+| Privacy Policy, section 2, after "timezone" (not published yet) | , when you want no messages and which ones you want | New personal data. |
+
+## Messages in the browser
+
+**Waiting for the owner.** Drafts of 27 December 2026 (issue #54, part 2). The sentences for the Privacy Policy go onto that page before
+the keys are set.
+
+| Where | Wording | Why |
+|---|---|---|
+| Account, Notifications, "Messages in the browser" | A short message on this device, also when the site is closed. It never says a mark, an amount or a name. They end when you sign out on the device. / Button: Allow messages on this device | Said before the browser asks. |
+| Same place, on an iPhone | On an iPhone or iPad this works only from the home screen, with iOS 16.4 or later. In Safari press Share, then “Add to Home Screen”. Open the site from there, sign in and come back to this page. | Apple allows it only there. |
+| The messages | There is news about a result. Open the page to see it. / There is a new review or certificate for you. / Something changed in your project or your access. / A class or call was set, moved or cancelled. / You have a class or call coming up. / A due date is coming near. / You have a new message. / Somebody replied to your question. / Your cohort was moved or cancelled. / There is news about your work as a mentor. / There is news from your studio. | Anyone near the screen can read them. |
+| Privacy Policy, section 2 (not published yet) | **Messages in the browser**: if you allow them on a device, the address and keys your browser gives us for it, and which kinds of message we sent there. | New personal data. |
+| Privacy Policy, section 4, Processors (not published yet) | If you allow messages in your browser, they pass the servers of its maker (Google, Mozilla, Microsoft or Apple). They are encrypted, so the maker can't read them, but it can see that we sent you one and when. | A new recipient. |
+| Privacy Policy, section 6 (not published yet) | the address of a browser: when you end messages there, sign out or your sign-in runs out; which messages we sent to it: after 7 days. | Deleted by itself. |
+
+## Waiting for the owner
+
+| Where | Wording | Why |
+|---|---|---|
+| Contact, "Instructors, authors, mentors and organisations" | To teach a course, write a project, or train a company team or a college class, open your studio or organisation. To review students' projects, apply as a mentor. You sign in first. Write to support if you have a question. | One answer to how to teach here; replaces change 28. |
+| The banner of every legal page, once something is on sale | Draft. This page describes how the platform works today. Its wording can still change, and a company detail that is missing is marked as not published yet. | "Nothing is on sale yet" would be false then. |
+
+## Cohorts that end
+
+**Waiting for the owner.** Draft of 27 December 2026 (issue #165). The site already does this, which is more than the policy
+promises. Until the policy says it, a buyer who reads only the policy writes to us for nothing.
+
+| Where | Wording | Why |
+|---|---|---|
+| Refund policy, "Cohort seats (live programs)", in place of "If a cohort is cancelled or moved, no refund is made automatically. Write to us and we will handle it by hand." (not published yet) | If we cancel a cohort, you get back everything you paid for your seat, however much of the course you have done. You don't have to ask: we start the refund, and a person on our team confirms it. | It is built this way. Nobody should have to ask for the money of something that is not held. |
+| The same place, after it (not published yet) | If we move the start of a cohort after you ordered your seat, you can ask for a full refund on your Orders page until the new start, also when your refund window has closed. The 30% rule still applies. | A new date can make the seat useless to a buyer. Before, this was "by hand", without a way to do it on the site. |
+| Notice and email when a cohort is moved | It now starts on [date], not on [date]. If the new date doesn't suit you, you can ask for a full refund on your Orders page until the cohort starts, as long as you have completed no more than 30% of the lessons. | The old and the new date, and what the person can do. |
+| Notice and email when a cohort is cancelled | This cohort won't take place, and its planned classes are called off. The reason: [reason]. You get back everything you paid for your seat. You don't have to ask: the refund is prepared, and a person on our team confirms it. Your access to the lessons ends when the refund is sent. | The reason is typed by the studio or by us. |
+| Cart and receipt, when a seat is in it | A seat in a cohort can be refunded in that window only until the cohort starts. | The policy says so, and the cart did not. |
+
+## What staff decide: certificates, mentors, coupons
+
+**Waiting for the owner.** Drafts of 27 December 2026 (issue #165, package 4). "[reason]" and "[note]" are typed by our staff, and the
+forms ask them to name nobody else.
+
+| Where | Wording | Why |
+|---|---|---|
+| Reasons to take a certificate back (`certificate-reasons.ts`), each followed by [note] | The work, or a large part of it, was copied from somebody else. / Somebody else did the work, or took part in the calls in your place. / AI made the work, or a large part of it, and you handed it in as your own without saying so. / The certificate was gained in another dishonest way. | Section 6 of the terms names them. |
+| Email "We took a certificate back" | We have taken back your certificate for “[title]”. / The reason: [reason] [note] / Anybody who checks its code now reads that it is revoked, and since when, but not why. It is no longer on your portfolio page. Your access to the course or project is not touched by this. / If you don't agree, write to us on the complaints page and tell us why. Somebody reads what you write and answers you, and we give the certificate back if we were wrong. | The person must know why, and what they can do. |
+| Notice about it | We took a certificate back / “[title]”. The reason: [reason] [note] [the last paragraph above] | As above. |
+| My certificates, and the page of the project | Revoked [date] / Taken back on [date]. [reason] [note] If you don't agree, write to us on the complaints page. / The certificate of this project was taken back. | The reason stays readable after the notice is gone. |
+| Notice and email when it is given back | Your certificate is valid again / We looked again at your certificate for “[title]” and gave it back. Its link and its code are the same as before. / Email only: If something is still not right, write to us on the complaints page. | |
+| The same, when its purchase was refunded meanwhile | We withdraw what we said about your certificate / We looked again at your certificate for “[title]”, and no longer say that something was wrong with your work. It stays revoked for one reason only: the purchase was refunded meanwhile. | The accusation must go, and the refund still counts. |
+| Notice to a refused mentor | Your mentor application was not approved / The reason: [reason] If you don't agree, or something has changed, write to us through the contact page, and we look at it again. | |
+| Email to a refused mentor | We did not approve your application to be a mentor on elluminar. / See where it stands: [link] / The reason: [reason] / If you don't agree, or something has changed, write to us through the contact page, and we look at it again. | Replaces "To ask why, or to have it looked at again". |
+| Mentor desk of a refused one | Not approved / We didn't approve your application. The reason: [reason] If you don't agree, or something has changed, write to us through the contact page, and we look at it again. | |
+| Notice when an application is looked at again | We're looking at your mentor application again / You get a notice here once it is decided. | |
+| Notice to a paused mentor | You get no new projects for now / We paused you as a mentor. You keep the students you have, so please finish with them as planned. Your fees for the reviews you completed are not affected. | |
+| Mentor desk of a paused one | You are paused. You keep the students you have, and get no new projects for now. Write to us through the contact page to start again. | |
+| Notice to a suspended mentor | Your mentor access is suspended / The reason: [reason] Your projects are moving to other mentors. Your fees for the reviews you completed are not affected. If you don't agree, write to us through the contact page. | |
+| Mentor desk of a suspended one | We switched off your mentor access. The reason: [reason] If you don't agree, write to us through the contact page, and we look at it again. | |
+| Notice when a pause or suspension ends | You can take new projects again / Your mentor access is open. New projects come to your mentor desk. | |
+| Checkout, when a coupon was stopped a moment before | That coupon doesn't work any more. Remove it to continue. | Nobody pays the full price by surprise. |
+
 ## Questions for the lawyer
 
 1. Are we a seller of our own stock ("inventory") while only our own content is sold, and are we an "intermediary" for what
@@ -376,7 +446,7 @@ may see progress, and there is still no analytics cookie.
    against a consumer?
 3. Terms, section 12 promises notice 7 days before a change and takes further use as consent. Is that enough, and must an
    existing student accept again?
-4. The refund policy refunds a cancelled or moved cohort only on request, and has no refund button for membership charges.
+4. The refund policy refunds a moved cohort only on request (a cancelled one without asking, once "Cohorts that end" is published), and has no refund button for membership charges.
    Is that allowed under rule 7(4) of the E-Commerce Rules?
 5. Does the automatic email with the copy count as the officer's acknowledgement, or must a person send one? We do both.
 6. Is 2 years right for keeping an answered complaint, and may its text be deleted then?

@@ -25,7 +25,10 @@ type FindEvents = (
 const USEFUL_MS = 24 * 3_600_000;
 const page = (path: string) => `${env.NEXT_PUBLIC_APP_URL}${path}`;
 const lately = (now: Date) => ({ gt: new Date(now.getTime() - USEFUL_MS), lte: now });
-const about = (aboutId: string, userId: string, at: Date) => ({
+/** What the notice in the app about the same event is known by (`dedupeKey`). */
+export const eventNoticeKey = (kind: EventEmailKind, aboutId: string) => `${kind}:${aboutId}`;
+const about = (kind: EventEmailKind, aboutId: string, userId: string, at: Date) => ({
+  noticeKey: eventNoticeKey(kind, aboutId),
   aboutId,
   aboutAt: at,
   userId,
@@ -59,7 +62,7 @@ const finalMarking: FindEvents = async (now, only, client = db) => {
     const at = verdict.completedAt!;
     const title = titleForEmail(run.project.product.title);
     return {
-      ...about(verdict.id, run.userId, at),
+      ...about("final-marking", verdict.id, run.userId, at),
       subject: `The result of your project: ${title}`,
       text: [
         `Your mentor has given the final marking of “${title}”.`,
@@ -96,7 +99,7 @@ const appealDecided: FindEvents = async (now, only, client = db) => {
   return appeals.map(({ id, decidedAt, projectReview: { projectRun: run } }) => {
     const title = titleForEmail(run.project.product.title);
     return {
-      ...about(id, run.userId, decidedAt!),
+      ...about("appeal-decided", id, run.userId, decidedAt!),
       subject: `We decided your appeal: ${title}`,
       text: [
         `We have decided your appeal against the final marking of “${title}”.`,
@@ -126,7 +129,7 @@ const refundSent: FindEvents = async (now, only, client = db) => {
   return refunds.map(({ id, amountMinor, currency, processedAt, orderItem }) => {
     const { title, order } = orderItem!;
     return {
-      ...about(id, order.userId, processedAt!),
+      ...about("refund-sent", id, order.userId, processedAt!),
       subject: `Your refund: order #${order.orderNo}`,
       text: [
         `Your refund of ${formatMoney(amountMinor, currency)} for “${titleForEmail(title)}” is on its way. It takes 5 to 7 business days.`,
@@ -136,10 +139,49 @@ const refundSent: FindEvents = async (now, only, client = db) => {
   });
 };
 
+/** Has the reason and the way to object in it, because a banned buyer cannot open the orders page. */
+const refundRefused: FindEvents = async (now, only, client = db) => {
+  const refunds = await client.refund.findMany({
+    where: {
+      id: only?.aboutId,
+      status: "REJECTED",
+      decidedAt: lately(now),
+      // Not one that a dispute closed: the buyer has that money.
+      decidedById: { not: null },
+      refusalReason: { not: null },
+      orderItemId: { not: null },
+    },
+    select: {
+      id: true,
+      decidedAt: true,
+      refusalReason: true,
+      reason: true,
+      orderItem: { select: { title: true, order: { select: { userId: true, orderNo: true } } } },
+    },
+  });
+  return refunds.map(({ id, decidedAt, refusalReason, reason, orderItem }) => {
+    const { title, order } = orderItem!;
+    return {
+      ...about("refund-refused", id, order.userId, decidedAt!),
+      // A seat in a cancelled cohort: we asked for the refund ourselves, and there is nothing to keep.
+      subject: `${reason === "COHORT_CANCELLED" ? "Your refund" : "Your refund request"} was refused: order #${order.orderNo}`,
+      text: [
+        reason === "COHORT_CANCELLED"
+          ? `We looked at the refund for “${titleForEmail(title)}”, whose cohort was cancelled, and refused it.`
+          : `We looked at your request for a refund of “${titleForEmail(title)}” and refused it. You keep what you bought.`,
+        `Your orders: ${page("/learn/orders")}`,
+        `Why: ${refusalReason}`,
+        `If you don't agree, send us a complaint: ${page("/complaints")}. We answer it within one month.`,
+      ].join("\n\n"),
+    };
+  });
+};
+
 export const EVENT_EMAILS: Record<EventEmailKind, FindEvents> = {
   "final-marking": finalMarking,
   "appeal-decided": appealDecided,
   "refund-sent": refundSent,
+  "refund-refused": refundRefused,
 };
 
 /** Queues the email about an event in the event's own transaction. */

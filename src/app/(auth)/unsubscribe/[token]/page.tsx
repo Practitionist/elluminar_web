@@ -16,10 +16,12 @@ export default async function UnsubscribePage({ params }: { params: Promise<{ to
     <Card className="border-border rounded-3xl border ring-0 [--card-spacing:--spacing(6)]">
       <CardHeader>
         <CardTitle className="font-display text-2xl font-medium tracking-tight">
-          {kind ? "Stop these emails?" : "This link doesn't work"}
+          {!kind ? "This link doesn't work" : kind === "daily-summary" ? "End the daily summary?" : "Stop these emails?"}
         </CardTitle>
         <CardDescription>
-          {kind ? (
+          {kind === "daily-summary" ? (
+            "You then get single emails again, as before. To stop some of them, sign in and choose on the next page."
+          ) : kind ? (
             <>
               This stops one kind of email: “{NOTICE_KINDS[kind].label}”. All other emails still arrive.
               {ruleOf(kind, "APP") === "always" ? " You still get these notices on our site." : ""}
@@ -34,7 +36,7 @@ export default async function UnsubscribePage({ params }: { params: Promise<{ to
           <form method="post" action="/api/unsubscribe">
             <input type="hidden" name="token" value={token} />
             <Button type="submit" className="w-full rounded-full">
-              Stop these emails
+              {kind === "daily-summary" ? "End the daily summary" : "Stop these emails"}
             </Button>
           </form>
         </CardContent>

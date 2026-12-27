@@ -6,6 +6,8 @@ type Actor = {
   email: string;
   name: string;
   role?: string | null;
+  /** Of a real row, for what hangs on the session. */
+  sessionId?: string;
   /** Left out: confirmed. `null`: not yet, so the age gate applies. */
   adultConfirmedAt?: Date | null;
 };
@@ -30,7 +32,7 @@ export function currentSession() {
   const now = new Date();
   return {
     session: {
-      id: `sess_${who.id}`,
+      id: who.sessionId ?? `sess_${who.id}`,
       token: `tok_${who.id}`,
       userId: who.id,
       expiresAt: new Date(now.getTime() + 3_600_000),

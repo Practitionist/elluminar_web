@@ -56,7 +56,11 @@ async function aboutThem(userId: string) {
     }),
     db.session.findMany({
       where: { userId },
-      select: { userAgent: true, ipAddress: true, createdAt: true, updatedAt: true, expiresAt: true },
+      select: {
+        userAgent: true, ipAddress: true, createdAt: true, updatedAt: true, expiresAt: true,
+        // Not the keys: whoever has them could write to the browser.
+        browserSubscription: { select: { endpoint: true, createdAt: true, lastOkAt: true } },
+      },
     }),
     db.account.findMany({ where: { userId }, select: { providerId: true, createdAt: true } }),
     db.membership.findMany({
@@ -286,7 +290,7 @@ const paymentSelect = {
   refunds: {
     select: {
       amountMinor: true, currency: true, reason: true, note: true, status: true, createdAt: true, processedAt: true,
-      requestedById: true,
+      requestedById: true, refusalReason: true,
     },
   },
 } satisfies Prisma.PaymentSelect;
@@ -297,14 +301,16 @@ type InvoiceRow = Prisma.InvoiceGetPayload<{ select: typeof invoiceSelect }>;
 const paymentFor = (userId: string) => ({ amountMinor, currency, refunds, ...p }: PaymentRow) => ({
   ...p,
   amount: formatMoney(amountMinor, currency),
-  refunds: refunds.map(({ note, requestedById, ...r }) => ({
+  refunds: refunds.map(({ note, requestedById, refusalReason, ...r }) => ({
     reason: r.reason,
     status: r.status,
     askedAt: r.createdAt,
     processedAt: r.processedAt,
     amount: formatMoney(r.amountMinor, r.currency),
-    // Their own words. Staff write into the same column when they open or refuse a refund.
-    youWrote: requestedById === userId && r.status !== "REJECTED" ? note : null,
+    // Their own words. Staff write into the same column when they open a refund, and did when they refused one, before
+    // the reason had its own.
+    youWrote: requestedById === userId && (r.status !== "REJECTED" || refusalReason) ? note : null,
+    whyRefused: refusalReason,
   })),
 });
 
@@ -462,7 +468,7 @@ const nameOf = ({ projectRun, cohort }: Prisma.ChatGetPayload<{ select: typeof c
   projectRun?.project.product.title ?? (cohort ? `${cohort.course.product.title}, ${cohort.name}` : "");
 
 async function whatElse(userId: string) {
-  const [mentor, reviewsGiven, made, teaches, wrote, classes, emails, notices, choices, complaints, requests, actions, consent] =
+  const [mentor, reviewsGiven, made, teaches, wrote, classes, emails, notices, choices, quietHours, browserMessages, complaints, requests, actions, consent] =
     await Promise.all([
       db.mentorProfile.findUnique({
         where: { userId },
@@ -516,6 +522,11 @@ async function whatElse(userId: string) {
       db.noticePreference.findMany({
         where: { userId },
         select: { kind: true, channel: true, enabled: true, changedAt: true },
+      }),
+      db.noticeSettings.findUnique({ where: { userId }, select: { quietFrom: true, quietUntil: true, updatedAt: true } }),
+      db.browserMessage.findMany({
+        where: { subscription: { is: { userId } } },
+        select: { kind: true, createdAt: true, status: true, lastAttemptAt: true },
       }),
       db.complaint.findMany({
         // Sent from their account. Not by the address alone: anybody can type one.
@@ -574,7 +585,7 @@ async function whatElse(userId: string) {
       classesGiven: classes,
     },
     emails,
-    notices: { received: notices, choices },
+    notices: { received: notices, choices, quietHours, browserMessages },
     complaints,
     privacyRequests: requests,
     actions: actions.map(({ requestContext, ...a }) => ({

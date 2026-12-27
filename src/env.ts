@@ -57,6 +57,10 @@ export const env = createEnv({
     EMAIL_DELIVERY_MODE: z.enum(["live", "allowlist", "log"]).optional(),
     EMAIL_ALLOWLIST: z.string().optional(),
 
+    // Messages in the browser (Web Push). Without both keys the feature is nowhere (src/lib/browser-messages).
+    WEB_PUSH_PUBLIC_KEY: z.string().regex(/^[\w-]{87}$/).optional(),
+    WEB_PUSH_PRIVATE_KEY: z.string().regex(/^[\w-]{43}$/).optional(),
+
     // Supabase Storage (server-side, service role)
     SUPABASE_SERVICE_ROLE_KEY: z.string().optional(),
 
@@ -103,6 +107,8 @@ export const env = createEnv({
     EMAIL_FROM: process.env.EMAIL_FROM,
     EMAIL_DELIVERY_MODE: process.env.EMAIL_DELIVERY_MODE,
     EMAIL_ALLOWLIST: process.env.EMAIL_ALLOWLIST,
+    WEB_PUSH_PUBLIC_KEY: process.env.WEB_PUSH_PUBLIC_KEY,
+    WEB_PUSH_PRIVATE_KEY: process.env.WEB_PUSH_PRIVATE_KEY,
     SUPABASE_SERVICE_ROLE_KEY: process.env.SUPABASE_SERVICE_ROLE_KEY,
     CRON_SECRET: process.env.CRON_SECRET,
     SENTRY_TRACES_SAMPLE_RATE: process.env.SENTRY_TRACES_SAMPLE_RATE,

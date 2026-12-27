@@ -17,7 +17,7 @@ const page = async (organizations: object[], mentor: string | null = null) => {
   vi.mocked(db.mentorProfile.findUnique).mockResolvedValueOnce(mentor ? ({ status: mentor } as never) : null);
   return renderPage(OnboardingPage());
 };
-const member = (role: string) => ({ memberships: [{ role }] });
+const member = (role: string) => ({ memberships: [{ role }], decisions: [] as Array<{ reason: string | null }> });
 const COLLEGE = {
   id: "1",
   slug: "riverside",
@@ -62,6 +62,10 @@ it("one that is not open says so, and leads to us instead of nowhere", async () 
   expect(textOf(html)).toContain("Asha's Studio Not open");
   expect(html).not.toContain('href="/studio/asha"');
   expect(html).toContain('href="/contact"');
+  const refused = await page([
+    { ...studio("SUSPENDED", "SUSPENDED"), decisions: [{ reason: "The page has no contact address." }] },
+  ]);
+  expect(textOf(refused)).toContain("Why: The page has no contact address.");
 });
 
 it("a new person sees only the form", async () => {

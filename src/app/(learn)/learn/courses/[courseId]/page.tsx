@@ -1,4 +1,5 @@
 import {
+  Award,
   Check,
   ChevronLeft,
   ClipboardCheck,
@@ -95,6 +96,10 @@ export default async function CoursePlayerPage({
   ]);
   const reviewLabel = await reviewLinkLabel(session.user.id, courseId);
   const canLeave = free > 0 && free === live;
+  const certificate = await db.credential.findFirst({
+    where: { userId: session.user.id, courseId, kind: "COURSE", revokedAt: null },
+    select: { verificationCode: true },
+  });
   const progress = await db.lessonProgress.findMany({
     where: { enrollmentId: enrollment.id },
   });
@@ -183,6 +188,15 @@ export default async function CoursePlayerPage({
               <MessageSquare className="size-3.5" />
               Discussions
             </Link>
+            {certificate ? (
+              <Link
+                href={`/verify/${certificate.verificationCode}/certificate`}
+                className="mt-2 flex items-center gap-1.5 text-xs font-bold text-primary hover:underline"
+              >
+                <Award className="size-3.5" />
+                Your certificate
+              </Link>
+            ) : null}
             {reviewLabel ? (
               <Link
                 href={`/learn/reviews/${courseId}`}

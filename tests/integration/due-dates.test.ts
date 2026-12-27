@@ -22,6 +22,7 @@ import { istDay, istDayStart } from "@/lib/ist";
 import { remindAboutDueDates } from "@/lib/learning/due-date-reminders";
 import { countDays, daysGivenBack, loadOwedReviews, reviewDueAt } from "@/lib/learning/due-dates";
 import { sweepReminders } from "@/lib/reminders";
+import { loadStaffWork, tellStaffWhatWaits } from "@/lib/staff-work";
 
 import {
   boughtProject,
@@ -536,7 +537,7 @@ describe("a refund request that ends with the project going on", () => {
   it("gives the held days back once and the mentor 3 fresh days, when it is rejected", async () => {
     const { ctx, refundId } = await held();
     actAs(ctx.admin);
-    const reject = () => decideRefund({ refundId, decision: "REJECTED" });
+    const reject = () => decideRefund({ refundId, decision: "REJECTED", reason: "The rules give nothing back here." });
     const clicks = await Promise.all([reject(), reject()]);
     expect(clicks.filter((c) => c?.serverError)).toHaveLength(1);
     await afterwards(ctx);
@@ -550,7 +551,7 @@ describe("a refund request that ends with the project going on", () => {
     });
     expect((await extend(ctx))?.serverError).toContain("refund open");
     expect(await loadOwedReviews(new Date(), { mentorUserId: ctx.mentor.id })).toEqual([]);
-    expect(await remindAboutDueDates()).toMatchObject({ reviewsLate: 0 });
+    expect((await loadStaffWork()).filter((w) => w.count > 0).map((w) => w.key)).toEqual(["failed-refunds"]);
     actAs(ctx.admin);
     const closed = await settleFailedRefund({ refundId, step: "CLOSE" });
     expect(closed?.serverError).toBeUndefined();
@@ -712,12 +713,16 @@ describe("reminders", () => {
     const student = await running({ dueAt: on(1) });
     const late = await running({ dueAt: on(20) });
     await waitingFor(late, 8);
-    await Promise.all([remindAboutDueDates(morning()), remindAboutDueDates(morning())]);
+    const jobs = () => Promise.all([remindAboutDueDates(morning()), tellStaffWhatWaits(morning())]);
+    await Promise.all([jobs(), jobs()]);
     const all = () => db.notification.count({ where: { dedupeKey: { not: null } } });
     // The student, and one summary for each of the two admins.
     expect(await all()).toBe(3);
+    for (const { admin } of [student, late]) {
+      expect(await db.notification.count({ where: { userId: admin.id, title: { startsWith: "Waiting for our team" } } })).toBe(1);
+    }
     await db.notification.updateMany({ data: { title: "Older words", body: "Older words" } });
-    expect((await remindAboutDueDates(morning())).dueDateNotices).toBe(0);
+    expect((await jobs())[0].dueDateNotices).toBe(0);
     expect(await all()).toBe(3);
     // A date that moved is news.
     await db.projectRun.update({ where: { id: student.id }, data: { dueAt: on(5) } });
@@ -803,17 +808,14 @@ describe("reminders", () => {
     expect(subjects()).toEqual([expect.stringContaining(`${ctx.mentor.email}|Review due on`)]);
   });
 
-  it("give staff one summary a day", async () => {
+  it("are in the one notice a day to staff when they are late", async () => {
     const ctx = await running({ dueAt: on(20) });
     await waitingFor(ctx, 8);
     await running({ dueAt: on(-3) });
-    expect(await remindAboutDueDates(morning())).toMatchObject({
-      reviewsLate: 1,
-      projectsPastDue: 1,
-    });
-    await remindAboutDueDates(morning());
+    await tellStaffWhatWaits(morning());
+    await tellStaffWhatWaits(morning());
     const notices = await db.notification.findMany({ where: { userId: ctx.admin.id } });
-    expect(notices.map((n) => n.title)).toEqual(["Late reviews and projects"]);
-    expect(notices[0]!.body).toMatch(/longest is 5 days late.*7 days or more: 1.*due date: 1/);
+    expect(notices.map((n) => n.title)).toEqual(["Waiting for our team: 2"]);
+    expect(notices[0]!.body).toMatch(/owe and are late: 1.*\n.*past their due date: 1/);
   });
 });

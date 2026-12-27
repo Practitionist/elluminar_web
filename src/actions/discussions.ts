@@ -5,6 +5,7 @@ import { z } from "zod";
 
 import { roleMay } from "@/lib/auth/permissions";
 import { db } from "@/lib/db";
+import { tellTeachers } from "@/lib/learning/course-news";
 import { requireActiveEnrollment } from "@/lib/learning/enrollment";
 import { notify } from "@/lib/notices";
 import { ActionError, authActionClient, rateLimit } from "@/lib/safe-action";
@@ -28,16 +29,25 @@ export const createThread = authActionClient
       select: { organizationId: true },
     });
     if (!course) throw new ActionError("Course not found.");
-    const thread = await db.discussionThread.create({
-      data: {
-        organizationId: course.organizationId,
-        scopeType: "COURSE",
-        courseId: parsedInput.courseId,
-        authorId: ctx.session.user.id,
-        title: parsedInput.title,
-        body: parsedInput.body,
-        kind: "QUESTION",
-      },
+    const thread = await db.$transaction(async (tx) => {
+      const { courseId, title, body } = parsedInput;
+      const created = await tx.discussionThread.create({
+        data: {
+          organizationId: course.organizationId,
+          scopeType: "COURSE",
+          courseId,
+          authorId: ctx.session.user.id,
+          title,
+          body,
+          kind: "QUESTION",
+        },
+      });
+      await tellTeachers(
+        tx,
+        { courseId, studentId: ctx.session.user.id },
+        { what: "question", threadId: created.id, title },
+      );
+      return created;
     });
     revalidatePath(`/learn/courses/${parsedInput.courseId}/discussions`);
     return { threadId: thread.id };

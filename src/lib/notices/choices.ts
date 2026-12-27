@@ -12,6 +12,7 @@ import {
   ruleOf,
   type StoppableEmailKind,
 } from "@/lib/notices/kinds";
+import { askAgain } from "@/lib/notices/settings";
 import { isForeignKeyViolation } from "@/lib/prisma-error";
 
 /** The only reader and writer of what people chose about notices and email. */
@@ -43,10 +44,13 @@ export async function whoGets(
 
 /** Every kind with its rules and whether this person gets it, for the account page. */
 export async function loadChoices(userId: string) {
-  const [stored, agreed] = await Promise.all([
+  const [stored, agreed, browsers] = await Promise.all([
     db.noticePreference.findMany({ where: { userId } }),
     consentedUserIds([userId], "MARKETING_EMAIL"),
+    db.browserSubscription.count({ where: { userId } }),
   ]);
+  // Without a browser that allows them, there is nothing to choose about messages there.
+  const channels: NoticeChannel[] = browsers > 0 ? ["APP", "EMAIL", "BROWSER"] : ["APP", "EMAIL"];
   const read = (kind: NoticeKind, channel: NoticeChannel) => {
     const rule = ruleOf(kind, channel);
     const choice = stored.find((s) => s.kind === kind && s.channel === channel);
@@ -54,7 +58,7 @@ export async function loadChoices(userId: string) {
   };
   return (Object.keys(NOTICE_KINDS) as NoticeKind[]).map((kind) => ({
     kind,
-    ways: [read(kind, "APP"), read(kind, "EMAIL")].filter((way) => way.rule !== null),
+    ways: channels.map((channel) => read(kind, channel)).filter((way) => way.rule !== null),
   }));
 }
 
@@ -67,21 +71,24 @@ export async function setChoice(input: {
   from: NoticeChoiceSource;
 }): Promise<boolean> {
   const { on, from, ...choice } = input;
-  if (ruleOf(choice.kind, choice.channel) !== "choice") return false;
-  // On is the default, and only what differs from it is stored.
-  if (on) await db.noticePreference.deleteMany({ where: choice });
+  const rule = ruleOf(choice.kind, choice.channel);
+  if (rule !== "choice" && rule !== "opt-in") return false;
+  // Only what differs from the default is stored.
+  if (on === (rule === "choice")) await db.noticePreference.deleteMany({ where: choice });
   else {
     await db.noticePreference.createMany({
-      data: { ...choice, enabled: false, changedFrom: from },
+      data: { ...choice, enabled: on, changedFrom: from },
       skipDuplicates: true,
     });
   }
+  if (choice.kind === "daily-summary") await askAgain(choice.userId);
   return true;
 }
 
 /** With the account of somebody who is erased. */
 export async function forgetChoices(tx: Prisma.TransactionClient, userId: string) {
   await tx.noticePreference.deleteMany({ where: { userId } });
+  await tx.noticeSettings.deleteMany({ where: { userId } });
 }
 
 /** Stops one kind of email for whoever a signed link names. An account that is gone gets the same answer. */

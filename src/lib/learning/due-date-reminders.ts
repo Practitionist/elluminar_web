@@ -3,21 +3,15 @@ import "server-only";
 import type { Prisma } from "@/generated/prisma/client";
 import { formatIstDate, istDay, istDayStart } from "@/lib/ist";
 import {
-  CHANGE_MENTOR_AFTER_DAYS,
-  countOwedReviews,
-  countRunsWithWorkLeft,
   dayFromToday,
   EXTENSION_DAYS,
   loadOwedReviews,
   loadRunsWithWorkLeft,
-  REVIEW_DUE_DAYS,
-  reviewDaysLate,
   type DueCursor,
   type OwedReview,
   type RunWithWorkLeft,
 } from "@/lib/learning/due-dates";
 import { noticeKey, notifyOnce } from "@/lib/notices";
-import { notifyStaffDaily } from "@/lib/observability/staff-notice";
 
 /**
  * What a due date tells people. The words are here for both ways out: notifications from the daily job
@@ -60,7 +54,13 @@ export const mentorNotice = (owed: Pick<OwedReview, "title" | "dueAt" | "what">)
   body: `The student of “${owed.title}” is waiting for ${owed.what === "live defense" ? "the live defense" : `your ${owed.what}`}. It is due on ${formatIstDate(owed.dueAt)}. After that, their due date moves by the days they wait.`,
 });
 
-/** The daily look at due dates: students and mentors are reminded, and staff get one summary. */
+/** What the notice in the app is known by. The email about the same date names it too. */
+export const studentNoticeKey = (run: Pick<RunWithWorkLeft, "id" | "dueAt">, when: "soon" | "tomorrow" | "past") =>
+  noticeKey("project-due", run.id, run.dueAt, when);
+export const mentorNoticeKey = (owed: Pick<OwedReview, "projectRunId" | "dueAt" | "what">) =>
+  noticeKey("review-due", owed.projectRunId, owed.dueAt, owed.what.replace(" ", "-"));
+
+/** The daily look at due dates: students and mentors are reminded. What is late is in the daily notice to staff (`src/lib/staff-work.ts`). */
 export async function remindAboutDueDates(now = new Date(), pageSize = NOTICE_PAGE) {
   const today = istDay(now);
   const toStudent = (run: RunWithWorkLeft, when: "soon" | "tomorrow" | "past") => ({
@@ -68,7 +68,7 @@ export async function remindAboutDueDates(now = new Date(), pageSize = NOTICE_PA
     kind: when === "past" ? ("project-change" as const) : ("due-soon" as const),
     category: "PROJECT" as const,
     actionUrl: `/learn/projects/${run.id}`,
-    dedupeKey: noticeKey("project-due", run.id, run.dueAt, when),
+    dedupeKey: studentNoticeKey(run, when),
     ...studentNotice(run, when),
   });
   const runsDue = (due: Prisma.DateTimeFilter) => (after?: DueCursor) =>
@@ -102,30 +102,13 @@ export async function remindAboutDueDates(now = new Date(), pageSize = NOTICE_PA
         kind: "due-soon" as const,
         category: "MENTOR" as const,
         actionUrl: `/mentor/instances/${owed.projectRunId}`,
-        dedupeKey: noticeKey("review-due", owed.projectRunId, owed.dueAt, owed.what.replace(" ", "-")),
+        dedupeKey: mentorNoticeKey(owed),
         ...mentorNotice(owed),
       })),
     );
   }
 
-  const beforeToday = { due: { lt: istDayStart(today) } };
-  const longestLate = CHANGE_MENTOR_AFTER_DAYS - REVIEW_DUE_DAYS - 1;
-  const [reviewsLate, toChange, [longest], projectsPastDue] = await Promise.all([
-    countOwedReviews(now, beforeToday),
-    countOwedReviews(now, { due: { lt: istDayStart(today - longestLate) } }),
-    loadOwedReviews(now, beforeToday, 1),
-    countRunsWithWorkLeft(now, beforeToday),
-  ]);
-  const summary = staffSummary({
-    reviewsLate,
-    longestDays: longest ? reviewDaysLate(longest.dueAt, now) : 0,
-    toChange,
-    projectsPastDue,
-  });
-  if (summary) {
-    await notifyStaffDaily("late-work", { category: "MENTOR", ...summary, actionUrl: "/admin/projects" }, now);
-  }
-  return { dueDateNotices, reviewsLate, projectsPastDue };
+  return { dueDateNotices };
 }
 
 /** Reads a list to its end, page by page, from the last row of the page before. */
@@ -141,30 +124,6 @@ export async function* pages<T>(
     if (rows.length < pageSize) return;
     after = cursorOf(rows.at(-1)!);
   }
-}
-
-/** One notice for all of it, or null when nothing is late. */
-export function staffSummary(late: {
-  reviewsLate: number;
-  longestDays: number;
-  /** Late for so long that staff should change the mentor. */
-  toChange: number;
-  projectsPastDue: number;
-}): Notice | null {
-  const { reviewsLate, longestDays, toChange, projectsPastDue } = late;
-  if (reviewsLate === 0 && projectsPastDue === 0) return null;
-  const lines = [
-    ...(reviewsLate > 0
-      ? [
-          `Reviews that took longer than ${REVIEW_DUE_DAYS} days: ${reviewsLate}. The longest is ${daysText(longestDays)} late.`,
-        ]
-      : []),
-    ...(toChange > 0
-      ? [`Waiting ${CHANGE_MENTOR_AFTER_DAYS} days or more: ${toChange}. Change the mentor.`]
-      : []),
-    ...(projectsPastDue > 0 ? [`Projects past their due date: ${projectsPastDue}.`] : []),
-  ];
-  return { title: "Late reviews and projects", body: lines.join(" ") };
 }
 
 export const daysText = (days: number) => `${days} ${days === 1 ? "day" : "days"}`;

@@ -5,6 +5,7 @@ import { z } from "zod";
 
 import { writeAudit } from "@/lib/audit";
 import { isPlatformAdmin } from "@/lib/auth/roles";
+import { tellClassChange, whileJoining } from "@/lib/class-changes";
 import { db } from "@/lib/db";
 import { formatIstDate, formatIstDateTime } from "@/lib/ist";
 import {
@@ -34,6 +35,7 @@ import {
 import { meetingLinkSchema } from "@/lib/meeting-link";
 import { notify } from "@/lib/notices";
 import { notifyStaff } from "@/lib/observability/staff-notice";
+import { sendChangeNow } from "@/lib/reminders";
 import { ActionError, authActionClient } from "@/lib/safe-action";
 import { KICKOFF_OUTCOMES, kickoffOutcomeSchema } from "@/lib/validation/mentor";
 
@@ -59,7 +61,7 @@ export const setKickoffLink = authActionClient
     const { projectRunId, joinUrl } = parsedInput;
     const { user } = ctx.session;
     const isStaff = isPlatformAdmin(user.role);
-    await db.$transaction(async (tx) => {
+    const change = await db.$transaction(async (tx) => {
       await lockRun(tx, projectRunId);
       const run = await tx.projectRun.findFirst({
         where: { id: projectRunId, ...kickoffManagerWhere({ id: user.id, isStaff }) },
@@ -85,7 +87,7 @@ export const setKickoffLink = authActionClient
         throw new ActionError("The kickoff is over, so its link can't be changed.");
       }
       const before = assignment.kickoffUrl;
-      if (before === joinUrl) return;
+      if (before === joinUrl) return null;
       const saved = await tx.mentorAssignment.updateMany({
         where: { id: assignment.id, unassignedAt: null, kickoffUrl: before },
         data: { kickoffUrl: joinUrl },
@@ -107,17 +109,18 @@ export const setKickoffLink = authActionClient
         changes: [{ field: "kickoffLink", before: before ? "set" : null, after: before ? "replaced" : "set" }],
       });
       // Someone may be waiting in the old meeting.
-      if (before && run.mentorKickoffAt) {
-        await notify(tx, {
+      if (!before || !run.mentorKickoffAt) return null;
+      return tellClassChange(tx, { id: run.id, startsAt: whileJoining(run.mentorKickoffAt) }, [
+        {
           userId: run.userId,
-          kind: "class-change",
           category: "PROJECT",
           title: "Your kickoff has a new meeting link",
           body: `The time is still ${formatIstDateTime(run.mentorKickoffAt)}. Join from your project page, not from an old meeting.`,
           actionUrl: `/learn/projects/${run.id}`,
-        });
-      }
+        },
+      ]);
     });
+    sendChangeNow(change);
     refresh(projectRunId);
     return { ok: true };
   });

@@ -61,6 +61,8 @@ jobs:
       DIRECT_URL: "postgresql://ci:ci@localhost:5432/ci"
       NEXT_PUBLIC_APP_URL: "http://localhost:3000"
       EMAIL_DELIVERY_MODE: log
+      # A made-up test key id and no secret: the orders page can show "Pay now", and no provider can be called.
+      RAZORPAY_KEY_ID: rzp_test_pictures
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -76,6 +78,10 @@ jobs:
       - name: Start the app and take screenshots
         run: |
           mkdir -p screenshots
+          # A pair for this run only, so that the page shows messages in the browser. Nothing is sent.
+          keys=$(pnpm exec web-push generate-vapid-keys --json)
+          export WEB_PUSH_PUBLIC_KEY="$(jq -r .publicKey <<<"$keys")"
+          export WEB_PUSH_PRIVATE_KEY="$(jq -r .privateKey <<<"$keys")"
           pnpm start > screenshots/server.log 2>&1 &
           timeout 90 bash -c 'until curl -sf -o /dev/null http://localhost:3000/sign-in; do sleep 2; done'
           pnpm exec tsx scripts/ci/screenshots.ts

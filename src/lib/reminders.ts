@@ -1,22 +1,30 @@
 import "server-only";
 
+import { after as afterResponse } from "next/server";
+
 import { env } from "@/env";
 import { BRAND } from "@/lib/brand";
-import type { OutboxEmail, Prisma } from "@/generated/prisma/client";
+import type { Prisma } from "@/generated/prisma/client";
+import { type AskedReminder, queueReminderMessages, sendBrowserMessages } from "@/lib/browser-messages/outbox";
+import { classChangeEmails, type NearChange } from "@/lib/class-changes";
 import { unreadChatEmails } from "@/lib/chat/notices";
 import { db } from "@/lib/db";
-import { queueEmails, type ReminderKind, sendDueEmails, type NewReminder } from "@/lib/email/outbox";
+import { queueEmails, REMINDER_EMAILS, type ReminderKind, sendDueEmails, type NewReminder } from "@/lib/email/outbox";
 import { EVENT_EMAILS } from "@/lib/event-emails";
 import { formatIstDate, formatIstDateTime, istDay, istDayStart } from "@/lib/ist";
-import { mentorNotice, studentNotice } from "@/lib/learning/due-date-reminders";
+import { mentorNotice, mentorNoticeKey, studentNotice, studentNoticeKey } from "@/lib/learning/due-date-reminders";
 import { dayFromToday, loadOwedReviews, loadRunsWithWorkLeft } from "@/lib/learning/due-dates";
+import { cohortCancelledEmails, cohortMovedEmails } from "@/lib/learning/cohort-notices";
 import { accessGrantingEnrollmentWhere } from "@/lib/learning/enrollment";
 import { STARTED_RUN_STATUSES, WORKING_MENTOR_STATUSES } from "@/lib/learning/project-runs";
 import { findWaitingInvitations } from "@/lib/enterprise/waiting-invitations";
 import { interestEmails, interestQuestions, questionsToAsk } from "@/lib/interests/mail";
+import { mentorDecidedEmails, organizationDecidedEmails } from "@/lib/application-answers";
+import { courseNews } from "@/lib/learning/course-news";
 import { titleForEmail } from "@/lib/names";
-import { createRunReporter } from "@/lib/observability/throttled-capture";
+import { captureExceptionThrottled, createRunReporter } from "@/lib/observability/throttled-capture";
 import { reviewRequests } from "@/lib/reviews/daily";
+import { staffWaitingEmails } from "@/lib/staff-work";
 
 /**
  * Reminder emails. To add one, write a function like the ones below, list it in `REMINDERS`, and give it its kind of
@@ -25,7 +33,9 @@ import { reviewRequests } from "@/lib/reviews/daily";
  *  - its key: `aboutId` (what it is about), `aboutAt` (the time it announces) and the recipient: a
  *    `userId`, or an `invitationId` or `interestId` for someone who may have no account. The same key is sent once; a
  *    new time is a new key;
- *  - `dueAt` and `usefulUntil`, at most 24 hours apart, with `dueAt <= now < usefulUntil`.
+ *  - `dueAt` and `usefulUntil`, at most 24 hours apart, with `dueAt <= now < usefulUntil`. Say truly until when it is of use:
+ *    quiet hours and the daily summary put it off, but never so far that it comes too late;
+ *  - `noticeKey`, when the app has a notice about the same thing: once that is read, the daily summary leaves it out.
  *
  * The same function answers "still wanted?": right before sending it is asked again with `only`, and
  * a reminder it no longer returns is not sent. So everything that must be true of the recipient
@@ -238,6 +248,7 @@ const projectDue =
           aboutId: run.id,
           aboutAt: run.dueAt,
           userId: run.user.id,
+          noticeKey: studentNoticeKey(run, when),
           ...window,
           subject: `${when === "past" ? "Was due on" : "Due on"} ${day}: ${title}`,
           text: `${body}\n\nOpen the project: ${env.NEXT_PUBLIC_APP_URL}/learn/projects/${run.id}`,
@@ -262,6 +273,7 @@ const reviewDue: FindReminders = async (now, only) => {
         aboutId: review.projectRunId,
         aboutAt: review.dueAt,
         userId: review.mentor.id,
+        noticeKey: mentorNoticeKey(review),
         ...window,
         subject: `Review due on ${formatIstDate(review.dueAt)}: ${title}`,
         text: `${body}\n\nOpen the project: ${env.NEXT_PUBLIC_APP_URL}/mentor/instances/${review.projectRunId}`,
@@ -304,8 +316,22 @@ const notifyMeQuestion: FindReminders = (now, only) => interestQuestions(now, ma
 /** Something people wait for can be had now: once to each, the first ten a day for one free seat. */
 const notifyMe: FindReminders = (now, only) => interestEmails(now, mailDay(now).window, only);
 
+/** What is new in a course, once a day, to its teachers who asked for that. */
+const courseNewsDaily: FindReminders = (now, only) => courseNews(mailDay(now).window, only);
+
+/** What waits for a person, to staff who have not read the day's notice about it. */
+const staffWaiting: FindReminders = (now, only) => {
+  const { at, window } = mailDay(now);
+  return staffWaitingEmails(istDay(at), window, only);
+};
+
 const REMINDERS: Record<ReminderKind, FindReminders> = {
   ...EVENT_EMAILS,
+  "organization-decided": organizationDecidedEmails,
+  "mentor-decided": mentorDecidedEmails,
+  "class-change": classChangeEmails,
+  "cohort-moved": cohortMovedEmails,
+  "cohort-cancelled": cohortCancelledEmails,
   "live-class": liveClass,
   kickoff,
   defense,
@@ -316,6 +342,8 @@ const REMINDERS: Record<ReminderKind, FindReminders> = {
   "review-request": reviewRequest,
   "notify-me-question": notifyMeQuestion,
   "notify-me": notifyMe,
+  "course-news": courseNewsDaily,
+  "staff-waiting": staffWaiting,
   "invitation-waiting": invitationWaiting("invitation-waiting", { from: 3, to: 9 }),
   "invitation-last-call": invitationWaiting("invitation-last-call", { from: 10, to: 13 }),
 };
@@ -326,7 +354,9 @@ export async function sweepReminders(now = new Date()) {
   let queued = 0;
   for (const kind of Object.keys(REMINDERS) as ReminderKind[]) {
     try {
-      queued += await queueEmails(kind, await REMINDERS[kind](now));
+      const reminders = await REMINDERS[kind](now);
+      queued += await queueEmails(kind, reminders);
+      await queueReminderMessages(kind, REMINDER_EMAILS[kind].notice, reminders);
     } catch (err) {
       failures.add(`${kind}-not-queued`, err);
     }
@@ -339,11 +369,38 @@ export async function sweepReminders(now = new Date()) {
 export async function askNow(waiterKey: string, now = new Date()): Promise<void> {
   const kind = "notify-me-question";
   await queueEmails(kind, await questionsToAsk(now, mailDay(now).window, waiterKey));
-  await sendDueEmails(stillWanted, now, { kind, aboutId: waiterKey });
+  await sendDueEmails(stillWanted, now, { kind, aboutId: waiterKey, asked: true });
 }
 
-async function stillWanted(email: OutboxEmail, at: Date): Promise<boolean> {
-  const { kind, aboutId, aboutAt, userId } = email;
+/** Sends the messages that wait for a browser, after asking about each reminder among them once more. */
+export const sweepBrowserMessages = (now = new Date(), only?: string) =>
+  sendBrowserMessages(
+    async (reminder, at) => Object.hasOwn(REMINDERS, reminder.kind) && stillWanted(reminder, at),
+    now,
+    only,
+  );
+
+/**
+ * Sends what was queued about a class or call that is near, right after the answer to whoever changed it. Quiet hours, choices
+ * and shares count as always. It takes the rows that the sweep would take, so each goes out once, and what does not work here
+ * goes out with the sweep. Call it after the commit.
+ */
+export function sendChangeNow(change: NearChange | null): void {
+  if (!change) return;
+  afterResponse(async () => {
+    try {
+      await sweepBrowserMessages(new Date(), change.key);
+      await sendDueEmails(stillWanted, new Date(), { kind: "class-change", aboutId: change.aboutId });
+    } catch (err) {
+      captureExceptionThrottled("class-change-not-sent", err, { tags: { area: "reminders" } });
+    }
+  });
+}
+
+async function stillWanted(
+  { kind, aboutId, aboutAt, userId }: Omit<AskedReminder, "userId"> & { userId: string | null },
+  at: Date,
+): Promise<boolean> {
   // `sendDueEmails` asks only about kinds it knows.
   const wanted = await REMINDERS[kind as ReminderKind](at, { aboutId, userId: userId ?? undefined });
   return wanted.some((reminder) => reminder.aboutAt.getTime() === aboutAt.getTime());
