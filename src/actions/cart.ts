@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
 import { getActiveCart, getOrCreateActiveCart } from "@/lib/commerce/cart";
+import { CART_CHANGED, lockActiveCart } from "@/lib/commerce/cart-lines";
 import { cartSummary } from "@/lib/commerce/cart-summary";
 import { lowestPricesOfDiscounted } from "@/lib/commerce/lowest-prices";
 import { assertPurchasable, resolveCartPricing } from "@/lib/commerce/pricing";
@@ -37,25 +38,30 @@ export const addToCart = actionClient
     if (blocked) throw new ActionError(blocked);
 
     const cart = await getOrCreateActiveCart();
-    const dup = cart.items.some(
-      (i) =>
-        (parsedInput.courseId && i.courseId === parsedInput.courseId) ||
-        (parsedInput.cohortId && i.cohortId === parsedInput.cohortId) ||
-        (parsedInput.projectId && i.projectId === parsedInput.projectId) ||
-        (parsedInput.planId && i.planId === parsedInput.planId),
-    );
-    if (dup) throw new ActionError("Already in your cart.");
+    await db.$transaction(async (tx) => {
+      // A checkout in another tab may be closing this cart.
+      if (!(await lockActiveCart(tx, cart.id))) throw new ActionError(CART_CHANGED);
+      const items = await tx.cartItem.findMany({ where: { cartId: cart.id } });
+      const dup = items.some(
+        (i) =>
+          (parsedInput.courseId && i.courseId === parsedInput.courseId) ||
+          (parsedInput.cohortId && i.cohortId === parsedInput.cohortId) ||
+          (parsedInput.projectId && i.projectId === parsedInput.projectId) ||
+          (parsedInput.planId && i.planId === parsedInput.planId),
+      );
+      if (dup) throw new ActionError("Already in your cart.");
 
-    await db.cartItem.create({
-      data: {
-        cartId: cart.id,
-        itemType: parsedInput.itemType,
-        courseId: parsedInput.courseId,
-        cohortId: parsedInput.cohortId,
-        projectId: parsedInput.projectId,
-        planId: parsedInput.planId,
-        mentorLevel: parsedInput.mentorLevel ?? null,
-      },
+      await tx.cartItem.create({
+        data: {
+          cartId: cart.id,
+          itemType: parsedInput.itemType,
+          courseId: parsedInput.courseId,
+          cohortId: parsedInput.cohortId,
+          projectId: parsedInput.projectId,
+          planId: parsedInput.planId,
+          mentorLevel: parsedInput.mentorLevel ?? null,
+        },
+      });
     });
     revalidatePath("/cart");
     return { ok: true };
@@ -65,9 +71,13 @@ export const removeFromCart = actionClient
   .inputSchema(z.object({ cartItemId: z.uuid() }))
   .action(async ({ parsedInput }) => {
     const cart = await getOrCreateActiveCart();
-    const item = cart.items.find((i) => i.id === parsedInput.cartItemId);
-    if (!item) throw new ActionError("Item not found.");
-    await db.cartItem.delete({ where: { id: item.id } });
+    await db.$transaction(async (tx) => {
+      if (!(await lockActiveCart(tx, cart.id))) throw new ActionError(CART_CHANGED);
+      const { count } = await tx.cartItem.deleteMany({
+        where: { id: parsedInput.cartItemId, cartId: cart.id },
+      });
+      if (count !== 1) throw new ActionError("Item not found.");
+    });
     revalidatePath("/cart");
     return { ok: true };
   });

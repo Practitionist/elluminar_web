@@ -12,6 +12,7 @@ import {
   createTenant,
   createUser,
   fulfilmentFootprint,
+  setCartToCourses,
   TEST_SETTINGS,
 } from "./support/fixtures";
 import { actAs } from "./support/session";
@@ -229,6 +230,33 @@ describe("checkout confirmation", () => {
         where: { action: "payment.orphan_capture", entityId: bought.orderId },
       }),
     ).toBe(1);
+  });
+
+  it("takes only what was paid for out of the cart the buyer has by then", async () => {
+    const { tenant } = await createTenant();
+    const [paid, later] = [await createCourse(tenant.id), await createCourse(tenant.id)];
+    const activeCart = (userId: string) =>
+      db.cart.findFirst({ where: { userId, status: "ACTIVE" }, include: { items: true } });
+    const payWithCart = async (courseIds: string[]) => {
+      const buyer = await createUser();
+      const { orderId, providerOrderRef } = await startCheckout(buyer, [paid.course.id]);
+      const cart = await setCartToCourses(buyer.id, courseIds);
+      const done = await confirmCheckout(fakeProvider.pay(providerOrderRef));
+      expect(done?.data?.status).toBe("confirmed");
+      const left = await activeCart(buyer.id);
+      return { orderId, cart, left: left?.items.map((i) => i.courseId) };
+    };
+
+    // A new cart, started before the payment of the older order arrived.
+    expect((await payWithCart([later.course.id])).left).toEqual([later.course.id]);
+    expect((await payWithCart([paid.course.id, later.course.id])).left).toEqual([later.course.id]);
+
+    const usual = await payWithCart([paid.course.id]);
+    expect(usual.left).toBeUndefined();
+    expect(await db.cart.findUniqueOrThrow({ where: { id: usual.cart.id } })).toMatchObject({
+      status: "CONVERTED",
+      convertedOrderId: usual.orderId,
+    });
   });
 
   it("an amount mismatch on the webhook is a permanent failure answered with 2xx", async () => {

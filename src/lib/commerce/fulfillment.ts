@@ -2,6 +2,7 @@ import "server-only";
 
 import * as Sentry from "@sentry/nextjs";
 
+import { takeSoldLinesFromCart } from "@/lib/commerce/cart-lines";
 import { issueInvoice } from "@/lib/commerce/invoices";
 import { postLedgerTransaction } from "@/lib/commerce/ledger";
 import { ledgerKeys, saleRecipe } from "@/lib/commerce/ledger-recipes";
@@ -409,6 +410,9 @@ async function fulfillTx(
       }
     }
 
+    // Before the grants, as in a free checkout, so the two take their locks in one order.
+    if (payment) await takeSoldLinesFromCart(tx, order);
+
     const courseEnrollmentIds: string[] = [];
     for (const item of order.items) {
       // Per-item claim: an item is granted at most once even if a future path
@@ -487,7 +491,7 @@ async function fulfillTx(
       });
     }
 
-    // An invoice bills a sale; nothing was sold for zero. A free order's cart is closed by its checkout.
+    // An invoice bills a sale; nothing was sold for zero.
     if (payment) {
       await issueInvoice(tx, {
         target: { orderId: order.id },
@@ -507,11 +511,6 @@ async function fulfillTx(
           taxMinor: i.taxMinor,
           taxRateBps: i.taxRateBps,
         })),
-      });
-
-      await tx.cart.updateMany({
-        where: { userId: order.userId, status: "ACTIVE" },
-        data: { status: "CONVERTED", convertedOrderId: order.id },
       });
     }
 

@@ -4,6 +4,7 @@ import { cookies } from "next/headers";
 import { nanoid } from "nanoid";
 
 import { getSession } from "@/lib/auth/session";
+import { lockActiveCart } from "@/lib/commerce/cart-lines";
 import { db } from "@/lib/db";
 
 /**
@@ -14,37 +15,34 @@ import { db } from "@/lib/db";
 const ANON_CART_COOKIE = "lms_cart";
 
 /** Moves anonymous-cart items into the user's cart (DB writes only — RSC-safe). */
-async function mergeAnonCart(
-  anonId: string,
-  userCart: {
-    id: string;
-    items: {
-      id: string;
-      courseId: string | null;
-      cohortId: string | null;
-      projectId: string | null;
-      planId: string | null;
-    }[];
-  },
-) {
+async function mergeAnonCart(anonId: string, userCartId: string) {
   const anonCart = await db.cart.findFirst({
     where: { anonymousId: anonId, status: "ACTIVE", userId: null },
-    include: { items: true },
+    select: { id: true },
   });
-  if (!anonCart || anonCart.id === userCart.id) return;
-  for (const item of anonCart.items) {
-    const dup = userCart.items.some(
-      (i) =>
-        i.courseId === item.courseId &&
-        i.cohortId === item.cohortId &&
-        i.projectId === item.projectId &&
-        i.planId === item.planId,
-    );
-    if (!dup) {
-      await db.cartItem.update({ where: { id: item.id }, data: { cartId: userCart.id } });
+  if (!anonCart) return;
+  await db.$transaction(async (tx) => {
+    // The anonymous cart first: nobody waits for one while holding a buyer's. When either was closed
+    // meanwhile, the items stay where they are, for the next page to merge.
+    if (!(await lockActiveCart(tx, anonCart.id)) || !(await lockActiveCart(tx, userCartId))) return;
+    const items = await tx.cartItem.findMany({
+      where: { cartId: { in: [anonCart.id, userCartId] } },
+    });
+    const mine = items.filter((i) => i.cartId === userCartId);
+    for (const item of items.filter((i) => i.cartId === anonCart.id)) {
+      const dup = mine.some(
+        (i) =>
+          i.courseId === item.courseId &&
+          i.cohortId === item.cohortId &&
+          i.projectId === item.projectId &&
+          i.planId === item.planId,
+      );
+      if (!dup) {
+        await tx.cartItem.update({ where: { id: item.id }, data: { cartId: userCartId } });
+      }
     }
-  }
-  await db.cart.update({ where: { id: anonCart.id }, data: { status: "MERGED" } });
+    await tx.cart.update({ where: { id: anonCart.id }, data: { status: "MERGED" } });
+  });
 }
 
 /**
@@ -63,7 +61,7 @@ export async function getActiveCart() {
       include: { items: true },
     });
     if (userCart && anonId) {
-      await mergeAnonCart(anonId, userCart);
+      await mergeAnonCart(anonId, userCart.id);
     } else if (!userCart && anonId) {
       // Adopt the anonymous cart on first signed-in view (DB write only).
       const anonCart = await db.cart.findFirst({

@@ -5,6 +5,12 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
 import { getOrCreateActiveCart } from "@/lib/commerce/cart";
+import {
+  CART_CHANGED,
+  cartLineKey,
+  lockActiveCart,
+  sameCartLines,
+} from "@/lib/commerce/cart-lines";
 import { cohortSeatBlocker } from "@/lib/commerce/cohort-seats";
 import { livePaymentProblem } from "@/lib/company";
 import { db } from "@/lib/db";
@@ -91,7 +97,8 @@ export const createCheckout = authActionClient
     // Never charge the full price to someone who asked for a discount.
     if (pricing.couponRefusal) {
       // A second click may arrive just after the first one used the coupon and finished.
-      const orderId = cartId && (await completedFreeOrderId(db, cartId, ctx.session.user.id));
+      const orderId =
+        cartId && (await completedFreeOrderId(db, cartId, ctx.session.user.id, pricing.lines));
       if (orderId) return { status: "enrolled" as const, orderId };
       throw new ActionError(`${pricing.couponRefusal} Remove it to continue.`);
     }
@@ -288,7 +295,7 @@ export const createCheckout = authActionClient
       const { orderId } = await fulfillFreeOrder(user.id, async (tx) => {
         // Under the buyer's lock: what an earlier click or another tab did is visible now.
         if (cartId) {
-          const doneOrderId = await completedFreeOrderId(tx, cartId, user.id);
+          const doneOrderId = await completedFreeOrderId(tx, cartId, user.id, pricing.lines);
           if (doneOrderId) return { doneOrderId };
         }
         for (const line of pricing.lines) {
@@ -300,12 +307,17 @@ export const createCheckout = authActionClient
         }
         const order = await placeOrder(tx);
         if (cartId) {
+          // Another tab can have changed the cart since it was priced.
+          const unchanged =
+            (await lockActiveCart(tx, cartId)) &&
+            sameCartLines(await tx.cartItem.findMany({ where: { cartId } }), pricing.lines);
+          if (!unchanged) throw new ActionError(CART_CHANGED);
           const closed = await tx.cart.updateMany({
             where: { id: cartId, userId: user.id, status: "ACTIVE" },
             data: { status: "CONVERTED", convertedOrderId: order.id },
           });
           if (closed.count !== 1) {
-            throw new ActionError("Your cart has changed. Reload the page and try again.");
+            throw new ActionError(CART_CHANGED);
           }
         } else if (freeItem) {
           await tx.cartItem.deleteMany({
@@ -357,17 +369,19 @@ export const createCheckout = authActionClient
     return { status: "payment" as const, orderId: order.id, checkout: checkout.clientPayload };
   });
 
-/** The free order this cart has already become, or null. */
+/** The free order this cart has already become, or null. It has to be the purchase asked for now. */
 async function completedFreeOrderId(
   client: Pick<Prisma.TransactionClient, "cart">,
   cartId: string,
   userId: string,
+  lines: CartPricing["lines"],
 ): Promise<string | null> {
   const cart = await client.cart.findFirst({
     where: { id: cartId, userId, status: "CONVERTED", convertedOrder: { totalMinor: 0n } },
-    select: { convertedOrderId: true },
+    select: { convertedOrder: { select: { id: true, items: true } } },
   });
-  return cart?.convertedOrderId ?? null;
+  const order = cart?.convertedOrder;
+  return order && sameCartLines(order.items, lines) ? order.id : null;
 }
 
 /** The order through which this person already holds a line's course or cohort seat, or null. */
@@ -392,14 +406,7 @@ async function owningOrderId(
   return grant?.orderItem?.orderId ?? null;
 }
 
-type LineKey = {
-  itemType: string;
-  courseId?: string | null;
-  cohortId?: string | null;
-  projectId?: string | null;
-  mentorLevel?: string | null;
-  projectVersionId?: string | null;
-};
+type LineKey = Parameters<typeof cartLineKey>[0] & { projectVersionId?: string | null };
 
 /** Whether an unpaid order sells exactly what the cart now holds, at the same line prices and versions. */
 function sameLines(
@@ -407,8 +414,7 @@ function sameLines(
   lines: Array<LineKey & { netMinor: bigint }>,
 ) {
   const key = (l: LineKey, amount: bigint) =>
-    // A cohort line in the cart also carries its course; the order item does not.
-    `${l.itemType}:${l.projectId ?? l.cohortId ?? l.courseId}:${l.mentorLevel ?? ""}:${amount}:${l.projectVersionId ?? ""}`;
+    `${cartLineKey(l)}:${amount}:${l.projectVersionId ?? ""}`;
   const ordered = items.map((i) => key(i, i.totalMinor)).sort();
   const wanted = lines.map((l) => key(l, l.netMinor)).sort();
   return ordered.length === wanted.length && ordered.every((k, i) => k === wanted[i]);

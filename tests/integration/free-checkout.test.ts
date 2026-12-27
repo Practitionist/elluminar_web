@@ -21,6 +21,7 @@ import {
   TEST_SETTINGS,
   type TestUser,
 } from "./support/fixtures";
+import { someoneWaits } from "./support/overlap";
 import { actAs, runAs } from "./support/session";
 
 /** Orders with nothing to pay, and the coupon box. Every amount here is invented. */
@@ -278,6 +279,38 @@ describe("a coupon that takes the cart to zero", () => {
     // Already enrolled.
     await setCartToCourses(student.id, [course.id]);
     expect((await createCheckout({}))?.serverError).toContain("already own");
+  });
+
+  it("a line added or removed while it completes is neither lost nor given", async () => {
+    await coupon();
+    const { tenant } = await createTenant();
+    const [first, second] = [await createCourse(tenant.id), await createCourse(tenant.id)];
+    const student = await createUser();
+    actAs(student);
+    const during = async (change: (cartId: string) => Promise<unknown>) => {
+      const cart = await setCartToCourses(student.id, [first.course.id]);
+      return db.$transaction(async (tx) => {
+        // The checkout has priced the cart when it comes to wait for the buyer's row.
+        await tx.$queryRaw`SELECT "id" FROM "users" WHERE "id" = ${student.id}::uuid FOR NO KEY UPDATE`;
+        const checkout = checkoutWith();
+        await someoneWaits();
+        await change(cart.id);
+        return { checkout, cartId: cart.id };
+      });
+    };
+
+    const added = await during(async () => {
+      const result = await addToCart({ itemType: "COURSE", courseId: second.course.id });
+      expect(result?.serverError).toBeUndefined();
+    });
+    expect((await added.checkout)?.serverError).toContain("cart has changed");
+    expect(await db.cartItem.count({ where: { cartId: added.cartId } })).toBe(2);
+
+    const removed = await during((cartId) => db.cartItem.deleteMany({ where: { cartId } }));
+    expect((await removed.checkout)?.serverError).toContain("cart has changed");
+    expect(await db.order.count()).toBe(0);
+    expect(await db.enrollmentGrant.count()).toBe(0);
+    expect(await db.couponRedemption.count()).toBe(0);
   });
 
   it("two people after the last use: one gets it", async () => {

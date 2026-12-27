@@ -424,7 +424,8 @@ row:
 5. Mark the Payment captured with its provider payment reference, and lock the cohorts in id order.
 6. For each item, move `fulfillmentStatus` from PENDING to FULFILLED by compare-and-swap, grant
    access (`grantCourseAccess`) or create the project run, and post the SALE entries.
-7. Issue the invoice if it can be, convert the cart, create the notification. Send email after commit.
+7. Issue the invoice if it can be, create the notification. Send email after commit. What was sold leaves the
+   buyer's active cart, before the grants; a line added since stays (`takeSoldLinesFromCart`).
 
 The order's row lock decides between the webhook and the browser: the second caller
 waits, sees the status has changed and gets zero rows. Both return success.
