@@ -154,6 +154,9 @@ session or a user to the local database; nothing else is written by hand.
 - **Quiz attempts and progress** (`quiz-attempts.test.ts`): a timed attempt is graded once on the
   answers saved, takes none after its time, and two tabs open only one; a rewatch or an added
   lesson lowers no progress; an empty quiz cannot be submitted or published.
+- **Take-down, preview and later changes** (`take-down.test.ts`): what staff take off sale leaves the catalogue, carts and open
+  checkouts and stays with who has it; it returns only by an approval of what staff read; a draft's page and lessons open for
+  the right people only; edits at once make one row, and one made while staff mark it stays; a removed reply is gone for all.
 - **Tenancy** (`tenancy.test.ts`): each course-authoring action refuses another tenant's child
   id and changes nothing; a non-member gets the same answer as a missing tenant; a suspended
   tenant can do nothing; an applicant may draft but not mint coupons; a tenant coupon never

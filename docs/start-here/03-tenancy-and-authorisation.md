@@ -288,6 +288,31 @@ transaction-mode pooler.
   change while a licence for it is ACTIVE or is a draft that has taken money, or an organisation
   could pay for one course and add the rest of the marketplace. Platform staff can, with an audit row.
 
+## What staff approve, see afterwards and take down
+
+| What the studio does | Before it is online | Afterwards |
+|---|---|---|
+| Sends a course | Staff read every lesson on `/admin/moderation/courses/[courseId]` and approve exactly what they read, or send it back with a reason (`reviewCourse`) | |
+| Changes a lesson, a title, the words on the page or a name of something published | Nothing: it is online at once | One row on the staff list per item until staff mark it as seen or take the item off sale |
+| Changes the organisation's name, or the partner on its certificates | Nothing | One row for the organisation |
+| Changes a project's brief, steps, marking guide or number of reviews | The next version waits for staff ([ADR 0027](../decisions/0027-project-versions.md)) | |
+
+- **The list is `ContentChange`**: what kind of change, first and last time, who. It holds no copy of the content. `noteChange` in
+  `src/lib/moderation.ts` writes it in the transaction of the change, under the item's row lock. Marking a row as seen
+  names the moment of the last change, so a newer one stays on the list. A course that waits for approval has a row too, and an
+  approval that does not name it is refused.
+- **Taking off sale** is `takeOffline` in `src/actions/moderation.ts`, for staff only and with a reason. The item becomes a
+  draft: it leaves every list at once, carts refuse it, and money for a checkout that was open is held for a refund. People
+  who have it keep it, also when their subscription or licence is renewed. Only a new approval puts it back.
+- **The reason is `ContentDecision`.** The studio reads it on the item's page and in a notice to its owner, its admins and whoever made the item.
+  The audit row says what happened without the reason, because it can never be erased.
+- **A course that is not published opens as a preview** at its public address, for the studio's teaching roles and staff
+  (`canPreviewItem`). Lessons in it are read in the studio's editor and on the staff page only.
+- **Staff open any course discussion** and can remove a question or one reply (`removeDiscussion`). The text stays in the
+  database, nobody can open it, and its author is told why.
+
+`tests/integration/take-down.test.ts` holds these rules.
+
 ## Who is named on a course or project
 
 An OWNER or ADMIN of the studio chooses the instructors of a course (`setCourseInstructors`) and the author of a project

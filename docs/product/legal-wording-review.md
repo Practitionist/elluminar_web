@@ -223,7 +223,7 @@ Compared with the code: the 14 days, the 30% rule, the kickoff, the half refund 
 
 ### Content Removal (`/content-removal`)
 
-**Why:** The takedown rule for `/admin/moderation` and `/admin/complaints`. The hours are those of the IT Rules, as an aim: there is no take-down button yet (#48).
+**Why:** The takedown rule for `/admin/moderation` and `/admin/complaints`. The hours are those of the IT Rules, as an aim. Staff take a course, a project or a post down with a button (`src/actions/moderation.ts`).
 
 **What this covers**
 

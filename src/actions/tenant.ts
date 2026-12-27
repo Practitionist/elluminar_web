@@ -21,6 +21,7 @@ import { db } from "@/lib/db";
 import { lockLicenses } from "@/lib/enterprise/fanout";
 import { activateLicenseIfPaid } from "@/lib/enterprise/license-funding";
 import { activateSeatsOnLicense } from "@/lib/enterprise/roster";
+import { differs, noteChange } from "@/lib/moderation";
 import {
   ActionError,
   adminActionClient,
@@ -85,6 +86,12 @@ export const updateTenantSettings = studioActionClient(["OWNER", "ADMIN"])
           about: parsedInput.about || undefined,
           supportEmail: parsedInput.supportEmail || null,
         },
+      });
+      await noteChange(tx, {
+        organizationId,
+        actorId: ctx.session.user.id,
+        item: null,
+        kinds: differs(ctx.tenant.displayName, parsedInput.displayName) ? ["ORGANIZATION_NAME"] : [],
       });
       if (socials) {
         // The form owns these four kinds: a blank value removes the link.

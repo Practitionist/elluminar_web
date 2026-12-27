@@ -6,6 +6,8 @@ import { toast } from "sonner";
 import { reviewProject } from "@/actions/projects";
 import { Button } from "@/components/ui/button";
 
+import { ReasonDialog } from "./reason-dialog";
+
 export function ProjectReviewButtons({
   projectId,
   seen,
@@ -19,7 +21,7 @@ export function ProjectReviewButtons({
     licenceIds: string[];
   };
 }) {
-  const { execute, isPending } = useAction(reviewProject, {
+  const { execute, executeAsync, isPending } = useAction(reviewProject, {
     onSuccess: () => toast.success("Decision recorded"),
     onError: ({ error }) => toast.error(error.serverError ?? "Failed"),
   });
@@ -33,14 +35,15 @@ export function ProjectReviewButtons({
       >
         Publish
       </Button>
-      <Button
-        size="sm"
-        variant="outline"
+      <ReasonDialog
+        label="Send back"
+        title="Send this version back?"
+        effect="The author can change it and send it again. What is on sale stays on sale."
         disabled={isPending}
-        onClick={() => execute({ projectId, seen, decision: "DRAFT" })}
-      >
-        Send back
-      </Button>
+        onConfirm={async (reason) =>
+          Boolean((await executeAsync({ projectId, seen, decision: "DRAFT", reason }))?.data)
+        }
+      />
     </div>
   );
 }
