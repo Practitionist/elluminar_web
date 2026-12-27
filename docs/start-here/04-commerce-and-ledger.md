@@ -630,7 +630,8 @@ cannot be recorded twice.
 **captured payments for the licence, plus an allowance staff set with a reason, less what was spent**.
 The contract value the buyer typed is never spendable. It then creates the redemption, grants the course
 or starts the project run, and posts the redemption so the seller earns what a retail sale would pay. An
-item with no price is refused, as at checkout.
+item with no price is refused, as at checkout, and so is one that is not in the public catalogue or that
+belongs to the organisation that pays.
 
 A licence activates in one of two ways. Staff confirm what the contract is worth
 (`confirmLicenseValue`), and `recordLicensePayment` activates it once the captured payments, with any income tax

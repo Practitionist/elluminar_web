@@ -15,6 +15,7 @@ import { fakeProvider } from "./support/fake-provider";
 import {
   boughtProject,
   createCourse,
+  createProjectRun,
   createTenant,
   createUser,
   enrol,
@@ -300,6 +301,45 @@ describe("seats, membership and credit pools", () => {
     ).rejects.toThrow("has no price");
     expect(await db.poolRedemption.count()).toBe(0);
     expect(await db.enrollment.count({ where: { userId: learner.id } })).toBe(0);
+  });
+
+  it("the pool pays only for a listed item of another, approved organization", async () => {
+    const { tenant: seller, owner } = await createTenant();
+    const { course } = await createCourse(seller.id, { priceMinor: 50_000n });
+    const { project } = await createProjectRun({
+      organizationId: seller.id,
+      learnerId: (await createUser()).id,
+    });
+    await db.price.create({
+      data: { itemType: "PROJECT", projectId: project.id, amountMinor: 118_000n },
+    });
+    const { tenant: buyer, owner: learner } = await enterprise();
+    const poolOf = (organizationId: string) =>
+      licence(organizationId, {
+        kind: "CREDIT_POOL",
+        scopeAll: false,
+        seats: 0,
+        creditAllowanceMinor: 1_000_000n,
+      });
+    const pool = await poolOf(buyer.id);
+    const redeem = (licenseId: string, userId: string) => [
+      () => redeemFromCreditPool({ licenseId, userId, itemType: "COURSE", courseId: course.id }),
+      () => redeemFromCreditPool({ licenseId, userId, itemType: "PROJECT", projectId: project.id }),
+    ];
+
+    await db.organization.update({ where: { id: seller.id }, data: { status: "SUSPENDED" } });
+    for (const attempt of redeem(pool.id, learner.id)) {
+      await expect(attempt()).rejects.toThrow("unavailable");
+    }
+    await db.organization.update({ where: { id: seller.id }, data: { status: "APPROVED" } });
+    const own = await poolOf(seller.id);
+    for (const attempt of redeem(own.id, owner.id)) {
+      await expect(attempt()).rejects.toThrow("your organisation's own");
+    }
+    expect(await db.poolRedemption.count()).toBe(0);
+
+    await redeem(pool.id, learner.id)[0]!();
+    expect(await db.poolRedemption.count()).toBe(1);
   });
 
   it("a seat never brings a removed member back, and leaves an admin's role alone", async () => {

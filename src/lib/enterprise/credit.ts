@@ -1,5 +1,6 @@
 import "server-only";
 
+import { LISTED_WHERE } from "@/lib/catalog-visibility";
 import { db } from "@/lib/db";
 import { sellerCommissionBps } from "@/lib/commerce/commission";
 import { postLedgerTransaction } from "@/lib/commerce/ledger";
@@ -63,11 +64,10 @@ export async function redeemFromCreditPool(input: {
     let projectVersionId: string | null = null;
     if (input.itemType === "COURSE") {
       if (!input.courseId) throw new RedemptionError("Missing course.");
-      // Published AND on the marketplace — the listing `/learn/org` offers. The
-      // id is caller-supplied, so status alone would let a pool buy its way
-      // into a private or storefront-only course.
+      // Exactly the listing `/learn/org` offers. The id is caller-supplied, so status alone would let a
+      // pool buy its way into a private or storefront-only course, or one of a seller who isn't approved.
       const course = await tx.course.findFirst({
-        where: { id: input.courseId, status: "PUBLISHED", visibility: "MARKETPLACE" },
+        where: { id: input.courseId, ...LISTED_WHERE },
         include: { organization: true },
       });
       if (!course) throw new RedemptionError("Course unavailable.");
@@ -82,7 +82,7 @@ export async function redeemFromCreditPool(input: {
     } else {
       if (!input.projectId) throw new RedemptionError("Missing project.");
       const project = await tx.project.findFirst({
-        where: { id: input.projectId, status: "PUBLISHED", visibility: "MARKETPLACE" },
+        where: { id: input.projectId, ...LISTED_WHERE },
         include: { organization: true, publishedVersion: true },
       });
       if (!project?.publishedVersion) throw new RedemptionError("Project unavailable.");
@@ -106,6 +106,10 @@ export async function redeemFromCreditPool(input: {
       commissionBps = sellerCommissionBps(project.organization) ?? defaultCommissionBps;
       title = project.title;
       projectVersionId = project.publishedVersion.id;
+    }
+
+    if (sellerOrganizationId === license.organizationId) {
+      throw new RedemptionError("This item is your organisation's own, so its credit can't pay for it.");
     }
 
     // A redemption is a purchase from the pool, so, like checkout, it needs something to pay
