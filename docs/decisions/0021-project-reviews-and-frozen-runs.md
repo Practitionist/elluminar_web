@@ -42,7 +42,7 @@ Every hand-in of every step opened a review that the platform pays for, two per 
 
 - Raising the number of reviews can put a saved price below the lowest price. The author is told, and the project cannot be sent for approval or bought until the price is raised.
 - A programme licence whose value staff confirmed earlier is not priced again when an included project later includes more reviews. Before they approve the change, staff see the rise and those licences.
-- Weights of steps (`Milestone.weightBps`) are not used: the marking guide decides the mark. New versions leave them empty.
+- Steps have no weights: the marking guide decides the mark. The unused `Milestone.weightBps` was removed on 27 December 2026.
 
 ## Revisit when
 

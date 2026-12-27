@@ -97,7 +97,6 @@ describe("readSeedCommercials", () => {
   // Illustrative values only, not commercial terms.
   const ENV = {
     SEED_COMMISSION_BPS: "1111",
-    SEED_PRO_COMMISSION_BPS: "777",
     ...Object.fromEntries(MENTOR_FEE_VARIABLES.map(({ name }, i) => [name, String(100 + i)])),
   };
 
@@ -106,7 +105,6 @@ describe("readSeedCommercials", () => {
       ok: true,
       values: {
         commissionBps: 1111,
-        proCommissionBps: 777,
         mentorFees: MENTOR_FEE_VARIABLES.map(({ tier, reviewKind }, i) => ({
           tier,
           reviewKind,

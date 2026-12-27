@@ -21,7 +21,6 @@ const STATUS_TONE: Record<string, PillTone> = {
   PUBLISHED: "success",
   IN_REVIEW: "distinction",
   DRAFT: "neutral",
-  UNLISTED: "neutral",
   ARCHIVED: "neutral",
 };
 

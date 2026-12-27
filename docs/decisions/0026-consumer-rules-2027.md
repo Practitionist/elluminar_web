@@ -67,7 +67,7 @@ Two law firms on the amendment: Khaitan & Co (above) and [Poovayya & Co](https:/
 - Prices that exist when the migration runs have a history from that day on, so a reduction already on show disappears until there is one.
 - There is no button to take down a published course, project or post. Until there is one (#48), a developer does it, so the public page gives the legal hours as an aim and not as a promise.
 - The end of a cohort's enrolment by date, and a project shown as "coming soon", are not recorded as off sale. Neither can show a struck-through price.
-- `price_periods` goes with its price (`CASCADE`). The schema audit asks for `RESTRICT`, because the rows are evidence; that is left to the database clean-up (#113).
+- A price that has rows in `price_periods` cannot be deleted (`RESTRICT`), because the rows are evidence. It can only be switched off.
 - Registering with the helpline, naming the officer and the yearly check are the owner's work; the code only shows them.
 
 ## Revisit when

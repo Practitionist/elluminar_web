@@ -62,6 +62,12 @@ describe("price history", () => {
     );
   });
 
+  it("keeps a price from being deleted once it has a history", async () => {
+    const { price } = await onSaleSince60Days();
+    await expect(db.price.delete({ where: { id: price.id } })).rejects.toThrow();
+    expect(await db.pricePeriod.count({ where: { priceId: price.id } })).toBe(1);
+  });
+
   it("the catalogue strikes through the lowest price before, not the one the seller typed", async () => {
     const { course, setPrice } = await onSaleSince60Days();
     await setPrice(800, 5000);

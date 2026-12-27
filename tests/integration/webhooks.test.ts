@@ -98,6 +98,42 @@ describe("Razorpay webhook payload validation", () => {
     expect(row.status).toBe("SKIPPED");
     expect(row.error).toBe("payment.failed changes nothing");
   });
+
+  it("notes why a payment failed without closing it, so the buyer can still pay", async () => {
+    const { orderId, providerOrderRef, event } = await paidOrder();
+    const failed = (description: string) => ({
+      event: "payment.failed",
+      payload: {
+        payment: {
+          entity: {
+            id: "pay_declined",
+            order_id: providerOrderRef,
+            error_code: "BAD_REQUEST_ERROR",
+            error_description: description,
+          },
+        },
+      },
+    });
+    const payment = () => db.payment.findFirstOrThrow({ where: { orderId } });
+
+    await deliverWebhook(failed("Declined by the bank"), "evt_declined");
+    expect(await payment()).toMatchObject({
+      status: "CREATED",
+      failureCode: "BAD_REQUEST_ERROR",
+      failureMessage: "Declined by the bank",
+    });
+    expect(await orderStatus(orderId)).toBe("PENDING_PAYMENT");
+
+    await deliverWebhook(event, "evt_paid_after_decline");
+    expect(await orderStatus(orderId)).toBe("PAID");
+
+    // One that arrives late changes nothing.
+    await deliverWebhook(failed("Too late"), "evt_declined_late");
+    expect(await payment()).toMatchObject({
+      status: "CAPTURED",
+      failureMessage: "Declined by the bank",
+    });
+  });
 });
 
 describe("webhook body size", () => {

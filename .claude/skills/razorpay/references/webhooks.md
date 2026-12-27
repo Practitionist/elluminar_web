@@ -35,7 +35,7 @@ Sources: [setup](https://razorpay.com/docs/webhooks/setup-edit-payments/),
   answer 2xx as skipped. Slow processing past 5 seconds is safe only because handlers are
   idempotent.
 - `processRazorpayEvent` in `src/lib/commerce/razorpay-events.ts` handles `order.paid` and
-  `payment.captured` (fulfil by provider order id), `payment.failed` (no change),
+  `payment.captured` (fulfil by provider order id), `payment.failed` (notes the reason on the payment, moves no status),
   `refund.processed` and `refund.failed`, `payment.dispute.*` (`src/lib/commerce/disputes.ts`), and
   `subscription.*`.
 - After Razorpay stops retrying: `retryFailedRazorpayEvents` (run by the sweeper) re-runs FAILED

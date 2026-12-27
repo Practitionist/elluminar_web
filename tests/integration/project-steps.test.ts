@@ -530,8 +530,10 @@ describe("editing a project", () => {
       deliverables: Array.from({ length: 10 }, (_, d) => `file ${d}`),
     }));
     expect((await author.saveSteps(steps, 10))?.serverError).toBeUndefined();
-    expect(await db.milestone.count({ where: { version: 2 } })).toBe(20);
-    expect(await db.milestoneDeliverable.count()).toBe(200);
+    const saved = await db.milestone.findMany({ where: { version: 2 } });
+    expect(saved).toHaveLength(20);
+    // All of them, in the order the author wrote them.
+    for (const step of saved) expect(step.deliverables).toEqual(steps[0]!.deliverables);
   });
 
   it("a programme gives it only while it is approved, and staff see which licences cost more", async () => {

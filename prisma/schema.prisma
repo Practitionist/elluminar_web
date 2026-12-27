@@ -40,7 +40,6 @@ enum PublishStatus {
   DRAFT
   IN_REVIEW
   PUBLISHED
-  UNLISTED
   ARCHIVED
 }
 
@@ -114,8 +113,6 @@ model User {
   onboardedAt      DateTime?    @map("onboarded_at") @db.Timestamptz(3)
   /// DPDP erasure: personal fields are overwritten and this stamp set; the row stays for money and credential history.
   erasedAt         DateTime?    @map("erased_at") @db.Timestamptz(3)
-  /// Stable hash used in place of the user id in exports after erasure.
-  pseudonymousId   String?      @unique @map("pseudonymous_id")
   createdAt        DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
   /// When the person confirmed being 18 or older; null means not confirmed. Written by src/lib/consent.
   adultConfirmedAt DateTime?    @map("adult_confirmed_at") @db.Timestamptz(3)
@@ -264,37 +261,31 @@ model TwoFactor {
 // belongs to an organization and with what role; there is no vendor organization table.
 
 model Organization {
-  id             String      @id @default(uuid(7)) @db.Uuid
-  type           OrgType     @default(CREATOR)
-  status         OrgStatus   @default(APPLIED)
+  id             String    @id @default(uuid(7)) @db.Uuid
+  type           OrgType   @default(CREATOR)
+  status         OrgStatus @default(APPLIED)
   /// Storefront path /c/[slug].
-  slug           String      @unique
-  displayName    String      @map("display_name")
-  about          String?     @db.Text
-  logoAssetId    String?     @map("logo_asset_id") @db.Uuid
-  logoAsset      MediaAsset? @relation("OrganizationLogo", fields: [logoAssetId], references: [id], onDelete: SetNull)
-  bannerAssetId  String?     @map("banner_asset_id") @db.Uuid
-  bannerAsset    MediaAsset? @relation("OrganizationBanner", fields: [bannerAssetId], references: [id], onDelete: SetNull)
-  accentColor    String?     @map("accent_color")
+  slug           String    @unique
+  displayName    String    @map("display_name")
+  about          String?   @db.Text
   gstin          String?
   /// GST state code (two digits) of the organization, used as the buyer state on contract invoices.
-  stateCode      String?     @map("state_code")
-  supportEmail   String?     @map("support_email")
+  stateCode      String?   @map("state_code")
+  supportEmail   String?   @map("support_email")
   /// How a college or company is named and addressed on its documents, and where its bills go. Set by its owner or by staff.
-  legalName      String?     @map("legal_name")
-  billingAddress String?     @map("billing_address") @db.Text
-  billingEmail   String?     @map("billing_email")
+  legalName      String?   @map("legal_name")
+  billingAddress String?   @map("billing_address") @db.Text
+  billingEmail   String?   @map("billing_email")
   /// Per-organization override; null means the platform default in PlatformSettings.
-  commissionBps  Int?        @map("commission_bps")
-  creatorPlan    CreatorPlan @default(STANDARD) @map("creator_plan")
+  commissionBps  Int?      @map("commission_bps")
   /// The platform's own organization, at most one: its sales are platform revenue, never money owed to a seller.
-  isPlatform     Boolean     @default(false) @map("is_platform")
-  appliedAt      DateTime    @default(now()) @map("applied_at") @db.Timestamptz(3)
-  approvedById   String?     @map("approved_by_id") @db.Uuid
-  approvedBy     User?       @relation("OrganizationApprovedBy", fields: [approvedById], references: [id], onDelete: Restrict)
-  approvedAt     DateTime?   @map("approved_at") @db.Timestamptz(3)
-  createdAt      DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt      DateTime    @updatedAt @map("updated_at") @db.Timestamptz(3)
+  isPlatform     Boolean   @default(false) @map("is_platform")
+  appliedAt      DateTime  @default(now()) @map("applied_at") @db.Timestamptz(3)
+  approvedById   String?   @map("approved_by_id") @db.Uuid
+  approvedBy     User?     @relation("OrganizationApprovedBy", fields: [approvedById], references: [id], onDelete: Restrict)
+  approvedAt     DateTime? @map("approved_at") @db.Timestamptz(3)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   memberships          Membership[]
   invitations          Invitation[]
@@ -337,8 +328,6 @@ model Organization {
 
   @@unique([isPlatform], map: "organizations_one_platform_key", where: raw("is_platform"))
   @@index([type, status])
-  @@index([logoAssetId])
-  @@index([bannerAssetId])
   @@map("organizations")
 }
 
@@ -354,11 +343,6 @@ enum OrgStatus {
   APPROVED
   SUSPENDED
   CLOSED
-}
-
-enum CreatorPlan {
-  STANDARD
-  PRO
 }
 
 model OrgSocialLink {
@@ -422,7 +406,6 @@ model Invitation {
   id                 String           @id @default(uuid(7)) @db.Uuid
   organizationId     String           @map("organization_id") @db.Uuid
   organization       Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  kind               InvitationKind   @default(ORG_MEMBER)
   email              String
   role               MemberRole       @default(MEMBER)
   tokenHash          String           @unique @map("token_hash")
@@ -449,10 +432,6 @@ model Invitation {
   @@map("invitations")
 }
 
-enum InvitationKind {
-  ORG_MEMBER
-}
-
 enum InvitationStatus {
   PENDING
   ACCEPTED
@@ -464,16 +443,13 @@ enum InvitationStatus {
 //////////////////////////////////////////////////////////////// CATALOG ////////////////////////////////////////////////////////////////
 
 model Category {
-  id        String     @id @default(uuid(7)) @db.Uuid
-  slug      String     @unique
+  id        String   @id @default(uuid(7)) @db.Uuid
+  slug      String   @unique
   name      String
-  parentId  String?    @map("parent_id") @db.Uuid
-  parent    Category?  @relation("CategoryTree", fields: [parentId], references: [id], onDelete: Restrict)
-  children  Category[] @relation("CategoryTree")
   icon      String?
-  sort      Int        @default(0)
-  createdAt DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
+  sort      Int      @default(0)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   courses  Course[]
   projects Project[]
@@ -643,12 +619,9 @@ model Cohort {
   description        String?      @db.Text
   startsAt           DateTime     @map("starts_at") @db.Timestamptz(3)
   endsAt             DateTime?    @map("ends_at") @db.Timestamptz(3)
-  enrollmentOpensAt  DateTime?    @map("enrollment_opens_at") @db.Timestamptz(3)
   enrollmentClosesAt DateTime?    @map("enrollment_closes_at") @db.Timestamptz(3)
   capacity           Int?
-  timezone           String       @default("Asia/Kolkata")
   status             CohortStatus @default(DRAFT)
-  communityUrl       String?      @map("community_url")
   createdAt          DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt          DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
 
@@ -806,7 +779,6 @@ model LiveSession {
   description           String?            @db.Text
   scheduledStartAt      DateTime           @map("scheduled_start_at") @db.Timestamptz(3)
   scheduledEndAt        DateTime           @map("scheduled_end_at") @db.Timestamptz(3)
-  timezone              String             @default("Asia/Kolkata")
   provider              LiveProvider       @default(EXTERNAL_LINK)
   providerSessionRef    String?            @map("provider_session_ref")
   joinUrl               String?            @map("join_url")
@@ -869,7 +841,6 @@ model Quiz {
   /// Draw N questions at random from the bank.
   drawCount        Int?            @map("draw_count")
   shuffleQuestions Boolean         @default(true) @map("shuffle_questions")
-  shuffleOptions   Boolean         @default(true) @map("shuffle_options")
   showAnswers      QuizShowAnswers @default(AFTER_ATTEMPT) @map("show_answers")
   createdAt        DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt        DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
@@ -1113,7 +1084,6 @@ model Project {
   mentorMinutesBudget    Int                  @map("mentor_minutes_budget")
   status                 PublishStatus        @default(DRAFT)
   visibility             CatalogVisibility    @default(MARKETPLACE)
-  difficulty             CourseLevel?
   rubricId               String               @map("rubric_id") @db.Uuid
   rubric                 Rubric               @relation(fields: [rubricId], references: [id], onDelete: Restrict)
   defenseRequired        Boolean              @default(false) @map("defense_required")
@@ -1162,31 +1132,20 @@ model Milestone {
   project            Project      @relation(fields: [organizationId, projectId], references: [organizationId, id], onDelete: Cascade)
   title              String
   description        String       @db.Text
+  /// What the student hands in, in the order shown.
+  deliverables       String[]     @default([])
   position           Int
   version            Int          @default(1)
   expectedWeek       Int?         @map("expected_week")
   isReviewCheckpoint Boolean      @default(false) @map("is_review_checkpoint")
-  weightBps          Int?         @map("weight_bps")
   createdAt          DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt          DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  deliverables MilestoneDeliverable[]
-  submissions  MilestoneSubmission[]
+  submissions MilestoneSubmission[]
 
   @@unique([projectId, id])
   @@index([projectId, position])
   @@map("milestones")
-}
-
-model MilestoneDeliverable {
-  id          String    @id @default(uuid(7)) @db.Uuid
-  milestoneId String    @map("milestone_id") @db.Uuid
-  milestone   Milestone @relation(fields: [milestoneId], references: [id], onDelete: Cascade)
-  position    Int
-  label       String
-
-  @@unique([milestoneId, position])
-  @@map("milestone_deliverables")
 }
 
 /// A learner's run of a project. mentorKickoffAt is the refund cutoff. source says which FK granted it — SQL CHECK.
@@ -1246,7 +1205,6 @@ model ProjectInstance {
   discussionThreads    DiscussionThread[]
   ledgerTransactions   LedgerTransaction[]
   licenseConsumptions  LicenseConsumption[]
-  portfolioFeatures    PortfolioFeaturedItem[]
 
   @@unique([orderItemId], map: "project_instances_one_per_order_item_key", where: raw("order_item_id IS NOT NULL"))
   @@unique([programEnrollmentId, projectId], map: "project_instances_one_per_program_project_key", where: raw("program_enrollment_id IS NOT NULL AND status <> 'WITHDRAWN'"))
@@ -1547,8 +1505,6 @@ model MentorProfile {
   vettedById         String?      @map("vetted_by_id") @db.Uuid
   vettedBy           User?        @relation("MentorVettedBy", fields: [vettedById], references: [id], onDelete: Restrict)
   vettedAt           DateTime?    @map("vetted_at") @db.Timestamptz(3)
-  timezone           String       @default("Asia/Kolkata")
-  languages          String[]     @default(["en"])
   maxActiveInstances Int          @default(5) @map("max_active_instances")
   createdAt          DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt          DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
@@ -1571,8 +1527,9 @@ enum MentorStatus {
 
 //////////////////////////////////////////////////////////////// COMMERCE ////////////////////////////////////////////////////////////////
 
-/// Effective-dated price for one sellable. The target FK matches itemType — SQL CHECK. At most one active price
-/// per (target, currency, region, interval, mentorLevel), with NULLs counted as values (NULLS NOT DISTINCT) — SQL.
+/// The price of one sellable, now; what it was before is in PricePeriod. A price is switched off, not deleted. The
+/// target FK matches itemType — SQL CHECK. At most one active price per (target, currency, region, interval,
+/// mentorLevel), with NULLs counted as values (NULLS NOT DISTINCT) — SQL.
 model Price {
   id             String            @id @default(uuid(7)) @db.Uuid
   itemType       CommerceItemType  @map("item_type")
@@ -1591,8 +1548,6 @@ model Price {
   amountMinor    BigInt            @map("amount_minor")
   compareAtMinor BigInt?           @map("compare_at_minor")
   active         Boolean           @default(true)
-  effectiveFrom  DateTime?         @map("effective_from") @db.Timestamptz(3)
-  effectiveTo    DateTime?         @map("effective_to") @db.Timestamptz(3)
   createdAt      DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt      DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
 
@@ -1610,11 +1565,11 @@ model Price {
 
 /// What a price was from a moment on, until the next row. Written by triggers on `prices` and on what decides whether
 /// the item is on sale (SQL), never by the application, so that no writer can forget it. Read by src/lib/commerce/price-history.ts for the lowest price of the
-/// last 30 days.
+/// last 30 days. It is evidence, so a price that has history cannot be deleted.
 model PricePeriod {
   id          String   @id @default(uuid(7)) @db.Uuid
   priceId     String   @map("price_id") @db.Uuid
-  price       Price    @relation(fields: [priceId], references: [id], onDelete: Cascade)
+  price       Price    @relation(fields: [priceId], references: [id], onDelete: Restrict)
   amountMinor BigInt   @map("amount_minor")
   /// Whether a buyer could have paid it: the price was active and its item published by an approved studio.
   onSale      Boolean  @map("on_sale")
@@ -1792,7 +1747,6 @@ model Order {
   billingCity            String?     @map("billing_city")
   billingStateCode       String?     @map("billing_state_code")
   billingPostalCode      String?     @map("billing_postal_code")
-  billingCountry         String      @default("IN") @map("billing_country")
   /// GST place of supply (state code); decides CGST+SGST versus IGST.
   placeOfSupplyStateCode String?     @map("place_of_supply_state_code")
   placedAt               DateTime?   @map("placed_at") @db.Timestamptz(3)
@@ -1869,7 +1823,6 @@ model OrderItem {
 
   enrollmentGrants   EnrollmentGrant[]
   projectInstances   ProjectInstance[]
-  subscriptions      Subscription[]
   refunds            Refund[]
   ledgerTransactions LedgerTransaction[]
   invoiceLines       InvoiceLine[]
@@ -1912,6 +1865,8 @@ model Payment {
   taxDeductedMinor   BigInt              @default(0) @map("tax_deducted_minor")
   currency           String              @default("INR")
   status             PaymentStatus       @default(CREATED)
+  /// Why the last failed attempt failed, in the provider's words, for support. The buyer can still pay after it: the
+  /// status says whether they did.
   failureCode        String?             @map("failure_code")
   failureMessage     String?             @map("failure_message")
   /// When, by whom and why staff took back a contract payment they had recorded by mistake. All three exactly when the
@@ -1952,7 +1907,6 @@ enum PaymentMethod {
 
 enum PaymentStatus {
   CREATED
-  AUTHORIZED
   CAPTURED
   FAILED
   REFUNDED
@@ -2118,7 +2072,7 @@ enum DisputeStaffDecision {
   MONEY_RETURNED
 }
 
-/// Learner tiers and the creator plan. Entitlements are typed columns read by src/lib/commerce/entitlements.
+/// Subscription plans. Entitlements are typed columns read by src/lib/commerce/entitlements.
 model SubscriptionPlan {
   id          String       @id @default(uuid(7)) @db.Uuid
   code        String       @unique
@@ -2126,35 +2080,25 @@ model SubscriptionPlan {
   name        String
   tagline     String?
   description String?      @db.Text
-  trialDays   Int          @default(0) @map("trial_days")
   sort        Int          @default(0)
   active      Boolean      @default(true)
 
   // Learner entitlements
-  libraryAccess          Boolean           @default(false) @map("library_access")
-  cohortAccess           CohortAccessLevel @default(NONE) @map("cohort_access")
-  capstoneDiscountBps    Int               @default(0) @map("capstone_discount_bps")
-  alaCarteDiscountBps    Int               @default(0) @map("ala_carte_discount_bps")
-  sprintCreditsPerMonth  Int               @default(0) @map("sprint_credits_per_month")
-  flagshipCreditsPerYear Int               @default(0) @map("flagship_credits_per_year")
-  priorityMentorMatching Boolean           @default(false) @map("priority_mentor_matching")
-  hiringVisibility       Boolean           @default(false) @map("hiring_visibility")
-  placementSupport       Boolean           @default(false) @map("placement_support")
-  portfolioTier          PortfolioTier     @default(BASIC) @map("portfolio_tier")
-  // Creator entitlements
-  creatorCommissionBps   Int?              @map("creator_commission_bps")
-  creatorPrioritySupport Boolean           @default(false) @map("creator_priority_support")
+  libraryAccess          Boolean @default(false) @map("library_access")
+  capstoneDiscountBps    Int     @default(0) @map("capstone_discount_bps")
+  alaCarteDiscountBps    Int     @default(0) @map("ala_carte_discount_bps")
+  sprintCreditsPerMonth  Int     @default(0) @map("sprint_credits_per_month")
+  flagshipCreditsPerYear Int     @default(0) @map("flagship_credits_per_year")
 
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  providerRefs         PlanProviderRef[]
-  subscriptions        Subscription[]    @relation("PlanSubscriptions")
-  pendingSubscriptions Subscription[]    @relation("PendingPlanSubscriptions")
-  prices               Price[]
-  cartItems            CartItem[]
-  orderItems           OrderItem[]
-  couponScopeItems     CouponScopeItem[]
+  providerRefs     PlanProviderRef[]
+  subscriptions    Subscription[]
+  prices           Price[]
+  cartItems        CartItem[]
+  orderItems       OrderItem[]
+  couponScopeItems CouponScopeItem[]
 
   @@map("subscription_plans")
 }
@@ -2163,18 +2107,6 @@ enum PlanAudience {
   LEARNER
   CREATOR
   ENTERPRISE
-}
-
-enum CohortAccessLevel {
-  NONE
-  REPLAY
-  INCLUDED
-  PRIORITY
-}
-
-enum PortfolioTier {
-  BASIC
-  VERIFIED
 }
 
 /// The provider's plan id per mode, interval and currency (test and live plans differ).
@@ -2202,13 +2134,11 @@ model Subscription {
   organizationId     String?             @map("organization_id") @db.Uuid
   organization       Organization?       @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   planId             String              @map("plan_id") @db.Uuid
-  plan               SubscriptionPlan    @relation("PlanSubscriptions", fields: [planId], references: [id], onDelete: Restrict)
+  plan               SubscriptionPlan    @relation(fields: [planId], references: [id], onDelete: Restrict)
   provider           PaymentProviderKind @default(RAZORPAY)
   /// The provider account the mandate lives in — required for a gateway subscription (SQL CHECK).
   mode               ProviderMode?
   providerSubRef     String?             @map("provider_sub_ref")
-  originOrderItemId  String?             @map("origin_order_item_id") @db.Uuid
-  originOrderItem    OrderItem?          @relation(fields: [originOrderItemId], references: [id], onDelete: Restrict)
   status             SubscriptionStatus  @default(INCOMPLETE)
   /// Buyer details for the invoice of each charge; the state is the GST place of supply.
   billingStateCode   String?             @map("billing_state_code")
@@ -2218,13 +2148,8 @@ model Subscription {
   currentPeriodEnd   DateTime?           @map("current_period_end") @db.Timestamptz(3)
   cancelAtPeriodEnd  Boolean             @default(false) @map("cancel_at_period_end")
   cancelledAt        DateTime?           @map("cancelled_at") @db.Timestamptz(3)
-  pendingPlanId      String?             @map("pending_plan_id") @db.Uuid
-  pendingPlan        SubscriptionPlan?   @relation("PendingPlanSubscriptions", fields: [pendingPlanId], references: [id], onDelete: Restrict)
-  pendingInterval    BillingInterval?    @map("pending_interval")
   pausedAt           DateTime?           @map("paused_at") @db.Timestamptz(3)
-  resumesAt          DateTime?           @map("resumes_at") @db.Timestamptz(3)
   endedAt            DateTime?           @map("ended_at") @db.Timestamptz(3)
-  trialEndsAt        DateTime?           @map("trial_ends_at") @db.Timestamptz(3)
   createdAt          DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt          DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
 
@@ -2327,8 +2252,6 @@ model Invoice {
   sgstMinor              BigInt          @default(0) @map("sgst_minor")
   igstMinor              BigInt          @default(0) @map("igst_minor")
   totalMinor             BigInt          @map("total_minor")
-  pdfAssetId             String?         @map("pdf_asset_id") @db.Uuid
-  pdfAsset               MediaAsset?     @relation(fields: [pdfAssetId], references: [id], onDelete: Restrict)
   /// Set once, on a credit note whose refund failed after it was issued. The note stays on record and counts for nothing.
   voidedAt               DateTime?       @map("voided_at") @db.Timestamptz(3)
   createdAt              DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
@@ -2345,7 +2268,6 @@ model Invoice {
   @@index([orderId])
   @@index([subscriptionId])
   @@index([orgLicenseId])
-  @@index([pdfAssetId])
   @@index([correctsInvoiceId])
   @@map("invoices")
 }
@@ -2581,39 +2503,34 @@ enum LedgerDirection {
 /// A payout from an EARNINGS_PAYABLE account, in that account's currency. Its PAYOUT ledger transaction is posted when
 /// it is paid. A paid payout carries the bank reference (SQL CHECK), unique per account.
 model Payout {
-  id               String        @id @default(uuid(7)) @db.Uuid
-  accountId        String        @map("account_id") @db.Uuid
-  account          LedgerAccount @relation(fields: [accountId, currency], references: [id, currency], onDelete: Restrict)
-  amountMinor      BigInt        @map("amount_minor")
-  currency         String        @default("INR")
-  status           PayoutStatus  @default(DRAFT)
-  method           PayoutMethod  @default(MANUAL)
-  providerRef      String?       @map("provider_ref")
-  periodStart      DateTime?     @map("period_start") @db.Timestamptz(3)
-  periodEnd        DateTime?     @map("period_end") @db.Timestamptz(3)
-  statementAssetId String?       @map("statement_asset_id") @db.Uuid
-  statementAsset   MediaAsset?   @relation(fields: [statementAssetId], references: [id], onDelete: Restrict)
-  initiatedById    String?       @map("initiated_by_id") @db.Uuid
-  initiatedBy      User?         @relation("PayoutInitiatedBy", fields: [initiatedById], references: [id], onDelete: Restrict)
-  approvedById     String?       @map("approved_by_id") @db.Uuid
-  approvedBy       User?         @relation("PayoutApprovedBy", fields: [approvedById], references: [id], onDelete: Restrict)
-  processedAt      DateTime?     @map("processed_at") @db.Timestamptz(3)
-  failureReason    String?       @map("failure_reason")
-  createdAt        DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt        DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
+  id            String        @id @default(uuid(7)) @db.Uuid
+  accountId     String        @map("account_id") @db.Uuid
+  account       LedgerAccount @relation(fields: [accountId, currency], references: [id, currency], onDelete: Restrict)
+  amountMinor   BigInt        @map("amount_minor")
+  currency      String        @default("INR")
+  status        PayoutStatus  @default(DRAFT)
+  method        PayoutMethod  @default(MANUAL)
+  providerRef   String?       @map("provider_ref")
+  periodStart   DateTime?     @map("period_start") @db.Timestamptz(3)
+  initiatedById String?       @map("initiated_by_id") @db.Uuid
+  initiatedBy   User?         @relation("PayoutInitiatedBy", fields: [initiatedById], references: [id], onDelete: Restrict)
+  approvedById  String?       @map("approved_by_id") @db.Uuid
+  approvedBy    User?         @relation("PayoutApprovedBy", fields: [approvedById], references: [id], onDelete: Restrict)
+  processedAt   DateTime?     @map("processed_at") @db.Timestamptz(3)
+  failureReason String?       @map("failure_reason")
+  createdAt     DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   ledgerTransactions LedgerTransaction[]
 
   @@unique([accountId, providerRef])
   @@index([accountId, status])
   @@index([status, createdAt])
-  @@index([statementAssetId])
   @@map("payouts")
 }
 
 enum PayoutStatus {
   DRAFT
-  PENDING_APPROVAL
   PROCESSING
   PAID
   FAILED
@@ -2624,7 +2541,6 @@ enum PayoutMethod {
   BANK_TRANSFER
   UPI
   MANUAL
-  RAZORPAYX
 }
 
 //////////////////////////////////////////////////////////////// ENTERPRISE ////////////////////////////////////////////////////////////////
@@ -2693,7 +2609,6 @@ model ProgramCohort {
   startsAt       DateTime?    @map("starts_at") @db.Timestamptz(3)
   endsAt         DateTime?    @map("ends_at") @db.Timestamptz(3)
   capacity       Int?
-  timezone       String       @default("Asia/Kolkata")
   status         CohortStatus @default(DRAFT)
   createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt      DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
@@ -2967,7 +2882,6 @@ enum CertificateTemplateKind {
 
 enum CertificateLayout {
   LANDSCAPE_A4
-  PORTRAIT_A4
 }
 
 /// A verifiable credential with a public /verify/[code] page. Exactly one source matching kind — SQL CHECK;
@@ -3003,12 +2917,8 @@ model Credential {
   expiresAt           DateTime?            @map("expires_at") @db.Timestamptz(3)
   revokedAt           DateTime?            @map("revoked_at") @db.Timestamptz(3)
   revokeReason        String?              @map("revoke_reason")
-  pdfAssetId          String?              @map("pdf_asset_id") @db.Uuid
-  pdfAsset            MediaAsset?          @relation(fields: [pdfAssetId], references: [id], onDelete: Restrict)
   createdAt           DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt           DateTime             @updatedAt @map("updated_at") @db.Timestamptz(3)
-
-  portfolioFeatures PortfolioFeaturedItem[]
 
   @@unique([userId, courseId], map: "credentials_one_per_course_key", where: raw("kind = 'COURSE' AND revoked_at IS NULL"))
   @@unique([projectInstanceId], map: "credentials_one_per_project_instance_key", where: raw("kind = 'PROJECT' AND revoked_at IS NULL"))
@@ -3018,7 +2928,6 @@ model Credential {
   @@index([courseId])
   @@index([projectInstanceId])
   @@index([programEnrollmentId])
-  @@index([pdfAssetId])
   @@map("credentials")
 }
 
@@ -3040,9 +2949,6 @@ model PortfolioProfile {
   createdAt  DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt  DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  links    PortfolioLink[]
-  featured PortfolioFeaturedItem[]
-
   @@map("portfolio_profiles")
 }
 
@@ -3050,33 +2956,6 @@ enum PortfolioVisibility {
   PUBLIC
   UNLISTED
   PRIVATE
-}
-
-model PortfolioLink {
-  id                 String           @id @default(uuid(7)) @db.Uuid
-  portfolioProfileId String           @map("portfolio_profile_id") @db.Uuid
-  portfolioProfile   PortfolioProfile @relation(fields: [portfolioProfileId], references: [id], onDelete: Cascade)
-  position           Int
-  label              String
-  url                String
-
-  @@unique([portfolioProfileId, position])
-  @@map("portfolio_links")
-}
-
-/// A credential or project run pinned to a portfolio — exactly one target (SQL CHECK).
-model PortfolioFeaturedItem {
-  id                 String           @id @default(uuid(7)) @db.Uuid
-  portfolioProfileId String           @map("portfolio_profile_id") @db.Uuid
-  portfolioProfile   PortfolioProfile @relation(fields: [portfolioProfileId], references: [id], onDelete: Cascade)
-  position           Int
-  credentialId       String?          @map("credential_id") @db.Uuid
-  credential         Credential?      @relation(fields: [credentialId], references: [id], onDelete: Cascade)
-  projectInstanceId  String?          @map("project_instance_id") @db.Uuid
-  projectInstance    ProjectInstance? @relation(fields: [projectInstanceId], references: [id], onDelete: Cascade)
-
-  @@unique([portfolioProfileId, position])
-  @@map("portfolio_featured_items")
 }
 
 //////////////////////////////////////////////////////////////// COMMUNITY ////////////////////////////////////////////////////////////////
@@ -3144,19 +3023,15 @@ enum ThreadStatus {
 }
 
 model DiscussionPost {
-  id           String           @id @default(uuid(7)) @db.Uuid
-  threadId     String           @map("thread_id") @db.Uuid
-  thread       DiscussionThread @relation(fields: [threadId], references: [id], onDelete: Cascade)
-  authorId     String           @map("author_id") @db.Uuid
-  author       User             @relation(fields: [authorId], references: [id], onDelete: Restrict)
-  parentPostId String?          @map("parent_post_id") @db.Uuid
-  parentPost   DiscussionPost?  @relation("PostReplies", fields: [parentPostId], references: [id], onDelete: Cascade)
-  replies      DiscussionPost[] @relation("PostReplies")
-  body         String           @db.Text
-  status       PostStatus       @default(VISIBLE)
-  editedAt     DateTime?        @map("edited_at") @db.Timestamptz(3)
-  createdAt    DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt    DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+  id        String           @id @default(uuid(7)) @db.Uuid
+  threadId  String           @map("thread_id") @db.Uuid
+  thread    DiscussionThread @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  authorId  String           @map("author_id") @db.Uuid
+  author    User             @relation(fields: [authorId], references: [id], onDelete: Restrict)
+  body      String           @db.Text
+  status    PostStatus       @default(VISIBLE)
+  createdAt DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   acceptedIn DiscussionThread? @relation("ThreadAcceptedPost")
 
@@ -3192,17 +3067,11 @@ model MediaAsset {
   createdAt      DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt      DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  organizationLogos   Organization[]   @relation("OrganizationLogo")
-  organizationBanners Organization[]   @relation("OrganizationBanner")
-  courseThumbnails    Course[]         @relation("CourseThumbnail")
-  projectThumbnails   Project[]        @relation("ProjectThumbnail")
-  lessonResources     LessonResource[]
-  submissionFiles     SubmissionFile[]
-  credentials         Credential[]
-  invoices            Invoice[]
-  payouts             Payout[]
-  reportExports       ReportExport[]
-  videoSources        VideoAsset[]     @relation("VideoSourceAsset")
+  courseThumbnails  Course[]         @relation("CourseThumbnail")
+  projectThumbnails Project[]        @relation("ProjectThumbnail")
+  lessonResources   LessonResource[]
+  submissionFiles   SubmissionFile[]
+  reportExports     ReportExport[]
 
   @@index([organizationId, kind])
   @@index([uploadedById])
@@ -3241,9 +3110,6 @@ model VideoAsset {
   title            String?
   durationSec      Int?          @map("duration_sec")
   status           VideoStatus   @default(UPLOAD_PENDING)
-  drmEnabled       Boolean       @default(false) @map("drm_enabled")
-  sourceAssetId    String?       @map("source_asset_id") @db.Uuid
-  sourceAsset      MediaAsset?   @relation("VideoSourceAsset", fields: [sourceAssetId], references: [id], onDelete: SetNull)
   uploadedById     String?       @map("uploaded_by_id") @db.Uuid
   uploadedBy       User?         @relation("VideoUploadedBy", fields: [uploadedById], references: [id], onDelete: Restrict)
   createdAt        DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
@@ -3255,7 +3121,6 @@ model VideoAsset {
   @@unique([provider, providerVideoRef])
   @@unique([organizationId, id])
   @@index([organizationId, status])
-  @@index([sourceAssetId])
   @@map("video_assets")
 }
 
@@ -3270,7 +3135,6 @@ enum VideoStatus {
   PROCESSING
   READY
   FAILED
-  DELETED
 }
 
 /// Inbound provider webhook inbox: the idempotency record. rawBody is the exact signed body.
@@ -3298,7 +3162,6 @@ model WebhookEvent {
 enum WebhookProvider {
   RAZORPAY
   FERMION
-  RESEND
 }
 
 enum WebhookStatus {
@@ -3482,7 +3345,6 @@ enum ActorKind {
   USER
   ADMIN
   SYSTEM
-  WEBHOOK
   AI
 }
 
@@ -3588,76 +3450,59 @@ model FeatureFlag {
 /// Business settings editable without a deploy. Exactly one row (id = 1) — SQL CHECK. Values are seeded,
 /// and the commercial ones are kept in Notion (Elluminar / Business Model & Pricing).
 model PlatformSettings {
-  id                      Int       @id @default(1)
-  gstRateBps              Int       @map("gst_rate_bps")
-  defaultCommissionBps    Int       @map("default_commission_bps")
-  proCommissionBps        Int       @map("pro_commission_bps")
-  pricesIncludeTax        Boolean   @default(true) @map("prices_include_tax")
-  defaultRefundWindowDays Int       @map("default_refund_window_days")
-  refundConsumptionCapBps Int       @map("refund_consumption_cap_bps")
+  id                    Int       @id @default(1)
+  gstRateBps            Int       @map("gst_rate_bps")
+  defaultCommissionBps  Int       @map("default_commission_bps")
   /// Whether the platform is registered for GST: the one switch for every tax rule. While false, no tax is computed,
   /// posted or shown, whatever gstRateBps says. True needs the four GST fields below (SQL CHECK).
-  gstRegistered           Boolean   @default(false) @map("gst_registered")
+  gstRegistered         Boolean   @default(false) @map("gst_registered")
   /// The platform's own details, printed as the supplier. No invoice is issued while one of these six is null.
-  sellerLegalName         String?   @map("seller_legal_name")
-  sellerAddress           String?   @map("seller_address") @db.Text
-  sellerCin               String?   @map("seller_cin")
-  sellerEmail             String?   @map("seller_email")
-  sellerPhone             String?   @map("seller_phone")
-  sellerWebsite           String?   @map("seller_website")
-  sellerGstin             String?   @map("seller_gstin")
-  sellerStateCode         String?   @map("seller_state_code")
+  sellerLegalName       String?   @map("seller_legal_name")
+  sellerAddress         String?   @map("seller_address") @db.Text
+  sellerCin             String?   @map("seller_cin")
+  sellerEmail           String?   @map("seller_email")
+  sellerPhone           String?   @map("seller_phone")
+  sellerWebsite         String?   @map("seller_website")
+  sellerGstin           String?   @map("seller_gstin")
+  sellerStateCode       String?   @map("seller_state_code")
   /// Service accounting code printed on a tax invoice.
-  sellerSacCode           String?   @map("seller_sac_code")
+  sellerSacCode         String?   @map("seller_sac_code")
   /// Shown on the site with the details above. Live payments are refused while one of them is null
   /// (src/lib/company.ts).
-  grievanceOfficerName    String?   @map("grievance_officer_name")
-  grievanceOfficerTitle   String?   @map("grievance_officer_title")
-  grievanceEmail          String?   @map("grievance_email")
-  grievancePhone          String?   @map("grievance_phone")
+  grievanceOfficerName  String?   @map("grievance_officer_name")
+  grievanceOfficerTitle String?   @map("grievance_officer_title")
+  grievanceEmail        String?   @map("grievance_email")
+  grievancePhone        String?   @map("grievance_phone")
   /// The second number the rule names beside the mobile one, which sellerPhone and grievancePhone hold.
-  supportLandline         String?   @map("support_landline")
-  grievanceLandline       String?   @map("grievance_landline")
+  supportLandline       String?   @map("support_landline")
+  grievanceLandline     String?   @map("grievance_landline")
   /// When staff last checked every screen against the dark-pattern guidelines and found none. Shown for a year.
-  darkPatternCheckedAt    DateTime? @map("dark_pattern_checked_at") @db.Timestamptz(3)
+  darkPatternCheckedAt  DateTime? @map("dark_pattern_checked_at") @db.Timestamptz(3)
   /// The account a college or company pays into, printed on a proforma. All or none (SQL CHECK); set by staff in the app.
-  bankAccountName         String?   @map("bank_account_name")
-  bankName                String?   @map("bank_name")
-  bankAccountNumber       String?   @map("bank_account_number")
-  bankIfsc                String?   @map("bank_ifsc")
+  bankAccountName       String?   @map("bank_account_name")
+  bankName              String?   @map("bank_name")
+  bankAccountNumber     String?   @map("bank_account_number")
+  bankIfsc              String?   @map("bank_ifsc")
   /// When the account was entered or changed. No proforma is issued or sent for a day after it.
-  bankChangedAt           DateTime? @map("bank_changed_at") @db.Timestamptz(3)
+  bankChangedAt         DateTime? @map("bank_changed_at") @db.Timestamptz(3)
   /// The most students and days staff can give a free trial, so that a typing error stays cheap.
-  trialMaxStudents        Int       @default(30) @map("trial_max_students")
-  trialMaxDays            Int       @default(60) @map("trial_max_days")
+  trialMaxStudents      Int       @default(30) @map("trial_max_students")
+  trialMaxDays          Int       @default(60) @map("trial_max_days")
   /// Yearly turnover at which GST registration becomes due. The default is the public legal figure, Rs 20 lakh.
-  gstTurnoverLimitMinor   BigInt    @default(200000000) @map("gst_turnover_limit_minor")
-  updatedAt               DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  gstTurnoverLimitMinor BigInt    @default(200000000) @map("gst_turnover_limit_minor")
+  updatedAt             DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   @@map("platform_settings")
-}
-
-/// Per-tier project settings: the review SLA.
-model ProjectTierSetting {
-  tier           ProjectTier @id
-  /// Not read: every review is due in 3 days (ADR 0024).
-  reviewSlaHours Int         @map("review_sla_hours")
-  updatedAt      DateTime    @updatedAt @map("updated_at") @db.Timestamptz(3)
-
-  mentorFeeRates MentorFeeRate[]
-
-  @@map("project_tier_settings")
 }
 
 /// What a mentor earns for one completed review of a kind on a tier, whatever the verdict. Copied to the assignment, so
 /// a change applies to later assignments only. Values are seeded and kept in Notion (Elluminar / Business Model & Pricing).
 model MentorFeeRate {
   tier        ProjectTier
-  tierSetting ProjectTierSetting @relation(fields: [tier], references: [tier], onDelete: Restrict)
-  reviewKind  ProjectReviewKind  @map("review_kind")
-  amountMinor BigInt             @map("amount_minor")
-  currency    String             @default("INR")
-  updatedAt   DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
+  reviewKind  ProjectReviewKind @map("review_kind")
+  amountMinor BigInt            @map("amount_minor")
+  currency    String            @default("INR")
+  updatedAt   DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   @@id([tier, reviewKind])
   @@map("mentor_fee_rates")

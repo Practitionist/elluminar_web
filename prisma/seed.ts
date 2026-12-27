@@ -39,28 +39,11 @@ async function seedPlatformSettings(c: SeedCommercials) {
     // The public rate. It applies only once gstRegistered is true.
     gstRateBps: 1800,
     defaultCommissionBps: c.commissionBps,
-    proCommissionBps: c.proCommissionBps,
-    pricesIncludeTax: true,
-    defaultRefundWindowDays: 14,
-    refundConsumptionCapBps: 3000,
     ...c.seller,
     ...c.gst,
   };
   await db.platformSettings.upsert({ where: { id: 1 }, update: data, create: { id: 1, ...data } });
 
-  const tiers = [
-    { tier: "SPRINT", reviewSlaHours: 72 },
-    { tier: "CAPSTONE", reviewSlaHours: 72 },
-    { tier: "FLAGSHIP", reviewSlaHours: 72 },
-  ] as const;
-  for (const t of tiers) {
-    const row = { reviewSlaHours: t.reviewSlaHours };
-    await db.projectTierSetting.upsert({
-      where: { tier: t.tier },
-      update: row,
-      create: { tier: t.tier, ...row },
-    });
-  }
   for (const { tier, reviewKind, amountMinor } of c.mentorFees) {
     await db.mentorFeeRate.upsert({
       where: { tier_reviewKind: { tier, reviewKind } },
@@ -68,7 +51,7 @@ async function seedPlatformSettings(c: SeedCommercials) {
       create: { tier, reviewKind, amountMinor },
     });
   }
-  console.log(`✓ PlatformSettings + ProjectTierSetting (3) + MentorFeeRate (${c.mentorFees.length})`);
+  console.log(`✓ PlatformSettings + MentorFeeRate (${c.mentorFees.length})`);
 }
 
 async function seedCategories() {
@@ -96,7 +79,7 @@ async function seedCategories() {
 
 type PlanSeed = {
   code: string;
-  audience: "LEARNER" | "CREATOR";
+  audience: "LEARNER";
   name: string;
   tagline: string;
   sort: number;
@@ -113,7 +96,7 @@ type PlanSeed = {
  * "launching soon". Demo data adds illustrative prices, discounts and credits: they are not a price
  * list. Real values are kept in Notion (Elluminar / Business Model & Pricing).
  */
-async function seedPlans(c: SeedCommercials, withDemo: boolean) {
+async function seedPlans(withDemo: boolean) {
   const plans: PlanSeed[] = [
     {
       code: "FREE",
@@ -129,7 +112,7 @@ async function seedPlans(c: SeedCommercials, withDemo: boolean) {
       name: "Learn",
       tagline: "The full self-paced library",
       sort: 1,
-      features: { libraryAccess: true, cohortAccess: "REPLAY" },
+      features: { libraryAccess: true },
       demo: {
         features: { alaCarteDiscountBps: 1000 },
         prices: [
@@ -144,7 +127,7 @@ async function seedPlans(c: SeedCommercials, withDemo: boolean) {
       name: "Mentor",
       tagline: "Guided practice with real mentors",
       sort: 2,
-      features: { libraryAccess: true, cohortAccess: "INCLUDED", portfolioTier: "VERIFIED" },
+      features: { libraryAccess: true },
       demo: {
         features: {
           capstoneDiscountBps: 1000,
@@ -163,12 +146,7 @@ async function seedPlans(c: SeedCommercials, withDemo: boolean) {
       name: "Career",
       tagline: "For learners who want to go further",
       sort: 3,
-      features: {
-        libraryAccess: true,
-        cohortAccess: "PRIORITY",
-        priorityMentorMatching: true,
-        portfolioTier: "VERIFIED",
-      },
+      features: { libraryAccess: true },
       demo: {
         features: {
           capstoneDiscountBps: 1000,
@@ -181,15 +159,6 @@ async function seedPlans(c: SeedCommercials, withDemo: boolean) {
           { interval: "ANNUAL", amount: paise(10000) },
         ],
       },
-    },
-    {
-      code: "CREATOR_PRO",
-      audience: "CREATOR",
-      name: "Creator Pro",
-      tagline: "Lower commission for serious creators",
-      sort: 10,
-      features: { creatorCommissionBps: c.proCommissionBps, creatorPrioritySupport: true },
-      demo: { prices: [{ interval: "MONTHLY", amount: paise(500) }] },
     },
   ];
 
@@ -540,7 +509,6 @@ async function seedDemoContent() {
       durationWeeksMin: 4,
       durationWeeksMax: 8,
       mentorMinutesBudget: 240,
-      difficulty: "ADVANCED",
       status: "PUBLISHED",
       approvedReviews: 2,
       rubricId: rubric.id,
@@ -553,12 +521,7 @@ async function seedDemoContent() {
             description: "Document your CRDT/OT choice and data flow",
             position: 0,
             expectedWeek: 1,
-            deliverables: {
-              create: [
-                { position: 0, label: "Design doc" },
-                { position: 1, label: "Sequence diagram" },
-              ],
-            },
+            deliverables: ["Design doc", "Sequence diagram"],
           },
           {
             title: "Core editing + sync",
@@ -566,19 +529,14 @@ async function seedDemoContent() {
             position: 1,
             expectedWeek: 3,
             isReviewCheckpoint: true,
-            deliverables: { create: [{ position: 0, label: "Working two-client demo" }] },
+            deliverables: ["Working two-client demo"],
           },
           {
             title: "Presence, offline & hardening",
             description: "Presence cursors, offline queue, conflict tests",
             position: 2,
             expectedWeek: 5,
-            deliverables: {
-              create: [
-                { position: 0, label: "Conflict test suite" },
-                { position: 1, label: "Offline demo" },
-              ],
-            },
+            deliverables: ["Conflict test suite", "Offline demo"],
           },
         ],
       },
@@ -627,7 +585,6 @@ async function seedDemoContent() {
       durationWeeksMin: 1,
       durationWeeksMax: 2,
       mentorMinutesBudget: 60,
-      difficulty: "INTERMEDIATE",
       status: "PUBLISHED",
       approvedReviews: 2,
       rubricId: rubric.id,
@@ -641,14 +598,14 @@ async function seedDemoContent() {
             position: 0,
             expectedWeek: 1,
             isReviewCheckpoint: true,
-            deliverables: { create: [{ position: 0, label: "Working API" }] },
+            deliverables: ["Working API"],
           },
           {
             title: "Load test and write-up",
             description: "Results under load and the trade-offs you made",
             position: 1,
             expectedWeek: 2,
-            deliverables: { create: [{ position: 0, label: "Load test report" }] },
+            deliverables: ["Load test report"],
           },
         ],
       },
@@ -1211,7 +1168,7 @@ async function main() {
   // Reference data: what the application needs to run, safe for production.
   await seedPlatformSettings(commercials.values);
   await seedCategories();
-  await seedPlans(commercials.values, seedPlan.scope === "demo");
+  await seedPlans(seedPlan.scope === "demo");
   await seedFeatureFlags();
   await seedCertificateTemplate();
   await seedPlatformOrg();

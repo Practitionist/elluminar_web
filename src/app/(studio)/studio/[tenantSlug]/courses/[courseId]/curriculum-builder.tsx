@@ -94,7 +94,6 @@ const LESSON_TYPES = [
 const VIDEO_STATUS_TONE: Record<string, PillTone> = {
   READY: "success",
   FAILED: "destructive",
-  DELETED: "destructive",
   PROCESSING: "distinction",
   UPLOADING: "distinction",
   UPLOAD_PENDING: "distinction",

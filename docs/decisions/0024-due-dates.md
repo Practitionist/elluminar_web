@@ -36,7 +36,7 @@ A project had a due date that nobody was reminded of. The day after it the mento
 1. **The extension can also be taken after the due date**, until the mentor has marked the work or the new date would be past too. It always counts from the old date. It is refused before the project starts, while a kickoff is owed, during a refund request, without a mentor, while an appeal is marked and when everything is handed in: it would be wasted or the date moves anyway.
 2. **Staff can add 1 to 90 days** on the projects page, from the due date or, if that has passed, from today. Not for a project of their own.
 3. **A refund request decided on the day it was made gives no days.** Otherwise asking would be a way to get time.
-4. **One period for every size of project.** `ProjectTierSetting.reviewSlaHours` is no longer read.
+4. **One period for every size of project.** The review time that used to be set per size (`ProjectTierSetting`) is gone.
 5. **Email only where it matters**: the student a day before and a day after, the mentor a day before a review is due. All else is in the app. They use at most 30 of the 60 emails a day that reminders have.
 
 Projects from a licence or a programme follow the same rules. The extension and time from staff stop at the end of the licence that pays, because the project ends with it. When that leaves no extra day they are refused, and the extension is not used up. Days given back are not cut off, so they still count if the licence is renewed; the project page says when the licence ends first.

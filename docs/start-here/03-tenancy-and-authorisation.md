@@ -313,7 +313,7 @@ Each is held by a case in `tests/integration/state-gaps.test.ts`.
 7. `acceptAnswer` could accept a removed or flagged post and worked on LOCKED or REMOVED
    threads; the thread page showed a REMOVED thread by direct URL. All three are closed.
 8. `submitCourseForReview` could move a PUBLISHED course back to IN_REVIEW; it is now a
-   compare-and-swap from DRAFT, UNLISTED or ARCHIVED. `upsertQuiz` and `upsertAssignment` attach
+   compare-and-swap from DRAFT or ARCHIVED. `upsertQuiz` and `upsertAssignment` attach
    only to a lesson of the matching type.
 9. `finalizeProjectInstance` read the instance status and then wrote it unconditionally, so two
    final verdicts submitted together both applied. The final-verdict action in

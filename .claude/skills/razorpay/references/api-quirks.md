@@ -39,7 +39,7 @@ SDK, `^2.9.6` in `package.json`).
    5 days on the capture-settings API page). This repo sets no capture options, so the account's
    dashboard setting applies.
 10. **One order, many attempts.** In a UPI app a buyer can retry inside the app: `payment.failed`
-    arrives, then `payment.captured` for the same order. Here: `payment.failed` changes nothing,
+    arrives, then `payment.captured` for the same order. Here: `payment.failed` moves no status,
     and a capture on a FAILED or EXPIRED order still fulfils.
 11. **Test mode rejects repeated-digit phone numbers** (`9999999999`) with an opaque "Invalid mobile
     number". Here: `createCheckout` passes the buyer's phone through unfiltered; use a number such

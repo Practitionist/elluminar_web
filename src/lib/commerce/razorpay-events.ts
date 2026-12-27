@@ -111,9 +111,22 @@ export async function processRazorpayEvent(
     }
   }
 
-  // `payment.failed` is recorded but changes nothing: the buyer can retry on
+  // `payment.failed` only notes the reason, for support. No status moves: the buyer can retry on
   // the same provider order, and a later capture must still find it payable.
-  if (eventType === "payment.failed") return skipped("payment.failed changes nothing");
+  if (eventType === "payment.failed") {
+    const entity = payload.payload?.payment?.entity;
+    if (!entity?.order_id || !(entity.error_code || entity.error_description)) {
+      return skipped("payment.failed changes nothing");
+    }
+    const { count } = await db.payment.updateMany({
+      where: { provider: "RAZORPAY", mode, providerOrderRef: entity.order_id, status: "CREATED" },
+      data: {
+        failureCode: entity.error_code?.slice(0, 100) ?? null,
+        failureMessage: entity.error_description?.slice(0, 500) ?? null,
+      },
+    });
+    return count === 1 ? processed : skipped("payment.failed changes nothing");
+  }
 
   if (eventType === "refund.processed" || eventType === "refund.failed") {
     const entity = payload.payload?.refund?.entity;

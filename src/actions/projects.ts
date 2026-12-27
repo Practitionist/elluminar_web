@@ -80,9 +80,9 @@ export const createProject = editorClient
         // One step for the first of the two reviews included by default; the last is the final marking.
         milestones: {
           create: [
-            { title: "Design & plan", description: "Architecture doc + scoped plan", position: 0, expectedWeek: 1, deliverables: { create: [{ position: 0, label: "design doc" }] } },
-            { title: "Working core", description: "Core functionality demonstrably working", position: 1, expectedWeek: 3, deliverables: { create: [{ position: 0, label: "repo" }, { position: 1, label: "demo" }] }, isReviewCheckpoint: true },
-            { title: "Hardening & final", description: "Edge cases, tests, final delivery", position: 2, expectedWeek: 5, deliverables: { create: [{ position: 0, label: "final repo" }, { position: 1, label: "writeup" }] } },
+            { title: "Design & plan", description: "Architecture doc + scoped plan", position: 0, expectedWeek: 1, deliverables: ["design doc"] },
+            { title: "Working core", description: "Core functionality demonstrably working", position: 1, expectedWeek: 3, deliverables: ["repo", "demo"], isReviewCheckpoint: true },
+            { title: "Hardening & final", description: "Edge cases, tests, final delivery", position: 2, expectedWeek: 5, deliverables: ["final repo", "writeup"] },
           ],
         },
       },
@@ -180,9 +180,7 @@ export const saveProjectSteps = editorClient
             description: step.description,
             expectedWeek: step.expectedWeek,
             isReviewCheckpoint: step.isReviewCheckpoint,
-            deliverables: {
-              create: step.deliverables.map((label, i) => ({ position: i, label })),
-            },
+            deliverables: step.deliverables,
           },
         });
       }
@@ -292,7 +290,7 @@ export const submitProjectForReview = editorClient
       where: {
         id: project.id,
         organizationId: ctx.tenant.id,
-        status: { in: ["DRAFT", "UNLISTED", "ARCHIVED"] },
+        status: { in: ["DRAFT", "ARCHIVED"] },
         // Exactly what was checked above.
         stepsVersion: project.stepsVersion,
         rubricId: project.rubricId,

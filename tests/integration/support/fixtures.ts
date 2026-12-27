@@ -17,11 +17,6 @@ const tag = () => `${(++seq).toString(36)}${Math.random().toString(36).slice(2, 
 export const TEST_SETTINGS = {
   gstRateBps: 1800,
   defaultCommissionBps: 1111,
-  proCommissionBps: 777,
-  pricesIncludeTax: true,
-  defaultRefundWindowDays: 14,
-  refundConsumptionCapBps: 3000,
-  tierReviewSlaHours: 48,
   /**
    * An invented company registered in state 29, so tax is charged and tax invoices are issued. The
    * unregistered supplier is `unregisterSupplier`.
@@ -45,17 +40,13 @@ export const TEST_FEES = {
   defenseFeeMinor: 33_300n,
 } as const;
 
-/** Rewrites the single `platform_settings` row and the three tier rows (setup.ts runs it before each test). */
+/** Rewrites the single `platform_settings` row and the mentor fees (setup.ts runs it before each test). */
 export async function seedTestSettings() {
   await db.platformSettings.create({
     data: {
       id: 1,
       gstRateBps: TEST_SETTINGS.gstRateBps,
       defaultCommissionBps: TEST_SETTINGS.defaultCommissionBps,
-      proCommissionBps: TEST_SETTINGS.proCommissionBps,
-      pricesIncludeTax: TEST_SETTINGS.pricesIncludeTax,
-      defaultRefundWindowDays: TEST_SETTINGS.defaultRefundWindowDays,
-      refundConsumptionCapBps: TEST_SETTINGS.refundConsumptionCapBps,
       gstRegistered: TEST_SETTINGS.gstRegistered,
       sellerLegalName: TEST_SETTINGS.sellerLegalName,
       sellerAddress: TEST_SETTINGS.sellerAddress,
@@ -67,12 +58,6 @@ export async function seedTestSettings() {
       sellerStateCode: TEST_SETTINGS.sellerStateCode,
       sellerSacCode: TEST_SETTINGS.sellerSacCode,
     },
-  });
-  await db.projectTierSetting.createMany({
-    data: (["SPRINT", "CAPSTONE", "FLAGSHIP"] as const).map((tier) => ({
-      tier,
-      reviewSlaHours: TEST_SETTINGS.tierReviewSlaHours,
-    })),
   });
   await db.mentorFeeRate.createMany({
     data: (["SPRINT", "CAPSTONE", "FLAGSHIP"] as const).flatMap((tier) => [

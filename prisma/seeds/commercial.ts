@@ -30,7 +30,6 @@ type GstRegistration = {
 
 export type SeedCommercials = {
   commissionBps: number;
-  proCommissionBps: number;
   /** What a mentor earns per completed review, in paise. */
   mentorFees: FeeRate[];
   /** The platform as printed on invoices. Null leaves what the database has; without it no invoice is issued. */
@@ -41,11 +40,6 @@ export type SeedCommercials = {
 
 export type SeedCommercialsResult =
   { ok: true; values: SeedCommercials } | { ok: false; reason: string };
-
-const BPS_VARIABLES = {
-  commissionBps: "SEED_COMMISSION_BPS",
-  proCommissionBps: "SEED_PRO_COMMISSION_BPS",
-} as const;
 
 /** One per review a tier can have. A Sprint has no live defense, so it has no defense fee. */
 export const MENTOR_FEE_VARIABLES = [
@@ -104,8 +98,7 @@ export function readSeedCommercials(
   };
 
   const values: SeedCommercials = {
-    commissionBps: readBps(BPS_VARIABLES.commissionBps),
-    proCommissionBps: readBps(BPS_VARIABLES.proCommissionBps),
+    commissionBps: readBps("SEED_COMMISSION_BPS"),
     mentorFees: MENTOR_FEE_VARIABLES.map(({ name, tier, reviewKind }) => ({
       tier,
       reviewKind,

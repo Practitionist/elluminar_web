@@ -49,6 +49,21 @@ describe("parseRazorpayEvent", () => {
     ).toBe(true);
   });
 
+  it("reads why a payment failed, and lets a malformed reason through as none", () => {
+    const failed = (error: object) => {
+      const parsed = parseRazorpayEvent({
+        event: "payment.failed",
+        payload: { payment: { entity: { id: "pay_1", order_id: "order_1", ...error } } },
+      });
+      return parsed.ok ? parsed.payload.payload?.payment?.entity : null;
+    };
+    expect(failed({ error_code: "BAD_REQUEST_ERROR", error_description: "Declined" })).toMatchObject({
+      error_code: "BAD_REQUEST_ERROR",
+      error_description: "Declined",
+    });
+    expect(failed({ error_code: 7 })).toMatchObject({ order_id: "order_1", error_code: undefined });
+  });
+
   it("accepts subscription periods Razorpay leaves null", () => {
     expect(
       parseRazorpayEvent({
