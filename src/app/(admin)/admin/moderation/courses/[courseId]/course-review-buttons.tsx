@@ -5,16 +5,20 @@ import { toast } from "sonner";
 
 import { reviewCourse } from "@/actions/course";
 import { Button } from "@/components/ui/button";
+import type { Revision } from "@/lib/validation/moderation";
 
 import { ReasonDialog } from "../../reason-dialog";
 
 export function CourseReviewButtons({
   courseId,
   seen,
+  changed,
 }: {
   courseId: string;
-  /** What this page shows, so an approval never covers a later edit. */
-  seen: { updatedAt: Date; changedAt: Date | null };
+  /** The revision this review started with, so an approval never covers a later edit. */
+  seen: Revision;
+  /** The studio has changed it since. */
+  changed: boolean;
 }) {
   const { execute, executeAsync, isPending } = useAction(reviewCourse, {
     onSuccess: () => toast.success("Decision recorded"),
@@ -25,7 +29,7 @@ export function CourseReviewButtons({
     <div className="flex gap-2">
       <Button
         size="sm"
-        disabled={isPending}
+        disabled={isPending || changed}
         onClick={() => execute({ courseId, seen, decision: "PUBLISHED" })}
       >
         Publish

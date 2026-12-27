@@ -36,8 +36,12 @@ import { personIdSchema, slugSchema } from "@/lib/validation/tenant";
 
 const editorClient = tenantActionClient("content.edit");
 
-async function assertProjectInTenant(projectId: string, organizationId: string) {
-  const project = await db.project.findFirst({
+async function assertProjectInTenant(
+  projectId: string,
+  organizationId: string,
+  client: Pick<Prisma.TransactionClient, "project"> = db,
+) {
+  const project = await client.project.findFirst({
     where: { id: projectId, organizationId },
     include: { product: { select: { title: true, summary: true } } },
   });
@@ -157,8 +161,10 @@ export const updateProjectBasics = editorClient
   )
   .action(async ({ parsedInput, ctx }) => {
     const { projectId, title, summary, techStack } = parsedInput;
-    const before = await assertProjectInTenant(projectId, ctx.tenant.id);
     await db.$transaction(async (tx) => {
+      // Read under the lock: another save may have finished just before this one.
+      if (!(await lockProduct(tx, projectId, ctx.tenant.id))) throw new ActionError("Project not found.");
+      const before = await assertProjectInTenant(projectId, ctx.tenant.id, tx);
       // Always the product too, whose `updatedAt` tells staff that something changed.
       await tx.product.update({
         where: { id: projectId, type: "PROJECT", organizationId: ctx.tenant.id },
