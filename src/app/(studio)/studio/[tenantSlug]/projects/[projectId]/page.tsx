@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { Pill, type PillTone } from "@/components/shared";
@@ -117,6 +118,14 @@ export default async function ProjectEditorPage({
         <Pill tone={STATUS_TONE[project.product.status] ?? "neutral"}>
           {project.product.status.toLowerCase()}
         </Pill>
+        {roleMay(membership?.role, "students.teach") || isPlatformAdmin(session.user.role) ? (
+          <Link
+            href={`/studio/${tenantSlug}/projects/${project.id}/numbers`}
+            className="text-sm font-semibold underline underline-offset-4"
+          >
+            Numbers
+          </Link>
+        ) : null}
       </div>
 
       <DecisionNote decision={decision} />

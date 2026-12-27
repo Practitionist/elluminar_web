@@ -333,6 +333,139 @@ async function preparePortfolio() {
   }
 }
 
+/** The project whose page is photographed. */
+const PUBLIC_PROJECT = `
+  select p.id, o.id as "organizationId", o.slug as tenant, p.slug from products p join organizations o on o.id = p.organization_id
+  where p.type = 'PROJECT' and p.status = 'PUBLISHED'
+  order by (select count(*) from project_runs i where i.project_id = p.id) desc limit 1`;
+
+/**
+ * Sixty invented people for the pages with numbers, spread over eleven months. Their addresses don't end in `.test`,
+ * because people with such an address are not counted. All or nothing: without them the pages show nought.
+ */
+async function prepareNumbers() {
+  const course = await one("course for the numbers", PUBLIC_COURSE);
+  const project = await one("project for the numbers", PUBLIC_PROJECT);
+  if (!course) return;
+  const { rows: lessons } = await db.query<Row>(
+    `select l.id from lessons l join course_sections s on s.id = l.section_id
+     where l.course_id = $1 and l.archived_at is null and s.archived_at is null order by s.position, s.id, l.position, l.id`,
+    [course.id],
+  );
+  const PAID = 100_000; // Invented.
+  await db.query("begin");
+  try {
+    const account = async (kind: string) => {
+      await db.query(
+        `insert into ledger_accounts (id, owner_kind, kind) values ($1, 'PLATFORM', $2::"LedgerAccountKind") on conflict do nothing`,
+        [randomUUID(), kind],
+      );
+      const { rows } = await db.query<Row>(
+        `select id from ledger_accounts where owner_kind = 'PLATFORM' and kind = $1::"LedgerAccountKind" and currency = 'INR'`,
+        [kind],
+      );
+      return rows[0]!.id;
+    };
+    const [cash, revenue] = [await account("GATEWAY_CLEARING"), await account("PLATFORM_REVENUE")];
+    for (let n = 1; n <= 60; n++) {
+      const day = (after: number) => new Date(Date.now() - n * 5.5 * 86_400_000 + after * 86_400_000).toISOString();
+      const [userId, confirmed] = [randomUUID(), n % 10 !== 0];
+      const inCart = confirmed && n % 3 !== 0;
+      const [ordered, paid] = [inCart && n % 4 !== 0, inCart && n % 2 === 1];
+      await db.query(
+        `insert into users (id, name, email, email_verified, adult_confirmed_at, created_at, updated_at)
+         values ($1, 'Invented Person', $2, $3, $4, $4, now())`,
+        [userId, `invented-${n}@example.com`, confirmed, day(0)],
+      );
+      if (inCart) {
+        await db.query(
+          `insert into carts (id, user_id, status, created_at, updated_at) values ($1, $2, 'ABANDONED', $3, now())`,
+          [randomUUID(), userId, day(1)],
+        );
+      }
+      const itemId = randomUUID();
+      if (ordered) {
+        const [orderId, paymentId] = [randomUUID(), randomUUID()];
+        await db.query(
+          `insert into orders (id, user_id, status, subtotal_minor, total_minor, billing_name, billing_email, created_at, paid_at, updated_at)
+           values ($1, $2, $3::"OrderStatus", $4, $4, 'Invented Person', $5, $6, $7, now())`,
+          [orderId, userId, paid ? "PAID" : "EXPIRED", PAID, `invented-${n}@example.com`, day(2), paid ? day(2) : null],
+        );
+        await db.query(
+          `insert into order_items (id, order_id, product_id, product_type, seller_organization_id, title, unit_amount_minor,
+             total_minor, refund_rule_version, fulfillment_status, updated_at)
+           select $1, $2, p.id, 'COURSE', p.organization_id, p.title, $3, $3, 1, $4::"FulfillmentStatus", now()
+           from products p where p.id = $5`,
+          [itemId, orderId, PAID, paid ? "FULFILLED" : "PENDING", course.id],
+        );
+        await db.query(
+          `insert into payments (id, order_id, provider, mode, provider_order_ref, amount_minor, status, captured_at, updated_at)
+           values ($1, $2, 'RAZORPAY', 'LIVE', $3, $4, $5::"PaymentStatus", $6, now())`,
+          [paymentId, orderId, `order_invented_${n}`, PAID, paid ? "CAPTURED" : "CREATED", paid ? day(2) : null],
+        );
+        if (paid) {
+          const saleId = randomUUID();
+          await db.query(
+            `insert into ledger_transactions (id, kind, idempotency_key, payment_id, order_item_id, posted_at)
+             values ($1, 'SALE', $2, $3, $4, $5)`,
+            [saleId, `invented-sale:${n}`, paymentId, itemId, day(2)],
+          );
+          await db.query(
+            `insert into ledger_entries (id, transaction_id, account_id, direction, amount_minor)
+             values ($1, $3, $4, 'DEBIT', $6), ($2, $3, $5, 'CREDIT', $6)`,
+            [randomUUID(), randomUUID(), saleId, cash, revenue, PAID],
+          );
+        }
+      }
+      // The buyers study what they paid for, and some others the same course for free.
+      if (paid || (confirmed && !inCart)) {
+        const enrollmentId = randomUUID();
+        const done = Math.round((lessons.length * (n % 5)) / 4);
+        const finished = lessons.length > 0 && done === lessons.length;
+        await db.query(
+          `insert into enrollments (id, seller_organization_id, user_id, course_id, progress_bps, completed_at, activated_at, updated_at)
+           values ($1, $2, $3, $4, $5, $6, $7, now())`,
+          [enrollmentId, course.organizationId, userId, course.id, lessons.length ? Math.round((done * 10_000) / lessons.length) : 0,
+            finished ? day(5) : null, day(2)],
+        );
+        await db.query(
+          `insert into enrollment_grants (id, enrollment_id, source, order_item_id, updated_at)
+           values ($1, $2, $3::"EnrollmentGrantSource", $4, now())`,
+          [randomUUID(), enrollmentId, paid ? "PURCHASE" : "FREE", paid ? itemId : null],
+        );
+        for (const lesson of lessons.slice(0, done)) {
+          await db.query(
+            `insert into lesson_progress (id, enrollment_id, lesson_id, status, completed_at, created_at, updated_at)
+             values ($1, $2, $3, 'COMPLETED', $4, $4, now())`,
+            [randomUUID(), enrollmentId, lesson.id, day(3)],
+          );
+        }
+        await db.query(
+          `insert into quiz_attempts (id, quiz_id, user_id, enrollment_id, attempt_no, seed, submitted_at, score_points, max_points, updated_at)
+           select gen_random_uuid(), q.id, $1, $2, 1, 1, now(), $3, 10, now()
+           from quizzes q join lessons l on l.id = q.lesson_id where l.course_id = $4`,
+          [userId, enrollmentId, n % 7 < 3 ? 9 : 5, course.id],
+        );
+      }
+      if (project && n % 3 === 0) {
+        const status = ["PASSED", "IN_PROGRESS", "PASSED", "WITHDRAWN"][(n / 3) % 4]!;
+        await db.query(
+          `insert into project_runs (id, seller_organization_id, project_id, user_id, source, status, project_version_id,
+             mentor_kickoff_at, started_at, completed_at, final_score_bps, updated_at)
+           select $1, p.organization_id, p.id, $2, 'ADMIN_GRANT', $3::"ProjectRunStatus", p.published_version_id,
+             now() - interval '20 days', now() - interval '20 days', $4, $5, now()
+           from products p where p.id = $6 and p.published_version_id is not null`,
+          [randomUUID(), userId, status, status === "PASSED" ? day(4) : null, status === "PASSED" ? 8200 : null, project.id],
+        );
+      }
+    }
+    await db.query("commit");
+  } catch (error) {
+    await db.query("rollback");
+    skipped.push(`people for the numbers: ${String(error).split("\n")[0]}`);
+  }
+}
+
 async function prepareData() {
   // Throwaway rows the demo seed does not create. Ids and `updated_at` have no database default.
   await db.query(
@@ -512,13 +645,9 @@ async function buildTargets() {
     },
     (r) => `/courses/${r.tenant}/${r.slug}/lessons/${r.id}`,
   );
+  const publicProject = await one("public project", PUBLIC_PROJECT);
   addDynamic(
-    await one(
-      "public project",
-      `select o.slug as tenant, p.slug from products p join organizations o on o.id = p.organization_id
-       where p.type = 'PROJECT' and p.status = 'PUBLISHED'
-       order by (select count(*) from project_runs i where i.project_id = p.id) desc limit 1`,
-    ),
+    publicProject,
     { area: "marketing", name: "project-detail", route: "/projects/[tenantSlug]/[projectSlug]" },
     (r) => `/projects/${r.tenant}/${r.slug}`,
   );
@@ -848,6 +977,26 @@ async function buildTargets() {
     (r) => `/studio/${r.tenant}/reviews`,
   );
 
+  for (const [kind, item] of [["course", reviewed], ["project", publicProject]] as const) {
+    addDynamic(
+      item &&
+        (await one(
+          `owner of the ${kind} with numbers`,
+          `select o.slug as tenant, u.email, $2::text as id from organizations o
+           join memberships m on m.organization_id = o.id and m.role = 'ORG_OWNER' and m.status = 'ACTIVE'
+           join users u on u.id = m.user_id where o.id = $1 limit 1`,
+          [item.organizationId, item.id],
+        )),
+      {
+        area: "studio",
+        name: `${kind}-numbers`,
+        route: `/studio/[tenantSlug]/${kind}s/[${kind}Id]/numbers`,
+        mobile: kind === "course",
+      },
+      (r) => `/studio/${r.tenant}/${kind}s/${r.id}/numbers`,
+    );
+  }
+
   // ── Org portals ────────────────────────────────────────────────────
   for (const [slug, email] of [["acme", "priya@acme.test"], ["nalanda", "registrar@nalanda.test"]]) {
     const org = (name: string, suffix: string, mobile = false) =>
@@ -927,6 +1076,7 @@ async function buildTargets() {
     const path = page ? `/admin/${page}` : "/admin";
     add({ area: "admin", name: page || "home", route: path, path, email: ADMIN, mobile: !page });
   }
+  add({ area: "admin", name: "numbers", route: "/admin/numbers", path: "/admin/numbers", email: ADMIN, mobile: true });
   for (const [name, q] of [["portfolios", ""], ["portfolio-online", "asha-example"], ["portfolio-changed", "ravi-example"]]) {
     add({ area: "admin", name, route: "/admin/portfolios", path: `/admin/portfolios${q ? `?q=${q}` : ""}`, email: ADMIN, mobile: !q });
   }
@@ -1266,6 +1416,7 @@ async function main() {
   await prepareReviews();
   await prepareInterests();
   await preparePortfolio();
+  await prepareNumbers();
   await buildTargets();
 
   const browser = await chromium.launch();
