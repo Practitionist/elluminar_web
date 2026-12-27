@@ -193,13 +193,14 @@ export async function redeemFromCreditPool(input: {
     // own items there is no share to move, and nothing is posted.
     const economics = computeConsumptionEconomics({ grossMinor, gstRateBps, commissionBps });
     await postLedgerTransaction(tx, {
-      kind: "SALE",
+      kind: "POOL_REDEMPTION",
       idempotencyKey: ledgerKeys.poolRedemption(consumption.id),
       currency: license.currency,
       lines: poolRedemptionRecipe({
         sellerOrganizationId,
         sellerEarningsMinor: economics.sellerEarningsMinor,
       }),
+      licenseConsumptionId: consumption.id,
       projectInstanceId: projectInstanceId ?? undefined,
       memo: `Credit-pool redemption: ${title}`,
     });

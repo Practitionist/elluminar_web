@@ -252,7 +252,8 @@ Unique and partial-unique indexes on plain columns are declared in `prisma/schem
 | One original PASS or FAIL verdict per run for final review and for defense; each review superseded and second-marked at most once | Partial unique `project_reviews_one_original_verdict_key`, uniques `project_reviews_superseded_once_key` and `project_reviews_second_marked_once_key` (schema) |
 | One appeal per final marking, only of a FAIL; a decided one never changes and none is deleted | Unique on `projectReviewId` (schema), `verdict_appeals_decision_complete`, triggers `verdict_appeals_*` (SQL) |
 | A review's decision matches its kind and status; a completed one is final | `project_reviews_*` CHECKs, triggers `project_reviews_guard` and `rubric_scores_guard` (SQL) |
-| One mentor fee per completed review | Partial unique `ledger_transactions_one_mentor_fee_per_review_key` (schema), `ledger_transactions_mentor_fee_has_review` (SQL) |
+| Every ledger transaction names what its kind is about, and nothing else | `ledger_transactions_links_match_kind` (SQL) |
+| One mentor fee per completed review, and one ledger transaction per credit-pool redemption | Partial unique `ledger_transactions_one_mentor_fee_per_review_key`, unique on `licenseConsumptionId` (schema) |
 | One live refund per order item. PROCESSED counts as live, because an item is refunded once, whole or by half. A FAILED one is owed until `failure_closed_at`, which only a FAILED one can have (`refunds_only_failed_closed`) | Partial unique `refunds_open_per_order_item_key` (schema) |
 | The live refunds of a payment never exceed it | Trigger `refunds_within_paid_amount`, under the payment's row lock (SQL) |
 | A dispute has one row, its final status, settlement and payment never change, a staff finding names who, when and why, and it is never deleted | Unique on `(provider, providerDisputeRef)` (schema), `payment_disputes_*` CHECKs and triggers (SQL) |

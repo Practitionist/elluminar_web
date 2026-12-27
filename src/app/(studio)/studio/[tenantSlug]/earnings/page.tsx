@@ -13,12 +13,11 @@ export const metadata = { title: "Earnings" };
 
 const ENTRY_LABEL: Record<string, string> = {
   SALE: "Sale",
+  POOL_REDEMPTION: "Sale",
   REFUND: "Refund clawback",
   CHARGEBACK: "Lost dispute",
   MENTOR_FEE: "Mentor fee",
-  MENTOR_FEE_REVERSAL: "Mentor fee reversal",
   PAYOUT: "Payout",
-  PAYOUT_REVERSAL: "Payout reversal",
   ADJUSTMENT: "Adjustment",
 };
 

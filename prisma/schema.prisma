@@ -2491,34 +2491,39 @@ enum LedgerAccountKind {
   TAX_DEDUCTED
 }
 
+/// What a transaction is about is a link, never only its key or memo. Which links each kind must have, and which it
+/// must not, is one SQL CHECK (`ledger_transactions_links_match_kind`); a new kind has to be added to it.
 model LedgerTransaction {
-  id                String                @id @default(uuid(7)) @db.Uuid
-  kind              LedgerTransactionKind
+  id                   String                @id @default(uuid(7)) @db.Uuid
+  kind                 LedgerTransactionKind
   /// The natural key of the business event, for example "sale:<orderItemId>"; a retry is a no-op.
-  idempotencyKey    String                @unique @map("idempotency_key")
-  currency          String                @default("INR")
-  memo              String?
-  paymentId         String?               @map("payment_id") @db.Uuid
-  payment           Payment?              @relation(fields: [paymentId], references: [id], onDelete: Restrict)
-  orderItemId       String?               @map("order_item_id") @db.Uuid
-  orderItem         OrderItem?            @relation(fields: [orderItemId], references: [id], onDelete: Restrict)
-  refundId          String?               @map("refund_id") @db.Uuid
-  refund            Refund?               @relation(fields: [refundId], references: [id], onDelete: Restrict)
+  idempotencyKey       String                @unique @map("idempotency_key")
+  currency             String                @default("INR")
+  memo                 String?
+  paymentId            String?               @map("payment_id") @db.Uuid
+  payment              Payment?              @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  orderItemId          String?               @map("order_item_id") @db.Uuid
+  orderItem            OrderItem?            @relation(fields: [orderItemId], references: [id], onDelete: Restrict)
+  refundId             String?               @map("refund_id") @db.Uuid
+  refund               Refund?               @relation(fields: [refundId], references: [id], onDelete: Restrict)
   /// The lost dispute a CHARGEBACK answers.
-  disputeId         String?               @map("dispute_id") @db.Uuid
-  dispute           PaymentDispute?       @relation(fields: [disputeId], references: [id], onDelete: Restrict)
-  payoutId          String?               @map("payout_id") @db.Uuid
-  payout            Payout?               @relation(fields: [payoutId], references: [id], onDelete: Restrict)
-  projectInstanceId String?               @map("project_instance_id") @db.Uuid
-  projectInstance   ProjectInstance?      @relation(fields: [projectInstanceId], references: [id], onDelete: Restrict)
-  /// The completed review a MENTOR_FEE pays for — required for that kind (SQL CHECK).
-  projectReviewId   String?               @map("project_review_id") @db.Uuid
-  projectReview     ProjectReview?        @relation(fields: [projectReviewId], references: [id], onDelete: Restrict)
-  subscriptionId    String?               @map("subscription_id") @db.Uuid
-  subscription      Subscription?         @relation(fields: [subscriptionId], references: [id], onDelete: Restrict)
-  createdById       String?               @map("created_by_id") @db.Uuid
-  createdBy         User?                 @relation("LedgerTransactionCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
-  postedAt          DateTime              @default(now()) @map("posted_at") @db.Timestamptz(3)
+  disputeId            String?               @map("dispute_id") @db.Uuid
+  dispute              PaymentDispute?       @relation(fields: [disputeId], references: [id], onDelete: Restrict)
+  payoutId             String?               @map("payout_id") @db.Uuid
+  payout               Payout?               @relation(fields: [payoutId], references: [id], onDelete: Restrict)
+  projectInstanceId    String?               @map("project_instance_id") @db.Uuid
+  projectInstance      ProjectInstance?      @relation(fields: [projectInstanceId], references: [id], onDelete: Restrict)
+  /// The completed review a MENTOR_FEE pays for.
+  projectReviewId      String?               @map("project_review_id") @db.Uuid
+  projectReview        ProjectReview?        @relation(fields: [projectReviewId], references: [id], onDelete: Restrict)
+  subscriptionId       String?               @map("subscription_id") @db.Uuid
+  subscription         Subscription?         @relation(fields: [subscriptionId], references: [id], onDelete: Restrict)
+  /// The credit-pool redemption a POOL_REDEMPTION pays the seller for, at most once.
+  licenseConsumptionId String?               @unique @map("license_consumption_id") @db.Uuid
+  licenseConsumption   LicenseConsumption?   @relation(fields: [licenseConsumptionId], references: [id], onDelete: Restrict)
+  createdById          String?               @map("created_by_id") @db.Uuid
+  createdBy            User?                 @relation("LedgerTransactionCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  postedAt             DateTime              @default(now()) @map("posted_at") @db.Timestamptz(3)
 
   entries LedgerEntry[]
 
@@ -2535,14 +2540,20 @@ model LedgerTransaction {
 }
 
 enum LedgerTransactionKind {
+  /// An order item was paid for.
   SALE
+  /// A college or company paid for its contract, tax it deducted included.
+  CONTRACT_PAYMENT
+  /// A contract payment recorded by mistake was taken back.
+  CONTRACT_PAYMENT_REVERSAL
+  /// A seller's item was taken from a credit pool, and its share moved out of platform revenue.
+  POOL_REDEMPTION
   SUBSCRIPTION_SALE
   REFUND
   CHARGEBACK
   MENTOR_FEE
-  MENTOR_FEE_REVERSAL
   PAYOUT
-  PAYOUT_REVERSAL
+  /// Any other correction. Today: a refund that failed after it was posted.
   ADJUSTMENT
 }
 
@@ -2798,6 +2809,9 @@ model LicenseConsumption {
   projectInstanceId String?          @map("project_instance_id") @db.Uuid
   projectInstance   ProjectInstance? @relation(fields: [projectInstanceId], references: [id], onDelete: Restrict)
   createdAt         DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  /// None when the item is the platform's own: there is no share to move.
+  ledgerTransaction LedgerTransaction?
 
   @@unique([licenseId, userId, courseId])
   @@unique([licenseId, userId, projectId])

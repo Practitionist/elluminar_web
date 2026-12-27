@@ -282,7 +282,7 @@ export const recordLicensePayment = adminActionClient
       }
       // Contract money is platform revenue with any GST inside it, as every price is.
       await postLedgerTransaction(tx, {
-        kind: "SALE",
+        kind: "CONTRACT_PAYMENT",
         idempotencyKey: ledgerKeys.licensePayment(payment.id),
         currency: license.currency,
         lines: platformChargeRecipe({ amountMinor, taxDeductedMinor, gstRateBps }),

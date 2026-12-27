@@ -147,6 +147,7 @@ cash; nothing reads it as a balance today.
   changes or the account is deleted. A correction is a new transaction.
 - *Positive amounts.* `ledger_entries_amount_positive` and `payouts_amount_positive`.
 - *Unique idempotency key* on `ledger_transactions`.
+- *Links match the kind.* `ledger_transactions_links_match_kind` (table below), from the migration `ledger_kinds`.
 
 A JavaScript check would only duplicate these, so there is none.
 
@@ -162,13 +163,29 @@ Each row is a recipe in `src/lib/commerce/ledger-recipes.ts`. Keys come from `le
 | Dispute lost, per order item still sold (`disputes.ts`) | CHARGEBACK | `dispute-lost:<disputeId>:<orderItemId>` | The item's sale entries with every direction flipped, or the half that a half refund had left |
 | Dispute lost on a subscription charge | CHARGEBACK | `dispute-lost:<disputeId>:<paymentId>` | The charge's posted entries with every direction flipped |
 | Subscription charge (`subscription.charged`) | SUBSCRIPTION_SALE | `subscription-sale:<paymentId>` | Dr GATEWAY_CLEARING amount; Cr TAX_PAYABLE tax; Cr PLATFORM_REVENUE taxable (`platformChargeRecipe`) |
-| Licence payment recorded (`recordLicensePayment`) | SALE | `license-payment:<paymentId>` | Same as a subscription charge; tax the buyer deducted is Dr TAX_DEDUCTED beside the cash |
-| Credit-pool redemption (`redeemFromCreditPool`) | SALE | `pool-redemption:<consumptionId>` | Dr PLATFORM_REVENUE seller earnings; Cr seller EARNINGS_PAYABLE seller earnings |
+| Licence payment recorded (`recordLicensePayment`) | CONTRACT_PAYMENT | `license-payment:<paymentId>` | Same as a subscription charge; tax the buyer deducted is Dr TAX_DEDUCTED beside the cash |
+| Credit-pool redemption (`redeemFromCreditPool`) | POOL_REDEMPTION | `pool-redemption:<consumptionId>` | Dr PLATFORM_REVENUE seller earnings; Cr seller EARNINGS_PAYABLE seller earnings |
 | Review completed, whatever its decision (`postMentorFee`) | MENTOR_FEE | `mentor-fee:<projectReviewId>` | Dr PLATFORM_REVENUE fee; Cr mentor EARNINGS_PAYABLE fee |
 | Payout recorded (`recordPayout`) | PAYOUT | `payout:<payoutId>` | Dr EARNINGS_PAYABLE amount; Cr GATEWAY_CLEARING amount |
-| Licence payment taken back (`reverseLicensePayment`) | ADJUSTMENT | `license-payment-reversed:<paymentId>` | The payment's posted entries with every direction flipped |
+| Licence payment taken back (`reverseLicensePayment`) | CONTRACT_PAYMENT_REVERSAL | `license-payment-reversed:<paymentId>` | The payment's posted entries with every direction flipped |
 
-`MENTOR_FEE_REVERSAL` and `PAYOUT_REVERSAL` exist in the `LedgerTransactionKind` enum; no code posts them yet.
+**What each kind names.** A row can never be corrected, so it names its cause by foreign key and not only in its
+key. The CHECK `ledger_transactions_links_match_kind` refuses a missing link and any link not in this table:
+
+| Kind | Must name | May name |
+|---|---|---|
+| SALE | payment, order item | |
+| CONTRACT_PAYMENT, CONTRACT_PAYMENT_REVERSAL | payment (which names the licence) | |
+| POOL_REDEMPTION | redemption (`licenseConsumptionId`, unique) | project run |
+| SUBSCRIPTION_SALE | payment, subscription | |
+| REFUND | payment, order item, refund | |
+| CHARGEBACK | payment, dispute, and either an order item or a subscription | |
+| MENTOR_FEE | review, project run | |
+| PAYOUT | payout | |
+| ADJUSTMENT | the order item, when it names a refund | anything but a review or a redemption |
+
+A new kind is refused until a migration adds it to that CHECK. Taking back a redemption, a mentor fee or a payout has
+no kind, because no code does it.
 
 ### A worked example
 

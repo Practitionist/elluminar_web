@@ -798,6 +798,7 @@ describe("what can be paid out", () => {
   it("records a transfer whose sale was lost before it was recorded, once and no more", async () => {
     const { tenant, admin, item } = await boughtProject();
     const earned = item.sellerEarningsMinor!;
+    const payment = await db.payment.findFirstOrThrow({ where: { orderId: item.orderId } });
     // Sold 60 days ago, so it could have been in a transfer.
     const [seller, clearing] = await Promise.all([
       db.ledgerAccount.create({
@@ -809,6 +810,7 @@ describe("what can be paid out", () => {
       data: {
         kind: "SALE",
         idempotencyKey: `sale:${item.id}`,
+        paymentId: payment.id,
         orderItemId: item.id,
         postedAt: inDays(-60),
         entries: {

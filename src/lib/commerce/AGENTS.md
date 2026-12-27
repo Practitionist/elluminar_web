@@ -18,6 +18,7 @@ rules; a change here needs one that fails without it.
 6. The ledger is double-entry and append-only. Post through `postLedgerTransaction`
    (`ledger.ts`) with lines from a recipe in `ledger-recipes.ts` and the event's natural key from
    `ledgerKeys`; a correction is a new transaction. Balances are sums of entries.
+   Each kind must have its own links and no others; a new kind is added to the CHECK `ledger_transactions_links_match_kind` too.
 7. Invoices and credit notes come only from `invoices.ts`, which issues nothing when a fact the
    document needs is unknown. Never fill one in with a guess. While `gstRegistered` is false there is
    no tax anywhere: read the rate only through `getPlatformSettings` or `getGstRateBps`, never from the

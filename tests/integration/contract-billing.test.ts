@@ -655,6 +655,8 @@ describe("a payment recorded by mistake", () => {
     expect(both.find((r) => r?.serverError)?.serverError).toContain("already taken back");
 
     expect(Object.values(await balances()).every((sum) => sum === 0n)).toBe(true);
+    const posted = await db.ledgerTransaction.findMany({ where: { paymentId: payment.id } });
+    expect(posted.map((t) => t.kind).sort()).toEqual(["CONTRACT_PAYMENT", "CONTRACT_PAYMENT_REVERSAL"]);
     const [invoice, note] = await db.invoice.findMany({ orderBy: { createdAt: "asc" } });
     expect(note).toMatchObject({
       kind: "CREDIT_NOTE",

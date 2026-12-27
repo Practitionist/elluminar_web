@@ -49,7 +49,7 @@ export async function reverseContractPayment(
   if (!payment) throw new ActionError("This payment was already taken back.");
 
   await postLedgerTransaction(tx, {
-    kind: "ADJUSTMENT",
+    kind: "CONTRACT_PAYMENT_REVERSAL",
     idempotencyKey: ledgerKeys.licensePaymentReversed(payment.id),
     currency: payment.currency,
     // What was posted then, not what today's GST rate would post.

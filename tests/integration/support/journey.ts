@@ -366,6 +366,7 @@ const sum = (amounts: bigint[]) => amounts.reduce((total, amount) => total + amo
  *  - every ledger transaction balances;
  *  - the cash account holds what was captured less what was refunded;
  *  - every captured payment has one invoice of its amount and the tax deducted from it, every refund one credit note of its amount;
+ *  - every payment for an order item, a contract or a membership is posted under its own kind;
  *  - every completed mentor review has one fee, of the agreed amount, and nothing else has one.
  */
 export async function checkBooks(when: string) {
@@ -401,6 +402,16 @@ export async function checkBooks(when: string) {
     pairs(invoices.filter((i) => i.kind === "CREDIT_NOTE").map((i) => [i.refundId, i.totalMinor])),
     `${when}: a credit note for each refund`,
   ).toEqual(pairs(refunds.map((r) => [r.id, r.amountMinor])));
+
+  const paidBy = (kind: string) =>
+    transactions.filter((t) => t.kind === kind).map((t) => t.paymentId);
+  const unique = (ids: Array<string | null>) => [...new Set(ids)].sort();
+  const paidFor = (target: "orderId" | "orgLicenseId" | "subscriptionId") =>
+    payments.filter((p) => p[target]).map((p) => p.id).sort();
+  // An order has one sale per item; a contract payment and a membership charge have one each.
+  expect(unique(paidBy("SALE")), `${when}: sales`).toEqual(paidFor("orderId"));
+  expect(paidBy("CONTRACT_PAYMENT").sort(), `${when}: contracts`).toEqual(paidFor("orgLicenseId"));
+  expect(paidBy("SUBSCRIPTION_SALE").sort(), `${when}: memberships`).toEqual(paidFor("subscriptionId"));
 
   const fees = transactions.filter((t) => t.kind === "MENTOR_FEE");
   expect(
