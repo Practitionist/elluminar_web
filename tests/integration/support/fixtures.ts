@@ -92,6 +92,20 @@ export async function unregisterSupplier() {
 
 export type TestUser = { id: string; email: string; name: string; role: PlatformRole };
 
+/** Staff have no power without two-factor, so theirs is set up and passed in the session `actAs` uses. */
+export async function passTwoFactor(userId: string) {
+  const setup = await db.twoFactor.create({
+    data: { userId, secret: "unused", backupCodes: "unused", verified: true },
+  });
+  await db.verification.create({
+    data: {
+      identifier: `two-factor-passed:sess_${userId}`,
+      value: setup.id,
+      expiresAt: new Date(Date.now() + 3_600_000),
+    },
+  });
+}
+
 export async function createUser(
   opts: { role?: PlatformRole | Lowercase<PlatformRole> } = {},
 ): Promise<TestUser> {
@@ -100,19 +114,7 @@ export async function createUser(
   const user = await db.user.create({
     data: { name: `User ${t}`, email: `user-${t}@example.test`, emailVerified: true, role },
   });
-  // Staff have no power without two-factor, so theirs is set up and passed in the session `actAs` uses.
-  if (role !== "USER") {
-    const setup = await db.twoFactor.create({
-      data: { userId: user.id, secret: "unused", backupCodes: "unused", verified: true },
-    });
-    await db.verification.create({
-      data: {
-        identifier: `two-factor-passed:sess_${user.id}`,
-        value: setup.id,
-        expiresAt: new Date(Date.now() + 3_600_000),
-      },
-    });
-  }
+  if (role !== "USER") await passTwoFactor(user.id);
   return { id: user.id, email: user.email, name: user.name, role: user.role };
 }
 

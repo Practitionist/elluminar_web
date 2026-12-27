@@ -786,13 +786,13 @@ describe("milestones and the final verdict", () => {
     expect((await reload(ctx.instance.id)).status).toBe("PASSED");
   });
 
-  it("a FAIL closes the reviews still waiting, and pays no fee for them", async () => {
+  it("a FAIL waits for the reviews still open, also after the due date", async () => {
     const ctx = await startedRun({ dueAt: daysAgo(1) });
     await submit(ctx);
-    expect((await verdict(ctx, "FAIL"))?.serverError).toBeUndefined();
-    expect((await reload(ctx.instance.id)).status).toBe("FAILED");
-    expect(await openReviews(ctx.instance.id)).toBe(0);
-    expect(await db.ledgerTransaction.count({ where: { kind: "MENTOR_FEE" } })).toBe(1);
+    expect((await verdict(ctx, "FAIL"))?.serverError).toContain("still waiting");
+    expect((await reload(ctx.instance.id)).status).toBe("IN_REVIEW");
+    expect(await openReviews(ctx.instance.id)).toBe(1);
+    expect(await db.ledgerTransaction.count({ where: { kind: "MENTOR_FEE" } })).toBe(0);
   });
 
   it("nothing is handed in, reviewed or decided before the kickoff time", async () => {
@@ -889,8 +889,7 @@ describe("milestones and the final verdict", () => {
       const [submitted, decided] = await Promise.all([submitting, deciding]);
       const run = await reload(ctx.instance.id);
       if (decided?.serverError) {
-        // Only a PASS can lose: nothing was handed in yet, or it came first and still needs its review.
-        expect(decision).toBe("PASS");
+        // Nothing was handed in yet, which only stops a PASS, or it came first and still needs its review.
         expect(submitted?.serverError).toBeUndefined();
         expect(run.status).toBe("IN_REVIEW");
         expect(await openReviews(run.id)).toBe(1);

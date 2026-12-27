@@ -7,7 +7,7 @@ import { Pill, type PillTone } from "@/components/shared";
 import { requireUser } from "@/lib/auth/session";
 import { projectRefund, refundInWords, refundMinor } from "@/lib/commerce/project-refund";
 import { db } from "@/lib/db";
-import { formatIstDate, formatIstDateTime } from "@/lib/ist";
+import { formatIstDate, formatIstDateTime, istDay } from "@/lib/ist";
 import {
   appealBlocker,
   appealDeadline,
@@ -15,13 +15,26 @@ import {
   neverHandedIn,
   neverHandedInMessage,
 } from "@/lib/learning/appeals";
+import {
+  countDays,
+  daysGivenBack,
+  EXTENSION_DAYS,
+  addDays,
+  capToFunding,
+  extensionBlocker,
+  fundingLicense,
+  fundingSelect,
+  REVIEW_DUE_DAYS,
+} from "@/lib/learning/due-dates";
 import { kickoffState } from "@/lib/learning/kickoff-call";
 import { vacancyOptionText } from "@/lib/learning/mentor-assignments";
 import {
   hasOpenRefund,
   OWED_REFUND_WHERE,
   isBeforeKickoff,
+  isPastDue,
   isStartedRun,
+  OPEN_REVIEW_STATUSES,
   vacantSince,
   workNotOpenReason,
 } from "@/lib/learning/project-runs";
@@ -35,6 +48,7 @@ import { RequestRefundButton } from "../../orders/request-refund-button";
 import { MarkingGuide } from "@/components/shared/marking-guide";
 
 import { AppealForm } from "./appeal-form";
+import { ExtendButton } from "./extend-button";
 import { ScoresChoice } from "./scores-choice";
 import { MilestoneSubmitForm } from "./milestone-submit-form";
 
@@ -111,6 +125,18 @@ export default async function ProjectWorkspacePage({
       },
       ...paymentSelect,
       orderItem: { select: { id: true, totalMinor: true, fulfillmentStatus: true } },
+      // What `paymentEnded` and `capToFunding` read, together: a second spread would replace the first.
+      programEnrollment: {
+        select: {
+          ...paymentSelect.programEnrollment.select,
+          licenseSeat: {
+            select: {
+              ...paymentSelect.programEnrollment.select.licenseSeat.select,
+              ...fundingSelect.programEnrollment.select.licenseSeat.select,
+            },
+          },
+        },
+      },
       mentorAssignments: {
         include: { mentorProfile: { include: { user: { select: { name: true } } } } },
       },
@@ -167,6 +193,22 @@ export default async function ProjectWorkspacePage({
               ? "Every step is done. Your mentor gives the final marking next."
               : STATUS_HINT[instance.status]));
   const refundOpen = paidItem ? await hasOpenRefund(db, paidItem.id) : false;
+  const daysBack = countDays(await daysGivenBack(db, instance.id));
+  const openReview = await db.projectReview.findFirst({
+    where: { projectInstanceId: instance.id, status: { in: OPEN_REVIEW_STATUSES } },
+    select: { turnaroundTargetAt: true },
+  });
+  const reviewDue = openReview ? openReview.turnaroundTargetAt : instance.finalMarkingDueAt;
+  // The same rules `extendDueDate` applies.
+  const extended = instance.dueAt
+    ? capToFunding(instance, instance.dueAt, addDays(instance.dueAt, EXTENSION_DAYS), now)
+    : null;
+  const noExtension =
+    extensionBlocker(
+      { ...instance, notOpen, vacant: since !== null, refundOpen, markedAgain, allDone },
+      now,
+    ) ?? extended?.blocked ?? null;
+  const licenceEnds = fundingLicense(instance)?.endsAt;
   const owedRefund = refundOpen
     ? await db.refund.findFirst({ where: { orderItemId: paidItem!.id, ...OWED_REFUND_WHERE } })
     : null;
@@ -304,6 +346,50 @@ export default async function ProjectWorkspacePage({
               now={now}
               viewer="student"
             />
+          </div>
+        ) : null}
+
+        {instance.dueAt && isStartedRun(instance.status) && !markedAgain ? (
+          <div className="border-border bg-card space-y-2 rounded-2xl border p-5 text-sm">
+            <p className="font-extrabold">
+              {isPastDue(instance.dueAt, now) && !allDone ? "Past its due date: " : "Due on "}
+              {formatIstDate(instance.dueAt)}
+            </p>
+            {isPastDue(instance.dueAt, now) && !allDone && !reviewDue && !refundOpen && !notOpen ? (
+              <p>You can still hand in work, but your mentor may now mark the project as it is.</p>
+            ) : null}
+            {reviewDue && !refundOpen && !notOpen ? (
+              <p className="text-muted-foreground">
+                Your mentor is asked to answer by {formatIstDate(reviewDue)}, {REVIEW_DUE_DAYS} days
+                after your work came in. If it takes longer, your due date moves by the extra days.
+              </p>
+            ) : null}
+            {daysBack > 0 ? (
+              <p className="text-muted-foreground">
+                Days added to your due date so far because your project had to wait: {daysBack}.
+              </p>
+            ) : null}
+            {licenceEnds && istDay(licenceEnds) < istDay(instance.dueAt) ? (
+              <p>
+                The licence that pays for this project ends on {formatIstDate(licenceEnds)}. Unless it is
+                renewed, the project ends on that day.
+              </p>
+            ) : null}
+            {noExtension === null && extended?.dueAt ? (
+              <div className="flex flex-wrap items-center gap-3">
+                <ExtendButton
+                  projectInstanceId={instance.id}
+                  days={istDay(extended.dueAt) - istDay(instance.dueAt)}
+                />
+                <span className="text-muted-foreground">
+                  You can do this once. Your new due date would be{" "}
+                  {formatIstDate(extended.dueAt)}. It doesn&apos;t change what
+                  you can get refunded.
+                </span>
+              </div>
+            ) : allDone || refundOpen || notOpen || since ? null : (
+              <p className="text-muted-foreground">{noExtension}</p>
+            )}
           </div>
         ) : null}
 

@@ -7,6 +7,7 @@ import { writeAudit } from "@/lib/audit";
 import { isPlatformAdmin } from "@/lib/auth/roles";
 import { db } from "@/lib/db";
 import { formatIstDate, formatIstDateTime } from "@/lib/ist";
+import { addDays, giveMissedKickoffBack, takeKickoffDaysBack } from "@/lib/learning/due-dates";
 import {
   earlierCorrection,
   heldKickoffSelect,
@@ -17,13 +18,11 @@ import {
 } from "@/lib/learning/kickoff";
 import { kickoffState, outcomeBlocker } from "@/lib/learning/kickoff-call";
 import {
-  DAY_MS,
   hasOpenRefund,
   isBeforeCall,
   isStartedRun,
   lockRun,
   runStateSelect,
-  vacancyDays,
 } from "@/lib/learning/project-runs";
 import { meetingLinkSchema } from "@/lib/meeting-link";
 import { notifyStaff } from "@/lib/observability/staff-notice";
@@ -209,12 +208,16 @@ export const recordKickoffOutcome = authActionClient
       }
       if (!earlier && run.kickoffOutcome === outcome) throw new ActionError("That is already on record.");
       const next = earlier ? await promisedKickoffAt(tx, run) : null;
-      const dueAt =
-        earlier && run.dueAt && next
-          ? new Date(
-              run.dueAt.getTime() + earlier.days * vacancyDays(earlier.missedAt, next) * DAY_MS,
-            )
-          : run.dueAt;
+      // Only the record of days given back moves the date, so a day is never counted twice.
+      const actor = { userId: user.id, kind: "ADMIN" as const };
+      const days = !earlier
+        ? 0
+        : earlier.days < 0
+          ? -(await takeKickoffDaysBack(tx, run, actor, now))
+          : next
+            ? await giveMissedKickoffBack(tx, run, earlier.missedAt, next, actor, now)
+            : 0;
+      const dueAt = run.dueAt && addDays(run.dueAt, days);
       const saved = await tx.projectInstance.updateMany({
         where: {
           id: run.id,

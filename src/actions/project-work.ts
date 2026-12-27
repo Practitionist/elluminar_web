@@ -9,7 +9,15 @@ import { Prisma } from "@/generated/prisma/client";
 import type { ProjectInstanceStatus } from "@/generated/prisma/enums";
 import { postMentorFee } from "@/lib/commerce/mentor-fees";
 import { issueProjectCredential } from "@/lib/credentials/issue";
+import { formatIstDate } from "@/lib/ist";
 import { appealBeingMarked } from "@/lib/learning/appeals";
+import {
+  addDays,
+  dueDateMoved,
+  giveDaysBack,
+  lateNow,
+  reviewDueAt,
+} from "@/lib/learning/due-dates";
 import { markingGaps, overallScoreBps } from "@/lib/learning/marking";
 import {
   failNotAllowedReason,
@@ -23,6 +31,7 @@ import {
   attemptsAllowed,
   isStepDone,
   loadRunProgress,
+  loadRunSteps,
   type RunStep,
 } from "@/lib/learning/review-rounds";
 import { currentVerdictWhere } from "@/lib/learning/verdict";
@@ -151,12 +160,43 @@ export const submitMilestone = authActionClient
       }
       const { steps, plan } = await loadRunProgress(tx, run);
       const forReview = !selfCheck && plan.canReview(milestone.id);
+      const now = new Date();
+      const assignment = await tx.mentorAssignment.findFirst({
+        where: { projectInstanceId: instance.id, unassignedAt: null, role: "PRIMARY" },
+        include: { mentorProfile: true },
+      });
+      const allDone =
+        !forReview && steps.every((s) => s.id === milestone.id || isStepDone(s));
+      // Work handed in again does not give the mentor new days. A review that staff allowed after everything
+      // was done ends the wait for the final marking, and the days it was late are given back now.
+      const finalMarkingDueAt =
+        allDone && assignment ? (run.finalMarkingDueAt ?? reviewDueAt(now)) : null;
+      const lateDays =
+        run.finalMarkingDueAt && !finalMarkingDueAt
+          ? await giveDaysBack(tx, run, { LATE_REVIEW: await lateNow(tx, run.id, now) }, {
+              userId: ctx.session.user.id,
+              kind: "USER",
+            })
+          : 0;
       const status = forReview ? "IN_REVIEW" : selfCheck ? run.status : "IN_PROGRESS";
       const moved = await tx.projectInstance.updateMany({
         where: { id: run.id, status: run.status },
-        data: { status },
+        data: {
+          status,
+          finalMarkingDueAt,
+          dueAt: run.dueAt && addDays(run.dueAt, lateDays),
+        },
       });
       if (moved.count !== 1) throw new ActionError(notAccepting);
+      if (lateDays > 0 && run.dueAt) {
+        await tx.notification.create({
+          data: dueDateMoved(
+            { ...run, project: instance.project },
+            `The final marking took longer than 3 days, so you get the extra days back: ${lateDays}.`,
+            addDays(run.dueAt, lateDays),
+          ),
+        });
+      }
       const submission = await tx.milestoneSubmission.create({
         data: {
           projectInstanceId: instance.id,
@@ -173,21 +213,16 @@ export const submitMilestone = authActionClient
         },
       });
 
-      const assignment = await tx.mentorAssignment.findFirst({
-        where: { projectInstanceId: instance.id, unassignedAt: null, role: "PRIMARY" },
-        include: { mentorProfile: true },
-      });
       if (!forReview) {
         // Nothing to review now. The mentor is told once, when the last open step is done.
         const wasOpen = !isStepDone({ latest: steps.find((s) => s.id === milestone.id)!.latest });
-        const othersDone = steps.every((s) => s.id === milestone.id || isStepDone(s));
-        if (assignment && wasOpen && othersDone) {
+        if (assignment && finalMarkingDueAt && wasOpen) {
           await tx.notification.create({
             data: {
               userId: assignment.mentorProfile.userId,
               category: "MENTOR",
               title: "Ready for the final marking",
-              body: `Every step of “${instance.project.title}” is done.`,
+              body: `Every step of “${instance.project.title}” is done. Please give the final marking by ${formatIstDate(finalMarkingDueAt)}.`,
               actionUrl: `/mentor/instances/${instance.id}`,
             },
           });
@@ -195,12 +230,7 @@ export const submitMilestone = authActionClient
         return submission;
       }
 
-      // Open a mentor review with an SLA target from the tier's settings row.
-      const tierSetting = await tx.projectTierSetting.findUnique({
-        where: { tier: instance.project.tier },
-        select: { reviewSlaHours: true },
-      });
-      const slaHours = tierSetting?.reviewSlaHours ?? 72;
+      const dueAt = reviewDueAt(now);
       await tx.projectReview.create({
         data: {
           projectInstanceId: instance.id,
@@ -209,8 +239,8 @@ export const submitMilestone = authActionClient
           reviewerId: assignment?.mentorProfile.userId ?? null,
           mentorAssignmentId: assignment?.id ?? null,
           status: "PENDING",
-          // With no mentor the target starts when one takes over (`replaceMentor`).
-          turnaroundTargetAt: assignment ? new Date(Date.now() + slaHours * 3600_000) : null,
+          // With no mentor the 3 days start when one takes over (`replaceMentor`).
+          turnaroundTargetAt: assignment ? dueAt : null,
         },
       });
       if (assignment) {
@@ -219,7 +249,7 @@ export const submitMilestone = authActionClient
             userId: assignment.mentorProfile.userId,
             category: "MENTOR",
             title: "Submission awaiting your review",
-            body: `“${instance.project.title}” — review SLA ${slaHours}h.`,
+            body: `“${instance.project.title}”: please review it by ${formatIstDate(dueAt)}.`,
             actionUrl: `/mentor/instances/${instance.id}`,
           },
         });
@@ -359,6 +389,8 @@ export const reviewMilestoneSubmission = authActionClient
         );
       }
       await requireOpenForWork(tx, review.projectInstanceId);
+      const now = new Date();
+      const late = await lateNow(tx, review.projectInstanceId, now);
       // Compare-and-swap on kind and status, so a second submit (or a review
       // completed since the read) can't apply its side effects twice. The scores
       // go in before the review completes: a completed review is final.
@@ -420,6 +452,19 @@ export const reviewMilestoneSubmission = authActionClient
           },
         });
       }
+      const { dueAt } = await tx.projectInstance.findUniqueOrThrow({
+        where: { id: review.projectInstanceId },
+        select: { dueAt: true },
+      });
+      const lateDays = await giveDaysBack(tx, review.projectInstance, { LATE_REVIEW: late }, {
+        userId: ctx.session.user.id,
+        kind: "USER",
+      });
+      const withLateDays = dueAt && addDays(dueAt, lateDays);
+      // Whoever has to change something gets at least 3 full days for it, also when the date is near or past.
+      const toFix = parsedInput.decision === "CHANGES_REQUESTED" ? reviewDueAt(now) : null;
+      const newDueAt = withLateDays && toFix && toFix > withLateDays ? toFix : withLateDays;
+      const steps = await loadRunSteps(tx, review.projectInstance);
       // Only a project still being worked on moves. A checkpoint left pending
       // and completed after the final verdict must not pull a PASSED (or
       // refunded, withdrawn) instance back into progress; the whole review
@@ -431,9 +476,22 @@ export const reviewMilestoneSubmission = authActionClient
         },
         data: {
           status: parsedInput.decision === "APPROVED" ? "IN_PROGRESS" : "CHANGES_REQUESTED",
+          dueAt: newDueAt,
+          // The last step was approved, so the final marking is next.
+          finalMarkingDueAt: steps.every(isStepDone) ? reviewDueAt(now) : null,
         },
       });
       if (moved.count !== 1) throw new ActionError("This project is already finalised.");
+      if (dueAt && newDueAt && newDueAt > dueAt) {
+        const late =
+          lateDays > 0
+            ? `The review took longer than 3 days, so you get the extra days back: ${lateDays}. `
+            : "";
+        const fix = newDueAt === toFix ? "You have at least 3 days to make the changes. " : "";
+        await tx.notification.create({
+          data: dueDateMoved(review.projectInstance, `${late}${fix}`.trim(), newDueAt),
+        });
+      }
       await tx.notification.create({
         data: {
           userId: review.projectInstance.userId,
@@ -458,11 +516,6 @@ async function passBlocker(
   run: { id: string; project: { defenseRequired: boolean } },
   steps: RunStep[],
 ): Promise<string | null> {
-  const waiting = await tx.projectReview.count({
-    where: { projectInstanceId: run.id, status: { in: OPEN_REVIEW_STATUSES } },
-  });
-  if (waiting > 0) return "Finish the reviews that are still waiting before a PASS.";
-
   // The latest attempt decides. Work handed in after the last step review is judged by this verdict.
   // Self-checks are the student's own, so they never stand in the way of a PASS.
   const missing = steps.filter((s) => s.isReviewCheckpoint && !isStepDone(s));
@@ -579,22 +632,44 @@ export const finalizeProjectInstance = authActionClient
         await requireOpenForWork(tx, instance.id);
         const run = await tx.projectInstance.findUniqueOrThrow({ where: { id: instance.id } });
         const { steps, plan } = await loadRunProgress(tx, run);
+        const now = new Date();
+        let dueAt = run.dueAt;
+        const waiting = await tx.projectReview.count({
+          where: { projectInstanceId: run.id, status: { in: OPEN_REVIEW_STATUSES } },
+        });
+        if (waiting > 0) {
+          throw new ActionError("Finish the reviews that are still waiting before the final marking.");
+        }
         if (decision === "PASS") {
           const blocked = await passBlocker(tx, instance, steps);
           if (blocked) throw new ActionError(blocked);
         } else {
           const stepsLeft = steps.filter((s) => !isStepDone(s)).map((s) => s.title);
           // An appeal is about work that was already failed, and the student cannot change it meanwhile.
-          const tooEarly = appeal
-            ? null
-            : failNotAllowedReason({ dueAt: run.dueAt, stepsLeft }, new Date());
+          const tooEarly = appeal ? null : failNotAllowedReason({ dueAt, stepsLeft }, now);
           if (tooEarly) throw new ActionError(tooEarly);
-          // Work still waiting for a review gets none: the run is over, and no fee is earned for it.
-          await tx.projectReview.updateMany({
-            where: { projectInstanceId: instance.id, status: { in: OPEN_REVIEW_STATUSES } },
-            data: { status: "CANCELLED" },
-          });
+          // Staff can open the run again, and the date then counts from this one.
+          const lateDays = await giveDaysBack(
+            tx,
+            run,
+            { LATE_REVIEW: await lateNow(tx, run.id, now) },
+            { userId: ctx.session.user.id, kind: "USER" },
+          );
+          dueAt = dueAt && addDays(dueAt, lateDays);
+          if (lateDays > 0 && dueAt) {
+            await tx.notification.create({
+              data: dueDateMoved(
+                { ...run, project: instance.project },
+                `The final marking took longer than 3 days, so you get the extra days back: ${lateDays}. They count if our team opens the project again.`,
+                dueAt,
+              ),
+            });
+          }
         }
+        await tx.projectInstance.updateMany({
+          where: { id: run.id, status: run.status },
+          data: { dueAt, finalMarkingDueAt: null },
+        });
 
         // One is always kept for this, so it can only be missing if something above is wrong.
         if (plan.left < 1) throw new ActionError("This project has no mentor review left.");

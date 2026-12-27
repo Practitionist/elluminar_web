@@ -8,7 +8,7 @@ import type {
   ProjectReviewStatus,
   RefundStatus,
 } from "@/generated/prisma/enums";
-import { formatIstDateTime } from "@/lib/ist";
+import { formatIstDate, formatIstDateTime, istDay } from "@/lib/ist";
 
 /**
  * The rules of a project run (`ProjectInstance`) that several writers share: which states are live,
@@ -162,16 +162,21 @@ export function workNotOpenReason(run: KickoffFacts, now: Date): string | null {
   return `This project opens at ${formatIstDateTime(start)}, the time of the kickoff.`;
 }
 
+/** The due date has passed once its day is over in India: the student is shown a day, not a time. */
+export const isPastDue = (dueAt: Date | null, now: Date): boolean =>
+  dueAt !== null && istDay(now) > istDay(dueAt);
+
 /**
  * Why a FAIL cannot be given yet, or null. The final marking comes after the student has fixed the work,
  * so it waits until every step is done (`isStepDone`) or the due date has passed.
+ * No review may be open: its step is not finished because of the mentor.
  */
 export function failNotAllowedReason(
   run: { dueAt: Date | null; stepsLeft: string[] },
   now: Date,
 ): string | null {
-  if (run.stepsLeft.length === 0 || (run.dueAt !== null && run.dueAt <= now)) return null;
-  return `These steps are not finished yet: ${run.stepsLeft.join(", ")}. You can record a FAIL once every step is done${run.dueAt ? `, or after the due date, ${formatIstDateTime(run.dueAt)}` : ""}.`;
+  if (run.stepsLeft.length === 0 || isPastDue(run.dueAt, now)) return null;
+  return `These steps are not finished yet: ${run.stepsLeft.join(", ")}. You can record a FAIL once every step is done${run.dueAt ? `, or after the due date, ${formatIstDate(run.dueAt)}` : ""}.`;
 }
 
 /**
@@ -188,6 +193,11 @@ export const OWED_REFUND_WHERE = {
   failureClosedAt: null,
 } satisfies Prisma.RefundWhereInput;
 
+/** A refund that puts the project on hold: undecided, on its way, or failed and still owed. */
+export const HOLDING_REFUND_WHERE = {
+  OR: [{ status: { in: OPEN_REFUND_STATUSES } }, OWED_REFUND_WHERE],
+} satisfies Prisma.RefundWhereInput;
+
 /**
  * Whether the learner has a refund open on the item that paid for the run. One that failed counts while it is
  * owed, so what they asked for cannot change under them. Read it under the lock.
@@ -195,7 +205,7 @@ export const OWED_REFUND_WHERE = {
 export async function hasOpenRefund(tx: Tx, orderItemId: string | null): Promise<boolean> {
   if (!orderItemId) return false;
   const open = await tx.refund.count({
-    where: { orderItemId, OR: [{ status: { in: OPEN_REFUND_STATUSES } }, OWED_REFUND_WHERE] },
+    where: { orderItemId, ...HOLDING_REFUND_WHERE },
   });
   return open > 0;
 }
@@ -211,6 +221,10 @@ export async function endRunWork(tx: Tx, projectInstanceIds: string[], now = new
   await tx.projectReview.updateMany({
     where: { ...run, status: { in: OPEN_REVIEW_STATUSES } },
     data: { status: "CANCELLED" },
+  });
+  await tx.projectInstance.updateMany({
+    where: { id: { in: projectInstanceIds }, finalMarkingDueAt: { not: null } },
+    data: { finalMarkingDueAt: null },
   });
   await tx.liveSession.updateMany({
     where: { ...run, status: "SCHEDULED" },

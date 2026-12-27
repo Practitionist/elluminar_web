@@ -218,6 +218,9 @@ export default async function MentorInstancePage({
               </CardTitle>
             </CardHeader>
             <CardContent className="space-y-4">
+              {review.turnaroundTargetAt ? (
+                <p className="text-sm">Please review it by {formatIstDate(review.turnaroundTargetAt)}.</p>
+              ) : null}
               <SubmittedWork submission={submission} files={fileLinks.get(submission.id) ?? []} />
               {!plan.canReview(milestone.id) ? (
                 <p className="text-sm">
@@ -315,6 +318,9 @@ export default async function MentorInstancePage({
             <CardTitle className="text-base">Final marking</CardTitle>
           </CardHeader>
           <CardContent className="space-y-3">
+            {instance.finalMarkingDueAt ? (
+              <p className="text-sm">Please give it by {formatIstDate(instance.finalMarkingDueAt)}.</p>
+            ) : null}
             {appeal ? (
               <p className="text-sm">
                 The student appealed an earlier marking. Mark the work as it is, from the start: you
@@ -328,7 +334,7 @@ export default async function MentorInstancePage({
               <p className="text-sm">
                 Not finished yet: {stepsLeft.join(", ")}. A PASS needs every step you review approved
                 or handed in for the final marking. A FAIL needs every step finished, or a due date
-                that has passed.
+                that has passed. Neither can be given while a review is waiting.
               </p>
             ) : (
               <p className="text-sm">Every step is done, so you can give the final marking.</p>

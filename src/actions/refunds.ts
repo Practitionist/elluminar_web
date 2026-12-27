@@ -21,6 +21,7 @@ import {
   settleByProviderRefund,
 } from "@/lib/commerce/refunds";
 import { db } from "@/lib/db";
+import { resumeAfterRefund } from "@/lib/learning/due-dates";
 import {
   hasOpenRefund,
   lockRun,
@@ -205,16 +206,33 @@ export const decideRefund = adminActionClient
     const decided = { decidedById: ctx.session.user.id, decidedAt: new Date() };
 
     if (parsedInput.decision === "REJECTED") {
-      const rejected = await db.refund.updateMany({
-        // A payment held by fulfilment bought nothing, so rejecting it would keep money for nothing.
-        where: {
-          id: parsedInput.refundId,
-          status: "REQUESTED",
-          ...REFUND_OF_APPLIED_PAYMENT,
-        },
-        data: { status: "REJECTED", ...decided, note: parsedInput.note },
+      const rejected = await db.$transaction(async (tx) => {
+        const asked = await tx.refund.findUnique({
+          where: { id: parsedInput.refundId },
+          select: {
+            createdAt: true,
+            orderItem: { select: { projectInstances: { select: { id: true } } } },
+          },
+        });
+        const run = asked?.orderItem?.projectInstances[0];
+        if (run) await lockRun(tx, run.id);
+        const { count } = await tx.refund.updateMany({
+          // A payment held by fulfilment bought nothing, so rejecting it would keep money for nothing.
+          where: {
+            id: parsedInput.refundId,
+            status: "REQUESTED",
+            ...REFUND_OF_APPLIED_PAYMENT,
+          },
+          data: { status: "REJECTED", ...decided, note: parsedInput.note },
+        });
+        if (count !== 1) return null;
+        if (asked && run) {
+          const actor = { userId: ctx.session.user.id, kind: "ADMIN" as const };
+          await resumeAfterRefund(tx, run.id, asked.createdAt, actor, decided.decidedAt);
+        }
+        return { projectInstanceId: run?.id };
       });
-      if (rejected.count !== 1) {
+      if (!rejected) {
         const held = await db.refund.count({
           where: { id: parsedInput.refundId, status: "REQUESTED" },
         });
@@ -226,6 +244,7 @@ export const decideRefund = adminActionClient
       }
       Sentry.logger.info("refund decided", { refundId: parsedInput.refundId, status: "REJECTED" });
       revalidatePath("/admin/refunds");
+      if (rejected.projectInstanceId) revalidatePath(`/learn/projects/${rejected.projectInstanceId}`);
       return { ok: true, status: "rejected" as const };
     }
 

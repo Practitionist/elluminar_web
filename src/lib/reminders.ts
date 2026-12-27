@@ -4,13 +4,15 @@ import { env } from "@/env";
 import type { OutboxEmail } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
 import { queueEmails, sendDueEmails, type NewOutboxEmail } from "@/lib/email/outbox";
-import { formatIstDateTime } from "@/lib/ist";
+import { formatIstDate, formatIstDateTime, istDay, istDayStart } from "@/lib/ist";
+import { mentorNotice, studentNotice } from "@/lib/learning/due-date-reminders";
+import { dayFromToday, loadOwedReviews, loadRunsWithWorkLeft } from "@/lib/learning/due-dates";
 import { accessGrantingEnrollmentWhere } from "@/lib/learning/enrollment";
 import { STARTED_RUN_STATUSES } from "@/lib/learning/project-runs";
 import { createRunReporter } from "@/lib/observability/throttled-capture";
 
 /**
- * Reminder emails. To add one, write a function like the two below and list it in `REMINDERS`. It
+ * Reminder emails. To add one, write a function like the ones below and list it in `REMINDERS`. It
  * returns every reminder that should be out at `now`, each with:
  *  - its key: `aboutId` (what it is about), `aboutAt` (the time it announces) and `userId`. The same
  *    key is sent once; a new time is a new key;
@@ -141,9 +143,78 @@ const kickoff: FindReminders = async (now, only) => {
   });
 };
 
+/**
+ * Email about a due date belongs to a day in India that begins at 9 in the morning, and can be sent until 9 the next
+ * day. So what the day's share of email left over goes out after the share is renewed, at 5:30.
+ */
+const MORNING = 9;
+
+/** The day `now` belongs to, and when its email can be sent. */
+function mailDay(now: Date) {
+  const at = before(now, MORNING * 60 * MINUTE);
+  return {
+    at,
+    window: {
+      dueAt: istDayStart(istDay(at), MORNING),
+      usefulUntil: istDayStart(istDay(at) + 1, MORNING),
+    },
+  };
+}
+
+/** A project's due date, to its student: the day before it, or the day after when work is still missing. */
+const projectDue =
+  (when: "tomorrow" | "past"): FindReminders =>
+  async (now, only) => {
+    const { at, window } = mailDay(now);
+    const runs = await loadRunsWithWorkLeft(now, {
+      due: dayFromToday(at, when === "tomorrow" ? 1 : -1),
+      projectInstanceId: only?.aboutId,
+    });
+    return runs
+      .filter(({ user }) => !user.erasedAt && !user.banned && (!only || user.id === only.userId))
+      .map((run) => {
+        const { body } = studentNotice(run, when);
+        const day = formatIstDate(run.dueAt);
+        return {
+          aboutId: run.id,
+          aboutAt: run.dueAt,
+          userId: run.user.id,
+          ...window,
+          subject: `${when === "past" ? "Was due on" : "Due on"} ${day}: ${run.project.title}`,
+          text: `${body}\n\nOpen the project: ${env.NEXT_PUBLIC_APP_URL}/learn/projects/${run.id}`,
+        };
+      });
+  };
+
+/** A review or a final marking due tomorrow, to the mentor who owes it. */
+const reviewDue: FindReminders = async (now, only) => {
+  const { at, window } = mailDay(now);
+  const owed = await loadOwedReviews(now, {
+    due: dayFromToday(at, 1),
+    mentorUserId: only?.userId,
+    projectInstanceId: only?.aboutId,
+  });
+  return owed
+    .filter(({ mentor }) => !mentor.erasedAt && !mentor.banned)
+    .map((review) => {
+      const { body } = mentorNotice(review);
+      return {
+        aboutId: review.projectInstanceId,
+        aboutAt: review.dueAt,
+        userId: review.mentor.id,
+        ...window,
+        subject: `Review due on ${formatIstDate(review.dueAt)}: ${review.title}`,
+        text: `${body}\n\nOpen the project: ${env.NEXT_PUBLIC_APP_URL}/mentor/instances/${review.projectInstanceId}`,
+      };
+    });
+};
+
 const REMINDERS = new Map<string, FindReminders>([
   ["live-class", liveClass],
   ["kickoff", kickoff],
+  ["project-due", projectDue("tomorrow")],
+  ["project-past-due", projectDue("past")],
+  ["review-due", reviewDue],
 ]);
 
 /** Puts the reminders that are due in the outbox, then sends what waits there. */

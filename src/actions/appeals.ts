@@ -5,6 +5,7 @@ import { z } from "zod";
 
 import { writeAudit } from "@/lib/audit";
 import { db } from "@/lib/db";
+import { formatIstDate } from "@/lib/ist";
 import {
   APPEAL_DECIDED,
   APPEAL_REQUESTED,
@@ -13,6 +14,7 @@ import {
   neverHandedIn,
   neverHandedInMessage,
 } from "@/lib/learning/appeals";
+import { reviewDueAt } from "@/lib/learning/due-dates";
 import {
   createPrimaryAssignment,
   FEES_STAY,
@@ -203,6 +205,7 @@ export const decideAppeal = adminActionClient
           extraReviews: run.extraReviews + 1,
           completedAt: null,
           finalScoreBps: null,
+          finalMarkingDueAt: reviewDueAt(now),
         },
       });
       if (reopened.count !== 1) {
@@ -244,7 +247,7 @@ export const decideAppeal = adminActionClient
             userId: mentor.profile.userId,
             category: "MENTOR",
             title: "A project to mark after an appeal",
-            body: `Give “${run.project.title}” a new final marking. The student can't change the work meanwhile.`,
+            body: `Give “${run.project.title}” a new final marking. The student can't change the work meanwhile. Please give it by ${formatIstDate(reviewDueAt(now))}.`,
             actionUrl: `/mentor/instances/${run.id}`,
           },
           ...former

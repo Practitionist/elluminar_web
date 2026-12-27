@@ -16,7 +16,18 @@ import {
 } from "@/components/ui/table";
 import { requirePlatformAdmin } from "@/lib/auth/session";
 import { db } from "@/lib/db";
-import { formatIstDate, formatIstDateTime } from "@/lib/ist";
+import { formatIstDate, formatIstDateTime, istDay, istDayStart } from "@/lib/ist";
+import { daysText } from "@/lib/learning/due-date-reminders";
+import {
+  CHANGE_MENTOR_AFTER_DAYS,
+  countOwedReviews,
+  countRunsWithWorkLeft,
+  loadOwedReviews,
+  loadRunsWithWorkLeft,
+  mentorShouldChange,
+  REVIEW_DUE_DAYS,
+  reviewDaysLate,
+} from "@/lib/learning/due-dates";
 import { freeCallLeft, kickoffMoveBlocker, refundHeldKickoff } from "@/lib/learning/kickoff";
 import { kickoffState } from "@/lib/learning/kickoff-call";
 import { ACTIVE_ASSIGNMENT_WHERE, mentorBlocker } from "@/lib/learning/mentor-assignments";
@@ -33,6 +44,7 @@ import { reviewPlan, runReviewSelect, stepsOutOfReviews } from "@/lib/learning/r
 import { currentVerdictWhere } from "@/lib/learning/verdict";
 import { KICKOFF_OUTCOMES } from "@/lib/validation/mentor";
 
+import { AddTimeForm } from "./add-time-form";
 import { AppealDecision } from "./appeal-decision";
 import { AssignMentorDialog } from "./assign-mentor-dialog";
 import {
@@ -52,9 +64,13 @@ const STATUS_TONE: Record<string, PillTone> = {
   DEFENSE_PENDING: "distinction",
 };
 
+const LATE_ROW =
+  "border-border flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3 text-sm";
 const HEAD = "text-xs font-bold uppercase text-muted-foreground";
 
 const FAILED_PER_PAGE = 20;
+/** How many late reviews, and how many late projects, are listed at the top. */
+const LATE_SHOWN = 20;
 
 export default async function AdminProjectsPage({
   searchParams,
@@ -65,7 +81,8 @@ export default async function AdminProjectsPage({
   const asked = Number((await searchParams).failedPage);
   const failedPage = Number.isInteger(asked) && asked > 1 && asked <= 10_000 ? asked : 1;
   const now = new Date();
-  const [runs, failedRows, mentors, appeals] = await Promise.all([
+  const beforeToday = { due: { lt: istDayStart(istDay(now)) } };
+  const [runs, failedRows, mentors, appeals, lateReviews, lateProjects, reviewsLate, projectsLate] = await Promise.all([
     db.projectInstance.findMany({
       where: { status: { in: UNFINISHED_RUN_STATUSES } },
       orderBy: { createdAt: "asc" },
@@ -164,6 +181,10 @@ export default async function AdminProjectsPage({
         },
       },
     }),
+    loadOwedReviews(now, beforeToday, LATE_SHOWN),
+    loadRunsWithWorkLeft(now, beforeToday, LATE_SHOWN),
+    countOwedReviews(now, beforeToday),
+    countRunsWithWorkLeft(now, beforeToday),
   ]);
 
   const mentorLabel = (m: (typeof mentors)[number]) =>
@@ -195,6 +216,14 @@ export default async function AdminProjectsPage({
       // With a mentor, and not over yet. Without a time it can already have its link.
       kickoffAhead: current !== undefined && kickoffState(run, now) !== "over",
       kickoffPassed: run.status !== "PENDING_KICKOFF" && !isBeforeCall(run, now),
+      kickoffChoice:
+        !isBeforeCall(run, now) && !mentorMissedKickoff(run)
+          ? freeCallLeft(run)
+            ? ("ahead" as const)
+            : ("held" as const)
+          : !run.mentorKickoffAt || run.mentorKickoffAt > now
+            ? ("ahead" as const)
+            : ("missed" as const),
       paid: (run.orderItem?.totalMinor ?? 0n) > 0n,
       markedAgain: beingMarkedAgain.has(run.id),
       // Work under appeal is marked as it is, so no step waits for a review.
@@ -221,6 +250,7 @@ export default async function AdminProjectsPage({
   });
   rows.sort((a, b) => a.order - b.order || a.waitingFrom.getTime() - b.waitingFrom.getTime());
   const vacancies = rows.filter((r) => r.since).length;
+  const rowOf = new Map(rows.map((row) => [row.run.id, row]));
 
   return (
     <div className="space-y-6">
@@ -284,6 +314,92 @@ export default async function AdminProjectsPage({
           </div>
         </section>
       ) : null}
+      {lateReviews.length > 0 ? (
+        <section>
+          <h2 className="text-base font-extrabold">Late reviews: {reviewsLate}</h2>
+          <p className="text-muted-foreground mt-1 text-sm">
+            Not given within {REVIEW_DUE_DAYS} days, the longest wait first. From day{" "}
+            {CHANGE_MENTOR_AFTER_DAYS} on, change the mentor.
+          </p>
+          <div className="mt-3 space-y-2">
+            {lateReviews.map((late) => {
+              const row = rowOf.get(late.projectInstanceId);
+              return (
+                <div key={late.projectInstanceId} className={LATE_ROW}>
+                  <div>
+                    <div className="font-medium">{late.title}</div>
+                    <div className="text-muted-foreground text-xs">
+                      {late.what} by {late.mentor.name} for {late.student.name} · was due{" "}
+                      {formatIstDate(late.dueAt)}
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Pill tone="destructive">{daysText(reviewDaysLate(late.dueAt, now))} late</Pill>
+                    {mentorShouldChange(late.dueAt, now) ? (
+                      <Pill tone="destructive">change the mentor</Pill>
+                    ) : null}
+                    {row ? (
+                      <ReplaceMentorDialog
+                        projectInstanceId={late.projectInstanceId}
+                        mentors={row.mentorOptions}
+                        vacant={false}
+                        kickoff={row.kickoffChoice}
+                      />
+                    ) : null}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+          <MoreBelow count={reviewsLate - lateReviews.length} />
+        </section>
+      ) : null}
+      {lateProjects.length > 0 ? (
+        <section>
+          <h2 className="text-base font-extrabold">
+            Projects past their due date: {projectsLate}
+          </h2>
+          <p className="text-muted-foreground mt-1 text-sm">
+            The student still has work to hand in. The mentor may mark it as it is, or you can add time.
+          </p>
+          <div className="mt-3 space-y-2">
+            {lateProjects.map((late) => {
+              const row = rowOf.get(late.id);
+              return (
+                <div key={late.id} className={LATE_ROW}>
+                  <div>
+                    <div className="font-medium">{late.project.title}</div>
+                    <div className="text-muted-foreground text-xs">
+                      {late.user.name} · mentor {row?.current?.mentorProfile.user.name ?? "—"} · was due{" "}
+                      {formatIstDate(late.dueAt)} ·{" "}
+                      {late.dueDateExtendedAt ? "extension used" : "extension not used"}
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Pill tone="destructive">
+                      {daysText(istDay(now) - istDay(late.dueAt))} late
+                    </Pill>
+                    <AddTimeForm
+                      key={late.dueAt.getTime()}
+                      projectInstanceId={late.id}
+                      dueAt={late.dueAt}
+                    />
+                    {row ? (
+                      <ReplaceMentorDialog
+                        projectInstanceId={late.id}
+                        mentors={row.mentorOptions}
+                        vacant={false}
+                        kickoff={row.kickoffChoice}
+                      />
+                    ) : null}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+          <MoreBelow count={projectsLate - lateProjects.length} />
+        </section>
+      ) : null}
       {rows.length === 0 ? (
         <p className="text-muted-foreground text-sm">No projects waiting or in progress.</p>
       ) : (
@@ -301,7 +417,7 @@ export default async function AdminProjectsPage({
               </TableRow>
             </TableHeader>
             <TableBody>
-              {rows.map(({ run, since, current, hasLink, kickoffAhead, kickoffPassed, paid, markedAgain, outOfReviews, mentorOptions }) => (
+              {rows.map(({ run, since, current, hasLink, kickoffAhead, kickoffPassed, kickoffChoice, paid, markedAgain, outOfReviews, mentorOptions }) => (
                 <TableRow key={run.id} className="border-border border-t">
                   <TableCell>
                     <div className="font-medium">{run.project.title}</div>
@@ -327,6 +443,7 @@ export default async function AdminProjectsPage({
                         {run.mentorKickoffAt
                           ? `Kickoff ${formatIstDateTime(run.mentorKickoffAt)}`
                           : "Kickoff not scheduled"}
+                        {run.dueAt ? ` · due ${formatIstDate(run.dueAt)}` : null}
                         {run.kickoffOutcome ? ` · ${KICKOFF_OUTCOMES[run.kickoffOutcome]}` : null}
                       </div>
                     ) : null}
@@ -395,15 +512,7 @@ export default async function AdminProjectsPage({
                           projectInstanceId={run.id}
                           mentors={mentorOptions}
                           vacant={since !== null}
-                          kickoff={
-                            !isBeforeCall(run, now) && !mentorMissedKickoff(run)
-                              ? freeCallLeft(run)
-                                ? "ahead"
-                                : "held"
-                              : !run.mentorKickoffAt || run.mentorKickoffAt > now
-                                ? "ahead"
-                                : "missed"
-                          }
+                          kickoff={kickoffChoice}
                         />
                         {kickoffMoveBlocker(
                           run,
@@ -422,6 +531,20 @@ export default async function AdminProjectsPage({
                             scheduled={run.mentorKickoffAt !== null && run.mentorKickoffAt > now}
                             canCancel
                           />
+                        ) : null}
+                        {run.dueAt && kickoffPassed && !since ? (
+                          <details className="text-left">
+                            <summary className="cursor-pointer text-sm font-semibold">
+                              Give the student more time
+                            </summary>
+                            <div className="mt-2">
+                              <AddTimeForm
+                                key={run.dueAt.getTime()}
+                                projectInstanceId={run.id}
+                                dueAt={run.dueAt}
+                              />
+                            </div>
+                          </details>
                         ) : null}
                         {kickoffAhead ? (
                           <KickoffLinkDialog projectInstanceId={run.id} hasLink={hasLink} />
@@ -514,7 +637,12 @@ export default async function AdminProjectsPage({
   );
 }
 
-function daysLabel(ms: number) {
-  const days = Math.floor(ms / DAY_MS);
-  return days === 1 ? "1 day" : `${days} days`;
+const daysLabel = (ms: number) => daysText(Math.floor(ms / DAY_MS));
+
+function MoreBelow({ count }: { count: number }) {
+  return count > 0 ? (
+    <p className="text-muted-foreground mt-2 text-sm">
+      {count} more. They move up here as these are settled.
+    </p>
+  ) : null;
 }

@@ -11,6 +11,7 @@ import { ledgerKeys, splitSale } from "@/lib/commerce/ledger-recipes";
 import { halfRefundMinor } from "@/lib/commerce/project-refund";
 import { itemLine, restateOrder, reverseOrderItem } from "@/lib/commerce/sale-reversal";
 import { db } from "@/lib/db";
+import { giveLateDaysBeforeRefund, resumeAfterRefund } from "@/lib/learning/due-dates";
 import {
   isBeforeKickoff,
   lockRun,
@@ -601,6 +602,10 @@ export async function closeFailedRefund(
         });
       }
     }
+    if (runId) {
+      const actor = { userId: staffUserId, kind: "ADMIN" as const };
+      await resumeAfterRefund(tx, runId, refund.createdAt, actor, now);
+    }
     await writeAudit(tx, {
       actorUserId: staffUserId,
       actorKind: "ADMIN",
@@ -663,7 +668,7 @@ async function finalizeInTx(
 
   const refund = await tx.refund.findUniqueOrThrow({
     where: { id: refundId },
-    include: { orderItem: { include: { order: true } } },
+    include: { orderItem: { include: { order: true, projectInstances: { select: { id: true } } } } },
   });
   const item = refund.orderItem;
   if (!item) return { finalized: true, instanceUntouched: false };
@@ -677,6 +682,15 @@ async function finalizeInTx(
     throw new Error(`refund ${refund.id} is neither the whole order item nor half of a project`);
   }
   const { returned } = splitSale(item, refund.amountMinor);
+  const runId = item.projectInstances[0]?.id;
+  // Staff approved it, so there is someone to put on record.
+  if (runId && refund.decidedById) {
+    // The item before the run, the order in which everyone takes them.
+    await tx.$queryRaw`SELECT "id" FROM "order_items" WHERE "id" = ${item.id}::uuid FOR NO KEY UPDATE`;
+    await lockRun(tx, runId);
+    const actor = { userId: refund.decidedById, kind: "ADMIN" as const };
+    await giveLateDaysBeforeRefund(tx, runId, refund.createdAt, actor);
+  }
   // Approval checked under the run's lock that it was unfinished, and nobody can decide it while the
   // refund is open.
   const reversed = await reverseOrderItem(tx, item, returned, {

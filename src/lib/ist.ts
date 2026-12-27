@@ -17,6 +17,15 @@ export const formatIstDate = (
 export const formatIstDateTime = (at: Date) =>
   `${at.toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short", timeZone: TIME_ZONE })} IST`;
 
+const DAY_MS = 86_400_000;
+const OFFSET_MS = 5.5 * 3_600_000;
+
+/** The number of the Indian calendar day `at` falls on. Two of them subtract to whole days. */
+export const istDay = (at: Date) => Math.floor((at.getTime() + OFFSET_MS) / DAY_MS);
+/** The moment that Indian day begins, or `hour` o'clock on it. */
+export const istDayStart = (day: number, hour = 0) =>
+  new Date(day * DAY_MS - OFFSET_MS + hour * 3_600_000);
+
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const DATE_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$/;
 const atIst = (value: string, shape: RegExp, time = "") =>
