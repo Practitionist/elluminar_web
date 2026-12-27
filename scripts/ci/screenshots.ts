@@ -14,6 +14,7 @@ import { join } from "node:path";
 import { chromium, type Browser, type BrowserContext } from "@playwright/test";
 import { Client } from "pg";
 
+import { blockWords } from "../../src/lib/auth/block-reasons";
 import { renderEmail, type EmailContent } from "../../src/lib/email/layout";
 import { totpFor } from "./totp";
 
@@ -247,6 +248,17 @@ async function prepareHiddenPortfolios() {
       [randomUUID(), userId, slug, headline, reworked, ADMIN],
     );
   }
+}
+
+const BLOCKED = "blocked@demo.test";
+
+/** An invented person whose account staff blocked. */
+async function prepareBlockedAccount() {
+  await db.query(
+    `insert into users (id, name, email, email_verified, adult_confirmed_at, banned, ban_reason, updated_at)
+     values ($1, 'Kiran Example', $2, true, now(), true, $3, now())`,
+    [randomUUID(), BLOCKED, blockWords("SHARING", "Five people used this invented account in one week.")],
+  );
 }
 
 /** An invented person with two passed projects, a finished course, and a public page that shows them. */
@@ -1080,6 +1092,16 @@ async function buildTargets() {
   for (const [name, q] of [["portfolios", ""], ["portfolio-online", "asha-example"], ["portfolio-changed", "ravi-example"]]) {
     add({ area: "admin", name, route: "/admin/portfolios", path: `/admin/portfolios${q ? `?q=${q}` : ""}`, email: ADMIN, mobile: !q });
   }
+  for (const [name, q] of [["accounts", ""], ["account-to-block", LEARNER], ["account-blocked", BLOCKED]] as const) {
+    add({
+      area: "admin",
+      name,
+      route: "/admin/accounts",
+      path: `/admin/accounts${q ? `?q=${encodeURIComponent(q)}` : ""}`,
+      email: ADMIN,
+      mobile: q === LEARNER,
+    });
+  }
   const proforma = await one(
     "proforma",
     `select id, license_id as "contractId" from proformas where cancelled_at is null limit 1`,
@@ -1416,6 +1438,7 @@ async function main() {
   await prepareReviews();
   await prepareInterests();
   await preparePortfolio();
+  await prepareBlockedAccount();
   await prepareNumbers();
   await buildTargets();
 
