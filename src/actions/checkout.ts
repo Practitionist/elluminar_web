@@ -26,12 +26,15 @@ import {
   resolveItemPricing,
   type CartPricing,
 } from "@/lib/commerce/pricing";
+import { REFUND_RULE_VERSION } from "@/lib/commerce/refund-rule";
 import {
   couponCapReached,
   hasOpenCohortOrder,
   hasOpenCouponOrder,
+  lockBuyer,
   lockCohortSeats,
   lockCouponUsage,
+  offSaleItemWhere,
   outdatedOpenOrders,
   releaseUnpaidOrder,
 } from "@/lib/commerce/reservations";
@@ -49,6 +52,8 @@ const ORDER_HOLD_MS = 30 * 60_000;
 /** An unpaid order with less time than this left is not handed back to the buyer. */
 const REUSE_MIN_LEFT_MS = 5 * 60_000;
 
+const CHECKOUT_OVER = "This checkout has ended. Check your cart and try again.";
+
 /**
  * Creates an Order (full snapshot) from the active cart, or from one free course or
  * cohort (`freeItem`), at the prices in the database. With something to pay it stays
@@ -64,6 +69,8 @@ export const createCheckout = authActionClient
       freeItem: z
         .union([z.strictObject({ courseId: z.uuid() }), z.strictObject({ cohortId: z.uuid() })])
         .optional(),
+      /** Made by the cart page for one visit to the pay button. The same key never makes a second order. */
+      requestKey: z.uuid().optional(),
       billingName: z.string().max(120).optional(),
       billingPhone: z.string().max(20).optional(),
       /** The buyer's state is the GST place of supply. A tax invoice needs it; a plain one does not. */
@@ -74,8 +81,20 @@ export const createCheckout = authActionClient
   .action(async ({ parsedInput, ctx }) => {
     const provider = getPaymentProvider();
     const mode = provider.mode();
-    const { freeItem } = parsedInput;
+    const { freeItem, requestKey } = parsedInput;
     const quoteFor = { userId: ctx.session.user.id, couponCode: parsedInput.couponCode };
+
+    // Asked before the cart, which is empty once its order is paid.
+    const paidOrder =
+      requestKey &&
+      (await db.order.findFirst({
+        where: { userId: ctx.session.user.id, requestKey, paidAt: { not: null } },
+        select: { id: true, totalMinor: true },
+      }));
+    if (paidOrder) {
+      if (paidOrder.totalMinor === 0n) return { status: "enrolled" as const, orderId: paidOrder.id };
+      throw new ActionError("You have already paid for this. You'll find it under your orders.");
+    }
 
     let cartId: string | null = null;
     let pricing: CartPricing;
@@ -123,41 +142,40 @@ export const createCheckout = authActionClient
 
     const user = await db.user.findUniqueOrThrow({ where: { id: ctx.session.user.id } });
 
-    // Paying again after closing the payment window returns to the same order: a second one would be
-    // refused, because the first still holds the coupon or the seat.
-    const holdsSomething =
-      pricing.coupon !== null || pricing.lines.some((l) => l.cohortId);
-    const reusable = holdsSomething && !free
-      ? await db.order.findFirst({
-          where: {
-            userId: user.id,
-            status: "PENDING_PAYMENT",
-            expiresAt: { gt: new Date(Date.now() + REUSE_MIN_LEFT_MS) },
-            couponId: pricing.coupon?.id ?? null,
-            totalMinor: pricing.totalMinor,
-            // Tax is inside the total, so the total alone would hide a change of the GST setting.
-            taxMinor: pricing.taxMinor,
-            payments: { some: { status: "CREATED", mode, providerOrderRef: { not: null } } },
-          },
-          orderBy: { createdAt: "desc" },
-          include: { items: true, payments: { where: { status: "CREATED", mode } } },
-        })
-      : null;
-    if (reusable?.payments[0]?.providerOrderRef && sameLines(reusable.items, pricing.lines)) {
-      return {
-        status: "payment" as const,
-        orderId: reusable.id,
-        checkout: provider.checkoutPayload({
-          providerOrderRef: reusable.payments[0].providerOrderRef,
-          amountMinor: reusable.totalMinor,
-          currency: reusable.currency,
-          buyer: { email: user.email, name: user.name, phone: user.phone },
-        }),
-      };
-    }
+    const buyer = { email: user.email, name: user.name, phone: user.phone };
+    const holdsSomething = pricing.coupon !== null || pricing.lines.some((l) => l.cohortId);
 
-    // An open order of an older project version, or of something taken off sale, would keep the coupon or the seat for up to 30 minutes. It is
-    // released with the new order, unless the buyer has started to pay it or the provider does not say.
+    /**
+     * The buyer's unpaid order for exactly this purchase. Paying again after closing the payment window returns to it,
+     * and so do a second click and another tab: two of them could both be paid. Read it under the buyer's lock.
+     */
+    const openOrder = async (tx: Prisma.TransactionClient) => {
+      const orders = await tx.order.findMany({
+        where: {
+          userId: user.id,
+          status: "PENDING_PAYMENT",
+          // One that holds a seat or a coupon needs time left to pay it. Any other is honoured late anyway.
+          expiresAt: { gt: new Date(Date.now() + (holdsSomething ? REUSE_MIN_LEFT_MS : 0)) },
+          couponId: pricing.coupon?.id ?? null,
+          totalMinor: pricing.totalMinor,
+          // Tax is inside the total, so the total alone would hide a change of the GST setting.
+          taxMinor: pricing.taxMinor,
+          payments: { some: { status: "CREATED", mode } },
+          // Its money would only be sent back (`holdForRefund`).
+          items: { none: offSaleItemWhere },
+        },
+        orderBy: { createdAt: "desc" },
+        include: { items: true, payments: { where: { status: "CREATED", mode } } },
+      });
+      const same = orders.filter((o) => sameLines(o.items, pricing.lines));
+      const own = requestKey && (await keyIsUsed(tx)) ? same.filter((o) => o.requestKey === requestKey) : same;
+      return own[0] ?? null;
+    };
+    const keyIsUsed = async (tx: Prisma.TransactionClient) =>
+      requestKey !== undefined && (await tx.order.count({ where: { userId: user.id, requestKey } })) > 0;
+
+    // An open order of an older project version, or of something taken off sale, would keep the coupon or the seat for up
+    // to 30 minutes. It is released with the new order, unless the buyer has started to pay it or the provider does not say.
     const toRelease: string[] = [];
     if (holdsSomething && !free) {
       const outdated = await outdatedOpenOrders(db, user.id, {
@@ -183,6 +201,8 @@ export const createCheckout = authActionClient
       stateCode: parsedInput.billingStateCode,
     });
     const placeOrder = async (tx: Prisma.TransactionClient) => {
+      // Its order expired, or the cart, a price or the coupon is another now.
+      if (await keyIsUsed(tx)) throw new ActionError(CHECKOUT_OVER);
       if (pricing.coupon) {
         const reached = couponCapReached(await lockCouponUsage(tx, pricing.coupon.id, user.id));
         if (reached === "user" || (await hasOpenCouponOrder(tx, pricing.coupon.id, user.id))) {
@@ -220,6 +240,7 @@ export const createCheckout = authActionClient
       const order = await tx.order.create({
         data: {
           userId: user.id,
+          requestKey,
           status: "PENDING_PAYMENT",
           currency: "INR",
           subtotalMinor: pricing.subtotalMinor,
@@ -268,6 +289,7 @@ export const createCheckout = authActionClient
             platformFeeMinor,
             sellerEarningsMinor,
             refundWindowDays: line.refundWindowDays,
+            refundRuleVersion: REFUND_RULE_VERSION,
             mentorLevel: line.mentorLevel ?? null,
             projectVersionId: line.projectVersionId,
           },
@@ -333,8 +355,18 @@ export const createCheckout = authActionClient
       return { status: "enrolled" as const, orderId };
     }
 
-    const { order, paymentId } = await db.$transaction(async (tx) => {
-      // Orders come before coupons and cohorts in the lock order.
+    const { order, payment } = await db.$transaction(async (tx) => {
+      // The buyer's lock comes first, then orders, coupons and cohorts.
+      await lockBuyer(tx, user.id);
+      // Staff can have taken something off sale since the cart was priced.
+      const onSale = await tx.product.count({
+        where: { id: { in: pricing.lines.map((l) => l.productId) }, status: "PUBLISHED" },
+      });
+      if (onSale !== new Set(pricing.lines.map((l) => l.productId)).size) {
+        throw new ActionError(CART_CHANGED);
+      }
+      const open = await openOrder(tx);
+      if (open) return { order: open, payment: open.payments[0]! };
       for (const orderId of toRelease) await releaseUnpaidOrder(tx, orderId, user.id);
       const order = await placeOrder(tx);
       // The single Payment row for this checkout, created with the order so an
@@ -350,25 +382,42 @@ export const createCheckout = authActionClient
           status: "CREATED",
         },
       });
-      return { order, paymentId: payment.id };
+      return { order, payment };
     });
 
-    const checkout = await provider.createCheckout({
+    // Missing on a new order, and on one whose first call to the provider is still running or failed.
+    let { providerOrderRef } = payment;
+    if (!providerOrderRef) {
+      const created = await provider.createCheckout({
+        orderId: order.id,
+        amountMinor: order.totalMinor,
+        currency: order.currency,
+        buyer,
+        notes: { orderId: order.id, userId: user.id },
+      });
+      // Of two calls for one order the first reference stays, and both answers name it: the other is never shown, so
+      // it can't be paid.
+      await db.payment.updateMany({
+        where: { id: payment.id, providerOrderRef: null },
+        data: { providerOrderRef: created.providerOrderRef },
+      });
+      ({ providerOrderRef } = await db.payment.findUniqueOrThrow({
+        where: { id: payment.id },
+        select: { providerOrderRef: true },
+      }));
+      Sentry.logger.info("checkout created", { orderId: order.id, provider: provider.kind });
+    }
+
+    return {
+      status: "payment" as const,
       orderId: order.id,
-      amountMinor: pricing.totalMinor,
-      currency: "INR",
-      buyer: { email: user.email, name: user.name, phone: user.phone },
-      notes: { orderId: order.id, userId: user.id },
-    });
-
-    await db.payment.update({
-      where: { id: paymentId },
-      data: { providerOrderRef: checkout.providerOrderRef },
-    });
-
-    Sentry.logger.info("checkout created", { orderId: order.id, provider: provider.kind });
-
-    return { status: "payment" as const, orderId: order.id, checkout: checkout.clientPayload };
+      checkout: provider.checkoutPayload({
+        providerOrderRef: providerOrderRef!,
+        amountMinor: order.totalMinor,
+        currency: order.currency,
+        buyer,
+      }),
+    };
   });
 
 /** The free order this cart has already become, or null. It has to be the purchase asked for now. */

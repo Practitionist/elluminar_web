@@ -1,8 +1,9 @@
 import Link from "next/link";
 
-import { Pill } from "@/components/shared";
+import { PayoutList, Pill } from "@/components/shared";
 import { requireUser } from "@/lib/auth/session";
 import { ledgerAccountBalances } from "@/lib/commerce/ledger";
+import { payeePayouts } from "@/lib/commerce/payout-lines";
 import { hasConsent } from "@/lib/consent";
 import { MENTOR_NAME_NOTICE } from "@/lib/consent/notices";
 import { db } from "@/lib/db";
@@ -34,7 +35,7 @@ export default async function MentorDashboardPage() {
           },
         },
       },
-      ledgerAccounts: true,
+      ledgerAccounts: { include: { payouts: payeePayouts } },
     },
   });
 
@@ -188,6 +189,16 @@ export default async function MentorDashboardPage() {
           </div>
         )}
       </section>
+
+      {earningsAccount && earningsAccount.payouts.length > 0 ? (
+        <section>
+          <h2 className="text-base font-extrabold">Payouts</h2>
+          <p className="mb-3 mt-1 text-sm text-muted-foreground">
+            Open one to see the reviews it pays for.
+          </p>
+          <PayoutList payouts={earningsAccount.payouts} />
+        </section>
+      ) : null}
 
       <section className="rounded-2xl border border-border bg-card p-5 text-sm">
         <h2 className="text-base font-extrabold">Your name on credentials</h2>

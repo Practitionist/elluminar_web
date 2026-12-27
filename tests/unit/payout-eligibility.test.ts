@@ -1,44 +1,81 @@
 import { describe, expect, it } from "vitest";
 
-import { payoutPosition, SELLER_PAYOUT_WAIT_DAYS } from "@/lib/commerce/payout-eligibility";
+import {
+  nextPayout,
+  payoutPosition,
+  SELLER_PAYOUT_WAIT_DAYS,
+  type UnpaidEntry,
+} from "@/lib/commerce/payout-eligibility";
+import { entryInWords } from "@/lib/commerce/payout-lines";
 
-describe("what can be paid out of a balance", () => {
+let id = 0;
+const entry = (amountMinor: bigint, over: Partial<UnpaidEntry> = {}): UnpaidEntry => ({
+  id: `e${++id}`,
+  amountMinor,
+  waiting: false,
+  payoutId: null,
+  ...over,
+});
+const waiting = { waiting: true };
+
+describe("what can be paid out", () => {
   it("waits 45 days", () => expect(SELLER_PAYOUT_WAIT_DAYS).toBe(45));
 
-  it("is what is left after the sales that must wait", () => {
-    expect(payoutPosition(100n, 0n)).toEqual({
-      balanceMinor: 100n,
+  it("is every entry that need not wait, and exactly their sum", () => {
+    const ready = [entry(100n), entry(40n), entry(-30n)];
+    expect(nextPayout([...ready, entry(30n, waiting)])).toEqual({ lines: ready, amountMinor: 110n });
+    expect(payoutPosition([entry(100n), entry(30n, waiting)])).toEqual({
+      balanceMinor: 130n,
+      preparedMinor: 0n,
       eligibleMinor: 100n,
-      waitingMinor: 0n,
-      alreadySentMaxMinor: 100n,
+      waitingMinor: 30n,
     });
-    expect(payoutPosition(100n, 30n)).toMatchObject({ eligibleMinor: 70n, waitingMinor: 30n });
   });
 
-  it("is nothing when the waiting sales exceed it, because one of them was already paid out", () => {
-    expect(payoutPosition(50n, 80n)).toMatchObject({ eligibleMinor: 0n, waitingMinor: 50n });
-  });
-
-  it("is nothing while the seller owes the platform", () => {
-    expect(payoutPosition(-80n, 0n)).toEqual({
+  it("is nothing while more was given back than earned, and what waits is only what is really owed", () => {
+    expect(payoutPosition([entry(-80n)])).toEqual({
       balanceMinor: -80n,
+      preparedMinor: 0n,
       eligibleMinor: 0n,
       waitingMinor: 0n,
-      alreadySentMaxMinor: 0n,
+    });
+    expect(payoutPosition([entry(-80n), entry(100n, waiting)])).toMatchObject({
+      balanceMinor: 20n,
+      eligibleMinor: 0n,
+      waitingMinor: 20n,
     });
   });
 
-  it("lets a transfer already made be recorded up to the balance plus what was taken back since", () => {
-    const max = (...args: Parameters<typeof payoutPosition>) =>
-      payoutPosition(...args).alreadySentMaxMinor;
-    expect(max(100n, 100n)).toBe(100n);
-    // The only sale was reversed after the transfer.
-    expect(max(0n, 0n, 80n)).toBe(80n);
-    expect(max(30n, 0n, 80n)).toBe(110n);
-    // The transfer was recorded, so the seller owes it and nothing more can be recorded.
-    expect(max(-80n, 0n, 80n)).toBe(0n);
-    expect(max(-80n, 0n)).toBe(0n);
-    // A refund that failed gave back more than was taken since the last payout.
-    expect(max(50n, 0n, -20n)).toBe(50n);
+  it("leaves out what a prepared payout lists already", () => {
+    const listed = entry(100n, { payoutId: "p" });
+    const later = entry(-20n);
+    expect(nextPayout([listed, later])).toEqual({ lines: [later], amountMinor: -20n });
+    expect(payoutPosition([listed, later, entry(50n)])).toEqual({
+      balanceMinor: 130n,
+      preparedMinor: 100n,
+      eligibleMinor: 30n,
+      waitingMinor: 0n,
+    });
+  });
+});
+
+describe("the lines of a payout in words", () => {
+  const words = (over: Partial<Parameters<typeof entryInWords>[0]>) =>
+    entryInWords({ kind: "SALE", memo: null, refundId: null, orderItem: null, ...over });
+
+  it("say what was sold, given back or reviewed", () => {
+    const orderItem = { title: "Postgres" };
+    expect(words({ orderItem })).toEqual({ label: "Sale", detail: "Postgres" });
+    expect(words({ kind: "REFUND", memo: "Refund: Postgres", orderItem })).toEqual({
+      label: "Refund",
+      detail: "Postgres",
+    });
+    expect(words({ kind: "MENTOR_FEE", memo: "Mentor fee: Rate limiter" })).toEqual({
+      label: "Review fee",
+      detail: "Rate limiter",
+    });
+    expect(words({ kind: "ADJUSTMENT", refundId: "r", orderItem }).label).toBe(
+      "Refund did not go through",
+    );
   });
 });

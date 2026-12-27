@@ -122,6 +122,7 @@ describe("what points at a product", () => {
           productId: course.id,
           sellerOrganizationId: tenant.id,
           title: "Sold",
+          refundRuleVersion: 1,
           unitAmountMinor: 0n,
           totalMinor: 0n,
           ...data,

@@ -110,9 +110,30 @@ describe("a status and its date agree", () => {
   it("a paid payout has the date it was paid", async () => {
     const { tenant } = await createTenant();
     const account = await createLedgerAccount("EARNINGS_PAYABLE", { organizationId: tenant.id });
+    const revenue = await createLedgerAccount("PLATFORM_REVENUE");
+    await db.ledgerTransaction.create({
+      data: {
+        kind: "ADJUSTMENT",
+        idempotencyKey: "test:earned",
+        entries: {
+          create: [
+            { accountId: revenue.id, direction: "DEBIT", amountMinor: 1n },
+            { accountId: account.id, direction: "CREDIT", amountMinor: 1n },
+          ],
+        },
+      },
+    });
+    const earned = await db.ledgerEntry.findFirstOrThrow({ where: { accountId: account.id } });
     const pay = (providerRef: string, processedAt?: Date) =>
       db.payout.create({
-        data: { accountId: account.id, amountMinor: 1n, status: "PAID", providerRef, processedAt },
+        data: {
+          accountId: account.id,
+          amountMinor: 1n,
+          status: "PAID",
+          providerRef,
+          processedAt,
+          items: { create: { ledgerEntryId: earned.id, amountMinor: 1n } },
+        },
       });
     await expect(pay("UTR-1")).rejects.toSatisfy(refused("payouts_paid_has_date"));
     await pay("UTR-2", now());

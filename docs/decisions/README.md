@@ -38,6 +38,7 @@ would make us revisit it. Business decisions are kept in Notion (Elluminar / Dec
 | [0031](0031-chat-with-stream.md) | Chat for a project and for a cohort runs on Stream; our database decides who is in it | Code yes, off until an account exists; details waiting for the owner |
 | [0032](0032-uploaded-video.md) | Uploaded lessons and class recordings on Cloudflare Stream, without copy protection; Fermion removed | Yes, untried until there is an account; recordings are switched off until their wording is approved |
 | [0033](0033-three-database-designs.md) | Three database designs compared: what all share, what we took, what we rejected and what waits | Partly; the order is in issue #113 |
+| [0034](0034-payout-lines.md) | A payout lists the entries it pays; staff prepare it, pay, then enter the reference | Yes; sent by hand until #57 |
 
 New records take the next number and are never renumbered. A superseded record stays and
 links to its replacement.

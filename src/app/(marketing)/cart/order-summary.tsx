@@ -163,6 +163,7 @@ export function OrderSummary({
           </Button>
         ) : buyerEmail !== null ? (
           <CheckoutButton
+            key={applied?.coupon?.code ?? ""}
             email={buyerEmail}
             couponCode={applied?.coupon?.code}
             free={shown.free}

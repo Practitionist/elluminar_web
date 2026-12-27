@@ -130,7 +130,9 @@ export default async function ProjectWorkspacePage({
       projectVersion: { include: { rubric: { include: GUIDE_CRITERIA } } },
       license: paymentSelect.license,
       ...extensionSelect,
-      orderItem: { select: { id: true, totalMinor: true, fulfillmentStatus: true } },
+      orderItem: {
+        select: { id: true, totalMinor: true, fulfillmentStatus: true, refundRuleVersion: true },
+      },
       // Holds what `capToFunding` reads too.
       programEnrollment: paymentSelect.programEnrollment,
       mentorAssignments: {

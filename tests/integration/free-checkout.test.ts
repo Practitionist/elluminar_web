@@ -230,6 +230,7 @@ describe("enrolling for free", () => {
             productId: free.id,
             sellerOrganizationId: free.organizationId,
             title: "Free",
+            refundRuleVersion: 1,
             unitAmountMinor: 0n,
             totalMinor: 0n,
           },

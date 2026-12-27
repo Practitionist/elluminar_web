@@ -145,8 +145,8 @@ seller's payout for it are held by themselves.
    Write how you know. If neither can be chosen, for example when only a part went back, the payment stays on
    hold until a developer corrects the books. Never edit the ledger by hand.
 
-If a payout was sent before the sale went on hold but is not recorded yet, record it on `/admin/payouts` with
-"I have already sent this money", so that it is not paid twice.
+If the sale is in a prepared payout, `/admin/payouts` says so. If the money has not left the bank, cancel that payout and
+prepare it again. If it has, enter its reference as usual, so that it is not paid twice.
 
 ## 3. Uploaded video (Cloudflare Stream)
 
@@ -519,7 +519,8 @@ Sources: [Prisma, failed migrations](https://www.prisma.io/docs/orm/v7/prisma-mi
 
 ## Known boundaries
 
-- Payouts are recorded by hand (issue old#14).
+- Payouts are prepared by the app and sent by hand at the bank (#57). Prepare first, then pay exactly that amount. A paid
+  transfer that the bank returns later cannot be undone in the app.
 - Invoices are a page to print or save as a PDF. A college's state is asked for, a student's at checkout is
   not, so GST must not be switched on yet (issue #24).
 - No certificate PDFs; the `/verify` page is the credential (issue old#6).

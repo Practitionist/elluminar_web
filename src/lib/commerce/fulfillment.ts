@@ -10,6 +10,7 @@ import { BRAND } from "@/lib/brand";
 import { refundTermsFor } from "@/lib/commerce/refund-terms";
 import {
   couponCapReached,
+  lockBuyer,
   lockCohortSeats,
   lockCouponUsage,
   offSaleItemWhere,
@@ -152,7 +153,7 @@ export async function fulfillFreeOrder(
   ) => Promise<{ placedOrderId: string } | { doneOrderId: string }>,
 ): Promise<{ orderId: string }> {
   const result = await fulfillTx(async (tx) => {
-    await tx.$queryRaw`SELECT "id" FROM "users" WHERE "id" = ${userId}::uuid FOR NO KEY UPDATE`;
+    await lockBuyer(tx, userId);
     const placed = await place(tx);
     return "doneOrderId" in placed
       ? { settled: { outcome: "already-fulfilled", orderId: placed.doneOrderId } }

@@ -571,7 +571,9 @@ export async function fulfilmentFootprint(orderId: string) {
 
 /** A paid project order item with its run (before kickoff unless told otherwise) and an assigned mentor. */
 export async function boughtProject(
-  opts: Pick<Parameters<typeof createProjectRun>[0], "run" | "version"> = {},
+  opts: Pick<Parameters<typeof createProjectRun>[0], "run" | "version"> & {
+    item?: Partial<Prisma.OrderItemUncheckedCreateInput>;
+  } = {},
 ) {
   const { tenant } = await createTenant();
   const learner = await createUser();
@@ -610,7 +612,9 @@ export async function boughtProject(
       commissionBps: 1111, // illustrative
       platformFeeMinor: 11_110n,
       sellerEarningsMinor: 88_890n,
+      refundRuleVersion: 1,
       fulfillmentStatus: "FULFILLED",
+      ...opts.item,
     },
   });
   await db.projectRun.update({

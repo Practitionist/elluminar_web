@@ -1917,6 +1917,8 @@ model Order {
   placedAt               DateTime?   @map("placed_at") @db.Timestamptz(3)
   paidAt                 DateTime?   @map("paid_at") @db.Timestamptz(3)
   expiresAt              DateTime?   @map("expires_at") @db.Timestamptz(3)
+  /// Made by the cart page for one visit to the pay button, so a repeated click finds this order again.
+  requestKey             String?     @map("request_key") @db.Uuid
   createdAt              DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt              DateTime    @updatedAt @map("updated_at") @db.Timestamptz(3)
 
@@ -1926,6 +1928,7 @@ model Order {
   convertedCarts    Cart[]
   invoices          Invoice[]
 
+  @@unique([userId, requestKey])
   @@index([userId, status])
   @@index([status, createdAt])
   @@index([status, expiresAt])
@@ -1979,6 +1982,8 @@ model OrderItem {
   platformFeeMinor     BigInt?           @map("platform_fee_minor")
   sellerEarningsMinor  BigInt?           @map("seller_earnings_minor")
   refundWindowDays     Int               @default(14) @map("refund_window_days")
+  /// The refund rule in force at the sale (`REFUND_RULE_VERSION`).
+  refundRuleVersion    Int               @map("refund_rule_version")
   refundableUntil      DateTime?         @map("refundable_until") @db.Timestamptz(3)
   fulfillmentStatus    FulfillmentStatus @default(PENDING) @map("fulfillment_status")
   createdAt            DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
@@ -2649,6 +2654,9 @@ model LedgerEntry {
   amountMinor   BigInt            @map("amount_minor")
   createdAt     DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
 
+  payoutItems PayoutItem[]
+
+  @@unique([id, accountId])
   @@index([accountId, createdAt])
   @@index([transactionId])
   @@map("ledger_entries")
@@ -2659,8 +2667,9 @@ enum LedgerDirection {
   CREDIT
 }
 
-/// A payout from an EARNINGS_PAYABLE account, in that account's currency. Its PAYOUT ledger transaction is posted when
-/// it is paid. A paid payout carries the bank reference (SQL CHECK), unique per account.
+/// A payout from an EARNINGS_PAYABLE account, in that account's currency. DRAFT is prepared: its lines are fixed and nothing
+/// is posted. Its PAYOUT ledger transaction is posted when it is paid. A paid payout carries the bank reference (SQL CHECK),
+/// unique per account. Its live lines add up to `amountMinor` (SQL trigger); PAID, FAILED and CANCELLED are final.
 model Payout {
   id            String        @id @default(uuid(7)) @db.Uuid
   accountId     String        @map("account_id") @db.Uuid
@@ -2680,8 +2689,10 @@ model Payout {
   createdAt     DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt     DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
 
+  items              PayoutItem[]
   ledgerTransactions LedgerTransaction[]
 
+  @@unique([id, accountId])
   @@unique([accountId, providerRef])
   @@index([accountId, status])
   @@index([status, createdAt])
@@ -2700,6 +2711,26 @@ enum PayoutMethod {
   BANK_TRANSFER
   UPI
   MANUAL
+}
+
+/// One ledger entry that a payout pays out, or takes back. Final, except that a failed or cancelled payout lets go of it.
+model PayoutItem {
+  id            String      @id @default(uuid(7)) @db.Uuid
+  payoutId      String      @map("payout_id") @db.Uuid
+  payout        Payout      @relation(fields: [payoutId, accountId], references: [id, accountId], onDelete: Restrict)
+  ledgerEntryId String      @map("ledger_entry_id") @db.Uuid
+  ledgerEntry   LedgerEntry @relation(fields: [ledgerEntryId, accountId], references: [id, accountId], onDelete: Restrict)
+  /// In both keys, so the payout and the entry are on one account.
+  accountId     String      @map("account_id") @db.Uuid
+  /// The entry's amount: minus for what is taken back (SQL trigger).
+  amountMinor   BigInt      @map("amount_minor")
+  /// Null while the line is live.
+  releasedAt    DateTime?   @map("released_at") @db.Timestamptz(3)
+  createdAt     DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@unique([ledgerEntryId], map: "payout_items_one_live_per_entry_key", where: raw("released_at IS NULL"))
+  @@index([payoutId])
+  @@map("payout_items")
 }
 
 //////////////////////////////////////////////////////////////// ENTERPRISE ////////////////////////////////////////////////////////////////

@@ -4,18 +4,13 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 import { recordLicensePayment } from "@/actions/license";
-import { recordPayout } from "@/actions/ops";
 import { decideRefund, requestRefund } from "@/actions/refunds";
 import EarningsPage from "@/app/(studio)/studio/[tenantSlug]/earnings/page";
 import { Prisma } from "@/generated/prisma/client";
 import { LedgerTransactionKind } from "@/generated/prisma/enums";
 import { HOLDING_DISPUTE_SQL } from "@/lib/commerce/dispute-hold";
 import { ensureLedgerAccount, ledgerAccountBalances } from "@/lib/commerce/ledger";
-import {
-  payoutPosition,
-  payoutPositions,
-  SELLER_PAYOUT_WAIT_DAYS,
-} from "@/lib/commerce/payout-eligibility";
+import { payoutPositions, SELLER_PAYOUT_WAIT_DAYS } from "@/lib/commerce/payout-eligibility";
 import { financialYearTurnoverMinor } from "@/lib/commerce/turnover";
 import { db } from "@/lib/db";
 import { redeemFromCreditPool } from "@/lib/enterprise/credit";
@@ -163,8 +158,8 @@ async function everyKindOfSale() {
 }
 
 /**
- * The payout rule as it was while contract payments and redemptions were a plain SALE, word for word, over the same
- * rows with their old kinds.
+ * The payout rule as it was while contract payments and redemptions were a plain SALE, over the same rows with their
+ * old kinds. No payout has been made here, so a balance less what is held is what can be paid.
  */
 async function positionsBefore(accountIds: string[], now: Date) {
   const soldBy = new Date(now.getTime() - SELLER_PAYOUT_WAIT_DAYS * DAY);
@@ -204,32 +199,17 @@ async function positionsBefore(accountIds: string[], now: Date) {
       )
     )
     GROUP BY s."account_id"`;
-  const reversed = await db.$queryRaw<Array<{ accountId: string; reversedMinor: bigint }>>`
-    WITH ${before}
-    SELECT e."account_id"::text AS "accountId",
-           sum(CASE e."direction" WHEN 'DEBIT' THEN e."amount_minor" ELSE -e."amount_minor" END)::bigint AS "reversedMinor"
-    FROM "ledger_entries" e
-    JOIN "ledger_transactions" t ON t."id" = e."transaction_id"
-    JOIN "ledger_transactions" sale ON sale."order_item_id" = t."order_item_id" AND sale."kind" = 'SALE'
-    WHERE e."account_id" = ANY(${accountIds}::uuid[])
-      AND (t."kind" IN ('REFUND', 'CHARGEBACK') OR (t."kind" = 'ADJUSTMENT' AND t."refund_id" IS NOT NULL))
-      AND sale."posted_at" <= t."posted_at" - make_interval(days => ${SELLER_PAYOUT_WAIT_DAYS}::int)
-      AND NOT EXISTS (
-        SELECT 1 FROM "ledger_entries" pe
-        JOIN "ledger_transactions" payout ON payout."id" = pe."transaction_id"
-        WHERE pe."account_id" = e."account_id" AND payout."kind" = 'PAYOUT' AND payout."posted_at" >= t."posted_at"
-      )
-    GROUP BY e."account_id"`;
   const balances = await ledgerAccountBalances(db, accountIds);
   return new Map(
-    accountIds.map((id) => [
-      id,
-      payoutPosition(
-        balances.get(id)!,
-        held.find((row) => row.accountId === id)?.heldMinor ?? 0n,
-        reversed.find((row) => row.accountId === id)?.reversedMinor,
-      ),
-    ]),
+    accountIds.map((id) => {
+      const balanceMinor = balances.get(id)!;
+      const heldMinor = held.find((row) => row.accountId === id)?.heldMinor ?? 0n;
+      const eligibleMinor = balanceMinor > heldMinor ? balanceMinor - heldMinor : 0n;
+      return [
+        id,
+        { balanceMinor, preparedMinor: 0n, eligibleMinor, waitingMinor: balanceMinor - eligibleMinor },
+      ];
+    }),
   );
 }
 
@@ -271,26 +251,12 @@ describe("a contract payment and a redemption are not a plain sale", () => {
       });
       expect((await payoutPositions(db, accounts, new Date())).get(s.oldAccount)).toMatchObject({
         balanceMinor: 0n,
-        alreadySentMaxMinor: EARNED,
+        eligibleMinor: 0n,
       });
-      const sameAsBefore = async () => {
-        for (const days of [0, 44, 46, 400]) {
-          const now = inDays(days);
-          expect(await payoutPositions(db, accounts, now)).toEqual(
-            await positionsBefore(accounts, now),
-          );
-        }
-      };
-      await sameAsBefore();
-      actAs(s.staff);
-      const sent = await recordPayout({
-        ledgerAccountId: s.oldAccount,
-        amountRupees: Number(EARNED) / 100,
-        reference: "utr-old",
-        alreadySent: true,
-      });
-      expect(sent?.serverError).toBeUndefined();
-      await sameAsBefore();
+      for (const days of [0, 44, 46, 400]) {
+        const now = inDays(days);
+        expect(await payoutPositions(db, accounts, now)).toEqual(await positionsBefore(accounts, now));
+      }
 
       // The studio's page: a redemption is money earned, and was never one of its order items.
       actAs(s.owner);
