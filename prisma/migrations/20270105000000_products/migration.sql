@@ -48,20 +48,20 @@ ALTER TABLE "coupon_scope_items" ADD COLUMN     "product_id" UUID;
 
 INSERT INTO "products" ("id", "type", "organization_id", "created_by_id", "title", "slug", "summary", "status",
   "visibility", "category_id", "tags", "thumbnail_asset_id", "published_at", "created_at", "updated_at")
-SELECT "id", 'COURSE', "organization_id", "created_by_id", "title", "slug", "subtitle", "status",
+SELECT "id", 'COURSE'::"ProductType", "organization_id", "created_by_id", "title", "slug", "subtitle", "status",
   "visibility", "category_id", "tags", "thumbnail_asset_id", "published_at", "created_at", "updated_at"
   FROM "courses";
 
 INSERT INTO "products" ("id", "type", "organization_id", "created_by_id", "title", "slug", "summary", "status",
   "visibility", "category_id", "tags", "thumbnail_asset_id", "published_version_id", "published_at", "created_at",
   "updated_at")
-SELECT "id", 'PROJECT', "organization_id", "created_by_id", "title", "slug", "summary", "status",
+SELECT "id", 'PROJECT'::"ProductType", "organization_id", "created_by_id", "title", "slug", "summary", "status",
   "visibility", "category_id", "tags", "thumbnail_asset_id", "published_version_id", "published_at", "created_at",
   "updated_at"
   FROM "projects";
 
 INSERT INTO "products" ("id", "type", "title", "slug", "status", "created_at", "updated_at")
-SELECT "id", 'PLAN', "name", "code", CASE WHEN "active" THEN 'PUBLISHED' ELSE 'ARCHIVED' END::"PublishStatus",
+SELECT "id", 'PLAN'::"ProductType", "name", "code", CASE WHEN "active" THEN 'PUBLISHED' ELSE 'ARCHIVED' END::"PublishStatus",
   "created_at", "updated_at"
   FROM "subscription_plans";
 
