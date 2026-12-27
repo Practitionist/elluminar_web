@@ -9,7 +9,6 @@ import { retryFailedRazorpayEvents } from "@/lib/commerce/razorpay-events";
 import { reconcileUnpaidOrders } from "@/lib/commerce/reconcile";
 import { sweepStuckRefunds } from "@/lib/commerce/refunds";
 import { bearerMatches } from "@/lib/http-guards";
-import { askWaitingAddresses } from "@/lib/interests/mail";
 import { runMonitored } from "@/lib/observability/cron-monitor";
 import { sweepReminders } from "@/lib/reminders";
 import { sweepVideos } from "@/lib/video/jobs";
@@ -22,10 +21,9 @@ import { sweepVideos } from "@/lib/video/jobs";
  *  4. orders that expired in the last day → ask the provider whether they were paid
  *  5. chats: events that failed → handle; who is in each chat → compare and correct
  *  6. reminder emails that are due → send
- *  7. "Notify me": addresses that could not be asked at once → ask
- *  8. uploaded videos that should be ready by now → ask the video host
+ *  7. uploaded videos that should be ready by now → ask the video host
  *
- * The last four ask other services and have a time budget each, so a slow one never holds up the money steps.
+ * The last three ask other services and have a time budget each, so a slow one never holds up the money steps.
  *
  * Each step is idempotent and bounded, and one step failing does not skip the
  * others. Vercel Schedules (`vercel.ts`) calls it with GET.
@@ -38,7 +36,6 @@ const STEPS = {
   unpaidOrders: () => reconcileUnpaidOrders(),
   chats: async () => ({ ...(await retryChatEvents()), ...(await syncChats({ all: true })) }),
   reminders: () => sweepReminders(),
-  notifyMe: () => askWaitingAddresses(),
   videos: () => sweepVideos(),
 };
 

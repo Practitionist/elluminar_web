@@ -44,7 +44,7 @@ export const ACTION_RATE_LIMITS = {
   "chat-report": { requests: 10, window: "1 h" },
   // Sends mail to an address the caller typed; `COPIES_PER_ADDRESS` is the cap that holds without Redis.
   complaint: { requests: 5, window: "1 h" },
-  // Sends mail to an address the caller typed too; the caps without Redis are in `src/lib/interests/mail.ts`.
+  // Sends mail to an address the caller typed too; the caps without Redis are the shares in `src/lib/email/outbox.ts`.
   "notify-me": { requests: 10, window: "1 h" },
   "complaint-status": { requests: 20, window: "10 m" },
   // `COPIES_PER_DAY` is the cap that holds without Redis.

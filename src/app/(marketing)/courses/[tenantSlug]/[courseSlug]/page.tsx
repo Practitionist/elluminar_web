@@ -17,7 +17,7 @@ import { OWN_LIST_PRICE } from "@/lib/commerce/list-price";
 import { joinNames, NAMED_MEMBER, publicInstructorNames } from "@/lib/content-names";
 import { db } from "@/lib/db";
 import { formatIstDate } from "@/lib/ist";
-import { accessGrantingEnrollmentWhere } from "@/lib/learning/enrollment";
+import { seatsLeft } from "@/lib/interests/offer";
 import { opensAsPreview } from "@/lib/learning/lesson-fields";
 import { markdownToText } from "@/lib/markdown";
 import { loadProductReviews } from "@/lib/reviews/public";
@@ -45,11 +45,7 @@ const loadCourse = cache(async (tenantSlug: string, courseSlug: string) => {
       cohorts: {
         where: { status: "OPEN" },
         orderBy: { startsAt: "asc" },
-        include: {
-          prices: { where: { active: true, currency: "INR", region: null } },
-          // People with a seat now: a refunded seat is on sale again.
-          _count: { select: { enrollments: { where: accessGrantingEnrollmentWhere() } } },
-        },
+        include: { prices: { where: { active: true, currency: "INR", region: null } } },
       },
       product: {
         include: {
@@ -114,8 +110,8 @@ export default async function CourseDetailPage({
   const lessonCount = course.sections.reduce((n, s) => n + s.lessons.length, 0);
 
   const now = new Date();
-  const isFull = (c: (typeof course.cohorts)[number]) =>
-    c.capacity != null && c._count.enrollments >= c.capacity;
+  const seats = await seatsLeft(course.cohorts);
+  const isFull = (c: (typeof course.cohorts)[number]) => seats.get(c.id) === 0;
   const isClosed = (c: (typeof course.cohorts)[number]) =>
     c.enrollmentClosesAt !== null && c.enrollmentClosesAt < now;
   const canNotify = !preview && isPublicItem(course);
@@ -338,10 +334,7 @@ export default async function CourseDetailPage({
                 <div className="mt-3 space-y-4">
                   {course.cohorts.map((cohort) => {
                     const seatPrice = cohort.prices[0];
-                    const seatsLeft =
-                      cohort.capacity != null
-                        ? cohort.capacity - cohort._count.enrollments
-                        : null;
+                    const left = seats.get(cohort.id);
                     return (
                       <div
                         key={cohort.id}
@@ -353,8 +346,8 @@ export default async function CourseDetailPage({
                             <div className="text-xs text-muted-foreground">
                               Starts{" "}
                               {formatIstDate(cohort.startsAt)}
-                              {seatsLeft != null
-                                ? ` · ${seatsLeft} seats left`
+                              {left !== undefined
+                                ? ` · ${left} seats left`
                                 : ""}
                             </div>
                           </div>

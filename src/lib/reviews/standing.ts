@@ -41,8 +41,20 @@ const notPaidBack = [
   { orderItem: { fulfillmentStatus: { not: "REFUNDED" as const } } },
 ];
 
+/**
+ * A membership counts unless its only payments went back to the person through a lost dispute. The same reason ends the access
+ * of a membership that simply ran out, so the payments are asked.
+ */
+const standingSubscription = {
+  OR: [
+    { payments: { none: { disputes: { some: { settledAt: { not: null } } } } } },
+    { payments: { some: { status: "CAPTURED", disputes: { none: { settledAt: { not: null } } } } } },
+  ],
+} satisfies Prisma.SubscriptionWhereInput;
+
 const countingGrantWhere = {
   AND: [
+    { OR: [{ subscriptionId: null }, { subscription: standingSubscription }] },
     { OR: [{ revokedAt: null }, { revokeReason: { notIn: ["REFUNDED", "STAFF_REVOKED"] } }] },
     { OR: notPaidBack },
   ],
@@ -57,7 +69,10 @@ export const reviewableEnrollmentWhere = {
 const countingRunWhere = {
   status: { notIn: ["WITHDRAWN", "REFUNDED"] },
   // A project refunded after its marking keeps its result, so the order line is asked.
-  OR: notPaidBack,
+  AND: [
+    { OR: notPaidBack },
+    { OR: [{ subscriptionCreditId: null }, { subscriptionCredit: { subscription: standingSubscription } }] },
+  ],
 } satisfies Prisma.ProjectRunWhereInput;
 
 /** Runs that let their person review the project: the final marking was given, whatever it said. */
@@ -71,8 +86,12 @@ export const reviewableRunWhere = {
  * taught or wrote it), not the one who created it, and never a mentor of it. It is asked when a review is written and
  * again whenever reviews are shown, so the review of someone who joins later disappears by itself.
  */
-export const outsiderWhere = (product: Pick<ReviewedProduct, "id" | "organizationId">) =>
-  ({
+export async function outsiderWhere(
+  product: Pick<ReviewedProduct, "id" | "organizationId">,
+  client: Client = db,
+) {
+  return {
+    id: { notIn: await formerTeam(client, product.organizationId) },
     role: "USER",
     memberships: {
       none: { organizationId: product.organizationId ?? undefined, role: { in: rolesWith("content.edit") } },
@@ -82,14 +101,41 @@ export const outsiderWhere = (product: Pick<ReviewedProduct, "id" | "organizatio
       { mentorProfile: null },
       { mentorProfile: { assignments: { none: { projectRun: { projectId: product.id } } } } },
     ],
-  }) satisfies Prisma.UserWhereInput;
+  } satisfies Prisma.UserWhereInput;
+}
+
+/**
+ * People whose membership says something else today: they were on the team and were made a student, also by a new invitation.
+ * Only the audit log remembers the role before.
+ */
+async function formerTeam(client: Client, organizationId: string | null): Promise<string[]> {
+  if (!organizationId) return [];
+  const changes = await client.auditLog.findMany({
+    where: {
+      organizationId,
+      entityType: "Membership",
+      action: { in: ["member.role_changed", "member.removed"] },
+      changes: { some: { field: "role", before: { in: rolesWith("content.edit") } } },
+    },
+    select: { entityId: true },
+  });
+  if (changes.length === 0) return [];
+  const members = await client.membership.findMany({
+    where: { id: { in: changes.map((c) => c.entityId) }, organizationId },
+    select: { userId: true },
+  });
+  return members.map((m) => m.userId);
+}
 
 /** The reviews that everyone sees and that the average counts. */
-export const shownReviewWhere = (product: Pick<ReviewedProduct, "id" | "organizationId">) =>
+export const shownReviewWhere = async (
+  product: Pick<ReviewedProduct, "id" | "organizationId">,
+  client: Client = db,
+) =>
   ({
     productId: product.id,
     status: "PUBLISHED",
-    user: outsiderWhere(product),
+    user: await outsiderWhere(product, client),
   }) satisfies Prisma.ProductReviewWhereInput;
 
 export type Proof = { source: ProductReviewSource } & (
@@ -172,7 +218,7 @@ export async function reviewStanding(
   userId: string,
   product: ReviewedProduct,
 ): Promise<Standing> {
-  const outsider = await client.user.count({ where: { id: userId, ...outsiderWhere(product) } });
+  const outsider = await client.user.count({ where: { AND: [{ id: userId }, await outsiderWhere(product, client)] } });
   if (outsider === 0) return { may: false, why: "insider" };
   const proof = await findProof(client, userId, product);
   if (proof) return { may: true, proof };
