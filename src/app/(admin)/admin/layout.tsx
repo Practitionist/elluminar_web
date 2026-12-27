@@ -30,6 +30,7 @@ const NAV: NavSection[] = [
       { href: "/admin/disputes", label: "Disputes", icon: "disputes" },
       { href: "/admin/payouts", label: "Payouts", icon: "payouts" },
       { href: "/admin/coupons", label: "Coupons", icon: "coupons" },
+      { href: "/admin/payment-messages", label: "Failed payment messages", icon: "notifications" },
     ],
   },
   {
