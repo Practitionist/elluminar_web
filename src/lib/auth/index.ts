@@ -33,6 +33,7 @@ import {
 import { recordAdultAcceptance } from "@/lib/consent";
 import { ACCEPT_REQUIRED_MESSAGE, UNDER_AGE_MESSAGE } from "@/lib/consent/notices";
 import { db } from "@/lib/db";
+import { googleSignInOn } from "@/lib/auth/google";
 import { createAuthRateLimitStorage } from "@/lib/auth/rate-limit-storage";
 import { sendEmail } from "@/lib/email";
 import { nameProblem, sanitizeName } from "@/lib/names";
@@ -193,11 +194,11 @@ export const auth = betterAuth({
   },
 
   socialProviders: {
-    ...(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET
+    ...(googleSignInOn()
       ? {
           google: {
-            clientId: env.GOOGLE_CLIENT_ID,
-            clientSecret: env.GOOGLE_CLIENT_SECRET,
+            clientId: env.GOOGLE_CLIENT_ID!,
+            clientSecret: env.GOOGLE_CLIENT_SECRET!,
           },
         }
       : {}),

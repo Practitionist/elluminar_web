@@ -6,8 +6,11 @@ import {
   PricingSection,
   FAQSection,
 } from "@/components/marketing";
+import { whatIsOnSale } from "@/lib/launch";
 
-export default function HomePage() {
+export default async function HomePage() {
+  const { plans } = await whatIsOnSale();
+
   return (
     <>
       {/* Hero — the banner you love, kept */}
@@ -23,7 +26,7 @@ export default function HomePage() {
       <FeaturesSection />
 
       {/* Pricing — kept, lightly refreshed */}
-      <PricingSection />
+      <PricingSection plansOnSale={plans} />
 
       {/* FAQ */}
       <FAQSection />

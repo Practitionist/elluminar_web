@@ -2,6 +2,7 @@ import Link from "next/link";
 
 import { PayoutList, Pill } from "@/components/shared";
 import { mentorApplication } from "@/lib/applications";
+import { OPEN_STUDIO_PATH } from "@/components/marketing/teach-paths";
 import { requireUser } from "@/lib/auth/session";
 import { ledgerAccountBalances } from "@/lib/commerce/ledger";
 import { payeePayouts } from "@/lib/commerce/payout-lines";
@@ -53,6 +54,12 @@ export default async function MentorDashboardPage() {
           </p>
         </div>
         <MentorApplyForm />
+        <p className="text-sm text-muted-foreground">
+          Would you rather teach a course or write a project?{" "}
+          <Link href={OPEN_STUDIO_PATH} className="font-bold text-primary hover:underline">
+            Open your studio
+          </Link>
+        </p>
       </div>
     );
   }

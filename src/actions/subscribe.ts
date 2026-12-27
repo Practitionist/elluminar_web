@@ -13,6 +13,7 @@ import {
 } from "@/lib/commerce/subscriptions";
 import { razorpayPlanFor } from "@/lib/commerce/plan-refs";
 import { planDisplayName } from "@/lib/marketing/plan-highlights";
+import { paymentsOff } from "@/lib/commerce/payments-off";
 import {
   cancelRazorpaySubscription,
   createRazorpaySubscription,
@@ -44,7 +45,7 @@ export const subscribeToPlan = authActionClient
   )
   .action(async ({ parsedInput, ctx }) => {
     if (!razorpayProvider.isConfigured()) {
-      throw new ActionError("Payments aren't configured yet (set Razorpay test keys).");
+      throw new ActionError(paymentsOff("the Razorpay key id or secret is unset or unrecognised"));
     }
     // The code of a plan is the slug of its product, unique among plans.
     const plan = await db.subscriptionPlan.findFirst({
@@ -94,7 +95,7 @@ export const subscribeToPlan = authActionClient
     if (!price) throw new ActionError("No price configured for that interval.");
 
     const mode = razorpayMode(env.RAZORPAY_KEY_ID);
-    if (!mode) throw new ActionError("Payments aren't configured yet (unrecognised Razorpay key).");
+    if (!mode) throw new ActionError(paymentsOff("the Razorpay key id is unrecognised"));
     const notReady = await livePaymentProblem(mode);
     if (notReady) throw new ActionError(notReady);
     const razorpayPlanId = await razorpayPlanFor({

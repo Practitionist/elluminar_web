@@ -549,6 +549,94 @@ async function prepareNumbers() {
   }
 }
 
+/** Somebody who bought alone: an open course with its certificate, one that ended, and two unpaid orders. */
+const STUDENT = "student-lists@demo.test";
+const OWN_CODE = "DEMA-OWN2-FAKE";
+
+async function prepareStudent() {
+  const { rows: courses } = await db.query<Row>(
+    `select c.id, c.organization_id as "organizationId", c.title, o.slug as tenant, c.slug
+     from products c join organizations o on o.id = c.organization_id
+     where c.type = 'COURSE' and c.status = 'PUBLISHED' and c.visibility = 'MARKETPLACE'
+       and c.slug <> 'invented-planned-course'
+       and exists (select 1 from lessons l where l.course_id = c.id)
+     order by (select count(*) from enrollments e where e.course_id = c.id) desc limit 2`,
+  );
+  const [bought, ended = bought] = courses;
+  if (!bought) return;
+  const userId = randomUUID();
+  await db.query(
+    `insert into users (id, name, email, email_verified, adult_confirmed_at, updated_at)
+     values ($1, 'Asha Example', $2, true, now(), now())`,
+    [userId, STUDENT],
+  );
+  const order = async (course: Row, status: string, expires: string) => {
+    const [orderId, itemId] = [randomUUID(), randomUUID()];
+    await db.query(
+      `insert into orders (id, user_id, status, subtotal_minor, total_minor, billing_name, billing_email, paid_at, expires_at, updated_at)
+       values ($1, $2, $3::"OrderStatus", 100000, 100000, 'Asha Example', $4,
+         case when $6::boolean then now() end, now() + $5::interval, now())`,
+      [orderId, userId, status, STUDENT, expires, status === "PAID"],
+    );
+    await db.query(
+      `insert into order_items (id, order_id, product_id, product_type, seller_organization_id, title,
+         unit_amount_minor, total_minor, refund_rule_version, updated_at)
+       values ($1, $2, $3, 'COURSE', $4, $5, 100000, 100000, 1, now())`,
+      [itemId, orderId, course.id, course.organizationId, course.title],
+    );
+    if (status === "PENDING_PAYMENT") {
+      await db.query(
+        `insert into payments (id, order_id, provider, mode, amount_minor, updated_at)
+         values ($1, $2, 'RAZORPAY', 'TEST', 100000, now())`,
+        [randomUUID(), orderId],
+      );
+    }
+    return itemId;
+  };
+  const enrol = async (course: Row, itemId: string | null) => {
+    const enrollmentId = randomUUID();
+    await db.query(
+      `insert into enrollments (id, seller_organization_id, user_id, course_id, progress_bps, completed_at, updated_at)
+       values ($1, $2, $3, $4, $5, case when $5 = 10000 then now() end, now())`,
+      [enrollmentId, course.organizationId, userId, course.id, itemId ? 10000 : 3000],
+    );
+    await db.query(
+      `insert into enrollment_grants (id, enrollment_id, source, order_item_id, starts_at, expires_at, updated_at)
+       values ($1, $2, $3::"EnrollmentGrantSource", $4, now() - interval '30 days', $5, now())`,
+      [randomUUID(), enrollmentId, itemId ? "PURCHASE" : "FREE", itemId, itemId ? null : new Date(Date.now() - 86_400_000)],
+    );
+    return enrollmentId;
+  };
+  const enrollmentId = await enrol(bought, await order(bought, "PAID", "0 minutes"));
+  if (ended !== bought) await enrol(ended!, null);
+  await order(ended!, "EXPIRED", "-1 day");
+  await order(ended!, "PENDING_PAYMENT", "3 hours");
+  // Older than the seed's own, which other pictures take as the newest.
+  await db.query(
+    `insert into credentials (id, verification_code, user_id, kind, course_id, enrollment_id, holder_name, title, issuer_name, issued_at, updated_at)
+     values ($1, $2, $3, 'COURSE', $4, $5, 'Asha Example', $6, 'Demo Academy', now() - interval '200 days', now())`,
+    [randomUUID(), OWN_CODE, userId, bought.id, enrollmentId, bought.title],
+  );
+
+  const learner = (name: string, route: string, path = route, mobile = false) =>
+    add({ area: "learner", name, route, path, email: STUDENT, mobile });
+  learner("home-bought-alone", "/learn", "/learn", true);
+  learner("my-courses", "/learn/courses", "/learn/courses", true);
+  learner("my-certificates", "/learn/certificates");
+  learner("orders-unpaid", "/learn/orders", "/learn/orders", true);
+  learner("course-with-certificate", "/learn/courses/[courseId]", `/learn/courses/${bought.id}`);
+  add({
+    area: "marketing",
+    name: "course-detail-owned",
+    route: "/courses/[tenantSlug]/[courseSlug]",
+    path: `/courses/${bought.tenant}/${bought.slug}`,
+    email: STUDENT,
+    mobile: true,
+  });
+  add({ area: "marketing", name: "verify-code-own", route: "/verify/[code]", path: `/verify/${OWN_CODE}`, email: STUDENT });
+  add({ area: "mentor", name: "apply", route: "/mentor", path: "/mentor", email: STUDENT });
+}
+
 async function prepareData() {
   // Throwaway rows the demo seed does not create. Ids and `updated_at` have no database default.
   await db.query(
@@ -1552,6 +1640,7 @@ async function main() {
   await preparePortfolio();
   await prepareBlockedAccount();
   await prepareNumbers();
+  await prepareStudent();
   await buildTargets();
 
   const browser = await chromium.launch();

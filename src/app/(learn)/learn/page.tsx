@@ -1,15 +1,17 @@
-import { Award, ChevronRight, ScrollText } from "lucide-react";
+import { ChevronRight, ScrollText } from "lucide-react";
 import Link from "next/link";
 
+import { CertificateCard } from "@/components/learning/certificate-card";
 import { ClassList } from "@/components/learning/class-list";
+import { CourseCard } from "@/components/learning/course-card";
 import { OrganizationNoticePrompt } from "@/components/learning/organization-notice-prompt";
 import { WaitingInvitationsPrompt } from "@/components/learning/waiting-invitations-prompt";
 import { Pill } from "@/components/shared";
 import { requireUser } from "@/lib/auth/session";
 import { db } from "@/lib/db";
 import { takeUpWaitingSeats } from "@/lib/enterprise/roster";
-import { accessGrantingEnrollmentWhere } from "@/lib/learning/enrollment";
 import { listStudentClasses } from "@/lib/learning/live-access";
+import { listMyCourses } from "@/lib/learning/my-courses";
 
 export const metadata = { title: "Dashboard" };
 
@@ -19,20 +21,12 @@ export default async function LearnDashboardPage() {
   const userId = session.user.id;
 
   const [
-    enrollments,
+    courses,
     projectRuns,
     classes,
     credentials,
   ] = await Promise.all([
-    db.enrollment.findMany({
-      where: { userId, ...accessGrantingEnrollmentWhere() },
-      orderBy: { lastActivityAt: { sort: "desc", nulls: "last" } },
-      take: 6,
-      include: {
-        course: { include: { product: true, organization: { select: { displayName: true } } } },
-        cohort: true,
-      },
-    }),
+    listMyCourses(userId),
     db.projectRun.findMany({
       where: { userId, status: { notIn: ["REFUNDED", "WITHDRAWN"] } },
       orderBy: { updatedAt: "desc" },
@@ -43,10 +37,10 @@ export default async function LearnDashboardPage() {
     db.credential.findMany({
       where: { userId, revokedAt: null },
       orderBy: { issuedAt: "desc" },
-      take: 4,
     }),
   ]);
 
+  const open = courses.filter((c) => c.live).slice(0, 6);
   const firstName = session.user.name?.split(" ")[0] ?? "there";
 
   return (
@@ -66,7 +60,7 @@ export default async function LearnDashboardPage() {
           <StatPill
             icon={<ScrollText className="size-4" />}
             value={credentials.length}
-            label="Credentials"
+            label="Certificates"
           />
         </div>
       </div>
@@ -76,10 +70,10 @@ export default async function LearnDashboardPage() {
       <div className="grid gap-5 lg:grid-cols-[1fr_320px]">
         <div className="space-y-6">
           <section>
-            <SectionRow title="Continue learning" href="/learn/projects" />
-            {enrollments.length === 0 ? (
+            <SectionRow title="Continue learning" href="/learn/courses" />
+            {open.length === 0 ? (
               <EmptyCard>
-                Nothing here yet —{" "}
+                {courses.length > 0 ? "No course is open for you right now — " : "Nothing here yet — "}
                 <Link href="/courses" className="font-bold text-primary hover:underline">
                   find your first course
                 </Link>
@@ -87,41 +81,8 @@ export default async function LearnDashboardPage() {
               </EmptyCard>
             ) : (
               <div className="grid gap-4 sm:grid-cols-2">
-                {enrollments.map((e) => (
-                  <Link
-                    key={e.id}
-                    href={`/learn/courses/${e.courseId}`}
-                    className="group rounded-2xl border border-border bg-card p-4 transition-all hover:-translate-y-0.5 hover:shadow-md"
-                  >
-                    <div className="flex items-center gap-2">
-                      <Pill tone="primary" className="px-2 py-0.5 text-[10px]">
-                        Course
-                      </Pill>
-                      {e.completedAt ? (
-                        <Pill tone="success" className="px-2 py-0.5 text-[10px]">
-                          completed
-                        </Pill>
-                      ) : null}
-                    </div>
-                    <div className="mt-2 line-clamp-2 text-sm font-extrabold transition-colors group-hover:text-primary">
-                      {e.course.product.title}
-                    </div>
-                    <div className="text-xs font-semibold text-muted-foreground">
-                      {e.course.organization.displayName}
-                      {e.cohort ? ` · ${e.cohort.name}${e.cohort.status === "CANCELLED" ? " (cancelled)" : ""}` : ""}
-                    </div>
-                    <div className="mt-3 flex items-center gap-2">
-                      <span className="h-2 flex-1 overflow-hidden rounded-full bg-muted">
-                        <span
-                          className="block h-2 rounded-full bg-success"
-                          style={{ width: `${Math.round(e.progressBps / 100)}%` }}
-                        />
-                      </span>
-                      <span className="text-xs font-extrabold tabular-nums">
-                        {Math.round(e.progressBps / 100)}%
-                      </span>
-                    </div>
-                  </Link>
+                {open.map((item) => (
+                  <CourseCard key={item.enrollment.id} item={item} />
                 ))}
               </div>
             )}
@@ -156,26 +117,10 @@ export default async function LearnDashboardPage() {
 
           {credentials.length > 0 ? (
             <section>
-              <SectionRow title="Your credentials" href="/verify" />
+              <SectionRow title="Your certificates" href="/learn/certificates" />
               <div className="grid gap-3 sm:grid-cols-2">
-                {credentials.map((c) => (
-                  <Link
-                    key={c.id}
-                    href={`/verify/${c.verificationCode}`}
-                    className="flex items-center gap-3 rounded-2xl border border-border bg-card p-4 transition-colors hover:border-primary/40"
-                  >
-                    <span className="inline-flex size-9 shrink-0 items-center justify-center rounded-xl bg-success-subtle text-success-subtle-foreground">
-                      <Award className="size-4" />
-                    </span>
-                    <div className="min-w-0">
-                      <div className="truncate text-sm font-extrabold">
-                        {c.title}
-                      </div>
-                      <div className="truncate font-mono text-xs text-muted-foreground">
-                        {c.verificationCode}
-                      </div>
-                    </div>
-                  </Link>
+                {credentials.slice(0, 4).map((c) => (
+                  <CertificateCard key={c.id} certificate={c} />
                 ))}
               </div>
             </section>

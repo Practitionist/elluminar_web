@@ -34,7 +34,8 @@ const TYPES = [
   },
 ] as const;
 
-export function OrganizationApplicationForm() {
+/** `siteHost` is where storefronts live, from the settings. */
+export function OrganizationApplicationForm({ siteHost }: { siteHost: string }) {
   const router = useRouter();
   const [type, setType] = useState<(typeof TYPES)[number]["value"]>("STUDIO");
   const [slug, setSlug] = useState("");
@@ -115,7 +116,7 @@ export function OrganizationApplicationForm() {
             <Label htmlFor="slug">Handle</Label>
             <div className="flex items-center gap-2">
               <span className="text-sm font-medium text-muted-foreground">
-                elluminar.com/c/
+                {siteHost}/c/
               </span>
               <Input
                 id="slug"
