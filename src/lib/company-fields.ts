@@ -2,8 +2,8 @@ import { z } from "zod";
 
 /**
  * What the law and Razorpay want to see about the company on the site, as columns of
- * `PlatformSettings` (docs/decisions/0025-consumer-rules-2027.md). Staff fill them in on
- * `/admin/company`; the values are never in git. The first six are printed on invoices too.
+ * `PlatformSettings` (docs/decisions/0026-consumer-rules-2027.md). Staff fill them in on
+ * `/admin/company`; the values are never in git. Those starting with `seller` are printed on invoices too.
  */
 export const COMPANY_FIELDS = {
   sellerLegalName: "Legal name",
@@ -11,11 +11,13 @@ export const COMPANY_FIELDS = {
   sellerCin: "Company number (CIN)",
   sellerWebsite: "Website",
   sellerEmail: "Support email",
-  sellerPhone: "Support phone",
+  sellerPhone: "Support phone (mobile)",
+  supportLandline: "Support phone (landline)",
   grievanceOfficerName: "Name of the grievance officer",
   grievanceOfficerTitle: "Position of the grievance officer",
   grievanceEmail: "Email of the grievance officer",
-  grievancePhone: "Phone of the grievance officer",
+  grievancePhone: "Phone of the grievance officer (mobile)",
+  grievanceLandline: "Phone of the grievance officer (landline)",
 } as const;
 
 export type CompanyField = keyof typeof COMPANY_FIELDS;
@@ -45,10 +47,12 @@ export const companyDetailsSchema = z.object({
   sellerWebsite: line(200),
   sellerEmail: email,
   sellerPhone: phone,
+  supportLandline: phone,
   grievanceOfficerName: line(120),
   grievanceOfficerTitle: line(120),
   grievanceEmail: email,
   grievancePhone: phone,
+  grievanceLandline: phone,
 } satisfies Record<CompanyField, z.ZodType>);
 
 /** How long a self-check for dark patterns is shown: the rule asks for one a year. */

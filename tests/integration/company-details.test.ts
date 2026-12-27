@@ -27,6 +27,8 @@ const details = {
   grievanceOfficerTitle: "Head of support",
   grievanceEmail: "officer@supplier.test",
   grievancePhone: "+91 00000 00001",
+  supportLandline: "+91 00 0000 0002",
+  grievanceLandline: "+91 00 0000 0003",
 };
 
 afterEach(() => vi.restoreAllMocks());
@@ -70,9 +72,11 @@ describe("company details", () => {
     expect(rows).toHaveLength(1);
     expect(rows[0]!.changes.map((c) => c.field).sort()).toEqual([
       "grievanceEmail",
+      "grievanceLandline",
       "grievanceOfficerName",
       "grievanceOfficerTitle",
       "grievancePhone",
+      "supportLandline",
     ]);
     expect(JSON.stringify(rows)).not.toMatch(/Test Officer|supplier\.test/);
   });

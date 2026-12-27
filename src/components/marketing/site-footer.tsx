@@ -118,12 +118,14 @@ export async function SiteFooter() {
           </p>
           <p>
             Support: <CompanyDetail details={company} field="sellerEmail" /> ·{" "}
-            <CompanyDetail details={company} field="sellerPhone" />
+            <CompanyDetail details={company} field="sellerPhone" />,{" "}
+            <CompanyDetail details={company} field="supportLandline" />
           </p>
           <p>
             Grievance officer: <CompanyDetail details={company} field="grievanceOfficerName" /> ·{" "}
             <CompanyDetail details={company} field="grievanceEmail" /> ·{" "}
-            <CompanyDetail details={company} field="grievancePhone" />
+            <CompanyDetail details={company} field="grievancePhone" />,{" "}
+            <CompanyDetail details={company} field="grievanceLandline" />
           </p>
         </div>
 

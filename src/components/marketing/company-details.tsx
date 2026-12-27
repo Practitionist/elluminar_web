@@ -23,7 +23,12 @@ export function CompanyDetail({
       </a>
     );
   }
-  if (field === "sellerPhone" || field === "grievancePhone") {
+  if (
+    field === "sellerPhone" ||
+    field === "supportLandline" ||
+    field === "grievancePhone" ||
+    field === "grievanceLandline"
+  ) {
     return (
       <a href={`tel:${value.replace(/[^\d+]/g, "")}`} className={LINK}>
         {value}
