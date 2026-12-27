@@ -99,7 +99,10 @@ data. At launch, repeat these steps for a separate production project.
    stored as `PlanProviderRef` rows, one per plan, provider and mode (TEST or LIVE read from the key id
    prefix), so switching to live keys provisions fresh live-mode plans. A changed price gets a new plan
    by itself.
-4. Live keys need the legal entity details in `src/lib/brand.ts` to be real (issue old#37).
+4. Live payments are refused until every company detail is filled in on `/admin/company`
+   (`livePaymentProblem` in `src/lib/company.ts`). Razorpay also asks for links to About us, Contact us,
+   Pricing, Terms, Privacy and Refund policy: `/about`, `/contact`, `/pricing`, `/terms`, `/privacy`,
+   `/refund-policy`, and `/delivery` for its shipping policy.
 5. Before live payments, find out with Razorpay in test mode: does a payment's `amount_refunded` include
    refunds that are still pending, does it fall after a refund failed, and does the payment's list of refunds
    show a failed one as `failed`? The check before a refund is sent (`providerRefundedMore` in

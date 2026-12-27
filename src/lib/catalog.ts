@@ -103,6 +103,7 @@ async function fetchCourseEntries(
       category: { select: { slug: true, name: true } },
       prices: {
         where: { active: true, currency: "INR", region: null, cohortId: null },
+        include: { periods: true },
       },
     },
   });

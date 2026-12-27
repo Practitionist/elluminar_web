@@ -18,6 +18,8 @@ export function CartLines({
     detail: string | null;
     amount: string;
     discounted: string | null;
+    /** The lowest price of the last 30 days, for a discounted item. */
+    before: string | null;
   }>;
 }) {
   const { execute, isPending } = useAction(removeFromCart, {
@@ -47,9 +49,11 @@ export function CartLines({
               {line.discounted ? (
                 <>
                   <div className="font-extrabold text-foreground">{line.discounted}</div>
-                  <div className="text-xs text-muted-foreground line-through">
-                    {line.amount}
-                  </div>
+                  {line.before ? (
+                    <div className="text-xs text-muted-foreground">
+                      <s>{line.before}</s> lowest in 30 days
+                    </div>
+                  ) : null}
                 </>
               ) : (
                 <div className="font-extrabold text-foreground">{line.amount}</div>

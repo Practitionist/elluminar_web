@@ -44,7 +44,12 @@ export default async function StorefrontPage({
     include: {
       courses: {
         where: { status: "PUBLISHED", visibility: { in: ["MARKETPLACE", "TENANT_ONLY"] } },
-        include: { prices: { where: { active: true, currency: "INR", region: null } } },
+        include: {
+          prices: {
+            where: { active: true, currency: "INR", region: null },
+            include: { periods: true },
+          },
+        },
         orderBy: { publishedAt: "desc" },
       },
       projects: {

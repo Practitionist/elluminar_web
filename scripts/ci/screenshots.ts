@@ -151,6 +151,10 @@ async function buildTargets() {
   pub("privacy", "/privacy");
   pub("terms", "/terms");
   pub("refund-policy", "/refund-policy");
+  pub("complaints", "/complaints", "/complaints", true);
+  pub("content-removal", "/content-removal");
+  pub("delivery", "/delivery");
+  pub("about", "/about");
   pub("verify", "/verify");
   pub("sign-in", "/sign-in", "/sign-in", true);
   pub("sign-up", "/sign-up");
@@ -482,7 +486,7 @@ async function buildTargets() {
   }
 
   // ── Admin ──────────────────────────────────────────────────────────
-  for (const page of ["", "tenants", "mentors", "moderation", "orders", "refunds", "disputes", "payouts", "coupons", "licenses", "company", "flags", "projects"]) {
+  for (const page of ["", "tenants", "mentors", "moderation", "complaints", "orders", "refunds", "disputes", "payouts", "coupons", "licenses", "company", "flags", "projects"]) {
     const path = page ? `/admin/${page}` : "/admin";
     add({ area: "admin", name: page || "home", route: path, path, email: ADMIN, mobile: !page });
   }

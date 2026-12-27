@@ -2,7 +2,6 @@ import Link from "next/link";
 
 import type { ConsentDecision, ConsentPurpose } from "@/generated/prisma/enums";
 import { requireUser } from "@/lib/auth/session";
-import { BRAND } from "@/lib/brand";
 import { isConsentGranted } from "@/lib/consent/current";
 import { db } from "@/lib/db";
 import { formatIstDateTime } from "@/lib/ist";
@@ -65,7 +64,11 @@ export default async function ConsentPage() {
             <Link href="/privacy" className="font-semibold text-primary hover:underline">
               Privacy Policy
             </Link>
-            . To withdraw from them or close your account, write to {BRAND.grievanceEmail}.
+            . To withdraw from them or close your account, use the{" "}
+            <Link href="/complaints" className="font-semibold text-primary hover:underline">
+              complaints page
+            </Link>
+            .
           </>
         }
       >

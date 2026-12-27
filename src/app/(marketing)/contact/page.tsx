@@ -1,24 +1,33 @@
+import Link from "next/link";
+
+import { CompanyDetail } from "@/components/marketing/company-details";
 import { LegalSection, LegalShell } from "@/components/marketing/legal-shell";
 import { BRAND } from "@/lib/brand";
+import { getCompanyDetails } from "@/lib/company";
+import { darkPatternCheckIsCurrent } from "@/lib/company-fields";
+import { LEGAL_EFFECTIVE_DATE } from "@/lib/consent/notices";
+import { formatIstDate } from "@/lib/ist";
 
 export const metadata = {
   title: "Contact Us",
   description: `Support, grievance, and business contact details for ${BRAND.name}.`,
 };
 
-export default function ContactPage() {
+export default async function ContactPage() {
+  const company = await getCompanyDetails();
+  const checkedAt = company?.darkPatternCheckedAt ?? null;
+
   return (
-    <LegalShell title="Contact Us" effectiveDate="26 December 2026">
+    <LegalShell title="Contact Us" effectiveDate={LEGAL_EFFECTIVE_DATE}>
       <LegalSection heading="Support">
         <p>
-          For help with your account, purchases, courses, or projects, email{" "}
-          <a
-            href={`mailto:${BRAND.supportEmail}`}
-            className="underline underline-offset-4"
-          >
-            {BRAND.supportEmail}
-          </a>
-          .
+          For help with your account, purchases, courses, or projects,
+          write to us or call.
+          <br />
+          Email: <CompanyDetail details={company} field="sellerEmail" />
+          <br />
+          Phone: <CompanyDetail details={company} field="sellerPhone" />,{" "}
+          <CompanyDetail details={company} field="supportLandline" />
         </p>
       </LegalSection>
 
@@ -26,53 +35,57 @@ export default function ContactPage() {
         <p>
           Refund requests are made from <strong>Orders → Request refund</strong>{" "}
           in your dashboard (see the refund policy for what qualifies). For billing
-          questions or invoice corrections, email{" "}
-          <a
-            href={`mailto:${BRAND.supportEmail}`}
-            className="underline underline-offset-4"
-          >
-            {BRAND.supportEmail}
-          </a>{" "}
-          with your order ID.
+          questions or invoice corrections, write to support with your order ID.
         </p>
       </LegalSection>
 
-      <LegalSection heading="Grievance officer">
+      <LegalSection heading="Complaints and grievance officer">
         <p>
-          Complaints under the Information Technology Act, the Consumer
-          Protection (E-Commerce) Rules, or the DPDP Act, 2023 — including
-          content takedown and data-rights requests — may be addressed to the
-          Grievance Officer at{" "}
-          <a
-            href={`mailto:${BRAND.grievanceEmail}`}
-            className="underline underline-offset-4"
-          >
-            {BRAND.grievanceEmail}
-          </a>
-          . We acknowledge within 48 hours.
+          Send a complaint, a request to take something down or a request about
+          your personal data on the{" "}
+          <Link href="/complaints" className="underline underline-offset-4">
+            complaints page
+          </Link>
+          . You see its number and a copy at once. We confirm that we have
+          read it within 48 hours and settle it within one month.
         </p>
-      </LegalSection>
-
-      <LegalSection heading="Registered office">
         <p>
-          {BRAND.legalEntity}
+          Grievance officer: <CompanyDetail details={company} field="grievanceOfficerName" />,{" "}
+          <CompanyDetail details={company} field="grievanceOfficerTitle" />
           <br />
-          {BRAND.registeredAddress}
+          Email: <CompanyDetail details={company} field="grievanceEmail" />
+          <br />
+          Phone: <CompanyDetail details={company} field="grievancePhone" />,{" "}
+          <CompanyDetail details={company} field="grievanceLandline" />
         </p>
+      </LegalSection>
+
+      <LegalSection heading="Company">
+        <p>
+          Legal name: <CompanyDetail details={company} field="sellerLegalName" />
+          <br />
+          CIN: <CompanyDetail details={company} field="sellerCin" />
+          <br />
+          Registered office: <CompanyDetail details={company} field="sellerAddress" />
+          <br />
+          Website: <CompanyDetail details={company} field="sellerWebsite" />
+        </p>
+        {/* Made again every few minutes with the details, so a check that is a year old drops out. */}
+        {darkPatternCheckIsCurrent(checkedAt, new Date()) ? (
+          <p>
+            Self-audit certificate: on {formatIstDate(checkedAt, { dateStyle: "long" })} we checked
+            this site against the Guidelines for Prevention and Regulation of Dark Patterns, 2023,
+            and found it free of dark patterns.
+          </p>
+        ) : null}
       </LegalSection>
 
       <LegalSection heading="Instructors, authors, mentors and organisations">
         <p>
           Want to teach a course, write or review a project, or train a company
-          team or a college class? Email{" "}
-          <a
-            href={`mailto:${BRAND.supportEmail}`}
-            className="underline underline-offset-4"
-          >
-            {BRAND.supportEmail}
-          </a>{" "}
-          with the subject &ldquo;Instructor&rdquo;, &ldquo;Author&rdquo;,
-          &ldquo;Mentor&rdquo; or &ldquo;Organisation&rdquo;.
+          team or a college class? Write to support with the subject
+          &ldquo;Instructor&rdquo;, &ldquo;Author&rdquo;, &ldquo;Mentor&rdquo; or
+          &ldquo;Organisation&rdquo;.
         </p>
       </LegalSection>
     </LegalShell>

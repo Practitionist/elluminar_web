@@ -128,7 +128,11 @@ export default function RefundPolicyPage() {
           <Link href="/contact" className="underline underline-offset-4">
             contact page
           </Link>
-          .
+          . If you don&rsquo;t agree with a decision, send a complaint on the{" "}
+          <Link href="/complaints" className="underline underline-offset-4">
+            complaints page
+          </Link>
+          : it is answered within one month.
         </p>
       </LegalSection>
     </LegalShell>

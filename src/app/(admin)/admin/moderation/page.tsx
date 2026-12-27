@@ -1,3 +1,5 @@
+import Link from "next/link";
+
 import { Pill } from "@/components/shared";
 import { MarkingGuide } from "@/components/shared/marking-guide";
 import {
@@ -64,6 +66,13 @@ export default async function ModerationPage() {
       <h1 className="font-display text-2xl font-medium tracking-tight sm:text-3xl">
         Catalog moderation
       </h1>
+      <p className="-mt-6 text-sm text-muted-foreground">
+        What we refuse and take down, and how fast, is in the{" "}
+        <Link href="/content-removal" className="underline underline-offset-4">
+          content removal rule
+        </Link>
+        .
+      </p>
 
       <section>
         <h2 className="mb-3 text-base font-extrabold">Courses</h2>

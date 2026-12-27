@@ -6,6 +6,7 @@ import { z } from "zod";
 
 import { getOrCreateActiveCart } from "@/lib/commerce/cart";
 import { cohortSeatBlocker } from "@/lib/commerce/cohort-seats";
+import { livePaymentProblem } from "@/lib/company";
 import { db } from "@/lib/db";
 import {
   fulfillCapturedPayment,
@@ -99,6 +100,8 @@ export const createCheckout = authActionClient
     if (!free && (!provider.isConfigured() || !mode)) {
       throw new ActionError("Payments aren't configured yet (set Razorpay test keys in .env).");
     }
+    const notReady = free ? null : await livePaymentProblem(mode);
+    if (notReady) throw new ActionError(notReady);
 
     // Buying what they already own would take money for nothing — refuse before taking it. A
     // refunded purchase no longer opens the course, so it can be bought again. A free order asks this

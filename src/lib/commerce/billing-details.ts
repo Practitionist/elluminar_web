@@ -116,7 +116,7 @@ export function proformaBlockers(input: {
   const blockers: string[] = [];
   if (!input.valueConfirmed) blockers.push("Confirm what the contract is worth first.");
   else if (input.owedMinor <= 0n) blockers.push("This contract is paid in full.");
-  if (!input.supplierKnown) blockers.push("Our company details for invoices are not set yet.");
+  if (!input.supplierKnown) blockers.push("Our company details for invoices are not set yet. Enter them under Company details.");
   if (!input.bankKnown) {
     blockers.push("Our bank details are not set yet. Enter them under Company details.");
   }

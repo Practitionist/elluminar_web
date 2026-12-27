@@ -1,9 +1,9 @@
-import { DetailsList } from "@/components/billing/details-list";
 import { requirePlatformAdmin } from "@/lib/auth/session";
 import { bankHoldMessage, bankHoldUntil } from "@/lib/commerce/billing-details";
 import { getPlatformSettings } from "@/lib/commerce/pricing";
 
 import { BankDetailsForm } from "./bank-details-form";
+import { PublicDetailsSections } from "./public-details-sections";
 import { TrialLimitsForm } from "./trial-limits-form";
 
 export const metadata = { title: "Company details" };
@@ -12,15 +12,6 @@ export default async function AdminCompanyPage() {
   await requirePlatformAdmin();
   const s = await getPlatformSettings();
   const heldUntil = bankHoldUntil(s, new Date());
-  const printed: Array<[string, string | null]> = [
-    ["Legal name", s.sellerLegalName],
-    ["Address", s.sellerAddress],
-    ["CIN", s.sellerCin],
-    ["Email", s.sellerEmail],
-    ["Phone", s.sellerPhone],
-    ["Website", s.sellerWebsite],
-    ["GSTIN", s.gstRegistered ? s.sellerGstin : "not registered for GST"],
-  ];
 
   return (
     <div className="max-w-2xl space-y-6">
@@ -28,10 +19,14 @@ export default async function AdminCompanyPage() {
         <h1 className="font-display text-2xl font-medium tracking-tight sm:text-3xl">
           Company details
         </h1>
-        <p className="text-muted-foreground mt-1 text-sm">
-          What proformas and invoices say about us. Documents that exist already do not change.
+        <p className="mt-1 text-sm text-muted-foreground">
+          Shown to everyone on the contact page, in the footer and on the legal pages. The legal name,
+          address, CIN, website, support email and mobile number are also printed on every new
+          proforma and invoice; documents that exist already do not change. GSTIN:{" "}
+          {s.gstRegistered ? s.sellerGstin : "not registered for GST"}.
         </p>
       </div>
+      <PublicDetailsSections settings={s} />
       <section className="border-border bg-card space-y-4 rounded-2xl border p-5">
         <div>
           <h2 className="text-base font-extrabold">Bank account for contract payments</h2>
@@ -59,15 +54,6 @@ export default async function AdminCompanyPage() {
           </p>
         </div>
         <TrialLimitsForm maxStudents={s.trialMaxStudents} maxDays={s.trialMaxDays} />
-      </section>
-      <section className="border-border bg-card rounded-2xl border p-5">
-        <h2 className="text-base font-extrabold">As printed</h2>
-        <p className="text-muted-foreground mt-1 text-sm">
-          Set when the database is set up, not on this page.
-        </p>
-        <div className="mt-4">
-          <DetailsList rows={printed} />
-        </div>
       </section>
     </div>
   );

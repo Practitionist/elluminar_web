@@ -53,11 +53,10 @@ describe("cartSummary", () => {
       coupon: percentBps ? { discountType: "PERCENT", percentBps } : null,
       gstRateBps: 0,
     });
-    return cartSummary({
-      ...totals,
-      coupon: percentBps ? { code: "SAVE" } : null,
-      appliedEntitlement: false,
-    });
+    return cartSummary(
+      { ...totals, coupon: percentBps ? { code: "SAVE" } : null, appliedEntitlement: false },
+      [],
+    );
   };
 
   it("shows the old total, the discount and the new total", () => {

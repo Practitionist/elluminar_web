@@ -4,7 +4,8 @@ import { db } from "@/lib/db";
 import { isForeignKeyViolation } from "@/lib/prisma-error";
 
 /**
- * Relations that go with the account: sign-in data, notifications, unsent email and carts. Every other relation
+ * Relations that do not hold an account back: sign-in data, notifications, unsent email and carts go with it, and
+ * a complaint stays without the link to it. Every other relation
  * of `User` holds something that must be kept, and is counted below.
  * `tests/unit/remove-unconfirmed.test.ts` reads the schema and fails when one is in neither list.
  */
@@ -14,6 +15,7 @@ export const DISPOSABLE_RELATIONS = [
   "twoFactors",
   "notifications",
   "outboxEmails",
+  "complaints",
   "carts",
 ];
 
@@ -55,6 +57,7 @@ export const KEPT_LISTS = {
   payoutsInitiated: true,
   payoutsApproved: true,
   disputesDecided: true,
+  complaintsClosed: true,
   licenseSeats: true,
   licenseConsumptions: true,
   programEnrollments: true,

@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
 import { env } from "@/env";
+import { livePaymentProblem } from "@/lib/company";
 import { db } from "@/lib/db";
 import {
   cancelDuplicateSubscription,
@@ -92,6 +93,8 @@ export const subscribeToPlan = authActionClient
 
     const mode = razorpayMode(env.RAZORPAY_KEY_ID);
     if (!mode) throw new ActionError("Payments aren't configured yet (unrecognised Razorpay key).");
+    const notReady = await livePaymentProblem(mode);
+    if (notReady) throw new ActionError(notReady);
     const razorpayPlanId = await razorpayPlanFor({
       planId: plan.id,
       planName: planDisplayName(plan.name),

@@ -3,7 +3,8 @@ import Link from "next/link";
 import { BRAND } from "@/lib/brand";
 
 /**
- * Shared chrome for legal/policy pages (/terms, /privacy, /refund-policy, /contact).
+ * Shared chrome for legal/policy pages (/terms, /privacy, /refund-policy, /contact and the others in the
+ * footer's Legal column). A changed sentence is listed in docs/product/legal-wording-review.md.
  * The text states what the code does today, so change it in the same pull request as the behaviour.
  * It is a draft: counsel reviews it before launch (old#36), and the page says so.
  */
@@ -32,8 +33,9 @@ export function LegalShell({
       </p>
       <p className="mt-6 rounded-2xl border border-dashed border-border bg-muted/40 px-5 py-4 text-sm text-muted-foreground">
         Draft. {BRAND.name} has not launched and nothing is on sale yet. This page
-        describes how the platform works today; the company details, contact
-        addresses and final legal wording are placeholders until launch.
+        describes how the platform works today. Its wording can still change until
+        launch, and a company detail that is missing is marked as not published
+        yet.
       </p>
       <div className="mt-10 space-y-8">{children}</div>
     </div>

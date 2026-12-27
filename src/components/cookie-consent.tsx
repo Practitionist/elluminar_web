@@ -58,9 +58,9 @@ export function CookieConsent() {
     >
       <div className="container flex flex-col gap-3 px-4 py-4 md:flex-row md:items-center md:justify-between md:px-6">
         <p className="text-muted-foreground text-sm">
-          We use essential cookies to run the site (sign-in, cart) and, with
-          your consent, analytics cookies and masked session recordings (text and
-          typing are hidden) to improve it. See our{" "}
+          We use essential cookies to run the site (sign-in, cart). If you accept
+          all, we also record how pages behave in your browser, with text and
+          typing hidden, so that we can fix faults. See our{" "}
           <Link href="/privacy" className="underline underline-offset-4">
             Privacy Policy
           </Link>
@@ -75,7 +75,9 @@ export function CookieConsent() {
           >
             Essential only
           </Button>
+          {/* The same look as the other choice: neither is pushed (dark-pattern guidelines, item 6). */}
           <Button
+            variant="outline"
             size="sm"
             className="rounded-full"
             onClick={() => choose("all")}
