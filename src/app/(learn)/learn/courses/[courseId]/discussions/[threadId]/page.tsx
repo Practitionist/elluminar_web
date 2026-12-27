@@ -8,6 +8,7 @@ import { requireUser } from "@/lib/auth/session";
 import { resolveCourseAccess } from "@/lib/commerce/entitlements";
 import { db } from "@/lib/db";
 import { formatIstDate } from "@/lib/ist";
+import { teachesCourse } from "@/lib/learning/course-news";
 import { parseUuidParam } from "@/lib/route-params";
 
 import { RemoveDiscussionDialog } from "./remove-discussion-dialog";
@@ -31,10 +32,11 @@ export default async function ThreadPage({
     select: { product: { select: { slug: true } }, organization: { select: { slug: true } } },
   });
   if (!course) notFound();
-  // Staff read it to decide what has to be removed, without joining the course.
+  // Staff read it to decide what has to be removed, and its teachers to answer, without joining the course.
   const staff = isPlatformAdmin(session.user.role);
   const { access } = await resolveCourseAccess(session.user.id, courseId);
-  if (!access && !staff) redirect(`/courses/${course.organization.slug}/${course.product.slug}`);
+  if (!access && !staff && !(await teachesCourse(session.user.id, courseId)))
+    redirect(`/courses/${course.organization.slug}/${course.product.slug}`);
 
   // A removed thread is gone for readers too, not only from the list.
   const thread = await db.discussionThread.findFirst({
