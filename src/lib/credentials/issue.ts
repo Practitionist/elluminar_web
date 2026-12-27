@@ -143,7 +143,7 @@ export async function issueProgramCredential(
     where: { id: programEnrollmentId },
     include: {
       user: { select: { name: true } },
-      programCohort: {
+      programGroup: {
         include: {
           program: {
             include: {
@@ -156,7 +156,7 @@ export async function issueProgramCredential(
     },
   });
 
-  const program = pe.programCohort.program;
+  const program = pe.programGroup.program;
   const partnerName = program.certificateTemplate?.coBrandPartnerName ?? null;
 
   const issued = await createOnce(

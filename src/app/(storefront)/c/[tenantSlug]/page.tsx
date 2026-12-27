@@ -71,7 +71,7 @@ export default async function StorefrontPage({
     ? await db.program.findMany({
         where: { organizationId: tenant.id, status: "ACTIVE" },
         include: {
-          _count: { select: { items: true, cohorts: true } },
+          _count: { select: { items: true, groups: true } },
         },
         orderBy: { updatedAt: "desc" },
       })
@@ -116,7 +116,7 @@ export default async function StorefrontPage({
                       {program.title}
                     </h3>
                     <p className="text-muted-foreground mt-1.5 text-sm">
-                      {program._count.items} items · {program._count.cohorts} cohorts
+                      {program._count.items} items · {program._count.groups} cohorts
                     </p>
                     <p className="text-muted-foreground mt-3 text-xs font-semibold">
                       Cohort-based · certificate on completion

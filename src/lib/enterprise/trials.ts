@@ -4,7 +4,7 @@ import { LISTED_WHERE } from "@/lib/catalog-visibility";
 import { getPlatformSettings } from "@/lib/commerce/pricing";
 import { db } from "@/lib/db";
 import { ORG_TENANT_TYPES } from "@/lib/auth/tenant-access";
-import { enrollSeatsInProgramCohort, SeatEnrolledElsewhereError } from "@/lib/enterprise/fanout";
+import { enrollSeatsInProgramGroup, SeatEnrolledElsewhereError } from "@/lib/enterprise/fanout";
 import { activateSeatsOnLicense, importRosterRows } from "@/lib/enterprise/roster";
 import { formatIstDate, istDay, istDayStart } from "@/lib/ist";
 import { notifyOnce } from "@/lib/learning/due-date-reminders";
@@ -127,7 +127,7 @@ export async function moveTrialStudents(input: { trialId: string; licenseId: str
       user: { select: { email: true } },
       programEnrollments: {
         where: { status: { not: "DROPPED" } },
-        select: { programCohortId: true, userId: true },
+        select: { programGroupId: true, userId: true },
       },
     },
   });
@@ -142,17 +142,17 @@ export async function moveTrialStudents(input: { trialId: string; licenseId: str
   /** People whose new seat already sits in another group of the program: a person decides where they belong. */
   const inAnotherGroup: string[] = [];
   const groups = new Map<string, string[]>();
-  for (const { programCohortId, userId } of seats.flatMap((s) => s.programEnrollments)) {
-    groups.set(programCohortId, [...(groups.get(programCohortId) ?? []), userId]);
+  for (const { programGroupId, userId } of seats.flatMap((s) => s.programEnrollments)) {
+    groups.set(programGroupId, [...(groups.get(programGroupId) ?? []), userId]);
   }
-  for (const [programCohortId, userIds] of groups) {
+  for (const [programGroupId, userIds] of groups) {
     const theirs = await db.licenseSeat.findMany({
       where: { licenseId: contract.id, userId: { in: userIds }, status: "ACTIVATED" },
       select: { id: true, userId: true, user: { select: { name: true, email: true } } },
     });
     const enrol = (left: typeof theirs) =>
-      enrollSeatsInProgramCohort({
-        programCohortId,
+      enrollSeatsInProgramGroup({
+        programGroupId,
         seats: left.flatMap(({ id, userId }) => (userId ? [{ id, userId }] : [])),
       });
     if (theirs.length === 0) continue;

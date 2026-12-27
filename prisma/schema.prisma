@@ -310,7 +310,7 @@ model Organization {
   subscriptions        Subscription[]
   programs             Program[]
   programItems         ProgramItem[]
-  programCohorts       ProgramCohort[]
+  programGroups       ProgramGroup[]
   programEnrollments   ProgramEnrollment[]
   licenses          License[]
   proformas            Proforma[]
@@ -773,8 +773,8 @@ model LiveSession {
   cohort                Cohort?            @relation(fields: [courseId, cohortId], references: [courseId, id], onDelete: Restrict)
   projectRunId     String?            @map("project_run_id") @db.Uuid
   projectRun       ProjectRun?   @relation(fields: [organizationId, projectRunId], references: [organizationId, id], onDelete: Restrict)
-  programCohortId       String?            @map("program_cohort_id") @db.Uuid
-  programCohort         ProgramCohort?     @relation(fields: [organizationId, programCohortId], references: [organizationId, id], onDelete: Restrict)
+  programGroupId       String?            @map("program_group_id") @db.Uuid
+  programGroup         ProgramGroup?     @relation(fields: [organizationId, programGroupId], references: [organizationId, id], onDelete: Restrict)
   title                 String
   description           String?            @db.Text
   scheduledStartAt      DateTime           @map("scheduled_start_at") @db.Timestamptz(3)
@@ -802,7 +802,7 @@ model LiveSession {
   @@index([organizationId, status, scheduledStartAt])
   @@index([projectRunId])
   @@index([courseId])
-  @@index([programCohortId])
+  @@index([programGroupId])
   @@index([hostUserId])
   @@map("live_sessions")
 }
@@ -2563,7 +2563,7 @@ model Program {
   updatedAt             DateTime             @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   items    ProgramItem[]
-  cohorts  ProgramCohort[]
+  groups   ProgramGroup[]
   licenses License[]
 
   @@unique([organizationId, slug])
@@ -2599,7 +2599,7 @@ model ProgramItem {
   @@map("program_items")
 }
 
-model ProgramCohort {
+model ProgramGroup {
   id             String       @id @default(uuid(7)) @db.Uuid
   organizationId String       @map("organization_id") @db.Uuid
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
@@ -2619,7 +2619,7 @@ model ProgramCohort {
 
   @@unique([organizationId, id])
   @@index([programId, status])
-  @@map("program_cohorts")
+  @@map("program_groups")
 }
 
 /// A licence bought by an enterprise or university: catalog seats, one program, or a prepaid credit pool
@@ -2769,13 +2769,13 @@ enum SeatStatus {
   REVOKED
 }
 
-/// A learner in a program cohort; fans out to Enrollments and ProjectRuns with source PROGRAM.
+/// A learner in a program group; fans out to Enrollments and ProjectRuns with source PROGRAM.
 model ProgramEnrollment {
   id              String                  @id @default(uuid(7)) @db.Uuid
   organizationId  String                  @map("organization_id") @db.Uuid
   organization    Organization            @relation(fields: [organizationId], references: [id], onDelete: Restrict)
-  programCohortId String                  @map("program_cohort_id") @db.Uuid
-  programCohort   ProgramCohort           @relation(fields: [organizationId, programCohortId], references: [organizationId, id], onDelete: Restrict)
+  programGroupId String                  @map("program_group_id") @db.Uuid
+  programGroup   ProgramGroup           @relation(fields: [organizationId, programGroupId], references: [organizationId, id], onDelete: Restrict)
   userId          String                  @map("user_id") @db.Uuid
   user            User                    @relation(fields: [userId], references: [id], onDelete: Restrict)
   licenseSeatId   String?                 @map("license_seat_id") @db.Uuid
@@ -2791,7 +2791,7 @@ model ProgramEnrollment {
   projectRuns ProjectRun[]
   credentials      Credential[]
 
-  @@unique([programCohortId, userId])
+  @@unique([programGroupId, userId])
   @@unique([userId, id])
   @@index([userId])
   @@index([licenseSeatId])
@@ -2817,8 +2817,8 @@ model ReportExport {
   organizationId  String         @map("organization_id") @db.Uuid
   organization    Organization   @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   kind            ReportKind
-  programCohortId String?        @map("program_cohort_id") @db.Uuid
-  programCohort   ProgramCohort? @relation(fields: [programCohortId], references: [id], onDelete: Restrict)
+  programGroupId String?        @map("program_group_id") @db.Uuid
+  programGroup   ProgramGroup? @relation(fields: [programGroupId], references: [id], onDelete: Restrict)
   status          ReportStatus   @default(QUEUED)
   rowCount        Int?           @map("row_count")
   inlineCsv       String?        @map("inline_csv") @db.Text

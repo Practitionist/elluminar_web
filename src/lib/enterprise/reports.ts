@@ -83,7 +83,7 @@ export async function generateReport(reportExportId: string) {
         },
         include: {
           user: { select: shownPersonSelect(report.organizationId) },
-          programCohort: { include: { program: { select: { title: true } } } },
+          programGroup: { include: { program: { select: { title: true } } } },
           enrollmentGrants: {
             where: { enrollment: licenceFundedWhere(report.organizationId) },
             distinct: ["enrollmentId"],
@@ -109,8 +109,8 @@ export async function generateReport(reportExportId: string) {
         enrollments.map((pe) => [
           shownPerson(pe.user).name,
           shownPerson(pe.user).email,
-          pe.programCohort.program.title,
-          pe.programCohort.name,
+          pe.programGroup.program.title,
+          pe.programGroup.name,
           pe.status,
           pe.completedAt ? formatIstDate(pe.completedAt) : "",
           [

@@ -552,7 +552,7 @@ describe("editing a project", () => {
         projectId: ctx.project.id,
       },
     });
-    const cohort = await db.programCohort.create({
+    const cohort = await db.programGroup.create({
       data: { organizationId, programId: program.id, name: "C1", status: "OPEN" },
     });
     const license = await db.license.create({
@@ -576,7 +576,7 @@ describe("editing a project", () => {
       actAs(owner);
       const result = await bulkEnrollSeats({
         tenantSlug: tenant.slug,
-        programCohortId: cohort.id,
+        programGroupId: cohort.id,
         seatIds: [seat.id],
       });
       return {

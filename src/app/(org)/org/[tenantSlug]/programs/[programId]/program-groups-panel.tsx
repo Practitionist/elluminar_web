@@ -4,7 +4,7 @@ import { useAction } from "next-safe-action/hooks";
 import { useState } from "react";
 import { toast } from "sonner";
 
-import { bulkEnrollSeats, moveSeatToCohort, upsertProgramCohort } from "@/actions/program";
+import { bulkEnrollSeats, moveSeatToGroup, upsertProgramGroup } from "@/actions/program";
 import { Pill, type PillTone } from "@/components/shared";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -19,7 +19,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { formatIstDate } from "@/lib/ist";
 
-type CohortRow = {
+type GroupRow = {
   id: string;
   name: string;
   status: string;
@@ -29,8 +29,8 @@ type CohortRow = {
   enrolled: number;
 };
 
-/** `cohortId` is the cohort the seat is enrolled in, if any: a seat has one enrolment per program. */
-type Seat = { id: string; label: string; cohortId: string | null };
+/** `groupId` is the group the seat is enrolled in, if any: a seat has one enrolment per program. */
+type Seat = { id: string; label: string; groupId: string | null };
 
 const COHORT_STATUS_TONE: Record<string, PillTone> = {
   DRAFT: "neutral",
@@ -40,30 +40,30 @@ const COHORT_STATUS_TONE: Record<string, PillTone> = {
   CANCELLED: "destructive",
 };
 
-export function ProgramCohortsPanel({
+export function ProgramGroupsPanel({
   tenantSlug,
   programId,
-  cohorts,
+  groups,
   activatedSeats,
 }: {
   tenantSlug: string;
   programId: string;
-  cohorts: CohortRow[];
+  groups: GroupRow[];
   activatedSeats: Seat[];
 }) {
   return (
     <div className="rounded-2xl border border-border bg-card p-5">
       <div className="flex items-center justify-between">
         <div className="text-base font-extrabold">Cohorts</div>
-        <CohortDialog tenantSlug={tenantSlug} programId={programId} />
+        <GroupDialog tenantSlug={tenantSlug} programId={programId} />
       </div>
       <div className="mt-4 space-y-2">
-        {cohorts.length === 0 ? (
+        {groups.length === 0 ? (
           <p className="text-sm text-muted-foreground">
             No cohorts yet — a cohort is a scheduled run of this program.
           </p>
         ) : (
-          cohorts.map((c) => (
+          groups.map((c) => (
             <div
               key={c.id}
               className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border px-3 py-2 text-sm"
@@ -85,14 +85,14 @@ export function ProgramCohortsPanel({
                 </Pill>
                 <MoveSeatDialog
                   tenantSlug={tenantSlug}
-                  programCohortId={c.id}
-                  seats={activatedSeats.filter((s) => s.cohortId && s.cohortId !== c.id)}
-                  cohortNames={new Map(cohorts.map((x) => [x.id, x.name]))}
+                  programGroupId={c.id}
+                  seats={activatedSeats.filter((s) => s.groupId && s.groupId !== c.id)}
+                  groupNames={new Map(groups.map((x) => [x.id, x.name]))}
                 />
                 <EnrollSeatsDialog
                   tenantSlug={tenantSlug}
-                  programCohortId={c.id}
-                  seats={activatedSeats.filter((s) => !s.cohortId || s.cohortId === c.id)}
+                  programGroupId={c.id}
+                  seats={activatedSeats.filter((s) => !s.groupId || s.groupId === c.id)}
                 />
               </div>
             </div>
@@ -103,7 +103,7 @@ export function ProgramCohortsPanel({
   );
 }
 
-function CohortDialog({
+function GroupDialog({
   tenantSlug,
   programId,
 }: {
@@ -111,7 +111,7 @@ function CohortDialog({
   programId: string;
 }) {
   const [open, setOpen] = useState(false);
-  const { execute, isPending } = useAction(upsertProgramCohort, {
+  const { execute, isPending } = useAction(upsertProgramGroup, {
     onSuccess: () => {
       toast.success("Cohort saved");
       setOpen(false);
@@ -176,11 +176,11 @@ function CohortDialog({
 
 function EnrollSeatsDialog({
   tenantSlug,
-  programCohortId,
+  programGroupId,
   seats,
 }: {
   tenantSlug: string;
-  programCohortId: string;
+  programGroupId: string;
   seats: Seat[];
 }) {
   const [open, setOpen] = useState(false);
@@ -247,7 +247,7 @@ function EnrollSeatsDialog({
           <Button
             disabled={selected.length === 0 || isPending}
             className="rounded-full"
-            onClick={() => execute({ tenantSlug, programCohortId, seatIds: selected })}
+            onClick={() => execute({ tenantSlug, programGroupId, seatIds: selected })}
           >
             {isPending ? "Enrolling…" : `Enroll ${selected.length}`}
           </Button>
@@ -261,20 +261,20 @@ function EnrollSeatsDialog({
   );
 }
 
-/** Moves learners in from another cohort of the program. Hidden when nobody is in one. */
+/** Moves learners in from another group of the program. Hidden when nobody is in one. */
 function MoveSeatDialog({
   tenantSlug,
-  programCohortId,
+  programGroupId,
   seats,
-  cohortNames,
+  groupNames,
 }: {
   tenantSlug: string;
-  programCohortId: string;
+  programGroupId: string;
   seats: Seat[];
-  cohortNames: Map<string, string>;
+  groupNames: Map<string, string>;
 }) {
   const [open, setOpen] = useState(false);
-  const { execute, isPending } = useAction(moveSeatToCohort, {
+  const { execute, isPending } = useAction(moveSeatToGroup, {
     onSuccess: () => {
       toast.success("Moved. Their projects and progress came along.");
       setOpen(false);
@@ -303,14 +303,14 @@ function MoveSeatDialog({
                 {s.label}
                 <span className="text-muted-foreground">
                   {" "}
-                  · in {(s.cohortId && cohortNames.get(s.cohortId)) ?? "another cohort"}
+                  · in {(s.groupId && groupNames.get(s.groupId)) ?? "another cohort"}
                 </span>
               </span>
               <Button
                 size="sm"
                 variant="outline"
                 disabled={isPending}
-                onClick={() => execute({ tenantSlug, programCohortId, seatId: s.id })}
+                onClick={() => execute({ tenantSlug, programGroupId, seatId: s.id })}
               >
                 Move
               </Button>

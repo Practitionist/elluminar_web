@@ -430,7 +430,7 @@ describe("project refunds and final verdicts", () => {
     expect(fakeProvider.refundCalls).toBe(0);
   });
 
-  it("finalising a refund never overwrites a passed projectRun", async () => {
+  it("finalising a refund never overwrites a passed run", async () => {
     const ctx = await boughtProject();
     await db.projectRun.update({ where: { id: ctx.projectRun.id }, data: { status: "PASSED" } });
     const payment = await db.payment.findFirstOrThrow({ where: { orderId: ctx.item.orderId } });

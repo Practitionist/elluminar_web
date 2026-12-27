@@ -13,10 +13,10 @@ import {
 } from "@/lib/commerce/project-availability";
 import { db } from "@/lib/db";
 import {
-  CohortMoveError,
-  enrollSeatsInProgramCohort,
-  moveSeatToProgramCohort,
-  ProgramCohortFullError,
+  GroupMoveError,
+  enrollSeatsInProgramGroup,
+  moveSeatToProgramGroup,
+  ProgramGroupFullError,
   SeatEnrolledElsewhereError,
 } from "@/lib/enterprise/fanout";
 import { lockAndCheckProgramFrozen, PROGRAM_FROZEN_MESSAGE } from "@/lib/enterprise/program-freeze";
@@ -27,7 +27,7 @@ import {
   moveSeatSchema,
   programItemSchema,
   setUnlockRuleSchema,
-  upsertProgramCohortSchema,
+  upsertProgramGroupSchema,
   upsertProgramSchema,
 } from "@/lib/validation/enterprise";
 import { slugSchema } from "@/lib/validation/tenant";
@@ -303,22 +303,22 @@ export const setUnlockRule = orgAdminClient
   });
 
 /**
- * Bulk-enrolls activated seats into a program cohort (idempotent fan-out). `comingSoon` names the
+ * Bulk-enrolls activated seats into a program group (idempotent fan-out). `comingSoon` names the
  * program's projects that are not available yet, and `runsUsedUp` those the licence has no mentored
  * run left for: the learners did not get either.
  */
 export const bulkEnrollSeats = orgAdminClient
   .inputSchema(bulkEnrollSchema)
   .action(async ({ parsedInput, ctx }) => {
-    const cohort = await db.programCohort.findFirst({
-      where: { id: parsedInput.programCohortId, organizationId: ctx.tenant.id },
+    const group = await db.programGroup.findFirst({
+      where: { id: parsedInput.programGroupId, organizationId: ctx.tenant.id },
     });
-    if (!cohort) {
+    if (!group) {
       throw new ActionError("Cohort not found.");
     }
 
     // A seat enrols only into the programme its licence was bought for — the
-    // same set the cohort panel offers. A tenant's catalogue or credit-pool
+    // same set the group panel offers. A tenant's catalogue or credit-pool
     // seats, or a seat on a lapsed licence, would otherwise grant a programme
     // nobody paid for.
     const seats = await db.licenseSeat.findMany({
@@ -328,18 +328,18 @@ export const bulkEnrollSeats = orgAdminClient
         license: {
           organizationId: ctx.tenant.id,
           kind: "PROGRAM",
-          programId: cohort.programId,
+          programId: group.programId,
           status: "ACTIVE",
         },
       },
     });
     if (seats.length === 0) throw new ActionError("No activated seats selected.");
 
-    const { enrolled, comingSoon, runsUsedUp } = await enrollSeatsInProgramCohort({
-      programCohortId: cohort.id,
+    const { enrolled, comingSoon, runsUsedUp } = await enrollSeatsInProgramGroup({
+      programGroupId: group.id,
       seats: seats.flatMap((s) => (s.userId ? [{ id: s.id, userId: s.userId }] : [])),
     }).catch((err) => {
-      if (err instanceof ProgramCohortFullError || err instanceof SeatEnrolledElsewhereError) {
+      if (err instanceof ProgramGroupFullError || err instanceof SeatEnrolledElsewhereError) {
         throw new ActionError(err.message);
       }
       throw err;
@@ -351,8 +351,8 @@ export const bulkEnrollSeats = orgAdminClient
         actorKind: "USER",
         organizationId: ctx.tenant.id,
         action: "program.cohort.bulk_enrolled",
-        entityType: "ProgramCohort",
-        entityId: cohort.id,
+        entityType: "ProgramGroup",
+        entityId: group.id,
         changes: {
           create: [
             { field: "enrolled", after: String(enrolled) },
@@ -364,7 +364,7 @@ export const bulkEnrollSeats = orgAdminClient
       },
     });
 
-    revalidatePath(`/org/${ctx.tenant.slug}/programs/${cohort.programId}`);
+    revalidatePath(`/org/${ctx.tenant.slug}/programs/${group.programId}`);
     return {
       enrolled,
       comingSoon: comingSoon.map((p) => p.title),
@@ -372,16 +372,16 @@ export const bulkEnrollSeats = orgAdminClient
     };
   });
 
-/** Moves one seated learner to another cohort of the same program, with their projects and progress. */
-export const moveSeatToCohort = orgAdminClient
+/** Moves one seated learner to another group of the same program, with their projects and progress. */
+export const moveSeatToGroup = orgAdminClient
   .inputSchema(moveSeatSchema)
   .action(async ({ parsedInput, ctx }) => {
-    const { seatId, programCohortId } = parsedInput;
-    await moveSeatToProgramCohort({
+    const { seatId, programGroupId } = parsedInput;
+    await moveSeatToProgramGroup({
       organizationId: ctx.tenant.id,
       seatId,
-      programCohortId,
-      audit: (tx, { programEnrollmentId, fromCohortId }) =>
+      programGroupId,
+      audit: (tx, { programEnrollmentId, fromGroupId }) =>
         writeAudit(tx, {
           actorUserId: ctx.session.user.id,
           actorKind: "USER",
@@ -389,10 +389,10 @@ export const moveSeatToCohort = orgAdminClient
           action: "program.cohort.learner_moved",
           entityType: "ProgramEnrollment",
           entityId: programEnrollmentId,
-          changes: [{ field: "programCohortId", before: fromCohortId, after: programCohortId }],
+          changes: [{ field: "programGroupId", before: fromGroupId, after: programGroupId }],
         }),
     }).catch((err) => {
-      if (err instanceof ProgramCohortFullError || err instanceof CohortMoveError) {
+      if (err instanceof ProgramGroupFullError || err instanceof GroupMoveError) {
         throw new ActionError(err.message);
       }
       throw err;
@@ -401,8 +401,8 @@ export const moveSeatToCohort = orgAdminClient
     return { ok: true };
   });
 
-export const upsertProgramCohort = orgAdminClient
-  .inputSchema(upsertProgramCohortSchema)
+export const upsertProgramGroup = orgAdminClient
+  .inputSchema(upsertProgramGroupSchema)
   .action(async ({ parsedInput, ctx }) => {
     await assertProgramInTenant(parsedInput.programId, ctx.tenant.id);
     const data = {
@@ -411,11 +411,11 @@ export const upsertProgramCohort = orgAdminClient
       endsAt: parsedInput.endsAt ?? null,
       capacity: parsedInput.capacity ?? null,
     };
-    if (parsedInput.cohortId) {
+    if (parsedInput.groupId) {
       // Scoped to the asserted program — a bare id would update across programs.
-      const updated = await db.programCohort.updateMany({
+      const updated = await db.programGroup.updateMany({
         where: {
-          id: parsedInput.cohortId,
+          id: parsedInput.groupId,
           programId: parsedInput.programId,
           organizationId: ctx.tenant.id,
         },
@@ -423,7 +423,7 @@ export const upsertProgramCohort = orgAdminClient
       });
       if (updated.count === 0) throw new ActionError("Cohort not found.");
     } else {
-      await db.programCohort.create({
+      await db.programGroup.create({
         data: {
           ...data,
           organizationId: ctx.tenant.id,

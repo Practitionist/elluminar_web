@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { cancelLicense, confirmLicenseValue } from "@/actions/license";
 import { finalizeProjectRun, submitStep } from "@/actions/project-work";
-import { addProgramItem, bulkEnrollSeats, moveSeatToCohort } from "@/actions/program";
+import { addProgramItem, bulkEnrollSeats, moveSeatToGroup } from "@/actions/program";
 import { revokeSeat } from "@/actions/roster";
 import { resolveCourseAccess } from "@/lib/commerce/entitlements";
 import { db } from "@/lib/db";
@@ -43,7 +43,7 @@ async function seatedLearner() {
       },
     },
   });
-  const cohort = await db.programCohort.create({
+  const cohort = await db.programGroup.create({
     data: { organizationId: tenant.id, programId: program.id, name: "C1", status: "OPEN" },
   });
   const license = await db.license.create({
@@ -71,7 +71,7 @@ async function seatedLearner() {
     },
   });
   const enrolSeats = (seatIds: string[]) =>
-    bulkEnrollSeats({ tenantSlug: tenant.slug, programCohortId: cohort.id, seatIds });
+    bulkEnrollSeats({ tenantSlug: tenant.slug, programGroupId: cohort.id, seatIds });
   actAs(owner);
   expect((await enrolSeats([seat.id]))?.data?.enrolled).toBe(1);
   const run = await db.projectRun.findFirstOrThrow({ where: { userId: learner.id } });
@@ -234,7 +234,7 @@ describe("a licence seat or licence ends", () => {
 
   it("two bulk enrolments cannot take one last place", async () => {
     const ctx = await seatedLearner();
-    await db.programCohort.update({ where: { id: ctx.cohort.id }, data: { capacity: 2 } });
+    await db.programGroup.update({ where: { id: ctx.cohort.id }, data: { capacity: 2 } });
     const seats = [];
     for (let i = 0; i < 2; i++) {
       const user = await createUser();
@@ -268,7 +268,7 @@ const newSeat = async (ctx: Seated, licenseId = ctx.license.id, userId?: string)
     },
   });
 const newCohort = (ctx: Seated, data: { capacity?: number } = {}) =>
-  db.programCohort.create({
+  db.programGroup.create({
     data: {
       organizationId: ctx.tenant.id,
       programId: ctx.cohort.programId,
@@ -277,9 +277,9 @@ const newCohort = (ctx: Seated, data: { capacity?: number } = {}) =>
       ...data,
     },
   });
-const enrolIn = (ctx: Seated, programCohortId: string, seatIds: string[]) => {
+const enrolIn = (ctx: Seated, programGroupId: string, seatIds: string[]) => {
   actAs(ctx.owner);
-  return bulkEnrollSeats({ tenantSlug: ctx.tenant.slug, programCohortId, seatIds });
+  return bulkEnrollSeats({ tenantSlug: ctx.tenant.slug, programGroupId, seatIds });
 };
 /** Revokes the seat, then gives it back to the same person. */
 async function loseAndRegain(ctx: Seated) {
@@ -336,20 +336,20 @@ describe("one seat pays for one enrolment and one mentored run", () => {
     expect((await enrolIn(ctx, full.id, [other.id]))?.data?.enrolled).toBe(1);
     const move = () => {
       actAs(ctx.owner);
-      return moveSeatToCohort({
+      return moveSeatToGroup({
         tenantSlug: ctx.tenant.slug,
-        programCohortId: full.id,
+        programGroupId: full.id,
         seatId: ctx.seat.id,
       });
     };
     expect((await move())?.serverError).toContain("Capacity exceeded");
 
-    await db.programCohort.update({ where: { id: full.id }, data: { capacity: 2 } });
+    await db.programGroup.update({ where: { id: full.id }, data: { capacity: 2 } });
     expect((await move())?.serverError).toBeUndefined();
     const enrollment = await db.programEnrollment.findFirstOrThrow({
       where: { userId: ctx.learner.id },
     });
-    expect(enrollment.programCohortId).toBe(full.id);
+    expect(enrollment.programGroupId).toBe(full.id);
     expect(await db.projectRun.findMany({ where: { userId: ctx.learner.id } })).toEqual([
       expect.objectContaining({ id: ctx.run.id, programEnrollmentId: enrollment.id }),
     ]);

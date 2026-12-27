@@ -46,7 +46,7 @@ async function college() {
       },
     },
   });
-  const group = await db.programCohort.create({
+  const group = await db.programGroup.create({
     data: { organizationId: tenant.id, programId: program.id, name: "Group 1", status: "OPEN" },
   });
   actAs(staff);
@@ -81,7 +81,7 @@ async function onTrial() {
   const seat = await db.licenseSeat.findFirstOrThrow({ where: { licenseId: trialId } });
   const enrolled = await bulkEnrollSeats({
     tenantSlug: c.slug,
-    programCohortId: c.group.id,
+    programGroupId: c.group.id,
     seatIds: [seat.id],
   });
   expect(enrolled?.data?.enrolled).toBe(1);
@@ -319,7 +319,7 @@ describe("when they buy", () => {
       });
     const trialSeat = await seat(c.trialId);
     const paidSeat = await seat(contract.id);
-    const second = await db.programCohort.create({
+    const second = await db.programGroup.create({
       data: {
         organizationId: c.tenant.id,
         programId: c.program.id,
@@ -328,13 +328,13 @@ describe("when they buy", () => {
       },
     });
     actAs(c.owner);
-    for (const [programCohortId, seatId] of [
+    for (const [programGroupId, seatId] of [
       [c.group.id, trialSeat.id],
       [second.id, paidSeat.id],
     ] as const) {
       const result = await bulkEnrollSeats({
         tenantSlug: c.slug,
-        programCohortId,
+        programGroupId,
         seatIds: [seatId],
       });
       expect(result?.data?.enrolled).toBe(1);

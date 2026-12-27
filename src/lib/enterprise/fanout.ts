@@ -13,17 +13,17 @@ type Tx = Prisma.TransactionClient;
 /** Many statements per learner at a network hop each: Prisma's 5 s default is too tight. */
 const FANOUT_TX_OPTIONS = { timeout: 15_000, maxWait: 5_000 };
 
-export class ProgramCohortFullError extends Error {
+export class ProgramGroupFullError extends Error {
   constructor(
     readonly enrolled: number,
     readonly capacity: number,
   ) {
     super(`Capacity exceeded: ${enrolled} enrolled, ${capacity} capacity.`);
-    this.name = "ProgramCohortFullError";
+    this.name = "ProgramGroupFullError";
   }
 }
 
-/** Some of the seats already have their one enrolment in this programme, in another cohort. */
+/** Some of the seats already have their one enrolment in this programme, in another group. */
 export class SeatEnrolledElsewhereError extends Error {
   constructor(readonly seatIds: string[]) {
     super(
@@ -36,7 +36,7 @@ export class SeatEnrolledElsewhereError extends Error {
 }
 
 /** A refusal to move a learner, in words for the organization's admin. */
-export class CohortMoveError extends Error {}
+export class GroupMoveError extends Error {}
 
 type LeftOutProject = { id: string; title: string };
 
@@ -49,7 +49,7 @@ export type FanoutResult = {
 
 /**
  * Locks the licences, in id order. Everything that hands out what a licence paid for takes this lock
- * first, then program cohorts, then the program enrolment, then the seat.
+ * first, then program groups, then the program enrolment, then the seat.
  */
 export async function lockLicenses(tx: Tx, licenseIds: string[]) {
   for (const id of [...new Set(licenseIds)].sort()) {
@@ -57,46 +57,46 @@ export async function lockLicenses(tx: Tx, licenseIds: string[]) {
   }
 }
 
-async function lockProgramCohort(tx: Tx, programCohortId: string) {
-  const [cohort] = await tx.$queryRaw<
+async function lockProgramGroup(tx: Tx, programGroupId: string) {
+  const [group] = await tx.$queryRaw<
     Array<{ organizationId: string; programId: string; capacity: number | null }>
   >`
     SELECT "organization_id" AS "organizationId", "program_id" AS "programId", "capacity"
-    FROM "program_cohorts" WHERE "id" = ${programCohortId}::uuid FOR UPDATE`;
-  if (!cohort) throw new Error("Program cohort not found.");
-  return cohort;
+    FROM "program_groups" WHERE "id" = ${programGroupId}::uuid FOR UPDATE`;
+  if (!group) throw new Error("Program cohort not found.");
+  return group;
 }
 
-/** Refuses when these people do not fit beside the others. The caller holds the cohort's lock. */
-async function requireCohortCapacity(
+/** Refuses when these people do not fit beside the others. The caller holds the group's lock. */
+async function requireGroupCapacity(
   tx: Tx,
-  programCohortId: string,
+  programGroupId: string,
   capacity: number | null,
   userIds: string[],
 ) {
   if (capacity == null) return;
   const others = await tx.programEnrollment.count({
     where: {
-      programCohortId,
+      programGroupId,
       userId: { notIn: userIds },
       status: { not: "DROPPED" },
       OR: [{ licenseSeatId: null }, { licenseSeat: { status: { not: "REVOKED" } } }],
     },
   });
-  if (others + new Set(userIds).size > capacity) throw new ProgramCohortFullError(others, capacity);
+  if (others + new Set(userIds).size > capacity) throw new ProgramGroupFullError(others, capacity);
 }
 
 /**
- * Enrols seated learners into a program cohort, then fans each out to its courses and projects. The
- * cohort's row lock covers the count and the inserts, so two bulk enrolments cannot both take the
+ * Enrols seated learners into a program group, then fans each out to its courses and projects. The
+ * group's row lock covers the count and the inserts, so two bulk enrolments cannot both take the
  * last places. A learner whose seat was revoked no longer counts, which frees the place.
  *
- * One seat pays for one enrolment in the programme: a seat already enrolled in another cohort is
- * refused, and `moveSeatToProgramCohort` moves it. A learner who is in this cohort already, under
+ * One seat pays for one enrolment in the programme: a seat already enrolled in another group is
+ * refused, and `moveSeatToProgramGroup` moves it. A learner who is in this group already, under
  * another licence, is paid for from now on by the licence that ends last, so renewing gives access.
  */
-export async function enrollSeatsInProgramCohort(input: {
-  programCohortId: string;
+export async function enrollSeatsInProgramGroup(input: {
+  programGroupId: string;
   seats: Array<{ id: string; userId: string }>;
 }): Promise<FanoutResult & { enrolled: number }> {
   const enrollmentIds = await db.$transaction(async (tx) => {
@@ -105,18 +105,18 @@ export async function enrollSeatsInProgramCohort(input: {
       where: { id: { in: seatIds } },
       select: { licenseId: true },
     });
-    // The licence's lock is what stops two cohorts from enrolling the same seat at once.
+    // The licence's lock is what stops two groups from enrolling the same seat at once.
     await lockLicenses(
       tx,
       licenceIds.map((s) => s.licenseId),
     );
-    const cohort = await lockProgramCohort(tx, input.programCohortId);
+    const group = await lockProgramGroup(tx, input.programGroupId);
 
     const elsewhere = await tx.programEnrollment.findMany({
       where: {
         licenseSeatId: { in: seatIds },
-        programCohortId: { not: input.programCohortId },
-        programCohort: { programId: cohort.programId },
+        programGroupId: { not: input.programGroupId },
+        programGroup: { programId: group.programId },
         status: { not: "DROPPED" },
       },
       select: { licenseSeatId: true },
@@ -126,7 +126,7 @@ export async function enrollSeatsInProgramCohort(input: {
     }
 
     const userIds = input.seats.map((s) => s.userId);
-    await requireCohortCapacity(tx, input.programCohortId, cohort.capacity, userIds);
+    await requireGroupCapacity(tx, input.programGroupId, group.capacity, userIds);
 
     // Longest licence first: it is the one that pays when a learner brings two seats.
     const seats = await tx.licenseSeat.findMany({
@@ -136,8 +136,8 @@ export async function enrollSeatsInProgramCohort(input: {
     });
     await tx.programEnrollment.createMany({
       data: seats.map((seat) => ({
-        organizationId: cohort.organizationId,
-        programCohortId: input.programCohortId,
+        organizationId: group.organizationId,
+        programGroupId: input.programGroupId,
         userId: seat.userId!,
         licenseSeatId: seat.id,
         status: "ENROLLED" as const,
@@ -145,7 +145,7 @@ export async function enrollSeatsInProgramCohort(input: {
       skipDuplicates: true,
     });
     const rows = await tx.programEnrollment.findMany({
-      where: { programCohortId: input.programCohortId, userId: { in: userIds } },
+      where: { programGroupId: input.programGroupId, userId: { in: userIds } },
       select: {
         id: true,
         userId: true,
@@ -184,65 +184,65 @@ export async function enrollSeatsInProgramCohort(input: {
 }
 
 /**
- * Moves a seated learner to another cohort of the same programme. The enrolment itself moves, so the
+ * Moves a seated learner to another group of the same programme. The enrolment itself moves, so the
  * project runs, course access and progress that hang from it stay as they are.
  */
-export async function moveSeatToProgramCohort(input: {
+export async function moveSeatToProgramGroup(input: {
   organizationId: string;
   seatId: string;
-  programCohortId: string;
+  programGroupId: string;
   /** Written in the same transaction, with where the learner was. */
-  audit: (tx: Tx, move: { programEnrollmentId: string; fromCohortId: string }) => Promise<void>;
+  audit: (tx: Tx, move: { programEnrollmentId: string; fromGroupId: string }) => Promise<void>;
 }): Promise<FanoutResult> {
-  const { organizationId, seatId, programCohortId } = input;
+  const { organizationId, seatId, programGroupId } = input;
   const programEnrollmentId = await db.$transaction(async (tx) => {
     const seat = await tx.licenseSeat.findFirst({
       where: { id: seatId, organizationId, status: "ACTIVATED", license: { status: "ACTIVE" } },
       select: { licenseId: true },
     });
-    if (!seat) throw new CohortMoveError("Pick a student with an active seat.");
+    if (!seat) throw new GroupMoveError("Pick a student with an active seat.");
     await lockLicenses(tx, [seat.licenseId]);
-    const target = await tx.programCohort.findFirst({
-      where: { id: programCohortId, organizationId },
+    const target = await tx.programGroup.findFirst({
+      where: { id: programGroupId, organizationId },
       select: { programId: true },
     });
-    if (!target) throw new CohortMoveError("Cohort not found.");
+    if (!target) throw new GroupMoveError("Cohort not found.");
     const enrollment = await tx.programEnrollment.findFirst({
       where: {
         licenseSeatId: seatId,
         organizationId,
-        programCohort: { programId: target.programId },
+        programGroup: { programId: target.programId },
         status: { in: ["ENROLLED", "IN_PROGRESS"] },
       },
-      select: { id: true, userId: true, programCohortId: true },
+      select: { id: true, userId: true, programGroupId: true },
     });
     if (!enrollment) {
-      throw new CohortMoveError("This student has no unfinished enrolment in this program to move.");
+      throw new GroupMoveError("This student has no unfinished enrolment in this program to move.");
     }
-    if (enrollment.programCohortId === programCohortId) {
-      throw new CohortMoveError("This student is already in that cohort.");
+    if (enrollment.programGroupId === programGroupId) {
+      throw new GroupMoveError("This student is already in that cohort.");
     }
-    // Only the cohort that gains a person is counted, so only it is locked.
-    const { capacity } = await lockProgramCohort(tx, programCohortId);
-    await requireCohortCapacity(tx, programCohortId, capacity, [enrollment.userId]);
+    // Only the group that gains a person is counted, so only it is locked.
+    const { capacity } = await lockProgramGroup(tx, programGroupId);
+    await requireGroupCapacity(tx, programGroupId, capacity, [enrollment.userId]);
     const taken = await tx.programEnrollment.count({
-      where: { programCohortId, userId: enrollment.userId },
+      where: { programGroupId, userId: enrollment.userId },
     });
-    if (taken > 0) throw new CohortMoveError("This student already has a place in that cohort.");
+    if (taken > 0) throw new GroupMoveError("This student already has a place in that cohort.");
     const moved = await tx.programEnrollment.updateMany({
       where: {
         id: enrollment.id,
-        programCohortId: enrollment.programCohortId,
+        programGroupId: enrollment.programGroupId,
         status: { in: ["ENROLLED", "IN_PROGRESS"] },
       },
-      data: { programCohortId },
+      data: { programGroupId },
     });
     if (moved.count !== 1) {
-      throw new CohortMoveError("The enrolment changed meanwhile. Reload and retry.");
+      throw new GroupMoveError("The enrolment changed meanwhile. Reload and retry.");
     }
     await input.audit(tx, {
       programEnrollmentId: enrollment.id,
-      fromCohortId: enrollment.programCohortId,
+      fromGroupId: enrollment.programGroupId,
     });
     return enrollment.id;
   }, FANOUT_TX_OPTIONS);
@@ -323,7 +323,7 @@ async function syncInTx(
   const pe = await tx.programEnrollment.findUniqueOrThrow({
     where: { id: programEnrollmentId },
     include: {
-      programCohort: {
+      programGroup: {
         include: {
           program: {
             include: {
@@ -352,7 +352,7 @@ async function syncInTx(
 
   const now = new Date();
   const seat = pe.licenseSeat;
-  const expiresAt = seat?.license.endsAt ?? pe.programCohort.endsAt ?? null;
+  const expiresAt = seat?.license.endsAt ?? pe.programGroup.endsAt ?? null;
   const paidFor = !seat || (seat.status === "ACTIVATED" && seat.license.status === "ACTIVE");
   if (!paidFor || pe.status === "DROPPED" || (expiresAt && expiresAt <= now)) {
     return { created: 0, comingSoon: [], runsUsedUp: [] };
@@ -368,7 +368,7 @@ async function syncInTx(
   let created = 0;
   const comingSoon: LeftOutProject[] = [];
   const runsUsedUp: LeftOutProject[] = [];
-  for (const item of pe.programCohort.program.items) {
+  for (const item of pe.programGroup.program.items) {
     if (item.itemType === "COURSE" && item.courseId) {
       const open = await tx.enrollmentGrant.count({
         where: {

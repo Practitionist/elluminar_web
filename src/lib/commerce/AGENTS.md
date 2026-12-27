@@ -63,7 +63,7 @@ A transaction that takes several of these row locks takes them in this order, an
 in id order. Skipping some is fine; going back up is a deadlock.
 
 1. The buyer's user row (free orders only), then order, coupon, cohorts (checkout and fulfilment).
-2. Licence, then program cohort, program enrolment and seat (`src/lib/enterprise/fanout.ts`).
+2. Licence, then program group, program enrolment and seat (`src/lib/enterprise/fanout.ts`).
 3. Mentor, then project run, then its reviews and assignments (`src/lib/learning/project-runs.ts`).
 4. Refund or dispute: payment, then dispute, project run, ledger account, order, invoice series.
 5. Course enrolment (`grantCourseAccess`), then ledger account, then invoice series.

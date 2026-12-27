@@ -64,8 +64,8 @@ erDiagram
   LedgerTransaction ||--|{ LedgerEntry : "balances"
   LedgerAccount ||--o{ LedgerEntry : records
   License ||--o{ LicenseSeat : "seats"
-  Program ||--o{ ProgramCohort : "runs as"
-  ProgramCohort ||--o{ ProgramEnrollment : enrols
+  Program ||--o{ ProgramGroup : "runs as"
+  ProgramGroup ||--o{ ProgramEnrollment : enrols
   User ||--o{ Credential : earns
 ```
 
@@ -80,7 +80,7 @@ erDiagram
 | Projects and mentorship | Project, ProjectStep, ProjectRun, MentorAssignment, StepSubmission, Rubric, RubricCriterion, RubricLevel, ProjectReview, RubricScore, VerdictAppeal, MentorProfile |
 | Commerce | Price, PricePeriod, Cart, CartItem, Coupon, CouponScopeItem, CouponRedemption, Order, OrderItem, Payment, Refund, ExternalRefund, PaymentDispute, SubscriptionPlan, PlanProviderRef, Subscription, SubscriptionCredit, Invoice, InvoiceLine, InvoiceSeries, Proforma |
 | Ledger | LedgerAccount, LedgerTransaction, LedgerEntry, Payout |
-| Enterprise | Program, ProgramItem, ProgramCohort, License, LicenseScopeItem, PoolRedemption, LicenseSeat, ProgramEnrollment, ReportExport |
+| Enterprise | Program, ProgramItem, ProgramGroup, License, LicenseScopeItem, PoolRedemption, LicenseSeat, ProgramEnrollment, ReportExport |
 | Credentials and portfolio | CertificateTemplate, Credential, PortfolioProfile |
 | Community | DiscussionThread, DiscussionPost |
 | Platform | MediaAsset, VideoAsset, WebhookEvent, Notification, OutboxEmail, Complaint, AuditLog, AuditLogChange, AuditRequestContext, NoticeVersion, ConsentRecord, FeatureFlag, PlatformSettings, MentorFeeRate |
@@ -113,7 +113,7 @@ Every tenant-owned child carries `organizationId` and references its parent thro
 For example, `Lesson` references `Course` through `(organizationId, courseId)`, and its section
 through `(courseId, sectionId)`, so a lesson can belong only to a section of its own course,
 which belongs to its own organization. Quiz, QuizQuestion, Assignment, LessonResource, Cohort,
-ProjectStep, ProjectRun, Enrollment, ProgramItem, ProgramCohort, ProgramEnrollment,
+ProjectStep, ProjectRun, Enrollment, ProgramItem, ProgramGroup, ProgramEnrollment,
 LicenseScopeItem, LicenseSeat and PoolRedemption follow the same pattern.
 
 Two links deliberately cross tenants and are plain foreign keys: a program may include courses and

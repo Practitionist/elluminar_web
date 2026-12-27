@@ -655,13 +655,13 @@ describe("employer exports", () => {
     const seat = await db.licenseSeat.create({
       data: { organizationId: tenant.id, licenseId: l.id, userId: learner.id, status: "ACTIVATED" },
     });
-    const cohort = await db.programCohort.create({
+    const cohort = await db.programGroup.create({
       data: { organizationId: tenant.id, programId: program.id, name: "Cohort 1" },
     });
     const pe = await db.programEnrollment.create({
       data: {
         organizationId: tenant.id,
-        programCohortId: cohort.id,
+        programGroupId: cohort.id,
         userId: learner.id,
         licenseSeatId: seat.id,
       },

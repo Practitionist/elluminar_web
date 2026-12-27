@@ -18,7 +18,7 @@ import {
   bulkEnrollSeats,
   setProgramStatus,
   upsertProgram,
-  upsertProgramCohort,
+  upsertProgramGroup,
 } from "@/actions/program";
 import { submitStep } from "@/actions/project-work";
 import { issueContractProforma, sendContractProforma } from "@/actions/proforma";
@@ -148,7 +148,7 @@ it("a college, from the contract to the end of its licence", { timeout: JOURNEY_
     setProgramStatus({ tenantSlug: SLUG, programId, status: "ACTIVE" }),
   );
   await does(admin, "make a group", () =>
-    upsertProgramCohort({ tenantSlug: SLUG, programId, name: "January group", capacity: 25 }),
+    upsertProgramGroup({ tenantSlug: SLUG, programId, name: "January group", capacity: 25 }),
   );
   const { licenseId } = await does(admin, "ask for a licence", () =>
     createLicense({
@@ -321,10 +321,10 @@ it("a college, from the contract to the end of its licence", { timeout: JOURNEY_
   actAs(students[0]!);
   expect(textOf(await renderPage(LearnOrgPage()))).toContain("Riverside College — Backend Foundations your seat is active");
 
-  const group = await db.programCohort.findFirstOrThrow({ where: { programId } });
+  const group = await db.programGroup.findFirstOrThrow({ where: { programId } });
   const seats = await db.licenseSeat.findMany({ where: { licenseId, status: "ACTIVATED" } });
   const enrolled = await does(admin, "enrol everyone with a seat", () =>
-    bulkEnrollSeats({ tenantSlug: SLUG, programCohortId: group.id, seatIds: seats.map((s) => s.id) }),
+    bulkEnrollSeats({ tenantSlug: SLUG, programGroupId: group.id, seatIds: seats.map((s) => s.id) }),
   );
   expect(enrolled).toEqual({ enrolled: 20, comingSoon: [], runsUsedUp: [] });
 

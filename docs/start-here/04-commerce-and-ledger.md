@@ -643,7 +643,7 @@ for that programme, and within the cohort's capacity, counted under its row lock
 programme's items cannot change from the moment staff confirm the licence's value.
 
 **What one seat pays for.** One enrolment in the programme. A seat already in another cohort is refused;
-`moveSeatToCohort` moves the enrolment, and its project runs and progress go with it. A licence of N seats
+`moveSeatToGroup` moves the enrolment, and its project runs and progress go with it. A licence of N seats
 pays for at most N mentored runs of each project, counted under the licence's lock: a withdrawn run counts
 if a mentor was on it at the kickoff time, because it cost fees from then on, and one withdrawn earlier
 gives its place back. So revoking a seat and giving it back, or passing it on, starts no extra run; the

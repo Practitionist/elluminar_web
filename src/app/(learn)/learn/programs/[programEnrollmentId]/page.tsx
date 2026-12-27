@@ -32,7 +32,7 @@ export default async function LearnerProgramPage({
   const pe = await db.programEnrollment.findFirst({
     where: { id: programEnrollmentId, userId: session.user.id },
     include: {
-      programCohort: {
+      programGroup: {
         include: {
           program: {
             include: {
@@ -64,7 +64,7 @@ export default async function LearnerProgramPage({
   });
   if (!pe) notFound();
 
-  const program = pe.programCohort.program;
+  const program = pe.programGroup.program;
   const enrollments = pe.enrollmentGrants.map((g) => g.enrollment);
   const completedItemIds = new Set(
     program.items
@@ -99,7 +99,7 @@ export default async function LearnerProgramPage({
             </Pill>
           </div>
           <p className="mt-1 text-sm text-muted-foreground">
-            {program.organization.displayName} · {pe.programCohort.name}
+            {program.organization.displayName} · {pe.programGroup.name}
           </p>
           {program.description && <p className="mt-3 text-sm">{program.description}</p>}
           {pe.credentials[0] && (

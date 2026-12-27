@@ -37,7 +37,7 @@ export default async function OrgOverviewPage({
       }),
       db.membership.count({ where: { organizationId: tenant.id, status: "ACTIVE" } }),
       db.program.count({ where: { organizationId: tenant.id } }),
-      db.programCohort.count({
+      db.programGroup.count({
         where: {
           organizationId: tenant.id,
           status: { in: ["OPEN", "RUNNING"] },

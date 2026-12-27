@@ -326,7 +326,7 @@ describe("licences and seats", () => {
     const program = await db.program.create({
       data: { organizationId: tenant.id, title: "Programme", slug: "programme" },
     });
-    const cohort = await db.programCohort.create({
+    const cohort = await db.programGroup.create({
       data: { organizationId: tenant.id, programId: program.id, name: "Cohort 1", status: "OPEN" },
     });
     const learner = await createUser();
@@ -343,7 +343,7 @@ describe("licences and seats", () => {
     actAs(owner);
     const refused = await bulkEnrollSeats({
       tenantSlug: tenant.slug,
-      programCohortId: cohort.id,
+      programGroupId: cohort.id,
       seatIds: [catalogueSeat.id],
     });
     expect(refused?.serverError).toBe("No activated seats selected.");
@@ -360,7 +360,7 @@ describe("licences and seats", () => {
     });
     const enrolled = await bulkEnrollSeats({
       tenantSlug: tenant.slug,
-      programCohortId: cohort.id,
+      programGroupId: cohort.id,
       seatIds: [programmeSeat.id],
     });
     expect(enrolled?.data?.enrolled).toBe(1);

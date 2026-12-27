@@ -14,7 +14,7 @@ export async function recomputeProgramProgress(programEnrollmentId: string) {
   const pe = await db.programEnrollment.findUnique({
     where: { id: programEnrollmentId },
     include: {
-      programCohort: { include: { program: { include: { items: true } } } },
+      programGroup: { include: { program: { include: { items: true } } } },
       // A grant revoked with the seat no longer counts towards the program.
       enrollmentGrants: {
         where: { revokedAt: null },
@@ -25,7 +25,7 @@ export async function recomputeProgramProgress(programEnrollmentId: string) {
   });
   if (!pe || pe.status === "DROPPED") return null;
 
-  const required = pe.programCohort.program.items.filter((i) => i.required);
+  const required = pe.programGroup.program.items.filter((i) => i.required);
   if (required.length === 0) return null;
 
   const completedCourseIds = new Set(

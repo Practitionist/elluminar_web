@@ -89,8 +89,8 @@ export default async function OrgReportsPage({
   const { tenantSlug } = await params;
   const { tenant } = await requireOrgTenant(tenantSlug, ["OWNER", "ADMIN"]);
 
-  const [cohorts, exports] = await Promise.all([
-    db.programCohort.findMany({
+  const [groups, exports] = await Promise.all([
+    db.programGroup.findMany({
       where: {
         organizationId: tenant.id,
         status: { in: ["OPEN", "RUNNING", "COMPLETED"] },
@@ -167,16 +167,16 @@ export default async function OrgReportsPage({
         <RequestReportButtons tenantSlug={tenantSlug} />
       </div>
 
-      {cohorts.map((cohort) => (
-        <div key={cohort.id} className="rounded-2xl border border-border bg-card p-5">
+      {groups.map((group) => (
+        <div key={group.id} className="rounded-2xl border border-border bg-card p-5">
           <div className="text-base font-extrabold">
-            {cohort.program.title} — {cohort.name}
+            {group.program.title} — {group.name}
           </div>
           <div className="mt-0.5 text-xs font-semibold text-muted-foreground">
-            {cohort.enrollments.length} students · ● done, ◐ in progress, ○ not started, – not completed
+            {group.enrollments.length} students · ● done, ◐ in progress, ○ not started, – not completed
           </div>
           <div className="mt-4">
-            {cohort.enrollments.length === 0 ? (
+            {group.enrollments.length === 0 ? (
               <p className="text-sm text-muted-foreground">No students enrolled yet.</p>
             ) : (
               <div className="overflow-x-auto">
@@ -184,7 +184,7 @@ export default async function OrgReportsPage({
                   <thead>
                     <tr className="text-left text-xs text-muted-foreground">
                       <th className="py-1 pr-4">Student</th>
-                      {cohort.program.items.map((item, i) => (
+                      {group.program.items.map((item, i) => (
                         <th
                           key={item.id}
                           className="px-2 py-1 text-center"
@@ -197,10 +197,10 @@ export default async function OrgReportsPage({
                     </tr>
                   </thead>
                   <tbody>
-                    {cohort.enrollments.map((pe) => (
+                    {group.enrollments.map((pe) => (
                       <tr key={pe.id} className="border-t">
                         <td className="py-1.5 pr-4 font-medium">{shownPerson(pe.user).name}</td>
-                        {cohort.program.items.map((item) => {
+                        {group.program.items.map((item) => {
                           const state = itemState(item, pe, tenant.id);
                           const { mark, className } = ITEM_MARK[state];
                           return (

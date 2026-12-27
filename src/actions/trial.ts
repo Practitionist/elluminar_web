@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 
 import { writeAudit } from "@/lib/audit";
 import { db } from "@/lib/db";
-import { ProgramCohortFullError, SeatEnrolledElsewhereError } from "@/lib/enterprise/fanout";
+import { ProgramGroupFullError, SeatEnrolledElsewhereError } from "@/lib/enterprise/fanout";
 import { RosterError } from "@/lib/enterprise/roster";
 import { createTrial, moveTrialStudents } from "@/lib/enterprise/trials";
 import { ActionError, adminActionClient } from "@/lib/safe-action";
@@ -47,7 +47,7 @@ export const moveStudentsToContract = adminActionClient
       (err: unknown) => {
         const known =
           err instanceof RosterError ||
-          err instanceof ProgramCohortFullError ||
+          err instanceof ProgramGroupFullError ||
           err instanceof SeatEnrolledElsewhereError;
         throw known ? new ActionError(err.message) : err;
       },

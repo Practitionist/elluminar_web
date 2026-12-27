@@ -830,8 +830,8 @@ async function seedEnterpriseDemo() {
       }
     }
     const running =
-      (await db.programCohort.findFirst({ where: { programId: program.id, status: "RUNNING" } })) ??
-      (await db.programCohort.create({
+      (await db.programGroup.findFirst({ where: { programId: program.id, status: "RUNNING" } })) ??
+      (await db.programGroup.create({
         data: {
           organizationId,
           programId: program.id,
@@ -843,9 +843,9 @@ async function seedEnterpriseDemo() {
         },
       }));
     if (
-      !(await db.programCohort.findFirst({ where: { programId: program.id, status: "DRAFT" } }))
+      !(await db.programGroup.findFirst({ where: { programId: program.id, status: "DRAFT" } }))
     ) {
-      await db.programCohort.create({
+      await db.programGroup.create({
         data: {
           organizationId,
           programId: program.id,
@@ -989,12 +989,12 @@ async function seedEnterpriseDemo() {
   for (const [i, student] of students.entries()) {
     const pe = await db.programEnrollment.upsert({
       where: {
-        programCohortId_userId: { programCohortId: nalandaProgram.running.id, userId: student.id },
+        programGroupId_userId: { programGroupId: nalandaProgram.running.id, userId: student.id },
       },
       update: {},
       create: {
         organizationId: nalanda.id,
-        programCohortId: nalandaProgram.running.id,
+        programGroupId: nalandaProgram.running.id,
         userId: student.id,
         licenseSeatId: nalandaSeats[i].id,
         status: "IN_PROGRESS",
