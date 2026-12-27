@@ -217,6 +217,90 @@ async function prepareInterests() {
   );
 }
 
+const GRADUATE = "graduate@demo.test";
+
+/** An invented person with two passed projects, a finished course, and a public page that shows them. */
+async function preparePortfolio() {
+  const userId = randomUUID();
+  await db.query(
+    `insert into users (id, name, email, email_verified, adult_confirmed_at, updated_at)
+     values ($1, 'Asha Example', $2, true, now(), now())`,
+    [userId, GRADUATE],
+  );
+  await db.query(
+    `insert into portfolio_profiles (id, user_id, slug, headline, about, visibility, shared_at, updated_at)
+     values ($1, $2, 'asha-example', 'Backend developer who likes small, tested services',
+       E'An invented person with invented work.\n\nI build services in Go and TypeScript, and I write down why.', 'PUBLIC', now(), now())`,
+    [randomUUID(), userId],
+  );
+  for (const [i, [label, url]] of [["Code", "https://code.example.com/asha"], ["Blog", "https://blog.example.com"]].entries()) {
+    await db.query(
+      `insert into portfolio_links (id, user_id, position, label, url) values ($1, $2, $3, $4, $5)`,
+      [randomUUID(), userId, i + 1, label, url],
+    );
+  }
+  await db.query(
+    `with notice as (
+       insert into notice_versions (id, purpose, version, body)
+       values ($1, 'PORTFOLIO_PUBLIC', 1, 'An invented notice') returning id)
+     insert into consent_records (id, user_id, purpose, notice_version_id, decision)
+     select $2, $3, 'PORTFOLIO_PUBLIC', id, 'GRANTED' from notice`,
+    [randomUUID(), randomUUID(), userId],
+  );
+  // Copies of passed projects of the seed. One hides its scores.
+  const { rows: runs } = await db.query<Row>(
+    `select distinct on (project_id) id from project_runs where status = 'PASSED' order by project_id, id limit 2`,
+  );
+  let position = 0;
+  const show = async (credentialId: string, workUrl: string | null) => {
+    position += 1;
+    await db.query(
+      `insert into portfolio_items (id, user_id, credential_id, position, work_url) values ($1, $2, $3, $4, $5)`,
+      [randomUUID(), userId, credentialId, position, workUrl],
+    );
+  };
+  for (const [i, run] of runs.entries()) {
+    const [runId, credentialId] = [randomUUID(), randomUUID()];
+    await db.query(
+      `insert into project_runs (id, seller_organization_id, project_id, user_id, source, status, project_version_id,
+         mentor_kickoff_at, started_at, due_at, completed_at, final_score_bps, updated_at)
+       select $1, seller_organization_id, project_id, $2, 'ADMIN_GRANT', 'PASSED', project_version_id,
+         now() - interval '40 days', now() - interval '40 days', now(), now() - interval '2 days', 8600, now()
+       from project_runs where id = $3`,
+      [runId, userId, run.id],
+    );
+    await db.query(
+      `insert into credentials (id, verification_code, user_id, kind, project_run_id, holder_name, title, issuer_name, grade, show_scores, issued_at, updated_at)
+       select $1, $2, $3, 'PROJECT', r.id, 'Asha Example', p.title, o.display_name, '86%', $4, '2026-01-15', now()
+       from project_runs r join products p on p.id = r.project_id join organizations o on o.id = r.seller_organization_id
+       where r.id = $5`,
+      [credentialId, `DEMA-PRJ${i + 2}-FAKE`, userId, i === 0, runId],
+    );
+    await show(credentialId, i === 0 ? "https://code.example.com/asha/first-project" : null);
+  }
+  const course = await one("portfolio course", PUBLIC_COURSE);
+  if (!course) return;
+  // The last one is not on the page, so the editor offers it.
+  for (const [i, chosen] of [true, false].entries()) {
+    const [enrollmentId, credentialId] = [randomUUID(), randomUUID()];
+    const { rowCount } = await db.query(
+      `insert into enrollments (id, seller_organization_id, user_id, course_id, progress_bps, completed_at, updated_at)
+       select $1, p.organization_id, $2, p.id, 10000, now(), now() from products p
+       where p.type = 'COURSE' and p.status = 'PUBLISHED' and p.organization_id is not null
+       order by (p.id = $3) desc, p.id offset $4 limit 1`,
+      [enrollmentId, userId, course.id, i],
+    );
+    if (!rowCount) return;
+    await db.query(
+      `insert into credentials (id, verification_code, user_id, kind, course_id, enrollment_id, holder_name, title, issuer_name, issued_at, updated_at)
+       select $1, $2, $3, 'COURSE', e.course_id, e.id, 'Asha Example', p.title, o.display_name, '2026-01-10', now()
+       from enrollments e join products p on p.id = e.course_id join organizations o on o.id = p.organization_id where e.id = $4`,
+      [credentialId, `DEMA-CRS${i + 2}-FAKE`, userId, enrollmentId],
+    );
+    if (chosen) await show(credentialId, null);
+  }
+}
+
 async function prepareData() {
   // Throwaway rows the demo seed does not create. Ids and `updated_at` have no database default.
   await db.query(
@@ -407,11 +491,8 @@ async function buildTargets() {
     { area: "marketing", name: "certificate", route: "/verify/[code]/certificate" },
     (r) => `/verify/${r.code}/certificate`,
   );
-  addDynamic(
-    await one("portfolio", `select slug from portfolio_profiles where visibility <> 'PRIVATE' limit 1`),
-    { area: "marketing", name: "portfolio", route: "/p/[slug]" },
-    (r) => `/p/${r.slug}`,
-  );
+  pub("portfolio", "/p/[slug]", "/p/asha-example", true);
+  missing("marketing", "portfolio-hidden", "/p/no-such-portfolio");
   add({
     area: "marketing",
     name: "accept-invitation",
@@ -595,6 +676,10 @@ async function buildTargets() {
       (r) => `/learn/reviews/${r.id}`,
     );
   }
+
+  learn("portfolio", "/learn/portfolio", GRADUATE, true);
+  learn("portfolio-new", "/learn/portfolio", NEWCOMER, true);
+  learn("portfolio-preview", "/learn/portfolio/preview", GRADUATE);
 
   // ── Studio ─────────────────────────────────────────────────────────
   const CREATOR = SEEDED("northwind-owner");
@@ -931,7 +1016,6 @@ async function capture(browser: Browser, t: Target, mobile: boolean): Promise<Re
       "Application error",
       "Something went wrong",
       "Internal Server Error",
-      "Portfolio not found",
       "Certificate unavailable",
     ]) {
       if (info.text.includes(needle)) result.problems.push(needle);
@@ -1094,6 +1178,7 @@ async function main() {
   await prepareData();
   await prepareReviews();
   await prepareInterests();
+  await preparePortfolio();
   await buildTargets();
 
   const browser = await chromium.launch();

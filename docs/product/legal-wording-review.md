@@ -341,6 +341,21 @@ checks them before launch. The three sentences for existing legal pages are not 
 | Privacy Policy, section 2 (not published yet) | **“Notify me”**: the email address you type, also when you have no account, and what you wait for. | New personal data. |
 | Privacy Policy, section 6 (not published yet) | an address typed under “Notify me”: after 3 days if nobody confirmed it, a day after our message, and after 12 months at the latest. | Deleted by the daily job. |
 
+## Portfolio
+
+**Waiting for the owner.** Drafts of 27 December 2026 (issue #46). A lawyer checks them before launch. The sentences for the Privacy
+Policy are not on that page yet. The first of them must go there together with this feature: section 3 says today that we
+don't publish portfolios.
+
+| Where | Wording | Why |
+|---|---|---|
+| Your portfolio, above the button "I agree, share my page" (`PORTFOLIO_NOTICE`), kept with each answer | Show my portfolio page to anyone who opens its address: my name, the headline, text and links I wrote, and the projects and certificates I chose, with my links to the work and the date of each. A project also shows my result, unless I hid my scores. Each of them links to its own public page, which names who issued it. The page never shows my email address, my phone number, my mentor's name, or a college or company, unless a title I chose or a text I wrote names it. Search engines are asked not to list the page unless I switch that on. I can hide the page at any time. It is then gone from this site at once, but a search engine or another person can still have a copy. | The page is about a person, so they agree first. |
+| Same place, beside a box that is not ticked, only for a public page | Let search engines, such as Google, list my page. People who search for my name can then find it. | A second choice, off by default. |
+| Your portfolio, above the LinkedIn links | The link opens LinkedIn's own form. LinkedIn may leave the form empty, so copy what you need from here. We send nothing to LinkedIn: your browser passes these details on when you open the link, and nothing is posted before you save it there. | Who gets the data, and when. |
+| Privacy Policy, section 3, instead of "We don't send marketing email, publish portfolios, or offer your profile to employers." (not published yet) | We don't send marketing email or offer your profile to employers. We publish a portfolio only if you make one and share it. | The old sentence is no longer true. |
+| Privacy Policy, section 4, Public pages (not published yet) | A portfolio page exists only if you make one, and nobody else sees it until you share it. It shows your name, the headline, text and links you write, and the projects and certificates you choose, with the date, your links to the work and, for a project, your result unless you hid your scores. Search engines are asked not to list it unless you switch that on. You can change or hide it at any time in your account. | The policy says which personal data is public. |
+| Privacy Policy, section 6 (not published yet) | an address of your portfolio that you gave up: after 365 days. Until then nobody else can have it, so that an old link does not lead to another person. | Deleted by the daily job. |
+
 ## Questions for the lawyer
 
 1. Are we a seller of our own stock ("inventory") while only our own content is sold, and are we an "intermediary" for what
@@ -365,3 +380,5 @@ checks them before launch. The three sentences for existing legal pages are not 
 13. Is a statement by ourselves enough as the dark-pattern certificate?
 14. The notice students read before they accept a college's invitation, and the privacy paragraphs that match it (#108).
 15. An author's name stays on a project after they leave the studio, until they take their consent back. Is that fine?
+16. When somebody asks us to erase their data, may we keep the address of their portfolio, which can be their name, for the rest of the
+    365 days, so that nobody else can pose as them?

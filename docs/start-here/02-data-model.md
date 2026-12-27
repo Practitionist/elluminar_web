@@ -13,7 +13,7 @@ from the first real customer data; until then the baseline may still be correcte
 ([ADR 0014](../decisions/0014-single-file-schema-rewrite.md)). It is one file again since 27 December 2026
 ([ADR 0035](../decisions/0035-one-clean-start.md)).
 
-The schema has 112 models and 107 enums in one file. It is applied to a new, empty Supabase project;
+The schema has 115 models and 107 enums in one file. It is applied to a new, empty Supabase project;
 no data is carried over from the old database, which held seed data only.
 
 ## Conventions
@@ -88,7 +88,7 @@ erDiagram
 | Commerce | Price, PricePeriod, Cart, CartItem, Coupon, CouponScopeItem, CouponRedemption, Order, OrderItem, Payment, Refund, ExternalRefund, PaymentDispute, SubscriptionPlan, PlanProviderRef, Subscription, SubscriptionCredit, Invoice, InvoiceLine, InvoiceSeries, Proforma |
 | Ledger | LedgerAccount, LedgerTransaction, LedgerEntry, Payout, PayoutItem |
 | Enterprise | Program, ProgramItem, ProgramGroup, License, LicenseScopeItem, PoolRedemption, LicenseSeat, ProgramEnrollment, ReportExport |
-| Credentials and portfolio | CertificateTemplate, Credential, PortfolioProfile |
+| Credentials and portfolio | CertificateTemplate, Credential, PortfolioProfile, PortfolioLink, PortfolioItem, PortfolioHeldAddress |
 | Community | DiscussionThread, DiscussionPost, Chat, ChatMember, ChatMessage, ChatReport, ChatBlock, ChatAccount, ProductInterest, ProductReview, ProductReviewVersion, ProductReviewReport |
 | Platform | MediaAsset, VideoAsset, WebhookEvent, Notification, NoticePreference, OutboxEmail, ContentDecision, ContentChange, Complaint, AuditLog, AuditLogChange, AuditRequestContext, NoticeVersion, ConsentRecord, FeatureFlag, PlatformSettings, MentorFeeRate |
 
@@ -285,6 +285,22 @@ Every passed project gets a credential, whatever `Project.certificateEnabled` sa
 one that failed. Public pages read a credential only through `loadPublicCredential`, which holds the list
 of what may be shown ([ADR 0022](../decisions/0022-public-credential-and-appeals.md)).
 
+## Portfolio
+
+A person's page at `/p/[slug]` is a `PortfolioProfile` with up to five links and the certificates they chose, in their order.
+A passed project is on it through its certificate, so a revoked one leaves the page by itself, and the editor does not offer
+it again. `writeItems` in `src/actions/portfolio.ts` proves each choice in the statement that writes it.
+
+- **Who sees it.** `PRIVATE` is the default. `UNLISTED` and `PUBLIC` open it to anyone with the address, and need the person's
+  yes (`PORTFOLIO_PUBLIC`), which is written and taken back together with the visibility. `inSearch` is a second switch, off by
+  default and only for a `PUBLIC` page: without it the page asks search engines not to list it and is not in the sitemap.
+- **One reader.** `src/lib/portfolio/public-view.ts` holds the list of what may be shown. For a hidden page, a banned or an erased
+  person and an unknown address it gives the same answer, so the page is the same 404.
+- **An address that was given up** goes to `PortfolioHeldAddress` for 365 days if others could open it. CVs and profiles still
+  point to it, and their readers would take its next owner for the person they looked for. It does not redirect, its last owner
+  can take it back, and a person holds at most three. The portfolio is written first and the held addresses are read after
+  that: the unique index then makes the next owner wait for whoever is giving the address up.
+
 ## Ledger
 
 The ledger is double-entry. A `LedgerTransaction` records one business event (a sale, a refund, a
@@ -317,6 +333,7 @@ Unique and partial-unique indexes on plain columns are declared in `prisma/schem
 |---|---|
 | One enrollment per user, course and cohort, with a NULL cohort counted as a value | Unique index `enrollments_user_id_course_id_cohort_id_key` with `NULLS NOT DISTINCT` (SQL) |
 | An access grant names exactly what its source is, one open grant per source, and a revoked one is final | `enrollment_grants_reference_matches_source`, `enrollment_grants_window_and_end` (SQL), partial uniques `enrollment_grants_open_*_key` (schema), triggers `enrollment_grants_*` (SQL) |
+| A portfolio shows only its person's own certificates, at most 50, and at most 5 links, all of them web addresses; only a public one is in search engines | Composite foreign key of `portfolio_items` (schema), `portfolio_items_values_valid`, `portfolio_links_values_valid`, `portfolio_profiles_in_search_only_public` (SQL) |
 | One unrevoked credential per course (per user), per project run, per program enrollment | Partial uniques `credentials_one_per_*_key` (schema) |
 | One run per order item, and one unwithdrawn run per program enrollment and project | Unique on `orderItemId`, partial unique `project_runs_one_per_program_project_key` (schema) |
 | A finished project run has a completion date and a result, and one opened again has neither | `project_runs_result_matches_status` (SQL) |

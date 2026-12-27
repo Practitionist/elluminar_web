@@ -243,6 +243,10 @@ that are not built are refused by `tests/unit/public-claims.test.ts`.
   (`CONTENT_NAME_PUBLIC`, off by default); `src/lib/content-names.ts` is the only reader for it.
 - A review shows a short name only while its writer agrees (`REVIEW_NAME_PUBLIC`, off by default). Its text can hold anything a
   person typed; it is shown as plain text, never as a link. Earlier texts are in `product_review_versions` for 90 days.
+- A portfolio is hidden until its person shares it and agrees (`PORTFOLIO_PUBLIC`); `src/lib/portfolio/public-view.ts` is the only
+  reader for it. It never holds an email address, a phone number, an issuer, a mentor or a hidden score. Its text is plain text;
+  text and links with an insult, a phone number or an email address are refused when they are saved. Links are http and https
+  only, carry `nofollow`, and go straight to their target.
 - `product_interests.email` holds addresses of people without an account. Nobody but the jobs reads them, and they go after 3
   days without a yes, a day after the message, or after 12 months ([Async and reliability](05-async-and-reliability.md)).
 - India's Digital Personal Data Protection Rules were notified in November 2025. The main
