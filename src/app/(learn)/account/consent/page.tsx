@@ -11,6 +11,7 @@ import { formatIstDateTime } from "@/lib/ist";
 import { AccountSection } from "../section";
 import { ContentNameChoice } from "./content-name-choice";
 import { WithdrawMarketingButton } from "./withdraw-marketing-button";
+import { WithdrawRecordingButton } from "./withdraw-recording-button";
 
 export const metadata = { title: "Consent" };
 
@@ -38,10 +39,19 @@ export default async function ConsentPage() {
     include: {
       noticeVersion: { select: { version: true, body: true } },
       organization: { select: { displayName: true } },
+      liveSession: { select: { id: true, title: true } },
     },
   });
   const naming = await loadOwnNaming(user.id);
   const marketing = records.filter((r) => r.purpose === "MARKETING_EMAIL");
+  const recorded = [
+    ...Map.groupBy(
+      records.filter((r) => r.purpose === "SESSION_RECORDING"),
+      (r) => r.liveSessionId,
+    ).values(),
+  ].flatMap((answers) =>
+    isConsentGranted(answers) && answers[0]!.liveSession ? [answers[0]!.liveSession] : [],
+  );
 
   return (
     <>
@@ -73,6 +83,22 @@ export default async function ConsentPage() {
             </div>
           ) : null}
           <ContentNameChoice shown={naming.shown} />
+        </AccountSection>
+      ) : null}
+      {recorded.length > 0 ? (
+        <AccountSection title="Classes you agreed to be recorded in">
+          <p className="text-sm text-muted-foreground">
+            If you take it back, the recording is hidden until the studio has cut you out or checked
+            that you are not in it.
+          </p>
+          <ul className="space-y-2">
+            {recorded.map((session) => (
+              <li key={session.id} className="flex flex-wrap items-center justify-between gap-2 text-sm">
+                <span className="min-w-0 break-words">{session.title}</span>
+                <WithdrawRecordingButton liveSessionId={session.id} />
+              </li>
+            ))}
+          </ul>
         </AccountSection>
       ) : null}
       <AccountSection

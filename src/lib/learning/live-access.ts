@@ -6,6 +6,7 @@ import { CONTENT_TEAM_ROLES } from "@/lib/auth/roles";
 import { db } from "@/lib/db";
 import { accessGrantingEnrollmentWhere } from "@/lib/learning/enrollment";
 import { classState, JOIN_OPENS_MINUTES, joinPath } from "@/lib/learning/live-class";
+import { isRecordingShown, recordingsOn } from "@/lib/learning/recording-rules";
 import { parseMeetingLink } from "@/lib/meeting-link";
 
 /** The absolute join address, for calendar entries. */
@@ -46,6 +47,8 @@ export type JoinResult =
   | { kind: "go"; url: string }
   | { kind: "early"; title: string; startsAt: Date }
   | { kind: "ended" | "cancelled"; title: string }
+  /** The class is recorded and this student has not said yet whether they agree. */
+  | { kind: "ask-recording"; title: string }
   | { kind: "no-link"; title: string; studioSlug: string | null }
   | { kind: "not-found" };
 
@@ -63,7 +66,9 @@ export async function resolveJoin(
   const select = {
     title: true,
     joinUrl: true,
+    isRecorded: true,
     organization: { select: { slug: true } },
+    consentRecords: { where: { userId, purpose: "SESSION_RECORDING" }, take: 1, select: { id: true } },
   } satisfies Prisma.LiveSessionSelect;
 
   const asTeam = await db.liveSession.findFirst({
@@ -83,6 +88,10 @@ export async function resolveJoin(
       select,
     }));
   if (row) {
+    // Any answer lets them in, a no as well.
+    if (!asTeam && row.isRecorded && row.consentRecords.length === 0 && (await recordingsOn())) {
+      return { kind: "ask-recording", title: row.title };
+    }
     // Checked again here: a link saved before the check existed may be anything.
     const url = row.joinUrl ? parseMeetingLink(row.joinUrl) : null;
     if (url) return { kind: "go", url };
@@ -108,6 +117,7 @@ export async function listStudentClasses(
   opts: { past?: boolean; courseId?: string; now?: Date } = {},
 ) {
   const now = opts.now ?? new Date();
+  const recordings = await recordingsOn();
   const rows = await db.liveSession.findMany({
     where: {
       courseId: opts.courseId,
@@ -122,16 +132,24 @@ export async function listStudentClasses(
     take: opts.past ? 50 : undefined,
     include: {
       course: { select: { title: true } },
+      cohort: { select: { endsAt: true } },
+      consentRecords: {
+        where: { purpose: "SESSION_RECORDING", decision: { not: "GRANTED" } },
+        select: { recordedAt: true },
+      },
       recordingLesson: { select: { id: true, courseId: true, archivedAt: true } },
     },
   });
-  return rows.map(({ joinUrl, recordingLesson, ...session }) => ({
+  return rows.map(({ joinUrl, recordingLesson, consentRecords, ...session }) => ({
     ...session,
+    isRecorded: recordings && session.isRecorded,
     hasLink: joinUrl !== null && parseMeetingLink(joinUrl) !== null,
     recordingHref:
-      recordingLesson && !recordingLesson.archivedAt
-        ? `/learn/courses/${recordingLesson.courseId}?lesson=${recordingLesson.id}`
-        : null,
+      recordings && isRecordingShown(session, consentRecords, now)
+        ? `/learn/classes/${session.id}/recording`
+        : recordingLesson && !recordingLesson.archivedAt
+          ? `/learn/courses/${recordingLesson.courseId}?lesson=${recordingLesson.id}`
+          : null,
   }));
 }
 

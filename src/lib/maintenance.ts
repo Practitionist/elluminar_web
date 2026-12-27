@@ -15,6 +15,7 @@ import { endLicensedAccess } from "@/lib/enterprise/licensed-access";
 import { remindAboutTrialEnds } from "@/lib/enterprise/trials";
 import { revokeLapsedSubscriptionAccess } from "@/lib/learning/access-grants";
 import { remindAboutDueDates } from "@/lib/learning/due-date-reminders";
+import { clearOldRecordings } from "@/lib/learning/class-recording";
 import { finalizeExpiredQuizAttempts } from "@/lib/learning/quiz-attempts";
 import { remindAboutKickoffLinks } from "@/lib/learning/kickoff-call";
 import { remindAboutVacancies } from "@/lib/learning/vacancy-reminders";
@@ -237,6 +238,11 @@ const STEPS: Record<string, Step> = {
     }
     failures.flush();
     return { reportsRetried: stuck.length };
+  },
+
+  /** Recordings of classes that were kept long enough. */
+  async oldRecordings(now) {
+    return clearOldRecordings(now);
   },
 
   /** Uploads of videos that were never finished, and videos that nothing uses. */
