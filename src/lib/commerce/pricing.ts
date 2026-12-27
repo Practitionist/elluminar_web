@@ -4,6 +4,7 @@ import type { Prisma } from "@/generated/prisma/client";
 import type { MentorLevel, ProductType } from "@/generated/prisma/enums";
 import { canSell } from "@/lib/auth/tenant-access";
 import { db } from "@/lib/db";
+import { cohortClosedMessage, cohortSaleBlocker } from "@/lib/commerce/cohort-seats";
 import { sellerCommissionBps } from "@/lib/commerce/commission";
 import { COUPON_NOT_FOR_THIS_CART, couponProblem } from "@/lib/commerce/coupon-problem";
 import { effectiveGstRateBps } from "@/lib/commerce/gst";
@@ -116,10 +117,12 @@ export async function assertPurchasable(target: {
   if (target.cohortId) {
     const cohort = await db.cohort.findUnique({
       where: { id: target.cohortId },
-      select: { courseId: true },
+      select: { courseId: true, name: true, status: true, startsAt: true, enrollmentClosesAt: true },
     });
     const product = cohort && (await load(cohort.courseId, "COURSE"));
     if (!product || !isPurchasable(product)) return "That cohort isn't available.";
+    const closed = cohortSaleBlocker(cohort);
+    if (closed) return cohortClosedMessage(cohort.name, closed);
   } else if (target.courseId) {
     const product = await load(target.courseId, "COURSE");
     if (!product || !isPurchasable(product)) return "That course isn't available.";
@@ -177,7 +180,7 @@ const PRICED_PRODUCT = {
 
 const PRICED_ITEM = {
   product: { include: PRICED_PRODUCT },
-  cohort: { select: { id: true, name: true, startsAt: true } },
+  cohort: { select: { id: true, name: true, status: true, startsAt: true, enrollmentClosesAt: true } },
 } satisfies Prisma.CartItemInclude;
 
 type PricedItem = Pick<
@@ -248,6 +251,11 @@ async function resolvePricing(items: PricedItem[], opts: PricingOptions) {
     if (course) {
       if (!cohort && !course.selfPacedEnabled) {
         refuse(COHORT_ONLY);
+        continue;
+      }
+      const closed = cohort && cohortSaleBlocker(cohort);
+      if (closed) {
+        refuse(cohortClosedMessage(cohort.name, closed));
         continue;
       }
       // Exactly the cohort's price for a seat, and exactly the course's own without one.

@@ -10,12 +10,15 @@ import { roleMay } from "@/lib/auth/permissions";
 import { isPlatformAdmin } from "@/lib/auth/roles";
 import { requireStudioTenant } from "@/lib/auth/session";
 import { canSell } from "@/lib/auth/tenant-access";
+import { cohortStatusAt } from "@/lib/commerce/cohort-seats";
 import { OWN_LIST_PRICE } from "@/lib/commerce/list-price";
 import { loadNameChoices } from "@/lib/content-names";
 import { db } from "@/lib/db";
+import { isoDay, istDay } from "@/lib/ist";
 import { lastDecision } from "@/lib/moderation";
 import { parseUuidParam } from "@/lib/route-params";
 import { isStorageConfigured } from "@/lib/storage";
+import { cohortLabel } from "@/lib/ui/cohort-status";
 import { PICTURE_SELECT, pictureOf } from "@/lib/ui/picture";
 import { isVideoUploadAvailable } from "@/lib/video";
 
@@ -222,14 +225,24 @@ export default async function CourseEditorPage({
           <CohortsPanel
             tenantSlug={tenantSlug}
             courseId={course.id}
+            canCancel={
+              roleMay(membership?.role, "cohorts.cancel") || isPlatformAdmin(session.user.role)
+            }
             cohorts={course.cohorts.map((c) => ({
               id: c.id,
               name: c.name,
               slug: c.slug,
-              startsAt: c.startsAt.toISOString(),
-              endsAt: c.endsAt?.toISOString() ?? null,
+              startsAt: isoDay(istDay(c.startsAt)),
+              endsAt: c.endsAt && isoDay(istDay(c.endsAt)),
+              // Without a day of its own a cohort closes when it starts.
+              lastDayToJoin: isoDay(
+                Math.min(istDay(c.enrollmentClosesAt ?? c.startsAt), istDay(c.startsAt) - 1),
+              ),
               capacity: c.capacity,
-              status: c.status,
+              state: cohortLabel(c),
+              hasStarted: c.status !== "DRAFT" && c.startsAt <= new Date(),
+              isEnded: ["CANCELLED", "COMPLETED"].includes(cohortStatusAt(c)),
+              cancelReason: c.cancelReason,
               seatPriceRupees: c.prices[0] ? Number(c.prices[0].amountMinor) / 100 : null,
             }))}
           />

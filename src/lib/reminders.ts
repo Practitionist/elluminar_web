@@ -10,6 +10,7 @@ import { EVENT_EMAILS } from "@/lib/event-emails";
 import { formatIstDate, formatIstDateTime, istDay, istDayStart } from "@/lib/ist";
 import { mentorNotice, studentNotice } from "@/lib/learning/due-date-reminders";
 import { dayFromToday, loadOwedReviews, loadRunsWithWorkLeft } from "@/lib/learning/due-dates";
+import { cohortCancelledEmails, cohortMovedEmails } from "@/lib/learning/cohort-notices";
 import { accessGrantingEnrollmentWhere } from "@/lib/learning/enrollment";
 import { STARTED_RUN_STATUSES } from "@/lib/learning/project-runs";
 import { findWaitingInvitations } from "@/lib/enterprise/waiting-invitations";
@@ -306,6 +307,8 @@ const notifyMe: FindReminders = (now, only) => interestEmails(now, mailDay(now).
 
 const REMINDERS: Record<ReminderKind, FindReminders> = {
   ...EVENT_EMAILS,
+  "cohort-moved": cohortMovedEmails,
+  "cohort-cancelled": cohortCancelledEmails,
   "live-class": liveClass,
   kickoff,
   defense,

@@ -108,7 +108,7 @@ export default async function LearnDashboardPage() {
                     </div>
                     <div className="text-xs font-semibold text-muted-foreground">
                       {e.course.organization.displayName}
-                      {e.cohort ? ` · ${e.cohort.name}` : ""}
+                      {e.cohort ? ` · ${e.cohort.name}${e.cohort.status === "CANCELLED" ? " (cancelled)" : ""}` : ""}
                     </div>
                     <div className="mt-3 flex items-center gap-2">
                       <span className="h-2 flex-1 overflow-hidden rounded-full bg-muted">

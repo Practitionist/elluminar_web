@@ -35,21 +35,30 @@ export const scheduleLiveSession = tenantActionClient("students.teach")
     if (!parsedInput.joinUrl) {
       throw new ActionError("Add the meeting link students will join with.");
     }
-    const session = await db.liveSession.create({
-      data: {
-        organizationId: ctx.tenant.id,
-        purpose: "COHORT_CLASS",
-        courseId: cohort.courseId,
-        cohortId: cohort.id,
-        title: parsedInput.title,
-        scheduledStartAt: parsedInput.scheduledStartAt,
-        scheduledEndAt: new Date(
-          parsedInput.scheduledStartAt.getTime() + parsedInput.durationMin * 60_000,
-        ),
-        provider: "EXTERNAL_LINK",
-        joinUrl: parsedInput.joinUrl,
-        hostId: ctx.session.user.id,
-      },
+    const { joinUrl } = parsedInput;
+    const session = await db.$transaction(async (tx) => {
+      // Waits for a cancelling of the cohort, and is then refused, so that no class is planned after it.
+      const [held] = await tx.$queryRaw<Array<{ status: string }>>`
+        SELECT "status"::text AS "status" FROM "cohorts" WHERE "id" = ${cohort.id}::uuid FOR SHARE`;
+      if (held?.status === "CANCELLED") {
+        throw new ActionError("This cohort was cancelled, so no class can be planned in it.");
+      }
+      return tx.liveSession.create({
+        data: {
+          organizationId: ctx.tenant.id,
+          purpose: "COHORT_CLASS",
+          courseId: cohort.courseId,
+          cohortId: cohort.id,
+          title: parsedInput.title,
+          scheduledStartAt: parsedInput.scheduledStartAt,
+          scheduledEndAt: new Date(
+            parsedInput.scheduledStartAt.getTime() + parsedInput.durationMin * 60_000,
+          ),
+          provider: "EXTERNAL_LINK",
+          joinUrl,
+          hostId: ctx.session.user.id,
+        },
+      });
     });
 
     // Notify enrolled learners (in-app; email fan-out arrives with Novu, issue old#10).

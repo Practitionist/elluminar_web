@@ -1,5 +1,5 @@
 import { CalendarLinks } from "@/components/learning/calendar-links";
-import { Pill, type PillTone } from "@/components/shared";
+import { Pill } from "@/components/shared";
 import { requireStudioTenant } from "@/lib/auth/session";
 import { liveClassEvent } from "@/lib/calendar";
 import { db } from "@/lib/db";
@@ -10,20 +10,13 @@ import { classJoinUrl } from "@/lib/learning/live-access";
 import { classState, joinOpensAt, joinPath } from "@/lib/learning/live-class";
 import { isRecordingShown, recordingKeptUntil, recordingsOn } from "@/lib/learning/recording-rules";
 import { parseMeetingLink } from "@/lib/meeting-link";
+import { cohortLabel } from "@/lib/ui/cohort-status";
 
 import { RecordClassButton, RecordingPanel } from "./recording-panel";
 import { ScheduleSessionDialog } from "./schedule-session-dialog";
 import { SessionActions } from "./session-actions";
 
 export const metadata = { title: "Cohorts & live sessions" };
-
-const STATUS_TONE: Record<string, PillTone> = {
-  DRAFT: "neutral",
-  OPEN: "success",
-  RUNNING: "info",
-  COMPLETED: "neutral",
-  CANCELLED: "destructive",
-};
 
 export default async function StudioCohortsPage({
   params,
@@ -90,12 +83,15 @@ export default async function StudioCohortsPage({
                     {cohort._count.enrollments} enrolled
                     {cohort.capacity ? ` / ${cohort.capacity}` : ""}
                   </p>
+                  {cohort.cancelReason ? (
+                    <p className="mt-1 text-sm break-words">Cancelled: {cohort.cancelReason}</p>
+                  ) : null}
                 </div>
                 <div className="flex items-center gap-2">
-                  <Pill tone={STATUS_TONE[cohort.status] ?? "neutral"}>
-                    {cohort.status.toLowerCase()}
-                  </Pill>
-                  <ScheduleSessionDialog tenantSlug={tenantSlug} cohortId={cohort.id} />
+                  <Pill tone={cohortLabel(cohort, now).tone}>{cohortLabel(cohort, now).label}</Pill>
+                  {cohort.status === "CANCELLED" ? null : (
+                    <ScheduleSessionDialog tenantSlug={tenantSlug} cohortId={cohort.id} />
+                  )}
                 </div>
               </div>
               <div className="mt-4 space-y-2">

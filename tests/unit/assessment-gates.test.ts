@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { cohortSeatBlocker } from "@/lib/commerce/cohort-seats";
+import type { CohortStatus } from "@/generated/prisma/enums";
+import { cohortSaleBlocker, cohortSeatBlocker, cohortStatusAt } from "@/lib/commerce/cohort-seats";
 import { ATTEMPT_GRACE_MS, isAttemptExpired } from "@/lib/learning/attempt";
 
 const at = (iso: string) => new Date(iso);
@@ -34,7 +35,8 @@ describe("isAttemptExpired", () => {
 
 describe("cohortSeatBlocker", () => {
   const base = {
-    status: "OPEN",
+    status: "OPEN" as CohortStatus,
+    startsAt: at("2026-09-01T00:00:00.000Z"),
     capacity: 10,
     taken: 3,
     enrollmentClosesAt: null,
@@ -55,7 +57,7 @@ describe("cohortSeatBlocker", () => {
     expect(cohortSeatBlocker({ ...base, taken: 11 })).toBe("full");
   });
 
-  it.each(["DRAFT", "RUNNING", "COMPLETED", "CANCELLED"])("blocks a %s cohort", (status) => {
+  it.each(["DRAFT", "RUNNING", "COMPLETED", "CANCELLED"] as const)("blocks a %s cohort", (status) => {
     expect(cohortSeatBlocker({ ...base, status })).toBe("not-open");
   });
 
@@ -71,6 +73,13 @@ describe("cohortSeatBlocker", () => {
     ).toBeNull();
   });
 
+  it("never sells after the start, whatever the last day to join says", () => {
+    const startsAt = base.now;
+    expect(cohortSeatBlocker({ ...base, startsAt })).toBe("closed");
+    expect(cohortSeatBlocker({ ...base, startsAt, enrollmentClosesAt: at("2026-09-30T00:00:00.000Z") })).toBe("closed");
+    expect(cohortSaleBlocker({ ...base, startsAt: at("2026-08-27T10:00:00.001Z") })).toBeNull();
+  });
+
   it("reports not-open before window/capacity when several conditions fail", () => {
     expect(
       cohortSeatBlocker({
@@ -80,5 +89,24 @@ describe("cohortSeatBlocker", () => {
         enrollmentClosesAt: at("2020-01-01T00:00:00.000Z"),
       }),
     ).toBe("not-open");
+  });
+});
+
+describe("the status of a cohort", () => {
+  const dates = {
+    status: "OPEN" as CohortStatus,
+    startsAt: at("2026-09-01T00:00:00.000Z"),
+    endsAt: at("2026-10-01T00:00:00.000Z") as Date | null,
+  };
+
+  it("follows its dates by itself", () => {
+    expect(cohortStatusAt(dates, at("2026-08-31T23:59:59.999Z"))).toBe("OPEN");
+    expect(cohortStatusAt(dates, dates.startsAt)).toBe("RUNNING");
+    expect(cohortStatusAt(dates, dates.endsAt!)).toBe("COMPLETED");
+    expect(cohortStatusAt({ ...dates, endsAt: null }, at("2030-01-01T00:00:00.000Z"))).toBe("RUNNING");
+  });
+
+  it.each(["DRAFT", "COMPLETED", "CANCELLED"] as const)("leaves %s as somebody decided it", (status) => {
+    expect(cohortStatusAt({ ...dates, status }, at("2026-09-15T00:00:00.000Z"))).toBe(status);
   });
 });

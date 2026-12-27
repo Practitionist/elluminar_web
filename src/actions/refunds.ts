@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
 import type { RefundReason } from "@/generated/prisma/enums";
-import { courseRefundBlocker, loadCourseRefundState } from "@/lib/commerce/course-refund";
+import { courseRefundBlocker, courseRefundTerms, loadCourseRefundState } from "@/lib/commerce/course-refund";
 import { lockPayment, refundHold } from "@/lib/commerce/dispute-hold";
 import {
   projectRefund,
@@ -39,6 +39,9 @@ const REFUND_OF_APPLIED_PAYMENT = { orderItemId: { not: null } };
 /** Staff read this on the request, before anything the learner wrote. */
 const NO_MENTOR_NOTE = `No mentor for ${MENTOR_VACANCY_REFUND_DAYS} days or more.`;
 
+/** Likewise, for a seat whose window is longer than it was sold with. */
+const MOVED_NOTE = "The cohort was moved after this seat was ordered.";
+
 /** The reason kept on a project's refund. Losing the mentor has no value of its own: the note says it. */
 const PROJECT_REFUND_REASON: Record<Exclude<ProjectRefund, { share: "NONE" }>["why"], RefundReason> = {
   NOT_STARTED: "PRE_KICKOFF",
@@ -51,7 +54,7 @@ const PROJECT_REFUND_REASON: Record<Exclude<ProjectRefund, { share: "NONE" }>["w
  * 14-day guarded refunds (user decision):
  * - Courses/cohort seats: within OrderItem.refundableUntil, void once >30% of
  *   content is consumed or the course is completed. Cohort seats additionally
- *   only until the cohort starts (`courseRefundBlocker`).
+ *   only until the cohort starts, and always when it was cancelled (`courseRefundTerms`).
  * - Projects: all, half or nothing (`projectRefund`).
  * Approval checks both again, as of the moment the learner asked.
  */
@@ -141,8 +144,13 @@ export const requestRefund = authActionClient
           amountMinor = refundMinor(refund, item.totalMinor);
           if (refund.why === "NO_MENTOR") note = [NO_MENTOR_NOTE, note].filter(Boolean).join(" ");
         } else {
-          const blocked = courseRefundBlocker(await loadCourseRefundState(tx, item.id), askedAt);
-          if (blocked) throw new ActionError(blocked);
+          const terms = courseRefundTerms(await loadCourseRefundState(tx, item.id), askedAt);
+          if (terms.blocked) throw new ActionError(terms.blocked);
+          if (terms.why === "COHORT_CANCELLED") reason = "COHORT_CANCELLED";
+          if (terms.why === "COHORT_MOVED") {
+            reason = "OTHER";
+            note = [MOVED_NOTE, note].filter(Boolean).join(" ");
+          }
           // This request takes the place of one that failed.
           await tx.refund.updateMany({
             where: { orderItemId: item.id, ...OWED_REFUND_WHERE },
