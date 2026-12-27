@@ -6,6 +6,7 @@ import { isoDay, istDay } from "@/lib/ist";
 import { whoGets } from "@/lib/notices/choices";
 import type { AppKind } from "@/lib/notices/kinds";
 import { type Unread, UNREAD_SHOWN } from "@/lib/notices/unread";
+import { keptSince } from "@/lib/retention";
 
 /**
  * The only writer of notices in the app. Which kinds there are: `./kinds.ts`. What people switched off: `./choices.ts`.
@@ -71,4 +72,19 @@ export async function countUnread(userId: string): Promise<Unread> {
 /** Marks a person's own notices as read: one, or all of them. */
 export async function markRead(userId: string, id?: string): Promise<void> {
   await db.notification.updateMany({ where: { userId, id, readAt: null }, data: { readAt: new Date() } });
+}
+
+const OLD_BATCH = 1_000;
+
+/** Deletes old notices, read or not. What they were about has its own page. */
+export async function purgeNotices(now = new Date()): Promise<number> {
+  let deleted = 0;
+  for (;;) {
+    const { count } = await db.notification.deleteMany({
+      where: { createdAt: { lt: keptSince("notices", now) } },
+      limit: OLD_BATCH,
+    });
+    deleted += count;
+    if (count < OLD_BATCH) return deleted;
+  }
 }

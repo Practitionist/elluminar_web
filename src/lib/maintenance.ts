@@ -5,6 +5,7 @@ import * as Sentry from "@sentry/nextjs";
 import { purgeAuditRequestContext } from "@/lib/audit";
 import { maintainChats } from "@/lib/chat/sync";
 import { remindAboutDisputes } from "@/lib/commerce/disputes";
+import { emptyOldPaymentMessages } from "@/lib/commerce/payment-messages";
 import { grantPeriodCredits } from "@/lib/commerce/subscriptions";
 import { remindAboutGstLimit } from "@/lib/commerce/turnover";
 import { issueMissingProjectCredentials, restoreCourseCredentials } from "@/lib/credentials/retry";
@@ -13,6 +14,7 @@ import { db } from "@/lib/db";
 import { purgeOutbox } from "@/lib/email/outbox";
 import { remindAboutContractPayments } from "@/lib/enterprise/contract-payments";
 import { endLicensedAccess } from "@/lib/enterprise/licensed-access";
+import { deleteOldReportFiles, generateReport } from "@/lib/enterprise/reports";
 import { remindAboutTrialEnds } from "@/lib/enterprise/trials";
 import { revokeLapsedSubscriptionAccess } from "@/lib/learning/access-grants";
 import { remindAboutDueDates } from "@/lib/learning/due-date-reminders";
@@ -20,6 +22,7 @@ import { clearOldRecordings } from "@/lib/learning/class-recording";
 import { finalizeExpiredQuizAttempts } from "@/lib/learning/quiz-attempts";
 import { remindAboutKickoffLinks } from "@/lib/learning/kickoff-call";
 import { remindAboutVacancies } from "@/lib/learning/vacancy-reminders";
+import { purgeNotices } from "@/lib/notices";
 import { createRunReporter } from "@/lib/observability/throttled-capture";
 import { clearUnfinishedUploads } from "@/lib/storage";
 import { clearUnusedVideos, remindAboutVideoMinutes } from "@/lib/video/jobs";
@@ -93,7 +96,22 @@ const STEPS: Record<string, Step> = {
     return { complaintsPurged: await purgeComplaints(now) };
   },
 
-  /** Files whose upload was started and never finished. */
+  /** Notices in the app that are a year old. */
+  async oldNotices(now) {
+    return { noticesPurged: await purgeNotices(now) };
+  },
+
+  /** The text of messages from the payment provider, which holds buyers' names, emails and phone numbers. */
+  async oldPaymentMessages(now) {
+    return emptyOldPaymentMessages(now);
+  },
+
+  /** Files of colleges' reports. Before the next step, which deletes them from storage. */
+  async oldReportFiles(now) {
+    return deleteOldReportFiles(now);
+  },
+
+  /** Files whose upload was started and never finished, and files that nothing needs any more. */
   async unfinishedUploads(now) {
     return clearUnfinishedUploads(now);
   },
@@ -236,7 +254,6 @@ const STEPS: Record<string, Step> = {
     const failures = createRunReporter("maintenance");
     for (const { id } of stuck) {
       try {
-        const { generateReport } = await import("@/lib/enterprise/reports");
         await generateReport(id);
       } catch (err) {
         failures.add("report-retry-failed", err, { reportExportId: id });
