@@ -27,6 +27,9 @@ export function videoAssetIdForLessonType(
  * What a visitor can open as a free preview. A quiz and an assignment need an account to answer, and code labs don't
  * exist yet.
  */
+/** Code labs can't be opened yet, so no lesson becomes one. One that is one already stays editable. */
+export const mayBeType = (type: LessonType, current?: LessonType) => type !== "CODE_LAB" || current === "CODE_LAB";
+
 const PREVIEW_TYPES: LessonType[] = ["VIDEO", "ARTICLE", "RESOURCE", "EMBED"];
 
 export const opensAsPreview = (lesson: { type: LessonType; isFreePreview: boolean }) =>

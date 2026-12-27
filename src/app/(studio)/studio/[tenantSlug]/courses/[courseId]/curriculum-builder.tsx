@@ -99,7 +99,8 @@ const LESSON_TYPES = [
   { value: "ARTICLE", label: "Article" },
   { value: "QUIZ", label: "Quiz" },
   { value: "ASSIGNMENT", label: "Assignment" },
-  { value: "CODE_LAB", label: "Code lab (planned, students can't open it yet)" },
+  // Offered only to a lesson that is one already (`mayBeType`).
+  { value: "CODE_LAB", label: "Code lab (students can't open it yet)" },
   { value: "RESOURCE", label: "Resource" },
   { value: "EMBED", label: "Embed" },
 ];
@@ -477,7 +478,7 @@ function LessonDialog({
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  {LESSON_TYPES.map((t) => (
+                  {LESSON_TYPES.filter((t) => t.value !== "CODE_LAB" || lesson?.type === "CODE_LAB").map((t) => (
                     <SelectItem key={t.value} value={t.value}>
                       {t.label}
                     </SelectItem>

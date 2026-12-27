@@ -11,7 +11,7 @@ import { chatsChanged } from "@/lib/chat/sync";
 import { OWN_LIST_PRICE, saveListPrice } from "@/lib/commerce/list-price";
 import { lockNameable, notifyNamed } from "@/lib/content-names";
 import { db } from "@/lib/db";
-import { lessonBodyForType, videoAssetIdForLessonType } from "@/lib/learning/lesson-fields";
+import { lessonBodyForType, mayBeType, videoAssetIdForLessonType } from "@/lib/learning/lesson-fields";
 import { findEmptyQuizLesson } from "@/lib/learning/quiz";
 import { answerKeyChanged, correctIndexesProblem } from "@/lib/learning/quiz-authoring";
 import { closeChanges, differs, editLessons, noteChange, recordDecision } from "@/lib/moderation";
@@ -43,6 +43,8 @@ import {
   upsertQuizSchema,
   upsertSectionSchema,
 } from "@/lib/validation/course";
+
+const NO_CODE_LABS = "Code labs can't be added yet.";
 
 const editorClient = tenantActionClient("content.edit");
 
@@ -296,9 +298,10 @@ export const upsertLesson = editorClient
         const where = { id: lessonId, ...lessonInCourse(parsedInput.courseId, ctx.tenant.id) };
         const before = await tx.lesson.findFirst({
           where,
-          select: { id: true, videoAsset: { select: { id: true, provider: true } } },
+          select: { id: true, type: true, videoAsset: { select: { id: true, provider: true } } },
         });
         if (!before) throw new ActionError("Lesson not found.");
+        if (!mayBeType(data.type, before.type)) throw new ActionError(NO_CODE_LABS);
         const keepsVideo = data.videoAssetId === undefined;
         if (!keepsVideo) {
           videos = {
@@ -314,6 +317,7 @@ export const upsertLesson = editorClient
         });
         if (count !== 1) throw new ActionError("Lesson not found.");
       } else {
+        if (!mayBeType(data.type)) throw new ActionError(NO_CODE_LABS);
         // The section is caller-supplied too: without this a lesson could be
         // planted in another organization's course while carrying this course's id.
         const section = await tx.courseSection.findFirst({

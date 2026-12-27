@@ -4,6 +4,7 @@ import Link from "next/link";
 import { AuthLink } from "@/components/auth/auth-link";
 import { CookieSettingsLink } from "@/components/cookie-consent";
 import { CompanyDetail } from "@/components/marketing/company-details";
+import { APPLY_AS_MENTOR_PATH, OPEN_STUDIO_PATH } from "@/components/marketing/teach-paths";
 import { Button } from "@/components/ui/button";
 import { publishedArticles } from "@/lib/blog/articles";
 import { BRAND } from "@/lib/brand";
@@ -22,7 +23,8 @@ const COLUMNS: { title: string; links: [string, string][]; extra?: ReactNode }[]
   {
     title: "Company",
     links: [
-      ["Become an instructor", "/onboarding"],
+      ["Become an instructor", OPEN_STUDIO_PATH],
+      ["Become a mentor", APPLY_AS_MENTOR_PATH],
       ["Blog", "/blog"],
       ["About us", "/about"],
       ["Contact us", "/contact"],
