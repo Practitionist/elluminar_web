@@ -242,7 +242,7 @@ export const createCheckout = authActionClient
             sellerEarningsMinor,
             refundWindowDays: line.refundWindowDays,
             mentorLevel: line.mentorLevel ?? null,
-            ...line.projectTerms,
+            projectVersionId: line.projectVersionId,
           },
         });
       }
@@ -372,24 +372,19 @@ type LineKey = {
   cohortId?: string | null;
   projectId?: string | null;
   mentorLevel?: string | null;
-};
-/** The review number changes only together with the steps version. */
-type ProjectTerms = {
-  stepsVersion?: number | null;
-  rubricId?: string | null;
-  brief?: string | null;
+  projectVersionId?: string | null;
 };
 
-/** Whether an unpaid order sells exactly what the cart now holds, at the same line prices and terms. */
+/** Whether an unpaid order sells exactly what the cart now holds, at the same line prices and versions. */
 function sameLines(
-  items: Array<LineKey & ProjectTerms & { totalMinor: bigint }>,
-  lines: Array<LineKey & { netMinor: bigint; projectTerms?: ProjectTerms }>,
+  items: Array<LineKey & { totalMinor: bigint }>,
+  lines: Array<LineKey & { netMinor: bigint }>,
 ) {
-  const key = (l: LineKey, amount: bigint, terms?: ProjectTerms) =>
+  const key = (l: LineKey, amount: bigint) =>
     // A cohort line in the cart also carries its course; the order item does not.
-    `${l.itemType}:${l.projectId ?? l.cohortId ?? l.courseId}:${l.mentorLevel ?? ""}:${amount}:${terms?.stepsVersion ?? ""}:${terms?.rubricId ?? ""}:${terms?.brief ?? ""}`;
-  const ordered = items.map((i) => key(i, i.totalMinor, i)).sort();
-  const wanted = lines.map((l) => key(l, l.netMinor, l.projectTerms)).sort();
+    `${l.itemType}:${l.projectId ?? l.cohortId ?? l.courseId}:${l.mentorLevel ?? ""}:${amount}:${l.projectVersionId ?? ""}`;
+  const ordered = items.map((i) => key(i, i.totalMinor)).sort();
+  const wanted = lines.map((l) => key(l, l.netMinor)).sort();
   return ordered.length === wanted.length && ordered.every((k, i) => k === wanted[i]);
 }
 

@@ -11,7 +11,6 @@ import { reissueCourseCredentialAfterRepurchase } from "@/lib/credentials/issue"
 import { db } from "@/lib/db";
 import { sendEmail } from "@/lib/email";
 import { grantCourseAccess } from "@/lib/learning/access-grants";
-import { runTerms, runTermsSelect } from "@/lib/learning/review-rounds";
 import { formatMoney } from "@/lib/money";
 import { sanitizeName } from "@/lib/names";
 
@@ -456,9 +455,10 @@ async function fulfillTx(
       }
 
       if (item.itemType === "PROJECT" && item.projectId) {
+        if (!item.projectVersionId) throw new Error(`Order item ${item.id} names no project version.`);
         const project = await tx.project.findUniqueOrThrow({
           where: { id: item.projectId },
-          select: { organizationId: true, ...runTermsSelect },
+          select: { organizationId: true },
         });
         await tx.projectRun.create({
           data: {
@@ -468,8 +468,8 @@ async function fulfillTx(
             orderItemId: item.id,
             source: "PURCHASE",
             requestedMentorLevel: item.mentorLevel,
-            // As sold: the author may have edited the project since the checkout.
-            ...runTerms(project, item),
+            // As sold: a newer version may have been approved since the checkout.
+            projectVersionId: item.projectVersionId,
           },
         });
       }

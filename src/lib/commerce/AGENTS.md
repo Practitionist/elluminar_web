@@ -32,8 +32,9 @@ rules; a change here needs one that fails without it.
     with `getPaymentProvider().mode()` before acting on the row.
 11. A project is sold only for at least what its mentor reviews can cost
     (`projectNetBlocker` in `project-price-floor.ts`), judged on the net after every discount and
-    without GST, both when the price is set and at checkout. The order item keeps the number of reviews
-    it was judged with, and the run gets that number (`runTerms`).
+    without GST, both when the price is set and at checkout. The order item keeps the version it
+    was judged with (`projectVersionId`), and the run gets that version. A price set by the seller also has to cover a version
+    that waits for staff (`versionToPrice`).
 12. While a dispute holds (`dispute-hold.ts`) no refund starts on its payment and the seller's share is not
     paid out. Take the payment's lock (`lockPayment`) before asking. A loss is reversed only when it took
     exactly what was left of the payment; everything else goes to staff, never guessed,
