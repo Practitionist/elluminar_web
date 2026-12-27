@@ -148,12 +148,56 @@ seller's payout for it are held by themselves.
 If a payout was sent before the sale went on hold but is not recorded yet, record it on `/admin/payouts` with
 "I have already sent this money", so that it is not paid twice.
 
-## 3. Fermion (parked)
+## 3. Uploaded video (Cloudflare Stream)
 
-Not required. Without `FERMION_API_KEY` lessons play external video URLs and labs show a
-placeholder. A live session needs a Google Meet, Zoom or Microsoft Teams link typed in when
-it is scheduled (`src/lib/meeting-link.ts`); it cannot be scheduled without one. If the webhook is ever configured, set
-`FERMION_WEBHOOK_SECRET`; see [ADR 0011](../decisions/0011-fermion-parked.md).
+Optional. Without the keys, uploading is hidden and lessons play pasted links. Nothing here has been tried with a real
+account yet, so do it on the practice site first. Live classes need nothing: they use a Google Meet, Zoom or Microsoft Teams link
+(`src/lib/meeting-link.ts`).
+
+1. **Account.** Open Stream in the Cloudflare dashboard and buy the smallest storage. Storage is prepaid: when it is full,
+   uploads stop and nothing else does. Minutes watched are billed afterwards **without a limit of their own**, so set a
+   billing notification for the account as well, and the two numbers on `/admin/company` ("Uploaded video").
+2. `CLOUDFLARE_ACCOUNT_ID`: on the account's overview page.
+3. `CLOUDFLARE_STREAM_API_TOKEN`: an account API token with **Stream: Edit** and **Account Analytics: Read**, and nothing
+   else. Without the second the warning about minutes fails, and the daily job reports that step.
+4. `CLOUDFLARE_STREAM_CUSTOMER_CODE`: on the Stream page; the part after `customer-`.
+5. The key that signs playback addresses. It is shown once:
+
+   ```bash
+   curl -X POST -H "Authorization: Bearer $TOKEN" \
+     "https://api.cloudflare.com/client/v4/accounts/$ACCOUNT/stream/keys"
+   ```
+
+   `id` → `CLOUDFLARE_STREAM_SIGNING_KEY_ID`, `jwk` → `CLOUDFLARE_STREAM_SIGNING_KEY`, both exactly as given.
+6. The webhook. An account has **one** address, so give it to production; other deployments notice finished videos when
+   the editor is open.
+
+   ```bash
+   curl -X PUT -H "Authorization: Bearer $TOKEN" \
+     "https://api.cloudflare.com/client/v4/accounts/$ACCOUNT/stream/webhook" \
+     --data '{"notificationUrl":"https://<site>/api/webhooks/video"}'
+   ```
+
+   `secret` → `CLOUDFLARE_STREAM_WEBHOOK_SECRET`.
+7. Deploy, then try with a real file: upload a video over 200 MB, reload the page half-way and choose the same file, wait until it is
+   ready, watch it as a student on a phone and a computer, turn captions on, replace it, remove it, and check
+   that the Stream page is empty again. Copy the playback address of the network tab into a private window after
+   it has ended: it must fail.
+
+**Production and practice need separate Cloudflare accounts**, or a mistake in one deletes or bills the other's videos.
+
+**A video stays "being prepared".** Look at it on the Stream page. The sweep asks every 15 minutes, and an upload that never arrived is
+removed after a day.
+
+**A signing key has leaked.** Make a new one (step 5), set both variables, deploy, then delete the old key with
+`DELETE .../stream/keys/<id>`. Addresses made with it stop at once, and players fetch new ones.
+
+**Recordings of classes** have a switch at `/admin/flags` (`class-recordings`), which is off. Turn it on only after the owner has
+approved the text in `src/lib/consent/notices.ts` and the privacy page names the video host.
+
+**Another host.** Implement `VideoHost` (`src/lib/video/host.ts`), add a value to `VideoProvider`, choose it in
+`src/lib/video/index.ts` and add its addresses to `next.config.ts`. Videos remember their host, so both must stay
+configured until the old ones are moved.
 
 ## 4. Resend (email)
 
@@ -210,6 +254,7 @@ message that should go out throws and is reported to Sentry; its body is never l
    | `EMAIL_DELIVERY_MODE` | `allowlist` while practising; unset at launch | unset, or `log` (section 4) |
    | `EMAIL_ALLOWLIST` | your test addresses while practising; unset at launch | your own addresses |
    | `RAZORPAY_*` | test keys until launch | test keys only |
+   | `CLOUDFLARE_*` | its own account | the practice account, without the webhook secret |
    | everything else | set | set |
 
    A preview without `DATABASE_URL`, `DIRECT_URL` and `BETTER_AUTH_SECRET` fails to build (untested).

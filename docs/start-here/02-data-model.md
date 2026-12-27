@@ -327,6 +327,7 @@ Unique and partial-unique indexes on plain columns are declared in `prisma/schem
 | A live session has the target its purpose needs, ends after it starts, and has a web link when it is external | `live_sessions_*` CHECKs (SQL) |
 | A kickoff link is an https address, and only a kickoff with a time has an outcome | `mentor_assignments_kickoff_link`, `project_runs_kickoff_outcome_has_time` (SQL) |
 | A lesson with learner history cannot be deleted; the studio archives it (`archivedAt`) | `RESTRICT` from `lesson_progress`, quiz attempts and submissions (schema) |
+| An upload is for one lesson or one class, and one at a time for each. Only a class of a cohort can be recorded, only when it was announced as recorded, and its recording needs the check of who is in it | Checks `video_assets_one_target`, `live_sessions_recording_only_of_cohort_class`, `live_sessions_recording_announced_and_checked` |
 | Notices and consent answers are never changed; recording consent is per session, and what an organization can see is per organization | Triggers `notice_versions_immutable`, `consent_records_immutable`, CHECKs `consent_records_session_matches_purpose`, `consent_records_organization_matches_purpose` (SQL) |
 | A ledger account's owner matches its kind | `ledger_accounts_owner_matches_kind` (SQL) |
 | Money amounts are non-negative (refunds, ledger entries, payouts and licence draws strictly positive); basis points are 0 to 10000; cart quantities are positive; currency codes are three upper-case letters | `*_amounts_nonnegative`, `*_amount_positive`, `*_bps_range`, `cart_items_quantity_positive`, `*_currency_format` CHECKs (SQL) |
@@ -355,7 +356,7 @@ request that first uses it.
 | XpEvent, UserStreak, Badge, UserBadge | Read but never written; gamification is P2 | old#102 (gamification, P2) |
 | DeviceToken, NotificationPreference | No native app; preferences unused | Notification preferences return with the consent work |
 | AiWallet, AiCreditPack, AiUsageEvent, AiConversation, AiMessage | Horizon 2 hypothesis | Horizon 2 |
-| SandboxSession, UserProviderIdentity | Written only by the parked Fermion integration ([decision 0011](../decisions/0011-fermion-parked.md)) | If Fermion is resumed |
+| SandboxSession, UserProviderIdentity | Written only by the removed Fermion integration ([decision 0032](../decisions/0032-uploaded-video.md)) | Not planned |
 | DefenseSession | Defense was modelled three ways; it is now `ProjectReview(kind = DEFENSE)` plus `LiveSession(purpose = DEFENSE)` | Not needed |
 | IntegrityFlag, ProctorRecord, PeerReviewTask, LiveAttendance | Horizon 3 hypotheses | Horizon 3 |
 | TalentBookmark, MentorEndorsement | Horizon 4 hypotheses | Horizon 4 |

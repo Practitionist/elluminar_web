@@ -63,7 +63,7 @@ and [`docs/start-here/04-commerce-and-ledger.md`](docs/start-here/04-commerce-an
   by anyone. Export only actions built with the clients in `src/lib/safe-action.ts`; keep
   helpers in `src/lib/`.
 - **Guard pages as well as layouts.** A layout guard does not protect a page on its own.
-- **Vendor types stay inside their module**: `src/lib/payments`, `src/lib/fermion`.
+- **Vendor types stay inside their module**: `src/lib/payments`, `src/lib/video`.
 
 ## Where things are
 
@@ -71,7 +71,7 @@ and [`docs/start-here/04-commerce-and-ledger.md`](docs/start-here/04-commerce-an
 |---|---|
 | `src/app/` | Routes, grouped by surface: `(marketing)`, `(auth)`, `(learn)`, `(studio)`, `(org)`, `(mentor)`, `(admin)`, `(storefront)`, `api/` |
 | `src/actions/` | Server actions (`next-safe-action`) |
-| `src/lib/` | Domain modules: `auth`, `commerce`, `payments`, `enterprise`, `learning`, `credentials`, `fermion`, `email`, `storage` |
+| `src/lib/` | Domain modules: `auth`, `commerce`, `payments`, `enterprise`, `learning`, `credentials`, `video`, `email`, `storage` |
 | `prisma/schema.prisma` | The schema, one file (96 models); the baseline migration is `prisma/migrations/0_init/migration.sql` |
 | `tests/unit/` | Vitest unit tests |
 | `docs/` | `start-here/` overviews, `decisions/`, `product/`, `deployment/`; rules in `docs/AGENTS.md` |

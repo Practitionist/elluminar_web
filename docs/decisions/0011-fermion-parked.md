@@ -1,6 +1,6 @@
 # ADR 0011: Fermion stays parked behind its module
 
-- **Status**: Accepted on 2026-11-11 by the owner.
+- **Status**: Superseded by [0032](0032-uploaded-video.md) on 2026-12-27. Accepted on 2026-11-11 by the owner.
 - **Date**: 2026-11-11
 - **Author**: Platform engineering
 - **Related**: [System design](../start-here/01-system-design.md)
@@ -15,7 +15,7 @@ secret is unset.
 
 ## Decision
 
-Build nothing further on Fermion. Keep `src/lib/fermion` as the only place its types appear.
+Build nothing further on Fermion. Keep its module as the only place its types appear.
 Make its webhook fail closed. Lessons use external video URLs and live sessions use external
 meeting links until a vendor decision is made. The product direction's Horizon 2 plan for
 coding exercises is in-browser runtimes, which need no vendor.

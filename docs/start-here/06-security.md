@@ -141,6 +141,13 @@ Held by `tests/unit/staff-two-factor.test.ts` and `tests/integration/staff-two-f
 - **Files.** An upload becomes usable only after storage reports the announced size and type
   (`completeMediaUpload` in `src/lib/storage.ts`); a mismatch is deleted. PDFs and common images
   open in the browser, and every other type is sent as a download.
+- **Uploaded video** (`src/lib/video/`). The browser sends the file straight to the host. The host gets our own id
+  and no name of a person or file. A video is private from its first second and is not shown when the host says
+  otherwise. Playback addresses are signed, end after the length of the video plus an hour (six at most) and are made
+  only by `lessonPlayback` and `recordingPlayback`, right after their access check; the player asks again when they end.
+  There is no copy protection: someone with access can record their screen or pass an address on until it ends.
+- **Embedded pages.** A lesson can show only the sites in `src/lib/learning/embed-hosts.ts`. The action, the page
+  and the browser's content security policy read the same list.
 - **Database.** Every connection that is not to this machine uses TLS. Set
   `DATABASE_CA_CERT` on every deployment, so that the server's certificate is verified as well.
 
@@ -186,9 +193,9 @@ The seed creates its demo tenants and users on reserved `.test` addresses, witho
 | Suspended tenants kept access | `tenantDenial`; unit and integration tests |
 | Preview and `dev` deployments unlocked every dashboard for any signed-in user | Bypass deleted; a unit test fails if `src/lib/deploy-context.ts` exports anything that could widen access |
 | Double refunds; refunds stranded mid-way | Compare-and-swap, idempotent provider call, sweeper; `tests/integration/refunds.test.ts` |
-| Fermion webhook unauthenticated when its secret was unset | Route refuses every request without a secret |
+| The webhook of the former video supplier was unauthenticated when its secret was unset | Route deleted; the video webhook refuses every request without a secret |
 | Sentry example page and API route deployed without authentication | Deleted |
-| Webhook signature comparison could throw on a multibyte input | Byte lengths compared before `timingSafeEqual` (Razorpay and Fermion) |
+| Webhook signature comparison could throw on a multibyte input | Byte lengths compared before `timingSafeEqual` (every webhook) |
 | Helpers exported from a `"use server"` file were callable endpoints | Moved to `src/lib/commerce/cart.ts`; `tests/unit/actions-are-actions.test.ts` |
 
 ## Claims on public pages
