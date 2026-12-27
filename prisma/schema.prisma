@@ -1349,6 +1349,8 @@ model ProjectRun {
   projectVersion         ProjectVersion      @relation(fields: [projectId, projectVersionId], references: [projectId, id], onDelete: Restrict)
   /// Reviews that staff allowed on top of the version's includedReviews.
   extraReviews           Int                 @default(0) @map("extra_reviews")
+  /// Live defenses that staff allowed, or an accepted appeal brought, on top of the two that are included.
+  extraDefenses          Int                 @default(0) @map("extra_defenses")
   /// This and the next three say what the KICKOFF rows of liveSessions say, for the rules that still read them (ADR 0040).
   mentorKickoffAt        DateTime?           @map("mentor_kickoff_at") @db.Timestamptz(3)
   /// What was reported about the kickoff at mentorKickoffAt. Null again when a missed one gets a new time.
@@ -1640,6 +1642,7 @@ model ProjectReview {
 
   @@unique([projectRunId, id])
   @@unique([projectRunId, kind], map: "project_reviews_one_original_verdict_key", where: raw("(kind = 'MENTOR_FINAL' OR kind = 'DEFENSE') AND status = 'COMPLETED' AND supersedes_review_id IS NULL AND second_mark_of_id IS NULL"))
+  @@unique([liveSessionId], map: "project_reviews_one_defense_per_call_key", where: raw("live_session_id IS NOT NULL AND status = 'COMPLETED' AND second_mark_of_id IS NULL"))
   @@unique([projectRunId, kind, id])
   @@unique([projectRunId, kind, supersedesReviewId], map: "project_reviews_superseded_once_key")
   @@unique([projectRunId, kind, secondMarkOfId], map: "project_reviews_second_marked_once_key")
