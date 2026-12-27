@@ -33,7 +33,7 @@ async function liveClass(startsIn: number, data: { joinUrl?: string | null; prov
       scheduledStartAt: fromNow(startsIn),
       scheduledEndAt: fromNow(startsIn + 60),
       joinUrl: LINK,
-      hostUserId: owner.id,
+      hostId: owner.id,
       ...data,
     },
   });

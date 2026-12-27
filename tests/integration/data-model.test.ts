@@ -366,7 +366,7 @@ describe("consent", () => {
         scheduledStartAt: new Date(),
         scheduledEndAt: new Date(Date.now() + 3_600_000),
         joinUrl: "https://meet.example.test/x",
-        hostUserId: mentor.id,
+        hostId: mentor.id,
       },
     });
     const recording = await publishNotice({ purpose: "SESSION_RECORDING", body: "We record." });

@@ -120,7 +120,7 @@ async function underReview(ctx: Awaited<ReturnType<typeof seatedLearner>>) {
       scheduledStartAt: new Date(Date.now() + DAY),
       scheduledEndAt: new Date(Date.now() + DAY + 3_600_000),
       joinUrl: "https://meet.example.test/x",
-      hostUserId: ctx.mentor.id,
+      hostId: ctx.mentor.id,
     },
   });
   return { assignment, review, call };

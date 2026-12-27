@@ -163,7 +163,7 @@ describe("a required defense", () => {
         scheduledStartAt: new Date(Date.now() - 7_200_000),
         scheduledEndAt: new Date(Date.now() - 3_600_000),
         joinUrl: "https://meet.example.test/d",
-        hostUserId: ctx.mentor.id,
+        hostId: ctx.mentor.id,
       },
     });
     const record = (d: "PASS" | "FAIL", supersedesReviewId?: string) =>

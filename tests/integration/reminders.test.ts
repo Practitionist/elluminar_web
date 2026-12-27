@@ -69,7 +69,7 @@ async function upcomingClass(learners = 1, startsIn = 50 * MINUTE) {
       scheduledStartAt: startsAt,
       scheduledEndAt: new Date(startsAt.getTime() + HOUR),
       joinUrl: MEETING,
-      hostUserId: owner.id,
+      hostId: owner.id,
     },
   });
   const move = (to: Date) =>

@@ -26,6 +26,7 @@ ALTER TABLE "enrollments" RENAME COLUMN "organization_id" TO "seller_organizatio
 ALTER TABLE "enrollment_grants" RENAME COLUMN "org_license_id" TO "license_id";
 ALTER TABLE "live_sessions" RENAME COLUMN "project_instance_id" TO "project_run_id";
 ALTER TABLE "live_sessions" RENAME COLUMN "program_cohort_id" TO "program_group_id";
+ALTER TABLE "live_sessions" RENAME COLUMN "host_user_id" TO "host_id";
 ALTER TABLE "submission_files" RENAME COLUMN "milestone_submission_id" TO "step_submission_id";
 ALTER TABLE "project_runs" RENAME COLUMN "organization_id" TO "seller_organization_id";
 ALTER TABLE "project_runs" RENAME COLUMN "org_license_id" TO "license_id";
@@ -59,6 +60,7 @@ ALTER TABLE "enrollments" RENAME CONSTRAINT "enrollments_organization_id_course_
 ALTER TABLE "enrollment_grants" RENAME CONSTRAINT "enrollment_grants_org_license_id_fkey" TO "enrollment_grants_license_id_fkey";
 ALTER TABLE "live_sessions" RENAME CONSTRAINT "live_sessions_organization_id_project_instance_id_fkey" TO "live_sessions_organization_id_project_run_id_fkey";
 ALTER TABLE "live_sessions" RENAME CONSTRAINT "live_sessions_organization_id_program_cohort_id_fkey" TO "live_sessions_organization_id_program_group_id_fkey";
+ALTER TABLE "live_sessions" RENAME CONSTRAINT "live_sessions_host_user_id_fkey" TO "live_sessions_host_id_fkey";
 ALTER TABLE "submission_files" RENAME CONSTRAINT "submission_files_milestone_submission_id_fkey" TO "submission_files_step_submission_id_fkey";
 ALTER TABLE "project_steps" RENAME CONSTRAINT "milestones_organization_id_fkey" TO "project_steps_organization_id_fkey";
 ALTER TABLE "project_steps" RENAME CONSTRAINT "milestones_organization_id_project_id_fkey" TO "project_steps_organization_id_project_id_fkey";
@@ -105,6 +107,7 @@ ALTER INDEX "enrollments_organization_id_course_id_idx" RENAME TO "enrollments_s
 ALTER INDEX "enrollment_grants_org_license_id_idx" RENAME TO "enrollment_grants_license_id_idx";
 ALTER INDEX "live_sessions_project_instance_id_idx" RENAME TO "live_sessions_project_run_id_idx";
 ALTER INDEX "live_sessions_program_cohort_id_idx" RENAME TO "live_sessions_program_group_id_idx";
+ALTER INDEX "live_sessions_host_user_id_idx" RENAME TO "live_sessions_host_id_idx";
 ALTER INDEX "live_sessions_project_instance_id_id_key" RENAME TO "live_sessions_project_run_id_id_key";
 ALTER INDEX "submission_files_milestone_submission_id_idx" RENAME TO "submission_files_step_submission_id_idx";
 ALTER INDEX "milestones_project_id_position_idx" RENAME TO "project_steps_project_id_position_idx";

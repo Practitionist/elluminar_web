@@ -783,8 +783,8 @@ model LiveSession {
   provider              LiveProvider       @default(EXTERNAL_LINK)
   providerSessionRef    String?            @map("provider_session_ref")
   joinUrl               String?            @map("join_url")
-  hostUserId            String             @map("host_user_id") @db.Uuid
-  host                  User               @relation("LiveSessionHost", fields: [hostUserId], references: [id], onDelete: Restrict)
+  hostId            String             @map("host_id") @db.Uuid
+  host                  User               @relation("LiveSessionHost", fields: [hostId], references: [id], onDelete: Restrict)
   status                LiveSessionStatus  @default(SCHEDULED)
   startedAt             DateTime?          @map("started_at") @db.Timestamptz(3)
   endedAt               DateTime?          @map("ended_at") @db.Timestamptz(3)
@@ -804,7 +804,7 @@ model LiveSession {
   @@index([projectRunId])
   @@index([courseId])
   @@index([programGroupId])
-  @@index([hostUserId])
+  @@index([hostId])
   @@map("live_sessions")
 }
 

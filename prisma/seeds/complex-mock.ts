@@ -236,7 +236,7 @@ export async function seedComplexMockData(db: PrismaClient, commercials: SeedCom
         scheduledStartAt: daysFromNow(14),
         scheduledEndAt: new Date(daysFromNow(14).getTime() + 3_600_000),
         joinUrl: "https://meet.google.com/abc-defg-hij",
-        hostUserId: demoOwner.userId,
+        hostId: demoOwner.userId,
       },
     });
   }
@@ -846,7 +846,7 @@ export async function seedComplexMockData(db: PrismaClient, commercials: SeedCom
         scheduledStartAt,
         scheduledEndAt: new Date(scheduledStartAt.getTime() + 3 * 3_600_000),
         joinUrl: "https://meet.google.com/abc-defg-hij",
-        hostUserId: instructor.id,
+        hostId: instructor.id,
       },
     });
   }
