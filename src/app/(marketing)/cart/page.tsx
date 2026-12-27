@@ -3,6 +3,7 @@ import Link from "next/link";
 
 import { getActiveCart } from "@/lib/commerce/cart";
 import { cartFingerprint, cartSummary } from "@/lib/commerce/cart-summary";
+import { lowestPricesOfDiscounted } from "@/lib/commerce/lowest-prices";
 import { Button } from "@/components/ui/button";
 import { getSession } from "@/lib/auth/session";
 import { db } from "@/lib/db";
@@ -91,7 +92,7 @@ export default async function CartPage() {
             </div>
             <OrderSummary
               key={`${cartFingerprint(pricing.lines)}/${pricing.unavailable.length}`}
-              summary={cartSummary(pricing)}
+              summary={cartSummary(pricing, await lowestPricesOfDiscounted(pricing.lines))}
               buyerEmail={buyerEmail}
               blocked={pricing.unavailable.length > 0}
             />

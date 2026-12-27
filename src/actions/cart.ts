@@ -5,6 +5,7 @@ import { z } from "zod";
 
 import { getActiveCart, getOrCreateActiveCart } from "@/lib/commerce/cart";
 import { cartSummary } from "@/lib/commerce/cart-summary";
+import { lowestPricesOfDiscounted } from "@/lib/commerce/lowest-prices";
 import { assertPurchasable, resolveCartPricing } from "@/lib/commerce/pricing";
 import { db } from "@/lib/db";
 import { ActionError, actionClient, authActionClient, rateLimit } from "@/lib/safe-action";
@@ -88,5 +89,5 @@ export const previewCoupon = authActionClient
     if (pricing.couponRefusal) throw new ActionError(pricing.couponRefusal);
     const [blocked] = pricing.unavailable;
     if (blocked) throw new ActionError(`${blocked.title}: ${blocked.reason}`);
-    return cartSummary(pricing);
+    return cartSummary(pricing, await lowestPricesOfDiscounted(pricing.lines));
   });

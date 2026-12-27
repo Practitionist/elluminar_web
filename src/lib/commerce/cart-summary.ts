@@ -26,8 +26,11 @@ export function cartFingerprint(lines: Totals["lines"]): string {
     .join();
 }
 
-/** What the cart's order summary shows, ready to print: the page and the coupon preview share it. */
-export function cartSummary(pricing: Totals) {
+/**
+ * What the cart's order summary shows, ready to print: the page and the coupon preview share it.
+ * `lowest` is the lowest price of the last 30 days of each discounted item (`lowestPricesOfDiscounted`).
+ */
+export function cartSummary(pricing: Totals, lowest: Array<{ title: string; amount: string }>) {
   const couponMinor = pricing.lines.reduce((sum, l) => sum + l.couponDiscountMinor, 0n);
   const otherMinor = pricing.discountMinor - couponMinor;
   const shown = (minor: bigint) => (minor > 0n ? formatMoney(minor) : null);
@@ -46,6 +49,7 @@ export function cartSummary(pricing: Totals) {
       : null,
     tax: shown(pricing.taxMinor),
     total: formatMoney(pricing.totalMinor),
+    lowest,
     free: pricing.totalMinor === 0n,
   };
 }

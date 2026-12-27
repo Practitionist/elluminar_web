@@ -57,7 +57,7 @@ export function CoursePricingForm({
             />
           </div>
           <div className="space-y-2">
-            <Label htmlFor="compareAtRupees">Compare-at (₹)</Label>
+            <Label htmlFor="compareAtRupees">Price before the discount (₹)</Label>
             <Input
               id="compareAtRupees"
               name="compareAtRupees"
@@ -68,6 +68,11 @@ export function CoursePricingForm({
             />
           </div>
         </div>
+        <p className="text-xs text-muted-foreground">
+          Fill in the second price only when you lower the price. The law decides what students see
+          struck through: the lowest price of the 30 days before the discount. If the course was not
+          on sale at a higher price then, no discount is shown.
+        </p>
         <Button type="submit" disabled={isPending} className="rounded-full">
           {isPending ? "Saving…" : "Save price"}
         </Button>

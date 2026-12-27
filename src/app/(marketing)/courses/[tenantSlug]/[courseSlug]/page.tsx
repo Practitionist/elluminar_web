@@ -11,7 +11,7 @@ import { canOpenItem } from "@/lib/catalog-visibility";
 import { db } from "@/lib/db";
 import { formatIstDate } from "@/lib/ist";
 import { accessGrantingEnrollmentWhere } from "@/lib/learning/enrollment";
-import { priceDisplay, type PriceDisplay } from "@/lib/ui/price";
+import { PRIOR_PRICE_NOTE, priceDisplay, type PriceDisplay } from "@/lib/ui/price";
 import { cn } from "@/lib/utils";
 
 /** The course, or null unless this visitor may open it. Shared by the page and its metadata. */
@@ -37,6 +37,7 @@ const loadCourse = cache(async (tenantSlug: string, courseSlug: string) => {
       },
       prices: {
         where: { active: true, currency: "INR", region: null, cohortId: null },
+        include: { periods: true },
       },
     },
   });
@@ -199,6 +200,11 @@ export default async function CourseDetailPage({
                     </s>
                   ) : null}
                 </div>
+                {price.compareLabel ? (
+                  <p className="text-xs text-muted-foreground">
+                    {PRIOR_PRICE_NOTE} this one: {price.compareLabel}
+                  </p>
+                ) : null}
                 {course.selfPacedEnabled && course.prices.length > 0 ? (
                   price.isFree ? (
                     <EnrolFreeButton item={{ courseId: course.id }} />

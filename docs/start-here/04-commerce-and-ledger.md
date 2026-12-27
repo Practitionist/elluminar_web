@@ -345,6 +345,15 @@ can go below zero, and the seller's later sales make up for it.
 Money is not earmarked. If a disputed sale was already paid out, the same amount is kept back from the
 seller's other earnings until the dispute ends. Mentor fees have no wait and no hold.
 
+## The price before a discount
+
+What is struck through beside a price is the lowest price of the 30 days before the reduction, never the
+figure the seller typed (`priorPrice` in `src/lib/commerce/price-history.ts`). It comes from `PricePeriod`, which a
+trigger on `prices` writes at every change. Without a higher price in those 30 days no discount is shown. The cart shows the
+lowest listed price of the last 30 days for each item with a coupon or a member discount
+(`src/lib/commerce/lowest-prices.ts`). Why:
+[ADR 0025](../decisions/0025-consumer-rules-2027.md).
+
 ## Payment state machine
 
 **One `Payment` row per provider order.** It is created inside the order transaction and gets

@@ -84,6 +84,19 @@ export function OrderSummary({
             </Row>
           </>
         ) : null}
+        {shown.lowest.length > 0 ? (
+          <div className="text-muted-foreground text-xs">
+            <p>Lowest price in the last 30 days, before any discount:</p>
+            <ul>
+              {shown.lowest.map(({ title, amount }, i) => (
+                <li key={i} className="flex justify-between gap-3">
+                  <span className="truncate">{title}</span>
+                  <span className="tabular-nums">{amount}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
         {shown.tax ? (
           <div className="text-muted-foreground flex justify-between text-xs">
             <span>Includes GST</span>
