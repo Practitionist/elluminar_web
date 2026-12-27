@@ -1,6 +1,6 @@
 import { ChevronLeft } from "lucide-react";
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 
 import { LessonArticle, LessonEmbed, LessonFiles, LessonVideo } from "@/components/learning/lesson-body";
 import { Pill } from "@/components/shared";
@@ -12,9 +12,11 @@ import { lessonFileLinks } from "@/lib/learning/lesson-files";
 import { lastDecision } from "@/lib/moderation";
 import { parseUuidParam } from "@/lib/route-params";
 import { cn } from "@/lib/utils";
+import { parseRevision, revisionKey } from "@/lib/validation/moderation";
 import { lessonPlayback } from "@/lib/video/playback";
 
 import { TakeOfflineDialog } from "../../take-offline-dialog";
+import { ChangedSince } from "./changed-since";
 import { CourseReviewButtons } from "./course-review-buttons";
 
 export const metadata = { title: "Read a course" };
@@ -29,17 +31,22 @@ const TYPE: Record<LessonType, string> = {
   EMBED: "page from another site",
 };
 
-/** A whole course for staff, every lesson of it, before they approve it and at any time after. Changes nothing. */
+/**
+ * A whole course for staff, every lesson of it, before they approve it and at any time after. Changes nothing.
+ *
+ * A review is about one revision of the course, kept in the address as `since`. Opening another lesson keeps it, so what the
+ * studio changes meanwhile is shown and the approval refused, until staff say that they looked again or start over.
+ */
 export default async function CourseForStaffPage({
   params,
   searchParams,
 }: {
   params: Promise<{ courseId: string }>;
-  searchParams: Promise<{ lesson?: string | string[] }>;
+  searchParams: Promise<{ lesson?: string | string[]; since?: string | string[] }>;
 }) {
   const { user } = await requirePlatformAdmin();
   const courseId = parseUuidParam((await params).courseId);
-  const { lesson: wanted } = await searchParams;
+  const { lesson: wanted, since } = await searchParams;
   // The change first: one made while the page loads is then newer than what an approval names, and refuses it.
   const change = await db.contentChange.findFirst({
     where: { courseId, seenAt: null },
@@ -68,7 +75,19 @@ export default async function CourseForStaffPage({
   const lessons = course.sections.flatMap((s) => s.lessons);
   const at = Math.max(0, lessons.findIndex((l) => l.id === wanted));
   const next = lessons[at + 1];
-  const href = (id: string) => `/admin/moderation/courses/${courseId}?lesson=${id}`;
+  const path = `/admin/moderation/courses/${courseId}`;
+  const inReview = course.product.status === "IN_REVIEW";
+  const current = { updatedAt: course.product.updatedAt, changedAt: change?.lastChangedAt ?? null };
+  const started = inReview ? parseRevision(since) : null;
+  const href = (id: string | undefined, revision = started) => {
+    const query = new URLSearchParams();
+    if (id) query.set("lesson", id);
+    if (revision) query.set("since", revisionKey(revision));
+    return `${path}?${query}`;
+  };
+  // In the address from the first page on, so that reloading it does not start over unnoticed.
+  if (inReview && !started) redirect(href(lessons[at]?.id, current));
+  const changed = started !== null && revisionKey(started) !== revisionKey(current);
 
   return (
     <div className="space-y-6">
@@ -93,15 +112,22 @@ export default async function CourseForStaffPage({
             </Link>
           </p>
         </div>
-        {course.product.status === "IN_REVIEW" ? (
-          <CourseReviewButtons
-            courseId={courseId}
-            seen={{ updatedAt: course.product.updatedAt, changedAt: change?.lastChangedAt ?? null }}
-          />
+        {started ? (
+          <CourseReviewButtons courseId={courseId} seen={started} changed={changed} />
         ) : course.product.status === "PUBLISHED" ? (
           <TakeOfflineDialog itemType="COURSE" itemId={courseId} title={course.product.title} />
         ) : null}
       </div>
+
+      {started && changed ? (
+        <ChangedSince
+          courseId={courseId}
+          started={started}
+          current={current}
+          lookedAgain={href(lessons[at]?.id, current)}
+          startOver={path}
+        />
+      ) : null}
 
       <DecisionNote decision={decision} />
 

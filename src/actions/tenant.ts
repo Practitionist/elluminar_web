@@ -23,7 +23,7 @@ import { db } from "@/lib/db";
 import { lockLicenses } from "@/lib/enterprise/fanout";
 import { activateLicenseIfPaid } from "@/lib/enterprise/license-funding";
 import { activateSeatsOnLicense } from "@/lib/enterprise/roster";
-import { differs, noteChange } from "@/lib/moderation";
+import { differs, lockOrganization, noteChange } from "@/lib/moderation";
 import {
   ActionError,
   adminActionClient,
@@ -81,6 +81,12 @@ export const updateTenantSettings = tenantActionClient("studio.edit")
     const organizationId = ctx.tenant.id;
     const socials = parsedInput.socials;
     await db.$transaction(async (tx) => {
+      // Read under the lock: another save may have finished just before this one.
+      await lockOrganization(tx, organizationId);
+      const before = await tx.organization.findUniqueOrThrow({
+        where: { id: organizationId },
+        select: { displayName: true },
+      });
       await tx.organization.update({
         where: { id: organizationId },
         data: {
@@ -93,7 +99,7 @@ export const updateTenantSettings = tenantActionClient("studio.edit")
         organizationId,
         actorId: ctx.session.user.id,
         item: null,
-        kinds: differs(ctx.tenant.displayName, parsedInput.displayName) ? ["ORGANIZATION_NAME"] : [],
+        kinds: differs(before.displayName, parsedInput.displayName) ? ["ORGANIZATION_NAME"] : [],
       });
       if (socials) {
         // The form owns these four kinds: a blank value removes the link.

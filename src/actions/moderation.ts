@@ -53,13 +53,26 @@ export const takeOffline = adminActionClient
 export const markChangeSeen = adminActionClient
   .inputSchema(markChangeSeenSchema)
   .action(async ({ parsedInput, ctx }) => {
-    const { count } = await db.contentChange.updateMany({
-      where: { id: parsedInput.changeId, seenAt: null, lastChangedAt: parsedInput.lastChangedAt },
-      data: { seenAt: new Date(), seenById: ctx.session.user.id },
+    const { changeId: id, lastChangedAt } = parsedInput;
+    await db.$transaction(async (tx) => {
+      const { count } = await tx.contentChange.updateMany({
+        where: { id, seenAt: null, lastChangedAt },
+        data: { seenAt: new Date(), seenById: ctx.session.user.id },
+      });
+      if (count !== 1) {
+        throw new ActionError("It was changed again, or someone else marked it. Reload the page.");
+      }
+      const { organizationId, kinds } = await tx.contentChange.findUniqueOrThrow({ where: { id } });
+      await writeAudit(tx, {
+        actorId: ctx.session.user.id,
+        actorKind: "ADMIN",
+        organizationId,
+        action: "content.change_seen",
+        entityType: "ContentChange",
+        entityId: id,
+        changes: [{ field: "kinds", after: kinds.join(",") }],
+      });
     });
-    if (count !== 1) {
-      throw new ActionError("It was changed again, or someone else marked it. Reload the page.");
-    }
     revalidatePath("/admin/moderation");
     return { ok: true };
   });

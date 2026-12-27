@@ -5,6 +5,7 @@ import { addToCart } from "@/actions/cart";
 import { confirmCheckout, createCheckout } from "@/actions/checkout";
 import {
   deleteEntity,
+  reorderEntity,
   reviewCourse,
   setCourseInstructors,
   submitCourseForReview,
@@ -12,8 +13,11 @@ import {
   upsertLesson,
 } from "@/actions/course";
 import { markChangeSeen, removeDiscussion, takeOffline } from "@/actions/moderation";
+import { acceptAnswer, replyToThread } from "@/actions/discussions";
+import { upsertProgram } from "@/actions/program";
 import { updateProjectBasics } from "@/actions/projects";
 import { updateTenantSettings } from "@/actions/tenant";
+import type { Prisma } from "@/generated/prisma/client";
 import ModerationPage from "@/app/(admin)/admin/moderation/page";
 import CourseForStaffPage from "@/app/(admin)/admin/moderation/courses/[courseId]/page";
 import ThreadPage from "@/app/(learn)/learn/courses/[courseId]/discussions/[threadId]/page";
@@ -22,6 +26,7 @@ import CourseEditorPage from "@/app/(studio)/studio/[tenantSlug]/courses/[course
 import { getCourseCatalog, getProjectCatalog } from "@/lib/catalog";
 import { resolveCourseAccess } from "@/lib/commerce/entitlements";
 import { db } from "@/lib/db";
+import { parseRevision } from "@/lib/validation/moderation";
 
 import { renderPage, textOf } from "../support/render";
 import { deliverWebhook, startCheckout } from "./support/checkout";
@@ -198,7 +203,19 @@ describe("taking a course off sale", () => {
     expect(refund!.note).toContain("taken off sale");
   });
 
-  it("an order that was paid before keeps what it bought when its webhook repeats", async () => {
+  it("a payment made before the take-down and reported after it goes back too", async () => {
+    const s = await studio();
+    const buyer = await createUser();
+    const { providerOrderRef } = await startCheckout(buyer, [s.course.id]);
+    fakeProvider.pay(providerOrderRef);
+    await s.down();
+    const event = fakeProvider.orderPaidEvent(providerOrderRef);
+    expect((await deliverWebhook(event, "evt_reported_late")).status).toBe(200);
+    expect(await db.enrollment.count()).toBe(0);
+    expect(await db.refund.findMany()).toMatchObject([{ status: "REQUESTED", orderItemId: null }]);
+  });
+
+  it("an order that was fulfilled before keeps what it bought when its webhook repeats", async () => {
     const s = await studio();
     const buyer = await createUser();
     const { providerOrderRef } = await startCheckout(buyer, [s.course.id]);
@@ -260,13 +277,91 @@ describe("the page before it is on sale", () => {
 });
 
 describe("staff read a course before they decide", () => {
-  const staffPage = (courseId: string, lesson?: string) =>
+  const staffPage = (courseId: string, lesson?: string, since?: string) =>
     renderPage(
       CourseForStaffPage({
         params: Promise.resolve({ courseId }),
-        searchParams: Promise.resolve({ lesson }),
+        searchParams: Promise.resolve({ lesson, since }),
       }),
     );
+  /** The revision in an address of the page. */
+  const sinceOf = (address: string) => /since=(\d+-\d+)/.exec(address)![1]!;
+  /** Opens the page as staff do from the list: it puts the revision it starts with in its address. */
+  const startReview = async (courseId: string) =>
+    sinceOf(await staffPage(courseId).then(() => "", (err: Error) => err.message));
+  const secondLesson = (s: Awaited<ReturnType<typeof studio>>) =>
+    db.lesson.create({
+      data: {
+        organizationId: s.tenant.id,
+        courseId: s.course.id,
+        sectionId: s.section.id,
+        type: "ARTICLE",
+        title: "The second lesson",
+        position: 1,
+      },
+    });
+  const publish = (courseId: string, since: string) =>
+    reviewCourse({ courseId, decision: "PUBLISHED", seen: parseRevision(since)! });
+
+  it("a change to a lesson already read is shown on the next one, and publishing waits for another look", async () => {
+    const s = await studio("DRAFT");
+    const second = await secondLesson(s);
+    actAs(s.owner);
+    await submitCourseForReview(s.ids);
+    actAs(s.admin);
+    const since = await startReview(s.course.id);
+    const first = await staffPage(s.course.id, s.lesson.id, since);
+    expect(textOf(first)).not.toContain("after you started reading");
+    // The link to the next lesson carries the same revision.
+    expect(first).toContain(`lesson=${second.id}&amp;since=${since}`);
+
+    await s.write("Slipped in after it was read.");
+    actAs(s.admin);
+    const next = await staffPage(s.course.id, second.id, since);
+    expect(textOf(next)).toContain("The studio changed this course after you started reading");
+    expect(textOf(next)).toContain(`Lesson “${s.lesson.title}”`);
+    expect(textOf(next)).not.toContain("Lesson “The second lesson”");
+    expect(next).toContain(`lesson=${s.lesson.id}&amp;since=${since}`);
+    expect((await publish(s.course.id, since))?.serverError).toContain("after you opened the page");
+    expect((await s.now()).status).toBe("IN_REVIEW");
+
+    const [lookedAgain] = /<a[^>]*>I have looked again/.exec(next)!;
+    const newer = sinceOf(lookedAgain);
+    expect(newer).not.toBe(since);
+    expect(textOf(await staffPage(s.course.id, second.id, newer))).not.toContain("after you started reading");
+    expect((await publish(s.course.id, newer))?.serverError).toBeUndefined();
+  });
+
+  it("a new order of lessons or sections counts as a change", async () => {
+    const s = await studio("DRAFT");
+    await secondLesson(s);
+    await db.courseSection.create({
+      data: { organizationId: s.tenant.id, courseId: s.course.id, title: "Later", position: 1 },
+    });
+    actAs(s.owner);
+    await submitCourseForReview(s.ids);
+    const moves = [
+      { kind: "LESSON", id: s.lesson.id },
+      { kind: "SECTION", id: s.section.id },
+    ] as const;
+    for (const move of moves) {
+      actAs(s.admin);
+      const since = await startReview(s.course.id);
+      actAs(s.owner);
+      const moved = await reorderEntity({ ...s.ids, ...move, direction: "DOWN" });
+      expect(moved?.serverError).toBeUndefined();
+      actAs(s.admin);
+      expect((await publish(s.course.id, since))?.serverError).toContain("after you opened the page");
+    }
+    expect((await publish(s.course.id, await startReview(s.course.id)))?.serverError).toBeUndefined();
+    actAs(s.owner);
+    await reorderEntity({ ...s.ids, ...moves[0], direction: "UP" });
+    expect(await s.open()).toMatchObject([{ courseId: s.course.id, kinds: ["LESSONS"] }]);
+    // The first one cannot move further up, so nothing changed.
+    const [row] = await s.open();
+    await reorderEntity({ ...s.ids, ...moves[0], direction: "UP" });
+    expect(await s.open()).toEqual([row]);
+  });
 
   it("every lesson opens for staff only", async () => {
     const s = await studio("DRAFT");
@@ -369,7 +464,15 @@ describe("the list of what changed after approval", () => {
     expect(await list()).toContain("lessons, instructor or author");
     const mark = (lastChangedAt: Date) => markChangeSeen({ changeId: row!.id, lastChangedAt });
     expect((await mark(before!.lastChangedAt))?.serverError).toContain("changed again");
+    expect(await db.auditLog.count({ where: { action: "content.change_seen" } })).toBe(0);
     expect((await mark(row!.lastChangedAt))?.serverError).toBeUndefined();
+    const logged = await db.auditLog.findMany({
+      where: { action: "content.change_seen" },
+      include: { changes: true },
+    });
+    expect(logged).toMatchObject([
+      { actorId: s.admin.id, entityId: row!.id, changes: [{ after: "LESSONS,NAMES" }] },
+    ]);
     expect(await list()).toContain("Nothing new.");
 
     await s.write("Third edit.");
@@ -453,6 +556,94 @@ describe("the list of what changed after approval", () => {
       { courseId: null, projectId: project.id, kinds: ["TITLE", "PAGE_TEXT"] },
       { courseId: null, projectId: null, kinds: ["ORGANIZATION_NAME"] },
     ]);
+  });
+
+  it("a save compares with what another save has just written, not with what it read before", async () => {
+    const s = await studio();
+    const { project } = await createProjectRun({
+      organizationId: s.tenant.id,
+      learnerId: (await createUser()).id,
+    });
+    const buyer = await createTenant({ type: "COLLEGE" });
+    const program = {
+      tenantSlug: buyer.tenant.slug,
+      title: "Programme",
+      slug: "programme",
+      coBrandPartnerName: "First Partner",
+    };
+    actAs(buyer.owner);
+    const programId = (await upsertProgram(program))?.data?.programId;
+    await db.contentChange.deleteMany();
+
+    /** `other` renames and commits while `save`, which puts the old name back, waits for it. */
+    const overlap = async (
+      other: (tx: Prisma.TransactionClient) => Promise<unknown>,
+      save: () => Promise<{ serverError?: string } | undefined>,
+    ) => {
+      const { answer } = await db.$transaction(async (tx) => {
+        await other(tx);
+        const answer = save();
+        await someoneWaits();
+        return { answer };
+      });
+      expect((await answer)?.serverError).toBeUndefined();
+      const [row] = await db.contentChange.findMany();
+      await db.contentChange.deleteMany();
+      return row?.kinds;
+    };
+    const rename = (id: string) => (tx: Prisma.TransactionClient) =>
+      tx.product.update({ where: { id }, data: { title: "Renamed meanwhile" } });
+
+    const course = await overlap(rename(s.course.id), () =>
+      runAs(s.owner, () =>
+        updateCourseSettings({
+          ...s.ids,
+          title: s.course.title,
+          level: "BEGINNER",
+          visibility: "MARKETPLACE",
+          selfPacedEnabled: true,
+          liveEnabled: false,
+          certificateEnabled: true,
+        }),
+      ),
+    );
+    expect(course).toEqual(["TITLE"]);
+
+    const product = await db.product.findUniqueOrThrow({ where: { id: project.id } });
+    const summary = "A summary that is long enough to save.";
+    await db.product.update({ where: { id: project.id }, data: { summary } });
+    const renamed = await overlap(rename(project.id), () =>
+      runAs(s.owner, () =>
+        updateProjectBasics({
+          tenantSlug: s.tenant.slug,
+          projectId: project.id,
+          title: product.title,
+          summary,
+          techStack: project.techStack,
+          visibility: "MARKETPLACE",
+        }),
+      ),
+    );
+    expect(renamed).toEqual(["TITLE"]);
+
+    const { id, slug, displayName } = s.tenant;
+    const organization = await overlap(
+      (tx) => tx.organization.update({ where: { id }, data: { displayName: "Renamed meanwhile" } }),
+      () => runAs(s.owner, () => updateTenantSettings({ tenantSlug: slug, displayName })),
+    );
+    expect(organization).toEqual(["ORGANIZATION_NAME"]);
+
+    const partner = await overlap(
+      async (tx) => {
+        await tx.$queryRaw`SELECT 1 FROM "organizations" WHERE "id" = ${buyer.tenant.id}::uuid FOR NO KEY UPDATE`;
+        await tx.certificateTemplate.updateMany({
+          where: { organizationId: buyer.tenant.id },
+          data: { coBrandPartnerName: "Second Partner" },
+        });
+      },
+      () => runAs(buyer.owner, () => upsertProgram({ ...program, programId })),
+    );
+    expect(partner).toEqual(["PARTNER_NAME"]);
   });
 
   it("taking the course off sale settles its row", async () => {
@@ -540,6 +731,35 @@ describe("removing from a discussion", () => {
     expect(more).toEqual([]);
     expect(notice!.body).toContain("personal data");
     expect(await db.auditLog.count({ where: { action: "discussion.post_removed" } })).toBe(1);
+  });
+
+  it("a reply to a question that is being removed is refused", async () => {
+    const d = await discussion();
+    const { answer } = await db.$transaction(async (tx) => {
+      await tx.discussionThread.update({ where: { id: d.thread.id }, data: { status: "REMOVED" } });
+      actAs(d.replier);
+      const answer = replyToThread({ threadId: d.thread.id, body: "Too late." });
+      await someoneWaits();
+      return { answer };
+    });
+    expect((await answer)?.serverError).toBe("Thread is not open.");
+    expect(await db.discussionPost.count({ where: { body: "Too late." } })).toBe(0);
+  });
+
+  it("a reply that is being removed cannot become the answer", async () => {
+    const d = await discussion();
+    const { answer } = await db.$transaction(async (tx) => {
+      await tx.discussionPost.update({ where: { id: d.bad.id }, data: { status: "REMOVED" } });
+      actAs(d.asker);
+      const answer = acceptAnswer({ threadId: d.thread.id, postId: d.bad.id });
+      await someoneWaits();
+      return { answer };
+    });
+    expect((await answer)?.serverError).toBe("Answer not found.");
+    const { status, acceptedPostId } = await db.discussionThread.findUniqueOrThrow({
+      where: { id: d.thread.id },
+    });
+    expect({ status, acceptedPostId }).toEqual({ status: "OPEN", acceptedPostId: null });
   });
 
   it("takes away a question with everything under it", async () => {
