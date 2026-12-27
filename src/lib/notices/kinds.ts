@@ -64,6 +64,12 @@ export const NOTICE_KINDS = {
     app: "always",
     email: null,
   },
+  "cohort-change": {
+    label: "Your cohort is moved or cancelled",
+    why: "You need the new date, and to know what you can do about your money.",
+    app: "always",
+    email: "always",
+  },
   "class-reminder": {
     label: "Reminder before a class, kickoff or live defense",
     app: null,

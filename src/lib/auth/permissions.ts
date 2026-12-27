@@ -24,6 +24,8 @@ const TEACHERS = ["ORG_OWNER", "ORG_ADMIN", "ORG_INSTRUCTOR"] as const;
 export const RIGHTS = {
   /** Write courses, cohorts, quizzes and projects, and send them for review. Who has it may be named as teaching. */
   "content.edit": { side: "sell", roles: TEACHERS, approval: false },
+  /** Cancel a cohort: its students are told and every buyer's money is asked back. */
+  "cohorts.cancel": { side: "sell", roles: MANAGERS, approval: false },
   "prices.set": { side: "sell", roles: TEACHERS, approval: false },
   /** Choose who is named as a course's instructor or a project's author. */
   "names.choose": { side: "sell", roles: MANAGERS, approval: false },
