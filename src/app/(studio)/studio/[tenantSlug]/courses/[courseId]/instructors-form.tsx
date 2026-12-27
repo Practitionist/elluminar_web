@@ -36,7 +36,12 @@ export function InstructorsForm({
       toast.success("Instructors saved");
       router.refresh();
     },
-    onError: ({ error }) => toast.error(error.serverError ?? "Save failed"),
+    onError: ({ error }) => {
+      // A list when one id is wrong, an object when the whole list is.
+      const list = error.validationErrors?.userIds;
+      const invalid = list && "_errors" in list ? list._errors?.[0] : undefined;
+      toast.error(error.serverError ?? invalid ?? "Save failed");
+    },
   });
 
   return (

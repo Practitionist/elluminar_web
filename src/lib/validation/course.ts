@@ -4,7 +4,7 @@ import {
   MAX_UPLOAD_BYTES,
   RESOURCE_MIME_ALLOWLIST,
 } from "@/lib/learning/uploads";
-import { slugSchema } from "@/lib/validation/tenant";
+import { personIdSchema, slugSchema } from "@/lib/validation/tenant";
 import { optionalHttpUrlSchema } from "@/lib/validation/url";
 
 export const lessonTypeSchema = z.enum([
@@ -50,7 +50,7 @@ export const setCourseInstructorsSchema = z.object({
   courseId: z.uuid(),
   /** In the order the names are shown. */
   userIds: z
-    .array(z.uuid())
+    .array(personIdSchema)
     .max(10, { message: "Name at most 10 people." })
     .refine((ids) => new Set(ids).size === ids.length, { message: "Name each person once." }),
 });

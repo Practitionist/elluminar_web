@@ -9,6 +9,12 @@ export const slugSchema = z
   .max(48, "At most 48 characters")
   .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, "Lowercase letters, numbers and hyphens only");
 
+/**
+ * A person's id in the lower case the database returns, so it can be compared with a stored one: `z.uuid()`
+ * also accepts capitals.
+ */
+export const personIdSchema = z.uuid().toLowerCase();
+
 export const createCreatorApplicationSchema = z.object({
   name: organizationNameSchema,
   slug: slugSchema,

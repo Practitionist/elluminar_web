@@ -136,6 +136,7 @@ export function namedNotice(input: {
   as: "instructor" | "author";
   studio: string;
   title: string;
+  /** Anyone can open the page: published, and public by `isPublicItem`. */
   published: boolean;
   shown: boolean;
 }) {
@@ -144,7 +145,7 @@ export function namedNotice(input: {
     ? "The public page shows your name only if you agree, in your account under Consent."
     : input.published
       ? "You agreed to this before, so your name is now shown on its public page. You can turn that off in your account under Consent."
-      : "You agreed to this before, so your name will be shown on its public page once it is published. You can turn that off in your account under Consent.";
+      : "You agreed to this before, so your name will be shown once the page is public. You can turn that off in your account under Consent.";
   const object =
     input.as === "instructor" ? "If you don't teach this course" : "If you didn't write this project";
   return {
@@ -164,6 +165,7 @@ export async function notifyNamed(
     as: "instructor" | "author";
     studio: string;
     title: string;
+    /** As in `namedNotice`. */
     published: boolean;
   },
 ) {

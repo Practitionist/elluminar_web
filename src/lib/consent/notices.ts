@@ -5,7 +5,7 @@ import { BRAND } from "@/lib/brand";
  * is recorded against the exact text (`NoticeVersion`), so changing any of it, the date included,
  * publishes a new version at the next acceptance. Change the date when a legal page changes.
  */
-export const LEGAL_EFFECTIVE_DATE = "28 December 2026";
+export const LEGAL_EFFECTIVE_DATE = "29 December 2026";
 
 export const AGE_QUESTION = "Are you 18 or older?";
 
