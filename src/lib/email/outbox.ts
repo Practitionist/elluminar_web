@@ -31,10 +31,10 @@ export const DAILY_EMAIL_LIMIT = 100;
 /** The part of it that reminders leave for sign-up, password and receipt mail, and for results and refunds. */
 export const DIRECT_MAIL_RESERVE = 40;
 /**
- * Results and refunds. They take their share from the reserve, like a receipt, so no number of reminders holds them back.
+ * Results and refunds, sent or refused. They take their share from the reserve, like a receipt, so no number of reminders holds them back.
  * Half of it stays for mail that goes out at once.
  */
-export const EVENT_KINDS = ["final-marking", "appeal-decided", "refund-sent"] as const;
+export const EVENT_KINDS = ["final-marking", "appeal-decided", "refund-sent", "refund-refused"] as const;
 export type EventEmailKind = (typeof EVENT_KINDS)[number];
 export const EVENT_DAILY_LIMIT = DIRECT_MAIL_RESERVE / 2;
 
@@ -62,6 +62,9 @@ const QUESTION_KINDS = ["notify-me-question"];
 export const QUESTION_DAILY_LIMIT = 10;
 const INTEREST_KINDS = ["notify-me", ...QUESTION_KINDS];
 export const INTEREST_DAILY_LIMIT = 20;
+/** What is new in a course, for teachers who asked for it. A platform with many courses must not use up the due dates' share. */
+const COURSE_NEWS_KINDS = ["course-news"];
+export const COURSE_NEWS_DAILY_LIMIT = 10;
 /** One email a day with what waited (`startSummary`). It counts as one, and the emails in it count as none. */
 export const SUMMARY_KIND = "daily-summary";
 /**
@@ -76,6 +79,8 @@ export const PATIENT_KINDS = [
   ...CHAT_KINDS,
   ...REVIEW_KINDS,
   ...INTEREST_KINDS,
+  ...COURSE_NEWS_KINDS,
+  "staff-waiting",
   SUMMARY_KIND,
 ];
 export const PATIENT_DAILY_LIMIT = 30;
@@ -132,6 +137,10 @@ export const REMINDER_EMAILS = {
   "final-marking": reminder("result", "you handed in this project", "See the result"),
   "appeal-decided": reminder("result", "you appealed the final marking of this project", "See the decision"),
   "refund-sent": reminder("payment", "we refunded a payment of yours", "See your orders"),
+  "refund-refused": reminder("payment", "you asked for a refund", "See your orders"),
+  "organization-decided": reminder("application", "you are an owner of this organisation", "See where it stands"),
+  "mentor-decided": reminder("application", "you applied to be a mentor", "See where it stands"),
+  "class-change": reminder("class-change", "you take part in this class or call", "Open the page"),
   "cohort-moved": reminder("cohort-change", "you have a seat in this cohort", "Open your dashboard"),
   "cohort-cancelled": reminder("cohort-change", "you had a seat in this cohort", "Open your dashboard"),
   "live-class": reminder("class-reminder", "you are enrolled in this class", "Open your dashboard"),
@@ -144,6 +153,8 @@ export const REMINDER_EMAILS = {
   "review-request": reminder("review-request", "you finished this course or project", "Write a review"),
   "notify-me": reminder("notify-me", "you asked for this one message", "See the page"),
   "notify-me-question": reminder("notify-me", `this address was typed on ${BRAND.name}`, "Answer", true),
+  "course-news": reminder("teaching", "you teach this course and asked for one email a day about it", "Open"),
+  "staff-waiting": reminder("staff", `you are on the ${BRAND.name} staff`, "Open the dashboard"),
   "invitation-waiting": INVITED,
   "invitation-last-call": INVITED,
 };
@@ -164,8 +175,9 @@ const layoutOf = (kind: string) =>
       ? REMINDER_EMAILS[kind as ReminderKind]
       : undefined;
 
-/** A kind may be in several shares; each must have room. Staff hear when one of the first two is used up. */
-const SHARES: Array<{ kinds: readonly string[]; limit: number; tellStaff?: true }> = [
+/** A kind may be in several shares; each must have room. Staff hear when one of the first two is used up. Every
+ * kind is in exactly one of those two, so together they never take more than their sum. Exported for the test of that. */
+export const SHARES: Array<{ kinds: readonly string[]; limit: number; tellStaff?: true }> = [
   { kinds: EVENT_KINDS, limit: EVENT_DAILY_LIMIT, tellStaff: true },
   {
     kinds: [...Object.keys(REMINDER_EMAILS), SUMMARY_KIND].filter(
@@ -181,6 +193,7 @@ const SHARES: Array<{ kinds: readonly string[]; limit: number; tellStaff?: true 
   { kinds: REVIEW_KINDS, limit: REVIEW_DAILY_LIMIT },
   { kinds: INTEREST_KINDS, limit: INTEREST_DAILY_LIMIT },
   { kinds: QUESTION_KINDS, limit: QUESTION_DAILY_LIMIT },
+  { kinds: COURSE_NEWS_KINDS, limit: COURSE_NEWS_DAILY_LIMIT },
 ];
 
 /**
@@ -260,8 +273,8 @@ function timeFor(email: Waiting, person: Person, at: Date) {
 export async function sendDueEmails(
   stillWanted: StillWanted,
   now = new Date(),
-  /** Only this one, for an email that somebody waits for. */
-  only?: { kind: ReminderKind; aboutId: string },
+  /** Only about this, instead of with the next run. `asked`: somebody waits for it, so quiet hours don't count. */
+  only?: { kind: ReminderKind; aboutId: string; asked?: true },
 ) {
   const startedAt = Date.now();
   const clock = () => new Date(now.getTime() + Date.now() - startedAt);
@@ -303,7 +316,7 @@ export async function sendDueEmails(
       });
       continue;
     }
-    const time = only ? null : timeFor(email, await personFor(reader), at);
+    const time = only?.asked ? null : timeFor(email, await personFor(reader), at);
     if (time !== null && time !== "summary") {
       await db.outboxEmail.updateMany({
         where: unchanged(email),

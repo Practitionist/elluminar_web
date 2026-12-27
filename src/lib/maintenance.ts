@@ -28,8 +28,8 @@ import { purgeNotices } from "@/lib/notices";
 import { createRunReporter } from "@/lib/observability/throttled-capture";
 import { purgeHeldAddresses } from "@/lib/portfolio/address";
 import { runErasures } from "@/lib/privacy/erase";
-import { remindAboutRequests } from "@/lib/privacy/requests";
 import { purgeReviews } from "@/lib/reviews/daily";
+import { tellStaffWhatWaits } from "@/lib/staff-work";
 import { clearUnfinishedUploads } from "@/lib/storage";
 import { clearUnusedVideos, remindAboutVideoMinutes } from "@/lib/video/jobs";
 
@@ -220,14 +220,9 @@ const STEPS: Record<string, Step> = {
     return remindAboutDisputes(now);
   },
 
-  /** Complaints with a legal limit: staff are reminded, and mail that could not go out is sent. */
+  /** Mail about complaints that could not go out. */
   async complaints(now) {
     return followUpComplaints(now);
-  },
-
-  /** Requests about personal data, which have a deadline too: staff are reminded. */
-  async privacyRequests(now) {
-    return remindAboutRequests(now);
   },
 
   /** Yearly sales against the turnover at which GST registration is due. */
@@ -255,9 +250,14 @@ const STEPS: Record<string, Step> = {
     return remindAboutKickoffLinks(now);
   },
 
-  /** Projects and reviews that are due soon or late: the student, the mentor and staff are told. */
+  /** Projects and reviews that are due soon or late: the student and the mentor are told. */
   async dueDates(now) {
     return remindAboutDueDates(now);
+  },
+
+  /** Everything that waits for a person: one notice to staff, and an email later to those who have not read it. */
+  async staffWork(now) {
+    return tellStaffWhatWaits(now);
   },
 
   /** Timed quiz attempts that ran out and were never opened again: graded on what was saved. */

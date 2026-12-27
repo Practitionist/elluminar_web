@@ -638,6 +638,12 @@ describe("editing a project", () => {
     expect(results.filter((r) => r?.serverError?.includes("isn't waiting"))).toHaveLength(1);
     expect(await db.auditLog.count({ where: { action: "project.review.published" } })).toBe(1);
     expect((await author.current()).publishedVersionId).toBe(seen.versionId);
+    // The studio hears of it, also once.
+    expect(
+      await db.notification.count({
+        where: { userId: ctx.owner.id, title: { startsWith: "Version 2 of ", endsWith: " is on sale" } },
+      }),
+    ).toBe(1);
   });
 
   it("an edit and an approval at once: exactly one counts, and staff never approve what they did not read", async () => {

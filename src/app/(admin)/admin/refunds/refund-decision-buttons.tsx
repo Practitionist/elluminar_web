@@ -7,6 +7,9 @@ import { toast } from "sonner";
 import { decideRefund, nameProviderRefund, settleFailedRefund } from "@/actions/refunds";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { REFUSAL_MAX } from "@/lib/validation/refund";
+
+import { ReasonDialog } from "../moderation/reason-dialog";
 
 export function RefundDecisionButtons({
   refundId,
@@ -16,7 +19,7 @@ export function RefundDecisionButtons({
   /** False for a payment that gave the buyer nothing: it can only be returned. */
   canReject: boolean;
 }) {
-  const { execute, isPending } = useAction(decideRefund, {
+  const { execute, executeAsync, isPending } = useAction(decideRefund, {
     onSuccess: ({ data }) =>
       data?.status === "pending"
         ? toast.info(
@@ -36,14 +39,17 @@ export function RefundDecisionButtons({
         {isPending ? "Processing…" : "Approve & process"}
       </Button>
       {canReject ? (
-        <Button
-          size="sm"
-          variant="outline"
+        <ReasonDialog
+          label="Refuse"
+          title="Refuse this refund"
+          effect="The student gets a notice and an email with your reason and how to object."
+          reader="The student"
+          max={REFUSAL_MAX}
           disabled={isPending}
-          onClick={() => execute({ refundId, decision: "REJECTED" })}
-        >
-          Reject
-        </Button>
+          onConfirm={async (reason) =>
+            Boolean((await executeAsync({ refundId, decision: "REJECTED", reason })).data)
+          }
+        />
       ) : null}
     </div>
   );

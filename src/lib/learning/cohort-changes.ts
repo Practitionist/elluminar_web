@@ -5,7 +5,7 @@ import { writeAudit } from "@/lib/audit";
 import { cohortStatusAt } from "@/lib/commerce/cohort-seats";
 import { db } from "@/lib/db";
 import { formatIstDate, istDay } from "@/lib/ist";
-import { cancelledWords, movedWords, peopleInCohort } from "@/lib/learning/cohort-notices";
+import { cancelledWords, movedWords, nextMomentCancelled, nextMomentMoved, peopleInCohort } from "@/lib/learning/cohort-notices";
 import { notify } from "@/lib/notices";
 import { notifyStaff } from "@/lib/observability/staff-notice";
 import { ActionError } from "@/lib/safe-action";
@@ -95,6 +95,7 @@ export async function updateCohort(owned: Owned, data: CohortData, actor: Actor)
       (await peopleInCohort(tx, cohort.id, createdAt)).map(({ userId, paid }) => ({
         userId,
         kind: "cohort-change",
+        startsAt: nextMomentMoved(move, createdAt),
         category: "LIVE",
         title: `New start on ${formatIstDate(move.toStartsAt)}: ${cohort.course.product.title}, ${saved.name}`,
         body: movedWords(move, paid).join(" "),
@@ -143,14 +144,17 @@ export async function cancelCohort(owned: Owned, reason: string, actor: Actor): 
         status: "SCHEDULED",
         scheduledEndAt: { gt: now },
       },
-      data: { status: "CANCELLED" },
+      // The same moment as `cancelledAt`, by which `nextMomentCancelled` knows them.
+      data: { status: "CANCELLED", updatedAt: now },
     });
     const name = `${cohort.course.product.title}, ${cohort.name}`;
     const people = await peopleInCohort(tx, cohort.id, now);
+    const startsAt = await nextMomentCancelled(tx, cohort, now);
     await notify(tx, [
       ...people.map(({ userId, paid }) => ({
         userId,
         kind: "cohort-change" as const,
+        startsAt,
         category: "LIVE" as const,
         title: `Cancelled: ${name}`,
         body: cancelledWords(reason, paid).join(" "),

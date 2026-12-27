@@ -12,6 +12,7 @@ import { COPIES_PER_ADDRESS, COPIES_PER_DAY, URGENT_PER_DAY } from "@/lib/compla
 import { removeUnconfirmedAccount } from "@/lib/consent/remove-unconfirmed";
 import { db } from "@/lib/db";
 import { sendEmail } from "@/lib/email";
+import { tellStaffWhatWaits } from "@/lib/staff-work";
 
 import { createUser } from "./support/fixtures";
 import { actAs } from "./support/session";
@@ -230,15 +231,16 @@ describe("staff", () => {
 });
 
 describe("the daily job", () => {
-  it("reminds staff once a day while one waits", async () => {
+  it("reminds staff once a day while one waits, with its deadline", async () => {
     const admin = await createUser({ role: "admin" });
     await send();
-    const reminders = () =>
-      db.notification.count({ where: { userId: admin.id, title: "Complaints are waiting" } });
     const now = new Date();
-    await followUpComplaints(now);
-    await followUpComplaints(now);
-    expect(await reminders()).toBe(1);
+    await tellStaffWhatWaits(now);
+    await tellStaffWhatWaits(now);
+    const reminders = await db.notification.findMany({
+      where: { userId: admin.id, title: { startsWith: "Waiting for our team" } },
+    });
+    expect(reminders.map((n) => n.body)).toEqual([expect.stringMatching(/^Complaints: 1, new: 1.*next deadline/)]);
   });
 
   it("deletes an answered complaint after 2 years and spam after 90 days, and nothing open", async () => {

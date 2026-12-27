@@ -239,6 +239,8 @@ session or a user to the local database; nothing else is written by hand.
 - **Quiet hours and the daily summary** (`quiet-hours.test.ts`): what waits and what does not, the wave at 08:00 inside the day's
   share, one summary by two jobs at once, none when it would be empty, and what happens when it fails. All other tests run
   without quiet hours, because CI runs at any time of day (`setup.ts`).
+- **Nobody waits in silence** (`people-told.test.ts`): a refused refund with its reason, what waits for staff, the answers to studios
+  and mentors, teachers, and a class that changes, each told once also when two people click at once.
 - **Messages in the browser** (`browser-messages.test.ts`, with `support/fake-push.ts` for the push services): one device each, what
   ends it, once per message, limits, retries, quiet hours. `account.test.ts` signs out and changes the password through the real
   sign-in. No test sends a real message, so try one device of each kind by hand (runbook, section 4a).

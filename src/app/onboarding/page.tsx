@@ -31,6 +31,7 @@ export default async function OnboardingPage() {
         sellStatus: true,
         buyStatus: true,
         memberships: { where: { userId }, select: { role: true } },
+        decisions: { orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 1, select: { reason: true } },
       },
     }),
     db.mentorProfile.findUnique({ where: { userId }, select: { status: true } }),
@@ -60,6 +61,7 @@ export default async function OnboardingPage() {
                 name={organization.displayName}
                 href={tenantHomePath(organization)}
                 application={organizationApplication(organization)}
+                reason={organization.decisions[0]?.reason}
               />
             ))}
             {mentor ? (
@@ -108,10 +110,13 @@ function ApplicationRow({
   name,
   href,
   application,
+  reason,
 }: {
   name: string;
   href: string;
   application: Application;
+  /** What staff wrote with the last decision, when it was a refusal. */
+  reason?: string | null;
 }) {
   // The guards send its owner back here, so there is nothing to open.
   const closed = application.label === "Not open";
@@ -127,6 +132,7 @@ function ApplicationRow({
         )}
         <Pill tone={application.tone}>{application.label}</Pill>
       </div>
+      {closed && reason ? <p className="mt-1 break-words whitespace-pre-line">Why: {reason}</p> : null}
       <p className="mt-1 text-muted-foreground">
         {application.next}{" "}
         {application.tone === "neutral" ? (

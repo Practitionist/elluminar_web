@@ -1,8 +1,11 @@
 import "server-only";
 
+import { after as afterResponse } from "next/server";
+
 import { env } from "@/env";
 import { BRAND } from "@/lib/brand";
 import { type AskedReminder, queueReminderMessages, sendBrowserMessages } from "@/lib/browser-messages/outbox";
+import { classChangeEmails, type NearChange } from "@/lib/class-changes";
 import { unreadChatEmails } from "@/lib/chat/notices";
 import { db } from "@/lib/db";
 import { queueEmails, REMINDER_EMAILS, type ReminderKind, sendDueEmails, type NewReminder } from "@/lib/email/outbox";
@@ -15,9 +18,12 @@ import { accessGrantingEnrollmentWhere } from "@/lib/learning/enrollment";
 import { STARTED_RUN_STATUSES } from "@/lib/learning/project-runs";
 import { findWaitingInvitations } from "@/lib/enterprise/waiting-invitations";
 import { interestEmails, interestQuestions, questionsToAsk } from "@/lib/interests/mail";
+import { mentorDecidedEmails, organizationDecidedEmails } from "@/lib/application-answers";
+import { courseNews } from "@/lib/learning/course-news";
 import { titleForEmail } from "@/lib/names";
-import { createRunReporter } from "@/lib/observability/throttled-capture";
+import { captureExceptionThrottled, createRunReporter } from "@/lib/observability/throttled-capture";
 import { reviewRequests } from "@/lib/reviews/daily";
+import { staffWaitingEmails } from "@/lib/staff-work";
 
 /**
  * Reminder emails. To add one, write a function like the ones below, list it in `REMINDERS`, and give it its kind of
@@ -309,8 +315,20 @@ const notifyMeQuestion: FindReminders = (now, only) => interestQuestions(now, ma
 /** Something people wait for can be had now: once to each, the first ten a day for one free seat. */
 const notifyMe: FindReminders = (now, only) => interestEmails(now, mailDay(now).window, only);
 
+/** What is new in a course, once a day, to its teachers who asked for that. */
+const courseNewsDaily: FindReminders = (now, only) => courseNews(mailDay(now).window, only);
+
+/** What waits for a person, to staff who have not read the day's notice about it. */
+const staffWaiting: FindReminders = (now, only) => {
+  const { at, window } = mailDay(now);
+  return staffWaitingEmails(istDay(at), window, only);
+};
+
 const REMINDERS: Record<ReminderKind, FindReminders> = {
   ...EVENT_EMAILS,
+  "organization-decided": organizationDecidedEmails,
+  "mentor-decided": mentorDecidedEmails,
+  "class-change": classChangeEmails,
   "cohort-moved": cohortMovedEmails,
   "cohort-cancelled": cohortCancelledEmails,
   "live-class": liveClass,
@@ -323,6 +341,8 @@ const REMINDERS: Record<ReminderKind, FindReminders> = {
   "review-request": reviewRequest,
   "notify-me-question": notifyMeQuestion,
   "notify-me": notifyMe,
+  "course-news": courseNewsDaily,
+  "staff-waiting": staffWaiting,
   "invitation-waiting": invitationWaiting("invitation-waiting", { from: 3, to: 9 }),
   "invitation-last-call": invitationWaiting("invitation-last-call", { from: 10, to: 13 }),
 };
@@ -348,12 +368,33 @@ export async function sweepReminders(now = new Date()) {
 export async function askNow(waiterKey: string, now = new Date()): Promise<void> {
   const kind = "notify-me-question";
   await queueEmails(kind, await questionsToAsk(now, mailDay(now).window, waiterKey));
-  await sendDueEmails(stillWanted, now, { kind, aboutId: waiterKey });
+  await sendDueEmails(stillWanted, now, { kind, aboutId: waiterKey, asked: true });
 }
 
 /** Sends the messages that wait for a browser, after asking about each reminder among them once more. */
-export const sweepBrowserMessages = (now = new Date()) =>
-  sendBrowserMessages(async (reminder, at) => Object.hasOwn(REMINDERS, reminder.kind) && stillWanted(reminder, at), now);
+export const sweepBrowserMessages = (now = new Date(), only?: string) =>
+  sendBrowserMessages(
+    async (reminder, at) => Object.hasOwn(REMINDERS, reminder.kind) && stillWanted(reminder, at),
+    now,
+    only,
+  );
+
+/**
+ * Sends what was queued about a class or call that is near, right after the answer to whoever changed it. Quiet hours, choices
+ * and shares count as always. It takes the rows that the sweep would take, so each goes out once, and what does not work here
+ * goes out with the sweep. Call it after the commit.
+ */
+export function sendChangeNow(change: NearChange | null): void {
+  if (!change) return;
+  afterResponse(async () => {
+    try {
+      await sweepBrowserMessages(new Date(), change.key);
+      await sendDueEmails(stillWanted, new Date(), { kind: "class-change", aboutId: change.aboutId });
+    } catch (err) {
+      captureExceptionThrottled("class-change-not-sent", err, { tags: { area: "reminders" } });
+    }
+  });
+}
 
 async function stillWanted(
   { kind, aboutId, aboutAt, userId }: Omit<AskedReminder, "userId"> & { userId: string | null },

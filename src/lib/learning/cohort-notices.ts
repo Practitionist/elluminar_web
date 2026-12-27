@@ -63,12 +63,46 @@ export const cancelledWords = (reason: string, paid: boolean) => [
     : "You paid nothing for your seat, so there is nothing to refund. You keep the lessons of the course.",
 ];
 
-/** The day after the change that `now` is in. Each person's email has one row a day, until one of them was tried. */
-function mailWindow(changedAt: Date, now: Date) {
+const firstAfter = (at: Date, dates: Date[]) =>
+  dates.filter((d) => d > at).sort((a, b) => a.getTime() - b.getTime())[0] ?? null;
+
+/** The next moment somebody would have come for when a cohort was moved: its old start or its new one. */
+export const nextMomentMoved = (move: { fromStartsAt: Date; toStartsAt: Date }, at: Date) =>
+  firstAfter(at, [move.fromStartsAt, move.toStartsAt]);
+
+/** The same for a cancelled one: its start, or the first class that the cancelling called off. */
+export async function nextMomentCancelled(
+  client: Pick<Prisma.TransactionClient, "liveSession">,
+  cohort: { id: string; startsAt: Date },
+  at: Date,
+): Promise<Date | null> {
+  const next = await client.liveSession.findFirst({
+    where: {
+      cohortId: cohort.id,
+      purpose: "COHORT_CLASS",
+      status: "CANCELLED",
+      scheduledStartAt: { gt: at },
+      // Not one that was cancelled alone before, which has its own notice.
+      updatedAt: { gte: at },
+    },
+    orderBy: { scheduledStartAt: "asc" },
+    select: { scheduledStartAt: true },
+  });
+  return firstAfter(at, [cohort.startsAt, ...(next ? [next.scheduledStartAt] : [])]);
+}
+
+/**
+ * The day after the change that `now` is in. Each person's email has one row a day, until one of them was tried. The first
+ * day's is of use until the next moment somebody would come for, so that a near one does not wait for the morning. Once that
+ * has passed, the email still says what holds, so it has the whole day.
+ */
+function mailWindow(changedAt: Date, now: Date, nextMoment: Date | null) {
   const day = Math.floor((now.getTime() - changedAt.getTime()) / DAY);
   if (day < 0 || day >= TRIED_FOR_DAYS) return null;
   const dueAt = new Date(changedAt.getTime() + day * DAY);
-  return { dueAt, usefulUntil: new Date(dueAt.getTime() + DAY) };
+  const dayEnds = new Date(dueAt.getTime() + DAY);
+  const isNear = day === 0 && nextMoment !== null && nextMoment > now && nextMoment < dayEnds;
+  return { dueAt, usefulUntil: isNear ? nextMoment : dayEnds };
 }
 
 type Only = { aboutId: string; userId?: string };
@@ -124,7 +158,7 @@ export async function cohortMovedEmails(now: Date, only?: Only): Promise<NewRemi
   });
   const found: NewReminder[] = [];
   for (const move of moves) {
-    const window = mailWindow(move.createdAt, now);
+    const window = mailWindow(move.createdAt, now, nextMomentMoved(move, move.createdAt));
     if (!window || move.cohort.moves[0]?.id !== move.id) continue;
     const still = new Set((await peopleInCohort(db, move.cohortId, now, only)).map((p) => p.userId));
     const then = await peopleInCohort(db, move.cohortId, move.createdAt, only);
@@ -144,11 +178,11 @@ export async function cohortMovedEmails(now: Date, only?: Only): Promise<NewRemi
 export async function cohortCancelledEmails(now: Date, only?: Only): Promise<NewReminder[]> {
   const cohorts = await db.cohort.findMany({
     where: { id: only?.aboutId, status: "CANCELLED", cancelledAt: since(now) },
-    select: { ...COHORT, cancelledAt: true, cancelReason: true },
+    select: { ...COHORT, startsAt: true, cancelledAt: true, cancelReason: true },
   });
   const found: NewReminder[] = [];
   for (const cohort of cohorts) {
-    const window = mailWindow(cohort.cancelledAt!, now);
+    const window = mailWindow(cohort.cancelledAt!, now, await nextMomentCancelled(db, cohort, cohort.cancelledAt!));
     if (!window) continue;
     // The studio typed it, so it gets no link and no line breaks in an email of ours.
     const reason = sanitizeName(cohort.cancelReason!, "(none given)", 500);

@@ -131,28 +131,13 @@ const DECISION_TEXT: Record<ContentDecisionKind, { title: string; next: string }
   },
 };
 
-/**
- * Stores the reason of a refusal or a take-down and tells the studio: its owner and admins, and whoever made the item
- * while they are on the team.
- */
-export async function recordDecision(
-  tx: Tx,
-  input: { item: ModeratedItem; kind: ContentDecisionKind; reason: string; staffId: string },
-) {
-  const { item, kind, reason, staffId } = input;
-  const select = {
-    title: true,
-    createdById: true,
-    organization: { select: { id: true, slug: true } },
-  } as const;
+/** Tells the studio about one of its items: its owner and admins, and whoever made the item while they are on the team. */
+async function tellStudio(tx: Tx, item: ModeratedItem, words: (title: string) => { title: string; body: string }) {
   const { title, createdById, organization } = await tx.product.findUniqueOrThrow({
     where: { id: "courseId" in item ? item.courseId : item.projectId },
-    select,
+    select: { title: true, createdById: true, organization: { select: { id: true, slug: true } } },
   });
   if (!organization) throw new Error("staff decide about courses and projects only");
-  await tx.contentDecision.create({
-    data: { organizationId: organization.id, ...item, kind, reason, decidedById: staffId },
-  });
   const team = await tx.membership.findMany({
     where: {
       organizationId: organization.id,
@@ -164,16 +149,42 @@ export async function recordDecision(
     },
     select: { userId: true },
   });
-  const text = DECISION_TEXT[kind];
   const page = "courseId" in item ? `courses/${item.courseId}` : `projects/${item.projectId}`;
   await notify(tx, team.map(({ userId }) => ({
     userId,
     kind: "studio" as const,
     category: "CONTENT" as const,
-    title: `${title} ${text.title}`,
-    body: `${reason}\n${text.next}`,
+    ...words(title),
     actionUrl: `/studio/${organization.slug}/${page}`,
   })));
+  return organization;
+}
+
+/** Tells the studio that staff approved it. `version` is the number of a project's version. */
+export const tellOnSale = (tx: Tx, item: ModeratedItem, version = 1) =>
+  tellStudio(tx, item, (title) =>
+    version > 1
+      ? {
+          title: `Version ${version} of ${title} is on sale`,
+          body: "We approved it. New students get this version, and projects that have begun stay as they are.",
+        }
+      : { title: `${title} is on sale`, body: "We approved it, and people can get it from now on." },
+  );
+
+/** Stores the reason of a refusal or a take-down and tells the studio. */
+export async function recordDecision(
+  tx: Tx,
+  input: { item: ModeratedItem; kind: ContentDecisionKind; reason: string; staffId: string },
+) {
+  const { item, kind, reason, staffId } = input;
+  const text = DECISION_TEXT[kind];
+  const organization = await tellStudio(tx, item, (title) => ({
+    title: `${title} ${text.title}`,
+    body: `${reason}\n${text.next}`,
+  }));
+  await tx.contentDecision.create({
+    data: { organizationId: organization.id, ...item, kind, reason, decidedById: staffId },
+  });
   return organization;
 }
 

@@ -72,7 +72,7 @@ and [`docs/start-here/04-commerce-and-ledger.md`](docs/start-here/04-commerce-an
 | `src/app/` | Routes, grouped by surface: `(marketing)`, `(auth)`, `(learn)`, `(studio)`, `(org)`, `(mentor)`, `(admin)`, `(storefront)`, `api/` |
 | `src/actions/` | Server actions (`next-safe-action`) |
 | `src/lib/` | Domain modules: `auth`, `commerce`, `payments`, `enterprise`, `learning`, `credentials`, `video`, `chat`, `notices`, `browser-messages`, `reviews`, `interests`, `portfolio`, `numbers`, `privacy`, `email`, `storage` |
-| `prisma/schema.prisma` | The schema, one file (119 models); the baseline migration is `prisma/migrations/0_init/migration.sql` |
+| `prisma/schema.prisma` | The schema, one file (121 models); the baseline migration is `prisma/migrations/0_init/migration.sql` |
 | `tests/unit/` | Vitest unit tests |
 | `docs/` | `start-here/` overviews, `decisions/`, `product/`, `deployment/`; rules in `docs/AGENTS.md` |
 | `src/lib/commerce/`, `src/lib/payments/`, `prisma/` | Each has its own `AGENTS.md` with the rules for that directory |

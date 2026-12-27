@@ -815,7 +815,7 @@ describe("a kickoff that a refund request kept from taking place", () => {
     await db.refund.update({ where: { id }, data: { createdAt: inDays(-1) } });
     await passKickoff(ctx);
     actAs(ctx.admin);
-    await decideRefund({ refundId: id, decision: "REJECTED" });
+    await decideRefund({ refundId: id, decision: "REJECTED", reason: "The rules give nothing back here." });
     expect((await newTime(ctx, "mentor", 3))?.serverError).toContain("Report what happened first");
     // The student could not join, so it is not their absence.
     expect((await report(ctx, "mentor", "STUDENT_ABSENT"))?.serverError).toContain("Nobody could join");

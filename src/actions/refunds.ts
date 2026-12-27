@@ -21,6 +21,7 @@ import {
   settleByProviderRefund,
 } from "@/lib/commerce/refunds";
 import { db } from "@/lib/db";
+import { eventNoticeKey, queueEventEmail } from "@/lib/event-emails";
 import { resumeAfterRefund } from "@/lib/learning/due-dates";
 import {
   hasOpenRefund,
@@ -29,9 +30,12 @@ import {
   OWED_REFUND_WHERE,
 } from "@/lib/learning/project-runs";
 import { formatMoney } from "@/lib/money";
+import { notify } from "@/lib/notices";
+import { notifyStaff } from "@/lib/observability/staff-notice";
 import { getPaymentProvider } from "@/lib/payments";
 import { isUniqueViolationOn } from "@/lib/prisma-error";
 import { ActionError, adminActionClient, authActionClient, rateLimit } from "@/lib/safe-action";
+import { refundRefusalSchema } from "@/lib/validation/refund";
 
 /** Not a payment that fulfilment held back whole (`holdForRefund`), which names no order item. */
 const REFUND_OF_APPLIED_PAYMENT = { orderItemId: { not: null } };
@@ -162,7 +166,7 @@ export const requestRefund = authActionClient
             `What you would get back has changed to ${formatMoney(amountMinor, item.order.currency)}. Nothing was requested. Reload the page and read it again.`,
           );
         }
-        return tx.refund.create({
+        const request = await tx.refund.create({
           data: {
             paymentId: payment.id,
             orderItemId: item.id,
@@ -177,6 +181,13 @@ export const requestRefund = authActionClient
             createdAt: askedAt,
           },
         });
+        await notifyStaff(tx, {
+          category: "REFUND",
+          title: "A refund request waits for you",
+          body: `“${item.title}”, order #${item.order.orderNo}. Work on a project stops until you decide.`,
+          actionUrl: "/admin/refunds",
+        });
+        return request;
       })
       .catch((err) => {
         if (isUniqueViolationOn(err, "orderItemId")) {
@@ -200,27 +211,34 @@ export const requestRefund = authActionClient
 /**
  * Admin decision. Approval is a compare-and-swap REQUESTED → PROCESSING, so two
  * admins (or a double click) cannot both reach the provider; the refund itself
- * and its reversals run in `executeRefund`, which is idempotent.
+ * and its reversals run in `executeRefund`, which is idempotent. A refusal has a reason, which the student reads.
  */
 export const decideRefund = adminActionClient
   .inputSchema(
-    z.object({
-      refundId: z.uuid(),
-      decision: z.enum(["APPROVED", "REJECTED"]),
-      note: z.string().max(1000).optional(),
-    }),
+    z.discriminatedUnion("decision", [
+      z.object({ refundId: z.uuid(), decision: z.literal("APPROVED") }),
+      z.object({ refundId: z.uuid(), decision: z.literal("REJECTED"), reason: refundRefusalSchema }),
+    ]),
   )
   .action(async ({ parsedInput, ctx }) => {
     const decided = { decidedById: ctx.session.user.id, decidedAt: new Date() };
 
     if (parsedInput.decision === "REJECTED") {
+      const { reason } = parsedInput;
       const rejected = await db.$transaction(async (tx) => {
         const asked = await tx.refund.findUnique({
           where: { id: parsedInput.refundId },
           select: {
             id: true,
             createdAt: true,
-            orderItem: { select: { projectRun: { select: { id: true } } } },
+            reason: true,
+            orderItem: {
+              select: {
+                title: true,
+                order: { select: { userId: true } },
+                projectRun: { select: { id: true } },
+              },
+            },
           },
         });
         const run = asked?.orderItem?.projectRun;
@@ -232,10 +250,22 @@ export const decideRefund = adminActionClient
             status: "REQUESTED",
             ...REFUND_OF_APPLIED_PAYMENT,
           },
-          data: { status: "REJECTED", ...decided, note: parsedInput.note },
+          data: { status: "REJECTED", ...decided, refusalReason: reason },
         });
-        if (count !== 1) return null;
-        if (asked && run) {
+        if (count !== 1 || !asked?.orderItem) return null;
+        const { title, order } = asked.orderItem;
+        await notify(tx, {
+          userId: order.userId,
+          kind: "payment",
+          category: "REFUND",
+          // For a cancelled cohort we asked for them.
+          title: asked.reason === "COHORT_CANCELLED" ? "Your refund was refused" : "Your refund request was refused",
+          body: `“${title}”: ${reason}\nIf you don't agree, your orders page says what you can do.`,
+          actionUrl: "/learn/orders",
+          dedupeKey: eventNoticeKey("refund-refused", asked.id),
+        });
+        await queueEventEmail(tx, "refund-refused", asked.id);
+        if (run) {
           const actor = { userId: ctx.session.user.id, kind: "ADMIN" as const };
           await resumeAfterRefund(tx, run.id, asked, actor, decided.decidedAt);
         }
@@ -253,6 +283,7 @@ export const decideRefund = adminActionClient
       }
       Sentry.logger.info("refund decided", { refundId: parsedInput.refundId, status: "REJECTED" });
       revalidatePath("/admin/refunds");
+      revalidatePath("/learn/orders");
       if (rejected.projectRunId) revalidatePath(`/learn/projects/${rejected.projectRunId}`);
       return { ok: true, status: "rejected" as const };
     }

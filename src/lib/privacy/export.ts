@@ -290,7 +290,7 @@ const paymentSelect = {
   refunds: {
     select: {
       amountMinor: true, currency: true, reason: true, note: true, status: true, createdAt: true, processedAt: true,
-      requestedById: true,
+      requestedById: true, refusalReason: true,
     },
   },
 } satisfies Prisma.PaymentSelect;
@@ -301,14 +301,16 @@ type InvoiceRow = Prisma.InvoiceGetPayload<{ select: typeof invoiceSelect }>;
 const paymentFor = (userId: string) => ({ amountMinor, currency, refunds, ...p }: PaymentRow) => ({
   ...p,
   amount: formatMoney(amountMinor, currency),
-  refunds: refunds.map(({ note, requestedById, ...r }) => ({
+  refunds: refunds.map(({ note, requestedById, refusalReason, ...r }) => ({
     reason: r.reason,
     status: r.status,
     askedAt: r.createdAt,
     processedAt: r.processedAt,
     amount: formatMoney(r.amountMinor, r.currency),
-    // Their own words. Staff write into the same column when they open or refuse a refund.
-    youWrote: requestedById === userId && r.status !== "REJECTED" ? note : null,
+    // Their own words. Staff write into the same column when they open a refund, and did when they refused one, before
+    // the reason had its own.
+    youWrote: requestedById === userId && (r.status !== "REJECTED" || refusalReason) ? note : null,
+    whyRefused: refusalReason,
   })),
 });
 

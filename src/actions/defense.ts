@@ -6,6 +6,7 @@ import { z } from "zod";
 import type { Prisma } from "@/generated/prisma/client";
 import { writeAudit } from "@/lib/audit";
 import { isPlatformAdmin } from "@/lib/auth/roles";
+import { tellClassChange, whileJoining } from "@/lib/class-changes";
 import { postMentorFee } from "@/lib/commerce/mentor-fees";
 import { db } from "@/lib/db";
 import { formatIstDate, formatIstDateTime, istDay, istDayStart } from "@/lib/ist";
@@ -35,6 +36,7 @@ import { requireMentorOfRun, requireOpenForWork } from "@/lib/learning/run-guard
 import { meetingLinkSchema } from "@/lib/meeting-link";
 import { notify } from "@/lib/notices";
 import { notifyStaff } from "@/lib/observability/staff-notice";
+import { sendChangeNow } from "@/lib/reminders";
 import { ActionError, adminActionClient, authActionClient } from "@/lib/safe-action";
 import { DEFENSE_OUTCOMES, kickoffOutcomeSchema } from "@/lib/validation/mentor";
 
@@ -110,7 +112,7 @@ export const planDefense = authActionClient
     const { user } = ctx.session;
     const isStaff = isPlatformAdmin(user.role);
     const actor = { userId: user.id, kind: isStaff ? ("ADMIN" as const) : ("USER" as const) };
-    await db.$transaction(async (tx) => {
+    const change = await db.$transaction(async (tx) => {
       const { run, defense } = await lockDefense(tx, projectRunId, kickoffManagerWhere({ id: user.id, isStaff }));
       const now = new Date();
       const title = run.project.product.title;
@@ -130,12 +132,10 @@ export const planDefense = authActionClient
         planned && planned.scheduledStartAt > now && planned.scheduledStartAt < startsAt
           ? planned.scheduledStartAt
           : startsAt;
-      const tell = (words: { title: string; body: string }) =>
-        notify(tx, [
+      const tell = (words: { title: string; body: string }, until = first) =>
+        tellClassChange(tx, { id: run.id, startsAt: until }, [
           {
             userId: run.userId,
-            kind: "class-change",
-            startsAt: first,
             category: "PROJECT",
             ...words,
             actionUrl: `/learn/projects/${run.id}`,
@@ -145,8 +145,6 @@ export const planDefense = authActionClient
             .filter((a) => a.mentorProfile.userId !== user.id)
             .map((a) => ({
               userId: a.mentorProfile.userId,
-              kind: "class-change" as const,
-              startsAt: first,
               category: "MENTOR" as const,
               ...words,
               actionUrl: `/mentor/instances/${run.id}`,
@@ -162,11 +160,13 @@ export const planDefense = authActionClient
         if (count !== 1) throw new ActionError(CHANGED);
         // The log is permanent, so it never holds a link.
         await audit("defenseLink", "set", "replaced");
-        await tell({
-          title: "Your live defense has a new meeting link",
-          body: `The time is still ${formatIstDateTime(startsAt)}. Join from the project page, not from an old meeting.`,
-        });
-        return;
+        return tell(
+          {
+            title: "Your live defense has a new meeting link",
+            body: `The time is still ${formatIstDateTime(startsAt)}. Join from the project page, not from an old meeting.`,
+          },
+          whileJoining(startsAt),
+        );
       }
 
       const [host] = run.mentorAssignments;
@@ -224,11 +224,12 @@ export const planDefense = authActionClient
         missed ? "Your mentor missed the live defense" : "Your mentor took longer than 3 days to plan the live defense",
       );
       await audit("defenseAt", planned?.scheduledStartAt.toISOString() ?? null, startsAt.toISOString());
-      await tell({
+      return tell({
         title: planned ? "Live defense rescheduled" : "Live defense planned",
         body: `The live defense of “${title}” is ${planned ? "now " : ""}${formatIstDateTime(startsAt)}. It is a call about the work, and it is not recorded.`,
       });
     }, DEFENSE_TX_OPTIONS);
+    sendChangeNow(change);
     refresh(projectRunId);
     return { ok: true };
   });

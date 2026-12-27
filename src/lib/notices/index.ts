@@ -3,6 +3,7 @@ import "server-only";
 import type { Prisma } from "@/generated/prisma/client";
 import { browserUsefulUntil, queueBrowserMessages } from "@/lib/browser-messages/outbox";
 import { db } from "@/lib/db";
+import type { ReminderKind } from "@/lib/email/outbox";
 import { isoDay, istDay } from "@/lib/ist";
 import { whoGets } from "@/lib/notices/choices";
 import type { AppKind } from "@/lib/notices/kinds";
@@ -16,7 +17,11 @@ import { keptSince } from "@/lib/retention";
  */
 
 /** A class or call that is set, moved or cancelled: when it begins, or began before, whichever is first. Near ones don't wait at night. */
-type NoticeAbout = { kind: Exclude<AppKind, "class-change">; startsAt?: undefined } | { kind: "class-change"; startsAt: Date };
+type NoticeAbout =
+  | { kind: Exclude<AppKind, "class-change" | "cohort-change">; startsAt?: undefined }
+  | { kind: "class-change"; startsAt: Date }
+  /** The next moment somebody would come for, or null when there is none. */
+  | { kind: "cohort-change"; startsAt: Date | null };
 
 export type Notice = Pick<
   Prisma.NotificationCreateManyInput,
@@ -28,6 +33,8 @@ export type Notice = Pick<
    * keeps one per person and key, so the words can change without anybody being told twice.
    */
   dedupeKey?: string;
+  /** A finder of `src/lib/reminders.ts` that is asked, right before the message in the browser goes out, whether this is still true. */
+  recheck?: { reminder: ReminderKind; aboutId: string; aboutAt: Date };
 };
 
 /**
@@ -65,7 +72,14 @@ export async function notify(
       kind,
       [
         // Only with a notice that is new, so that a job that runs again tells nobody twice.
-        ...rows.map((n) => ({ userId: n.userId, key: n.dedupeKey ?? n.id, path: n.actionUrl, noticeId: n.id, usefulUntil })),
+        ...rows.map((n) => ({
+          userId: n.userId,
+          key: n.dedupeKey ?? n.id,
+          path: n.actionUrl,
+          noticeId: n.id,
+          usefulUntil,
+          ...(n.dedupeKey ? group.find((g) => g.userId === n.userId && g.dedupeKey === n.dedupeKey)?.recheck : undefined),
+        })),
         // Who switched the notice off can still want the message.
         ...group
           .filter(({ userId }) => !told.has(userId))

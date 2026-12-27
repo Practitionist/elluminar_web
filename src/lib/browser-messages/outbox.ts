@@ -108,17 +108,25 @@ export async function queueReminderMessages(
 export type AskedReminder = { kind: string; aboutId: string; aboutAt: Date; userId: string };
 
 /**
+ * Loaded by the first run only, because `notify` brings this file into nearly every page. Runs at the same moment share it: in the
+ * tests the second of two imports at once would get the real one in place of its stand-in.
+ */
+let pushModule: Promise<typeof import("@/lib/browser-messages/push")> | undefined;
+const loadPush = () => (pushModule ??= import("@/lib/browser-messages/push"));
+
+/**
  * Sends what is due, the most urgent first. Right before each one it asks what the person chose, whether they read the notice
  * already, whether a reminder is still true, and whether their quiet hours let it through.
  */
 export async function sendBrowserMessages(
   stillTrue: (reminder: AskedReminder, at: Date) => Promise<boolean>,
   now = new Date(),
+  /** Only what has this key, instead of with the next run. */
+  only?: string,
 ) {
   const results = { browserMessagesSent: 0, browsersEnded: 0 };
   if (!browserMessagesConfigured()) return results;
-  // Loaded here only, because `notify` brings this file into nearly every page.
-  const { push } = await import("@/lib/browser-messages/push");
+  const { push } = await loadPush();
   const startedAt = Date.now();
   const clock = () => new Date(now.getTime() + Date.now() - startedAt);
   const failures = createRunReporter("browser-messages");
@@ -134,6 +142,7 @@ export async function sendBrowserMessages(
         attempts: { lt: BROWSER_RETRY_MINUTES.length },
         nextAttemptAt: { lte: at },
         usefulUntil: { gt: at },
+        key: only,
       },
       orderBy: [{ usefulUntil: "asc" }, { id: "asc" }],
       include: { subscription: true, notice: { select: { readAt: true } } },

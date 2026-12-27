@@ -320,7 +320,10 @@ transaction-mode pooler.
   draft: it leaves every list at once, carts refuse it, and money for a checkout that was open is held for a refund. People
   who have it keep it, also when their subscription or licence is renewed. Only a new approval puts it back.
 - **The reason is `ContentDecision`.** The studio reads it on the item's page and in a notice to its owner, its admins and whoever made the item.
-  The audit row says what happened without the reason, because it can never be erased.
+  The audit row says what happened without the reason, because it can never be erased. An approval is told to the same people:
+  the item, or its new version, is on sale.
+- **What staff decide about an organisation is `OrganizationDecision`** (`src/lib/application-answers.ts`): approved, refused or
+  switched off, the last two with a reason. Its owners get a notice and an email, and read the reason on `/onboarding`.
 - **A course that is not published opens as a preview** at its public address, for the studio's teaching roles and staff
   (`canPreviewItem`). Of its lessons, only the free previews open there; the others are read in the studio's editor and on
   the staff page.

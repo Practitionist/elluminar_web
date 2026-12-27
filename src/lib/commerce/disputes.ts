@@ -331,7 +331,7 @@ export async function reverseSale(
     data: {
       status: "REJECTED",
       decidedAt: new Date(),
-      note: "This payment has already been returned to you after a dispute.",
+      refusalReason: "This payment has already been returned to you after a dispute.",
     },
   });
   await tx.refund.updateMany({

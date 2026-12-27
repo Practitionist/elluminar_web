@@ -21,7 +21,7 @@ import {
   versionToEdit,
   versionToPrice,
 } from "@/lib/learning/project-versions";
-import { closeChanges, differs, noteChange, recordDecision } from "@/lib/moderation";
+import { closeChanges, differs, noteChange, recordDecision, tellOnSale } from "@/lib/moderation";
 import { formatMoney, taxFromInclusive } from "@/lib/money";
 import { newProduct } from "@/lib/new-product";
 import { lockProduct } from "@/lib/product";
@@ -552,6 +552,7 @@ export const reviewProject = adminActionClient
         });
         if (count !== 1) throw new ActionError(changed);
         await closeChanges(tx, item, ctx.session.user.id);
+        await tellOnSale(tx, item, version.number);
         const affected = await licencesFacingMoreReviews(
           {
             id: projectId,

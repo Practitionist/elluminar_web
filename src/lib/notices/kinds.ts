@@ -93,9 +93,10 @@ export const NOTICE_KINDS = {
   },
   "class-change": {
     label: "A class, kickoff or live defense is set, moved or cancelled",
-    why: "Without them you could come at the wrong time.",
+    why: "The notice on this site stays, because without it you could come at the wrong time.",
     app: "always",
-    email: null,
+    // Only about one that is a day away or less (`src/lib/class-changes.ts`).
+    email: "choice",
     browser: "choice",
     // A class today or tomorrow morning: four hours after 08:00 is noon.
     quiet: { leaves: 4 * 60 },
@@ -106,8 +107,9 @@ export const NOTICE_KINDS = {
     app: "always",
     email: "always",
     browser: "choice",
-    // A new date or a refund can wait for the morning. The notice on this site is there at once.
-    quiet: { leaves: IN_TIME },
+    // As for a class, counted to the next moment somebody would come for (`src/lib/learning/cohort-notices.ts`). With none
+    // near, a new date or a refund can wait for the morning.
+    quiet: { leaves: 4 * 60 },
   },
   "class-reminder": {
     label: "Reminder before a class, kickoff or live defense",
@@ -140,6 +142,15 @@ export const NOTICE_KINDS = {
     email: null,
     browser: "choice",
     // As above.
+    quiet: { leaves: IN_TIME },
+  },
+  application: {
+    label: "The answer to your application",
+    why: "You asked for it, and it says what you can do here.",
+    app: "always",
+    email: "always",
+    browser: "choice",
+    // It took days, and there is nothing to do about it at night.
     quiet: { leaves: IN_TIME },
   },
   invitation: {
@@ -203,6 +214,16 @@ export const NOTICE_KINDS = {
     email: null,
     browser: "choice",
     // The decision is made; nothing gets worse by the morning.
+    quiet: { leaves: IN_TIME },
+    area: "studio",
+  },
+  teaching: {
+    label: "New questions and homework in your courses",
+    app: "choice",
+    // One a day for each course, for who asks for it.
+    email: "opt-in",
+    browser: "choice",
+    // Students know that a teacher sleeps.
     quiet: { leaves: IN_TIME },
     area: "studio",
   },

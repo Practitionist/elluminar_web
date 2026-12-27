@@ -4,9 +4,11 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
 import type { Prisma } from "@/generated/prisma/client";
+import { emailMentorAnswer } from "@/lib/application-answers";
 import { writeAudit } from "@/lib/audit";
 import { isPlatformAdmin } from "@/lib/auth/roles";
 import { chatsChanged } from "@/lib/chat/sync";
+import { tellClassChange } from "@/lib/class-changes";
 import { db } from "@/lib/db";
 import { formatIstDate, formatIstDateTime } from "@/lib/ist";
 import { appealBeingMarked, loadVerdict } from "@/lib/learning/appeals";
@@ -75,6 +77,7 @@ import {
 } from "@/lib/learning/review-rounds";
 import { optionalMeetingLinkSchema } from "@/lib/meeting-link";
 import { notify } from "@/lib/notices";
+import { sendChangeNow } from "@/lib/reminders";
 import { ActionError, adminActionClient, authActionClient } from "@/lib/safe-action";
 import { mentorChangeReasonSchema } from "@/lib/validation/mentor";
 
@@ -136,7 +139,12 @@ export const vetMentor = adminActionClient
       // Holds the mentor's row, so no run can be assigned to them until this commits.
       const vetted = await tx.mentorProfile.updateMany({
         where: { id: profile.id, status: profile.status },
-        data: { status: parsedInput.decision, level, vettedById: actorId, vettedAt: now },
+        data: {
+          status: parsedInput.decision,
+          level,
+          // Pressed again it is no new answer: the email about the first one is known by its time.
+          ...(profile.status === parsedInput.decision ? {} : { vettedById: actorId, vettedAt: now }),
+        },
       });
       if (vetted.count !== 1) {
         throw new ActionError("The mentor changed meanwhile. Reload and retry.");
@@ -154,9 +162,13 @@ export const vetMentor = adminActionClient
       });
 
       const wasActive = profile.status === "ACTIVE";
+      // Pressed again, it changes nothing. Another level is no answer to anybody.
+      if (profile.status === parsedInput.decision) return;
+      // Somebody who works here already is told in the app; an applicant doesn't look in every day.
+      if (!wasActive) await emailMentorAnswer(tx, profile.id);
       await notify(tx, {
         userId: profile.userId,
-        kind: "mentor-work",
+        kind: wasActive ? "mentor-work" : "application",
         category: "MENTOR",
         title:
           parsedInput.decision === "ACTIVE"
@@ -607,7 +619,6 @@ async function runAwaitingKickoff(
 function kickoffNotices(
   run: { id: string; userId: string },
   mentorUserId: string | undefined,
-  startsAt: Date,
   title: string,
   learnerBody: string,
   mentorBody: string,
@@ -615,8 +626,6 @@ function kickoffNotices(
   return [
     {
       userId: run.userId,
-      kind: "class-change" as const,
-      startsAt,
       category: "PROJECT" as const,
       title,
       body: learnerBody,
@@ -626,8 +635,6 @@ function kickoffNotices(
       ? [
           {
             userId: mentorUserId,
-            kind: "class-change" as const,
-            startsAt,
             category: "MENTOR" as const,
             title,
             body: mentorBody,
@@ -648,7 +655,7 @@ export const rescheduleKickoff = authActionClient
     const { projectRunId, kickoffAt } = parsedInput;
     const actorId = ctx.session.user.id;
     const isStaff = isPlatformAdmin(ctx.session.user.role);
-    await db.$transaction(async (tx) => {
+    const change = await db.$transaction(async (tx) => {
       const { run, calls, paid, mentorUserId, host } = await runAwaitingKickoff(tx, projectRunId, {
         id: actorId,
         isStaff,
@@ -723,12 +730,12 @@ export const rescheduleKickoff = authActionClient
           : paid
             ? " You can ask for a full refund until then."
             : "";
-      await notify(tx, kickoffNotices(
+      // Whoever would come at the old time must hear of it before that.
+      const first = run.mentorKickoffAt && run.mentorKickoffAt > now && run.mentorKickoffAt < kickoffAt ? run.mentorKickoffAt : kickoffAt;
+      const told = await tellClassChange(tx, { id: run.id, startsAt: first }, kickoffNotices(
         run,
         // Whoever moved it knows.
         mentorUserId === actorId ? undefined : mentorUserId,
-        // Whoever would come at the old time must hear of it before that.
-        run.mentorKickoffAt && run.mentorKickoffAt > now && run.mentorKickoffAt < kickoffAt ? run.mentorKickoffAt : kickoffAt,
         "Kickoff rescheduled",
         `${news}${rights}`,
         news,
@@ -760,7 +767,9 @@ export const rescheduleKickoff = authActionClient
             : []),
         ],
       });
+      return told;
     }, MENTOR_TX_OPTIONS);
+    sendChangeNow(change);
     revalidatePath("/admin/projects");
     revalidatePath(`/learn/projects/${projectRunId}`);
     revalidatePath(`/mentor/instances/${projectRunId}`);
@@ -781,7 +790,7 @@ export const cancelKickoff = adminActionClient
   )
   .action(async ({ parsedInput, ctx }) => {
     const { projectRunId } = parsedInput;
-    await db.$transaction(async (tx) => {
+    const change = await db.$transaction(async (tx) => {
       const { run, calls, paid, mentorUserId } = await runAwaitingKickoff(tx, projectRunId, {
         id: ctx.session.user.id,
         isStaff: true,
@@ -807,10 +816,9 @@ export const cancelKickoff = adminActionClient
       const planned = plannedCall(calls);
       if (planned) await setOutcome(tx, planned, "CANCELLED", { userId: ctx.session.user.id, at: now });
       const news = `The kickoff for “${run.project.product.title}” on ${formatIstDateTime(cancelledAt)} is cancelled.`;
-      await notify(tx, kickoffNotices(
+      const told = await tellClassChange(tx, { id: run.id, startsAt: cancelledAt }, kickoffNotices(
         run,
         mentorUserId,
-        cancelledAt,
         "Kickoff cancelled",
         `${news} We'll send you a new time.${paid && isBeforeKickoff(run, now) ? " You can ask for a full refund until the new kickoff." : ""}`,
         news,
@@ -824,7 +832,9 @@ export const cancelKickoff = adminActionClient
         entityId: run.id,
         changes: [{ field: "mentorKickoffAt", before: cancelledAt.toISOString(), after: null }],
       });
+      return told;
     }, MENTOR_TX_OPTIONS);
+    sendChangeNow(change);
     revalidatePath("/admin/projects");
     revalidatePath(`/learn/projects/${projectRunId}`);
     return { ok: true };

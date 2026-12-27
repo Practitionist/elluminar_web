@@ -14,6 +14,8 @@ export const BROWSER_WORDS: Record<BrowserKind, string> = {
   "due-soon": "A due date is coming near.",
   "chat-message": "You have a new message.",
   "discussion-reply": "Somebody replied to your question.",
+  application: "There is an answer to your application.",
+  teaching: "There is something new in one of your courses.",
   "mentor-work": "There is news about your work as a mentor.",
   studio: "There is news from your studio.",
 };

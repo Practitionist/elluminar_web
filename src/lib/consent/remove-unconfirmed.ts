@@ -38,6 +38,7 @@ export const KEPT_LISTS = {
   appealsDecided: true,
   dayCreditsGiven: true,
   contentDecisions: true,
+  orgDecisions: true,
   contentChanges: true,
   contentChangesSeen: true,
   consentRecords: true,

@@ -17,7 +17,7 @@ import { cancelCohort as endCohort, createCohort, updateCohort } from "@/lib/lea
 import { lessonBodyForType, mayBeType, videoAssetIdForLessonType } from "@/lib/learning/lesson-fields";
 import { findEmptyQuizLesson } from "@/lib/learning/quiz";
 import { answerKeyChanged, correctIndexesProblem } from "@/lib/learning/quiz-authoring";
-import { closeChanges, differs, editLessons, noteChange, recordDecision } from "@/lib/moderation";
+import { closeChanges, differs, editLessons, noteChange, recordDecision, tellOnSale } from "@/lib/moderation";
 import { newProduct } from "@/lib/new-product";
 import { isForeignKeyViolation } from "@/lib/prisma-error";
 import { lockProduct } from "@/lib/product";
@@ -647,6 +647,7 @@ export const reviewCourse = adminActionClient
           throw new ActionError(REVIEWED_MEANWHILE);
         }
         await closeChanges(tx, item, staffId);
+        await tellOnSale(tx, item);
       } else {
         await recordDecision(tx, { item, kind: "SENT_BACK", reason: parsedInput.reason, staffId });
       }

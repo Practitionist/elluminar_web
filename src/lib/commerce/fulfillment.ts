@@ -26,6 +26,7 @@ import { sanitizeName, titleForEmail } from "@/lib/names";
 import type { Prisma } from "@/generated/prisma/client";
 import type { PaymentMethod, ProviderMode } from "@/generated/prisma/enums";
 import { notify } from "@/lib/notices";
+import { mentorWanted, notifyStaff } from "@/lib/observability/staff-notice";
 import { whoGets } from "@/lib/notices/choices";
 
 /** What the provider told us about a captured payment — never what a caller claimed. */
@@ -529,6 +530,9 @@ async function fulfillTx(
       });
     }
 
+    const projects = order.items.filter((i) => i.productType === "PROJECT");
+    if (projects.length > 0) await notifyStaff(tx, mentorWanted(projects.map((i) => i.title)));
+
     await notify(tx, {
       userId: order.userId,
       kind: "payment",
@@ -662,6 +666,12 @@ async function holdForRefund(
     title: "We're returning a payment",
     body: reason.body,
     actionUrl: "/learn/orders",
+  });
+  await notifyStaff(tx, {
+    category: "REFUND",
+    title: "A payment has to be returned",
+    body: `Order #${order.orderNo}: it was paid, and nothing was given for it. Approve its refund.`,
+    actionUrl: "/admin/refunds",
   });
   return "now";
 }

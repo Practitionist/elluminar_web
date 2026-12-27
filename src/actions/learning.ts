@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
 import { db } from "@/lib/db";
+import { tellTeachers } from "@/lib/learning/course-news";
 import { canGrade } from "@/lib/auth/permissions";
 import { isPlatformAdmin as isAdminRole } from "@/lib/auth/roles";
 import { chatsChanged } from "@/lib/chat/sync";
@@ -214,7 +215,7 @@ export const submitAssignment = authActionClient
         dueOffsetDays: true,
         allowLate: true,
         allowResubmission: true,
-        lesson: { select: { courseId: true } },
+        lesson: { select: { courseId: true, title: true } },
       },
     });
     // The lesson must belong to the course the learner is enrolled in —
@@ -280,22 +281,29 @@ export const submitAssignment = authActionClient
     let attemptNo = prior + 1;
     for (let i = 0; i < maxTries && !created; i += 1) {
       try {
-        await db.assignmentSubmission.create({
-          data: {
-            assignmentId: assignment.id,
-            userId: ctx.session.user.id,
-            enrollmentId: enrollment.id,
-            attemptNo,
-            text,
-            repoUrl: parsedInput.repoUrl || null,
-            url: parsedInput.url || null,
-            status: "SUBMITTED",
-            submittedAt: new Date(),
-            late: verdict.action === "flag-late",
-            ...(hasFiles
-              ? { files: { create: mediaAssetIds.map((mediaAssetId) => ({ mediaAssetId })) } }
-              : {}),
-          },
+        await db.$transaction(async (tx) => {
+          const { id: submissionId } = await tx.assignmentSubmission.create({
+            data: {
+              assignmentId: assignment.id,
+              userId: ctx.session.user.id,
+              enrollmentId: enrollment.id,
+              attemptNo,
+              text,
+              repoUrl: parsedInput.repoUrl || null,
+              url: parsedInput.url || null,
+              status: "SUBMITTED",
+              submittedAt: new Date(),
+              late: verdict.action === "flag-late",
+              ...(hasFiles
+                ? { files: { create: mediaAssetIds.map((mediaAssetId) => ({ mediaAssetId })) } }
+                : {}),
+            },
+          });
+          await tellTeachers(
+            tx,
+            { courseId: parsedInput.courseId, studentId: ctx.session.user.id },
+            { what: "homework", lessonId: parsedInput.lessonId, submissionId, title: assignment.lesson.title },
+          );
         });
         created = true;
       } catch (err) {

@@ -63,7 +63,9 @@ const press = (token: string) =>
   );
 const notice = (userId: string, kind: Notice["kind"]): Notice => {
   const words = { userId, category: "PROJECT" as const, title: kind };
-  return kind === "class-change" ? { ...words, kind, startsAt: fromNow(600) } : { ...words, kind };
+  return kind === "class-change" || kind === "cohort-change"
+    ? { ...words, kind, startsAt: fromNow(600) }
+    : { ...words, kind };
 };
 const titles = async (userId: string) =>
   (await db.notification.findMany({ where: { userId } })).map((n) => n.title).sort();

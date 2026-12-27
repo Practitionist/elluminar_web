@@ -82,7 +82,7 @@ export default async function NoticeChoicesPage() {
                 {ways.map(({ channel, rule, on }) => (
                   <div key={channel} className="flex items-center gap-2">
                     <span>{WAYS[channel]}</span>
-                    {rule === "choice" ? (
+                    {rule === "choice" || rule === "opt-in" ? (
                       <ChoiceSwitch
                         kind={kind}
                         channel={channel}

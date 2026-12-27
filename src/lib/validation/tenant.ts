@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { INVITABLE_ROLES } from "@/lib/auth/permissions";
 import { organizationNameSchema } from "@/lib/names";
+import { reasonSchema } from "@/lib/validation/moderation";
 import { optionalHttpUrlSchema } from "@/lib/validation/url";
 
 export const slugSchema = z
@@ -58,8 +59,10 @@ export const acceptInvitationSchema = z.object({
   notice: z.string().max(64).optional(),
 });
 
-export const reviewTenantSchema = z.object({
-  tenantId: z.uuid(),
-  side: z.enum(["sell", "buy"]),
-  decision: z.enum(["APPROVED", "SUSPENDED"]),
-});
+export const reviewTenantSchema = z.object({ tenantId: z.uuid(), side: z.enum(["sell", "buy"]) }).and(
+  z.discriminatedUnion("decision", [
+    z.object({ decision: z.literal("APPROVED") }),
+    /** Refuses an application, or switches off what was open. The owners read the reason. */
+    z.object({ decision: z.literal("SUSPENDED"), reason: reasonSchema }),
+  ]),
+);
