@@ -41,7 +41,7 @@ would make us revisit it. Business decisions are kept in Notion (Elluminar / Dec
 | [0034](0034-payout-lines.md) | A payout lists the entries it pays; staff prepare it, pay, then enter the reference | Yes; sent by hand until #57 |
 | [0035](0035-one-clean-start.md) | The migrations before the first hosted database are folded into one, and CI proves that nothing was lost | Yes |
 | [0039](0039-reviews-from-buyers.md) | Reviews only from people who took the course or project; the filter sees the text and never the stars | Yes; details and wording waiting for the owner |
-| [0040](0040-calls-and-defence.md) | Each planned call with a mentor is a record of its own | Kickoffs yes; details waiting for the owner |
+| [0040](0040-calls-and-defence.md) | Each planned call with a mentor is a record of its own, and how a live defense works | Yes, and the projects that need one stay off sale until the owner says yes; details waiting for the owner |
 
 New records take the next number and are never renumbered. A superseded record stays and
 links to its replacement.

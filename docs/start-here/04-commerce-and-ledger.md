@@ -472,8 +472,8 @@ same code as a paid order. It never waits as an unpaid order.
   enrollment. What a coupon took to zero can't be left, because joining again would need the coupon again.
 
 **Projects that cannot be bought yet.** A project that needs a live defense (`hasDefense`: every
-Capstone and Flagship, and a Sprint that asks for one) is shown as "Coming soon", because nothing records
-a defense and its credential could never be issued. `isProjectComingSoon` is asked by every path that
+Capstone and Flagship, and a Sprint that asks for one) is shown as "Coming soon" until the owner puts it on
+sale. `isProjectComingSoon` is asked by every path that
 starts a run: adding to the cart, pricing and checkout, the credit pool, adding a programme item and the
 programme fan-out. Setting `LIVE_DEFENSE_AVAILABLE` to true in that module opens all of them. Runs that
 already exist carry on. A programme that already contains such a project still enrols its learners: they
@@ -486,8 +486,8 @@ kind cannot check out until it is removed.
 
 **The lowest price of a project.** The mentor is paid per review whatever the learner paid, so a project
 line is refused when its net amount (after every discount, without GST) is below the most its mentor can
-earn within the price: (included reviews - 1) x checkpoint fee, plus the final fee, plus the defense
-fee if there is one. Self-checks cost nothing. `projectNetBlocker` decides when the seller sets a price,
+earn within the price: (included reviews - 1) x checkpoint fee, plus the final fee, plus twice the
+defense fee if there is one, because a failed defense can be repeated once. Self-checks cost nothing. `projectNetBlocker` decides when the seller sets a price,
 when the project is sent for approval, when it is added to the cart, at checkout and in the credit pool. The
 order item stores the version it was judged with, and the run it starts gets the same version, so one published
 between checkout and payment cannot add reviews nobody paid for. While a version waits for staff, a new price has to
@@ -495,6 +495,13 @@ cover that one too ([ADR 0027](../decisions/0027-project-versions.md)). Anything
 sale is named there and stops the checkout until the buyer removes it. So a free project and a coupon that takes a project to zero are refused;
 courses are not affected. A missing fee rate refuses the sale and is reported to Sentry. Neither the
 seller nor the buyer is told an amount.
+
+**The live defense.** After everything the mentor marks is handed in, the mentor or staff plan it with a link
+(`planDefense`), and both join through `/join/defense/<run id>`. The mentor records PASS or FAIL with a reason
+(`recordDefense`), which completes a DEFENSE review and pays its fee once. The student or the mentor can report that it did
+not take place (`reportDefense`). `defensePlan` says whether the student has another one to come, and staff can allow one
+more (`allowDefense`), which the platform pays for. A PASS needs a passed one, and a FAIL waits while a student who did their
+part has one to come. The rules: [ADR 0040](../decisions/0040-calls-and-defence.md).
 
 **When work starts, and how many reviews are included.** Handing in work, reviewing it and giving a verdict
 all wait for the kickoff time, the moment the full refund ends, so no fee can be earned on a project that

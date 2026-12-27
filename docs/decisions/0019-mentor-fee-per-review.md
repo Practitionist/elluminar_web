@@ -34,6 +34,7 @@ A mentor earned a percentage of the sale, once, when a project passed. That had 
 ## Consequences
 
 - Each review costs the platform money before any margin, so many resubmissions on one project are visible as cost. The number of reviews included in a project is limited ([0021](0021-project-reviews-and-frozen-runs.md)), and a project is not sold below what they can cost ([Commerce and ledger](../start-here/04-commerce-and-ledger.md)).
+- Since 2026-12-27 a defense can be repeated once, and the lowest price covers two ([0040](0040-calls-and-defence.md)).
 - `mentorAttributableBps`, `defaultMentorPayoutBps` and the per-mentor and per-assignment payout shares are gone.
 - A refund never claws a fee back. Since 2026-12-26 a project can also be refunded after its kickoff, once it has gone 7 days without a mentor; fees earned before that stay paid, at the platform's cost ([Commerce and ledger](../start-here/04-commerce-and-ledger.md)).
 
