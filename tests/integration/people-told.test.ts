@@ -34,6 +34,7 @@ import { loadStaffWork, menuNumbers, tellStaffWhatWaits } from "@/lib/staff-work
 
 import { renderPage, textOf } from "../support/render";
 import { buy } from "./support/checkout";
+import { staffOn } from "./support/clock";
 import { databaseMessage } from "./support/database-error";
 import { fakeProvider } from "./support/fake-provider";
 import { fakePush } from "./support/fake-push";
@@ -163,11 +164,11 @@ describe("a refund that is refused", () => {
   });
 
   it("is not told again days later when the daily summary left it out as read", async () => {
-    const { student, refuse } = await askedForRefund();
+    const { student, staff, refuse } = await askedForRefund();
     actAs(student);
     await chooseNotice({ kind: "daily-summary", channel: "EMAIL", on: true });
     const [afternoon, ...later] = [at(1, 14), at(2, 8.1), at(2, 15), at(3, 8.1), at(3, 15), at(4, 9)];
-    vi.useFakeTimers({ toFake: ["Date"], now: afternoon });
+    await staffOn(afternoon!, staff);
     expect((await refuse())?.serverError).toBeUndefined();
     await sweepReminders();
     await db.notification.updateMany({ where: { userId: student.id }, data: { readAt: fromNow(MINUTE) } });

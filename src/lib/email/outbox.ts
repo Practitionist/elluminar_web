@@ -534,7 +534,8 @@ async function startSummary(
   if (read.length > 0) {
     await db.outboxEmail.updateMany({
       where: { OR: read.map(unchanged) },
-      data: { status: "EXPIRED" },
+      // It was of use until now. An email that is tried on several days ends with that (`src/lib/event-emails.ts`).
+      data: { status: "EXPIRED", usefulUntil: at },
     });
   }
   if (lines.length === 0) return "taken";

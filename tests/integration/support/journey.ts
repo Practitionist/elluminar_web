@@ -79,7 +79,8 @@ async function runJob(name: string, job: (request: NextRequest) => Promise<Respo
   const day = istDay(new Date()) - dayZero;
   expect({ name, day, status: response.status, body: await response.json() }).toMatchObject({
     status: 200,
-    body: { ok: true },
+    // Names the step, if one fails. The clock stands still, so none can run out of time.
+    body: { ok: true, failedSteps: [], cutShort: [] },
   });
 }
 

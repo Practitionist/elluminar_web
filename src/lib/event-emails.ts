@@ -66,12 +66,14 @@ const onLaterDays =
                 { attempts: { gt: 0 } },
                 // In a daily summary that may have arrived.
                 { summaryId: { not: null } },
-                // Closed before its time: its reader saw the notice in the app before the daily summary.
-                { status: "EXPIRED", updatedAt: { lt: db.outboxEmail.fields.usefulUntil } },
+                { status: "EXPIRED" },
               ],
             },
-            select: { aboutId: true, userId: true, aboutAt: true },
+            select: { aboutId: true, userId: true, aboutAt: true, status: true, dueAt: true, usefulUntil: true },
           });
+    /** It found no place, and its day passed. One that ended before that was read in the app, before the daily summary. */
+    const missedItsDay = (row: (typeof over)[number]) =>
+      row.status === "EXPIRED" && row.usefulUntil.getTime() - row.dueAt.getTime() >= DAY;
     const due: NewReminder[] = [];
     for (const { at, isLater, email } of told) {
       const isOver =
@@ -80,6 +82,7 @@ const onLaterDays =
           (row) =>
             row.aboutId === email.aboutId &&
             row.userId === email.userId &&
+            !missedItsDay(row) &&
             // About this event, and not about an earlier one of the same row.
             row.aboutAt >= at &&
             row.aboutAt < email.dueAt,
