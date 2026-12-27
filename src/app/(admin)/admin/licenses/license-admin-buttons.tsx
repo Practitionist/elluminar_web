@@ -6,10 +6,12 @@ import { toast } from "sonner";
 
 import {
   activateLicense,
+  cancelLicense,
   confirmLicenseValue,
   recordLicensePayment,
   setLicenseCreditAllowance,
 } from "@/actions/license";
+import { showActionError } from "@/app/(learn)/account/action-error";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -22,63 +24,83 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 
-type Outcome = { error: { serverError?: string } };
-const showError = ({ error }: Outcome) => toast.error(error.serverError ?? "Failed");
-
 export function LicenseAdminButtons({
+  tenantSlug,
   licenseId,
   status,
+  takesPayment,
   isPool,
   valueRupees,
+  owedRupees,
   allowanceRupees,
+  dueOn,
 }: {
+  tenantSlug: string;
   licenseId: string;
   status: string;
+  /** Money can arrive for any contract, also one that is over. Never for a free trial. */
+  takesPayment: boolean;
   isPool: boolean;
   /** The confirmed value, or the buyer's proposal while there is none. */
   valueRupees?: number;
+  /** What is left to pay of the confirmed value. */
+  owedRupees?: number;
   allowanceRupees: number;
+  /** The due date of the open proforma, in words; null without one or once it has passed. */
+  dueOn: string | null;
 }) {
-  const [open, setOpen] = useState<"value" | "payment" | "allowance" | "activate" | null>(null);
+  const [open, setOpen] = useState<
+    "value" | "payment" | "allowance" | "activate" | "cancel" | null
+  >(null);
   const close = () => setOpen(null);
   const confirmValue = useAction(confirmLicenseValue, {
     onSuccess: ({ data }) => {
-      toast.success(data.activated ? "Value confirmed — license activated" : "Value confirmed");
+      toast.success(data.activated ? "Value confirmed: the contract is active" : "Value confirmed");
       close();
     },
-    onError: showError,
+    onError: showActionError,
   });
   const payment = useAction(recordLicensePayment, {
     onSuccess: ({ data }) => {
-      toast.success(data.activated ? "Payment recorded — license activated" : "Payment recorded");
+      toast.success(
+        data.activated ? "Payment recorded: the contract is active" : "Payment recorded",
+      );
       close();
     },
-    onError: showError,
+    onError: showActionError,
   });
   const allowance = useAction(setLicenseCreditAllowance, {
     onSuccess: () => {
       toast.success("Allowance saved");
       close();
     },
-    onError: showError,
+    onError: showActionError,
   });
   const activate = useAction(activateLicense, {
     onSuccess: () => {
-      toast.success("License activated");
+      toast.success("Students can start");
       close();
     },
-    onError: showError,
+    onError: showActionError,
+  });
+
+  const cancel = useAction(cancelLicense, {
+    onSuccess: () => {
+      toast.success("Contract cancelled");
+      close();
+    },
+    onError: showActionError,
   });
 
   const draft = status === "DRAFT";
-  if (!draft && status !== "ACTIVE") return null;
+  const running = draft || status === "ACTIVE";
   const dialog = (name: NonNullable<typeof open>) => ({
     open: open === name,
     onOpenChange: (next: boolean) => setOpen(next ? name : null),
   });
 
   return (
-    <div className="flex flex-wrap justify-end gap-2">
+    <div className="flex flex-wrap gap-2">
       {draft && (
         <FormDialog
           {...dialog("value")}
@@ -97,27 +119,50 @@ export function LicenseAdminButtons({
           />
         </FormDialog>
       )}
-      <FormDialog
-        {...dialog("payment")}
-        trigger="Record payment"
-        title="Record contract payment"
-        submit="Record"
-        pending={payment.isPending}
-        onSubmit={(form) =>
-          payment.execute({
-            licenseId,
-            amountRupees: Number(form.get("amount")),
-            reference: String(form.get("reference") ?? "").trim(),
-          })
-        }
-      >
-        <AmountField id="amount" label="Amount received (₹)" defaultValue={valueRupees} />
-        <div className="space-y-2">
-          <Label htmlFor="reference">Bank/UTR reference</Label>
-          <Input id="reference" name="reference" maxLength={120} required />
-        </div>
-      </FormDialog>
-      {isPool && (
+      {takesPayment && (
+        <FormDialog
+          {...dialog("payment")}
+          trigger="Record payment"
+          title="Record contract payment"
+          submit="Record"
+          pending={payment.isPending}
+          onSubmit={(form) =>
+            payment.execute({
+              licenseId,
+              amountRupees: Number(form.get("amount")),
+              taxDeductedRupees: Number(form.get("deducted") || 0),
+              acceptExcess: form.get("excess") === "on",
+              reference: String(form.get("reference") ?? "").trim(),
+            })
+          }
+        >
+          <AmountField
+            id="amount"
+            label="Amount that reached our account (₹)"
+            min={0}
+            defaultValue={owedRupees || undefined}
+          />
+          <AmountField
+            id="deducted"
+            label="Income tax they deducted, TDS (₹)"
+            min={0}
+            defaultValue={0}
+          />
+          <p className="text-muted-foreground text-xs">
+            Both count towards the contract and are on the invoice. Only the first is money
+            received.
+          </p>
+          <div className="space-y-2">
+            <Label htmlFor="reference">Bank/UTR reference</Label>
+            <Input id="reference" name="reference" maxLength={120} required />
+          </div>
+          <label className="flex items-start gap-2 text-sm">
+            <input type="checkbox" name="excess" className="mt-1" />I checked: this money arrived,
+            although it is more than what is left to pay
+          </label>
+        </FormDialog>
+      )}
+      {running && isPool && (
         <FormDialog
           {...dialog("allowance")}
           trigger="Allowance"
@@ -141,18 +186,40 @@ export function LicenseAdminButtons({
           <ReasonField />
         </FormDialog>
       )}
-      {draft && (
+      {draft && dueOn && (
         <FormDialog
           {...dialog("activate")}
-          trigger="Activate (pilot)"
-          title="Activate before it is paid"
-          submit="Activate"
+          trigger="Start before payment"
+          title="Let students start before it is paid"
+          submit="Let them start"
           pending={activate.isPending}
           onSubmit={(form) =>
             activate.execute({ licenseId, reason: String(form.get("reason") ?? "") })
           }
         >
+          <p className="text-muted-foreground text-sm">
+            The payment is then due on {dueOn}, the date of the proforma. We remind you before it
+            and when it is late. Nothing stops by itself.
+            {isPool ? " A credit pool also needs an allowance, or there is nothing to spend." : ""}
+          </p>
           <ReasonField />
+        </FormDialog>
+      )}
+      {running && (
+        <FormDialog
+          {...dialog("cancel")}
+          trigger={takesPayment ? "Cancel contract" : "End the trial now"}
+          title={takesPayment ? "Cancel this contract" : "End this free trial now"}
+          submit={takesPayment ? "Cancel the contract" : "End the trial"}
+          pending={cancel.isPending}
+          onSubmit={() => cancel.execute({ tenantSlug, licenseId })}
+        >
+          <p className="text-muted-foreground text-sm">
+            This can&apos;t be undone. Students lose the courses they had from it. Unfinished
+            projects are withdrawn, and their students are told. Finished projects and certificates
+            stay. Money already received is not refunded by this. If students started before the
+            payment, what is left to pay is still owed.
+          </p>
         </FormDialog>
       )}
     </div>
@@ -238,7 +305,7 @@ function AmountField({
 function ReasonField() {
   return (
     <div className="space-y-2">
-      <Label htmlFor="reason">Why (kept on the license)</Label>
+      <Label htmlFor="reason">Why (kept on the contract)</Label>
       <Textarea id="reason" name="reason" minLength={10} maxLength={500} rows={3} required />
     </div>
   );

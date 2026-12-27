@@ -32,7 +32,7 @@ export default async function OrgOverviewPage({
             where: { status: { in: ["INVITED", "ACTIVATED"] } },
           },
           consumptions: { select: { amountMinor: true } },
-          payments: { where: { status: "CAPTURED" }, select: { amountMinor: true } },
+          payments: { where: { status: "CAPTURED" }, select: { amountMinor: true, taxDeductedMinor: true } },
         },
       }),
       db.membership.count({ where: { organizationId: tenant.id, status: "ACTIVE" } }),
@@ -45,7 +45,10 @@ export default async function OrgOverviewPage({
       }),
     ]);
 
-  const seatLicenses = licenses.filter((l) => l.kind !== "CREDIT_POOL");
+  // A free trial is counted apart: its seats were not bought.
+  const contracts = licenses.filter((l) => l.basis === "PAID");
+  const trialSeats = licenses.filter((l) => l.basis === "TRIAL");
+  const seatLicenses = contracts.filter((l) => l.kind !== "CREDIT_POOL");
   const seatsLicensed = seatLicenses.reduce((s, l) => s + l.seats, 0);
   const seatsUsed = seatLicenses.reduce((s, l) => s + l.seatsAssigned.length, 0);
   const pools = licenses.filter((l) => l.kind === "CREDIT_POOL");
@@ -66,8 +69,8 @@ export default async function OrgOverviewPage({
     tone: PillTone;
   }[] = [
     {
-      label: "Active licenses",
-      value: String(licenses.length),
+      label: "Active contracts",
+      value: String(contracts.length),
       icon: "licenses",
       tone: "primary",
     },
@@ -77,6 +80,16 @@ export default async function OrgOverviewPage({
       icon: "roster",
       tone: "info",
     },
+    ...(trialSeats.length > 0
+      ? [
+          {
+            label: "Free trial seats",
+            value: `${trialSeats.reduce((n, l) => n + l.seatsAssigned.length, 0)} / ${trialSeats.reduce((n, l) => n + l.seats, 0)}`,
+            icon: "roster",
+            tone: "neutral" as PillTone,
+          },
+        ]
+      : []),
     ...(pools.length > 0
       ? [
           {
@@ -120,7 +133,7 @@ export default async function OrgOverviewPage({
       <div className="rounded-2xl border border-border bg-card p-6">
         <div className="text-sm font-extrabold">Getting started</div>
         <p className="mt-2 text-sm text-muted-foreground">
-          1. Create a license (seats or credit pool) · 2. Import your{" "}
+          1. Ask for a contract (seats or credit pool) · 2. Import your{" "}
           {labels.members.toLowerCase()} roster · 3. Build a program and enroll a
           cohort · 4. Track completion in Reports.
         </p>

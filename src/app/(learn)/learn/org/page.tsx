@@ -35,7 +35,7 @@ export default async function LearnOrgPage() {
               seatsAssigned: { where: { userId: session.user.id, status: "ACTIVATED" } },
               consumptions: { select: { amountMinor: true, userId: true, courseId: true, projectId: true } },
               scopeItems: { select: { courseId: true } },
-              payments: { where: { status: "CAPTURED" }, select: { amountMinor: true } },
+              payments: { where: { status: "CAPTURED" }, select: { amountMinor: true, taxDeductedMinor: true } },
               program: { select: { title: true } },
             },
           },

@@ -18,7 +18,7 @@ export function turnoverLevel(turnoverMinor: bigint, limitMinor: bigint): Turnov
 }
 
 /**
- * Everything received this financial year. Refunds are not taken off, so the warning can come early
+ * Everything sold this financial year: what was received, and income tax that colleges deducted from it. Refunds are not taken off, so the warning can come early
  * but not late. Test-mode money is not turnover.
  */
 export async function financialYearTurnoverMinor(now: Date): Promise<bigint> {
@@ -28,9 +28,9 @@ export async function financialYearTurnoverMinor(now: Date): Promise<bigint> {
       status: { in: ["CAPTURED", "PARTIALLY_REFUNDED", "REFUNDED"] },
       OR: [{ mode: null }, { mode: "LIVE" }],
     },
-    _sum: { amountMinor: true },
+    _sum: { amountMinor: true, taxDeductedMinor: true },
   });
-  return _sum.amountMinor ?? 0n;
+  return (_sum.amountMinor ?? 0n) + (_sum.taxDeductedMinor ?? 0n);
 }
 
 /** Tells staff when yearly sales near the GST registration limit. Silent once registered. */

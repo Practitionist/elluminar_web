@@ -2,7 +2,7 @@
 title: Commerce and ledger
 type: explanation
 status: live
-last-reviewed: 2026-12-26
+last-reviewed: 2026-12-27
 ---
 
 # Commerce and ledger
@@ -24,6 +24,11 @@ Every number in the worked example below is invented for illustration.
 | The ledger: posting, accounts, balances, invoice numbers | `src/lib/commerce/ledger.ts` |
 | The chart of accounts, posting recipes and idempotency keys | `src/lib/commerce/ledger-recipes.ts` |
 | Invoices and credit notes; their numbers; who may read them | `src/lib/commerce/invoices.ts`, `src/lib/commerce/gst.ts`, `src/lib/commerce/invoice-number.ts`, `src/lib/commerce/invoice-access.ts` |
+| Proformas: issuing, withdrawing, emailing; who may read them | `src/actions/proforma.ts`, `src/lib/commerce/proformas.ts`, `src/lib/commerce/proforma-access.ts` |
+| Billing details, purchase orders and our bank account | `src/actions/billing.ts`, `src/lib/commerce/billing-details.ts` |
+| Taking back a contract payment recorded by mistake | `src/lib/commerce/contract-reversal.ts` |
+| Free trials | `src/actions/trial.ts`, `src/lib/enterprise/trials.ts` |
+| Where a contract stands, and the notice of late payments | `src/lib/enterprise/contract-state.ts`, `src/lib/enterprise/contract-payments.ts` |
 | Yearly sales against the GST registration limit | `src/lib/commerce/turnover.ts` |
 | Course access: who holds it, from what, until when | `src/lib/learning/access-grants.ts` |
 | Cohort seats and coupon uses under a lock | `src/lib/commerce/reservations.ts` |
@@ -103,6 +108,7 @@ accounts (`LedgerAccountRef` in `src/lib/commerce/ledger-recipes.ts`):
 | PLATFORM | GATEWAY_CLEARING | debit | Cash the gateway holds for us; falls when a payout or refund pays it out |
 | PLATFORM | PLATFORM_REVENUE | credit | What the platform has earned, GST excluded |
 | PLATFORM | TAX_PAYABLE | credit | GST collected and owed; unused while the platform is not registered |
+| PLATFORM | TAX_DEDUCTED | debit | Income tax that colleges and companies kept back from a payment and pay to the government for us (TDS). Nothing posts against it yet |
 | PLATFORM | REFUNDS_PAYABLE | credit | In the enum and the CHECK; no recipe posts to it yet |
 | ORGANIZATION | EARNINGS_PAYABLE | credit | What the platform owes a seller organisation |
 | MENTOR | EARNINGS_PAYABLE | credit | What the platform owes a mentor |
@@ -156,10 +162,11 @@ Each row is a recipe in `src/lib/commerce/ledger-recipes.ts`. Keys come from `le
 | Dispute lost, per order item still sold (`disputes.ts`) | CHARGEBACK | `dispute-lost:<disputeId>:<orderItemId>` | The item's sale entries with every direction flipped, or the half that a half refund had left |
 | Dispute lost on a subscription charge | CHARGEBACK | `dispute-lost:<disputeId>:<paymentId>` | The charge's posted entries with every direction flipped |
 | Subscription charge (`subscription.charged`) | SUBSCRIPTION_SALE | `subscription-sale:<paymentId>` | Dr GATEWAY_CLEARING amount; Cr TAX_PAYABLE tax; Cr PLATFORM_REVENUE taxable (`platformChargeRecipe`) |
-| Licence payment recorded (`recordLicensePayment`) | SALE | `license-payment:<paymentId>` | Same as a subscription charge |
+| Licence payment recorded (`recordLicensePayment`) | SALE | `license-payment:<paymentId>` | Same as a subscription charge; tax the buyer deducted is Dr TAX_DEDUCTED beside the cash |
 | Credit-pool redemption (`redeemFromCreditPool`) | SALE | `pool-redemption:<consumptionId>` | Dr PLATFORM_REVENUE seller earnings; Cr seller EARNINGS_PAYABLE seller earnings |
 | Review completed, whatever its decision (`postMentorFee`) | MENTOR_FEE | `mentor-fee:<projectReviewId>` | Dr PLATFORM_REVENUE fee; Cr mentor EARNINGS_PAYABLE fee |
 | Payout recorded (`recordPayout`) | PAYOUT | `payout:<payoutId>` | Dr EARNINGS_PAYABLE amount; Cr GATEWAY_CLEARING amount |
+| Licence payment taken back (`reverseLicensePayment`) | ADJUSTMENT | `license-payment-reversed:<paymentId>` | The payment's posted entries with every direction flipped |
 
 `MENTOR_FEE_REVERSAL` and `PAYOUT_REVERSAL` exist in the `LedgerTransactionKind` enum; no code posts them yet.
 
@@ -224,19 +231,21 @@ and no screen, email or document mentions any. A CHECK refuses to turn it on bef
 address, GSTIN, state and service code are on record.
 
 `issueInvoice` (`src/lib/commerce/invoices.ts`) issues one document for a paid order, a subscription charge
-or a licence payment, inside the transaction that records the payment, so exactly once. It can also run for
-an order or contract before it is paid; the later payment is then attached to it.
+or a licence payment, inside the transaction that records the payment, so exactly once. It could also run
+before the payment, which is then attached to it, but nothing does that: a college that needs a paper first gets a
+proforma (below).
 
 | | Not registered | Registered |
 |---|---|---|
 | Kind and title | `INVOICE`, "Invoice" | `TAX_INVOICE`, "Tax invoice" |
 | Supplier | Legal name, address, CIN, email, phone, website | The same, with GSTIN and service code (SAC) |
-| Buyer | Name, and address where known | The same, with GSTIN where known, and state |
+| Buyer | Name, and address and purchase-order number where known | The same, with GSTIN where known, and state |
 | Tax | None | CGST and SGST within one state (odd paise to SGST), IGST between two (`gst.ts`) |
 
 A CHECK on `invoices` enforces the two columns. The supplier's details are copied from `PlatformSettings`
 to each document. They are set through the seed (`SEED_SELLER_*`, listed in `.env.example`) and are never
-in git: values kept in Notion (Elluminar / Legal, Tax & Compliance).
+in git: values kept in Notion (Elluminar / Legal, Tax & Compliance). Our bank account is printed on proformas only;
+staff enter it at `/admin/company`.
 
 **Numbers.** `nextInvoiceNumber` is the only source: `INV-2627-000001` is the first invoice of April 2026 to
 March 2027, and credit notes count separately as `CN-2627-000001`. The financial year is taken in Indian
@@ -246,13 +255,22 @@ ends, so numbers have no gaps. A number over 16 characters is refused.
 **Nothing is guessed.** The sale completes, no invoice is issued and Sentry is told when a supplier detail
 is missing, when a registered supplier does not know the buyer's state, or when the order was priced before
 the switch changed (its lines and the supplier would disagree about tax). Nothing issues these later, so
-set the supplier's details before the first sale. Checkout and subscribe accept a state or a GSTIN, but no
+set the supplier's details before the first sale. A contract payment is the exception: it is
+refused until its invoice can be issued. Checkout and subscribe accept a state or a GSTIN, but no
 screen asks for them yet, so GST cannot be switched on in practice until one does (issue #24).
 
-**Credit notes.** A refund of an invoiced item, or a lost dispute, issues one that copies the parties, states
+**Credit notes.** A refund of an invoiced item, a lost dispute or a contract payment taken back issues one that copies the parties, states
 and tax of the invoice it corrects and points at it (`correctsInvoiceId`). Razorpay can accept a refund and
 report later that it failed. The sale is then posted again and the credit note is marked void (`voidedAt`): it
 keeps its number and row, the document says that it is void, and a later refund issues a new one. A sale that was never invoiced gets none.
+
+**Proformas.** Before a college or company pays, staff issue a proforma from the contract's page
+(`/admin/licenses/[licenseId]`): a request for what is left to pay of the confirmed value, with a due date and our bank
+account. It is a row of its own table with its own numbers (`PRO-2627-000001`), posts nothing and is no sale. A
+trigger makes it final; a new version replaces it and the old one stays readable at `/proformas/[proformaId]`. It is
+refused, with the reasons, while a fact it needs is missing. One button emails it to the billing contact and another
+sends a reminder, each at most once a day. Why, and every special case:
+[ADR 0025](../decisions/0025-billing-a-college.md).
 
 **The document** is the page `/invoices/[invoiceId]`, which the reader prints or saves as a PDF. It renders
 only the stored row, which a trigger makes final, so there is no file to generate, store, retry or lose; the
@@ -594,11 +612,13 @@ or starts the project run, and posts the redemption so the seller earns what a r
 item with no price is refused, as at checkout.
 
 A licence activates in one of two ways. Staff confirm what the contract is worth
-(`confirmLicenseValue`), and `recordLicensePayment` activates it once the captured payments reach that
-value; a part payment does not. Or staff activate it early with a reason (`activateLicense`), which is
+(`confirmLicenseValue`), and `recordLicensePayment` activates it once the captured payments, with any income tax
+deducted from them, reach that value; a part payment does not. Or staff let it start early with a reason
+(`activateLicense`), which needs an open proforma whose due date is ahead. The reason is
 kept on the licence; the audit log is permanent, so it says only where the words are. Both need an approved organisation. A manual licence payment
-requires a reference, so a double submit is rejected by the unique index, and is refused on a CANCELLED
-or EXPIRED licence. Seats enrol into a programme cohort only when they sit on an active PROGRAM licence
+requires a reference, so a double submit is rejected by the unique index. A licence that is over and
+owes nothing, and an amount above what is left to pay, need staff to confirm that the money arrived. A free trial (`basis` TRIAL) takes none.
+When a payment is near its date or late, staff are told by the daily job; nothing stops by itself. Seats enrol into a programme cohort only when they sit on an active PROGRAM licence
 for that programme, and within the cohort's capacity, counted under its row lock (`bulkEnrollSeats`). The
 programme's items cannot change from the moment staff confirm the licence's value.
 

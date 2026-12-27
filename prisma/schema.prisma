@@ -178,6 +178,7 @@ model User {
   portfolioProfile  PortfolioProfile?
   discussionThreads DiscussionThread[]
   discussionPosts   DiscussionPost[]
+  paymentsReversed  Payment[]          @relation("PaymentReversedBy")
 
   @@index([role])
   @@map("users")
@@ -261,33 +262,37 @@ model TwoFactor {
 // belongs to an organization and with what role; there is no vendor organization table.
 
 model Organization {
-  id            String      @id @default(uuid(7)) @db.Uuid
-  type          OrgType     @default(CREATOR)
-  status        OrgStatus   @default(APPLIED)
+  id             String      @id @default(uuid(7)) @db.Uuid
+  type           OrgType     @default(CREATOR)
+  status         OrgStatus   @default(APPLIED)
   /// Storefront path /c/[slug].
-  slug          String      @unique
-  displayName   String      @map("display_name")
-  about         String?     @db.Text
-  logoAssetId   String?     @map("logo_asset_id") @db.Uuid
-  logoAsset     MediaAsset? @relation("OrganizationLogo", fields: [logoAssetId], references: [id], onDelete: SetNull)
-  bannerAssetId String?     @map("banner_asset_id") @db.Uuid
-  bannerAsset   MediaAsset? @relation("OrganizationBanner", fields: [bannerAssetId], references: [id], onDelete: SetNull)
-  accentColor   String?     @map("accent_color")
-  gstin         String?
+  slug           String      @unique
+  displayName    String      @map("display_name")
+  about          String?     @db.Text
+  logoAssetId    String?     @map("logo_asset_id") @db.Uuid
+  logoAsset      MediaAsset? @relation("OrganizationLogo", fields: [logoAssetId], references: [id], onDelete: SetNull)
+  bannerAssetId  String?     @map("banner_asset_id") @db.Uuid
+  bannerAsset    MediaAsset? @relation("OrganizationBanner", fields: [bannerAssetId], references: [id], onDelete: SetNull)
+  accentColor    String?     @map("accent_color")
+  gstin          String?
   /// GST state code (two digits) of the organization, used as the buyer state on contract invoices.
-  stateCode     String?     @map("state_code")
-  supportEmail  String?     @map("support_email")
+  stateCode      String?     @map("state_code")
+  supportEmail   String?     @map("support_email")
+  /// How a college or company is named and addressed on its documents, and where its bills go. Set by its owner or by staff.
+  legalName      String?     @map("legal_name")
+  billingAddress String?     @map("billing_address") @db.Text
+  billingEmail   String?     @map("billing_email")
   /// Per-organization override; null means the platform default in PlatformSettings.
-  commissionBps Int?        @map("commission_bps")
-  creatorPlan   CreatorPlan @default(STANDARD) @map("creator_plan")
+  commissionBps  Int?        @map("commission_bps")
+  creatorPlan    CreatorPlan @default(STANDARD) @map("creator_plan")
   /// The platform's own organization, at most one: its sales are platform revenue, never money owed to a seller.
-  isPlatform    Boolean     @default(false) @map("is_platform")
-  appliedAt     DateTime    @default(now()) @map("applied_at") @db.Timestamptz(3)
-  approvedById  String?     @map("approved_by_id") @db.Uuid
-  approvedBy    User?       @relation("OrganizationApprovedBy", fields: [approvedById], references: [id], onDelete: Restrict)
-  approvedAt    DateTime?   @map("approved_at") @db.Timestamptz(3)
-  createdAt     DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt     DateTime    @updatedAt @map("updated_at") @db.Timestamptz(3)
+  isPlatform     Boolean     @default(false) @map("is_platform")
+  appliedAt      DateTime    @default(now()) @map("applied_at") @db.Timestamptz(3)
+  approvedById   String?     @map("approved_by_id") @db.Uuid
+  approvedBy     User?       @relation("OrganizationApprovedBy", fields: [approvedById], references: [id], onDelete: Restrict)
+  approvedAt     DateTime?   @map("approved_at") @db.Timestamptz(3)
+  createdAt      DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime    @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   memberships          Membership[]
   invitations          Invitation[]
@@ -315,6 +320,7 @@ model Organization {
   programCohorts       ProgramCohort[]
   programEnrollments   ProgramEnrollment[]
   orgLicenses          OrgLicense[]
+  proformas            Proforma[]
   licenseScopeItems    LicenseScopeItem[]
   licenseSeats         LicenseSeat[]
   licenseConsumptions  LicenseConsumption[]
@@ -1880,10 +1886,19 @@ model Payment {
   providerPaymentRef String?             @map("provider_payment_ref")
   method             PaymentMethod?
   amountMinor        BigInt              @map("amount_minor")
+  /// Income tax a college or company kept back from this payment and pays to the government for us (TDS). It settles the
+  /// contract and is on the invoice, but it is not money received: amountMinor is. Contract payments only (SQL CHECK).
+  taxDeductedMinor   BigInt              @default(0) @map("tax_deducted_minor")
   currency           String              @default("INR")
   status             PaymentStatus       @default(CREATED)
   failureCode        String?             @map("failure_code")
   failureMessage     String?             @map("failure_message")
+  /// When, by whom and why staff took back a contract payment they had recorded by mistake. All three exactly when the
+  /// status is REVERSED (SQL CHECK).
+  reversedAt         DateTime?           @map("reversed_at") @db.Timestamptz(3)
+  reversedById       String?             @map("reversed_by_id") @db.Uuid
+  reversedBy         User?               @relation("PaymentReversedBy", fields: [reversedById], references: [id], onDelete: Restrict)
+  reversalReason     String?             @map("reversal_reason")
   capturedAt         DateTime?           @map("captured_at") @db.Timestamptz(3)
   createdAt          DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt          DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
@@ -1900,6 +1915,7 @@ model Payment {
   @@index([subscriptionId])
   @@index([orgLicenseId])
   @@index([status, createdAt])
+  @@index([reversedById])
   @@map("payments")
 }
 
@@ -1920,6 +1936,8 @@ enum PaymentStatus {
   FAILED
   REFUNDED
   PARTIALLY_REFUNDED
+  /// Recorded by mistake and taken back: no money moved for it.
+  REVERSED
 }
 
 /// Refund lifecycle: request → decision → provider processing. At most one live refund per order item, and the live
@@ -2255,9 +2273,12 @@ model Invoice {
   payment                Payment?        @relation(fields: [paymentId], references: [id], onDelete: Restrict)
   refundId               String?         @map("refund_id") @db.Uuid
   refund                 Refund?         @relation(fields: [refundId], references: [id], onDelete: Restrict)
-  /// The lost dispute a credit note answers. A credit note answers either a refund or a dispute — SQL CHECK.
+  /// The lost dispute a credit note answers. A credit note answers one of a refund, a dispute or a
+  /// reversal — SQL CHECK.
   disputeId              String?         @map("dispute_id") @db.Uuid
   dispute                PaymentDispute? @relation(fields: [disputeId], references: [id], onDelete: Restrict)
+  /// A credit note for a payment that staff had recorded by mistake.
+  isReversal             Boolean         @default(false) @map("is_reversal")
   /// The invoice a credit note corrects.
   correctsInvoiceId      String?         @map("corrects_invoice_id") @db.Uuid
   correctsInvoice        Invoice?        @relation("InvoiceCorrections", fields: [correctsInvoiceId], references: [id], onDelete: Restrict)
@@ -2277,6 +2298,7 @@ model Invoice {
   buyerName              String          @map("buyer_name")
   buyerAddress           String?         @map("buyer_address") @db.Text
   buyerGstin             String?         @map("buyer_gstin")
+  purchaseOrderRef       String?         @map("purchase_order_ref")
   placeOfSupplyStateCode String?         @map("place_of_supply_state_code")
   sacCode                String?         @map("sac_code")
   taxableMinor           BigInt          @map("taxable_minor")
@@ -2297,6 +2319,7 @@ model Invoice {
   @@unique([orderId], map: "invoices_one_per_order_key", where: raw("order_id IS NOT NULL AND (kind = 'INVOICE' OR kind = 'TAX_INVOICE')"))
   @@unique([refundId], map: "invoices_credit_per_refund_key", where: raw("kind = 'CREDIT_NOTE'"))
   @@unique([disputeId], map: "invoices_credit_per_dispute_key", where: raw("dispute_id IS NOT NULL"))
+  @@unique([paymentId], map: "invoices_credit_per_reversal_key", where: raw("is_reversal"))
   @@index([paymentId])
   @@index([orderId])
   @@index([subscriptionId])
@@ -2344,6 +2367,55 @@ model InvoiceSeries {
   @@map("invoice_series")
 }
 
+/// A numbered request for payment of a contract, before it is paid. Not an invoice: it has its own numbers, posts nothing
+/// to the ledger and is no sale. Final once issued (trigger); a correction is a new version that replaces it.
+model Proforma {
+  id                String       @id @default(uuid(7)) @db.Uuid
+  organizationId    String       @map("organization_id") @db.Uuid
+  organization      Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  orgLicenseId      String       @map("org_license_id") @db.Uuid
+  orgLicense        OrgLicense   @relation(fields: [organizationId, orgLicenseId], references: [organizationId, id], onDelete: Restrict)
+  /// The version this one replaces.
+  replacesId        String?      @unique @map("replaces_id") @db.Uuid
+  replaces          Proforma?    @relation("ProformaVersions", fields: [replacesId], references: [id], onDelete: Restrict)
+  replacedBy        Proforma?    @relation("ProformaVersions")
+  number            String       @unique
+  issuedAt          DateTime     @map("issued_at") @db.Timestamptz(3)
+  dueAt             DateTime     @map("due_at") @db.Timestamptz(3)
+  currency          String       @default("INR")
+  sellerLegalName   String       @map("seller_legal_name")
+  sellerAddress     String       @map("seller_address") @db.Text
+  sellerCin         String       @map("seller_cin")
+  sellerEmail       String       @map("seller_email")
+  sellerPhone       String       @map("seller_phone")
+  sellerWebsite     String       @map("seller_website")
+  /// Null when the supplier is not registered for GST.
+  sellerGstin       String?      @map("seller_gstin")
+  bankAccountName   String       @map("bank_account_name")
+  bankName          String       @map("bank_name")
+  bankAccountNumber String       @map("bank_account_number")
+  bankIfsc          String       @map("bank_ifsc")
+  buyerName         String       @map("buyer_name")
+  buyerAddress      String       @map("buyer_address") @db.Text
+  buyerGstin        String?      @map("buyer_gstin")
+  purchaseOrderRef  String?      @map("purchase_order_ref")
+  description       String
+  /// The GST inside the total, and its rate. Both 0 without a supplier GSTIN (SQL CHECK).
+  taxRateBps        Int          @default(0) @map("tax_rate_bps")
+  taxMinor          BigInt       @default(0) @map("tax_minor")
+  totalMinor        BigInt       @map("total_minor")
+  /// Set once: cancelled, or replaced by a new version.
+  cancelledAt       DateTime?    @map("cancelled_at") @db.Timestamptz(3)
+  /// The last time it, or a reminder of it, was emailed to the billing contact.
+  sentAt            DateTime?    @map("sent_at") @db.Timestamptz(3)
+  remindedAt        DateTime?    @map("reminded_at") @db.Timestamptz(3)
+  createdAt         DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@unique([orgLicenseId], map: "proformas_one_open_per_license_key", where: raw("cancelled_at IS NULL"))
+  @@index([organizationId, orgLicenseId])
+  @@map("proformas")
+}
+
 //////////////////////////////////////////////////////////////// LEDGER (double-entry) ////////////////////////////////////////////////////////////////
 // Every money movement is one LedgerTransaction whose entries balance (Σ debit = Σ credit, same currency),
 // checked at COMMIT by a deferred constraint trigger. Transactions and entries are immutable: a correction
@@ -2385,7 +2457,8 @@ enum LedgerOwnerKind {
   USER
 }
 
-/// Chart of accounts. PLATFORM owns GATEWAY_CLEARING, PLATFORM_REVENUE, TAX_PAYABLE and REFUNDS_PAYABLE;
+/// Chart of accounts. PLATFORM owns GATEWAY_CLEARING, PLATFORM_REVENUE, TAX_PAYABLE, REFUNDS_PAYABLE
+/// and TAX_DEDUCTED (income tax buyers kept back for us, until it is credited);
 /// ORGANIZATION and MENTOR own EARNINGS_PAYABLE; USER owns CREDIT.
 enum LedgerAccountKind {
   GATEWAY_CLEARING
@@ -2394,6 +2467,7 @@ enum LedgerAccountKind {
   REFUNDS_PAYABLE
   EARNINGS_PAYABLE
   CREDIT
+  TAX_DEDUCTED
 }
 
 model LedgerTransaction {
@@ -2609,8 +2683,10 @@ model OrgLicense {
   organizationId           String        @map("organization_id") @db.Uuid
   organization             Organization  @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   kind                     LicenseKind
+  /// A TRIAL is free: no value, no proforma, no payment. It never turns into a PAID one; a sale is a new licence.
+  basis                    LicenseBasis  @default(PAID)
   programId                String?       @map("program_id") @db.Uuid
-  program                  Program?      @relation(fields: [programId], references: [id], onDelete: Restrict)
+  program                  Program?      @relation(fields: [organizationId, programId], references: [organizationId, id], onDelete: Restrict)
   seats                    Int
   startsAt                 DateTime      @map("starts_at") @db.Timestamptz(3)
   endsAt                   DateTime      @map("ends_at") @db.Timestamptz(3)
@@ -2622,7 +2698,9 @@ model OrgLicense {
   /// What staff allow a credit pool to spend on top of captured payments.
   creditAllowanceMinor     BigInt        @default(0) @map("credit_allowance_minor")
   activatedAt              DateTime?     @map("activated_at") @db.Timestamptz(3)
-  /// Why staff activated the licence before it was paid.
+  /// The buyer's own purchase-order number, printed on its documents.
+  purchaseOrderRef         String?       @map("purchase_order_ref")
+  /// Why staff activated the licence before it was paid. Set on a contract that started early, and only on those.
   activationOverrideReason String?       @map("activation_override_reason")
   currency                 String        @default("INR")
   scopeAll                 Boolean       @default(false) @map("scope_all")
@@ -2638,10 +2716,18 @@ model OrgLicense {
   enrollmentGrants EnrollmentGrant[]
   projectInstances ProjectInstance[]
   invoices         Invoice[]
+  proformas        Proforma[]
 
   @@unique([organizationId, id])
+  @@unique([organizationId], map: "org_licenses_one_running_trial_key", where: raw("basis = 'TRIAL' AND status = 'ACTIVE'"))
   @@index([organizationId, status])
+  @@index([organizationId, programId])
   @@map("org_licenses")
+}
+
+enum LicenseBasis {
+  PAID
+  TRIAL
 }
 
 enum LicenseKind {
@@ -3401,30 +3487,40 @@ model FeatureFlag {
 /// Business settings editable without a deploy. Exactly one row (id = 1) — SQL CHECK. Values are seeded,
 /// and the commercial ones are kept in Notion (Elluminar / Business Model & Pricing).
 model PlatformSettings {
-  id                      Int      @id @default(1)
-  gstRateBps              Int      @map("gst_rate_bps")
-  defaultCommissionBps    Int      @map("default_commission_bps")
-  proCommissionBps        Int      @map("pro_commission_bps")
-  pricesIncludeTax        Boolean  @default(true) @map("prices_include_tax")
-  defaultRefundWindowDays Int      @map("default_refund_window_days")
-  refundConsumptionCapBps Int      @map("refund_consumption_cap_bps")
+  id                      Int       @id @default(1)
+  gstRateBps              Int       @map("gst_rate_bps")
+  defaultCommissionBps    Int       @map("default_commission_bps")
+  proCommissionBps        Int       @map("pro_commission_bps")
+  pricesIncludeTax        Boolean   @default(true) @map("prices_include_tax")
+  defaultRefundWindowDays Int       @map("default_refund_window_days")
+  refundConsumptionCapBps Int       @map("refund_consumption_cap_bps")
   /// Whether the platform is registered for GST: the one switch for every tax rule. While false, no tax is computed,
   /// posted or shown, whatever gstRateBps says. True needs the four GST fields below (SQL CHECK).
-  gstRegistered           Boolean  @default(false) @map("gst_registered")
+  gstRegistered           Boolean   @default(false) @map("gst_registered")
   /// The platform's own details, printed as the supplier. No invoice is issued while one of these six is null.
-  sellerLegalName         String?  @map("seller_legal_name")
-  sellerAddress           String?  @map("seller_address") @db.Text
-  sellerCin               String?  @map("seller_cin")
-  sellerEmail             String?  @map("seller_email")
-  sellerPhone             String?  @map("seller_phone")
-  sellerWebsite           String?  @map("seller_website")
-  sellerGstin             String?  @map("seller_gstin")
-  sellerStateCode         String?  @map("seller_state_code")
+  sellerLegalName         String?   @map("seller_legal_name")
+  sellerAddress           String?   @map("seller_address") @db.Text
+  sellerCin               String?   @map("seller_cin")
+  sellerEmail             String?   @map("seller_email")
+  sellerPhone             String?   @map("seller_phone")
+  sellerWebsite           String?   @map("seller_website")
+  sellerGstin             String?   @map("seller_gstin")
+  sellerStateCode         String?   @map("seller_state_code")
   /// Service accounting code printed on a tax invoice.
-  sellerSacCode           String?  @map("seller_sac_code")
+  sellerSacCode           String?   @map("seller_sac_code")
+  /// The account a college or company pays into, printed on a proforma. All or none (SQL CHECK); set by staff in the app.
+  bankAccountName         String?   @map("bank_account_name")
+  bankName                String?   @map("bank_name")
+  bankAccountNumber       String?   @map("bank_account_number")
+  bankIfsc                String?   @map("bank_ifsc")
+  /// When the account was entered or changed. No proforma is issued or sent for a day after it.
+  bankChangedAt           DateTime? @map("bank_changed_at") @db.Timestamptz(3)
+  /// The most students and days staff can give a free trial, so that a typing error stays cheap.
+  trialMaxStudents        Int       @default(30) @map("trial_max_students")
+  trialMaxDays            Int       @default(60) @map("trial_max_days")
   /// Yearly turnover at which GST registration becomes due. The default is the public legal figure, Rs 20 lakh.
-  gstTurnoverLimitMinor   BigInt   @default(200000000) @map("gst_turnover_limit_minor")
-  updatedAt               DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  gstTurnoverLimitMinor   BigInt    @default(200000000) @map("gst_turnover_limit_minor")
+  updatedAt               DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   @@map("platform_settings")
 }

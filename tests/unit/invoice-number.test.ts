@@ -24,6 +24,8 @@ describe("document numbers", () => {
   it("name the series, the financial year and the place in it", () => {
     expect(formatInvoiceNumber("INV", 2026, 1)).toBe("INV-2627-000001");
     expect(formatInvoiceNumber("CN", 2026, 42)).toBe("CN-2627-000042");
+    // Never to be taken for an invoice.
+    expect(formatInvoiceNumber("PRO", 2026, 1)).toBe("PRO-2627-000001");
     expect(formatInvoiceNumber("INV", 2099, 1)).toBe("INV-9900-000001");
   });
 

@@ -47,6 +47,8 @@ export async function issueInvoice(
       gstin: string | null;
       stateCode: string | null;
     };
+    /** The buyer's own purchase-order number. */
+    purchaseOrderRef?: string | null;
     lines: InvoiceLineInput[];
   },
 ): Promise<InvoiceOutcome> {
@@ -103,6 +105,7 @@ export async function issueInvoice(
       buyerAddress: input.buyer.address,
       // A tax number belongs on a tax document only.
       buyerGstin: gst ? input.buyer.gstin : null,
+      purchaseOrderRef: input.purchaseOrderRef,
       placeOfSupplyStateCode,
       ...invoiceTotals(amounts),
       lines: { create: amounts.lines },
@@ -122,7 +125,8 @@ export async function issueCreditNote(
     /** Finds the invoice it corrects. */
     original: { orderId: string } | { paymentId: string };
     paymentId: string;
-    cause: { refundId: string } | { disputeId: string };
+    /** `isReversal`: staff took back a payment they had recorded by mistake. */
+    cause: { refundId: string } | { disputeId: string } | { isReversal: true };
     currency: string;
     /** Left out, it credits every line of the invoice. */
     lines?: InvoiceLineInput[];
@@ -166,6 +170,7 @@ export async function issueCreditNote(
       buyerName: original.buyerName,
       buyerAddress: original.buyerAddress,
       buyerGstin: original.buyerGstin,
+      purchaseOrderRef: original.purchaseOrderRef,
       placeOfSupplyStateCode,
       ...invoiceTotals(amounts),
       lines: { create: amounts.lines },

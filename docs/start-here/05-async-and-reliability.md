@@ -90,7 +90,9 @@ addresses behind audit rows older than 90 days and outbox email whose time passe
 licence renewals into the audit log and expires each licence past its end in its own transaction,
 together with the access and unfinished project runs it paid for. It reminds staff, daily, of each dispute
 whose reply is due within three days (`remindAboutDisputes`). It tells staff, weekly, when
-the year's sales near the GST registration limit (`src/lib/commerce/turnover.ts`). It looks for projects in progress
+the year's sales near the GST registration limit (`src/lib/commerce/turnover.ts`), and in one notice about all contracts, weekly
+when a payment is due within 7 days and daily when one is late (`src/lib/enterprise/contract-payments.ts`). Students and administrators of a free trial
+are told in the app before it ends (`src/lib/enterprise/trials.ts`). It looks for projects in progress
 without a mentor (`src/lib/learning/vacancy-reminders.ts`): staff get one in-app reminder a day, and a
 learner who paid is told once when the refund option opens after 7 days. It looks at due dates
 (`src/lib/learning/due-date-reminders.ts`), see "Due dates" below. It issues the credential of any

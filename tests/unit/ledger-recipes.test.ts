@@ -199,3 +199,29 @@ describe("a sale without GST", () => {
     }
   });
 });
+
+describe("a contract payment with income tax deducted", () => {
+  it("books the tax apart from the cash, and the whole sum as sold", () => {
+    const lines = platformChargeRecipe({
+      amountMinor: 90_000n,
+      taxDeductedMinor: 10_000n,
+      gstRateBps: 0,
+    });
+    expectBalanced(lines);
+    expect(lines.map((l) => [l.account.kind, l.direction, l.amountMinor])).toEqual([
+      ["GATEWAY_CLEARING", "DEBIT", 90_000n],
+      ["TAX_DEDUCTED", "DEBIT", 10_000n],
+      ["PLATFORM_REVENUE", "CREDIT", 100_000n],
+    ]);
+  });
+
+  it("takes any GST from the whole sum, not from what reached the bank", () => {
+    const lines = platformChargeRecipe({
+      amountMinor: 108_000n,
+      taxDeductedMinor: 10_000n,
+      gstRateBps: 1800,
+    });
+    expectBalanced(lines);
+    expect(lines.find((l) => l.account.kind === "TAX_PAYABLE")?.amountMinor).toBe(18_000n);
+  });
+});

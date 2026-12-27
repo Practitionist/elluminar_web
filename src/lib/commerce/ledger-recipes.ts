@@ -4,14 +4,20 @@ import { taxFromInclusive } from "@/lib/money";
  * Double-entry posting recipes. Pure: each returns the entries of one ledger transaction, and the
  * database rejects at commit any transaction whose debits and credits differ.
  *
- * GATEWAY_CLEARING is the platform's cash-side asset (debit-normal). TAX_PAYABLE, PLATFORM_REVENUE
+ * GATEWAY_CLEARING is the platform's cash-side asset, and TAX_DEDUCTED the income tax that buyers kept
+ * back and paid to the government for us (both debit-normal). TAX_PAYABLE, PLATFORM_REVENUE
  * and every EARNINGS_PAYABLE are credit-normal: their balance is Σ credit − Σ debit.
  */
 
 export type LedgerAccountRef =
   | {
       owner: "PLATFORM";
-      kind: "GATEWAY_CLEARING" | "PLATFORM_REVENUE" | "TAX_PAYABLE" | "REFUNDS_PAYABLE";
+      kind:
+        | "GATEWAY_CLEARING"
+        | "PLATFORM_REVENUE"
+        | "TAX_PAYABLE"
+        | "REFUNDS_PAYABLE"
+        | "TAX_DEDUCTED";
     }
   | { owner: "ORGANIZATION"; organizationId: string; kind: "EARNINGS_PAYABLE" }
   | { owner: "MENTOR"; mentorProfileId: string; kind: "EARNINGS_PAYABLE" }
@@ -33,6 +39,7 @@ export const ledgerKeys = {
   payout: (payoutId: string) => `payout:${payoutId}`,
   subscriptionSale: (paymentId: string) => `subscription-sale:${paymentId}`,
   licensePayment: (paymentId: string) => `license-payment:${paymentId}`,
+  licensePaymentReversed: (paymentId: string) => `license-payment-reversed:${paymentId}`,
   poolRedemption: (consumptionId: string) => `pool-redemption:${consumptionId}`,
 };
 
@@ -153,14 +160,23 @@ export function refundRecipe(item: SaleSnapshot): LedgerLine[] {
   return reverseLines(saleRecipe(item));
 }
 
-/** A platform-revenue charge with GST inside the amount: subscription charges and licence payments. */
+/**
+ * A platform-revenue charge with GST inside the amount: subscription charges and licence payments. Income tax
+ * that the buyer deducted is part of what was sold, but it never enters the cash account.
+ */
 export function platformChargeRecipe(input: {
   amountMinor: bigint;
+  taxDeductedMinor?: bigint;
   gstRateBps: number;
 }): LedgerLine[] {
-  const { taxableMinor, taxMinor } = taxFromInclusive(input.amountMinor, input.gstRateBps);
+  const taxDeductedMinor = input.taxDeductedMinor ?? 0n;
+  const { taxableMinor, taxMinor } = taxFromInclusive(
+    input.amountMinor + taxDeductedMinor,
+    input.gstRateBps,
+  );
   return finalizeLines([
     { account: platform("GATEWAY_CLEARING"), direction: "DEBIT", amountMinor: input.amountMinor },
+    { account: platform("TAX_DEDUCTED"), direction: "DEBIT", amountMinor: taxDeductedMinor },
     { account: platform("TAX_PAYABLE"), direction: "CREDIT", amountMinor: taxMinor },
     { account: platform("PLATFORM_REVENUE"), direction: "CREDIT", amountMinor: taxableMinor },
   ]);

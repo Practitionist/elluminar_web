@@ -2,18 +2,29 @@
 
 import { revalidatePath } from "next/cache";
 
+import { isPlatformAdmin } from "@/lib/auth/roles";
 import { writeAudit } from "@/lib/audit";
 import { LISTED_WHERE } from "@/lib/catalog-visibility";
 import { amountInputToMinor } from "@/lib/commerce/amounts";
+import {
+  buyerFrom,
+  contractDescription,
+  STATE_NEEDED_MESSAGE,
+} from "@/lib/commerce/billing-details";
+import { reverseContractPayment } from "@/lib/commerce/contract-reversal";
+import type { InvoiceBlock } from "@/lib/commerce/gst";
 import { chargeLine, issueInvoice } from "@/lib/commerce/invoices";
 import { db } from "@/lib/db";
 import { postLedgerTransaction } from "@/lib/commerce/ledger";
 import { ledgerKeys, platformChargeRecipe } from "@/lib/commerce/ledger-recipes";
 import { getGstRateBps } from "@/lib/commerce/pricing";
+import { lockContract } from "@/lib/commerce/proformas";
 import { activateLicenseIfPaid } from "@/lib/enterprise/license-funding";
+import { startedEarly, takesMoney } from "@/lib/enterprise/contract-state";
 import { endLicensedAccess } from "@/lib/enterprise/licensed-access";
 import { activateSeatsOnLicense } from "@/lib/enterprise/roster";
 import { formatIstDate } from "@/lib/ist";
+import { formatMoney } from "@/lib/money";
 import { isUniqueViolationOn } from "@/lib/prisma-error";
 import { ActionError, adminActionClient, orgActionClient } from "@/lib/safe-action";
 import {
@@ -22,6 +33,7 @@ import {
   createLicenseSchema,
   licenseIdInput,
   recordLicensePaymentSchema,
+  reversePaymentSchema,
   setCreditAllowanceSchema,
 } from "@/lib/validation/enterprise";
 
@@ -29,6 +41,19 @@ const orgAdminClient = orgActionClient(["OWNER", "ADMIN"], { requireApproved: tr
 
 /** Only an approved organization's licence can become active, whoever activates it. */
 const APPROVED_ORG = { organization: { status: "APPROVED" as const } };
+
+/** Money that arrives is recorded also for a college that is switched off. Only `APPROVED_ORG` starts anything. */
+const PAYING_ORG = {
+  basis: "PAID" as const,
+  organization: { status: { in: ["APPROVED" as const, "SUSPENDED" as const, "CLOSED" as const] } },
+};
+
+/** Why a payment has no invoice, for staff who can put it right and record it again. */
+const NO_INVOICE: Record<InvoiceBlock, string> = {
+  "supplier-unknown": "Our company details for invoices are not set yet, so this payment would have no invoice.",
+  "place-of-supply-unknown": STATE_NEEDED_MESSAGE,
+  "tax-setting-changed": "Our GST setting changed just now. Record the payment again.",
+};
 
 /** People who accepted before the licence was active get their seats now. Best effort: `/learn` retries. */
 async function activateWaitingSeats(licenseId: string) {
@@ -46,6 +71,10 @@ const ACTIVATED = { field: "status", before: "DRAFT", after: "ACTIVE" };
  */
 const REASON_IN_NOTES = { field: "reason", after: "IN_LICENSE_NOTES" };
 const REASON_IN_OVERRIDE = { field: "reason", after: "IN_ACTIVATION_OVERRIDE_REASON" };
+
+/** Members act as themselves; platform staff may act without belonging to the organization. */
+const actorKindOf = (ctx: { membership: unknown }) =>
+  ctx.membership ? ("USER" as const) : ("ADMIN" as const);
 
 /** Ending a licence or booking its payment takes more round trips than Prisma's 5 s default allows. */
 const LICENSE_TX_OPTIONS = { timeout: 15_000, maxWait: 5_000 };
@@ -127,6 +156,11 @@ export const createLicense = orgAdminClient
     return { licenseId: license.id };
   });
 
+/**
+ * Ends a contract at once, by the organization or by platform staff: nobody new can start, and what it paid for
+ * ends (`endLicensedAccess`). An unpaid proforma is withdrawn with it, unless students had
+ * started before the payment: that debt stays, and only platform staff can cancel such a contract.
+ */
 export const cancelLicense = orgAdminClient
   .inputSchema(licenseIdInput)
   .action(async ({ parsedInput, ctx }) => {
@@ -142,9 +176,23 @@ export const cancelLicense = orgAdminClient
       if (cancelled.count !== 1) {
         throw new ActionError("License not found, or already cancelled or expired.");
       }
+      const contract = await lockContract(tx, parsedInput.licenseId);
+      const debt = startedEarly(contract) && contract.owedMinor > 0n;
+      if (debt && !isPlatformAdmin(ctx.session.user.role)) {
+        throw new ActionError(
+          "People started on this contract before it was paid, so only we can cancel it. Please contact us.",
+        );
+      }
+      // What was used before it was paid is still owed, so its proforma stays open and staff keep hearing of it.
+      if (!debt && contract.owedMinor > 0n) {
+        await tx.proforma.updateMany({
+          where: { orgLicenseId: parsedInput.licenseId, cancelledAt: null },
+          data: { cancelledAt: new Date() },
+        });
+      }
       await writeAudit(tx, {
         actorUserId: ctx.session.user.id,
-        actorKind: "USER",
+        actorKind: actorKindOf(ctx),
         organizationId: ctx.tenant.id,
         action: "license.cancelled",
         entityType: "OrgLicense",
@@ -154,10 +202,15 @@ export const cancelLicense = orgAdminClient
       await endLicensedAccess(tx, { orgLicenseId: parsedInput.licenseId }, "LICENSE_ENDED");
     }, LICENSE_TX_OPTIONS);
     revalidatePath(`/org/${ctx.tenant.slug}/licenses`);
+    revalidatePath("/admin/licenses", "layout");
     return { ok: true };
   });
 
-/** Platform admin: record a contract payment. A DRAFT licence activates once the confirmed value is paid. */
+/**
+ * Platform admin: record a contract payment and issue its invoice. A DRAFT licence activates once the confirmed
+ * value is settled. Income tax that the buyer deducted (TDS) settles the contract and is on the invoice, but is
+ * kept apart from the money received.
+ */
 export const recordLicensePayment = adminActionClient
   .inputSchema(recordLicensePaymentSchema)
   .action(async ({ parsedInput, ctx }) => {
@@ -168,6 +221,8 @@ export const recordLicensePayment = adminActionClient
     if (!license) throw new ActionError("License not found.");
 
     const amountMinor = amountInputToMinor(parsedInput.amountRupees);
+    const taxDeductedMinor = amountInputToMinor(parsedInput.taxDeductedRupees);
+    const settledNow = amountMinor + taxDeductedMinor;
     // The bank reference is the idempotency key: Payment is unique on
     // (provider, providerPaymentRef), so a double submit is rejected instead of
     // booking the contract revenue twice.
@@ -176,19 +231,20 @@ export const recordLicensePayment = adminActionClient
 
     const activated = await db.$transaction(async (tx) => {
       // First statement on purpose: it takes the licence's row lock, so a
-      // cancellation racing this payment waits for it, and a licence already
-      // cancelled or expired takes no money.
+      // cancellation racing this payment waits for it.
       const open = await tx.orgLicense.updateMany({
-        where: { id: license.id, status: { in: ["DRAFT", "ACTIVE"] }, ...APPROVED_ORG },
+        where: { id: license.id, ...PAYING_ORG },
         data: { updatedAt: new Date() },
       });
       if (open.count !== 1) {
         throw new ActionError(
-          license.organization.status === "APPROVED"
-            ? "This license is cancelled or expired; it can't take a payment."
+          license.basis === "TRIAL"
+            ? "A free trial takes no payment. Make a contract for what they buy."
             : "Approve the organisation first; its license can't take a payment.",
         );
       }
+      // Read again under the lock: the value, the billing details or another payment may have changed.
+      const contract = await lockContract(tx, license.id);
       const payment = await tx.payment
         .create({
           data: {
@@ -196,6 +252,7 @@ export const recordLicensePayment = adminActionClient
             provider: "MANUAL",
             providerPaymentRef: ref,
             amountMinor,
+            taxDeductedMinor,
             currency: license.currency,
             status: "CAPTURED",
             capturedAt: new Date(),
@@ -207,34 +264,42 @@ export const recordLicensePayment = adminActionClient
           }
           throw err;
         });
+      // After the row, so that a transfer recorded twice is called that. Throwing takes the row back.
+      const over = !takesMoney(contract);
+      if (over && !parsedInput.acceptExcess) {
+        throw new ActionError(
+          "This contract is over and nothing is owed on it, so it takes no payment by itself. If the money really arrived, tick the box and record it again.",
+        );
+      }
+      if (
+        contract.confirmedValueMinor !== null &&
+        settledNow > contract.owedMinor &&
+        !parsedInput.acceptExcess
+      ) {
+        throw new ActionError(
+          `This is more than the ${formatMoney(contract.owedMinor, license.currency)} left to pay on this contract. Check the amount. If that much really arrived, tick the box and record it again.`,
+        );
+      }
       // Contract money is platform revenue with any GST inside it, as every price is.
       await postLedgerTransaction(tx, {
         kind: "SALE",
         idempotencyKey: ledgerKeys.licensePayment(payment.id),
         currency: license.currency,
-        lines: platformChargeRecipe({ amountMinor, gstRateBps }),
+        lines: platformChargeRecipe({ amountMinor, taxDeductedMinor, gstRateBps }),
         paymentId: payment.id,
         createdById: ctx.session.user.id,
         memo: `Organisation contract: ${license.organization.displayName} (${license.kind})`,
       });
-      await issueInvoice(tx, {
+      const invoice = await issueInvoice(tx, {
         target: { orgLicenseId: license.id },
         paymentId: payment.id,
         currency: license.currency,
-        buyer: {
-          name: license.organization.displayName,
-          address: null,
-          gstin: license.organization.gstin,
-          stateCode: license.organization.stateCode ?? license.organization.gstin?.slice(0, 2) ?? null,
-        },
-        lines: [
-          chargeLine(
-            `Organisation licence (${license.kind.toLowerCase().replace("_", " ")})`,
-            amountMinor,
-            gstRateBps,
-          ),
-        ],
+        buyer: buyerFrom(contract.organization),
+        purchaseOrderRef: contract.purchaseOrderRef,
+        lines: [chargeLine(contractDescription(contract), settledNow, gstRateBps)],
       });
+      // Nothing issues it later, so a payment without its invoice is not booked at all.
+      if ("blocked" in invoice) throw new ActionError(NO_INVOICE[invoice.blocked]);
       const becameActive = await activateLicenseIfPaid(tx, license.id);
       await writeAudit(tx, {
         actorUserId: ctx.session.user.id,
@@ -245,6 +310,9 @@ export const recordLicensePayment = adminActionClient
         entityId: license.id,
         changes: [
           { field: "amountMinor", after: amountMinor.toString() },
+          ...(taxDeductedMinor > 0n
+            ? [{ field: "taxDeductedMinor", after: taxDeductedMinor.toString() }]
+            : []),
           { field: "paymentId", after: payment.id },
           ...(becameActive ? [ACTIVATED] : []),
         ],
@@ -253,8 +321,41 @@ export const recordLicensePayment = adminActionClient
     }, LICENSE_TX_OPTIONS);
     if (activated) await activateWaitingSeats(license.id);
 
-    revalidatePath("/admin/licenses");
+    revalidatePath("/admin/licenses", "layout");
     return { ok: true, activated };
+  });
+
+/**
+ * Platform admin: take back a payment recorded by mistake (a wrong amount or contract, or money that never came).
+ * The row stays, marked and with the reason; the books and the invoice are reversed, and the contract stands as if it
+ * had not been paid. Its bank reference can be used again.
+ */
+export const reverseLicensePayment = adminActionClient
+  .inputSchema(reversePaymentSchema)
+  .action(async ({ parsedInput, ctx }) => {
+    const { outcome } = await db.$transaction(async (tx) => {
+      const reversed = await reverseContractPayment(tx, {
+        ...parsedInput,
+        staffUserId: ctx.session.user.id,
+      });
+      await writeAudit(tx, {
+        actorUserId: ctx.session.user.id,
+        actorKind: "ADMIN",
+        organizationId: reversed.organizationId,
+        action: "license.payment.reversed",
+        entityType: "OrgLicense",
+        entityId: reversed.licenseId,
+        changes: [
+          { field: "paymentId", after: parsedInput.paymentId },
+          { field: "amountMinor", before: reversed.amountMinor.toString() },
+          { field: "contract", after: reversed.outcome },
+          { field: "reason", after: "IN_REVERSAL_REASON" },
+        ],
+      });
+      return reversed;
+    }, LICENSE_TX_OPTIONS);
+    revalidatePath("/admin/licenses", "layout");
+    return { outcome };
   });
 
 /**
@@ -276,6 +377,11 @@ export const confirmLicenseValue = adminActionClient
         data: { confirmedValueMinor },
       });
       if (!before || count !== 1) throw new ActionError("License not found or no longer a draft.");
+      if ((await lockContract(tx, before.id)).openProforma) {
+        throw new ActionError(
+          "The organisation already has a proforma for the old value. Withdraw it first, then confirm the new value and issue another.",
+        );
+      }
       const becameActive = await activateLicenseIfPaid(tx, before.id);
       await writeAudit(tx, {
         actorUserId: ctx.session.user.id,
@@ -296,7 +402,7 @@ export const confirmLicenseValue = adminActionClient
       return becameActive;
     });
     if (activated) await activateWaitingSeats(parsedInput.licenseId);
-    revalidatePath("/admin/licenses");
+    revalidatePath("/admin/licenses", "layout");
     return { ok: true, activated };
   });
 
@@ -348,15 +454,26 @@ export const setLicenseCreditAllowance = adminActionClient
         ],
       });
     });
-    revalidatePath("/admin/licenses");
+    revalidatePath("/admin/licenses", "layout");
     return { ok: true };
   });
 
-/** Platform admin: activate before the contract is paid (a pilot), with a recorded reason. */
+/**
+ * Platform admin: let the students start before the contract is paid, with a recorded reason. The payment is then
+ * due on the date of the open proforma, so there is always a value, a document and a date to hold the buyer to.
+ */
 export const activateLicense = adminActionClient
   .inputSchema(activateLicenseSchema)
   .action(async ({ parsedInput, ctx }) => {
     await db.$transaction(async (tx) => {
+      const { openProforma } = await lockContract(tx, parsedInput.licenseId);
+      if (!openProforma || openProforma.dueAt < new Date()) {
+        throw new ActionError(
+          openProforma
+            ? "The due date of its proforma has passed. Issue a new version with a later date first."
+            : "Issue a proforma first: its due date says when this contract must be paid.",
+        );
+      }
       // DRAFT is the only state a pilot activation starts from. An unconditional
       // write would also revive a CANCELLED or EXPIRED license.
       const [license] = await tx.orgLicense.updateManyAndReturn({
@@ -383,10 +500,11 @@ export const activateLicense = adminActionClient
         changes: [
           ACTIVATED,
           REASON_IN_OVERRIDE,
+          { field: "paymentDueAt", after: openProforma.dueAt.toISOString() },
         ],
       });
     });
     await activateWaitingSeats(parsedInput.licenseId);
-    revalidatePath("/admin/licenses");
+    revalidatePath("/admin/licenses", "layout");
     return { ok: true };
   });
