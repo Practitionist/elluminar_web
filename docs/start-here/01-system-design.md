@@ -2,7 +2,7 @@
 title: System design
 type: explanation
 status: live
-last-reviewed: 2026-12-26
+last-reviewed: 2026-12-27
 ---
 
 # System design
@@ -55,8 +55,8 @@ flowchart LR
 | `(marketing)`, `(storefront)` | Public | none, but only approved organisations are shown; a private item needs membership or access (`src/lib/catalog-visibility.ts`) |
 | `(auth)`, `onboarding` | Signing in or up | none / `requireUser` |
 | `(learn)` | Learners | `requireUser` plus course entitlement |
-| `(studio)/studio/[tenantSlug]` | Creator tenants | `requireStudioTenant` (membership, tenant type, status, role) |
-| `(org)/org/[tenantSlug]` | Enterprise and university tenants | `requireOrgTenant` |
+| `(studio)/studio/[tenantSlug]` | Studios | `requireStudioTenant` (membership, tenant type, status, role) |
+| `(org)/org/[tenantSlug]` | Companies and colleges | `requireOrgTenant` |
 | `(mentor)` | Vetted mentors | `requireUser` plus mentor assignment |
 | `(admin)` | Platform staff | `requirePlatformAdmin` |
 | `api/calendar/[kind]/[id]` | Calendar file for a class or kickoff | signed in, and the access rule is part of the read (`src/lib/learning/calendar-access.ts`) |

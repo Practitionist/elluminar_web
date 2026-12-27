@@ -2,7 +2,7 @@
 title: Data model
 type: reference
 status: live
-last-reviewed: 2026-12-26
+last-reviewed: 2026-12-27
 ---
 
 # Data model
@@ -95,7 +95,7 @@ There are two role systems, and only two:
   `INSTRUCTOR`, `MEMBER`), one role per membership, with a `status` (`ACTIVE`, `SUSPENDED`,
   `REMOVED`). What each role may do is a permission matrix in `src/lib/auth`, not a rank order.
 
-`Organization` is the tenant: a creator studio, an enterprise or a university (`type`), with an
+`Organization` is the tenant: a studio, a company or a college (`type`), with an
 approval lifecycle (`status`: `APPLIED`, `IN_REVIEW`, `APPROVED`, `SUSPENDED`, `CLOSED`), billing
 and GST details. It replaces both Better Auth's `organization` table and the old `Tenant`. Better
 Auth's organization plugin is not installed, so there is no vendor endpoint that can create
@@ -157,6 +157,9 @@ finished and has no open `PRIMARY` `MentorAssignment`; the vacancy began when th
 Suspending a mentor ends their assignments on unfinished runs, so a suspended mentor never hides a
 vacancy. Why a mentor left is in the audit row of the run (`project.mentor.unassigned`,
 `project.mentor.replaced`).
+
+Audit rows never change, so those written before the rename of 28 December 2026 still say `ProjectInstance` as
+their `entityType`. A query for a run's rows uses `RUN_ENTITY_TYPES` (`src/lib/learning/project-runs.ts`), which has both.
 
 For example, Arjun reviews two of Meera's checkpoints and then stops answering on 1 March. Staff take
 him off that day and assign Tara on 4 March. Arjun's assignment ends on 1 March with his two reviews and

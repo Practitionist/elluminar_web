@@ -1,5 +1,5 @@
--- The database takes the words people read on the screens (issue #113, step 3). Every statement renames something, so
--- no row, rule or index is rebuilt. Keys, indexes, CHECKs and the WHEN of a trigger follow a renamed table, column or
+-- The database takes the words people read on the screens (issue #113, step 3). Every statement but the last renames something,
+-- so no row, rule or index is rebuilt. Keys, indexes, CHECKs and the WHEN of a trigger follow a renamed table, column or
 -- value by themselves. The body of a plpgsql function does not.
 -- `prisma migrate diff` cannot see a rename: the names Prisma derives were taken from its output before and after.
 

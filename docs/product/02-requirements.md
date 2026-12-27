@@ -2,7 +2,7 @@
 title: Requirements
 type: reference
 status: partial
-last-reviewed: 2026-12-26
+last-reviewed: 2026-12-27
 ---
 
 # Requirements
@@ -38,9 +38,14 @@ The word people read, and the name the code keeps. Roles are defined in
 | Instructor | `OrgRole.INSTRUCTOR` |
 | Author | No field of its own yet; written in the studio |
 | Mentor | `MentorProfile` |
-| Studio | An `Organization` of type `STUDIO`; "creator" in file, route and field names |
-| College | `OrgType.COLLEGE` |
+| Studio | An `Organization` of type `STUDIO`; "creator" in some file and function names |
+| College | `OrgType.COLLEGE`; "enterprise" in file and function names covers colleges and companies |
 | Company | `OrgType.COMPANY` |
+| Project a student is doing | `ProjectRun`; `/mentor/instances/<id>` in the address |
+| Step | `ProjectStep`, handed in as a `StepSubmission` |
+| Licence, contract | `License`; `ORG_LICENSE` as the source of access |
+| Redemption from a credit pool | `PoolRedemption` |
+| Cohort or group in a college's programme | `ProgramGroup`. A `Cohort` is a public dated run of a course |
 | Organisation | `Organization`, "tenant" |
 | Practice (plan) | Plan code `MENTOR` |
 
@@ -81,7 +86,7 @@ The word people read, and the name the code keeps. Roles are defined in
 | Id | Requirement | Horizon | State |
 |---|---|---|---|
 | PRJ-01 | Projects in three sizes, each offered at up to three mentoring levels | 1 (configuration) | Sizes built; levels not |
-| PRJ-02 | Admin assigns a creator's assistant or a pooled mentor, with a turnaround target, and replaces one who is lost | 1 | Assignment, replacement, the kickoff call, vacancy reminders, due dates for reviews and a list of late ones built |
+| PRJ-02 | Admin assigns a studio's assistant or a pooled mentor, with a due date, and replaces one who is lost | 1 | Assignment, replacement, the kickoff call, vacancy reminders, due dates for reviews and a list of late ones built |
 | PRJ-03 | A mentor records a defense verdict so Capstone and Flagship projects can be passed | 1 | **Not built: these projects cannot pass today, so they show as "Coming soon" and cannot be bought** |
 | PRJ-04 | Passing issues a verifiable credential and updates the public portfolio | 1 | Credential built, with its scores on the public page and one appeal of a FAIL; nothing creates a portfolio yet |
 | PRJ-05 | Recorded mentor walkthrough over the learner's work | 2 | Not built |
