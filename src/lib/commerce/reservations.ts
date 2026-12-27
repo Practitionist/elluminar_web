@@ -79,7 +79,62 @@ export async function hasOpenCouponOrder(tx: Tx, couponId: string, userId: strin
   return open > 0;
 }
 
-/** The same for a cohort with a limited number of seats. Read it under the cohort's lock. */
+/**
+ * This person's unpaid orders that hold the coupon or a seat in one of the cohorts and sell a project version that
+ * is no longer on sale. They cannot be handed back, and would only stand in the way of a new order.
+ */
+export async function outdatedOpenOrders(
+  tx: Pick<Prisma.TransactionClient, "order">,
+  userId: string,
+  held: { couponId: string | null; cohortIds: string[] },
+) {
+  const orders = await tx.order.findMany({
+    where: {
+      userId,
+      ...openOrderWhere(),
+      OR: [
+        ...(held.couponId ? [{ couponId: held.couponId }] : []),
+        { items: { some: { cohortId: { in: held.cohortIds } } } },
+      ],
+    },
+    orderBy: { id: "asc" },
+    select: {
+      id: true,
+      payments: { select: { status: true, mode: true, providerOrderRef: true } },
+      items: {
+        select: {
+          projectVersionId: true,
+          project: { select: { status: true, publishedVersionId: true } },
+        },
+      },
+    },
+  });
+  return orders.filter((o) =>
+    o.items.some(
+      (i) =>
+        i.project &&
+        (i.project.status !== "PUBLISHED" || i.project.publishedVersionId !== i.projectVersionId),
+    ),
+  );
+}
+
+/**
+ * Ends the hold of an unpaid order: its coupon use and seats are free. EXPIRED and not CANCELLED, so money that
+ * arrives after all is honoured or returned like any late payment (`fulfillCapturedPayment`).
+ */
+export async function releaseUnpaidOrder(tx: Tx, orderId: string, userId: string) {
+  await tx.order.updateMany({
+    where: {
+      id: orderId,
+      userId,
+      status: "PENDING_PAYMENT",
+      payments: { every: { status: "CREATED" } },
+    },
+    data: { status: "EXPIRED" },
+  });
+}
+
+/** Like `hasOpenCouponOrder`, for a cohort with a limited number of seats. Read it under the cohort's lock. */
 export async function hasOpenCohortOrder(tx: Tx, cohortId: string, userId: string) {
   return (await tx.orderItem.count({ where: { cohortId, order: { userId, ...openOrderWhere() } } })) > 0;
 }

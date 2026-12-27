@@ -4,7 +4,6 @@ import {
   attemptsAllowed,
   isStepDone,
   reviewPlan,
-  runTerms,
   stepsOutOfReviews,
   type RunStep,
 } from "@/lib/learning/review-rounds";
@@ -125,13 +124,5 @@ describe("the steps of a run", () => {
     expect(out("SUBMITTED")).toEqual(["a"]);
     expect(out("APPROVED")).toEqual([]);
     expect(out("CHANGES_REQUESTED", false)).toEqual([]);
-  });
-
-  it("a run takes what was sold, not what the project became since", () => {
-    const now = { stepsVersion: 5, rubricId: "new", includedReviews: 9, brief: "b" };
-    const sold = { stepsVersion: 2, rubricId: "old", includedReviews: 2, brief: "as sold" };
-    expect(runTerms(now, sold)).toEqual(sold);
-    const none = { stepsVersion: null, rubricId: null, includedReviews: null, brief: null };
-    expect(runTerms(now, none)).toEqual(now);
   });
 });

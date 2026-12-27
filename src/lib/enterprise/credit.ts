@@ -13,7 +13,6 @@ import { projectNetBlocker } from "@/lib/commerce/project-price-floor";
 import { canAfford, computeRedemptionEconomics, poolFundsMinor } from "@/lib/enterprise/credit-math";
 import { settledOnLicenseMinor } from "@/lib/enterprise/license-funding";
 import { grantCourseAccess } from "@/lib/learning/access-grants";
-import { runTerms } from "@/lib/learning/review-rounds";
 import { taxFromInclusive } from "@/lib/money";
 import { Prisma } from "@/generated/prisma/client";
 
@@ -61,7 +60,7 @@ export async function redeemFromCreditPool(input: {
     let sellerOrganizationId: string;
     let commissionBps: number;
     let title: string;
-    let terms: ReturnType<typeof runTerms> | null = null;
+    let projectVersionId: string | null = null;
     if (input.itemType === "COURSE") {
       if (!input.courseId) throw new RedemptionError("Missing course.");
       // Published AND on the marketplace — the listing `/learn/org` offers. The
@@ -84,9 +83,9 @@ export async function redeemFromCreditPool(input: {
       if (!input.projectId) throw new RedemptionError("Missing project.");
       const project = await tx.project.findFirst({
         where: { id: input.projectId, status: "PUBLISHED", visibility: "MARKETPLACE" },
-        include: { organization: true },
+        include: { organization: true, publishedVersion: true },
       });
-      if (!project) throw new RedemptionError("Project unavailable.");
+      if (!project?.publishedVersion) throw new RedemptionError("Project unavailable.");
       if (isProjectComingSoon(project)) throw new RedemptionError(PROJECT_COMING_SOON_MESSAGE);
       const price = await tx.price.findFirst({
         where: {
@@ -99,14 +98,14 @@ export async function redeemFromCreditPool(input: {
       });
       if (!price) throw new RedemptionError("Project has no price.");
       const { taxableMinor } = taxFromInclusive(price.amountMinor, gstRateBps);
-      if (await projectNetBlocker(tx, project, taxableMinor)) {
+      if (await projectNetBlocker(tx, project, project.publishedVersion, taxableMinor)) {
         throw new RedemptionError("This project can't be redeemed at its price at the moment.");
       }
       grossMinor = price.amountMinor;
       sellerOrganizationId = project.organizationId;
       commissionBps = sellerCommissionBps(project.organization) ?? defaultCommissionBps;
       title = project.title;
-      terms = runTerms(project);
+      projectVersionId = project.publishedVersion.id;
     }
 
     // A redemption is a purchase from the pool, so, like checkout, it needs something to pay
@@ -178,7 +177,7 @@ export async function redeemFromCreditPool(input: {
           source: "ORG_LICENSE",
           licenseId: license.id,
           requestedMentorLevel: null,
-          ...terms!,
+          projectVersionId: projectVersionId!,
         },
       });
       projectRunId = run.id;

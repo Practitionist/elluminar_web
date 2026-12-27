@@ -11,16 +11,17 @@ import { taxFromInclusive } from "@/lib/money";
 import { parseUuidParam } from "@/lib/route-params";
 
 import { projectGaps } from "@/lib/learning/project-content";
+import { NEWEST_VERSION, VERSION_CONTENT } from "@/lib/learning/project-versions";
 
 import { AuthorForm } from "./author-form";
-import { MarkingGuideEditor, StepsEditor } from "./project-content-editor";
+import { BriefEditor, MarkingGuideEditor, StepsEditor } from "./project-content-editor";
 import { ProjectEditorForms } from "./project-editor-forms";
+import { VersionStatus } from "./version-status";
 
 export const metadata = { title: "Edit project" };
 
 const STATUS_TONE: Record<string, PillTone> = {
   PUBLISHED: "success",
-  IN_REVIEW: "distinction",
   DRAFT: "neutral",
   ARCHIVED: "neutral",
 };
@@ -34,38 +35,33 @@ export default async function ProjectEditorPage({
   const projectId = parseUuidParam(rawProjectId);
   const { tenant, session, membership } = await requireStudioTenant(tenantSlug, ["OWNER", "ADMIN", "INSTRUCTOR"]);
 
-  const found = await db.project.findFirst({
+  const project = await db.project.findFirst({
     where: { id: projectId, organizationId: tenant.id },
     include: {
       author: { select: { user: { select: { id: true, name: true } } } },
-      steps: { orderBy: { position: "asc" } },
-      rubric: {
-        include: {
-          criteria: {
-            orderBy: { position: "asc" },
-            include: { levels: { orderBy: { position: "asc" } } },
-          },
-        },
-      },
+      publishedVersion: { select: { number: true, includedReviews: true } },
+      versions: { ...NEWEST_VERSION, include: VERSION_CONTENT },
       prices: { where: { currency: "INR", region: null, active: true } },
     },
   });
-  if (!found) notFound();
-  const project = {
-    ...found,
-    steps: found.steps.filter((m) => m.version === found.stepsVersion),
-  };
+  const version = project?.versions[0];
+  if (!project || !version) notFound();
   const gaps = projectGaps({
-    includedReviews: project.includedReviews,
-    steps: project.steps,
-    criteria: project.rubric.criteria,
+    includedReviews: version.includedReviews,
+    steps: version.steps,
+    criteria: version.rubric.criteria,
   });
+  const onSale = project.status === "PUBLISHED" ? project.publishedVersion : null;
+  const state = version.approvedAt ? "approved" : version.submittedAt ? "waiting" : "draft";
+  const seen = { versionId: version.id, updatedAt: version.updatedAt };
+  const editing = { tenantSlug, projectId: project.id, state, seen } as const;
 
   const basePrice = project.prices.find((p) => p.mentorLevel === null);
   const seniorPrice = project.prices.find((p) => p.mentorLevel === "SENIOR");
   const principalPrice = project.prices.find((p) => p.mentorLevel === "PRINCIPAL");
 
   // A price saved earlier can fall below the floor when a mentor fee or GST changes.
+  const priced = onSale ?? version;
   const gstRateBps = await getGstRateBps();
   const blockedPrices: string[] = [];
   for (const [label, price] of [
@@ -75,10 +71,27 @@ export default async function ProjectEditorPage({
   ] as const) {
     if (!price) continue;
     const { taxableMinor } = taxFromInclusive(price.amountMinor, gstRateBps);
-    if (await projectNetBlocker(db, project, taxableMinor)) blockedPrices.push(label);
+    if (await projectNetBlocker(db, project, priced, taxableMinor)) blockedPrices.push(label);
   }
 
   const nameChoices = await loadNameChoices(tenant.id);
+  const steps = version.steps.map((m) => ({
+    title: m.title,
+    description: m.description,
+    expectedWeek: m.expectedWeek,
+    isReviewCheckpoint: m.isReviewCheckpoint,
+    deliverables: m.deliverables,
+  }));
+  const criteria = version.rubric.criteria.map((c) => ({
+    name: c.name,
+    description: c.description ?? "",
+    weightBps: c.weightBps,
+    levels: c.levels.map((l) => ({
+      label: l.label,
+      description: l.description ?? "",
+      scoreBps: l.scoreBps,
+    })),
+  }));
 
   return (
     <div className="max-w-3xl space-y-6">
@@ -88,20 +101,17 @@ export default async function ProjectEditorPage({
         </h1>
         <Pill tone="distinction">{project.tier.toLowerCase()}</Pill>
         <Pill tone={STATUS_TONE[project.status] ?? "neutral"}>
-          {project.status.toLowerCase().replace("_", " ")}
+          {project.status.toLowerCase()}
         </Pill>
       </div>
 
       <ProjectEditorForms
         tenantSlug={tenantSlug}
         projectId={project.id}
-        status={project.status}
         blockedPrices={blockedPrices}
-        gaps={gaps}
         defaults={{
           title: project.title,
           summary: project.summary,
-          brief: project.brief,
           techStack: project.techStack.join(", "),
           visibility: project.visibility,
           baseRupees: basePrice ? Number(basePrice.amountMinor) / 100 : null,
@@ -118,38 +128,29 @@ export default async function ProjectEditorPage({
         current={project.author ? { userId: project.author.user.id, name: project.author.user.name } : null}
       />
 
-      <StepsEditor
-        key={`steps-${project.stepsVersion}`}
+      <VersionStatus
         tenantSlug={tenantSlug}
         projectId={project.id}
-        status={project.status}
-        stepsVersion={project.stepsVersion}
-        includedReviews={project.includedReviews}
-        steps={project.steps.map((m) => ({
-          title: m.title,
-          description: m.description,
-          expectedWeek: m.expectedWeek,
-          isReviewCheckpoint: m.isReviewCheckpoint,
-          deliverables: m.deliverables,
-        }))}
+        number={version.number}
+        state={state}
+        onSaleNumber={onSale?.number ?? null}
+        gaps={gaps}
+      />
+
+      {/* A form starts again only when its own part was changed, so saving one keeps what is typed in the others. */}
+      <BriefEditor key={`brief-${version.brief}`} {...editing} brief={version.brief} />
+
+      <StepsEditor
+        key={`steps-${version.includedReviews}-${JSON.stringify(steps)}`}
+        {...editing}
+        includedReviews={version.includedReviews}
+        steps={steps}
       />
 
       <MarkingGuideEditor
-        key={`guide-${project.rubricId}`}
-        tenantSlug={tenantSlug}
-        projectId={project.id}
-        status={project.status}
-        rubricId={project.rubricId}
-        criteria={project.rubric.criteria.map((c) => ({
-          name: c.name,
-          description: c.description ?? "",
-          weightBps: c.weightBps,
-          levels: c.levels.map((l) => ({
-            label: l.label,
-            description: l.description ?? "",
-            scoreBps: l.scoreBps,
-          })),
-        }))}
+        key={`guide-${JSON.stringify(criteria)}`}
+        {...editing}
+        criteria={criteria}
       />
     </div>
   );

@@ -40,6 +40,7 @@ import {
   workNotOpenReason,
 } from "@/lib/learning/project-runs";
 import { paymentEnded, paymentSelect } from "@/lib/learning/reopen";
+import { GUIDE_CRITERIA } from "@/lib/learning/project-versions";
 import { attemptsAllowed, isStepDone, loadRunProgress } from "@/lib/learning/review-rounds";
 import { formatMoney } from "@/lib/money";
 import { isStorageConfigured } from "@/lib/storage";
@@ -116,14 +117,7 @@ export default async function ProjectWorkspacePage({
           organization: { select: { displayName: true } },
         },
       },
-      rubric: {
-        include: {
-          criteria: {
-            orderBy: { position: "asc" },
-            include: { levels: { orderBy: { position: "asc" } } },
-          },
-        },
-      },
+      projectVersion: { include: { rubric: { include: GUIDE_CRITERIA } } },
       ...paymentSelect,
       orderItem: { select: { id: true, totalMinor: true, fulfillmentStatus: true } },
       // What `paymentEnded` and `capToFunding` read, together: a second spread would replace the first.
@@ -410,12 +404,12 @@ export default async function ProjectWorkspacePage({
           </p>
           <details className="mt-3">
             <summary className="cursor-pointer font-semibold">The brief</summary>
-            <p className="mt-2 whitespace-pre-line">{run.brief}</p>
+            <p className="mt-2 whitespace-pre-line">{run.projectVersion.brief}</p>
           </details>
           <details className="mt-2">
             <summary className="cursor-pointer font-semibold">How your work is marked</summary>
             <div className="mt-2">
-              <MarkingGuide criteria={run.rubric.criteria} />
+              <MarkingGuide criteria={run.projectVersion.rubric.criteria} />
             </div>
           </details>
         </div>

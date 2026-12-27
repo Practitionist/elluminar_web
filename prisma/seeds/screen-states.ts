@@ -14,7 +14,6 @@ import {
   ensureLedgerAccount,
   ensureUser,
   postLedger,
-  runTermsOf,
   SEED_EMAIL_DOMAIN,
 } from "./helpers";
 
@@ -38,14 +37,15 @@ export async function seedScreenStates(
 ) {
   const project = await db.project.findUniqueOrThrow({
     where: { id: input.projectId },
-    include: { organization: { select: { displayName: true } } },
+    include: {
+      organization: { select: { displayName: true } },
+      publishedVersion: { include: { steps: { orderBy: { position: "asc" } } } },
+    },
   });
-  const steps = await db.projectStep.findMany({
-    where: { projectId: project.id, version: project.stepsVersion },
-    orderBy: { position: "asc" },
-  });
+  const version = project.publishedVersion!;
+  const { steps } = version;
   const [firstStep] = steps;
-  const criteria = await db.rubricCriterion.findMany({ where: { rubricId: project.rubricId } });
+  const criteria = await db.rubricCriterion.findMany({ where: { rubricId: version.rubricId } });
   const feeOf = (reviewKind: "MENTOR_CHECKPOINT" | "MENTOR_FINAL") =>
     commercials.mentorFees.find((f) => f.tier === project.tier && f.reviewKind === reviewKind)!
       .amountMinor;
@@ -60,7 +60,7 @@ export async function seedScreenStates(
     tx.stepSubmission.create({
       data: {
         projectRunId,
-        projectId: project.id,
+        projectVersionId: version.id,
         projectStepId,
         status,
         submittedAt,
@@ -96,7 +96,7 @@ export async function seedScreenStates(
     await db.$transaction(async (tx) => {
       const run = await tx.projectRun.create({
         data: {
-          ...runTermsOf(project),
+          projectVersionId: version.id,
           ...data,
           sellerOrganizationId: project.organizationId,
           projectId: project.id,

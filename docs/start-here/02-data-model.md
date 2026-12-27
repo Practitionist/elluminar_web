@@ -12,7 +12,7 @@ last-reviewed: 2026-12-27
 from the first real customer data; until then the baseline may still be corrected in place
 ([ADR 0014](../decisions/0014-single-file-schema-rewrite.md)).
 
-The schema has 94 models and 95 enums in one file. It is applied to a new, empty Supabase project;
+The schema has 95 models and 95 enums in one file. It is applied to a new, empty Supabase project;
 no data is carried over from the old database, which held seed data only.
 
 ## Conventions
@@ -51,7 +51,9 @@ erDiagram
   User ||--o{ Enrollment : holds
   Course ||--o{ Enrollment : "studied as"
   Enrollment ||--o{ EnrollmentGrant : "opened by"
-  Project ||--o{ ProjectStep : has
+  Project ||--o{ ProjectVersion : has
+  ProjectVersion ||--o{ ProjectStep : has
+  ProjectVersion ||--o{ ProjectRun : "kept by"
   User ||--o{ ProjectRun : runs
   Project ||--o{ ProjectRun : "instantiated as"
   ProjectRun ||--o{ ProjectReview : "reviewed by"
@@ -77,7 +79,7 @@ erDiagram
 | Organizations | Organization, OrgSocialLink, Membership, Invitation |
 | Catalog | Category, Course, CourseInstructor, CourseSection, Lesson, LessonResource, Cohort |
 | Learning and assessment | Enrollment, EnrollmentGrant, LessonProgress, LiveSession, Quiz, QuizQuestion, QuizOption, QuizAttempt, QuizAnswer, QuizAnswerSelection, Assignment, AssignmentSubmission, SubmissionFile |
-| Projects and mentorship | Project, ProjectStep, ProjectRun, MentorAssignment, StepSubmission, Rubric, RubricCriterion, RubricLevel, ProjectReview, RubricScore, VerdictAppeal, MentorProfile |
+| Projects and mentorship | Project, ProjectVersion, ProjectStep, ProjectRun, MentorAssignment, StepSubmission, Rubric, RubricCriterion, RubricLevel, ProjectReview, RubricScore, VerdictAppeal, MentorProfile |
 | Commerce | Price, PricePeriod, Cart, CartItem, Coupon, CouponScopeItem, CouponRedemption, Order, OrderItem, Payment, Refund, ExternalRefund, PaymentDispute, SubscriptionPlan, PlanProviderRef, Subscription, SubscriptionCredit, Invoice, InvoiceLine, InvoiceSeries, Proforma |
 | Ledger | LedgerAccount, LedgerTransaction, LedgerEntry, Payout |
 | Enterprise | Program, ProgramItem, ProgramGroup, License, LicenseScopeItem, PoolRedemption, LicenseSeat, ProgramEnrollment, ReportExport |
@@ -113,7 +115,7 @@ Every tenant-owned child carries `organizationId` and references its parent thro
 For example, `Lesson` references `Course` through `(organizationId, courseId)`, and its section
 through `(courseId, sectionId)`, so a lesson can belong only to a section of its own course,
 which belongs to its own organization. Quiz, QuizQuestion, Assignment, LessonResource, Cohort,
-ProjectStep, ProjectRun, Enrollment, ProgramItem, ProgramGroup, ProgramEnrollment,
+ProjectVersion, ProjectStep, ProjectRun, Enrollment, ProgramItem, ProgramGroup, ProgramEnrollment,
 LicenseScopeItem, LicenseSeat and PoolRedemption follow the same pattern.
 
 On an `Enrollment` and a `ProjectRun` the column is called `sellerOrganizationId`: the studio that sells the course or
@@ -181,12 +183,17 @@ fees unchanged, Tara's starts with the current fee rates, the review that was wa
 Meera's due date moves by three days.
 
 **Steps, marking guides and what a run keeps.** A step is a `ProjectStep`. With `isReviewCheckpoint` a mentor
-reviews it; otherwise the student ticks it off. Steps and guides (`Rubric`) are never edited: saving writes a
-new set of steps under the next `version`, or a new rubric, and `Project.stepsVersion` and
-`Project.rubricId` name the current ones. Read a project's steps with that version, never all its steps.
-A run copies `stepsVersion`, `rubricId`, `includedReviews` and `brief` when it is created (`runTerms`), from
-the order item when it was bought, and `loadRunSteps` reads its steps
-([ADR 0021](../decisions/0021-project-reviews-and-frozen-runs.md)).
+reviews it; otherwise the student ticks it off. The brief, the steps, the marking guide (`Rubric`) and the number
+of reviews together are a `ProjectVersion`. Once `approvedAt` is set, the database refuses any change to them.
+
+- A project has at most one open version, its newest. Its author writes it (`versionToEdit` starts the next one from
+  the approved one), `submittedAt` says that it waits for staff, and an edit clears that again.
+- Staff approve exactly the version they read. That puts it on sale: `Project.publishedVersionId`. The version
+  before it stays on sale until then. The project itself is never IN_REVIEW.
+- An order item and a run point at their version, and a run keeps it. A hand-in names the version of both its run
+  and its step, so it cannot be for a step of another version.
+- Title, summary, tier, tech stack and duration stay on the project
+  ([ADR 0027](../decisions/0027-project-versions.md) says why).
 
 A `StepSubmission` is IN_REVIEW, APPROVED or CHANGES_REQUESTED when it has a review of its own.
 SUBMITTED means that it has none: a self-check that is done, or work that waits for the final marking.
@@ -195,8 +202,8 @@ No run from before these columns exists outside demo and test databases: there i
 ([ADR 0017](../decisions/0017-new-supabase-project.md)).
 
 For example, Meera starts a project with steps A and B and 2 reviews. A week later its author adds step C,
-changes the weights and includes 3 reviews. Meera still has A and B, the old weights and 2 reviews. Someone who
-buys after staff approve the change gets A, B and C.
+changes the weights and includes 3 reviews: version 2. Meera still has version 1, with A and B, the old weights and
+2 reviews. So does someone who buys while staff read version 2. Someone who buys after they approve it gets A, B and C.
 
 ## Reviews and verdicts
 
@@ -265,8 +272,10 @@ Unique and partial-unique indexes on plain columns are declared in `prisma/schem
 | An access grant names exactly what its source is, one open grant per source, and a revoked one is final | `enrollment_grants_reference_matches_source`, `enrollment_grants_window_and_end` (SQL), partial uniques `enrollment_grants_open_*_key` (schema), triggers `enrollment_grants_*` (SQL) |
 | One unrevoked credential per course (per user), per project run, per program enrollment | Partial uniques `credentials_one_per_*_key` (schema) |
 | One run per order item, and one unwithdrawn run per program enrollment and project | Partial uniques `project_runs_one_per_*_key` (schema) |
-| A run's steps version, marking guide, included reviews and brief never change | Trigger `project_runs_terms_immutable` (SQL) |
-| A project includes 2 to 10 reviews; an order item names all of what a project was sold with, or none | `projects_included_reviews_range`, `order_items_project_terms` (SQL) |
+| An approved project version, its steps and its guide never change, and neither does the version of a run | Triggers `project_versions_frozen`, `project_steps_guard`, `rubrics_guard`, `rubric_criteria_guard`, `rubric_levels_guard`, `project_runs_version_immutable` (SQL) |
+| Only an approved version is on sale, sold or started, and only one of the same project; a published project has one | Triggers `*_version_approved`, `projects_on_sale_has_version`, `order_items_version_matches_item_type` (SQL), composite foreign keys (schema) |
+| One open version per project, with 2 to 10 reviews | Partial unique `project_versions_one_open_key` (schema), `project_versions_values_valid` (SQL) |
+| Work is handed in to a step of the run's own version | Two composite foreign keys on `StepSubmission` (schema) |
 | At most one organization is the platform's own, and it sells | Partial unique `organizations_one_platform_key` (schema), `organizations_platform_sells` (SQL) |
 | One active primary mentor per project run | Partial unique `mentor_assignments_one_active_primary_key` (schema) |
 | One original PASS or FAIL verdict per run for final review and for defense; each review superseded and second-marked at most once | Partial unique `project_reviews_one_original_verdict_key`, uniques `project_reviews_superseded_once_key` and `project_reviews_second_marked_once_key` (schema) |

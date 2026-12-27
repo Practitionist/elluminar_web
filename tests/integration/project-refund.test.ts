@@ -20,7 +20,7 @@ import type { KickoffOutcome } from "@/lib/validation/mentor";
 
 import { deliverWebhook } from "./support/checkout";
 import { fakeProvider } from "./support/fake-provider";
-import { boughtProject, createUser, TEST_SETTINGS } from "./support/fixtures";
+import { boughtProject, createUser, TEST_SETTINGS, withoutGuards } from "./support/fixtures";
 import { actAs } from "./support/session";
 
 /** A project stopped by the student: all, half or nothing back, and what a missed kickoff does to it. */
@@ -289,16 +289,20 @@ describe("what a stopped project gives back", () => {
 
   it("nothing after the first review, and a self-check is not one", async () => {
     const ctx = await sold();
-    await db.projectStep.update({
-      where: { id: ctx.projectStep.id },
-      data: { isReviewCheckpoint: false },
-    });
+    await withoutGuards((tx) =>
+      tx.projectStep.update({
+        where: { id: ctx.projectStep.id },
+        data: { isReviewCheckpoint: false },
+      }),
+    );
     expect((await handIn(ctx))?.serverError).toBeUndefined();
     expect(await share(ctx)).toBe("HALF");
-    await db.projectStep.update({
-      where: { id: ctx.projectStep.id },
-      data: { isReviewCheckpoint: true },
-    });
+    await withoutGuards((tx) =>
+      tx.projectStep.update({
+        where: { id: ctx.projectStep.id },
+        data: { isReviewCheckpoint: true },
+      }),
+    );
     expect((await handIn(ctx))?.serverError).toBeUndefined();
     expect(await share(ctx)).toBe("HALF");
     expect((await review(ctx))?.serverError).toBeUndefined();

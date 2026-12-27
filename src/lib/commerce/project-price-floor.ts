@@ -31,12 +31,13 @@ export function mentorFeeBudgetMinor(
 export type PriceFloorBlock = "too-low" | "no-rates";
 
 /**
- * Why a project cannot be sold for `netMinor` (what is left after every discount, without GST), or
+ * Why this version of a project cannot be sold for `netMinor` (what is left after every discount, without GST), or
  * null. With no usable fee rate the cost is unknown, so nothing is sold and staff are alerted.
  */
 export async function projectNetBlocker(
   tx: Tx,
-  project: { tier: ProjectTier; defenseRequired: boolean; includedReviews: number },
+  project: { tier: ProjectTier; defenseRequired: boolean },
+  version: { includedReviews: number },
   netMinor: bigint,
 ): Promise<PriceFloorBlock | null> {
   const rates = await tx.mentorFeeRate.findMany({ where: { tier: project.tier } });
@@ -51,7 +52,7 @@ export async function projectNetBlocker(
     });
     return "no-rates";
   }
-  return netMinor < mentorFeeBudgetMinor(fees, project.includedReviews) ? "too-low" : null;
+  return netMinor < mentorFeeBudgetMinor(fees, version.includedReviews) ? "too-low" : null;
 }
 
 /** What a buyer reads. It says nothing about fees, and neither does the seller's message. */

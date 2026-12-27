@@ -16,6 +16,7 @@ import { appealBeingMarked } from "@/lib/learning/appeals";
 import { kickoffMoveBlocker } from "@/lib/learning/kickoff";
 import { KICKOFF_WAIT_MINUTES, kickoffState } from "@/lib/learning/kickoff-call";
 import { isStartedRun, workNotOpenReason } from "@/lib/learning/project-runs";
+import { GUIDE_CRITERIA } from "@/lib/learning/project-versions";
 import { isStepDone, loadRunProgress } from "@/lib/learning/review-rounds";
 import { KICKOFF_OUTCOMES } from "@/lib/validation/mentor";
 import { getSignedReadUrl, isStorageConfigured } from "@/lib/storage";
@@ -53,14 +54,7 @@ export default async function MentorRunPage({
       user: { select: { name: true, email: true } },
       mentorAssignments: { select: { role: true, unassignedAt: true } },
       project: true,
-      rubric: {
-        include: {
-          criteria: {
-            orderBy: { position: "asc" },
-            include: { levels: { orderBy: { position: "asc" } } },
-          },
-        },
-      },
+      projectVersion: { include: { rubric: { include: GUIDE_CRITERIA } } },
       stepSubmissions: {
         orderBy: { submittedAt: "desc" },
         include: { files: { include: { mediaAsset: { select: { filename: true } } } } },
@@ -89,7 +83,7 @@ export default async function MentorRunPage({
     run.mentorKickoffAt !== null &&
     run.mentorKickoffAt <= now &&
     assignment.assignedAt <= run.mentorKickoffAt;
-  const criteria = run.rubric.criteria.map((c) => ({
+  const criteria = run.projectVersion.rubric.criteria.map((c) => ({
     id: c.id,
     name: c.name,
     weightBps: c.weightBps,
@@ -288,7 +282,7 @@ export default async function MentorRunPage({
           <CardTitle className="text-base">Marking guide</CardTitle>
         </CardHeader>
         <CardContent>
-          <MarkingGuide criteria={run.rubric.criteria} />
+          <MarkingGuide criteria={run.projectVersion.rubric.criteria} />
         </CardContent>
       </Card>
 

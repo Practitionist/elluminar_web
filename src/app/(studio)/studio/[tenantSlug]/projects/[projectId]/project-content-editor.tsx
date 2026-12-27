@@ -6,7 +6,7 @@ import { useAction } from "next-safe-action/hooks";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
 
-import { saveMarkingGuide, saveProjectSteps } from "@/actions/projects";
+import { saveMarkingGuide, saveProjectBrief, saveProjectSteps } from "@/actions/projects";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -105,11 +105,19 @@ function RowButtons({
   );
 }
 
-/** An edit takes an approved project off sale until staff approve it again, so the author says yes first. */
-const confirmEdit = (status: string) =>
-  status === "DRAFT" ||
+/** The version being edited: which one, and as it was when the page was loaded. */
+type Editing = {
+  tenantSlug: string;
+  projectId: string;
+  state: "draft" | "waiting" | "approved";
+  seen: { versionId: string; updatedAt: Date };
+};
+
+/** An edit takes a version back from our team, so the author says yes first. */
+const confirmEdit = (state: Editing["state"]) =>
+  state !== "waiting" ||
   window.confirm(
-    "Saving takes this project back to draft. Nobody can buy it until you send it for approval and our team approves it again. Students who have already started keep the version they started with. Save?",
+    "This version is waiting for our team. Saving takes it back, and you then send it for approval again. Save?",
   );
 
 function useSaved() {
@@ -127,18 +135,49 @@ function useSaved() {
   };
 }
 
+export function BriefEditor({ tenantSlug, projectId, state, seen, brief }: Editing & { brief: string }) {
+  const { refreshing, ...onSaved } = useSaved();
+  const save = useAction(saveProjectBrief, onSaved);
+  const saving = save.isPending || refreshing;
+  return (
+    <form
+      className={CARD}
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!confirmEdit(state)) return;
+        const form = new FormData(e.currentTarget);
+        save.execute({ tenantSlug, projectId, seen, brief: String(form.get("brief")) });
+      }}
+    >
+      <fieldset disabled={saving} className="min-w-0 space-y-3">
+        <Label htmlFor="brief" className="text-base font-extrabold">
+          Brief
+        </Label>
+        <Textarea
+          id="brief"
+          name="brief"
+          rows={8}
+          defaultValue={brief}
+          minLength={50}
+          maxLength={20000}
+          required
+        />
+        <Button type="submit" className="rounded-full">
+          {saving ? "Saving…" : "Save brief"}
+        </Button>
+      </fieldset>
+    </form>
+  );
+}
+
 export function StepsEditor({
   tenantSlug,
   projectId,
-  status,
-  stepsVersion,
+  state,
+  seen,
   includedReviews,
   steps,
-}: {
-  tenantSlug: string;
-  projectId: string;
-  status: string;
-  stepsVersion: number;
+}: Editing & {
   includedReviews: number;
   steps: Step[];
 }) {
@@ -153,11 +192,11 @@ export function StepsEditor({
       className={CARD}
       onSubmit={(e) => {
         e.preventDefault();
-        if (!confirmEdit(status)) return;
+        if (!confirmEdit(state)) return;
         save.execute({
           tenantSlug,
           projectId,
-          stepsVersion,
+          seen,
           includedReviews: reviews,
           steps: list.values.map((s) => ({
             ...s,
@@ -289,14 +328,10 @@ const toBps = (percent: string) => Math.round(Number(percent) * 100);
 export function MarkingGuideEditor({
   tenantSlug,
   projectId,
-  status,
-  rubricId,
+  state,
+  seen,
   criteria,
-}: {
-  tenantSlug: string;
-  projectId: string;
-  status: string;
-  rubricId: string;
+}: Editing & {
   criteria: Criterion[];
 }) {
   const list = useRows(criteria);
@@ -310,8 +345,8 @@ export function MarkingGuideEditor({
       className={CARD}
       onSubmit={(e) => {
         e.preventDefault();
-        if (!confirmEdit(status)) return;
-        save.execute({ tenantSlug, projectId, rubricId, criteria: list.values });
+        if (!confirmEdit(state)) return;
+        save.execute({ tenantSlug, projectId, seen, criteria: list.values });
       }}
     >
       <fieldset disabled={saving} className="min-w-0">

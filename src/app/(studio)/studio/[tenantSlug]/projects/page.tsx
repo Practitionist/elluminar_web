@@ -13,13 +13,13 @@ import {
 import { CONTENT_TEAM_ROLES } from "@/lib/auth/roles";
 import { requireStudioTenant } from "@/lib/auth/session";
 import { db } from "@/lib/db";
+import { NEWEST_VERSION } from "@/lib/learning/project-versions";
 import { formatMoney } from "@/lib/money";
 
 export const metadata = { title: "Projects" };
 
 const STATUS_TONE: Record<string, PillTone> = {
   PUBLISHED: "success",
-  IN_REVIEW: "distinction",
   DRAFT: "neutral",
   ARCHIVED: "neutral",
 };
@@ -38,7 +38,10 @@ export default async function StudioProjectsPage({
     include: {
       prices: { where: { active: true, currency: "INR", mentorLevel: null } },
       _count: { select: { runs: true } },
-      steps: { select: { version: true } },
+      versions: {
+        ...NEWEST_VERSION,
+        select: { submittedAt: true, approvedAt: true, _count: { select: { steps: true } } },
+      },
     },
   });
 
@@ -82,7 +85,7 @@ export default async function StudioProjectsPage({
                       {p.title}
                     </Link>
                     <div className="text-xs text-muted-foreground">
-                      {p.steps.filter((m) => m.version === p.stepsVersion).length} steps
+                      {p.versions[0]?._count.steps ?? 0} steps
                     </div>
                   </TableCell>
                   <TableCell>
@@ -90,8 +93,11 @@ export default async function StudioProjectsPage({
                   </TableCell>
                   <TableCell>
                     <Pill tone={STATUS_TONE[p.status] ?? "neutral"}>
-                      {p.status.toLowerCase().replace("_", " ")}
+                      {p.status.toLowerCase()}
                     </Pill>
+                    {p.versions[0]?.submittedAt && !p.versions[0].approvedAt ? (
+                      <Pill tone="distinction">in review</Pill>
+                    ) : null}
                   </TableCell>
                   <TableCell>{p._count.runs}</TableCell>
                   <TableCell>

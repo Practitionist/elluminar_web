@@ -23,7 +23,14 @@ import { remindAboutDueDates } from "@/lib/learning/due-date-reminders";
 import { loadOwedReviews, reviewDueAt } from "@/lib/learning/due-dates";
 import { sweepReminders } from "@/lib/reminders";
 
-import { boughtProject, createUser, handInForFinal, passTwoFactor, scoreAll } from "./support/fixtures";
+import {
+  boughtProject,
+  createUser,
+  handInForFinal,
+  passTwoFactor,
+  scoreAll,
+  withoutGuards,
+} from "./support/fixtures";
 import { actAs } from "./support/session";
 
 /** Due dates: the one extension, late reviews, the days given back, and who is reminded of what. */
@@ -309,10 +316,12 @@ describe("the final marking", () => {
     expect((await reload(ctx)).finalMarkingDueAt).toEqual(reviewDueAt(new Date()));
 
     const own = await running();
-    await db.projectStep.update({
-      where: { id: own.projectStep.id },
-      data: { isReviewCheckpoint: false },
-    });
+    await withoutGuards((tx) =>
+      tx.projectStep.update({
+        where: { id: own.projectStep.id },
+        data: { isReviewCheckpoint: false },
+      }),
+    );
     await submit(own);
     const late = reviewDueAt(inDays(-5));
     await db.projectRun.update({

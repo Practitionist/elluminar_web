@@ -12,6 +12,7 @@ import { PROJECT_REFUND_TERMS } from "@/lib/commerce/refund-terms";
 import { NAMED_MEMBER, publicAuthorName } from "@/lib/content-names";
 import { db } from "@/lib/db";
 import { includedReviewsText } from "@/lib/learning/project-content";
+import { VERSION_CONTENT } from "@/lib/learning/project-versions";
 import { priceDisplay } from "@/lib/ui/price";
 import { cn } from "@/lib/utils";
 
@@ -22,13 +23,13 @@ const loadProject = cache(async (tenantSlug: string, projectSlug: string) => {
     include: {
       organization: { select: { slug: true, displayName: true, status: true } },
       author: NAMED_MEMBER,
-      steps: { orderBy: { position: "asc" } },
-      rubric: { include: { criteria: { orderBy: { position: "asc" } } } },
+      publishedVersion: { include: VERSION_CONTENT },
       prices: { where: { active: true, currency: "INR", region: null } },
     },
   });
-  if (!project || !(await canOpenItem("PROJECT", project))) return null;
-  return project;
+  const version = project?.publishedVersion;
+  if (!version || !(await canOpenItem("PROJECT", project))) return null;
+  return { project, version };
 });
 
 export async function generateMetadata({
@@ -37,8 +38,9 @@ export async function generateMetadata({
   params: Promise<{ tenantSlug: string; projectSlug: string }>;
 }): Promise<Metadata> {
   const { tenantSlug, projectSlug } = await params;
-  const project = await loadProject(tenantSlug, projectSlug);
-  if (!project) return {};
+  const loaded = await loadProject(tenantSlug, projectSlug);
+  if (!loaded) return {};
+  const { project } = loaded;
   return { title: project.title, description: project.summary };
 }
 
@@ -54,8 +56,9 @@ export default async function ProjectDetailPage({
   params: Promise<{ tenantSlug: string; projectSlug: string }>;
 }) {
   const { tenantSlug, projectSlug } = await params;
-  const project = await loadProject(tenantSlug, projectSlug);
-  if (!project) notFound();
+  const loaded = await loadProject(tenantSlug, projectSlug);
+  if (!loaded) notFound();
+  const { project, version } = loaded;
 
   const authorName = await publicAuthorName(project.author);
   const comingSoon = isProjectComingSoon(project);
@@ -63,8 +66,7 @@ export default async function ProjectDetailPage({
     project.prices.find((p) => p.mentorLevel === null) ?? null,
   );
   const levelPrices = comingSoon ? [] : project.prices.filter((p) => p.mentorLevel !== null);
-  const brief = project.brief;
-  const steps = project.steps.filter((m) => m.version === project.stepsVersion);
+  const { brief, steps } = version;
 
   return (
     <div className="mx-auto w-full max-w-6xl px-4 py-12">
@@ -167,7 +169,7 @@ export default async function ProjectDetailPage({
             How you&apos;re graded
           </h2>
           <div className="mt-4 grid gap-3 sm:grid-cols-3">
-            {project.rubric.criteria.map((c) => (
+            {version.rubric.criteria.map((c) => (
               <div
                 key={c.id}
                 className="rounded-2xl border border-border bg-card p-4"
@@ -196,7 +198,7 @@ export default async function ProjectDetailPage({
                   {comingSoon ? "Coming soon" : basePrice.label}
                 </div>
                 <p className="mt-1 text-xs text-muted-foreground">
-                  {includedReviewsText(project.includedReviews)}
+                  {includedReviewsText(version.includedReviews)}
                 </p>
                 {comingSoon ? (
                   <p className="mt-2 text-xs font-semibold text-foreground">

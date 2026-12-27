@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { projectGaps } from "@/lib/learning/project-content";
+import { projectGaps, versionChanges } from "@/lib/learning/project-content";
+import { versionToPrice } from "@/lib/learning/project-versions";
 import { saveMarkingGuideSchema, saveProjectStepsSchema } from "@/lib/validation/project";
 
 const steps = (reviewed: number, own = 1) => [
@@ -37,11 +38,12 @@ describe("what a project needs before approval", () => {
 });
 
 describe("what can be saved", () => {
-  const ids = { tenantSlug: "school", projectId: "0197a3f0-0000-7000-8000-000000000001" };
+  const id = "0197a3f0-0000-7000-8000-000000000001";
+  const ids = { tenantSlug: "school", projectId: id, seen: { versionId: id, updatedAt: new Date() } };
 
   it("the number of reviews has a minimum of 2 and a maximum of 10", () => {
     const save = (includedReviews: number) =>
-      saveProjectStepsSchema.safeParse({ ...ids, stepsVersion: 1, includedReviews, steps: [] })
+      saveProjectStepsSchema.safeParse({ ...ids, includedReviews, steps: [] })
         .success;
     expect([1, 2, 10, 11, 2.5].map(save)).toEqual([false, true, true, false, false]);
   });
@@ -50,9 +52,79 @@ describe("what can be saved", () => {
     const save = (weightBps: number) =>
       saveMarkingGuideSchema.safeParse({
         ...ids,
-        rubricId: ids.projectId,
         criteria: [{ name: "Works", description: "", weightBps, levels: [] }],
       }).success;
     expect([0, 1, 10_000, 10_001].map(save)).toEqual([false, true, true, false]);
+  });
+});
+
+describe("what a new version changes", () => {
+  const one = { title: "Build", description: "", deliverables: ["repo"], expectedWeek: 1, isReviewCheckpoint: true };
+  const criterion = { name: "Works", description: null, weightBps: 10_000, levels: [] };
+  const before = { brief: "A", includedReviews: 2, steps: [one], rubric: { criteria: [criterion] } };
+
+  it("is said in words, and nothing is said about what stayed the same", () => {
+    expect(versionChanges(before, structuredClone(before))).toEqual([]);
+    expect(
+      versionChanges(before, {
+        brief: "B",
+        includedReviews: 3,
+        steps: [{ ...one, description: "More" }, { ...one, title: "Test" }],
+        rubric: { criteria: [{ ...criterion, weightBps: 9_000 }] },
+      }),
+    ).toEqual([
+      "Mentor reviews: 3 instead of 2",
+      "The brief",
+      "1 step added: Test",
+      "1 step changed: Build",
+      "The marking guide",
+    ]);
+  });
+
+  it("names a step that went, and a new order", () => {
+    const two = { ...before, steps: [one, { ...one, title: "Test" }] };
+    expect(versionChanges(two, before)).toEqual(["1 step removed: Test"]);
+    expect(versionChanges(two, { ...two, steps: [...two.steps].reverse() })).toEqual([
+      "2 steps in another place: Test, Build",
+    ]);
+  });
+
+  it("counts steps with the same title, and does not call the others moved", () => {
+    const twice = { ...before, steps: [one, one] };
+    expect(versionChanges(before, twice)).toEqual(["1 step added: Build"]);
+    expect(versionChanges(twice, before)).toEqual(["1 step removed: Build"]);
+    const first = { ...before, steps: [{ ...one, title: "Plan" }, one] };
+    expect(versionChanges(before, first)).toEqual(["1 step added: Plan"]);
+    expect(versionChanges(twice, { ...before, steps: [one, { ...one, description: "More" }] })).toEqual([
+      "1 step changed: Build",
+    ]);
+  });
+});
+
+describe("the version a price has to cover", () => {
+  const version = (includedReviews: number, submittedAt: Date | null = null) => ({
+    includedReviews,
+    submittedAt,
+  });
+  const reviews = (
+    status: "DRAFT" | "PUBLISHED",
+    onSale: number | null,
+    newest: ReturnType<typeof version>,
+  ) =>
+    versionToPrice({
+      status,
+      publishedVersion: onSale === null ? null : version(onSale),
+      versions: [newest],
+    }).includedReviews;
+
+  it("is the one on sale, unless one that waits for staff includes more reviews", () => {
+    expect(reviews("PUBLISHED", 2, version(5))).toBe(2);
+    expect(reviews("PUBLISHED", 2, version(5, new Date()))).toBe(5);
+    expect(reviews("PUBLISHED", 4, version(2, new Date()))).toBe(4);
+  });
+
+  it("is the newest while none is on sale", () => {
+    expect(reviews("DRAFT", null, version(5))).toBe(5);
+    expect(reviews("DRAFT", 2, version(5))).toBe(5);
   });
 });

@@ -101,9 +101,7 @@ describe("review verdicts", () => {
 
   it("are final; an appeal supersedes once and a second mark is someone else's", async () => {
     const { rubric, verdict } = await run();
-    const criterion = await db.rubricCriterion.create({
-      data: { rubricId: rubric.id, name: "C", weightBps: 10_000 },
-    });
+    const criterion = await db.rubricCriterion.findFirstOrThrow({ where: { rubricId: rubric.id } });
     const original = await verdict("FAIL");
     await expect(
       db.projectReview.update({ where: { id: original.id }, data: { decision: "PASS" } }),
@@ -152,13 +150,21 @@ describe("rows that must belong together", () => {
       db.lesson.update({ where: { id: lesson.id }, data: { videoAssetId: video.id } }),
     ).rejects.toThrow();
     await expect(
-      db.project.update({ where: { id: run.project.id }, data: { rubricId: rubric.id } }),
+      db.projectVersion.create({
+        data: {
+          organizationId: mine.tenant.id,
+          projectId: run.project.id,
+          number: 2,
+          brief: "",
+          rubricId: rubric.id,
+        },
+      }),
     ).rejects.toThrow();
     await expect(
       db.stepSubmission.create({
         data: {
           projectRunId: run.projectRun.id,
-          projectId: run.project.id,
+          projectVersionId: run.version.id,
           projectStepId: elsewhere.projectStep.id,
         },
       }),

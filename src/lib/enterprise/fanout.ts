@@ -4,7 +4,6 @@ import { isProjectComingSoon } from "@/lib/commerce/project-availability";
 import { db } from "@/lib/db";
 import { grantCourseAccess } from "@/lib/learning/access-grants";
 import { isUnfinishedRun, UNFINISHED_RUN_STATUSES } from "@/lib/learning/project-runs";
-import { runTerms, runTermsSelect } from "@/lib/learning/review-rounds";
 
 import type { Prisma } from "@/generated/prisma/client";
 
@@ -337,7 +336,7 @@ async function syncInTx(
                       tier: true,
                       defenseRequired: true,
                       status: true,
-                      ...runTermsSelect,
+                      publishedVersionId: true,
                     },
                   },
                 },
@@ -410,8 +409,12 @@ async function syncInTx(
             data: { licenseId },
           });
         }
-      } else if (isProjectComingSoon(item.project) || item.project.status !== "PUBLISHED") {
-        // Staff have not approved what it holds now, or it was taken off the catalogue.
+      } else if (
+        isProjectComingSoon(item.project) ||
+        item.project.status !== "PUBLISHED" ||
+        !item.project.publishedVersionId
+      ) {
+        // Staff have not approved a version yet, or it was taken off the catalogue.
         comingSoon.push({ id: item.projectId, title: item.project.title });
       } else if (!(await runAvailable(item.projectId))) {
         runsUsedUp.push({ id: item.projectId, title: item.project.title });
@@ -425,7 +428,7 @@ async function syncInTx(
             programEnrollmentId: pe.id,
             licenseId,
             requestedMentorLevel: null,
-            ...runTerms(item.project),
+            projectVersionId: item.project.publishedVersionId,
           },
         });
         created += 1;

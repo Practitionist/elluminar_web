@@ -137,18 +137,41 @@ export async function ensureLedgerAccount(db: Db, kind: LedgerAccountKind, owner
   return db.ledgerAccount.create({ data: where });
 }
 
-/** What a new run copies from its project (`runTerms` in the application, which a script cannot import). */
-export const runTermsOf = (project: {
-  stepsVersion: number;
-  rubricId: string;
-  includedReviews: number;
-  brief: string;
-}) => ({
-  stepsVersion: project.stepsVersion,
-  rubricId: project.rubricId,
-  includedReviews: project.includedReviews,
-  brief: project.brief,
-});
+/**
+ * The first version of a project, approved and on sale, unless it has one. The steps go in before the approval,
+ * because an approved version is final. The project itself has to be created as DRAFT: PUBLISHED needs a version.
+ */
+export async function ensurePublishedVersion(
+  db: PrismaClient,
+  project: { id: string; organizationId: string; publishedVersionId: string | null },
+  content: Pick<Prisma.ProjectVersionUncheckedCreateInput, "brief" | "rubricId" | "includedReviews"> & {
+    steps: Array<Omit<Prisma.ProjectStepCreateManyInput, "organizationId" | "projectVersionId">>;
+  },
+) {
+  if (project.publishedVersionId) {
+    return db.projectVersion.findUniqueOrThrow({ where: { id: project.publishedVersionId } });
+  }
+  const { steps, ...version } = content;
+  const { organizationId, id: projectId } = project;
+  return db.$transaction(async (tx) => {
+    const { id } = await tx.projectVersion.create({
+      data: { organizationId, projectId, number: 1, ...version },
+    });
+    await tx.projectStep.createMany({
+      data: steps.map((step) => ({ ...step, organizationId, projectVersionId: id })),
+    });
+    const now = new Date();
+    const approved = await tx.projectVersion.update({
+      where: { id },
+      data: { submittedAt: now, approvedAt: now },
+    });
+    await tx.project.update({
+      where: { id: projectId },
+      data: { status: "PUBLISHED", publishedVersionId: id, publishedAt: now },
+    });
+    return approved;
+  });
+}
 
 /**
  * Tax-inclusive split of one order line: tax out of the gross, then the platform fee out of the base.

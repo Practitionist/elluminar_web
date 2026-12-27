@@ -92,9 +92,14 @@ export default async function AdminProjectsPage({
             title: true,
             tier: true,
             techStack: true,
+          },
+        },
+        projectVersion: {
+          select: {
+            includedReviews: true,
             steps: {
               orderBy: { position: "asc" },
-              select: { id: true, title: true, version: true, isReviewCheckpoint: true },
+              select: { id: true, title: true, isReviewCheckpoint: true },
             },
           },
         },
@@ -200,12 +205,11 @@ export default async function AdminProjectsPage({
   const failedRuns = failedRows.slice(0, FAILED_PER_PAGE);
   const rows = runs.map((run) => {
     // As `loadRunProgress`, from the one query above.
-    const steps = run.project.steps
-      .filter((m) => m.version === run.stepsVersion)
-      .map((m) => ({
-        ...m,
-        latest: run.stepSubmissions.find((s) => s.projectStepId === m.id) ?? null,
-      }));
+    const { includedReviews } = run.projectVersion;
+    const steps = run.projectVersion.steps.map((m) => ({
+      ...m,
+      latest: run.stepSubmissions.find((s) => s.projectStepId === m.id) ?? null,
+    }));
     const since = vacantSince(run);
     const current = run.mentorAssignments.find((a) => a.role === "PRIMARY" && !a.unassignedAt);
     return {
@@ -229,7 +233,7 @@ export default async function AdminProjectsPage({
       // Work under appeal is marked as it is, so no step waits for a review.
       outOfReviews: beingMarkedAgain.has(run.id)
         ? []
-        : stepsOutOfReviews(steps, reviewPlan({ ...run, steps })),
+        : stepsOutOfReviews(steps, reviewPlan({ ...run, includedReviews, steps })),
       // Longest without a mentor first, then the ones waiting for a first mentor, then the rest.
       order: since ? 0 : run.status === "PENDING_KICKOFF" ? 1 : 2,
       waitingFrom: since ?? run.createdAt,

@@ -32,6 +32,7 @@ import {
   createProjectRun,
   createTenant,
   createUser,
+  createVersion,
   scoreAll,
   TEST_FEES,
   TEST_SETTINGS,
@@ -64,8 +65,12 @@ async function newMentor(over: Partial<Prisma.MentorProfileUncheckedCreateInput>
 }
 
 /** A run bought by the learner, kicked off ten days ago, with its mentor assigned. */
-const startedRun = (run: Partial<Prisma.ProjectRunUncheckedCreateInput> = {}) =>
+const startedRun = (
+  run: Partial<Prisma.ProjectRunUncheckedCreateInput> = {},
+  version?: { includedReviews: number },
+) =>
   boughtProject({
+    version,
     run: {
       status: "IN_PROGRESS",
       startedAt: daysAgo(12),
@@ -190,7 +195,13 @@ describe("a project that needs a live defense", () => {
     expect(await db.projectRun.count({ where: { userId: member.id } })).toBe(0);
 
     const sprint = await onSale({ tier: "SPRINT" });
+    // The version on sale, and not the draft its author is writing.
+    const onSaleNow = await db.projectVersion.findFirstOrThrow({ where: { projectId: sprint.id } });
+    await createVersion(sprint, { rubricId: onSaleNow.rubricId, steps: [] }, { approve: false });
     expect((await redeem(sprint.id))?.serverError).toBeUndefined();
+    expect(
+      await db.projectRun.findFirstOrThrow({ where: { userId: member.id } }),
+    ).toMatchObject({ projectVersionId: onSaleNow.id });
   });
 
   it("cannot be added to a programme, and an existing programme gives everything else", async () => {
@@ -419,7 +430,7 @@ describe("assigning a mentor", () => {
 describe("a mentor is lost", () => {
   /** One checkpoint reviewed and paid, a second attempt waiting. */
   async function midway() {
-    const ctx = await startedRun({ includedReviews: 3 });
+    const ctx = await startedRun({}, { includedReviews: 3 });
     await submit(ctx);
     await review(ctx, "CHANGES_REQUESTED");
     expect((await submit(ctx))?.serverError).toBeUndefined();
@@ -773,7 +784,7 @@ describe("steps and the final verdict", () => {
       db.stepSubmission.create({
         data: {
           projectRunId: ctx.projectRun.id,
-          projectId: ctx.project.id,
+          projectVersionId: ctx.version.id,
           projectStepId: ctx.projectStep.id,
           attemptNo,
           status,

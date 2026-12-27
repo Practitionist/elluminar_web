@@ -14,7 +14,8 @@ import { requirePlatformAdmin } from "@/lib/auth/session";
 import { db } from "@/lib/db";
 import { licencesFacingMoreReviews } from "@/lib/enterprise/project-licences";
 import { formatIstDate } from "@/lib/ist";
-import { includedReviewsText } from "@/lib/learning/project-content";
+import { includedReviewsText, versionChanges } from "@/lib/learning/project-content";
+import { VERSION_CONTENT } from "@/lib/learning/project-versions";
 import { formatMoney } from "@/lib/money";
 
 import { CourseReviewButtons } from "./course-review-buttons";
@@ -24,7 +25,7 @@ export const metadata = { title: "Catalog moderation" };
 
 export default async function ModerationPage() {
   await requirePlatformAdmin();
-  const [courses, projects] = await Promise.all([
+  const [courses, versions] = await Promise.all([
     db.course.findMany({
       where: { status: "IN_REVIEW" },
       orderBy: { updatedAt: "asc" },
@@ -34,27 +35,31 @@ export default async function ModerationPage() {
         prices: { where: { active: true, currency: "INR", cohortId: null } },
       },
     }),
-    db.project.findMany({
-      where: { status: "IN_REVIEW" },
-      orderBy: { updatedAt: "asc" },
+    db.projectVersion.findMany({
+      where: { submittedAt: { not: null }, approvedAt: null },
+      orderBy: { submittedAt: "asc" },
       include: {
-        organization: { select: { displayName: true, slug: true } },
-        steps: { orderBy: { position: "asc" } },
-        rubric: {
+        ...VERSION_CONTENT,
+        project: {
           include: {
-            criteria: {
-              orderBy: { position: "asc" },
-              include: { levels: { orderBy: { position: "asc" } } },
-            },
+            organization: { select: { displayName: true, slug: true } },
+            publishedVersion: { include: VERSION_CONTENT },
+            prices: { where: { active: true, currency: "INR" }, orderBy: { amountMinor: "asc" } },
           },
         },
-        prices: { where: { active: true, currency: "INR" }, orderBy: { amountMinor: "asc" } },
       },
     }),
   ]);
   const raisedFor = new Map(
     await Promise.all(
-      projects.map(async (p) => [p.id, await licencesFacingMoreReviews(p)] as const),
+      versions.map(async ({ project, ...v }) => {
+        const licences = await licencesFacingMoreReviews({
+          id: project.id,
+          includedReviews: v.includedReviews,
+          approvedReviews: project.publishedVersion?.includedReviews ?? null,
+        });
+        return [v.id, licences] as const;
+      }),
     ),
   );
 
@@ -127,15 +132,16 @@ export default async function ModerationPage() {
 
       <section>
         <h2 className="mb-3 text-base font-extrabold">Projects</h2>
-        {projects.length === 0 ? (
+        {versions.length === 0 ? (
           <p className="text-sm text-muted-foreground">Nothing awaiting review.</p>
         ) : (
           <div className="space-y-4">
-            {projects.map((p) => {
-              const steps = p.steps.filter((m) => m.version === p.stepsVersion);
-              const licences = raisedFor.get(p.id) ?? [];
+            {versions.map(({ project: p, ...v }) => {
+              const before = p.publishedVersion;
+              const changes = before ? versionChanges(before, v) : [];
+              const licences = raisedFor.get(v.id) ?? [];
               return (
-                <article key={p.id} className="space-y-4 rounded-2xl border border-border p-5 text-sm">
+                <article key={v.id} className="space-y-4 rounded-2xl border border-border p-5 text-sm">
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div>
                       <h3 className="text-base font-extrabold">{p.title}</h3>
@@ -147,19 +153,38 @@ export default async function ModerationPage() {
                     <ProjectReviewButtons
                       projectId={p.id}
                       seen={{
-                        stepsVersion: p.stepsVersion,
-                        rubricId: p.rubricId,
-                        includedReviews: p.includedReviews,
+                        versionId: v.id,
+                        versionUpdatedAt: v.updatedAt,
                         updatedAt: p.updatedAt,
                         licenceIds: licences.map((l) => l.id),
                       }}
                     />
                   </div>
+                  {before ? (
+                    <div>
+                      <p>
+                        Version {v.number}.{" "}
+                        {p.status === "PUBLISHED"
+                          ? `Version ${before.number} stays on sale until you publish this one.`
+                          : "The project is off sale now."}{" "}
+                        {changes.length > 0
+                          ? `Changed since version ${before.number}:`
+                          : `Nothing has changed since version ${before.number}.`}
+                      </p>
+                      {changes.length > 0 ? (
+                        <ul className="mt-1 list-disc pl-5">
+                          {changes.map((change) => (
+                            <li key={change}>{change}</li>
+                          ))}
+                        </ul>
+                      ) : null}
+                    </div>
+                  ) : null}
                   {licences.length > 0 ? (
                     <div role="note" className="rounded-xl border border-destructive p-3">
                       <p className="font-semibold">
-                        This raises the mentor reviews from {p.approvedReviews} to{" "}
-                        {p.includedReviews}. These licences are already priced, and every new project
+                        This raises the mentor reviews from {before?.includedReviews} to{" "}
+                        {v.includedReviews}. These licences are already priced, and every new project
                         started under them will cost more in mentor fees:
                       </p>
                       <ul className="mt-1 list-disc pl-5">
@@ -183,16 +208,16 @@ export default async function ModerationPage() {
                               `${formatMoney(price.amountMinor)}${price.mentorLevel ? ` (${price.mentorLevel.toLowerCase()} mentor)` : ""}`,
                           )
                           .join(", ")}
-                    . {includedReviewsText(p.includedReviews)}
+                    . {includedReviewsText(v.includedReviews)}
                   </p>
                   <details>
                     <summary className="cursor-pointer font-semibold">The brief</summary>
-                    <p className="mt-2 whitespace-pre-line">{p.brief}</p>
+                    <p className="mt-2 whitespace-pre-line">{v.brief}</p>
                   </details>
                   <div>
                     <h4 className="font-semibold">Steps</h4>
                     <ol className="mt-1 list-decimal space-y-2 pl-5">
-                      {steps.map((m) => (
+                      {v.steps.map((m) => (
                         <li key={m.id}>
                           {m.title} ({m.isReviewCheckpoint ? "a mentor reviews it" : "self-check"})
                           {m.description ? (
@@ -212,7 +237,7 @@ export default async function ModerationPage() {
                   <div>
                     <h4 className="font-semibold">Marking guide</h4>
                     <div className="mt-1">
-                      <MarkingGuide criteria={p.rubric.criteria} />
+                      <MarkingGuide criteria={v.rubric.criteria} />
                     </div>
                   </div>
                 </article>

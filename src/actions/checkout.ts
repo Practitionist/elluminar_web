@@ -26,6 +26,8 @@ import {
   hasOpenCouponOrder,
   lockCohortSeats,
   lockCouponUsage,
+  outdatedOpenOrders,
+  releaseUnpaidOrder,
 } from "@/lib/commerce/reservations";
 import { liveGrantWhere } from "@/lib/learning/enrollment";
 import { minusBps, applyBps } from "@/lib/money";
@@ -147,6 +149,28 @@ export const createCheckout = authActionClient
       };
     }
 
+    // An open order of an older project version would keep the coupon or the seat for up to 30 minutes. It is
+    // released with the new order, unless the buyer has started to pay it or the provider does not say.
+    const toRelease: string[] = [];
+    if (holdsSomething && !free) {
+      const outdated = await outdatedOpenOrders(db, user.id, {
+        couponId: pricing.coupon?.id ?? null,
+        cohortIds: pricing.lines.flatMap((l) => l.cohortId ?? []),
+      });
+      for (const order of outdated) {
+        const [payment] = order.payments;
+        if (order.payments.length !== 1 || payment!.status !== "CREATED" || payment!.mode !== mode) continue;
+        // Without a reference the provider has no order, so nothing can be paid.
+        const untouched =
+          !payment!.providerOrderRef ||
+          (await provider.fetchOrder(payment!.providerOrderRef).then(
+            (o) => o.status === "created",
+            () => false,
+          ));
+        if (untouched) toRelease.push(order.id);
+      }
+    }
+
     const placeOfSupplyStateCode = billingState({
       gstin: parsedInput.billingGstin,
       stateCode: parsedInput.billingStateCode,
@@ -242,7 +266,7 @@ export const createCheckout = authActionClient
             sellerEarningsMinor,
             refundWindowDays: line.refundWindowDays,
             mentorLevel: line.mentorLevel ?? null,
-            ...line.projectTerms,
+            projectVersionId: line.projectVersionId,
           },
         });
       }
@@ -296,6 +320,8 @@ export const createCheckout = authActionClient
     }
 
     const { order, paymentId } = await db.$transaction(async (tx) => {
+      // Orders come before coupons and cohorts in the lock order.
+      for (const orderId of toRelease) await releaseUnpaidOrder(tx, orderId, user.id);
       const order = await placeOrder(tx);
       // The single Payment row for this checkout, created with the order so an
       // order can never exist without one. It gains its provider order ref
@@ -372,24 +398,19 @@ type LineKey = {
   cohortId?: string | null;
   projectId?: string | null;
   mentorLevel?: string | null;
-};
-/** The review number changes only together with the steps version. */
-type ProjectTerms = {
-  stepsVersion?: number | null;
-  rubricId?: string | null;
-  brief?: string | null;
+  projectVersionId?: string | null;
 };
 
-/** Whether an unpaid order sells exactly what the cart now holds, at the same line prices and terms. */
+/** Whether an unpaid order sells exactly what the cart now holds, at the same line prices and versions. */
 function sameLines(
-  items: Array<LineKey & ProjectTerms & { totalMinor: bigint }>,
-  lines: Array<LineKey & { netMinor: bigint; projectTerms?: ProjectTerms }>,
+  items: Array<LineKey & { totalMinor: bigint }>,
+  lines: Array<LineKey & { netMinor: bigint }>,
 ) {
-  const key = (l: LineKey, amount: bigint, terms?: ProjectTerms) =>
+  const key = (l: LineKey, amount: bigint) =>
     // A cohort line in the cart also carries its course; the order item does not.
-    `${l.itemType}:${l.projectId ?? l.cohortId ?? l.courseId}:${l.mentorLevel ?? ""}:${amount}:${terms?.stepsVersion ?? ""}:${terms?.rubricId ?? ""}:${terms?.brief ?? ""}`;
-  const ordered = items.map((i) => key(i, i.totalMinor, i)).sort();
-  const wanted = lines.map((l) => key(l, l.netMinor, l.projectTerms)).sort();
+    `${l.itemType}:${l.projectId ?? l.cohortId ?? l.courseId}:${l.mentorLevel ?? ""}:${amount}:${l.projectVersionId ?? ""}`;
+  const ordered = items.map((i) => key(i, i.totalMinor)).sort();
+  const wanted = lines.map((l) => key(l, l.netMinor)).sort();
   return ordered.length === wanted.length && ordered.every((k, i) => k === wanted[i]);
 }
 

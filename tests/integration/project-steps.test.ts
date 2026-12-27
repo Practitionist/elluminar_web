@@ -10,7 +10,9 @@ import {
 import {
   reviewProject,
   saveMarkingGuide,
+  saveProjectBrief,
   saveProjectSteps,
+  setProjectPrice,
   submitProjectForReview,
   updateProjectBasics,
 } from "@/actions/projects";
@@ -21,17 +23,20 @@ import { db } from "@/lib/db";
 import { licencesFacingMoreReviews } from "@/lib/enterprise/project-licences";
 
 import { deliverWebhook } from "./support/checkout";
+import { databaseMessage } from "./support/database-error";
 import { fakeProvider } from "./support/fake-provider";
 import {
   boughtProject,
   createProjectRun,
   createTenant,
   createUser,
+  createVersion,
   scoreAll,
   TEST_FEES,
   TEST_SETTINGS,
+  withoutGuards,
 } from "./support/fixtures";
-import { actAs } from "./support/session";
+import { actAs, runAs } from "./support/session";
 
 /** Steps, self-checks, the reviews a run includes, edits while a run is active, and whose revenue it is. */
 
@@ -40,8 +45,18 @@ const DAY = 86_400_000;
 type Bought = Awaited<ReturnType<typeof boughtProject>>;
 
 /** A run in progress of a project with steps "M1" and "Second" for the mentor and "Own" for the student. */
-async function running(run: Partial<Prisma.ProjectRunUncheckedCreateInput> = {}) {
+async function running(
+  run: Partial<Prisma.ProjectRunUncheckedCreateInput> = {},
+  { includedReviews, second = false }: { includedReviews?: number; second?: boolean } = {},
+) {
   const ctx = await boughtProject({
+    version: {
+      includedReviews,
+      moreSteps: [
+        { title: "Own", isReviewCheckpoint: false },
+        ...(second ? [{ title: "Second", isReviewCheckpoint: true }] : []),
+      ],
+    },
     run: {
       status: "IN_PROGRESS",
       startedAt: new Date(Date.now() - 12 * DAY),
@@ -50,20 +65,8 @@ async function running(run: Partial<Prisma.ProjectRunUncheckedCreateInput> = {})
       ...run,
     },
   });
-  const own = await addStep(ctx, "Own", false);
-  return { ...ctx, own };
+  return { ...ctx, own: ctx.version.steps[1]!, second: ctx.version.steps[2] };
 }
-const addStep = (ctx: Bought, title: string, isReviewCheckpoint: boolean) =>
-  db.projectStep.create({
-    data: {
-      organizationId: ctx.tenant.id,
-      projectId: ctx.project.id,
-      title,
-      description: "",
-      position: 1,
-      isReviewCheckpoint,
-    },
-  });
 
 const submit = (ctx: Bought, projectStepId = ctx.projectStep.id, notes?: string) => {
   actAs(ctx.learner);
@@ -133,8 +136,8 @@ describe("the reviews a project includes", () => {
   });
 
   it("parallel submits never open more than one, and the last one is never spent on a step", async () => {
-    const ctx = await running({ includedReviews: 3 });
-    const second = await addStep(ctx, "Second", true);
+    const ctx = await running({}, { includedReviews: 3, second: true });
+    const second = ctx.second!;
     const everywhere = () =>
       Promise.all(
         [ctx.projectStep.id, second.id, ctx.projectStep.id, second.id].map((id) => submit(ctx, id)),
@@ -221,6 +224,12 @@ describe("the reviews a project includes", () => {
       completedAt: null,
       finalScoreBps: null,
     });
+    // A newer version, with another step and more reviews, is not this run's.
+    await createVersion(ctx.project, {
+      rubricId: ctx.rubric.id,
+      includedReviews: 5,
+      steps: [{ title: "Newer", isReviewCheckpoint: true }],
+    });
     // The extra review is for the final marking, and only of work that was handed in again.
     expect((await verdict(ctx, "PASS"))?.serverError).toContain("not approved or handed in");
     expect((await verdict(ctx, "FAIL"))?.serverError).toContain("not finished yet");
@@ -293,7 +302,7 @@ describe("the reviews a project includes", () => {
     await db.stepSubmission.create({
       data: {
         projectRunId: ctx.projectRun.id,
-        projectId: ctx.project.id,
+        projectVersionId: ctx.version.id,
         projectStepId: ctx.own.id,
         attemptNo: 20,
         status: "SUBMITTED",
@@ -311,7 +320,7 @@ describe("the reviews a project includes", () => {
     await db.stepSubmission.create({
       data: {
         projectRunId: ctx.projectRun.id,
-        projectId: ctx.project.id,
+        projectVersionId: ctx.version.id,
         projectStepId: ctx.projectStep.id,
         attemptNo: 20,
         status: "SUBMITTED",
@@ -325,10 +334,12 @@ describe("the reviews a project includes", () => {
   it("nobody passes with nothing handed in, also when every step is a self-check", async () => {
     const ctx = await running();
     expect((await verdict(ctx, "PASS"))?.serverError).toContain("not approved or handed in");
-    await db.projectStep.update({
-      where: { id: ctx.projectStep.id },
-      data: { isReviewCheckpoint: false },
-    });
+    await withoutGuards((tx) =>
+      tx.projectStep.update({
+        where: { id: ctx.projectStep.id },
+        data: { isReviewCheckpoint: false },
+      }),
+    );
     actAs(ctx.learner);
     await submitStep({ projectRunId: ctx.projectRun.id, projectStepId: ctx.own.id });
     expect((await verdict(ctx, "PASS"))?.serverError).toContain("Nothing has been handed in");
@@ -390,26 +401,62 @@ const criterion = (name: string, weightBps: number) => ({
   levels: [{ label: "Meets", description: "", scoreBps: 7000 }],
 });
 
-/** The author's side of a project: its owner, signed in, and the two save actions. */
+/** The author's side of a project: its owner, signed in, and the save actions. */
 async function authored(ctx: {
   tenant: { slug: string };
   owner: Parameters<typeof actAs>[0];
   project: { id: string };
 }) {
   const ids = { tenantSlug: ctx.tenant.slug, projectId: ctx.project.id };
-  const current = () => db.project.findUniqueOrThrow({ where: { id: ctx.project.id } });
+  const current = () =>
+    db.project.findUniqueOrThrow({
+      where: { id: ctx.project.id },
+      include: { publishedVersion: true },
+    });
+  const newest = () =>
+    db.projectVersion.findFirstOrThrow({
+      where: { projectId: ctx.project.id },
+      orderBy: { number: "desc" },
+      include: { steps: { orderBy: { position: "asc" } } },
+    });
+  /** What the author's page holds. */
+  const seen = async () => {
+    const { id: versionId, updatedAt } = await newest();
+    return { versionId, updatedAt };
+  };
   return {
     ids,
     current,
+    newest,
+    seen,
     saveSteps: async (steps: ReturnType<typeof oneStep>[], includedReviews = 2) => {
-      const { stepsVersion } = await current();
+      const input = { ...ids, seen: await seen(), includedReviews, steps };
       actAs(ctx.owner);
-      return saveProjectSteps({ ...ids, stepsVersion, includedReviews, steps });
+      return saveProjectSteps(input);
     },
     saveGuide: async (criteria: ReturnType<typeof criterion>[]) => {
-      const { rubricId } = await current();
+      const input = { ...ids, seen: await seen(), criteria };
       actAs(ctx.owner);
-      return saveMarkingGuide({ ...ids, rubricId, criteria });
+      return saveMarkingGuide(input);
+    },
+    saveBrief: async (brief: string) => {
+      const input = { ...ids, seen: await seen(), brief };
+      actAs(ctx.owner);
+      return saveProjectBrief(input);
+    },
+    send: () => {
+      actAs(ctx.owner);
+      return submitProjectForReview(ids);
+    },
+    /** What the staff page holds. */
+    staffPage: async (licenceIds: string[] = []) => {
+      const version = await newest();
+      return {
+        versionId: version.id,
+        versionUpdatedAt: version.updatedAt,
+        updatedAt: (await current()).updatedAt,
+        licenceIds,
+      };
     },
   };
 }
@@ -425,93 +472,269 @@ describe("editing a project", () => {
     return { ...ctx, tenant, owner, learner };
   }
 
-  it("takes it off sale until it is approved again, and a student who started keeps everything", async () => {
+  it("keeps the approved version on sale until the next one is approved, and a run keeps its own", async () => {
     const ctx = await owned();
     const author = await authored(ctx);
-    const before = await db.projectRun.findUniqueOrThrow({ where: { id: ctx.projectRun.id } });
-
     expect(
       (await author.saveSteps([oneStep("New A"), oneStep("New B")], 4))?.serverError,
     ).toBeUndefined();
     expect((await author.saveGuide([criterion("New", 10_000)]))?.serverError).toBeUndefined();
-    const project = await author.current();
-    expect(project).toMatchObject({ status: "DRAFT", stepsVersion: 2, includedReviews: 4 });
-    expect(project.rubricId).not.toBe(before.rubricId);
-
-    const after = await db.projectRun.findUniqueOrThrow({ where: { id: ctx.projectRun.id } });
-    expect(after).toMatchObject({
-      stepsVersion: 1,
-      rubricId: before.rubricId,
-      includedReviews: 2,
-      brief: before.brief,
+    // Both saves went into one draft.
+    const draft = await author.newest();
+    expect(draft).toMatchObject({ number: 2, includedReviews: 4, approvedAt: null, brief: "The brief" });
+    expect(draft.steps.map((s) => s.title)).toEqual(["New A", "New B"]);
+    expect(await author.current()).toMatchObject({
+      status: "PUBLISHED",
+      publishedVersionId: ctx.version.id,
     });
-    // The run goes on with its own step, and a step added since is not part of it.
-    actAs(ctx.learner);
-    const hand = (projectStepId: string) =>
-      submitStep({ projectRunId: ctx.projectRun.id, projectStepId, notes: "Work" });
-    const added = await db.projectStep.findFirstOrThrow({ where: { title: "New A" } });
-    expect((await hand(added.id))?.serverError).toBe("Step not found.");
-    expect((await hand(ctx.projectStep.id))?.data?.inReview).toBe(true);
-    // Nor can the row itself be rewritten.
-    await expect(
-      db.projectRun.update({ where: { id: ctx.projectRun.id }, data: { includedReviews: 9 } }),
-    ).rejects.toThrow();
+    expect(
+      await db.projectVersion.findUniqueOrThrow({
+        where: { id: ctx.version.id },
+        include: { steps: true },
+      }),
+    ).toEqual(ctx.version);
 
-    // Only the approval path puts it back on sale.
+    // The run goes on with its own step, and a step of another version is not part of it.
+    const hand = (projectStepId: string) => {
+      actAs(ctx.learner);
+      return submitStep({ projectRunId: ctx.projectRun.id, projectStepId, notes: "Work" });
+    };
+    expect((await hand(draft.steps[0]!.id))?.serverError).toBe("Step not found.");
+    expect((await hand(ctx.projectStep.id))?.data?.inReview).toBe(true);
+
     const admin = await createUser({ role: "admin" });
-    const page = async () => {
-      const { stepsVersion, rubricId, includedReviews, updatedAt } = await author.current();
-      return { stepsVersion, rubricId, includedReviews, updatedAt, licenceIds: [] as string[] };
-    };
-    const approve = async (seen?: Awaited<ReturnType<typeof page>>) => {
-      seen ??= await page();
+    const decide = async (
+      decision: "PUBLISHED" | "DRAFT",
+      seen?: Awaited<ReturnType<typeof author.staffPage>>,
+    ) => {
+      seen ??= await author.staffPage();
       actAs(admin);
-      return reviewProject({ projectId: ctx.project.id, decision: "PUBLISHED", seen });
+      return reviewProject({ projectId: ctx.project.id, decision, seen });
     };
-    expect((await approve())?.serverError).toContain("isn't waiting for approval");
-    actAs(ctx.owner);
-    expect((await submitProjectForReview(author.ids))?.serverError).toBeUndefined();
+    expect((await decide("PUBLISHED"))?.serverError).toContain("isn't waiting for approval");
+    expect((await author.send())?.serverError).toBeUndefined();
+    expect((await author.send())?.serverError).toContain("awaiting review");
 
     // The author changes it and sends it again while staff read the old one.
-    const old = await page();
+    const old = await author.staffPage();
     await author.saveSteps([oneStep("Newer")], 4);
+    expect((await author.newest()).submittedAt).toBeNull();
+    expect((await author.send())?.serverError).toBeUndefined();
+    expect((await decide("PUBLISHED", old))?.serverError).toContain("after you opened the page");
+    // The summary needs no approval of its own, but a decision is about the one that was read.
+    const beforeSummary = await author.staffPage();
+    const { title, techStack, visibility } = await author.current();
     actAs(ctx.owner);
-    expect((await submitProjectForReview(author.ids))?.serverError).toBeUndefined();
-    expect((await approve(old))?.serverError).toContain("after you opened the page");
-    // The brief needs no approval of its own, but a decision is about the one that was read.
-    const beforeBrief = await page();
-    actAs(ctx.owner);
-    const { title, summary, techStack, visibility } = await author.current();
     const rewritten = await updateProjectBasics({
       ...author.ids,
       title,
       summary: "A summary that is long enough to save.",
-      brief: "Another brief that is long enough to be saved by this action.",
       techStack,
       visibility,
     });
     expect(rewritten?.serverError).toBeUndefined();
-    expect(summary).not.toBe((await author.current()).summary);
-    expect((await approve(beforeBrief))?.serverError).toContain("after you opened the page");
-    expect((await author.current()).status).toBe("IN_REVIEW");
+    expect((await decide("PUBLISHED", beforeSummary))?.serverError).toContain(
+      "after you opened the page",
+    );
 
-    expect((await approve())?.serverError).toBeUndefined();
-    expect(await author.current()).toMatchObject({ status: "PUBLISHED", approvedReviews: 4 });
+    // Sent back: the draft is open again, and what is on sale stays on sale.
+    expect((await decide("DRAFT"))?.serverError).toBeUndefined();
+    expect(await author.newest()).toMatchObject({ number: 2, submittedAt: null, approvedAt: null });
+    expect((await author.current()).status).toBe("PUBLISHED");
+
+    expect((await author.send())?.serverError).toBeUndefined();
+    expect((await decide("PUBLISHED"))?.serverError).toBeUndefined();
+    const approved = await author.newest();
+    expect(approved.approvedAt).not.toBeNull();
+    expect(await author.current()).toMatchObject({
+      status: "PUBLISHED",
+      publishedVersionId: approved.id,
+    });
+    expect(
+      await db.projectRun.findUniqueOrThrow({ where: { id: ctx.projectRun.id } }),
+    ).toMatchObject({ projectVersionId: ctx.version.id });
+
+    // Staff can take what is on sale off sale; its author sends it again as the next version.
+    expect((await decide("DRAFT"))?.serverError).toBeUndefined();
+    expect((await author.current()).status).toBe("DRAFT");
+    expect((await author.send())?.serverError).toBeUndefined();
+    const again = await author.newest();
+    expect(again).toMatchObject({ number: 3, brief: approved.brief, includedReviews: 4 });
+    expect(again.steps.map((s) => s.title)).toEqual(["Newer"]);
+    expect((await decide("PUBLISHED"))?.serverError).toBeUndefined();
+    expect((await author.current()).publishedVersionId).toBe(again.id);
+  });
+
+  it("two members of staff approving at once publish it once", async () => {
+    const ctx = await owned();
+    const author = await authored(ctx);
+    await author.saveBrief("Another brief that is long enough to be saved by this action.");
+    await author.send();
+    const seen = await author.staffPage();
+    actAs(await createUser({ role: "admin" }));
+    const approve = () =>
+      reviewProject({ projectId: ctx.project.id, decision: "PUBLISHED", seen });
+    const results = await Promise.all([approve(), approve()]);
+    expect(results.filter((r) => r?.serverError?.includes("isn't waiting"))).toHaveLength(1);
+    expect(await db.auditLog.count({ where: { action: "project.review.published" } })).toBe(1);
+    expect((await author.current()).publishedVersionId).toBe(seen.versionId);
+  });
+
+  it("an edit and an approval at once: exactly one counts, and staff never approve what they did not read", async () => {
+    const ctx = await owned();
+    const author = await authored(ctx);
+    const admin = await createUser({ role: "admin" });
+    for (let round = 0; round < 3; round++) {
+      await author.saveSteps([oneStep(`Read ${round}`)]);
+      expect((await author.send())?.serverError).toBeUndefined();
+      const seen = await author.staffPage();
+      const page = await author.seen();
+      const [edited, approved] = await Promise.all([
+        runAs(ctx.owner, () =>
+          saveProjectSteps({
+            ...author.ids,
+            seen: page,
+            includedReviews: 2,
+            steps: [oneStep("Not read")],
+          }),
+        ),
+        runAs(admin, () =>
+          reviewProject({ projectId: ctx.project.id, decision: "PUBLISHED", seen }),
+        ),
+      ]);
+      expect([edited, approved].filter((r) => r?.serverError)).toHaveLength(1);
+      const version = await db.projectVersion.findUniqueOrThrow({
+        where: { id: seen.versionId },
+        include: { steps: true },
+      });
+      const won = !approved?.serverError;
+      expect(version.approvedAt !== null).toBe(won);
+      expect(version.steps.map((s) => s.title)).toEqual([won ? `Read ${round}` : "Not read"]);
+    }
+  });
+
+  it("is not published while a price does not cover it, also when the fees rose since it was sent", async () => {
+    const ctx = await owned();
+    const author = await authored(ctx);
+    await author.saveSteps([oneStep("Build")], 3);
+    expect((await author.send())?.serverError).toBeUndefined();
+    const seen = await author.staffPage();
+    await db.mentorFeeRate.updateMany({
+      where: { tier: "SPRINT", reviewKind: "MENTOR_FINAL" },
+      data: { amountMinor: 200_000n },
+    });
+    actAs(await createUser({ role: "admin" }));
+    const refused = await reviewProject({ projectId: ctx.project.id, decision: "PUBLISHED", seen });
+    expect(refused?.serverError).toMatch(/base price of ₹1,180.* 3 mentor reviews.*raise that price/);
+    expect((await author.newest()).approvedAt).toBeNull();
+    expect((await author.current()).publishedVersionId).toBe(ctx.version.id);
+  });
+
+  it("a lower price saved while the version is sent: one of the two is refused", async () => {
+    const ctx = await owned();
+    const author = await authored(ctx);
+    const saved = await author.saveSteps([oneStep("First"), oneStep("Second")], 4);
+    expect(saved?.data).toBeDefined();
+    actAs(ctx.owner);
+    const results = await Promise.all([
+      submitProjectForReview(author.ids),
+      // Enough for the two reviews on sale, not for four.
+      setProjectPrice({ ...author.ids, amountRupees: 400 }),
+    ]);
+    const refused = results.filter((r) => r?.serverError);
+    expect(refused).toHaveLength(1);
+    expect(refused[0]!.serverError).toContain("too low");
+  });
+
+  it("a price has to cover the version on sale, and one that waits for staff", async () => {
+    const ctx = await owned();
+    const author = await authored(ctx);
+    const price = (amountRupees: number) => {
+      actAs(ctx.owner);
+      return setProjectPrice({ ...author.ids, amountRupees });
+    };
+    const fees = (reviews: bigint) =>
+      Number(TEST_FEES.checkpointFeeMinor * (reviews - 1n) + TEST_FEES.finalFeeMinor) / 100;
+    // Enough for two reviews with GST, and not for four.
+    const low = Math.ceil(fees(2n) * 1.18) + 1;
+    expect(low).toBeLessThan(fees(4n));
+    const saved = await author.saveSteps([oneStep("First"), oneStep("Second")], 4);
+    expect(saved?.data).toBeDefined();
+    // A draft does not hold back what is on sale.
+    expect((await price(low))?.serverError).toBeUndefined();
+    expect((await author.send())?.serverError).toContain("too low");
+    expect((await price(Math.ceil(fees(4n) * 1.18) + 1))?.serverError).toBeUndefined();
+    expect((await author.send())?.serverError).toBeUndefined();
+    expect((await price(low))?.serverError).toContain("too low");
+  });
+
+  it("the database refuses to change what was approved, or to mix versions", async () => {
+    const ctx = await owned();
+    const { version, projectStep, rubric, projectRun, project } = ctx;
+    const [criterionRow] = await db.rubricCriterion.findMany({ where: { rubricId: rubric.id } });
+    const level = await db.rubricLevel.findFirstOrThrow({ where: { criterionId: criterionRow!.id } });
+    const openCriterion = await db.rubricCriterion.create({
+      data: { name: "Open", weightBps: 1, rubric: { create: { name: "Open" } } },
+    });
+    const step = {
+      organizationId: ctx.tenant.id,
+      projectVersionId: version.id,
+      title: "Late",
+      description: "",
+      position: 9,
+    };
+    const next = await createVersion(
+      project,
+      { rubricId: rubric.id, steps: [{ title: "Next", isReviewCheckpoint: true }] },
+      { approve: false },
+    );
+    const other = await createProjectRun({
+      organizationId: ctx.tenant.id,
+      learnerId: ctx.learner.id,
+    });
+    const refused: Array<[what: string, write: () => Promise<unknown>, why: RegExp]> = [
+      ["the brief", () => db.projectVersion.update({ where: { id: version.id }, data: { brief: "x" } }), /not allowed/],
+      ["the approval", () => db.projectVersion.update({ where: { id: version.id }, data: { approvedAt: null } }), /not allowed/],
+      ["the version", () => db.projectVersion.delete({ where: { id: version.id } }), /not allowed/],
+      ["a step", () => db.projectStep.update({ where: { id: projectStep.id }, data: { title: "x" } }), /is approved/],
+      ["a new step", () => db.projectStep.create({ data: step }), /is approved/],
+      ["a removed step", () => db.projectStep.delete({ where: { id: projectStep.id } }), /is approved/],
+      ["a step moved in", () => db.projectStep.update({ where: { id: next.steps[0]!.id }, data: { projectVersionId: version.id } }), /is approved/],
+      ["the guide", () => db.rubric.update({ where: { id: rubric.id }, data: { name: "x" } }), /it is final/],
+      ["a criterion", () => db.rubricCriterion.update({ where: { id: criterionRow!.id }, data: { weightBps: 1 } }), /it is final/],
+      ["a new criterion", () => db.rubricCriterion.create({ data: { rubricId: rubric.id, name: "x", weightBps: 1 } }), /it is final/],
+      ["a criterion moved in", () => db.rubricCriterion.update({ where: { id: openCriterion.id }, data: { rubricId: rubric.id } }), /it is final/],
+      ["a criterion moved out", () => db.rubricCriterion.update({ where: { id: criterionRow!.id }, data: { rubricId: openCriterion.rubricId } }), /it is final/],
+      ["a new level", () => db.rubricLevel.create({ data: { criterionId: criterionRow!.id, position: 9, label: "x", scoreBps: 1 } }), /it is final/],
+      ["a removed level", () => db.rubricLevel.delete({ where: { id: level.id } }), /it is final/],
+      ["all levels", () => db.$executeRaw`TRUNCATE "rubric_levels"`, /not allowed/],
+      ["a level", () => db.rubricLevel.update({ where: { id: level.id }, data: { scoreBps: 1 } }), /it is final/],
+      ["another version for a run", () => db.projectRun.update({ where: { id: projectRun.id }, data: { projectVersionId: next.id } }), /not allowed/],
+      ["a draft on sale", () => db.project.update({ where: { id: project.id }, data: { publishedVersionId: next.id } }), /is not approved/],
+      ["another project's version on sale", () => db.project.update({ where: { id: project.id }, data: { publishedVersionId: other.version.id } }), /foreign key/i],
+      ["on sale with no version", () => db.project.update({ where: { id: project.id }, data: { publishedVersionId: null } }), /projects_on_sale_has_version/],
+      ["a second draft", () => createVersion(project, { rubricId: rubric.id, steps: [] }, { approve: false }), /unique/i],
+      ["work for a step of another version", () => db.stepSubmission.create({ data: { projectRunId: projectRun.id, projectVersionId: version.id, projectStepId: next.steps[0]!.id } }), /foreign key/i],
+      ["work under another version", () => db.stepSubmission.create({ data: { projectRunId: projectRun.id, projectVersionId: next.id, projectStepId: next.steps[0]!.id } }), /foreign key/i],
+    ];
+    for (const [what, write, why] of refused) {
+      const message = await write().then(() => "accepted", databaseMessage);
+      expect(message, what).toMatch(why);
+    }
+    // A draft is still open.
+    await db.projectStep.update({ where: { id: next.steps[0]!.id }, data: { title: "Renamed" } });
   });
 
   it("is sent for approval only when the weights are exactly 100% and the price covers the reviews", async () => {
     const ctx = await owned();
     const author = await authored(ctx);
     await author.saveSteps([oneStep("Build")]);
-    const send = () => {
-      actAs(ctx.owner);
-      return submitProjectForReview(author.ids);
-    };
+    const { send } = author;
     await author.saveGuide([criterion("Works", 6000), criterion("Reads well", 3000)]);
     expect((await send())?.serverError).toMatch(/add up to 90%.*add 10%/);
     await author.saveGuide([criterion("Works", 6000), criterion("Reads well", 4001)]);
     expect((await send())?.serverError).toContain("take away 0.01%");
-    expect((await author.current()).status).toBe("DRAFT");
+    expect((await author.newest()).submittedAt).toBeNull();
 
     await author.saveGuide([criterion("Works", 6000), criterion("Reads well", 4000)]);
     // Ten reviews cost more than the price brings in.
@@ -519,7 +742,7 @@ describe("editing a project", () => {
     expect((await send())?.serverError).toContain("too low for this project");
     await author.saveSteps([oneStep("Build")]);
     expect((await send())?.serverError).toBeUndefined();
-    expect((await author.current()).status).toBe("IN_REVIEW");
+    expect((await author.newest()).submittedAt).not.toBeNull();
   });
 
   it("the largest project an author can write is saved in one go", async () => {
@@ -530,9 +753,10 @@ describe("editing a project", () => {
       deliverables: Array.from({ length: 10 }, (_, d) => `file ${d}`),
     }));
     expect((await author.saveSteps(steps, 10))?.serverError).toBeUndefined();
-    const saved = await db.projectStep.findMany({ where: { version: 2 } });
+    const { steps: saved } = await author.newest();
     expect(saved).toHaveLength(20);
     // All of them, in the order the author wrote them.
+    expect(saved.map((s) => s.title)).toEqual(steps.map((s) => s.title));
     for (const step of saved) expect(step.deliverables).toEqual(steps[0]!.deliverables);
   });
 
@@ -571,7 +795,7 @@ describe("editing a project", () => {
     const seat = await db.licenseSeat.create({
       data: { organizationId, licenseId: license.id, userId: student.id, status: "ACTIVATED" },
     });
-    const enrolWhile = async (status: "DRAFT" | "IN_REVIEW" | "PUBLISHED") => {
+    const enrolWhile = async (status: "DRAFT" | "PUBLISHED") => {
       await db.project.update({ where: { id: ctx.project.id }, data: { status } });
       actAs(owner);
       const result = await bulkEnrollSeats({
@@ -584,9 +808,14 @@ describe("editing a project", () => {
         runs: await db.projectRun.count({ where: { userId: student.id } }),
       };
     };
-    expect(await enrolWhile("IN_REVIEW")).toEqual({ leftOut: [ctx.project.title], runs: 0 });
     expect(await enrolWhile("DRAFT")).toEqual({ leftOut: [ctx.project.title], runs: 0 });
+    // A version that is being written or waits for staff does not hold up the one on sale.
+    const author = await authored(ctx);
+    await author.saveSteps([oneStep("Build")], 3);
     expect(await enrolWhile("PUBLISHED")).toEqual({ leftOut: [], runs: 1 });
+    expect(
+      await db.projectRun.findFirstOrThrow({ where: { userId: student.id } }),
+    ).toMatchObject({ projectVersionId: ctx.version.id });
 
     const facing = async (includedReviews: number, approvedReviews: number | null) =>
       (
@@ -597,17 +826,15 @@ describe("editing a project", () => {
     expect(await facing(3, null)).toEqual([]);
 
     // A licence that appeared after the page was opened stops the approval until staff have seen it.
-    const { stepsVersion, rubricId, includedReviews, updatedAt } = await db.project.update({
-      where: { id: ctx.project.id },
-      data: { status: "IN_REVIEW", approvedReviews: 2, includedReviews: 3 },
-    });
+    expect((await author.send())?.serverError).toBeUndefined();
     const admin = await createUser({ role: "admin" });
-    const approve = (licenceIds: string[]) => {
+    const approve = async (licenceIds: string[]) => {
+      const seen = await author.staffPage(licenceIds);
       actAs(admin);
-      const seen = { stepsVersion, rubricId, includedReviews, updatedAt, licenceIds };
       return reviewProject({ projectId: ctx.project.id, decision: "PUBLISHED", seen });
     };
     expect((await approve([]))?.serverError).toContain("Another licence now includes");
+    expect((await author.newest()).approvedAt).toBeNull();
     expect((await approve([license.id]))?.serverError).toBeUndefined();
 
     await db.license.update({ where: { id: license.id }, data: { status: "CANCELLED" } });
@@ -617,37 +844,39 @@ describe("editing a project", () => {
   it("two windows cannot overwrite each other, and another studio cannot edit it", async () => {
     const ctx = await owned();
     const author = await authored(ctx);
+    const seen = await author.seen();
     actAs(ctx.owner);
     const save = (tenantSlug: string) =>
       saveProjectSteps({
         ...author.ids,
         tenantSlug,
-        stepsVersion: 1,
+        seen,
         includedReviews: 2,
         steps: [oneStep("Mine")],
       });
     const results = await Promise.all([save(ctx.tenant.slug), save(ctx.tenant.slug)]);
     expect(results.filter((r) => r?.serverError?.includes("another window"))).toHaveLength(1);
-    expect(await db.projectStep.count({ where: { version: 2 } })).toBe(1);
+    expect(await db.projectVersion.count({ where: { projectId: ctx.project.id } })).toBe(2);
+    expect((await author.newest()).steps).toHaveLength(1);
 
     const other = await createTenant();
     actAs(other.owner);
     expect((await save(other.tenant.slug))?.serverError).toBe("Project not found.");
-    expect((await author.current()).stepsVersion).toBe(2);
+    expect((await author.newest()).number).toBe(2);
   });
 });
 
 describe("a project of the platform's own organization", () => {
   const PRICE = 118_000n;
 
-  /** Sold through the cart, edited by its author before the money arrives, then paid. */
+  /** Sold through the cart, replaced by a newer version before the money arrives, then paid. */
   async function sold({ markedLater = false } = {}) {
-    const { tenant, owner } = await createTenant();
+    const { tenant } = await createTenant();
     await db.organization.update({
       where: { id: tenant.id },
       data: { isPlatform: !markedLater, commissionBps: 0 },
     });
-    const { project } = await createProjectRun({
+    const { project, version, rubric } = await createProjectRun({
       organizationId: tenant.id,
       learnerId: (await createUser()).id,
     });
@@ -664,9 +893,20 @@ describe("a project of the platform's own organization", () => {
     const { orderId } = checkout!.data!;
     const payment = await db.payment.findFirstOrThrow({ where: { orderId } });
 
-    const author = await authored({ tenant, owner, project });
-    await author.saveSteps([oneStep("Changed")], 10);
-    await db.project.update({ where: { id: project.id }, data: { brief: "Changed" } });
+    const newer = await createVersion(project, {
+      rubricId: rubric.id,
+      brief: "Changed",
+      includedReviews: 3,
+      steps: [{ title: "Changed", isReviewCheckpoint: true }],
+    });
+    // A checkout started now sells the newer version. The order that waits for its money keeps the one it was placed with.
+    actAs(buyer);
+    const later = await createCheckout({ billingStateCode: TEST_SETTINGS.sellerStateCode });
+    expect(later?.serverError).toBeUndefined();
+    expect(later!.data!.orderId).not.toBe(orderId);
+    expect(
+      await db.orderItem.findFirstOrThrow({ where: { orderId: later!.data!.orderId } }),
+    ).toMatchObject({ projectVersionId: newer.id });
 
     const paid = fakeProvider.pay(payment.providerOrderRef!);
     actAs(buyer);
@@ -676,7 +916,7 @@ describe("a project of the platform's own organization", () => {
     if (markedLater) {
       await db.organization.update({ where: { id: tenant.id }, data: { isPlatform: true } });
     }
-    return { tenant, buyer, item, run, paymentRef: paid.providerPaymentRef };
+    return { tenant, buyer, version, item, run, paymentRef: paid.providerPaymentRef };
   }
 
   /** Credit less debit of every account the item touched, by kind. */
@@ -698,11 +938,12 @@ describe("a project of the platform's own organization", () => {
     db.ledgerAccount.count({ where: { organizationId } });
 
   it("is booked as platform revenue, and the run keeps what was sold", async () => {
-    const { tenant, item, run } = await sold();
+    const { tenant, version, item, run } = await sold();
     expect(item).toMatchObject({ platformFeeMinor: 100_000n, sellerEarningsMinor: 0n });
     expect(await balances(item.id)).toEqual(SOLD);
     expect(await owedToSeller(tenant.id)).toBe(0);
-    expect(run).toMatchObject({ includedReviews: 2, stepsVersion: 1, brief: "The brief" });
+    expect(item.projectVersionId).toBe(version.id);
+    expect(run.projectVersionId).toBe(version.id);
     // What was sold covers what its two reviews can cost.
     const budget = TEST_FEES.checkpointFeeMinor + TEST_FEES.finalFeeMinor;
     expect(SOLD.PLATFORM_REVENUE).toBeGreaterThan(budget);
@@ -803,5 +1044,79 @@ describe("a project of the platform's own organization", () => {
       db.organization.update({ where: { id }, data: { isPlatform: true } });
     await mark(a.tenant.id);
     await expect(mark(b.tenant.id)).rejects.toThrow();
+  });
+});
+
+describe("an unpaid order of an older version", () => {
+  /** A buyer with a coupon and an open order, after which a newer version went on sale. */
+  async function overtaken() {
+    const { tenant } = await createTenant();
+    const { project, rubric, version } = await createProjectRun({
+      organizationId: tenant.id,
+      learnerId: (await createUser()).id,
+    });
+    await db.price.create({
+      data: { itemType: "PROJECT", projectId: project.id, amountMinor: 118_000n },
+    });
+    await db.coupon.create({
+      data: { code: "TEN", name: "Ten", discountType: "PERCENT", percentBps: 1_000, maxPerUser: 1 },
+    });
+    const buyer = await createUser();
+    await db.cart.create({
+      data: { userId: buyer.id, items: { create: { itemType: "PROJECT", projectId: project.id } } },
+    });
+    const checkout = () => {
+      actAs(buyer);
+      return createCheckout({
+        billingStateCode: TEST_SETTINGS.sellerStateCode,
+        couponCode: "TEN",
+      });
+    };
+    const first = (await checkout())!.data!.orderId;
+    // The same version comes back as the same order.
+    expect((await checkout())?.data?.orderId).toBe(first);
+    const newer = await createVersion(project, {
+      rubricId: rubric.id,
+      steps: [{ title: "Newer", isReviewCheckpoint: true }],
+    });
+    const payment = await db.payment.findFirstOrThrow({ where: { orderId: first } });
+    return { buyer, checkout, first, version, newer, payment };
+  }
+  const statusOf = async (id: string) =>
+    (await db.order.findUniqueOrThrow({ where: { id } })).status;
+
+  it("gives its coupon back to a new order of the version on sale", async () => {
+    const { checkout, first, newer } = await overtaken();
+    const second = await checkout();
+    expect(second?.serverError).toBeUndefined();
+    expect(second!.data!.orderId).not.toBe(first);
+    expect(await statusOf(first)).toBe("EXPIRED");
+    expect(
+      await db.orderItem.findFirstOrThrow({ where: { orderId: second!.data!.orderId } }),
+    ).toMatchObject({ projectVersionId: newer.id });
+  });
+
+  it("is left alone once it is paid, and gives what it sold", async () => {
+    const { buyer, checkout, first, version, payment } = await overtaken();
+    const paid = fakeProvider.pay(payment.providerOrderRef!);
+    expect((await checkout())?.serverError).toContain("another unpaid checkout");
+    expect(await statusOf(first)).toBe("PENDING_PAYMENT");
+    actAs(buyer);
+    expect((await confirmCheckout(paid))?.data?.status).toBe("confirmed");
+    expect(await db.projectRun.findFirstOrThrow({ where: { userId: buyer.id } })).toMatchObject({
+      projectVersionId: version.id,
+    });
+  });
+
+  it("paid after its release while the new order uses the coupon, the money is held for a refund", async () => {
+    const { buyer, checkout, first, version, payment } = await overtaken();
+    expect((await checkout())?.serverError).toBeUndefined();
+    const paid = fakeProvider.pay(payment.providerOrderRef!);
+    // The newer order holds the coupon now, so this money goes back in full and nothing is given for it.
+    actAs(buyer);
+    await confirmCheckout(paid);
+    expect(await statusOf(first)).toBe("EXPIRED");
+    expect(await db.refund.count({ where: { paymentId: payment.id } })).toBe(1);
+    expect(await db.projectRun.count({ where: { projectVersionId: version.id, userId: buyer.id } })).toBe(0);
   });
 });

@@ -8,12 +8,21 @@ import {
 } from "@/lib/learning/project-content";
 import { slugSchema } from "@/lib/validation/tenant";
 
+/** The version the author was looking at, as it was then, so two windows cannot overwrite each other. */
+const seenVersionSchema = z.object({ versionId: z.uuid(), updatedAt: z.coerce.date() });
+
+export const saveProjectBriefSchema = z.object({
+  tenantSlug: slugSchema,
+  projectId: z.uuid(),
+  seen: seenVersionSchema,
+  brief: z.string().min(50).max(20000),
+});
+
 /** A draft may be saved incomplete; `projectGaps` says what it needs before it can be approved. */
 export const saveProjectStepsSchema = z.object({
   tenantSlug: slugSchema,
   projectId: z.uuid(),
-  /** The set the author was editing, so two windows cannot overwrite each other. */
-  stepsVersion: z.number().int().min(1),
+  seen: seenVersionSchema,
   includedReviews: z.number().int().min(MIN_INCLUDED_REVIEWS).max(MAX_INCLUDED_REVIEWS),
   steps: z
     .array(
@@ -31,8 +40,7 @@ export const saveProjectStepsSchema = z.object({
 export const saveMarkingGuideSchema = z.object({
   tenantSlug: slugSchema,
   projectId: z.uuid(),
-  /** The guide the author was editing. */
-  rubricId: z.uuid(),
+  seen: seenVersionSchema,
   criteria: z
     .array(
       z.object({

@@ -9,9 +9,8 @@ import { recordLicensePayment } from "@/actions/license";
 import { bulkEnrollSeats } from "@/actions/program";
 import { reviewStepSubmission } from "@/actions/project-work";
 import { db } from "@/lib/db";
-import { runTerms } from "@/lib/learning/review-rounds";
 
-import { createCourse, createTenant, createUser, enrol, TEST_FEES } from "./support/fixtures";
+import { createCourse, createTenant, createUser, createVersion, enrol, TEST_FEES } from "./support/fixtures";
 import { actAs } from "./support/session";
 
 /**
@@ -151,22 +150,16 @@ describe("step reviews", () => {
         slug: `project-${Math.random().toString(36).slice(2, 8)}`,
         tier: "SPRINT",
         summary: "A project",
-        brief: "",
         durationWeeksMin: 1,
         durationWeeksMax: 2,
         mentorMinutesBudget: 240,
-        rubricId: rubric.id,
       },
     });
-    const projectStep = await db.projectStep.create({
-      data: {
-        organizationId: tenant.id,
-        projectId: project.id,
-        title: "M1",
-        description: "",
-        position: 0,
-      },
+    const version = await createVersion(project, {
+      rubricId: rubric.id,
+      steps: [{ title: "M1", isReviewCheckpoint: false }],
     });
+    const projectStep = version.steps[0]!;
     const learner = await createUser();
     const mentor = await createUser();
     const outsider = await createUser();
@@ -180,7 +173,7 @@ describe("step reviews", () => {
         userId: learner.id,
         source: "ADMIN_GRANT",
         status: runStatus,
-        ...runTerms(project),
+        projectVersionId: version.id,
         mentorKickoffAt: new Date(Date.now() - 86_400_000),
       },
     });
@@ -190,7 +183,7 @@ describe("step reviews", () => {
     const submission = await db.stepSubmission.create({
       data: {
         projectRunId: projectRun.id,
-        projectId: project.id,
+        projectVersionId: version.id,
         projectStepId: projectStep.id,
         status: "IN_REVIEW",
       },

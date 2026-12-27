@@ -23,7 +23,6 @@ import {
   INR,
   paise,
   postLedger,
-  runTermsOf,
   SEED_EMAIL_DOMAIN,
   splitSale,
 } from "./helpers";
@@ -359,7 +358,9 @@ export async function seedComplexMockData(db: PrismaClient, commercials: SeedCom
   // ── Orders: payment, invoice and ledger together ────────────────────
   const sprint = await db.project.findUniqueOrThrow({
     where: { organizationId_slug: { organizationId: demo.id, slug: "rate-limited-api" } },
+    include: { publishedVersion: true },
   });
+  const sprintVersion = sprint.publishedVersion!;
   const sprintPrice = await db.price.findFirstOrThrow({
     where: { projectId: sprint.id, currency: INR, region: null, mentorLevel: null },
   });
@@ -433,7 +434,9 @@ export async function seedComplexMockData(db: PrismaClient, commercials: SeedCom
       data: {
         orderId: order.id,
         itemType: target.kind,
-        ...(target.kind === "COURSE" ? { courseId: target.id } : { projectId: target.id }),
+        ...(target.kind === "COURSE"
+          ? { courseId: target.id }
+          : { projectId: target.id, projectVersionId: sprintVersion.id }),
         sellerOrganizationId: target.orgId,
         title: target.title,
         priceId: target.priceId,
@@ -478,7 +481,7 @@ export async function seedComplexMockData(db: PrismaClient, commercials: SeedCom
           userId: buyer.id,
           source: "PURCHASE",
           orderItemId: item.id,
-          ...runTermsOf(sprint),
+          projectVersionId: sprintVersion.id,
           status: "PASSED",
           mentorKickoffAt: daysAgo(8),
           startedAt: daysAgo(9),
@@ -634,7 +637,7 @@ export async function seedComplexMockData(db: PrismaClient, commercials: SeedCom
         defenseFeeMinor: null,
       },
     });
-    const criteria = await db.rubricCriterion.findMany({ where: { rubricId: sprint.rubricId } });
+    const criteria = await db.rubricCriterion.findMany({ where: { rubricId: sprintVersion.rubricId } });
     // The scores go in before the review completes: a completed review is final.
     const review = await db.projectReview.create({
       data: {

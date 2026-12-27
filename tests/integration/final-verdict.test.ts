@@ -10,7 +10,7 @@ import { REFUND_REVOKE_REASON } from "@/lib/credentials/revoke";
 import { db } from "@/lib/db";
 
 import { databaseMessage } from "./support/database-error";
-import { boughtProject, createUser, handInForFinal, scoreAll } from "./support/fixtures";
+import { boughtProject, createUser, createVersion, handInForFinal, scoreAll } from "./support/fixtures";
 import { actAs } from "./support/session";
 
 /** The final marking, the public page of its credential, and the one appeal of a FAIL. */
@@ -73,7 +73,7 @@ describe("the final marking", () => {
       data: { name: "Newer", criteria: { create: { name: "New", weightBps: 10_000 } } },
       include: { criteria: true },
     });
-    await db.project.update({ where: { id: ctx.project.id }, data: { rubricId: newer.id } });
+    await createVersion(ctx.project, { rubricId: newer.id, steps: [] });
     const foreign = await mark(ctx, "PASS", {
       scores: [works!, reads!, { rubricCriterionId: newer.criteria[0]!.id, scoreBps: 1 }],
     });
@@ -244,6 +244,15 @@ describe("an appeal", () => {
   async function appealed() {
     const ctx = await ready();
     await mark(ctx, "FAIL");
+    // A newer version on sale changes nothing: the appeal and the new marking are about the run's own.
+    const newer = await db.rubric.create({
+      data: { name: "Newer", criteria: { create: { name: "New", weightBps: 10_000 } } },
+    });
+    await createVersion(ctx.project, {
+      rubricId: newer.id,
+      includedReviews: 5,
+      steps: [{ title: "Newer", isReviewCheckpoint: true }],
+    });
     expect((await appeal(ctx))?.serverError).toBeUndefined();
     return { ...ctx, appealId: (await theAppeal()).id };
   }

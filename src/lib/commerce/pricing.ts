@@ -18,7 +18,6 @@ import {
 import { couponUsedByOrderWhere } from "@/lib/commerce/reservations";
 import { computeCartTotals, type CouponInput, type PricedLineInput } from "@/lib/commerce/totals";
 import { formatIstDate } from "@/lib/ist";
-import { runTerms } from "@/lib/learning/review-rounds";
 import { taxFromInclusive } from "@/lib/money";
 import {
   learnerEntitlementsFromPlan,
@@ -129,14 +128,21 @@ export async function assertPurchasable(target: {
   } else if (target.projectId) {
     const project = await db.project.findUnique({
       where: { id: target.projectId },
-      select: { ...select, tier: true, defenseRequired: true, includedReviews: true },
+      select: {
+        ...select,
+        tier: true,
+        defenseRequired: true,
+        publishedVersion: { select: { includedReviews: true } },
+      },
     });
-    if (!project || !isPurchasable(project)) return "That project isn't available.";
+    if (!project?.publishedVersion || !isPurchasable(project)) return "That project isn't available.";
     if (isProjectComingSoon(project)) return PROJECT_COMING_SOON_MESSAGE;
     const price = await findProjectPrice(target.projectId, target.mentorLevel ?? null);
     if (!price) return NO_PROJECT_PRICE;
     const { taxableMinor } = taxFromInclusive(price.amountMinor, await getGstRateBps());
-    if (await projectNetBlocker(db, project, taxableMinor)) return PROJECT_PRICE_REFUSED;
+    if (await projectNetBlocker(db, project, project.publishedVersion, taxableMinor)) {
+      return PROJECT_PRICE_REFUSED;
+    }
   }
   return null;
 }
@@ -154,8 +160,8 @@ type ResolvedLine = PricedLineInput & {
   cohortId?: string;
   projectId?: string;
   mentorLevel?: MentorLevel | null;
-  /** What the project is sold with; the price is judged against the same number of reviews. */
-  projectTerms?: ReturnType<typeof runTerms>;
+  /** What the project is sold with; the price is judged against the same version. */
+  projectVersionId?: string;
 };
 
 /** A cart line that can no longer be bought. Checkout refuses while the cart holds one. */
@@ -172,7 +178,7 @@ const NOT_FOR_SALE = "This isn't for sale at the moment.";
 const PRICED_ITEM = {
   course: { include: { organization: true } },
   cohort: { include: { course: { include: { organization: true } } } },
-  project: { include: { organization: true } },
+  project: { include: { organization: true, publishedVersion: true } },
 } satisfies Prisma.CartItemInclude;
 
 type PricedItem = Pick<
@@ -286,7 +292,7 @@ async function resolvePricing(items: PricedItem[], opts: PricingOptions) {
         courseId: item.cohort.courseId,
       });
     } else if (item.itemType === "PROJECT" && item.project) {
-      if (!isPurchasable(item.project)) {
+      if (!item.project.publishedVersion || !isPurchasable(item.project)) {
         refuse(item.project.title);
         continue;
       }
@@ -311,7 +317,7 @@ async function resolvePricing(items: PricedItem[], opts: PricingOptions) {
         refundableUntilKickoff: item.project.refundableUntilKickoff,
         projectId: item.projectId!,
         mentorLevel,
-        projectTerms: runTerms(item.project),
+        projectVersionId: item.project.publishedVersion.id,
       });
     }
     // PLAN items are activated via the pricing page subscribe flow, not cart checkout.
@@ -351,13 +357,14 @@ async function resolvePricing(items: PricedItem[], opts: PricingOptions) {
   const refused = new Set<string>();
   for (const line of totals.lines) {
     const project = items.find((i) => i.id === line.cartItemId)?.project;
-    if (line.itemType !== "PROJECT" || !project) continue;
-    if (!(await projectNetBlocker(db, project, line.taxableMinor))) continue;
+    if (line.itemType !== "PROJECT" || !project?.publishedVersion) continue;
+    const version = project.publishedVersion;
+    if (!(await projectNetBlocker(db, project, version, line.taxableMinor))) continue;
     refused.add(line.cartItemId);
     const withoutCoupon = taxFromInclusive(line.netMinor + line.couponDiscountMinor, gstRateBps);
     const couponIsWhy =
       line.couponDiscountMinor > 0n &&
-      !(await projectNetBlocker(db, project, withoutCoupon.taxableMinor));
+      !(await projectNetBlocker(db, project, version, withoutCoupon.taxableMinor));
     unavailable.push({
       cartItemId: line.cartItemId,
       itemType: line.itemType,
