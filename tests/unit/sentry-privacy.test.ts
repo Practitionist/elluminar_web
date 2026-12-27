@@ -92,6 +92,8 @@ describe("the pages and routes of the app", () => {
     "/verify/[code]",
     "/p/[slug]",
     "/blog/[name]",
+    // The width of a picture, 192 or 512.
+    "/app-icon/[size]",
   ];
   /** The secret has another name in this one. */
   const SECRET = ["/accept-invitation/[id]"];
