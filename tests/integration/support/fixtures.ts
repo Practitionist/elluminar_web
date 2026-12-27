@@ -173,7 +173,7 @@ export async function createCourse(
   opts: {
     priceMinor?: bigint;
     status?: "DRAFT" | "PUBLISHED";
-    visibility?: "MARKETPLACE" | "TENANT_ONLY" | "PRIVATE";
+    visibility?: "MARKETPLACE" | "STUDIO_PAGE_ONLY" | "PRIVATE";
   } = {},
 ) {
   const t = tag();

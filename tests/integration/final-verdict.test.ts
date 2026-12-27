@@ -185,7 +185,7 @@ describe("the public page", () => {
     const brief = async () => (await ctx.view()).project!.brief;
     const set = (data: Parameters<typeof db.project.update>[0]["data"]) =>
       db.project.update({ where: { id: ctx.project.id }, data });
-    await set({ visibility: "TENANT_ONLY" });
+    await set({ visibility: "STUDIO_PAGE_ONLY" });
     expect(await brief()).toBe("The brief");
     await set({ visibility: "PRIVATE" });
     expect(await brief()).toBe("");

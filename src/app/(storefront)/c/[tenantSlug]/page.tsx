@@ -43,7 +43,7 @@ export default async function StorefrontPage({
     where: { slug: tenantSlug, status: "APPROVED" },
     include: {
       courses: {
-        where: { status: "PUBLISHED", visibility: { in: ["MARKETPLACE", "TENANT_ONLY"] } },
+        where: { status: "PUBLISHED", visibility: { in: ["MARKETPLACE", "STUDIO_PAGE_ONLY"] } },
         include: {
           prices: {
             where: { active: true, currency: "INR", region: null },
@@ -53,7 +53,7 @@ export default async function StorefrontPage({
         orderBy: { publishedAt: "desc" },
       },
       projects: {
-        where: { status: "PUBLISHED", visibility: { in: ["MARKETPLACE", "TENANT_ONLY"] } },
+        where: { status: "PUBLISHED", visibility: { in: ["MARKETPLACE", "STUDIO_PAGE_ONLY"] } },
         include: {
           prices: {
             where: { active: true, currency: "INR", region: null, mentorLevel: null },

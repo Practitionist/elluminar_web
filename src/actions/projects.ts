@@ -101,7 +101,7 @@ export const updateProjectBasics = editorClient
       summary: z.string().min(20).max(500),
       brief: z.string().min(50).max(20000),
       techStack: z.array(z.string().min(1).max(30)).max(12),
-      visibility: z.enum(["MARKETPLACE", "TENANT_ONLY", "PRIVATE"]),
+      visibility: z.enum(["MARKETPLACE", "STUDIO_PAGE_ONLY", "PRIVATE"]),
     }),
   )
   .action(async ({ parsedInput, ctx }) => {

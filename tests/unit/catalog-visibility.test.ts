@@ -21,7 +21,7 @@ vi.mock("@/lib/db", () => ({
 import { canOpenItem } from "@/lib/catalog-visibility";
 
 const item = (
-  visibility: "MARKETPLACE" | "TENANT_ONLY" | "PRIVATE",
+  visibility: "MARKETPLACE" | "STUDIO_PAGE_ONLY" | "PRIVATE",
   status: "APPROVED" | "APPLIED" | "SUSPENDED" = "APPROVED",
 ) => ({ id: "item", organizationId: "org", visibility, organization: { status } });
 
@@ -33,7 +33,7 @@ beforeEach(() => {
 describe("canOpenItem", () => {
   it("anyone opens a public item of an approved organization, without a session lookup", async () => {
     expect(await canOpenItem("COURSE", item("MARKETPLACE"))).toBe(true);
-    expect(await canOpenItem("PROJECT", item("TENANT_ONLY"))).toBe(true);
+    expect(await canOpenItem("PROJECT", item("STUDIO_PAGE_ONLY"))).toBe(true);
     expect(count.membership).not.toHaveBeenCalled();
   });
 

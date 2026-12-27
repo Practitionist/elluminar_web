@@ -7,6 +7,7 @@
 ALTER TYPE "ProjectInstanceStatus" RENAME TO "ProjectRunStatus";
 ALTER TYPE "ProjectInstanceSource" RENAME TO "ProjectRunSource";
 ALTER TYPE "MilestoneSubmissionStatus" RENAME TO "StepSubmissionStatus";
+ALTER TYPE "CatalogVisibility" RENAME VALUE 'TENANT_ONLY' TO 'STUDIO_PAGE_ONLY';
 ALTER TYPE "OrgType" RENAME VALUE 'CREATOR' TO 'STUDIO';
 ALTER TYPE "OrgType" RENAME VALUE 'ENTERPRISE' TO 'COMPANY';
 ALTER TYPE "OrgType" RENAME VALUE 'UNIVERSITY' TO 'COLLEGE';

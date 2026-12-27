@@ -45,7 +45,7 @@ enum PublishStatus {
 
 enum CatalogVisibility {
   MARKETPLACE
-  TENANT_ONLY
+  STUDIO_PAGE_ONLY
   PRIVATE
 }
 

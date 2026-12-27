@@ -23,7 +23,7 @@ type CatalogItem = {
   organization: { status: OrgStatus };
 };
 
-/** Readable by anyone who has the link: TENANT_ONLY is listed on the storefront, PRIVATE nowhere. */
+/** Readable by anyone who has the link: STUDIO_PAGE_ONLY is listed on the storefront, PRIVATE nowhere. */
 export function isPublicItem(item: Pick<CatalogItem, "visibility" | "organization">): boolean {
   return item.organization.status === "APPROVED" && item.visibility !== "PRIVATE";
 }
