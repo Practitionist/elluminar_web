@@ -19,6 +19,7 @@ const LEGAL = [
   "contact",
   "complaints",
   "content-removal",
+  "how-reviews-work",
   "delivery",
   "about",
 ];

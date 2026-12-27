@@ -189,6 +189,12 @@ model User {
   chatAccount        ChatAccount?
   paymentsReversed   Payment[]          @relation("PaymentReversedBy")
 
+  productReviews          ProductReview[]       @relation("ProductReviewBy")
+  productReviewsTakenDown ProductReview[]       @relation("ProductReviewTakenDownBy")
+  productReviewsAnswered  ProductReview[]       @relation("ProductReviewAnsweredBy")
+  productReviewReports    ProductReviewReport[] @relation("ProductReviewReportFrom")
+  productReviewsHandled   ProductReviewReport[] @relation("ProductReviewReportHandledBy")
+
   @@index([role])
   @@map("users")
 }
@@ -536,6 +542,7 @@ model Product {
   programItems     ProgramItem[]
   poolRedemptions  PoolRedemption[]
   couponScopeItems CouponScopeItem[]
+  reviews          ProductReview[]
 
   @@unique([organizationId, type, slug])
   @@unique([organizationId, id, type])
@@ -770,6 +777,7 @@ model Enrollment {
   assignmentSubmissions AssignmentSubmission[]
   poolRedemptions       PoolRedemption[]
   credentials           Credential[]
+  productReviews        ProductReview[]
 
   @@unique([userId, courseId, cohortId])
   @@unique([userId, courseId, id])
@@ -1333,11 +1341,13 @@ model ProjectRun {
   ledgerTransactions LedgerTransaction[]
   poolRedemptions    PoolRedemption[]
   dayCredits         ProjectDayCredit[]
+  productReviews     ProductReview[]
 
   @@unique([programEnrollmentId, projectId], map: "project_runs_one_per_program_project_key", where: raw("program_enrollment_id IS NOT NULL AND status <> 'WITHDRAWN'"))
   @@unique([sellerOrganizationId, id])
   @@unique([projectVersionId, id])
   @@unique([userId, id])
+  @@unique([userId, projectId, id])
   @@index([projectId, status])
   @@index([userId, status])
   @@index([status, dueAt])
@@ -3388,6 +3398,123 @@ model ChatAccount {
   @@map("chat_accounts")
 }
 
+/// What someone who took a course or a project thinks of it: one row per person and product (ADR 0039). Exactly one proof
+/// (SQL CHECK), and it is of this person and this product: both keys go through all three ids. Written by
+/// src/actions/reviews.ts. Who sees it: `shownReviewWhere` in src/lib/reviews/standing.ts.
+model ProductReview {
+  id              String               @id @default(uuid(7)) @db.Uuid
+  productId       String               @map("product_id") @db.Uuid
+  product         Product              @relation(fields: [productId], references: [id], onDelete: Restrict)
+  userId          String               @map("user_id") @db.Uuid
+  user            User                 @relation("ProductReviewBy", fields: [userId], references: [id], onDelete: Restrict)
+  enrollmentId    String?              @map("enrollment_id") @db.Uuid
+  enrollment      Enrollment?          @relation(fields: [userId, productId, enrollmentId], references: [userId, courseId, id], onDelete: Restrict)
+  projectRunId    String?              @map("project_run_id") @db.Uuid
+  projectRun      ProjectRun?          @relation(fields: [userId, productId, projectRunId], references: [userId, projectId, id], onDelete: Restrict)
+  /// How the person came to it, as it was when the review was written.
+  source          ProductReviewSource
+  /// 1 to 5 (SQL CHECK).
+  stars           Int
+  /// Plain text, 20 to 2,000 characters. Null once the review is deleted, and only then (SQL CHECK).
+  body            String?              @db.Text
+  /// Show "Asha M." instead of "A student". Only together with a yes to REVIEW_NAME_PUBLIC.
+  showName        Boolean              @default(false) @map("show_name")
+  /// The person wants "Passed" shown. It is shown only while it is true as well. Projects only (SQL CHECK).
+  saysPassed      Boolean              @default(false) @map("says_passed")
+  status          ProductReviewStatus
+  /// All three while it is taken down, else none (SQL CHECK).
+  takenDownReason ReviewRemovalReason? @map("taken_down_reason")
+  takenDownById   String?              @map("taken_down_by_id") @db.Uuid
+  takenDownBy     User?                @relation("ProductReviewTakenDownBy", fields: [takenDownById], references: [id], onDelete: Restrict)
+  takenDownAt     DateTime?            @map("taken_down_at") @db.Timestamptz(3)
+  /// The studio's one answer. All three or none (SQL CHECK).
+  answer          String?              @db.Text
+  answeredById    String?              @map("answered_by_id") @db.Uuid
+  answeredBy      User?                @relation("ProductReviewAnsweredBy", fields: [answeredById], references: [id], onDelete: Restrict)
+  answeredAt      DateTime?            @map("answered_at") @db.Timestamptz(3)
+  /// The place of the review in the list. It never changes, also when the review is written anew.
+  createdAt       DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
+  /// The last change of the stars or the text.
+  editedAt        DateTime?            @map("edited_at") @db.Timestamptz(3)
+  deletedAt       DateTime?            @map("deleted_at") @db.Timestamptz(3)
+  updatedAt       DateTime             @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  versions ProductReviewVersion[]
+  reports  ProductReviewReport[]
+
+  @@unique([userId, productId])
+  @@index([productId, status, createdAt])
+  @@index([status, createdAt])
+  @@index([enrollmentId])
+  @@index([projectRunId])
+  @@index([takenDownById])
+  @@index([answeredById])
+  @@map("product_reviews")
+}
+
+enum ProductReviewSource {
+  BOUGHT
+  /// Through a membership.
+  MEMBERSHIP
+  /// A college or company paid, or gave it as a free trial.
+  ORGANIZATION
+  /// A free course, a coupon that left nothing to pay, or a gift of our staff.
+  FREE
+}
+
+enum ProductReviewStatus {
+  PUBLISHED
+  /// Its text may hold an insult or a way to reach somebody, so staff read it first. The stars play no part.
+  HELD
+  TAKEN_DOWN
+  /// By its writer. The row stays 90 days for complaints, without the text.
+  DELETED
+}
+
+enum ReviewRemovalReason {
+  INSULT
+  PERSONAL_DATA
+  ADVERTISING
+  NOT_ABOUT_ITEM
+  UNLAWFUL
+}
+
+/// What a review said before it was changed or deleted. The daily job deletes it after 90 days.
+model ProductReviewVersion {
+  id         String        @id @default(uuid(7)) @db.Uuid
+  reviewId   String        @map("review_id") @db.Uuid
+  review     ProductReview @relation(fields: [reviewId], references: [id], onDelete: Cascade)
+  stars      Int
+  body       String        @db.Text
+  replacedAt DateTime      @default(now()) @map("replaced_at") @db.Timestamptz(3)
+
+  @@index([reviewId])
+  @@index([replacedAt])
+  @@map("product_review_versions")
+}
+
+/// Someone asks staff to look at a review or at the studio's answer: once per person and review.
+model ProductReviewReport {
+  id          String              @id @default(uuid(7)) @db.Uuid
+  reviewId    String              @map("review_id") @db.Uuid
+  review      ProductReview       @relation(fields: [reviewId], references: [id], onDelete: Cascade)
+  reporterId  String              @map("reporter_id") @db.Uuid
+  reporter    User                @relation("ProductReviewReportFrom", fields: [reporterId], references: [id], onDelete: Restrict)
+  reason      ReviewRemovalReason
+  createdAt   DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  /// Staff looked at it, or the review was deleted.
+  handledAt   DateTime?           @map("handled_at") @db.Timestamptz(3)
+  /// Null when nobody of the staff had to.
+  handledById String?             @map("handled_by_id") @db.Uuid
+  handledBy   User?               @relation("ProductReviewReportHandledBy", fields: [handledById], references: [id], onDelete: Restrict)
+
+  @@unique([reviewId, reporterId])
+  @@index([handledAt])
+  @@index([reporterId])
+  @@index([handledById])
+  @@map("product_review_reports")
+}
+
 //////////////////////////////////////////////////////////////// PLATFORM ////////////////////////////////////////////////////////////////
 
 /// An uploaded file. Supabase files have bucket and path; external files have url — SQL CHECK.
@@ -3885,6 +4012,8 @@ enum ConsentPurpose {
   ORGANIZATION_ACCESS
   /// A person's name on the pages of courses they teach and projects they wrote.
   CONTENT_NAME_PUBLIC
+  /// A person's short name, such as "Asha M.", on the reviews where they ticked it.
+  REVIEW_NAME_PUBLIC
 }
 
 /// One person's answer to one notice. Append-only (trigger): withdrawing consent is a new row, and the latest row per

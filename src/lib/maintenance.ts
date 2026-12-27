@@ -21,6 +21,7 @@ import { finalizeExpiredQuizAttempts } from "@/lib/learning/quiz-attempts";
 import { remindAboutKickoffLinks } from "@/lib/learning/kickoff-call";
 import { remindAboutVacancies } from "@/lib/learning/vacancy-reminders";
 import { createRunReporter } from "@/lib/observability/throttled-capture";
+import { purgeReviews } from "@/lib/reviews/daily";
 import { clearUnfinishedUploads } from "@/lib/storage";
 import { clearUnusedVideos, remindAboutVideoMinutes } from "@/lib/video/jobs";
 
@@ -91,6 +92,11 @@ const STEPS: Record<string, Step> = {
   /** Closed complaints past their time, which hold personal data. */
   async closedComplaints(now) {
     return { complaintsPurged: await purgeComplaints(now) };
+  },
+
+  /** What a review said before it was changed, and reviews their writer deleted. */
+  async oldReviews(now) {
+    return purgeReviews(now);
   },
 
   /** Files whose upload was started and never finished. */

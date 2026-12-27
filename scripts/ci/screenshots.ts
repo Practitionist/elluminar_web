@@ -97,6 +97,78 @@ const APPLICANT = "applicant@demo.test";
 const INVITE_TOKEN = "screenshot-invitation-token";
 const COLLEGE_INVITE_TOKEN = "screenshot-college-invitation-token";
 
+/** The course whose page is photographed. */
+const PUBLIC_COURSE = `
+  select c.id, o.id as "organizationId", o.slug as tenant, c.slug from products c join organizations o on o.id = c.organization_id
+  where c.type = 'COURSE' and c.status = 'PUBLISHED'
+  order by (select count(*) from enrollments e where e.course_id = c.id) desc limit 1`;
+
+const REVIEWER = (n: number) => `reviewer${n}@demo.test`;
+/** Invented reviews: the stars, the text, and whether the short name is shown. The last two wait for staff. */
+const REVIEWS: Array<[number, string, boolean]> = [
+  [5, "Invented review. The exercises build on each other, and I could use the second one at work the same week.", true],
+  [2, "Invented review. The first half is fine.\n\nThe second half goes too fast, and two exercises have no solution.", false],
+  [4, "Invented review. Clear lessons. I wish there were more examples about testing.", true],
+  [1, "Invented review. Not for beginners, although the page says so. I gave up after a third.", false],
+  [5, "Invented review. <b>This markup</b> and https://example.com are shown as they were typed.", false],
+  [3, "Invented review. Good text, but call me on 90000 00000 if you want my notes.", false],
+];
+
+/** Six invented students of the course that the pictures show, each with a review. */
+async function prepareReviews() {
+  const course = await one("reviewed course", PUBLIC_COURSE);
+  if (!course) return;
+  for (const [i, [stars, body, showName]] of REVIEWS.entries()) {
+    const [userId, enrollmentId, reviewId] = [randomUUID(), randomUUID(), randomUUID()];
+    const held = i === REVIEWS.length - 1;
+    await db.query(
+      `insert into users (id, name, email, email_verified, adult_confirmed_at, updated_at)
+       values ($1, 'Asha Example', $2, true, now(), now())`,
+      [userId, REVIEWER(i + 1)],
+    );
+    await db.query(
+      `insert into enrollments (id, seller_organization_id, user_id, course_id, progress_bps, updated_at)
+       values ($1, $2, $3, $4, 6000, now())`,
+      [enrollmentId, course.organizationId, userId, course.id],
+    );
+    await db.query(
+      `insert into enrollment_grants (id, enrollment_id, source, updated_at) values ($1, $2, 'FREE', now())`,
+      [randomUUID(), enrollmentId],
+    );
+    await db.query(
+      `insert into product_reviews (id, product_id, user_id, enrollment_id, source, stars, body, show_name, status, created_at, updated_at)
+       values ($1, $2, $3, $4, 'FREE', $5, $6, $7, $8::"ProductReviewStatus", now() - make_interval(days => $9), now())`,
+      [reviewId, course.id, userId, enrollmentId, stars, body, showName, held ? "HELD" : "PUBLISHED", 10 - i],
+    );
+    if (showName) {
+      await db.query(
+        `with notice as (
+           insert into notice_versions (id, purpose, version, body)
+           values ($1, 'REVIEW_NAME_PUBLIC', $2, 'An invented notice') returning id)
+         insert into consent_records (id, user_id, purpose, notice_version_id, decision)
+         select $3, $4, 'REVIEW_NAME_PUBLIC', id, 'GRANTED' from notice`,
+        [randomUUID(), i + 1, randomUUID(), userId],
+      );
+    }
+    // One is answered by the studio, and another one was reported.
+    if (i === 1) {
+      await db.query(
+        `update product_reviews set answered_at = now(), answer = 'An invented answer. Thank you, both solutions are online now.',
+           answered_by_id = (select user_id from memberships where organization_id = $2 and role = 'ORG_OWNER' limit 1)
+         where id = $1 and exists (select 1 from memberships where organization_id = $2 and role = 'ORG_OWNER')`,
+        [reviewId, course.organizationId],
+      );
+    }
+    if (i === 3) {
+      await db.query(
+        `insert into product_review_reports (id, review_id, reporter_id, reason)
+         select $1, $2, id, 'NOT_ABOUT_ITEM' from users where email = $3`,
+        [randomUUID(), reviewId, REVIEWER(1)],
+      );
+    }
+  }
+}
+
 async function prepareData() {
   // Throwaway rows the demo seed does not create. Ids and `updated_at` have no database default.
   await db.query(
@@ -191,6 +263,7 @@ async function prepareData() {
 
 async function buildTargets() {
   const LEARNER = SEEDED("learner1");
+  const reviewed = await one("reviewed course", PUBLIC_COURSE);
 
   // ── Pages that are not there ───────────────────────────────────────
   const missing = (area: Target["area"], name: string, path: string, email?: string) =>
@@ -212,6 +285,7 @@ async function buildTargets() {
   pub("refund-policy", "/refund-policy");
   pub("complaints", "/complaints", "/complaints", true);
   pub("content-removal", "/content-removal");
+  pub("how-reviews-work", "/how-reviews-work", "/how-reviews-work", true);
   pub("delivery", "/delivery");
   pub("about", "/about");
   pub("verify", "/verify");
@@ -222,12 +296,7 @@ async function buildTargets() {
   pub("two-factor", "/two-factor");
 
   addDynamic(
-    await one(
-      "public course",
-      `select o.slug as tenant, c.slug from products c join organizations o on o.id = c.organization_id
-       where c.type = 'COURSE' and c.status = 'PUBLISHED'
-       order by (select count(*) from enrollments e where e.course_id = c.id) desc limit 1`,
-    ),
+    await one("public course", PUBLIC_COURSE),
     { area: "marketing", name: "course-detail", route: "/courses/[tenantSlug]/[courseSlug]", mobile: true },
     (r) => `/courses/${r.tenant}/${r.slug}`,
   );
@@ -448,6 +517,16 @@ async function buildTargets() {
     (r) => `/invoices/${r.id}`,
   );
 
+  // Someone with a review, and someone whose review waits for staff.
+  add({ area: "learner", name: "reviews", route: "/learn/reviews", path: "/learn/reviews", email: REVIEWER(1) });
+  for (const [name, n] of [["review-form", 1], ["review-held", 6]] as const) {
+    addDynamic(
+      reviewed && { id: reviewed.id! },
+      { area: "learner", name, route: "/learn/reviews/[productId]", email: REVIEWER(n), mobile: true },
+      (r) => `/learn/reviews/${r.id}`,
+    );
+  }
+
   // ── Studio ─────────────────────────────────────────────────────────
   const CREATOR = SEEDED("northwind-owner");
   const studio = (name: string, suffix: string, mobile = false) =>
@@ -522,6 +601,18 @@ async function buildTargets() {
     (r) => `/studio/demo-academy/projects/${r.id}`,
   );
 
+  addDynamic(
+    await one(
+      "studio with reviews",
+      `select o.slug as tenant, u.email from organizations o
+       join memberships m on m.organization_id = o.id and m.role = 'ORG_OWNER' and m.status = 'ACTIVE'
+       join users u on u.id = m.user_id where o.id = $1 limit 1`,
+      [reviewed?.organizationId],
+    ),
+    { area: "studio", name: "reviews", route: "/studio/[tenantSlug]/reviews" },
+    (r) => `/studio/${r.tenant}/reviews`,
+  );
+
   // ── Org portals ────────────────────────────────────────────────────
   for (const [slug, email] of [["acme", "priya@acme.test"], ["nalanda", "registrar@nalanda.test"]]) {
     const org = (name: string, suffix: string, mobile = false) =>
@@ -594,7 +685,7 @@ async function buildTargets() {
   }
 
   // ── Admin ──────────────────────────────────────────────────────────
-  for (const page of ["", "tenants", "mentors", "moderation", "complaints", "orders", "refunds", "disputes", "payouts", "coupons", "licenses", "company", "flags", "projects"]) {
+  for (const page of ["", "tenants", "mentors", "moderation", "reviews", "complaints", "orders", "refunds", "disputes", "payouts", "coupons", "licenses", "company", "flags", "projects"]) {
     const path = page ? `/admin/${page}` : "/admin";
     add({ area: "admin", name: page || "home", route: path, path, email: ADMIN, mobile: !page });
   }
@@ -843,6 +934,15 @@ const EMAILS: Array<[string, EmailContent]> = [
     },
   ],
   [
+    "review-request",
+    {
+      text: `You finished “Example course” a week ago. Would you tell others what it was like? Good or bad, both help them decide.\n\nWrite a review: ${link("/learn/reviews/example")}\n\nWe ask only this once. You get nothing for a review, and nothing changes for you if you don't write one.`,
+      why: "You got this email because you finished this course or project.",
+      stopUrl: link("/unsubscribe/example"),
+      action: { label: "Write a review", url: link("/learn/reviews/example") },
+    },
+  ],
+  [
     "proforma",
     {
       text: `Hello,\n\nThis is our request for payment for your contract with us.\n\nProforma invoice: PRO-2627-999999\nFor: Access to courses for 40 students\nAmount: ₹10,000\nPlease pay by: 12 May 2027\n\nOpen, print or save it as a PDF: ${link("/proformas/example")}`,
@@ -905,6 +1005,7 @@ async function main() {
   mkdirSync(OUT, { recursive: true });
   await db.connect();
   await prepareData();
+  await prepareReviews();
   await buildTargets();
 
   const browser = await chromium.launch();

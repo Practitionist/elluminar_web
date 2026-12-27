@@ -1,4 +1,4 @@
-import { Award, ChevronLeft } from "lucide-react";
+import { Award, ChevronLeft, Star } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
@@ -52,6 +52,7 @@ import {
 } from "@/lib/learning/review-rounds";
 import { reviewedWorkText } from "@/lib/learning/marking";
 import { formatMoney } from "@/lib/money";
+import { reviewLinkLabel } from "@/lib/reviews/own";
 import { isStorageConfigured } from "@/lib/storage";
 import { parseUuidParam } from "@/lib/route-params";
 
@@ -233,6 +234,7 @@ export default async function ProjectWorkspacePage({
     (missed || (assignment !== undefined && kickoffState(run, now) !== "over"));
 
   const storageReady = isStorageConfigured();
+  const reviewLabel = await reviewLinkLabel(session.user.id, run.projectId);
 
   return (
     <div className="space-y-6">
@@ -313,6 +315,17 @@ export default async function ProjectWorkspacePage({
               )}
             </>
           )}
+          {reviewLabel ? (
+            <p>
+              <Link
+                href={`/learn/reviews/${run.projectId}`}
+                className="text-primary mt-3 inline-flex items-center gap-1.5 text-sm font-bold hover:underline"
+              >
+                <Star className="size-4" />
+                {reviewLabel}
+              </Link>
+            </p>
+          ) : null}
           {appealUntil && missingSteps.length > 0 ? (
             <p className="text-muted-foreground mt-3 text-sm">{neverHandedInMessage(missingSteps)}</p>
           ) : appealUntil && refundOpen ? (

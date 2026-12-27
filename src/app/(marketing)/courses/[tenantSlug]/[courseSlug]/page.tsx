@@ -9,6 +9,7 @@ import { EnrolFreeButton } from "@/components/catalog/enrol-free-button";
 import { GradientThumb, Pill } from "@/components/shared";
 import { FormattedText } from "@/components/shared/formatted-text";
 import { JsonLd } from "@/components/shared/json-ld";
+import { ProductReviews } from "@/components/shared/product-reviews";
 import { env } from "@/env";
 import { canOpenItem, canPreviewItem, isPublicItem } from "@/lib/catalog-visibility";
 import { OWN_LIST_PRICE } from "@/lib/commerce/list-price";
@@ -18,6 +19,7 @@ import { formatIstDate } from "@/lib/ist";
 import { accessGrantingEnrollmentWhere } from "@/lib/learning/enrollment";
 import { opensAsPreview } from "@/lib/learning/lesson-fields";
 import { markdownToText } from "@/lib/markdown";
+import { loadProductReviews } from "@/lib/reviews/public";
 import { courseJsonLd } from "@/lib/seo/course-json-ld";
 import { shareMetadata, shortText, unsharedMetadata } from "@/lib/seo/share";
 import { PICTURE_SELECT, pictureOf } from "@/lib/ui/picture";
@@ -96,7 +98,10 @@ export default async function CourseDetailPage({
   if (!course) notFound();
 
   const preview = course.product.status !== "PUBLISHED";
-  const instructorNames = await publicInstructorNames(course);
+  const [instructorNames, reviews] = await Promise.all([
+    publicInstructorNames(course),
+    loadProductReviews(course),
+  ]);
   // The course's own price buys self-paced access; without that, only the cohorts are for sale.
   const price: PriceDisplay = course.selfPacedEnabled
     ? priceDisplay(course.product.prices[0] ?? null)
@@ -135,6 +140,7 @@ export default async function CourseDetailPage({
               price: c.prices[0] ?? null,
               full: c.capacity != null && c._count.enrollments >= c.capacity,
             })),
+            rating: reviews.rating,
           })}
         />
       ) : null}
@@ -253,6 +259,8 @@ export default async function CourseDetailPage({
               </div>
             ))}
           </div>
+
+          <ProductReviews loaded={reviews} studio={course.organization.displayName} />
         </div>
 
         <aside>

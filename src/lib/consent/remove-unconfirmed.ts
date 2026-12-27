@@ -75,6 +75,11 @@ export const KEPT_LISTS = {
   chatMessages: true,
   chatReports: true,
   chatReportsClosed: true,
+  productReviews: true,
+  productReviewsTakenDown: true,
+  productReviewsAnswered: true,
+  productReviewReports: true,
+  productReviewsHandled: true,
 } as const;
 
 export const KEPT_SINGLES = ["mentorProfile", "portfolioProfile", "chatAccount"] as const;

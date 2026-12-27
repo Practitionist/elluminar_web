@@ -311,6 +311,21 @@ The in-app notice follows from them. A lawyer checks all four before launch.
 | In-app notice to the person named (`namedNotice`), here for a course | [studio] named you as instructor of a course. [course]: The public page shows your name only if you agree, in your account under Consent. If you don't teach this course, ask the studio to take your name off, or write to us on the complaints page (/complaints). **If they had agreed:** You agreed to this before, so your name is now shown on its public page (while the page is not public: your name will be shown once the page is public). You can turn that off in your account under Consent. | Nobody is named without knowing it. |
 | Privacy Policy, section 4, Public pages, at the start | The page of a course or project names the people who teach or wrote it only if they agreed, and they can take that back at any time in their account. It shows only their name. | The policy says which personal data is public. |
 
+## Reviews
+
+**Waiting for the owner.** Drafts of 27 December 2026 (issue #134, [ADR 0039](../decisions/0039-reviews-from-buyers.md)). A lawyer
+checks them before launch. The three sentences for existing legal pages are not on those pages yet.
+
+| Where | Wording | Why |
+|---|---|---|
+| Form of a review, beside a box that is not ticked (`REVIEW_NAME_NOTICE`), kept with each answer | Show my first name and the first letter of my last name, for example “Asha M.”, with this review and with every other review where I tick this. Anyone can open these pages, and search engines can list them. Nothing else about me is shown. Without a tick the review says “A student”. I can take the tick away at any time, and my name then disappears from the review. | A name is personal data, so the person agrees first. |
+| Same form, only for someone who passed | Show that I passed this project. | A result is shown only by choice. |
+| The page `/how-reviews-work` | All of it. | Everyone can read who may write, what is checked and what is taken down. |
+| Privacy Policy, section 4, Public pages (not published yet) | A review you write about a course or project can be read by anyone. It shows your stars, your text, the date, and whether you bought the item, took part through an organisation or a membership, or for free. It says so if you got a refund. It shows your first name and the first letter of your last name only if you agreed, and that you passed only if you chose to show it. You can change or delete it at any time. | The policy says which personal data is public. |
+| Privacy Policy, section 6 (not published yet) | what a review said before you changed or deleted it: after 90 days. | Deleted by the daily job. |
+| Content removal, "What this covers" (not published yet) | Reviews have their own list of reasons, on the page How reviews work. | Two rules must not contradict each other. |
+| Email a week after finishing | You finished “[title]” a week ago. Would you tell others what it was like? Good or bad, both help them decide. / We ask only this once. You get nothing for a review, and nothing changes for you if you don't write one. | No reward, no pressure. |
+
 ## Questions for the lawyer
 
 1. Are we a seller of our own stock ("inventory") while only our own content is sold, and are we an "intermediary" for what

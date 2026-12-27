@@ -37,6 +37,8 @@ export const ACTION_RATE_LIMITS = {
   // Per address, so a class behind one connection has to fit.
   "lesson-preview": { requests: 120, window: "10 m" },
   "discussion-post": { requests: 20, window: "10 m" },
+  "review-save": { requests: 20, window: "1 h" },
+  "review-report": { requests: 10, window: "1 d" },
   // One for each page opened and each hour on it.
   "chat-connect": { requests: 60, window: "10 m" },
   "chat-report": { requests: 10, window: "1 h" },
