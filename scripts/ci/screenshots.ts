@@ -119,6 +119,13 @@ async function prepareData() {
       [randomUUID(), NEWCOMER, createHash("sha256").update(token).digest("hex"), slug, inviter],
     );
   }
+  // More unread notices than the bell counts.
+  await db.query(
+    `insert into notifications (id, user_id, category, title, body, action_url)
+     select gen_random_uuid(), u.id, 'PROJECT', 'Your project is due soon', 'An example project is due on 12 May 2027.', '/learn/projects'
+     from users u, generate_series(1, 10) where u.email = $1`,
+    [SEEDED("learner1")],
+  );
   // A contract that waits for its payment, with its proforma. Everything in it is invented.
   const contractId = randomUUID();
   await db.query(
@@ -222,6 +229,11 @@ async function buildTargets() {
     email: NEWCOMER,
     mobile: true,
   });
+  // As `stopToken` in src/lib/notices/stop-links.ts makes it, which only the server can load.
+  const learnerId = await userByEmail(LEARNER);
+  const stopSignature = createHmac("sha256", secret).update(`notice-stop:${learnerId}:due-soon`).digest("base64url");
+  pub("unsubscribe", "/unsubscribe/[token]", `/unsubscribe/${learnerId}.due-soon.${stopSignature}`, true);
+  pub("unsubscribe-stopped", "/unsubscribe/stopped");
   // The demo seed's passed project.
   const PROJECT_CODE = "PRJ2-DEMA-7KXW";
   pub("verify-project", "/verify/[code]", `/verify/${PROJECT_CODE}`, true);
@@ -258,6 +270,7 @@ async function buildTargets() {
   learn("account-password-google", "/account/password", NEWCOMER);
   learn("account-email", "/account/email");
   learn("account-devices", "/account/devices");
+  learn("account-notifications", "/account/notifications", LEARNER, true);
   learn("account-consent", "/account/consent");
   add({ area: "learner", name: "cart", route: "/cart", path: "/cart", email: LEARNER, mobile: true });
 
@@ -739,6 +752,7 @@ const EMAILS: Array<[string, EmailContent]> = [
     {
       text: `Your live class “Indexes” (Databases) starts at 12 May 2027, 6:00 pm IST.\n\nJoin from your dashboard: ${link("/learn")}`,
       why: "You got this email because you are enrolled in this class.",
+      stopUrl: link("/unsubscribe/example"),
       action: { label: "Open your dashboard", url: link("/learn") },
     },
   ],

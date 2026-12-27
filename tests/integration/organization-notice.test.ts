@@ -17,6 +17,7 @@ import { generateReport } from "@/lib/enterprise/reports";
 import { activateSeatsForUser, keepSeatsAfterEmailChange } from "@/lib/enterprise/roster";
 import { stopLinkToken } from "@/lib/enterprise/invitation-links";
 import { istDay, istDayStart } from "@/lib/ist";
+import { setChoice } from "@/lib/notices/choices";
 import { sweepReminders } from "@/lib/reminders";
 
 import { databaseMessage } from "./support/database-error";
@@ -211,6 +212,27 @@ describe("reminders of an invitation", () => {
     });
     mail.mockClear();
     await sweepReminders(on(3));
+    await sweepReminders(on(10));
+    expect(mail).not.toHaveBeenCalled();
+  });
+
+  it("stop from the mail program's button, and for an account that switched them off", async () => {
+    const { invite } = await college();
+    const person = await createUser();
+    await invite(person.email, "button@example.test");
+    await setChoice({
+      userId: person.id,
+      kind: "invitation-reminder",
+      channel: "EMAIL",
+      on: false,
+      from: "PAGE",
+    });
+    mail.mockClear();
+    await sweepReminders(on(3));
+    expect(mailTo(person.email)).toEqual([]);
+    const { stop: links } = mailTo("button@example.test")[0]![0];
+    expect((await stopReminders(new Request(links!.oneClick, { method: "POST" }))).status).toBe(200);
+    mail.mockClear();
     await sweepReminders(on(10));
     expect(mail).not.toHaveBeenCalled();
   });
