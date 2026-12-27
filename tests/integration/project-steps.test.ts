@@ -633,7 +633,8 @@ describe("editing a project", () => {
   it("a lower price saved while the version is sent: one of the two is refused", async () => {
     const ctx = await owned();
     const author = await authored(ctx);
-    await author.saveSteps([oneStep("A"), oneStep("B")], 4);
+    const saved = await author.saveSteps([oneStep("First"), oneStep("Second")], 4);
+    expect(saved?.data).toBeDefined();
     actAs(ctx.owner);
     const results = await Promise.all([
       submitProjectForReview(author.ids),
