@@ -121,21 +121,23 @@ model User {
 
   noticePreferences NoticePreference[]
 
-  memberships           Membership[]
-  invitationsSent       Invitation[]    @relation("InvitationInviter")
-  invitationsAccepted   Invitation[]    @relation("InvitationAcceptedBy")
-  invitationsMoved      Invitation[]    @relation("InvitationMovedTo")
-  organizationsApproved Organization[]  @relation("OrganizationApprovedBy")
-  mediaUploaded         MediaAsset[]    @relation("MediaUploadedBy")
-  videosUploaded        VideoAsset[]    @relation("VideoUploadedBy")
-  recordingsChecked     LiveSession[]   @relation("RecordingCheckedBy")
-  notifications         Notification[]
-  outboxEmails          OutboxEmail[]
-  complaints            Complaint[]     @relation("ComplaintFrom")
-  complaintsClosed      Complaint[]     @relation("ComplaintClosedBy")
-  auditLogs             AuditLog[]
-  consentRecords        ConsentRecord[]
-  featureFlagsUpdated   FeatureFlag[]
+  memberships            Membership[]
+  invitationsSent        Invitation[]     @relation("InvitationInviter")
+  invitationsAccepted    Invitation[]     @relation("InvitationAcceptedBy")
+  invitationsMoved       Invitation[]     @relation("InvitationMovedTo")
+  organizationsApproved  Organization[]   @relation("OrganizationApprovedBy")
+  mediaUploaded          MediaAsset[]     @relation("MediaUploadedBy")
+  videosUploaded         VideoAsset[]     @relation("VideoUploadedBy")
+  recordingsChecked      LiveSession[]    @relation("RecordingCheckedBy")
+  notifications          Notification[]
+  outboxEmails           OutboxEmail[]
+  complaints             Complaint[]      @relation("ComplaintFrom")
+  complaintsClosed       Complaint[]      @relation("ComplaintClosedBy")
+  privacyRequests        PrivacyRequest[] @relation("PrivacyRequestOf")
+  privacyRequestsHandled PrivacyRequest[] @relation("PrivacyRequestHandledBy")
+  auditLogs              AuditLog[]
+  consentRecords         ConsentRecord[]
+  featureFlagsUpdated    FeatureFlag[]
 
   productsCreated       Product[]              @relation("ProductCreatedBy")
   programsCreated       Program[]              @relation("ProgramCreatedBy")
@@ -3765,6 +3767,8 @@ model Complaint {
   createdAt       DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt       DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
 
+  privacyRequests PrivacyRequest[]
+
   @@index([status, resolveBy])
   @@index([email, createdAt])
   @@index([copyClaimedAt])
@@ -3794,6 +3798,74 @@ enum ComplaintStatus {
   CLOSED
   /// Not a complaint. Closed without an answer, and nothing is emailed.
   SPAM
+}
+
+/// A person asks for a copy of their data, a correction or the erasure of their account, and what became of it (ADR 0038).
+/// Never deleted: after a restore from a backup, erasures are done again from here. At most one open request per person and
+/// kind. Written by src/lib/privacy/requests.ts and src/lib/privacy/erase.ts.
+model PrivacyRequest {
+  id                 String               @id @default(uuid(7)) @db.Uuid
+  userId             String               @map("user_id") @db.Uuid
+  user               User                 @relation("PrivacyRequestOf", fields: [userId], references: [id], onDelete: Restrict)
+  kind               PrivacyRequestKind
+  status             PrivacyRequestStatus @default(OPEN)
+  /// The answer is promised by then: one month after it came in (src/lib/privacy/requests.ts).
+  dueAt              DateTime             @map("due_at") @db.Timestamptz(3)
+  /// An erasure does not start before this, so that it can be stopped. Only and always on an erasure (SQL CHECK).
+  startsAt           DateTime?            @map("starts_at") @db.Timestamptz(3)
+  /// What must end first, as found the last time the daily job looked. Filled exactly while BLOCKED (SQL CHECK).
+  blockedBy          PrivacyBlocker[]     @map("blocked_by")
+  /// The person also wants their certificates gone. Otherwise these stay valid without the name.
+  removeCertificates Boolean              @default(false) @map("remove_certificates")
+  /// When our own database was done. The request stays OPEN until the suppliers have done the same.
+  erasedAt           DateTime?            @map("erased_at") @db.Timestamptz(3)
+  /// What was done and what the law made us keep, or why it was refused. The person reads it. No personal data.
+  outcomeNote        String?              @map("outcome_note") @db.Text
+  /// The complaint it came from, if any.
+  complaintId        String?              @map("complaint_id") @db.Uuid
+  complaint          Complaint?           @relation(fields: [complaintId], references: [id], onDelete: SetNull)
+  /// The staff member who opened or answered it. Null when the person and the daily job did it all.
+  handledById        String?              @map("handled_by_id") @db.Uuid
+  handledBy          User?                @relation("PrivacyRequestHandledBy", fields: [handledById], references: [id], onDelete: Restrict)
+  completedAt        DateTime?            @map("completed_at") @db.Timestamptz(3)
+  createdAt          DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime             @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@unique([userId, kind], map: "privacy_requests_one_open_key", where: raw("status = 'WAITING_PERIOD' OR status = 'OPEN' OR status = 'BLOCKED'"))
+  @@index([status, dueAt])
+  @@index([userId])
+  @@index([complaintId])
+  @@index([handledById])
+  @@map("privacy_requests")
+}
+
+enum PrivacyRequestKind {
+  EXPORT
+  CORRECT
+  ERASE
+}
+
+enum PrivacyRequestStatus {
+  /// An erasure that can still be stopped.
+  WAITING_PERIOD
+  OPEN
+  BLOCKED
+  DONE
+  WITHDRAWN
+  REFUSED
+}
+
+/// What must end before an account can be erased. The words for each: src/lib/privacy/words.ts.
+enum PrivacyBlocker {
+  OPEN_PAYMENT
+  OPEN_REFUND
+  OPEN_DISPUTE
+  OPEN_COMPLAINT
+  RUNNING_PROJECT
+  MENTOR_WORK
+  MENTOR_FEES
+  ONLY_OWNER
+  STAFF_ACCOUNT
 }
 
 /// Append-only audit trail (UPDATE and DELETE are rejected by triggers). Field-level detail is in AuditLogChange. It

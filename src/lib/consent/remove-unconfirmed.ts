@@ -64,6 +64,8 @@ export const KEPT_LISTS = {
   payoutsApproved: true,
   disputesDecided: true,
   complaintsClosed: true,
+  privacyRequests: true,
+  privacyRequestsHandled: true,
   licenseSeats: true,
   poolRedemptions: true,
   programEnrollments: true,
