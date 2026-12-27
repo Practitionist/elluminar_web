@@ -20,10 +20,10 @@ import { defenseUsedUp, loadDefense } from "@/lib/learning/defense";
 import { reviewDueAt } from "@/lib/learning/due-dates";
 import {
   createPrimaryAssignment,
-  FEES_STAY,
   FORMER_MENTOR_TITLE,
   mentorBlocker,
 } from "@/lib/learning/mentor-assignments";
+import { FEES_STAY } from "@/lib/learning/mentor-decisions";
 import { hasOpenRefund, lockRun } from "@/lib/learning/project-runs";
 import {
   fundReopening,

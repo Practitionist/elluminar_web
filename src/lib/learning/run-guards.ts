@@ -1,7 +1,7 @@
 import "server-only";
 
 import type { Prisma } from "@/generated/prisma/client";
-import { workNotOpenReason } from "@/lib/learning/project-runs";
+import { WORKING_MENTOR_STATUSES, workNotOpenReason } from "@/lib/learning/project-runs";
 import { ActionError } from "@/lib/safe-action";
 
 /** What every decision of a mentor asks first, under the run's lock. */
@@ -16,7 +16,7 @@ export async function requireMentorOfRun(
     where: {
       projectRunId,
       unassignedAt: null,
-      mentorProfile: { userId, status: "ACTIVE" },
+      mentorProfile: { userId, status: { in: WORKING_MENTOR_STATUSES } },
     },
     include: { mentorProfile: true },
   });

@@ -52,6 +52,14 @@ it("says where a studio, a company and a mentor stand", () => {
   ).toEqual(["Under review", "Under review", "Approved", "Paused", "Not open", "Ended"]);
 });
 
+it("gives a refused or suspended mentor the reason, and says that we look at it again", () => {
+  expect(mentorApplication("REFUSED", "Too little experience.")).toMatchObject({
+    label: "Not approved",
+    next: expect.stringMatching(/The reason: Too little experience\. .*look at it again/),
+  });
+  expect(mentorApplication("SUSPENDED", "Three late reviews.").next).toContain("The reason: Three late reviews.");
+});
+
 it("the owner of one that is not open is sent to the page that explains it, a member to their dashboard", async () => {
   const as = (role: string, org: never) => {
     vi.mocked(db.organization.findUnique).mockResolvedValueOnce(org);

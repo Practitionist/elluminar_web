@@ -202,7 +202,7 @@ export const PERSONAL_DATA = {
     rows: "EMPTIED",
     why: "The books and the markings point to it. What the mentor wrote about themselves goes.",
     people: ["userId", "vettedById"],
-    emptied: ["headline", "bio", "expertiseTags"],
+    emptied: ["headline", "bio", "expertiseTags", "decisionReason"],
     copy: "mentoring",
   },
 

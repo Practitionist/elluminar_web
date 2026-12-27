@@ -295,7 +295,7 @@ async function clearRecords(tx: Tx, user: { id: string }, addresses: string[], n
   await erasePortfolio(tx, userId, now);
   await tx.mentorProfile.updateMany({
     where: { userId },
-    data: { headline: GONE.mentorHeadline, bio: null, expertiseTags: [], status: "EXITED" },
+    data: { headline: GONE.mentorHeadline, bio: null, expertiseTags: [], decisionReason: null, status: "EXITED" },
   });
   await tx.mentorAssignment.updateMany({ where: { mentorProfile: { userId } }, data: { kickoffUrl: null } });
   // The link of a class is the studio's.

@@ -7,6 +7,7 @@ import { loadMentorFeeSnapshot, MentorFeeRateMissingError } from "@/lib/commerce
 import { formatIstDate } from "@/lib/ist";
 import { callOffDefense } from "@/lib/learning/defense";
 import { addDays, giveDaysBack, lateNow } from "@/lib/learning/due-dates";
+import { FEES_STAY } from "@/lib/learning/mentor-decisions";
 import {
   DAY_MS,
   isBeforeKickoff,
@@ -51,6 +52,21 @@ export function mentorBlocker(input: {
   if (input.activeRuns >= mentor.maxActiveRuns) return "Mentor is at capacity.";
   return null;
 }
+
+/** Whether a student they have now paid for a mentor above this level. Read it under the mentor's lock. */
+export const paidForMore = async (tx: Tx, mentorProfileId: string, level: MentorLevel) =>
+  (await tx.mentorAssignment.count({
+    where: {
+      mentorProfileId,
+      unassignedAt: null,
+      projectRun: {
+        status: { in: UNFINISHED_RUN_STATUSES },
+        requestedMentorLevel: {
+          in: (Object.keys(LEVEL_RANK) as MentorLevel[]).filter((paid) => LEVEL_RANK[paid] > LEVEL_RANK[level]),
+        },
+      },
+    },
+  })) > 0;
 
 /**
  * Locks a mentor and counts the runs in their hands, so two assignments cannot both take the last
@@ -140,7 +156,6 @@ export function vacancyOptionText(input: {
 }
 
 export const FORMER_MENTOR_TITLE = "You're no longer the mentor on a project";
-export const FEES_STAY = "Your fees for the reviews you completed are not affected.";
 
 /**
  * Takes a mentor off a run without a replacement: the vacancy starts now. Open reviews wait for the

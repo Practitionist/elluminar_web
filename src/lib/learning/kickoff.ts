@@ -13,6 +13,7 @@ import {
   mentorMissedKickoff,
   vacancyDays,
   type RunState,
+  WORKING_MENTOR_STATUSES,
 } from "@/lib/learning/project-runs";
 
 /**
@@ -32,12 +33,12 @@ export const KICKOFF_RESCHEDULED = "project.kickoff.rescheduled";
  */
 export const MENTOR_KICKOFF_MAX_DAYS = 30;
 
-/** The mentor whose call the kickoff is: the primary one, still assigned and still active. */
+/** The mentor whose call the kickoff is: the primary one, still assigned and still working (a paused one is). */
 export const kickoffMentorWhere = (userId?: string) =>
   ({
     role: "PRIMARY",
     unassignedAt: null,
-    mentorProfile: { userId, status: "ACTIVE" },
+    mentorProfile: { userId, status: { in: WORKING_MENTOR_STATUSES } },
   }) satisfies Prisma.MentorAssignmentWhereInput;
 
 /** Runs whose kickoff this person arranges: staff every run, a mentor the ones they are assigned to. */

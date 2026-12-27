@@ -24,7 +24,7 @@ import { defensePlan, defenseSelect } from "@/lib/learning/defense";
 import { reportBlocker } from "@/lib/learning/defense-call";
 import { kickoffMoveBlocker } from "@/lib/learning/kickoff";
 import { KICKOFF_WAIT_MINUTES, kickoffState } from "@/lib/learning/kickoff-call";
-import { isStartedRun, workNotOpenReason } from "@/lib/learning/project-runs";
+import { isStartedRun, WORKING_MENTOR_STATUSES, workNotOpenReason } from "@/lib/learning/project-runs";
 import { GUIDE_CRITERIA } from "@/lib/learning/project-versions";
 import { reviewedWorkText } from "@/lib/learning/marking";
 import {
@@ -59,7 +59,7 @@ export default async function MentorRunPage({
       unassignedAt: null,
       // Same predicate as `requireMentorOfRun` — a suspended mentor keeps
       // the assignment row but must lose the learner's work and email.
-      mentorProfile: { userId: session.user.id, status: "ACTIVE" },
+      mentorProfile: { userId: session.user.id, status: { in: WORKING_MENTOR_STATUSES } },
     },
   });
   if (!assignment) notFound();

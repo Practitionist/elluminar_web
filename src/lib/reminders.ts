@@ -2,7 +2,7 @@ import "server-only";
 
 import { env } from "@/env";
 import { BRAND } from "@/lib/brand";
-import type { OutboxEmail } from "@/generated/prisma/client";
+import type { OutboxEmail, Prisma } from "@/generated/prisma/client";
 import { unreadChatEmails } from "@/lib/chat/notices";
 import { db } from "@/lib/db";
 import { queueEmails, type ReminderKind, sendDueEmails, type NewReminder } from "@/lib/email/outbox";
@@ -11,7 +11,7 @@ import { formatIstDate, formatIstDateTime, istDay, istDayStart } from "@/lib/ist
 import { mentorNotice, studentNotice } from "@/lib/learning/due-date-reminders";
 import { dayFromToday, loadOwedReviews, loadRunsWithWorkLeft } from "@/lib/learning/due-dates";
 import { accessGrantingEnrollmentWhere } from "@/lib/learning/enrollment";
-import { STARTED_RUN_STATUSES } from "@/lib/learning/project-runs";
+import { STARTED_RUN_STATUSES, WORKING_MENTOR_STATUSES } from "@/lib/learning/project-runs";
 import { findWaitingInvitations } from "@/lib/enterprise/waiting-invitations";
 import { interestEmails, interestQuestions, questionsToAsk } from "@/lib/interests/mail";
 import { titleForEmail } from "@/lib/names";
@@ -97,8 +97,8 @@ const kickoff: FindReminders = async (now, only) => {
   const mentorOnDuty = {
     role: "PRIMARY",
     unassignedAt: null,
-    mentorProfile: { status: "ACTIVE" },
-  } as const;
+    mentorProfile: { status: { in: WORKING_MENTOR_STATUSES } },
+  } satisfies Prisma.MentorAssignmentWhereInput;
   const runs = await db.projectRun.findMany({
     where: {
       id: only?.aboutId,
@@ -161,7 +161,7 @@ const defense: FindReminders = async (now, only) => {
       outcome: null,
       scheduledStartAt: { gt: now, lte: after(now, KICKOFF_LEAD_MS) },
       projectRun: { status: { in: STARTED_RUN_STATUSES } },
-      mentorAssignment: { unassignedAt: null, mentorProfile: { status: "ACTIVE" } },
+      mentorAssignment: { unassignedAt: null, mentorProfile: { status: { in: WORKING_MENTOR_STATUSES } } },
     },
     select: {
       id: true,

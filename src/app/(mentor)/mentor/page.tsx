@@ -11,7 +11,7 @@ import { db } from "@/lib/db";
 import { formatIstDate } from "@/lib/ist";
 import { loadOwedReviews, reviewDaysLate } from "@/lib/learning/due-dates";
 import { kickoffState } from "@/lib/learning/kickoff-call";
-import { isPastDue, isStartedRun, isUnfinishedRun } from "@/lib/learning/project-runs";
+import { isPastDue, isStartedRun, isUnfinishedRun, isWorkingMentor } from "@/lib/learning/project-runs";
 import { formatMoney } from "@/lib/money";
 
 import { MentorNameChoice } from "./mentor-name-choice";
@@ -57,8 +57,8 @@ export default async function MentorDashboardPage() {
     );
   }
 
-  if (profile.status !== "ACTIVE") {
-    const application = mentorApplication(profile.status);
+  if (!isWorkingMentor(profile.status)) {
+    const application = mentorApplication(profile.status, profile.decisionReason);
     return (
       <div className="mx-auto max-w-xl space-y-3 py-12 text-center">
         <h1 className="font-display text-2xl font-medium tracking-tight sm:text-3xl">
@@ -110,6 +110,11 @@ export default async function MentorDashboardPage() {
           </div>
         ) : null}
       </div>
+      {profile.status === "PAUSED" ? (
+        <p className="rounded-2xl border border-border bg-card px-5 py-4 text-sm">
+          <span className="font-bold">You are paused.</span> {mentorApplication("PAUSED").next}
+        </p>
+      ) : null}
 
       <section>
         <h2 className="text-base font-extrabold">Reviews waiting on you</h2>

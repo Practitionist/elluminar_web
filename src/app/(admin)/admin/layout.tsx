@@ -11,7 +11,7 @@ const NAV: NavSection[] = [
       { href: "/admin", label: "Dashboard", icon: "gauge", exact: true },
       { href: "/admin/numbers", label: "Numbers", icon: "reports" },
       { href: "/admin/tenants", label: "Organisation approvals", icon: "tenants" },
-      { href: "/admin/mentors", label: "Mentor vetting", icon: "mentor" },
+      { href: "/admin/mentors", label: "Mentors", icon: "mentor" },
       { href: "/admin/projects", label: "Projects & mentors", icon: "projects" },
       { href: "/admin/moderation", label: "Moderation", icon: "moderation" },
       { href: "/admin/reviews", label: "Reviews", icon: "ratings" },
