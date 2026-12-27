@@ -64,7 +64,8 @@ async function college(seats = 5) {
       allAdults: true,
     });
     const made = (await db.invitation.count()) - invitations;
-    await vi.waitFor(() => expect(mail.mock.calls.length).toBe(before + made));
+    // They go out in small batches with a pause between them.
+    await vi.waitFor(() => expect(mail.mock.calls.length).toBe(before + made), { timeout: 15_000 });
     return result?.data;
   };
   const seatRows = () => db.licenseSeat.findMany({ where: { licenseId: licence.id } });
