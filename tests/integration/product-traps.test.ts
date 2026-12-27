@@ -64,6 +64,7 @@ async function pooledStudent() {
       startsAt: new Date(Date.now() - DAY),
       endsAt: new Date(Date.now() + 60 * DAY),
       status: "ACTIVE",
+      activatedAt: new Date(),
       creditAllowanceMinor: 10_000_000n,
     },
   });
