@@ -172,7 +172,7 @@ export async function redeemFromCreditPool(input: {
       // a pool needs no cap like a programme licence's (`fanout.ts`): the money is the cap.
       const run = await tx.projectRun.create({
         data: {
-          organizationId: sellerOrganizationId,
+          sellerOrganizationId,
           projectId: input.projectId!,
           userId: input.userId,
           source: "ORG_LICENSE",

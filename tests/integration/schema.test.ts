@@ -262,7 +262,7 @@ describe("tenant isolation and uniqueness", () => {
     const learner = await createUser();
     const { course } = await createCourse(tenant.id);
     const data = {
-      organizationId: tenant.id,
+      sellerOrganizationId: tenant.id,
       userId: learner.id,
       courseId: course.id,
     };

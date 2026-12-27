@@ -78,7 +78,7 @@ async function announceRefundOption(
     select: {
       ...runStateSelect,
       userId: true,
-      organizationId: true,
+      sellerOrganizationId: true,
       orderItemId: true,
       orderItem: { select: { totalMinor: true } },
       project: { select: { title: true } },
@@ -111,7 +111,7 @@ async function announceRefundOption(
   await tx.auditLog.create({
     data: {
       actorKind: "SYSTEM",
-      organizationId: run.organizationId,
+      organizationId: run.sellerOrganizationId,
       action: REFUND_OPENED,
       entityType: "ProjectRun",
       entityId: projectRunId,

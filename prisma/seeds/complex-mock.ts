@@ -473,7 +473,7 @@ export async function seedComplexMockData(db: PrismaClient, commercials: SeedCom
     } else {
       await db.projectRun.create({
         data: {
-          organizationId: target.orgId,
+          sellerOrganizationId: target.orgId,
           projectId: target.id,
           userId: buyer.id,
           source: "PURCHASE",
@@ -823,7 +823,7 @@ export async function seedComplexMockData(db: PrismaClient, commercials: SeedCom
   ) {
     await db.enrollment.create({
       data: {
-        organizationId: org.id,
+        sellerOrganizationId: org.id,
         userId: learners[0].id,
         courseId: courses[1].id,
         cohortId: running.id,

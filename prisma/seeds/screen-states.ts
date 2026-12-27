@@ -98,7 +98,7 @@ export async function seedScreenStates(
         data: {
           ...runTermsOf(project),
           ...data,
-          organizationId: project.organizationId,
+          sellerOrganizationId: project.organizationId,
           projectId: project.id,
           userId: student.id,
           source: "ADMIN_GRANT",

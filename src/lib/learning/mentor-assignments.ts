@@ -185,7 +185,7 @@ export async function startVacancy(
       ...runStateSelect,
       id: true,
       userId: true,
-      organizationId: true,
+      sellerOrganizationId: true,
       dueAt: true,
       orderItem: { select: { totalMinor: true } },
       project: { select: { title: true } },
@@ -238,7 +238,7 @@ export async function startVacancy(
   await writeAudit(tx, {
     actorUserId: input.actorUserId,
     actorKind: "ADMIN",
-    organizationId: run.organizationId,
+    organizationId: run.sellerOrganizationId,
     action: "project.mentor.unassigned",
     entityType: "ProjectRun",
     entityId: projectRunId,

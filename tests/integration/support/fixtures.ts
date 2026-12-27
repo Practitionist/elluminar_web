@@ -233,7 +233,7 @@ export async function enrol(
   const { grant = {}, ...data } = opts;
   return db.enrollment.create({
     data: {
-      organizationId,
+      sellerOrganizationId: organizationId,
       userId: user.id,
       courseId,
       ...data,
@@ -309,7 +309,7 @@ export async function createProjectRun(opts: {
   const daysFromNow = (days: number) => new Date(Date.now() + days * 86_400_000);
   const projectRun = await db.projectRun.create({
     data: {
-      organizationId: opts.organizationId,
+      sellerOrganizationId: opts.organizationId,
       projectId: project.id,
       userId: opts.learnerId,
       source: "ADMIN_GRANT",

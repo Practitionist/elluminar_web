@@ -100,7 +100,7 @@ export async function ensureEnrollment(
   const { organizationId, userId, courseId, grant } = input;
   const enrollment =
     (await db.enrollment.findFirst({ where: { userId, courseId, cohortId: null } })) ??
-    (await db.enrollment.create({ data: { organizationId, userId, courseId, ...input.progress } }));
+    (await db.enrollment.create({ data: { sellerOrganizationId: organizationId, userId, courseId, ...input.progress } }));
   const { source, orderItemId, licenseId, programEnrollmentId } = grant;
   const open = await db.enrollmentGrant.findFirst({
     where: {

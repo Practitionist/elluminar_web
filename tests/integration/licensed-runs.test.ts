@@ -113,7 +113,7 @@ async function underReview(ctx: Awaited<ReturnType<typeof seatedLearner>>) {
   });
   const call = await db.liveSession.create({
     data: {
-      organizationId: ctx.run.organizationId,
+      organizationId: ctx.run.sellerOrganizationId,
       purpose: "MENTOR_CHECKPOINT",
       projectRunId: ctx.run.id,
       title: "Call",

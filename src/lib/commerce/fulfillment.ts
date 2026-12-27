@@ -462,7 +462,7 @@ async function fulfillTx(
         });
         await tx.projectRun.create({
           data: {
-            organizationId: project.organizationId,
+            sellerOrganizationId: project.organizationId,
             projectId: item.projectId,
             userId: order.userId,
             orderItemId: item.id,

@@ -225,7 +225,7 @@ export async function lateNow(tx: Tx, projectRunId: string, now: Date): Promise<
 
 type Actor = { userId: string; kind: ActorKind };
 
-type RunRef = { id: string; organizationId: string };
+type RunRef = { id: string; sellerOrganizationId: string };
 
 async function record(
   tx: Tx,
@@ -239,7 +239,7 @@ async function record(
   await writeAudit(tx, {
     actorUserId: actor.userId,
     actorKind: actor.kind,
-    organizationId: run.organizationId,
+    organizationId: run.sellerOrganizationId,
     action: DAYS_GIVEN_BACK,
     entityType: "ProjectRun",
     entityId: run.id,
@@ -384,7 +384,7 @@ export async function giveLateDaysBeforeRefund(
 ): Promise<void> {
   const run = await tx.projectRun.findUniqueOrThrow({
     where: { id: projectRunId },
-    select: { id: true, organizationId: true, status: true, dueAt: true },
+    select: { id: true, sellerOrganizationId: true, status: true, dueAt: true },
   });
   if (!isStartedRun(run.status) || !run.dueAt) return;
   const late = await lateNow(tx, run.id, askedAt);
@@ -413,7 +413,7 @@ export async function resumeAfterRefund(
       ...runStateSelect,
       id: true,
       userId: true,
-      organizationId: true,
+      sellerOrganizationId: true,
       dueAt: true,
       project: { select: { title: true } },
     },

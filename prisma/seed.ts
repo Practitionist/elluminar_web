@@ -1024,7 +1024,7 @@ async function seedEnterpriseDemo() {
           await db.projectRun.create({
             data: {
               ...runTermsOf(project),
-              organizationId: demo.id,
+              sellerOrganizationId: demo.id,
               projectId: item.projectId,
               userId: student.id,
               source: "PROGRAM",
@@ -1118,7 +1118,7 @@ async function seedEnterpriseDemo() {
     const projectRun = await db.projectRun.create({
       data: {
         ...runTermsOf(sprint),
-        organizationId: demo.id,
+        sellerOrganizationId: demo.id,
         projectId: sprint.id,
         userId: acmeUsers.m2.id,
         source: "ORG_LICENSE",

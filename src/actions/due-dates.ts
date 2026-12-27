@@ -36,7 +36,7 @@ const select = {
   ...fundingSelect,
   id: true,
   userId: true,
-  organizationId: true,
+  sellerOrganizationId: true,
   projectId: true,
   stepsVersion: true,
   orderItemId: true,
@@ -112,7 +112,7 @@ export const extendDueDate = ownerActionClient
       await writeAudit(tx, {
         actorUserId: userId,
         actorKind: "USER",
-        organizationId: run.organizationId,
+        organizationId: run.sellerOrganizationId,
         action: DUE_DATE_EXTENDED,
         entityType: "ProjectRun",
         entityId: run.id,
@@ -181,7 +181,7 @@ export const addProjectTime = adminActionClient
       await writeAudit(tx, {
         actorUserId: ctx.session.user.id,
         actorKind: "ADMIN",
-        organizationId: run.organizationId,
+        organizationId: run.sellerOrganizationId,
         action: DUE_DATE_SET_BY_STAFF,
         entityType: "ProjectRun",
         entityId: run.id,

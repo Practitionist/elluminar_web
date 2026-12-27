@@ -175,7 +175,7 @@ describe("step reviews", () => {
     });
     const projectRun = await db.projectRun.create({
       data: {
-        organizationId: tenant.id,
+        sellerOrganizationId: tenant.id,
         projectId: project.id,
         userId: learner.id,
         source: "ADMIN_GRANT",

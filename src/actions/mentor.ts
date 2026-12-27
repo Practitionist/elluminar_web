@@ -260,7 +260,7 @@ export const assignMentorToRun = adminActionClient
       await writeAudit(tx, {
         actorUserId,
         actorKind: "ADMIN",
-        organizationId: run.organizationId,
+        organizationId: run.sellerOrganizationId,
         action: "project.mentor.assigned",
         entityType: "ProjectRun",
         entityId: run.id,
@@ -505,7 +505,7 @@ export const replaceMentor = adminActionClient
       await writeAudit(tx, {
         actorUserId,
         actorKind: "ADMIN",
-        organizationId: run.organizationId,
+        organizationId: run.sellerOrganizationId,
         action: "project.mentor.replaced",
         entityType: "ProjectRun",
         entityId: run.id,
@@ -687,7 +687,7 @@ export const rescheduleKickoff = authActionClient
       await writeAudit(tx, {
         actorUserId,
         actorKind: isStaff ? "ADMIN" : "USER",
-        organizationId: run.organizationId,
+        organizationId: run.sellerOrganizationId,
         action: KICKOFF_RESCHEDULED,
         entityType: "ProjectRun",
         entityId: run.id,
@@ -759,7 +759,7 @@ export const cancelKickoff = adminActionClient
       await writeAudit(tx, {
         actorUserId: ctx.session.user.id,
         actorKind: "ADMIN",
-        organizationId: run.organizationId,
+        organizationId: run.sellerOrganizationId,
         action: KICKOFF_CANCELLED,
         entityType: "ProjectRun",
         entityId: run.id,
@@ -788,7 +788,7 @@ export const withdrawRun = adminActionClient
           ...runStateSelect,
           id: true,
           userId: true,
-          organizationId: true,
+          sellerOrganizationId: true,
           orderItem: { select: { totalMinor: true } },
           project: { select: { title: true } },
         },
@@ -826,7 +826,7 @@ export const withdrawRun = adminActionClient
       await writeAudit(tx, {
         actorUserId: ctx.session.user.id,
         actorKind: "ADMIN",
-        organizationId: run.organizationId,
+        organizationId: run.sellerOrganizationId,
         action: "project.withdrawn",
         entityType: "ProjectRun",
         entityId: run.id,
@@ -946,7 +946,7 @@ export const grantReviewRound = adminActionClient
       await writeAudit(tx, {
         actorUserId,
         actorKind: "ADMIN",
-        organizationId: run.organizationId,
+        organizationId: run.sellerOrganizationId,
         action: REVIEW_ROUND_GRANTED,
         entityType: "ProjectRun",
         entityId: run.id,

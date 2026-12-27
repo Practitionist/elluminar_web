@@ -27,7 +27,7 @@ export default async function StudioOverviewPage({
       db.course.count({ where: { organizationId: tenant.id } }),
       db.project.count({ where: { organizationId: tenant.id } }),
       db.course.count({ where: { organizationId: tenant.id, status: "PUBLISHED" } }),
-      db.enrollment.count({ where: { organizationId: tenant.id } }),
+      db.enrollment.count({ where: { sellerOrganizationId: tenant.id } }),
     ]);
 
   const stats: {

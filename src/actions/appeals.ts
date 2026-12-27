@@ -50,7 +50,7 @@ export const requestAppeal = ownerActionClient
         select: {
           id: true,
           status: true,
-          organizationId: true,
+          sellerOrganizationId: true,
           orderItemId: true,
           projectId: true,
           stepsVersion: true,
@@ -87,7 +87,7 @@ export const requestAppeal = ownerActionClient
       await writeAudit(tx, {
         actorUserId: userId,
         actorKind: "USER",
-        organizationId: run.organizationId,
+        organizationId: run.sellerOrganizationId,
         action: APPEAL_REQUESTED,
         entityType: "VerdictAppeal",
         entityId: appeal.id,
@@ -164,7 +164,7 @@ export const decideAppeal = adminActionClient
       const audit = {
         actorUserId,
         actorKind: "ADMIN" as const,
-        organizationId: run.organizationId,
+        organizationId: run.sellerOrganizationId,
         action: APPEAL_DECIDED,
         entityType: "VerdictAppeal",
         entityId: appealId,

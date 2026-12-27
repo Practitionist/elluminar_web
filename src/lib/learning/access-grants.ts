@@ -73,7 +73,7 @@ export async function grantCourseAccess(
     });
     // Skips when a concurrent grant created the row first; the read after it sees that row.
     await tx.enrollment.createMany({
-      data: [{ ...where, organizationId: course.organizationId }],
+      data: [{ ...where, sellerOrganizationId: course.organizationId }],
       skipDuplicates: true,
     });
     enrollment = await tx.enrollment.findFirstOrThrow({ where });

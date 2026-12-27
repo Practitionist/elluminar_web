@@ -418,7 +418,7 @@ async function syncInTx(
       } else {
         await tx.projectRun.create({
           data: {
-            organizationId: item.project.organizationId,
+            sellerOrganizationId: item.project.organizationId,
             projectId: item.projectId,
             userId: pe.userId,
             source: "PROGRAM",

@@ -645,12 +645,13 @@ model Cohort {
 /// (NULLS NOT DISTINCT) — SQL.
 model Enrollment {
   id             String       @id @default(uuid(7)) @db.Uuid
-  organizationId String       @map("organization_id") @db.Uuid
-  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  /// The studio that sells the course, not the student's college.
+  sellerOrganizationId String       @map("seller_organization_id") @db.Uuid
+  sellerOrganization   Organization @relation(fields: [sellerOrganizationId], references: [id], onDelete: Restrict)
   userId         String       @map("user_id") @db.Uuid
   user           User         @relation(fields: [userId], references: [id], onDelete: Restrict)
   courseId       String       @map("course_id") @db.Uuid
-  course         Course       @relation(fields: [organizationId, courseId], references: [organizationId, id], onDelete: Restrict)
+  course         Course       @relation(fields: [sellerOrganizationId, courseId], references: [organizationId, id], onDelete: Restrict)
   cohortId       String?      @map("cohort_id") @db.Uuid
   cohort         Cohort?      @relation(fields: [courseId, cohortId], references: [courseId, id], onDelete: Restrict)
   /// First access; drip release counts from it and a later grant does not reset it.
@@ -672,7 +673,7 @@ model Enrollment {
   @@unique([userId, courseId, id])
   @@index([courseId])
   @@index([cohortId])
-  @@index([organizationId, courseId])
+  @@index([sellerOrganizationId, courseId])
   @@map("enrollments")
 }
 
@@ -772,7 +773,7 @@ model LiveSession {
   cohortId              String?            @map("cohort_id") @db.Uuid
   cohort                Cohort?            @relation(fields: [courseId, cohortId], references: [courseId, id], onDelete: Restrict)
   projectRunId     String?            @map("project_run_id") @db.Uuid
-  projectRun       ProjectRun?   @relation(fields: [organizationId, projectRunId], references: [organizationId, id], onDelete: Restrict)
+  projectRun       ProjectRun?   @relation(fields: [organizationId, projectRunId], references: [sellerOrganizationId, id], onDelete: Restrict)
   programGroupId       String?            @map("program_group_id") @db.Uuid
   programGroup         ProgramGroup?     @relation(fields: [organizationId, programGroupId], references: [organizationId, id], onDelete: Restrict)
   title                 String
@@ -1152,10 +1153,11 @@ model ProjectStep {
 /// An unfinished run paid for by a licence is withdrawn when the seat or licence ends; a finished one stays.
 model ProjectRun {
   id                     String                @id @default(uuid(7)) @db.Uuid
-  organizationId         String                @map("organization_id") @db.Uuid
-  organization           Organization          @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  /// The studio that sells the project, not the student's college.
+  sellerOrganizationId         String                @map("seller_organization_id") @db.Uuid
+  sellerOrganization           Organization          @relation(fields: [sellerOrganizationId], references: [id], onDelete: Restrict)
   projectId              String                @map("project_id") @db.Uuid
-  project                Project               @relation(fields: [organizationId, projectId], references: [organizationId, id], onDelete: Restrict)
+  project                Project               @relation(fields: [sellerOrganizationId, projectId], references: [organizationId, id], onDelete: Restrict)
   userId                 String                @map("user_id") @db.Uuid
   user                   User                  @relation(fields: [userId], references: [id], onDelete: Restrict)
   source                 ProjectRunSource
@@ -1208,7 +1210,7 @@ model ProjectRun {
 
   @@unique([orderItemId], map: "project_runs_one_per_order_item_key", where: raw("order_item_id IS NOT NULL"))
   @@unique([programEnrollmentId, projectId], map: "project_runs_one_per_program_project_key", where: raw("program_enrollment_id IS NOT NULL AND status <> 'WITHDRAWN'"))
-  @@unique([organizationId, id])
+  @@unique([sellerOrganizationId, id])
   @@unique([projectId, id])
   @@unique([userId, id])
   @@index([projectId, status])

@@ -59,7 +59,7 @@ export const setKickoffLink = authActionClient
         select: {
           id: true,
           userId: true,
-          organizationId: true,
+          sellerOrganizationId: true,
           status: true,
           mentorKickoffAt: true,
           project: { select: { title: true } },
@@ -89,7 +89,7 @@ export const setKickoffLink = authActionClient
       await writeAudit(tx, {
         actorUserId: user.id,
         actorKind: isStaff ? "ADMIN" : "USER",
-        organizationId: run.organizationId,
+        organizationId: run.sellerOrganizationId,
         action: "project.kickoff.link_set",
         entityType: "ProjectRun",
         entityId: run.id,
@@ -133,7 +133,7 @@ export const recordKickoffOutcome = authActionClient
           ...runStateSelect,
           id: true,
           userId: true,
-          organizationId: true,
+          sellerOrganizationId: true,
           dueAt: true,
           orderItemId: true,
           ...heldKickoffSelect,
@@ -238,7 +238,7 @@ export const recordKickoffOutcome = authActionClient
       await writeAudit(tx, {
         actorUserId: user.id,
         actorKind: isStaff ? "ADMIN" : "USER",
-        organizationId: run.organizationId,
+        organizationId: run.sellerOrganizationId,
         action: KICKOFF_REPORTED,
         entityType: "ProjectRun",
         entityId: run.id,

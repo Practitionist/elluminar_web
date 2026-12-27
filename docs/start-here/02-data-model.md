@@ -116,6 +116,9 @@ which belongs to its own organization. Quiz, QuizQuestion, Assignment, LessonRes
 ProjectStep, ProjectRun, Enrollment, ProgramItem, ProgramGroup, ProgramEnrollment,
 LicenseScopeItem, LicenseSeat and PoolRedemption follow the same pattern.
 
+On an `Enrollment` and a `ProjectRun` the column is called `sellerOrganizationId`: the studio that sells the course or
+project, never the student's college. A licence, a seat and a program enrollment carry the buyer's `organizationId`.
+
 Two links deliberately cross tenants and are plain foreign keys: a program may include courses and
 projects from any organization (`ProgramItem.courseId`, `ProgramItem.projectId`), and a credit-pool
 licence may be spent on any organization's catalog (`PoolRedemption.courseId`, `projectId`).

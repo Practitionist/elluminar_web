@@ -21,10 +21,12 @@ ALTER TABLE "org_licenses" RENAME TO "licenses";
 ALTER TABLE "license_consumptions" RENAME TO "pool_redemptions";
 
 -- The columns
+ALTER TABLE "enrollments" RENAME COLUMN "organization_id" TO "seller_organization_id";
 ALTER TABLE "enrollment_grants" RENAME COLUMN "org_license_id" TO "license_id";
 ALTER TABLE "live_sessions" RENAME COLUMN "project_instance_id" TO "project_run_id";
 ALTER TABLE "live_sessions" RENAME COLUMN "program_cohort_id" TO "program_group_id";
 ALTER TABLE "submission_files" RENAME COLUMN "milestone_submission_id" TO "step_submission_id";
+ALTER TABLE "project_runs" RENAME COLUMN "organization_id" TO "seller_organization_id";
 ALTER TABLE "project_runs" RENAME COLUMN "org_license_id" TO "license_id";
 ALTER TABLE "mentor_assignments" RENAME COLUMN "project_instance_id" TO "project_run_id";
 ALTER TABLE "step_submissions" RENAME COLUMN "project_instance_id" TO "project_run_id";
@@ -50,14 +52,16 @@ ALTER TABLE "step_submissions" RENAME CONSTRAINT "milestone_submissions_pkey" TO
 ALTER TABLE "program_groups" RENAME CONSTRAINT "program_cohorts_pkey" TO "program_groups_pkey";
 ALTER TABLE "licenses" RENAME CONSTRAINT "org_licenses_pkey" TO "licenses_pkey";
 ALTER TABLE "pool_redemptions" RENAME CONSTRAINT "license_consumptions_pkey" TO "pool_redemptions_pkey";
+ALTER TABLE "enrollments" RENAME CONSTRAINT "enrollments_organization_id_fkey" TO "enrollments_seller_organization_id_fkey";
+ALTER TABLE "enrollments" RENAME CONSTRAINT "enrollments_organization_id_course_id_fkey" TO "enrollments_seller_organization_id_course_id_fkey";
 ALTER TABLE "enrollment_grants" RENAME CONSTRAINT "enrollment_grants_org_license_id_fkey" TO "enrollment_grants_license_id_fkey";
 ALTER TABLE "live_sessions" RENAME CONSTRAINT "live_sessions_organization_id_project_instance_id_fkey" TO "live_sessions_organization_id_project_run_id_fkey";
 ALTER TABLE "live_sessions" RENAME CONSTRAINT "live_sessions_organization_id_program_cohort_id_fkey" TO "live_sessions_organization_id_program_group_id_fkey";
 ALTER TABLE "submission_files" RENAME CONSTRAINT "submission_files_milestone_submission_id_fkey" TO "submission_files_step_submission_id_fkey";
 ALTER TABLE "project_steps" RENAME CONSTRAINT "milestones_organization_id_fkey" TO "project_steps_organization_id_fkey";
 ALTER TABLE "project_steps" RENAME CONSTRAINT "milestones_organization_id_project_id_fkey" TO "project_steps_organization_id_project_id_fkey";
-ALTER TABLE "project_runs" RENAME CONSTRAINT "project_instances_organization_id_fkey" TO "project_runs_organization_id_fkey";
-ALTER TABLE "project_runs" RENAME CONSTRAINT "project_instances_organization_id_project_id_fkey" TO "project_runs_organization_id_project_id_fkey";
+ALTER TABLE "project_runs" RENAME CONSTRAINT "project_instances_organization_id_fkey" TO "project_runs_seller_organization_id_fkey";
+ALTER TABLE "project_runs" RENAME CONSTRAINT "project_instances_organization_id_project_id_fkey" TO "project_runs_seller_organization_id_project_id_fkey";
 ALTER TABLE "project_runs" RENAME CONSTRAINT "project_instances_user_id_fkey" TO "project_runs_user_id_fkey";
 ALTER TABLE "project_runs" RENAME CONSTRAINT "project_instances_order_item_id_fkey" TO "project_runs_order_item_id_fkey";
 ALTER TABLE "project_runs" RENAME CONSTRAINT "project_instances_subscription_credit_id_fkey" TO "project_runs_subscription_credit_id_fkey";
@@ -95,6 +99,7 @@ ALTER TABLE "credentials" RENAME CONSTRAINT "credentials_user_id_project_instanc
 ALTER TABLE "discussion_threads" RENAME CONSTRAINT "discussion_threads_project_instance_id_fkey" TO "discussion_threads_project_run_id_fkey";
 
 -- Indexes
+ALTER INDEX "enrollments_organization_id_course_id_idx" RENAME TO "enrollments_seller_organization_id_course_id_idx";
 ALTER INDEX "enrollment_grants_org_license_id_idx" RENAME TO "enrollment_grants_license_id_idx";
 ALTER INDEX "live_sessions_project_instance_id_idx" RENAME TO "live_sessions_project_run_id_idx";
 ALTER INDEX "live_sessions_program_cohort_id_idx" RENAME TO "live_sessions_program_group_id_idx";
@@ -110,7 +115,7 @@ ALTER INDEX "project_instances_subscription_credit_id_idx" RENAME TO "project_ru
 ALTER INDEX "project_instances_program_enrollment_id_idx" RENAME TO "project_runs_program_enrollment_id_idx";
 ALTER INDEX "project_instances_one_per_order_item_key" RENAME TO "project_runs_one_per_order_item_key";
 ALTER INDEX "project_instances_one_per_program_project_key" RENAME TO "project_runs_one_per_program_project_key";
-ALTER INDEX "project_instances_organization_id_id_key" RENAME TO "project_runs_organization_id_id_key";
+ALTER INDEX "project_instances_organization_id_id_key" RENAME TO "project_runs_seller_organization_id_id_key";
 ALTER INDEX "project_instances_project_id_id_key" RENAME TO "project_runs_project_id_id_key";
 ALTER INDEX "project_instances_user_id_id_key" RENAME TO "project_runs_user_id_id_key";
 ALTER INDEX "mentor_assignments_project_instance_id_idx" RENAME TO "mentor_assignments_project_run_id_idx";
