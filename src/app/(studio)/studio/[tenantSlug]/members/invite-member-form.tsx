@@ -15,18 +15,22 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import type { InvitableRole } from "@/lib/auth/permissions";
 import { ORGANIZATION_ROLE_LABEL } from "@/lib/auth/roles";
-import { INVITABLE_ROLES } from "@/lib/validation/tenant";
 
-type InvitableRole = (typeof INVITABLE_ROLES)[number];
-
-/** The closed box shows the chosen item's label only when the list is given to `Select` as well. */
-const ITEMS = INVITABLE_ROLES.map((value) => {
-  const label = ORGANIZATION_ROLE_LABEL[value];
-  return { value, label: label[0].toUpperCase() + label.slice(1) };
-});
-
-export function InviteMemberForm({ tenantSlug }: { tenantSlug: string }) {
+export function InviteMemberForm({
+  tenantSlug,
+  roles,
+}: {
+  tenantSlug: string;
+  /** What this person may invite someone as (`invitableRoles`); the action checks again. */
+  roles: InvitableRole[];
+}) {
+  // The closed box shows the chosen item's label only when the list is given to `Select` as well.
+  const items = roles.map((value) => {
+    const label = ORGANIZATION_ROLE_LABEL[value];
+    return { value, label: label[0].toUpperCase() + label.slice(1) };
+  });
   const router = useRouter();
   const [role, setRole] = useState<InvitableRole>("ORG_INSTRUCTOR");
   const { execute, isPending: pending } = useAction(inviteMember, {
@@ -48,15 +52,15 @@ export function InviteMemberForm({ tenantSlug }: { tenantSlug: string }) {
     >
       <Input name="email" type="email" placeholder="colleague@studio.dev" required className="flex-1" />
       <Select
-        items={ITEMS}
+        items={items}
         value={role}
-        onValueChange={(v) => setRole(INVITABLE_ROLES.find((r) => r === v) ?? "ORG_INSTRUCTOR")}
+        onValueChange={(v) => setRole(roles.find((r) => r === v) ?? "ORG_INSTRUCTOR")}
       >
         <SelectTrigger className="w-36">
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
-          {ITEMS.map(({ value, label }) => (
+          {items.map(({ value, label }) => (
             <SelectItem key={value} value={value}>
               {label}
             </SelectItem>

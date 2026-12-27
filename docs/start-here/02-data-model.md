@@ -95,7 +95,7 @@ There are two role systems, and only two:
   Auth's admin plugin reads and writes it.
 - **Organization role**: `Membership.role` is the enum `OrganizationRole` (`ORG_OWNER`, `ORG_ADMIN`,
   `ORG_INSTRUCTOR`, `ORG_STUDENT`), one role per membership, with a `status` (`ACTIVE`, `SUSPENDED`,
-  `REMOVED`). What each role may do is a permission matrix in `src/lib/auth`, not a rank order.
+  `REMOVED`). What each role may do is the permission table in `src/lib/auth/permissions.ts`, not a rank order.
   An `ORG_STUDENT` is someone the organization brings in to learn. Screens never show these names: the
   words are in `ORGANIZATION_ROLE_LABEL` (`src/lib/auth/roles.ts`).
 

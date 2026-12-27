@@ -4,7 +4,8 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
 import { db } from "@/lib/db";
-import { canGrade , isPlatformAdmin as isAdminRole } from "@/lib/auth/roles";
+import { canGrade } from "@/lib/auth/permissions";
+import { isPlatformAdmin as isAdminRole } from "@/lib/auth/roles";
 import { formatIstDate } from "@/lib/ist";
 import { evaluateDeadline } from "@/lib/learning/deadline";
 import { accessGrantingEnrollmentWhere, requireActiveEnrollment } from "@/lib/learning/enrollment";

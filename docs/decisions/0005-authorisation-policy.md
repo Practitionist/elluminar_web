@@ -2,7 +2,7 @@
 
 - **Status**: Accepted on 2026-11-11 by the owner. Landed in pull request old#93.
 - **Date**: 2026-11-11
-- **Amended by**: [0015](0015-organization-and-typed-membership.md) (roles are a typed `Membership`; Better Auth's organization plugin is dropped)
+- **Amended by**: [0015](0015-organization-and-typed-membership.md) (roles are a typed `Membership`; Better Auth's organization plugin is dropped), [0029](0029-permission-table.md) (a guard names a right, not a list of roles)
 - **Author**: Platform engineering
 - **Related**: [Tenancy and authorisation](../start-here/03-tenancy-and-authorisation.md), issue old#89
 

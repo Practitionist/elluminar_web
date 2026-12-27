@@ -20,7 +20,7 @@ import {
   revokeSeatCore,
   RosterError,
 } from "@/lib/enterprise/roster";
-import { ActionError, orgActionClient, rateLimit } from "@/lib/safe-action";
+import { ActionError, tenantActionClient, rateLimit } from "@/lib/safe-action";
 import {
   importRosterSchema,
   ROSTER_MAX_ROWS,
@@ -29,7 +29,7 @@ import {
 } from "@/lib/validation/enterprise";
 
 // Seats and invitations reach people outside the organization, so it must be approved.
-const orgAdminClient = orgActionClient(["ORG_OWNER", "ORG_ADMIN"], { requireApproved: true });
+const orgAdminClient = tenantActionClient("people.import");
 
 async function assertLicenseInTenant(licenseId: string, organizationId: string) {
   const license = await db.license.findFirst({ where: { id: licenseId, organizationId } });
