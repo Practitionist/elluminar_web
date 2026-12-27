@@ -228,6 +228,61 @@ async function prepareInterests() {
   }
 }
 
+const REFUSED = REVIEWER(3);
+
+/** A refund that staff refused, one that waits for them, and a studio that was refused. All invented. */
+async function prepareAnswers() {
+  const course = await one("refunded course", PUBLIC_COURSE);
+  if (!course) return;
+  const PAID = 100_000; // Invented.
+  for (const [email, refused] of [[REFUSED, true], [REVIEWER(5), false]] as const) {
+    const [orderId, itemId, paymentId] = [randomUUID(), randomUUID(), randomUUID()];
+    await db.query(
+      `insert into orders (id, user_id, status, subtotal_minor, total_minor, billing_name, billing_email, created_at, paid_at, updated_at)
+       select $1, id, 'PAID', $2, $2, name, email, now() - interval '9 days', now() - interval '9 days', now() from users where email = $3`,
+      [orderId, PAID, email],
+    );
+    await db.query(
+      `insert into order_items (id, order_id, product_id, product_type, seller_organization_id, title, unit_amount_minor,
+         total_minor, refund_rule_version, fulfillment_status, refundable_until, updated_at)
+       select $1, $2, p.id, 'COURSE', p.organization_id, p.title, $3, $3, 1, 'FULFILLED', now() + interval '5 days', now()
+       from products p where p.id = $4`,
+      [itemId, orderId, PAID, course.id],
+    );
+    await db.query(
+      `insert into payments (id, order_id, provider, mode, provider_order_ref, amount_minor, status, captured_at, updated_at)
+       values ($1, $2, 'RAZORPAY', 'TEST', $3, $4, 'CAPTURED', now() - interval '9 days', now())`,
+      [paymentId, orderId, `order_answer_${orderId}`, PAID],
+    );
+    await db.query(
+      `insert into refunds (id, payment_id, order_item_id, amount_minor, reason, note, status, refusal_reason, requested_by_id,
+         decided_by_id, decided_at, created_at, updated_at)
+       select $1, $2, $3, $4, 'WITHIN_WINDOW', 'I have no time for it.', $5::"RefundStatus", $6, b.id,
+         case when $6::text is not null then s.id end, case when $6::text is not null then now() end, now() - interval '2 days', now()
+       from users b, users s where b.email = $7 and s.email = $8`,
+      [randomUUID(), paymentId, itemId, PAID, refused ? "REJECTED" : "REQUESTED",
+        refused ? "You had finished more than 30% of the course when you asked, and the refund rules end there." : null, email, ADMIN],
+    );
+  }
+  const studioId = randomUUID();
+  await db.query(
+    `insert into organizations (id, slug, display_name, type, status, sell_status, updated_at)
+     values ($1, 'refused-studio', 'Refused Studio', 'STUDIO', 'SUSPENDED', 'SUSPENDED', now())`,
+    [studioId],
+  );
+  await db.query(
+    `insert into memberships (id, organization_id, user_id, role, updated_at)
+     select $1, $2, id, 'ORG_OWNER', now() from users where email = $3`,
+    [randomUUID(), studioId, REFUSED],
+  );
+  await db.query(
+    `insert into organization_decisions (id, organization_id, side, kind, reason, decided_by_id)
+     select $1, $2, 'SELL', 'REFUSED', 'We could not tell from the page who teaches. Add a few words about yourself and apply again.', id
+     from users where email = $3`,
+    [randomUUID(), studioId, ADMIN],
+  );
+}
+
 const GRADUATE = "graduate@demo.test";
 const HIDDEN = "hidden@demo.test";
 
@@ -740,6 +795,7 @@ async function buildTargets() {
   pub("certificate-project", "/verify/[code]/certificate", `/verify/${PROJECT_CODE}/certificate`);
   add({ area: "marketing", name: "onboarding", route: "/onboarding", path: "/onboarding", email: NEWCOMER });
   add({ area: "marketing", name: "onboarding-applied", route: "/onboarding", path: "/onboarding", email: APPLICANT, mobile: true });
+  add({ area: "marketing", name: "onboarding-refused", route: "/onboarding", path: "/onboarding", email: REFUSED, mobile: true });
   add({
     area: "marketing",
     name: "invitations",
@@ -770,6 +826,7 @@ async function buildTargets() {
   learn("projects", "/learn/projects");
   learn("programs", "/learn/programs", "aditi@nalanda.test");
   learn("orders", "/learn/orders");
+  learn("orders-refund-refused", "/learn/orders", REFUSED, true);
   learn("notifications", "/learn/notifications");
   learn("community", "/learn/community");
   learn("org", "/learn/org", "arjun@acme.test");
@@ -1366,6 +1423,56 @@ const EMAILS: Array<[string, EmailContent]> = [
     },
   ],
   [
+    "refund-refused",
+    {
+      text: `We looked at your request for a refund of “Example course” and refused it. You keep what you bought.\n\nYour orders: ${link("/learn/orders")}\n\nWhy: You had finished more than 30% of the course when you asked, and the refund rules end there.\n\nIf you don't agree, send us a complaint: ${link("/complaints")}. We answer it within one month.`,
+      why: "You got this email because you asked for a refund.",
+      action: { label: "See your orders", url: link("/learn/orders") },
+    },
+  ],
+  [
+    "studio-refused",
+    {
+      text: `Example Studio was not approved.\n\nSee where it stands: ${link("/onboarding")}\n\nWhy: We could not tell from the page who teaches.\n\nIf you want us to look at it again, write to us through the contact page.`,
+      why: "You got this email because you are an owner of this organisation.",
+      action: { label: "See where it stands", url: link("/onboarding") },
+    },
+  ],
+  [
+    "mentor-approved",
+    {
+      text: `You are approved as a mentor on elluminar. Projects to review come to your mentor desk.\n\nSee where it stands: ${link("/mentor")}`,
+      why: "You got this email because you applied to be a mentor.",
+      action: { label: "See where it stands", url: link("/mentor") },
+    },
+  ],
+  [
+    "class-changed",
+    {
+      text: `Now 12 May 2027, 6:00 pm IST, not 12 May 2027, 4:00 pm IST. If you added it to your calendar, add it again.\n\nOpen the page: ${link("/learn")}`,
+      why: "You got this email because you take part in this class or call.",
+      stopUrl: link("/unsubscribe/example"),
+      action: { label: "Open the page", url: link("/learn") },
+    },
+  ],
+  [
+    "course-news",
+    {
+      text: `This came in for “Example course” in the last day and still waits:\n\nQuestions without an answer: 2\n${link("/learn/courses/example/discussions")}\n\nHomework to grade: 5\n${link("/studio/example/grading")}`,
+      why: "You got this email because you teach this course and asked for one email a day about it.",
+      stopUrl: link("/unsubscribe/example"),
+      action: { label: "Open", url: link("/learn/courses/example/discussions") },
+    },
+  ],
+  [
+    "staff-waiting",
+    {
+      text: `Refund requests: 2, new: 1, the oldest from 10 May 2027\nComplaints: 1, the oldest from 11 May 2027, next deadline 13 May 2027\nProjects without a first mentor: 1, new: 1, the oldest from 12 May 2027\n\nOpen the dashboard: ${link("/admin")}`,
+      why: "You got this email because you are on the elluminar staff.",
+      action: { label: "Open the dashboard", url: link("/admin") },
+    },
+  ],
+  [
     "daily-summary",
     {
       ...summaryContent(
@@ -1471,6 +1578,7 @@ async function main() {
   await db.connect();
   await prepareData();
   await prepareReviews();
+  await prepareAnswers();
   await prepareInterests();
   await preparePortfolio();
   await prepareNumbers();
