@@ -16,13 +16,6 @@ export const slugSchema = z
  */
 export const personIdSchema = z.uuid().toLowerCase();
 
-export const createCreatorApplicationSchema = z.object({
-  name: organizationNameSchema,
-  slug: slugSchema,
-  about: z.string().max(2000).optional(),
-  supportEmail: z.email().optional().or(z.literal("")),
-});
-
 export const updateTenantSettingsSchema = z.object({
   tenantSlug: slugSchema,
   displayName: organizationNameSchema,

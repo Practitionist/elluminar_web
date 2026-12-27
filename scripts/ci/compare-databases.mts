@@ -56,6 +56,7 @@ const KINDS: Record<string, string> = {
              CASE WHEN c.relkind IN ('v', 'm') THEN pg_get_viewdef(c.oid) ELSE 'no' END) AS fact
       FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
      WHERE c.relkind IN ('r', 'p', 'f', 'v', 'm') AND ${OURS}`,
+  // `pg_attver` in the options is a stamp of the server that differs between two equal databases. All other options count.
   column: `
     SELECT n.nspname || '.' || c.relname || '.' || a.attname AS name,
            format(E'%s, %s, default %s\\ngenerated %s, identity %s\\ncollation %s, storage %s, compression %s, statistics %s, options %s\\nextra access: %s',
@@ -63,7 +64,8 @@ const KINDS: Record<string, string> = {
              coalesce(pg_get_expr(d.adbin, d.adrelid), 'none'), coalesce(nullif(a.attgenerated::text, ''), 'no'),
              coalesce(nullif(a.attidentity::text, ''), 'no'), a.attcollation::regcollation, a.attstorage,
              coalesce(nullif(a.attcompression::text, ''), 'default'), coalesce(a.attstattarget::int, -1),
-             coalesce(a.attoptions::text, 'none'), ${access("a.attacl", "c", "c.relowner")}) AS fact
+             coalesce((SELECT string_agg(o, ', ' ORDER BY o) FROM unnest(a.attoptions) o WHERE o NOT LIKE 'pg_attver=%'), 'none'),
+             ${access("a.attacl", "c", "c.relowner")}) AS fact
       FROM pg_attribute a
       JOIN pg_class c ON c.oid = a.attrelid
       JOIN pg_namespace n ON n.oid = c.relnamespace

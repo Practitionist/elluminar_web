@@ -92,6 +92,8 @@ const SEEDED = (local: string) => `${local}@seed.elluminar.invalid`;
 const ADMIN = SEEDED("admin");
 const NEWCOMER = "newcomer@demo.test";
 const NEW_STAFF = "new-staff@demo.test";
+/** A student of a college who applied with a studio and as a mentor. */
+const APPLICANT = "applicant@demo.test";
 const INVITE_TOKEN = "screenshot-invitation-token";
 const COLLEGE_INVITE_TOKEN = "screenshot-college-invitation-token";
 
@@ -136,6 +138,29 @@ async function prepareData() {
        join products p on p.id = l.course_id and p.status = 'PUBLISHED' and p.visibility = 'MARKETPLACE'
        where l.type = 'ARTICLE' and l.archived_at is null order by l.id limit 1)`,
     [FORMATTED],
+  );
+  await db.query(
+    `insert into users (id, name, email, email_verified, adult_confirmed_at, updated_at)
+     values ($1, 'New Applicant', $2, true, now(), now())
+     on conflict (email) do nothing`,
+    [randomUUID(), APPLICANT],
+  );
+  await db.query(
+    `insert into organizations (id, slug, display_name, type, status, updated_at)
+     values ($1, 'applicant-studio', 'Applicant Studio', 'STUDIO', 'APPLIED', now())`,
+    [randomUUID()],
+  );
+  for (const [slug, role] of [["applicant-studio", "ORG_OWNER"], ["nalanda", "ORG_STUDENT"]]) {
+    await db.query(
+      `insert into memberships (id, organization_id, user_id, role, updated_at)
+       select $1, o.id, u.id, $2::"OrganizationRole", now() from organizations o, users u where o.slug = $3 and u.email = $4`,
+      [randomUUID(), role, slug, APPLICANT],
+    );
+  }
+  await db.query(
+    `insert into mentor_profiles (id, user_id, headline, updated_at)
+     select $1, id, 'Backend engineer', now() from users where email = $2`,
+    [randomUUID(), APPLICANT],
   );
   // A contract that waits for its payment, with its proforma. Everything in it is invented.
   const contractId = randomUUID();
@@ -262,11 +287,21 @@ async function buildTargets() {
   pub("verify-project", "/verify/[code]", `/verify/${PROJECT_CODE}`, true);
   pub("certificate-project", "/verify/[code]/certificate", `/verify/${PROJECT_CODE}/certificate`);
   add({ area: "marketing", name: "onboarding", route: "/onboarding", path: "/onboarding", email: NEWCOMER });
+  add({ area: "marketing", name: "onboarding-applied", route: "/onboarding", path: "/onboarding", email: APPLICANT, mobile: true });
+  add({
+    area: "marketing",
+    name: "invitations",
+    route: "/invitations",
+    path: "/invitations?next=/courses",
+    email: NEWCOMER,
+    mobile: true,
+  });
 
   // ── Learner ────────────────────────────────────────────────────────
   const learn = (name: string, route: string, email = LEARNER, mobile = false) =>
     add({ area: "learner", name, route, path: route, email, mobile });
   learn("home", "/learn", LEARNER, true);
+  learn("home-invited", "/learn", NEWCOMER, true);
   learn("classes", "/learn/classes", LEARNER, true);
   addDynamic(
     await one(
@@ -523,6 +558,9 @@ async function buildTargets() {
        (select count(*) from step_submissions s where s.project_run_id = a.project_run_id) desc
      limit 1`,
   );
+  for (const [name, email] of [["apply", NEWCOMER], ["applied", APPLICANT]]) {
+    add({ area: "mentor", name, route: "/mentor", path: "/mentor", email });
+  }
   addDynamic(mentor, { area: "mentor", name: "queue", route: "/mentor", mobile: true }, () => "/mentor");
   addDynamic(
     mentor,

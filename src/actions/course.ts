@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 
+import type { Prisma } from "@/generated/prisma/client";
 import { writeAudit } from "@/lib/audit";
 import { canSell } from "@/lib/auth/tenant-access";
 import { isPublicItem } from "@/lib/catalog-visibility";
@@ -45,8 +46,12 @@ import {
 
 const editorClient = tenantActionClient("content.edit");
 
-async function assertCourseInTenant(courseId: string, organizationId: string) {
-  const course = await db.course.findFirst({
+async function assertCourseInTenant(
+  courseId: string,
+  organizationId: string,
+  client: Pick<Prisma.TransactionClient, "course"> = db,
+) {
+  const course = await client.course.findFirst({
     where: { id: courseId, organizationId },
     include: { product: { select: { title: true, summary: true } } },
   });
@@ -101,13 +106,15 @@ export const updateCourseSettings = editorClient
   .inputSchema(updateCourseSettingsSchema)
   .action(async ({ parsedInput, ctx }) => {
     const { courseId } = parsedInput;
-    const before = await assertCourseInTenant(courseId, ctx.tenant.id);
-    const changedText =
-      differs(before.product.summary, parsedInput.subtitle) ||
-      (["description", "outcomes", "prerequisites"] as const).some((field) =>
-        differs(before[field], parsedInput[field]),
-      );
     await db.$transaction(async (tx) => {
+      // Read under the lock: another save may have finished just before this one.
+      if (!(await lockProduct(tx, courseId, ctx.tenant.id))) throw new ActionError("Course not found.");
+      const before = await assertCourseInTenant(courseId, ctx.tenant.id, tx);
+      const changedText =
+        differs(before.product.summary, parsedInput.subtitle) ||
+        (["description", "outcomes", "prerequisites"] as const).some((field) =>
+          differs(before[field], parsedInput[field]),
+        );
       // One transaction for both rows, so the price history sees one save.
       await tx.product.update({
         where: { id: courseId, type: "COURSE", organizationId: ctx.tenant.id },
@@ -381,16 +388,16 @@ export const reorderEntity = editorClient
         orderBy: { position: parsedInput.direction === "UP" ? "desc" : "asc" },
       });
       if (neighbor) {
-        await db.$transaction([
-          db.courseSection.update({
+        await editLessons(ctx, parsedInput.courseId, async (tx) => {
+          await tx.courseSection.update({
             where: { id: section.id, courseId: section.courseId },
             data: { position: neighbor.position },
-          }),
-          db.courseSection.update({
+          });
+          await tx.courseSection.update({
             where: { id: neighbor.id, courseId: section.courseId },
             data: { position: section.position },
-          }),
-        ]);
+          });
+        });
       }
     } else {
       const lesson = await db.lesson.findFirst({
@@ -409,16 +416,16 @@ export const reorderEntity = editorClient
         orderBy: { position: parsedInput.direction === "UP" ? "desc" : "asc" },
       });
       if (neighbor) {
-        await db.$transaction([
-          db.lesson.update({
+        await editLessons(ctx, parsedInput.courseId, async (tx) => {
+          await tx.lesson.update({
             where: { id: lesson.id, sectionId: lesson.sectionId },
             data: { position: neighbor.position },
-          }),
-          db.lesson.update({
+          });
+          await tx.lesson.update({
             where: { id: neighbor.id, sectionId: lesson.sectionId },
             data: { position: lesson.position },
-          }),
-        ]);
+          });
+        });
       }
     }
     revalidatePath(`/studio/${ctx.tenant.slug}/courses/${parsedInput.courseId}`);
@@ -593,7 +600,7 @@ export const submitCourseForReview = editorClient
   });
 
 const REVIEWED_MEANWHILE =
-  "The studio changed this course after you opened the page, or it is not waiting any more. Reload it and look again.";
+  "The studio changed this course after you opened the page, or it is not waiting any more. Reload the page to see what changed.";
 
 /** Staff approve the course they read, or send it back with a reason. */
 export const reviewCourse = adminActionClient

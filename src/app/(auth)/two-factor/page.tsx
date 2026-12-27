@@ -15,11 +15,11 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { authClient } from "@/lib/auth/client";
-import { safeNextPath } from "@/lib/auth/safe-redirect";
+import { afterSignInPath } from "@/lib/auth/safe-redirect";
 
 function TwoFactorForm() {
   const router = useRouter();
-  const next = safeNextPath(useSearchParams().get("next"));
+  const next = afterSignInPath(useSearchParams().get("next"));
   const [loading, setLoading] = useState(false);
   const [useBackup, setUseBackup] = useState(false);
 

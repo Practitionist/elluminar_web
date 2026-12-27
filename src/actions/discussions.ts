@@ -82,19 +82,21 @@ export const replyToThread = authActionClient
       await requireEnrolled(ctx.session.user.id, thread.course.id);
     }
 
-    await db.$transaction([
-      db.discussionPost.create({
+    await db.$transaction(async (tx) => {
+      // The thread first: one that was removed or locked since it was read above takes no reply.
+      const { count } = await tx.discussionThread.updateMany({
+        where: { id: thread.id, status: { in: ["OPEN", "RESOLVED"] } },
+        data: { replyCount: { increment: 1 }, lastActivityAt: new Date() },
+      });
+      if (count !== 1) throw new ActionError("Thread is not open.");
+      await tx.discussionPost.create({
         data: {
           threadId: thread.id,
           authorId: ctx.session.user.id,
           body: parsedInput.body,
         },
-      }),
-      db.discussionThread.update({
-        where: { id: thread.id },
-        data: { replyCount: { increment: 1 }, lastActivityAt: new Date() },
-      }),
-    ]);
+      });
+    });
 
     if (thread.authorId !== ctx.session.user.id) {
       await db.notification.create({
@@ -127,11 +129,12 @@ export const acceptAnswer = authActionClient
     // before the count could be checked.
     await db.$transaction(async (tx) => {
       // Only a post readers can see: a removed or flagged one must not become
-      // the thread's answer.
-      const visible = await tx.discussionPost.count({
-        where: { id: parsedInput.postId, threadId: thread.id, status: "VISIBLE" },
-      });
-      if (visible !== 1) throw new ActionError("Answer not found.");
+      // the thread's answer. Locked, so staff who remove it at this moment finish first or see it accepted.
+      const visible = await tx.$queryRaw<unknown[]>`
+        SELECT 1 FROM "discussion_posts"
+         WHERE "id" = ${parsedInput.postId}::uuid AND "thread_id" = ${thread.id}::uuid AND "status" = 'VISIBLE'
+           FOR SHARE`;
+      if (visible.length !== 1) throw new ActionError("Answer not found.");
       const { count } = await tx.discussionThread.updateMany({
         where: {
           id: thread.id,

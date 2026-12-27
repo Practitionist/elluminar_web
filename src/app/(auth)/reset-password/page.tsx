@@ -15,6 +15,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { authClient } from "@/lib/auth/client";
+import { safeNextPath, withNext } from "@/lib/auth/safe-redirect";
 import { MIN_PASSWORD_LENGTH } from "@/lib/auth/password-rules";
 
 function ResetPasswordForm() {
@@ -38,7 +39,7 @@ function ResetPasswordForm() {
       return;
     }
     toast.success("Password updated. Sign in with your new password.");
-    router.push("/sign-in");
+    router.push(withNext("/sign-in", safeNextPath(searchParams.get("next"))));
   }
 
   return (

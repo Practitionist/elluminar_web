@@ -1,6 +1,7 @@
 import Link from "next/link";
 
 import { PayoutList, Pill } from "@/components/shared";
+import { mentorApplication } from "@/lib/applications";
 import { requireUser } from "@/lib/auth/session";
 import { ledgerAccountBalances } from "@/lib/commerce/ledger";
 import { payeePayouts } from "@/lib/commerce/payout-lines";
@@ -57,16 +58,19 @@ export default async function MentorDashboardPage() {
   }
 
   if (profile.status !== "ACTIVE") {
+    const application = mentorApplication(profile.status);
     return (
       <div className="mx-auto max-w-xl space-y-3 py-12 text-center">
         <h1 className="font-display text-2xl font-medium tracking-tight sm:text-3xl">
-          Application received
+          {application.label === "Under review" ? "Application received" : "Mentor desk"}
         </h1>
-        <p className="text-muted-foreground">
-          Status{" "}
-          <Pill tone="distinction">{profile.status.toLowerCase()}</Pill> — we&apos;ll
-          notify you once vetting completes.
-        </p>
+        <Pill tone={application.tone}>{application.label}</Pill>
+        <p className="text-muted-foreground">{application.next}</p>
+        {application.tone === "neutral" ? (
+          <Link href="/contact" className="text-sm font-bold text-primary hover:underline">
+            Contact us
+          </Link>
+        ) : null}
       </div>
     );
   }

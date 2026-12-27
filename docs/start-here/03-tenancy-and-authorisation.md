@@ -119,16 +119,21 @@ organisations (old#97); nothing of it exists today.
 It inserts the `Organization`, the creator's ORG_OWNER `Membership` and the audit row in one
 transaction, so an organisation never exists without an owner. Non-staff users may own at most
 `OWNED_ORGANIZATION_LIMIT` (3) organisations; a taken slug is caught as a unique violation
-(`slug-taken`). It has three callers:
+(`slug-taken`). It has two callers:
 
-- `applyAsCreator` in `src/actions/tenant.ts` and `applyAsOrganization` in
-  `src/actions/enterprise-tenant.ts`: self-service, rate-limited, status APPLIED.
+- `applyAsOrganization` in `src/actions/enterprise-tenant.ts`: self-service, rate-limited, status APPLIED.
 - `adminCreateEnterpriseTenant` in `src/actions/enterprise-tenant.ts`: the sales-led path. A
   platform admin creates an APPROVED COMPANY or COLLEGE organisation (recording
   `approvedById` and `approvedAt`) and invites the customer's first admin as ORG_OWNER.
 
 `reviewTenant` in `src/actions/tenant.ts` is the approval step: platform admins only, and a
 compare-and-swap on the status the admin saw, so two reviews cannot both apply.
+
+**Where an application stands** is on `/onboarding` for studios, companies, colleges and mentors, with what
+happens next (`src/lib/applications.ts`). Belonging to a college or another organisation stops nobody from
+applying. The guards send the owner of an organisation that is refused or switched off there
+(`requireTenantMember`); its other members go to their dashboard. An owner gets no message about a
+decision; a mentor gets a notice.
 
 **Invitations** are `Invitation` rows. `createOrgInvitation` generates a random 32-byte token and
 stores only its SHA-256 (`tokenHash`, unique); the plain token exists only in the emailed link
@@ -138,6 +143,15 @@ invitation (`invitationTtlMs`: 14 days for an ORG_STUDENT, 72 hours for a role w
 invitation for the same organisation and email is refused. The last rule is also held by the
 partial unique index `invitations_pending_per_org_email_key` in
 `prisma/migrations/0_init/migration.sql`.
+
+**After signing in.** Every way of signing in leads to `/invitations?next=…` (`afterSignInPath` in
+`src/lib/auth/safe-redirect.ts`). It lists the open invitations to the account's confirmed address, which
+can be put off; without any it goes straight on to `next`. The dashboard keeps showing them. Someone who
+opened an invitation's own link goes back to that one instead. `/invitations/[id]` checks that the invitation is
+theirs and makes a signed link, so reading it here needs the session and not the email. An account that still
+has an address its owner no longer reads therefore sees what is sent there. An invitation that waits for an
+address the account gave up is not listed. `next` is only ever a path of our own site (`safeNextPath`), and is kept
+through sign-up, the emailed code, two-factor, a password reset and the 18+ question.
 
 `acceptOrgInvitation` finds the invitation through `openInvitation` and then, in one transaction, claims it
 with `updateMany({ id, status: PENDING, expiresAt > now })` and requires one row changed, so two
@@ -197,8 +211,8 @@ is blocked.
 **When a person changes their address** (`confirmEmailChange`), what waits for the old one keeps showing
 the address the organisation typed, and notes the account: `Invitation.movedToUserId` and
 `LicenseSeat.userId`. An invitation that gives a role with powers does not follow. This happens only if the account had confirmed the old address, and after the
-new one is proven with its code. It gives nothing by itself: accepting still takes the link, which is
-only ever mailed to the typed address. So a former holder of a college address cannot take an
+new one is proven with its code. It gives nothing by itself: accepting still takes the link, which for
+the old address is only ever mailed there. So a former holder of a college address cannot take an
 invitation meant for the person who has it now, and that person can still accept it.
 
 An import of the old or the new address finds the live seat and answers "already seated". If the seat is
@@ -299,7 +313,9 @@ transaction-mode pooler.
 - **The list is `ContentChange`**: what kind of change, first and last time, who. It holds no copy of the content. `noteChange` in
   `src/lib/moderation.ts` writes it in the transaction of the change, under the item's row lock. Marking a row as seen
   names the moment of the last change, so a newer one stays on the list. A course that waits for approval has a row too, and an
-  approval that does not name it is refused.
+  approval that does not name it is refused. The page keeps the revision that a review started with in its address (`since`),
+  also when staff open another lesson. After a change it says what is new, and only "I have looked again" or starting over
+  takes the newer revision.
 - **Taking off sale** is `takeOffline` in `src/actions/moderation.ts`, for staff only and with a reason. The item becomes a
   draft: it leaves every list at once, carts refuse it, and money for a checkout that was open is held for a refund. People
   who have it keep it, also when their subscription or licence is renewed. Only a new approval puts it back.
@@ -385,7 +401,7 @@ Kept so that anyone who finds a remnant of the old behaviour recognises it.
 
 1. Course-authoring actions checked the course and then updated or deleted a section, lesson,
    cohort, quiz, question or assignment by a bare caller-supplied id. Because any signed-in user
-   can create a STUDIO organisation (`applyAsCreator`), this was reachable by anyone with an
+   can create a STUDIO organisation (`applyAsOrganization`), this was reachable by anyone with an
    account.
 2. Organisation status was not enforced: a suspended tenant kept full access.
 3. Deploy previews and the `dev` branch deploy let any signed-in user past role and membership
