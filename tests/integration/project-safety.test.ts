@@ -32,6 +32,7 @@ import {
   createProjectRun,
   createTenant,
   createUser,
+  createVersion,
   scoreAll,
   TEST_FEES,
   TEST_SETTINGS,
@@ -194,7 +195,13 @@ describe("a project that needs a live defense", () => {
     expect(await db.projectRun.count({ where: { userId: member.id } })).toBe(0);
 
     const sprint = await onSale({ tier: "SPRINT" });
+    // The version on sale, and not the draft its author is writing.
+    const onSaleNow = await db.projectVersion.findFirstOrThrow({ where: { projectId: sprint.id } });
+    await createVersion(sprint, { rubricId: onSaleNow.rubricId, steps: [] }, { approve: false });
     expect((await redeem(sprint.id))?.serverError).toBeUndefined();
+    expect(
+      await db.projectRun.findFirstOrThrow({ where: { userId: member.id } }),
+    ).toMatchObject({ projectVersionId: onSaleNow.id });
   });
 
   it("cannot be added to a programme, and an existing programme gives everything else", async () => {

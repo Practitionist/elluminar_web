@@ -21,7 +21,7 @@ import {
   versionToEdit,
   versionToPrice,
 } from "@/lib/learning/project-versions";
-import { taxFromInclusive } from "@/lib/money";
+import { formatMoney, taxFromInclusive } from "@/lib/money";
 import { ActionError, adminActionClient, studioActionClient } from "@/lib/safe-action";
 import {
   saveMarkingGuideSchema,
@@ -317,25 +317,51 @@ export const setProjectPrice = editorClient
     }),
   )
   .action(async ({ parsedInput, ctx }) => {
-    const project = await db.project.findFirst({
-      where: { id: parsedInput.projectId, organizationId: ctx.tenant.id },
-      include: { publishedVersion: true, versions: NEWEST_VERSION },
-    });
-    if (!project) throw new ActionError("Project not found.");
+    const { projectId } = parsedInput;
+    const organizationId = ctx.tenant.id;
+    await assertProjectInTenant(projectId, organizationId);
     const mentorLevel = parsedInput.mentorLevel ?? null;
     const amountMinor = amountInputToMinor(parsedInput.amountRupees);
     // Checkout asks again: discounts, GST and mentor fees can all change after the price is set.
     const { taxableMinor } = taxFromInclusive(amountMinor, await getGstRateBps());
-    const blocked = await projectNetBlocker(db, project, versionToPrice(project), taxableMinor);
-    if (blocked) throw new ActionError(PRICE_FLOOR_SELLER_MESSAGE[blocked]);
-    await saveListPrice(
-      { projectId: parsedInput.projectId, mentorLevel },
-      { itemType: "PROJECT", projectId: parsedInput.projectId, mentorLevel },
-      { amountMinor },
-    );
-    revalidatePath(`/studio/${ctx.tenant.slug}/projects/${parsedInput.projectId}`);
+    await db.$transaction(async (tx) => {
+      // Sending and approving a version read the prices under the same lock.
+      await lockProject(tx, projectId);
+      const project = await tx.project.findFirstOrThrow({
+        where: { id: projectId, organizationId },
+        include: { publishedVersion: true, versions: NEWEST_VERSION },
+      });
+      const blocked = await projectNetBlocker(tx, project, versionToPrice(project), taxableMinor);
+      if (blocked) throw new ActionError(PRICE_FLOOR_SELLER_MESSAGE[blocked]);
+      await saveListPrice(
+        { projectId, mentorLevel },
+        { itemType: "PROJECT", projectId, mentorLevel },
+        { amountMinor },
+        tx,
+      );
+    });
+    revalidatePath(`/studio/${ctx.tenant.slug}/projects/${projectId}`);
     return { ok: true };
   });
+
+/** The first active price that cannot pay for this version's reviews. The caller holds the project's lock. */
+async function priceTooLowFor(
+  tx: Prisma.TransactionClient,
+  project: { id: string } & Parameters<typeof projectNetBlocker>[1],
+  version: { includedReviews: number },
+  gstRateBps: number,
+) {
+  const prices = await tx.price.findMany({
+    where: { projectId: project.id, active: true },
+    orderBy: [{ amountMinor: "asc" }, { id: "asc" }],
+  });
+  for (const price of prices) {
+    const { taxableMinor } = taxFromInclusive(price.amountMinor, gstRateBps);
+    const why = await projectNetBlocker(tx, project, version, taxableMinor);
+    if (why) return { price, why };
+  }
+  return null;
+}
 
 /** Sends the newest version to staff. What is on sale stays on sale meanwhile. */
 export const submitProjectForReview = editorClient
@@ -346,7 +372,7 @@ export const submitProjectForReview = editorClient
       where: { id: parsedInput.projectId, organizationId },
       include: {
         versions: { ...NEWEST_VERSION, include: VERSION_CONTENT },
-        prices: { where: { active: true } },
+        prices: { where: { active: true }, select: { id: true } },
       },
     });
     const newest = project?.versions[0];
@@ -364,18 +390,15 @@ export const submitProjectForReview = editorClient
     });
     if (gaps.length > 0) throw new ActionError(gaps.join(" "));
     if (project.prices.length === 0) throw new ActionError("Set a price first.");
-    // A price set earlier may not cover the number of reviews chosen since.
     const gstRateBps = await getGstRateBps();
-    for (const price of project.prices) {
-      const { taxableMinor } = taxFromInclusive(price.amountMinor, gstRateBps);
-      const blocked = await projectNetBlocker(db, project, newest, taxableMinor);
-      if (blocked) throw new ActionError(PRICE_FLOOR_SELLER_MESSAGE[blocked]);
-    }
     await db.$transaction(async (tx) => {
       // Exactly what was checked above. An approved version that was taken off sale is sent as the next one.
       const seen = { versionId: newest.id, updatedAt: newest.updatedAt };
       const version = await versionToEdit(tx, project, seen);
       if (!version) throw new ActionError(EDITED_MEANWHILE);
+      // A price set earlier may not cover the number of reviews chosen since.
+      const tooLow = await priceTooLowFor(tx, project, newest, gstRateBps);
+      if (tooLow) throw new ActionError(PRICE_FLOOR_SELLER_MESSAGE[tooLow.why]);
       const { count } = await tx.projectVersion.updateMany({
         where: { id: version.id, organizationId, approvedAt: null, submittedAt: null },
         data: { submittedAt: new Date() },
@@ -409,6 +432,7 @@ export const reviewProject = adminActionClient
   .action(async ({ parsedInput, ctx }) => {
     const { projectId, decision, seen } = parsedInput;
     const approve = decision === "PUBLISHED";
+    const gstRateBps = await getGstRateBps();
     await db.$transaction(async (tx) => {
       await lockProject(tx, projectId);
       const project = await tx.project.findUnique({
@@ -432,6 +456,19 @@ export const reviewProject = adminActionClient
         project.updatedAt.getTime() !== seen.updatedAt.getTime()
       ) {
         throw new ActionError(changed);
+      }
+      if (approve) {
+        // Mentor fees and GST can have changed since the version was sent.
+        const tooLow = await priceTooLowFor(tx, project, version, gstRateBps);
+        if (tooLow) {
+          const { mentorLevel, amountMinor } = tooLow.price;
+          const name = mentorLevel ? `${mentorLevel.toLowerCase()} mentor price` : "base price";
+          throw new ActionError(
+            tooLow.why === "no-rates"
+              ? `The ${name} can't be checked, because mentor fees for this kind of project are missing. Set them, then publish.`
+              : `The ${name} of ${formatMoney(amountMinor)} does not cover the ${version.includedReviews} mentor reviews of this version. Send it back and ask the author to raise that price first.`,
+          );
+        }
       }
       const now = new Date();
       if (waiting) {

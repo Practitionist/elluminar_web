@@ -75,16 +75,28 @@ describe("what a new version changes", () => {
     ).toEqual([
       "Mentor reviews: 3 instead of 2",
       "The brief",
-      "Steps new or changed: Build, Test",
+      "1 step added: Test",
+      "1 step changed: Build",
       "The marking guide",
     ]);
   });
 
   it("names a step that went, and a new order", () => {
     const two = { ...before, steps: [one, { ...one, title: "Test" }] };
-    expect(versionChanges(two, before)).toEqual(["Steps removed: Test"]);
+    expect(versionChanges(two, before)).toEqual(["1 step removed: Test"]);
     expect(versionChanges(two, { ...two, steps: [...two.steps].reverse() })).toEqual([
-      "The order or number of the steps",
+      "2 steps in another place: Test, Build",
+    ]);
+  });
+
+  it("counts steps with the same title, and does not call the others moved", () => {
+    const twice = { ...before, steps: [one, one] };
+    expect(versionChanges(before, twice)).toEqual(["1 step added: Build"]);
+    expect(versionChanges(twice, before)).toEqual(["1 step removed: Build"]);
+    const first = { ...before, steps: [{ ...one, title: "Plan" }, one] };
+    expect(versionChanges(before, first)).toEqual(["1 step added: Plan"]);
+    expect(versionChanges(twice, { ...before, steps: [one, { ...one, description: "More" }] })).toEqual([
+      "1 step changed: Build",
     ]);
   });
 });

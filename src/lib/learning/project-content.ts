@@ -71,32 +71,57 @@ type VersionContent = {
 
 /** What a new version changes, in words for the staff who read it. */
 export function versionChanges(before: VersionContent, after: VersionContent): string[] {
-  const steps = (v: VersionContent) =>
-    v.steps.map((s) => [s.title, s.description, s.deliverables, s.expectedWeek, s.isReviewCheckpoint]);
   const guide = (v: VersionContent) =>
-    v.rubric.criteria.map((c) => [
-      c.name,
-      c.description,
-      c.weightBps,
-      c.levels.map((l) => [l.label, l.description, l.scoreBps]),
-    ]);
-  const differ = (a: unknown, b: unknown) => JSON.stringify(a) !== JSON.stringify(b);
+    JSON.stringify(
+      v.rubric.criteria.map((c) => [
+        c.name,
+        c.description,
+        c.weightBps,
+        c.levels.map((l) => [l.label, l.description, l.scoreBps]),
+      ]),
+    );
   const changes: string[] = [];
   if (before.includedReviews !== after.includedReviews) {
     changes.push(`Mentor reviews: ${after.includedReviews} instead of ${before.includedReviews}`);
   }
   if (before.brief !== after.brief) changes.push("The brief");
-  if (differ(steps(before), steps(after))) {
-    const known = new Set(steps(before).map((s) => JSON.stringify(s)));
-    const touched = after.steps.filter((_, i) => !known.has(JSON.stringify(steps(after)[i])));
-    const kept = new Set(after.steps.map((s) => s.title));
-    const gone = before.steps.filter((s) => !kept.has(s.title));
-    if (touched.length > 0) {
-      changes.push(`Steps new or changed: ${touched.map((s) => s.title).join(", ")}`);
-    }
-    if (gone.length > 0) changes.push(`Steps removed: ${gone.map((s) => s.title).join(", ")}`);
-    if (touched.length === 0 && gone.length === 0) changes.push("The order or number of the steps");
-  }
-  if (differ(guide(before), guide(after))) changes.push("The marking guide");
+  changes.push(...stepChanges(before.steps, after.steps));
+  if (guide(before) !== guide(after)) changes.push("The marking guide");
   return changes;
+}
+
+type Step = VersionContent["steps"][number];
+
+/** Every step is paired with an unchanged one, else with one of the same title, so equal titles are counted too. */
+function stepChanges(before: Step[], after: Step[]): string[] {
+  const content = (s: Step) =>
+    JSON.stringify([s.title, s.description, s.deliverables, s.expectedWeek, s.isReviewCheckpoint]);
+  const left = new Set(before.keys());
+  const cameFrom = new Map<number, number>();
+  const changed: number[] = [];
+  for (const key of [content, (s: Step) => s.title]) {
+    for (const [i, step] of after.entries()) {
+      if (cameFrom.has(i)) continue;
+      const match = [...left].find((b) => key(before[b]!) === key(step));
+      if (match === undefined) continue;
+      left.delete(match);
+      cameFrom.set(i, match);
+      if (key !== content) changed.push(i);
+    }
+  }
+  const added = after.filter((_, i) => !cameFrom.has(i));
+  // The place among the steps in both, so one added or removed step does not count as moving the others.
+  const kept = [...cameFrom].sort(([a], [b]) => a - b);
+  const oldOrder = kept.map(([, b]) => b).sort((a, b) => a - b);
+  const moved = kept.filter(([, b], place) => oldOrder[place] !== b).map(([i]) => after[i]!);
+  const said = (steps: Step[], what: string) =>
+    steps.length === 0
+      ? []
+      : [`${steps.length} step${steps.length === 1 ? "" : "s"} ${what}: ${steps.map((s) => s.title).join(", ")}`];
+  return [
+    ...said(added, "added"),
+    ...said([...left].map((b) => before[b]!), "removed"),
+    ...said(changed.sort((a, b) => a - b).map((i) => after[i]!), "changed"),
+    ...said(moved, "in another place"),
+  ];
 }

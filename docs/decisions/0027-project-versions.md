@@ -17,7 +17,7 @@ A student keeps the project as they bought it. Until now that was four values (s
 
 **One open version at a time, the newest.** Saving a change to an approved version starts the next one from its content. The approved one stays on sale until staff approve the new one. `submittedAt` says that it waits for staff; an edit or a refusal clears it.
 
-**Staff approve what they read.** The decision names the version and when it was last changed, and the same for the project's own fields. Approving publishes. The page lists what changed since the last approved version. It also names, as before, the priced licences that a higher number of reviews makes more expensive.
+**Staff approve what they read.** The decision names the version and when it was last changed, and the same for the project's own fields. Approving publishes, and is refused while an active price does not cover the reviews. The page lists what changed since the last approved version. It also names, as before, the priced licences that a higher number of reviews makes more expensive.
 
 **A buyer gets the version on sale when they check out**, also when a newer one is published before the money arrives. Programmes, licences and credit pools start runs with the version on sale.
 
@@ -52,6 +52,8 @@ A student keeps the project as they bought it. Until now that was four values (s
 - `Project.status` says only whether the project is on sale. What waits for staff is a version.
 - Saving a guide writes a new `Rubric`, because an approved version can share the old one. Unused ones cost a few rows.
 - An approved version with a mistake can only be replaced. Those who bought it keep the mistake.
+- The conversion of existing rows forgets an approval that nobody bought and whose project was edited since: only its number of reviews was kept. The next version of such a project shows no comparison and no licence warning. Only demo rows can be like this.
+- An unpaid order of an older version is released when its buyer checks out again, so it does not hold their coupon or seat. It becomes EXPIRED and not CANCELLED: money that still arrives is honoured or returned like any late payment. An order the buyer has started to pay is left alone until its 30 minutes end.
 - An unpublished draft cannot be thrown away, only changed.
 
 ## Revisit when

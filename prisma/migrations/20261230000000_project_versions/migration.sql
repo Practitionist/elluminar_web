@@ -67,6 +67,10 @@ CREATE TEMP TABLE "terms_in_use" AS
   LEFT JOIN "project_runs" r ON r."order_item_id" = i."id"
   WHERE i."item_type" = 'PROJECT';
 
+-- Not kept: an approval that nobody bought. When a project was edited after its approval and no order or run has the
+-- approved set, that set was never copied anywhere, only its number of reviews ("approved_reviews"). It gets no version, so
+-- the page for staff compares the next one with nothing and names no licences for it. Only demo rows can be like this.
+
 -- One version for each different set. What the project holds now is its newest.
 CREATE TEMP TABLE "versions_found" AS
   SELECT gen_random_uuid() AS "id", d.*,
@@ -282,6 +286,9 @@ CREATE TRIGGER "rubric_criteria_guard" BEFORE INSERT OR UPDATE OR DELETE ON "rub
   FOR EACH ROW EXECUTE FUNCTION rubric_criteria_guard();
 CREATE TRIGGER "rubric_levels_guard" BEFORE INSERT OR UPDATE OR DELETE ON "rubric_levels"
   FOR EACH ROW EXECUTE FUNCTION rubric_levels_guard();
+-- Row triggers do not see TRUNCATE. The other tables here can only be truncated together with one that refuses it.
+CREATE TRIGGER "rubric_levels_no_truncate" BEFORE TRUNCATE ON "rubric_levels"
+  FOR EACH STATEMENT EXECUTE FUNCTION reject_mutation();
 
 -- Nothing is sold or started from a version that staff have not approved. The argument is the column to check.
 CREATE FUNCTION project_version_must_be_approved() RETURNS trigger
