@@ -172,15 +172,17 @@ export type CouponUsage = {
   usedByUser: number;
 };
 
-/** Locks a coupon and counts its uses, leaving out `exceptOrderId` (the order being fulfilled). */
+/** Locks a coupon and counts its uses, leaving out `exceptOrderId` (the order being fulfilled). `usable`: not stopped, not over. */
 export async function lockCouponUsage(
   tx: Tx,
   couponId: string,
   userId: string,
   exceptOrderId?: string,
-): Promise<CouponUsage> {
-  const [coupon] = await tx.$queryRaw<Array<{ maxRedemptions: number | null; maxPerUser: number }>>`
-    SELECT "max_redemptions" AS "maxRedemptions", "max_per_user" AS "maxPerUser"
+): Promise<CouponUsage & { usable: boolean }> {
+  const [coupon] = await tx.$queryRaw<
+    Array<{ maxRedemptions: number | null; maxPerUser: number; active: boolean; endsAt: Date | null }>
+  >`
+    SELECT "max_redemptions" AS "maxRedemptions", "max_per_user" AS "maxPerUser", "active", "ends_at" AS "endsAt"
     FROM "coupons" WHERE "id" = ${couponId}::uuid FOR UPDATE`;
   if (!coupon) throw new Error(`coupon ${couponId} not found`);
   const used = {
@@ -190,7 +192,8 @@ export async function lockCouponUsage(
   };
   const usedByAll = await tx.couponRedemption.count({ where: used });
   const usedByUser = await tx.couponRedemption.count({ where: { ...used, userId } });
-  return { ...coupon, usedByAll, usedByUser };
+  const { active, endsAt, ...caps } = coupon;
+  return { ...caps, usable: active && (endsAt === null || endsAt > new Date()), usedByAll, usedByUser };
 }
 
 /** Which cap, if any, one more use would break. */

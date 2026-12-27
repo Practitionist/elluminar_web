@@ -1,6 +1,8 @@
+import { CouponControls } from "@/components/ops/coupon-controls";
 import { Pill } from "@/components/shared";
 import { requireStudioTenant } from "@/lib/auth/session";
 import { db } from "@/lib/db";
+import { formatIstDate } from "@/lib/ist";
 
 import { TenantCouponCreate } from "./tenant-coupon-create";
 
@@ -42,7 +44,7 @@ export default async function StudioCouponsPage({
               <span className="font-mono font-bold">{c.code}</span>
               <span className="text-muted-foreground"> · {c.name}</span>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <span className="text-sm font-semibold">
                 {c.discountType === "PERCENT"
                   ? `${(c.percentBps ?? 0) / 100}% off`
@@ -52,7 +54,15 @@ export default async function StudioCouponsPage({
                 {c._count.redemptions}
                 {c.maxRedemptions ? `/${c.maxRedemptions}` : ""} used
               </Pill>
+              {c.endsAt ? <span className="text-xs text-muted-foreground">until {formatIstDate(c.endsAt)}</span> : null}
+              {c.active ? null : <Pill tone="neutral">stopped</Pill>}
             </div>
+            {c.active ? (
+              <CouponControls
+                coupon={{ id: c.id, code: c.code, endsAt: c.endsAt, maxRedemptions: c.maxRedemptions }}
+                tenantSlug={tenantSlug}
+              />
+            ) : null}
           </div>
         ))}
       </div>

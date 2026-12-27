@@ -195,7 +195,10 @@ export const createCheckout = authActionClient
       // Its order expired, or the cart, a price or the coupon is another now.
       if (await keyIsUsed(tx)) throw new ActionError(CHECKOUT_OVER);
       if (pricing.coupon) {
-        const reached = couponCapReached(await lockCouponUsage(tx, pricing.coupon.id, user.id));
+        const usage = await lockCouponUsage(tx, pricing.coupon.id, user.id);
+        // Stopped since the cart was priced, by staff or the studio (`src/lib/commerce/coupon-changes.ts`).
+        if (!usage.usable) throw new ActionError("That coupon doesn't work any more. Remove it to continue.");
+        const reached = couponCapReached(usage);
         if (reached === "user" || (await hasOpenCouponOrder(tx, pricing.coupon.id, user.id))) {
           throw new ActionError(
             "You've already used this coupon, or have another unpaid checkout that is using it. Finish that one, or try again in 30 minutes.",

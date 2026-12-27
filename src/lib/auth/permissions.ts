@@ -33,6 +33,7 @@ export const RIGHTS = {
   "students.teach": { side: "sell", roles: TEACHERS, approval: false },
   "work.grade": { side: "sell", roles: TEACHERS, approval: false },
   "coupons.view": { side: "sell", roles: MANAGERS, approval: false },
+  /** Also stop one, and change its end or its number of uses. */
   "coupons.create": { side: "sell", roles: MANAGERS, approval: true },
   /** Answer a review of the studio's own course or project, in public and once. */
   "reviews.answer": { side: "sell", roles: MANAGERS, approval: false },
