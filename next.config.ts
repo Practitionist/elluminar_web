@@ -61,6 +61,14 @@ const nextConfig: NextConfig = {
         source: "/(.*)",
         headers: securityHeaders,
       },
+      // Not on every page: the script that shows messages in the browser may load nothing, and a new version counts at once.
+      {
+        source: "/sw.js",
+        headers: [
+          { key: "Content-Security-Policy", value: "default-src 'none'" },
+          { key: "Cache-Control", value: "no-cache" },
+        ],
+      },
       // Keeps previews and *.vercel.app addresses out of search engines.
       ...noindexRules(process.env),
     ];
