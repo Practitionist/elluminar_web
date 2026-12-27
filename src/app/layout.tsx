@@ -27,7 +27,8 @@ const newsreader = Newsreader({
 });
 
 export const metadata: Metadata = {
-  metadataBase: new URL(env.NEXT_PUBLIC_APP_URL),
+  // Missing only in the CI build that skips the check of the settings.
+  metadataBase: env.NEXT_PUBLIC_APP_URL ? new URL(env.NEXT_PUBLIC_APP_URL) : null,
   title: {
     default: "elluminar — Learn by building, verified by mentors",
     template: "%s · elluminar",
