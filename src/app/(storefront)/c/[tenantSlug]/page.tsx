@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 
 import { CourseCard, GradientThumb, Pill, ProjectCard } from "@/components/shared";
+import { canBuy, canSell } from "@/lib/auth/tenant-access";
 import { db } from "@/lib/db";
 import { toCourseCardData, toProjectCardData } from "@/lib/ui/catalog-card";
 
@@ -66,8 +67,9 @@ export default async function StorefrontPage({
   if (!tenant) notFound();
 
   const about = tenant.about;
-  const isOrg = tenant.type === "COMPANY" || tenant.type === "COLLEGE";
-  const programs = isOrg
+  const buys = canBuy(tenant);
+  const { courses, projects } = canSell(tenant) ? tenant : { courses: [], projects: [] };
+  const programs = buys
     ? await db.program.findMany({
         where: { organizationId: tenant.id, status: "ACTIVE" },
         include: {
@@ -88,7 +90,7 @@ export default async function StorefrontPage({
             <h1 className="font-display text-3xl font-medium tracking-tight sm:text-4xl">
               {tenant.displayName}
             </h1>
-            {isOrg && (
+            {tenant.type !== "STUDIO" && (
               <Pill tone="neutral">{tenant.type === "COLLEGE" ? "College" : "Company"}</Pill>
             )}
           </div>
@@ -96,7 +98,7 @@ export default async function StorefrontPage({
         </div>
       </header>
 
-      {isOrg && (
+      {buys && (
         <section className="mt-12">
           <h2 className="font-display text-2xl font-medium tracking-tight">Programs</h2>
           {programs.length === 0 ? (
@@ -131,11 +133,11 @@ export default async function StorefrontPage({
 
       <section className="mt-12">
         <h2 className="font-display text-2xl font-medium tracking-tight">Courses</h2>
-        {tenant.courses.length === 0 ? (
+        {courses.length === 0 ? (
           <p className="text-muted-foreground mt-3 text-sm">No published courses yet.</p>
         ) : (
           <div className="mt-5 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-            {tenant.courses.map((course) => (
+            {courses.map((course) => (
               <CourseCard
                 key={course.id}
                 course={toCourseCardData({ ...course, organization: tenant })}
@@ -147,11 +149,11 @@ export default async function StorefrontPage({
 
       <section className="mt-12">
         <h2 className="font-display text-2xl font-medium tracking-tight">Mentor-guided projects</h2>
-        {tenant.projects.length === 0 ? (
+        {projects.length === 0 ? (
           <p className="text-muted-foreground mt-3 text-sm">No published projects yet.</p>
         ) : (
           <div className="mt-5 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-            {tenant.projects.map((project) => (
+            {projects.map((project) => (
               <ProjectCard
                 key={project.id}
                 project={toProjectCardData({ ...project, organization: tenant })}

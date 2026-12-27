@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 
 import { isPlatformAdmin } from "@/lib/auth/roles";
+import { APPROVED_BUYER } from "@/lib/auth/tenant-access";
 import { writeAudit } from "@/lib/audit";
 import { LISTED_WHERE } from "@/lib/catalog-visibility";
 import { amountInputToMinor } from "@/lib/commerce/amounts";
@@ -40,12 +41,15 @@ import {
 const orgAdminClient = orgActionClient(["OWNER", "ADMIN"], { requireApproved: true });
 
 /** Only an approved organization's licence can become active, whoever activates it. */
-const APPROVED_ORG = { organization: { status: "APPROVED" as const } };
+const APPROVED_ORG = { organization: APPROVED_BUYER };
 
 /** Money that arrives is recorded also for a college that is switched off. Only `APPROVED_ORG` starts anything. */
 const PAYING_ORG = {
   basis: "PAID" as const,
-  organization: { status: { in: ["APPROVED" as const, "SUSPENDED" as const, "CLOSED" as const] } },
+  organization: {
+    status: { in: ["APPROVED" as const, "SUSPENDED" as const, "CLOSED" as const] },
+    buyStatus: { in: ["APPROVED" as const, "SUSPENDED" as const] },
+  },
 };
 
 /** Why a payment has no invoice, for staff who can put it right and record it again. */

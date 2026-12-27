@@ -55,7 +55,7 @@ export async function loadPublicCredential(code: string) {
             select: {
               status: true,
               visibility: true,
-              organization: { select: { status: true } },
+              organization: { select: { status: true, sellStatus: true } },
             },
           },
           projectReviews: {

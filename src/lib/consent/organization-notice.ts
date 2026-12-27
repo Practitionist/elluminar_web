@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 
+import { isBuyer } from "@/lib/auth/tenant-access";
 import { BRAND } from "@/lib/brand";
-import type { OrgType } from "@/generated/prisma/enums";
 
 /**
  * What the administrators of a college or company can see about a person in it, in the words people
@@ -48,5 +48,5 @@ export const ORGANIZATION_NOTICE_KEY = createHash("sha256")
   .digest("hex")
   .slice(0, 16);
 
-/** Colleges and companies report on their people; an author's studio has a team and no reports. */
-export const hasOrganizationNotice = (type: OrgType) => type !== "STUDIO";
+/** An organization that buys for its people gets reports about them; one that only sells has a team and no reports. */
+export const hasOrganizationNotice = isBuyer;

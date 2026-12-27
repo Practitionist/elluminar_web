@@ -66,5 +66,6 @@ export const acceptInvitationSchema = z.object({
 
 export const reviewTenantSchema = z.object({
   tenantId: z.uuid(),
+  side: z.enum(["sell", "buy"]),
   decision: z.enum(["APPROVED", "SUSPENDED"]),
 });

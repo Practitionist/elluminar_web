@@ -1,5 +1,6 @@
 import { TeamList } from "@/components/team/team-list";
 import { requireStudioTenant } from "@/lib/auth/session";
+import { canSell } from "@/lib/auth/tenant-access";
 
 import { InviteMemberForm } from "./invite-member-form";
 
@@ -26,7 +27,7 @@ export default async function StudioMembersPage({
         </p>
       </div>
 
-      {tenant.status === "APPROVED" ? (
+      {canSell(tenant) ? (
         <InviteMemberForm tenantSlug={tenant.slug} />
       ) : (
         <p className="text-sm text-muted-foreground">

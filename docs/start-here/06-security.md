@@ -183,7 +183,7 @@ The seed creates its demo tenants and users on reserved `.test` addresses, witho
 |---|---|
 | Payment replay across orders; amount never checked | Order resolved from the verified provider order ref; amount confirmed; `tests/integration/checkout.test.ts` |
 | Cross-tenant writes through unbound child ids | Ownership predicate in each statement; ESLint rule; `tests/integration/tenancy.test.ts` |
-| Suspended tenants kept access | `tenantStatusDenial`; unit and integration tests |
+| Suspended tenants kept access | `tenantDenial`; unit and integration tests |
 | Preview and `dev` deployments unlocked every dashboard for any signed-in user | Bypass deleted; a unit test fails if `src/lib/deploy-context.ts` exports anything that could widen access |
 | Double refunds; refunds stranded mid-way | Compare-and-swap, idempotent provider call, sweeper; `tests/integration/refunds.test.ts` |
 | Fermion webhook unauthenticated when its secret was unset | Route refuses every request without a secret |

@@ -69,7 +69,12 @@ Notion (Elluminar / Growth & Sales).
 - **B. Sponsored problem statements**: a company funds a real project brief (not built).
 - **C. Verified talent and compliance exports** for universities (not built).
 
-Enterprises are buyers and sponsors, never course sellers.
+One organisation is one account. Studio, college or company is only what it calls itself; what it may
+do is a separate ability to sell and to buy, each approved by staff
+([ADR 0028](../decisions/0028-buy-and-sell-sides.md)). Today a studio sells and a college or company
+buys. A college or company may sell its own courses later, through the same ability. Having both at
+once is refused until teaching and administration are separate roles. There are no studios inside an
+organisation, and a programme is a list of courses and projects from its own and from the catalogue.
 
 ## Who supplies
 

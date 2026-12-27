@@ -2,7 +2,7 @@
 title: Tenancy and authorisation
 type: explanation
 status: live
-last-reviewed: 2026-12-26
+last-reviewed: 2026-12-27
 ---
 
 # Tenancy and authorisation
@@ -11,15 +11,18 @@ last-reviewed: 2026-12-26
 [ADR 0015](../decisions/0015-organization-and-typed-membership.md)). It replaces the earlier
 description of a better-auth organisation paired with a `Tenant` row. Decisions:
 [ADR 0004](../decisions/0004-tenant-isolation.md), [ADR 0005](../decisions/0005-authorisation-policy.md),
-both amended by ADR 0015.
+both amended by ADR 0015, and [ADR 0028](../decisions/0028-buy-and-sell-sides.md) for selling and buying.
 
 ## Model
 
 - A **tenant** is one `Organization` row (`prisma/schema.prisma`). There is no second table
-  behind it and no vendor organisation table. Its `type` (`OrgType`: STUDIO, COMPANY,
-  COLLEGE) decides its surface: STUDIO uses `/studio/[tenantSlug]` and the public storefront
-  `/c/[tenantSlug]`; COMPANY and COLLEGE use `/org/[tenantSlug]`. Its `status`
-  (`OrgStatus`) is APPLIED, IN_REVIEW, APPROVED, SUSPENDED or CLOSED. The same row carries the
+  behind it and no vendor organisation table. It has a **selling side** (`sellStatus`), which uses
+  `/studio/[tenantSlug]`, and a **buying side** (`buyStatus`), which uses `/org/[tenantSlug]`. Each is
+  NONE, PENDING, APPROVED or SUSPENDED (`OrgSideStatus`) and is approved by staff on its own. For now
+  an organisation has exactly one. Its `status` (`OrgStatus`: APPLIED, IN_REVIEW, APPROVED,
+  SUSPENDED, CLOSED) is the account as a whole: a side works only while both are APPROVED. Its `type`
+  (`OrgType`: STUDIO, COMPANY, COLLEGE) is a label for wording, and chooses the side when someone
+  applies (`sidesFor`). An approved one has a public page, `/c/[tenantSlug]`. The same row carries the
   branding, the GSTIN, a per-organisation `commissionBps` override and the approval record. The
   platform itself is not an organisation: it is the `PLATFORM` owner in the ledger
   ([Commerce and ledger](04-commerce-and-ledger.md)).
@@ -66,8 +69,8 @@ of better-auth access-control statements is gone.
 | Layer | File | What it checks |
 |---|---|---|
 | Proxy | `src/proxy.ts` | Only that a session cookie exists on protected prefixes |
-| Decision | `resolveTenantAccess` in `src/lib/auth/session.ts` | Membership, tenant type, tenant status, role. Returns a decision; has no side effect |
-| Pure predicates | `src/lib/auth/tenant-access.ts` | `canAccessTenantType`, `tenantStatusDenial`, `tenantHomePath`, and the `STUDIO_TENANT_TYPES` and `ORG_TENANT_TYPES` lists |
+| Decision | `resolveTenantAccess` in `src/lib/auth/session.ts` | Membership, side, status, role. Returns a decision; has no side effect |
+| Pure predicates | `src/lib/auth/tenant-access.ts` | `canSell`, `canBuy`, `isSeller`, `isBuyer` and the same four for queries (`APPROVED_SELLER`, `APPROVED_BUYER`, `SELLER`, `BUYER`); `tenantDenial`, `tenantHomePath`. The only place that knows what selling and buying mean |
 | Layouts and pages | `src/lib/auth/session.ts` | `requireUser`, `requirePlatformAdmin`, `requireStudioTenant`, `requireOrgTenant`: turn a denial into a redirect |
 | Server actions | `src/lib/safe-action.ts` | `authActionClient`, `adminActionClient`, `studioActionClient(roles, opts)`, `orgActionClient(roles, opts)`: turn a denial into an error |
 | Rate limits | `rateLimit(policy)` in `src/lib/safe-action.ts`, `src/lib/rate-limit.ts` | Per-action sliding window, keyed by user or client IP ([Security](06-security.md)) |
@@ -77,16 +80,16 @@ checks in this order, and the order matters:
 
 1. Unknown slug: denied as `not-found`.
 2. Not an ACTIVE member and not a platform admin: also `not-found`. A non-member must learn
-   nothing about the tenant, so this is checked before type or status.
-3. Wrong surface for the tenant type (`wrong-surface`). A university owner cannot open the
+   nothing about the tenant, so this is checked before side or status.
+3. The tenant does not have the side this surface works for (`wrong-surface`). A college's owner cannot open the
    creator studio just because the membership and role would otherwise pass.
-4. Status (`inactive` or `not-approved`, below).
+4. Status of the side and the account (`inactive` or `not-approved`, below).
 5. Role missing from the allowed list (`role`).
 
 Pages turn a denial into a redirect to the tenant's own home (`tenantHomePath`); actions throw
 an `ActionError` with a message from `TENANT_DENIAL_MESSAGE` in `src/lib/safe-action.ts`.
-`studioActionClient` allows STUDIO tenants only and defaults to the content team.
-`orgActionClient` allows COMPANY and COLLEGE only and has no default role list: every
+`studioActionClient` allows organisations that sell and defaults to the content team.
+`orgActionClient` allows organisations that buy and has no default role list: every
 caller states its roles, so INSTRUCTOR is never granted licence and roster work by accident.
 Platform admins pass every membership, surface and status check.
 
@@ -261,15 +264,17 @@ transaction-mode pooler.
 
 ## One policy, used everywhere
 
-- **Organisation status is a capability requirement**, not a blanket gate (`tenantStatusDenial`
-  in `src/lib/auth/tenant-access.ts`). APPLIED and IN_REVIEW organisations may draft (the layouts
-  show them a banner on purpose). SUSPENDED and CLOSED organisations are blocked from everything.
+- **Approval is a capability requirement**, not a blanket gate (`tenantDenial`
+  in `src/lib/auth/tenant-access.ts`). An organisation whose side is PENDING may draft (the layouts
+  show it a banner on purpose). A suspended side is blocked, and a SUSPENDED or CLOSED account is
+  blocked from everything. Staff approve or suspend a side (`reviewTenant` in `src/actions/tenant.ts`),
+  and the account follows: open while a side is approved, suspended when none is left.
   A capability that needs the platform's approval passes `requireApproved`: minting coupons
   (`createTenantCoupon` in `src/actions/ops.ts`), and in the org portal every licence, roster,
   programme and invitation action. A licence of an unapproved organisation cannot be activated,
-  not even by staff. Only APPROVED organisations have a storefront and appear in the catalogue
+  not even by staff. Only APPROVED organisations have a public page, and only approved sellers appear in the catalogue
   (`src/lib/catalog-visibility.ts`). Buying is gated separately: only
-  published, non-private items from APPROVED organisations can be sold
+  published, non-private items from approved sellers can be sold
   (`src/lib/commerce/pricing.ts`). Platform admins are never blocked, so they can open a
   suspended organisation.
 - **There is no preview bypass.** Authorisation is the same in every environment. Dashboards are

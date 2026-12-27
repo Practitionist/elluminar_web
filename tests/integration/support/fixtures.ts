@@ -2,7 +2,13 @@ import { issueProforma } from "@/lib/commerce/proformas";
 import { db } from "@/lib/db";
 
 import type { Prisma } from "@/generated/prisma/client";
-import type { MemberRole, OrgStatus, OrgType, PlatformRole } from "@/generated/prisma/enums";
+import type {
+  MemberRole,
+  OrgSideStatus,
+  OrgStatus,
+  OrgType,
+  PlatformRole,
+} from "@/generated/prisma/enums";
 
 let seq = 0;
 /** Unique, slug-safe suffix. Tables are truncated per test; this keeps one test's rows apart. */
@@ -146,9 +152,17 @@ export async function createUser(
   return { id: user.id, email: user.email, name: user.name, role: user.role };
 }
 
-/** An organization (the tenant) with one ACTIVE owner membership. `tenant` is the Organization row. */
+/**
+ * An organization (the tenant) with one ACTIVE owner membership. `tenant` is the Organization row. Without
+ * `sides` the database gives it the one that goes with its type and status.
+ */
 export async function createTenant(
-  opts: { type?: OrgType; status?: OrgStatus; ownerRole?: MemberRole } = {},
+  opts: {
+    type?: OrgType;
+    status?: OrgStatus;
+    sides?: { sellStatus?: OrgSideStatus; buyStatus?: OrgSideStatus };
+    ownerRole?: MemberRole;
+  } = {},
 ) {
   const t = tag();
   const owner = await createUser();
@@ -158,6 +172,7 @@ export async function createTenant(
       displayName: `Org ${t}`,
       type: opts.type ?? "STUDIO",
       status: opts.status ?? "APPROVED",
+      ...opts.sides,
     },
   });
   await db.membership.create({

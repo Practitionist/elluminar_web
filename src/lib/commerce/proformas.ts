@@ -3,6 +3,7 @@ import "server-only";
 import { env } from "@/env";
 import type { Prisma } from "@/generated/prisma/client";
 import { writeAudit } from "@/lib/audit";
+import { buyingStatus } from "@/lib/auth/tenant-access";
 import {
   bankAccountFrom,
   bankHoldMessage,
@@ -70,7 +71,7 @@ export async function issueProforma(
   const contract = await lockContract(tx, input.licenseId);
   const { organization, openProforma } = contract;
   // A suspended college still owes what it owes.
-  if (organization.status !== "APPROVED" && organization.status !== "SUSPENDED") {
+  if (organization.status === "CLOSED" || !["APPROVED", "SUSPENDED"].includes(buyingStatus(organization))) {
     throw new ActionError("Approve the organisation first.");
   }
   if (!takesMoney(contract)) {

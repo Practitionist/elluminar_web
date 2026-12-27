@@ -43,9 +43,7 @@ export function OrganizationApplicationForm() {
   const { execute, isPending } = useAction(applyAsOrganization, {
     onSuccess({ data }) {
       toast.success("Application submitted — it's now under review.");
-      router.push(
-        data?.type === "STUDIO" ? `/studio/${data?.tenantSlug}` : `/org/${data?.tenantSlug}`,
-      );
+      router.push(data.home);
     },
     onError: ({ error }) =>
       toast.error(

@@ -3,6 +3,7 @@ import Link from "next/link";
 import { Pill } from "@/components/shared";
 import { Button } from "@/components/ui/button";
 import { requireUser } from "@/lib/auth/session";
+import { BUYER } from "@/lib/auth/tenant-access";
 import { LISTED_WHERE } from "@/lib/catalog-visibility";
 import { isProjectComingSoon } from "@/lib/commerce/project-availability";
 import { db } from "@/lib/db";
@@ -24,7 +25,7 @@ export default async function LearnOrgPage() {
     where: {
       userId: session.user.id,
       status: "ACTIVE",
-      organization: { type: { in: ["COMPANY", "COLLEGE"] } },
+      organization: BUYER,
     },
     include: {
       organization: {

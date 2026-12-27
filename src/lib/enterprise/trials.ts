@@ -3,7 +3,7 @@ import "server-only";
 import { LISTED_WHERE } from "@/lib/catalog-visibility";
 import { getPlatformSettings } from "@/lib/commerce/pricing";
 import { db } from "@/lib/db";
-import { ORG_TENANT_TYPES } from "@/lib/auth/tenant-access";
+import { APPROVED_BUYER } from "@/lib/auth/tenant-access";
 import { enrollSeatsInProgramGroup, SeatEnrolledElsewhereError } from "@/lib/enterprise/fanout";
 import { activateSeatsOnLicense, importRosterRows } from "@/lib/enterprise/roster";
 import { formatIstDate, istDay, istDayStart } from "@/lib/ist";
@@ -51,7 +51,7 @@ export async function createTrial(tx: Prisma.TransactionClient, trial: NewTrial,
   if (blocker) throw new ActionError(blocker);
   const { organizationId, kind, programId, seats, endsAt } = trial;
   const organization = await tx.organization.findFirst({
-    where: { id: organizationId, status: "APPROVED", type: { in: [...ORG_TENANT_TYPES] } },
+    where: { id: organizationId, ...APPROVED_BUYER },
     select: { id: true },
   });
   if (!organization) throw new ActionError("Pick an approved college or company.");

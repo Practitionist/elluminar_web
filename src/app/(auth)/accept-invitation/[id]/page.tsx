@@ -47,7 +47,7 @@ export default async function AcceptInvitationPage({ params }: { params: Promise
   }
 
   const { organization } = opened.invitation;
-  const withNotice = hasOrganizationNotice(organization.type);
+  const withNotice = hasOrganizationNotice(organization);
   return (
     <InvitationCard
       title={`Join ${organization.displayName}`}

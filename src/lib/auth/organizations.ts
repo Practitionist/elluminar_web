@@ -3,9 +3,10 @@ import "server-only";
 import { createHash, randomBytes } from "node:crypto";
 
 import { Prisma } from "@/generated/prisma/client";
-import type { MemberRole, OrgStatus, OrgType } from "@/generated/prisma/enums";
+import type { MemberRole, OrgSideStatus, OrgStatus, OrgType } from "@/generated/prisma/enums";
 import { env } from "@/env";
 import { type AuditEntry, writeAudit } from "@/lib/audit";
+import { isSeller, sidesFor } from "@/lib/auth/tenant-access";
 import { db } from "@/lib/db";
 import { sendEmail } from "@/lib/email";
 import { publishedNotice, recordConsent } from "@/lib/consent";
@@ -41,7 +42,7 @@ export const INVITATIONS_PER_DAY = 1000;
 export const INVITATION_RESEND_COOLDOWN_MS = 5 * 60 * 1000;
 
 export type CreateOrganizationResult =
-  | { ok: true; organization: { id: string; slug: string } }
+  | { ok: true; organization: { id: string; slug: string; sellStatus: OrgSideStatus } }
   | { ok: false; reason: "slug-taken" | "limit" };
 
 /**
@@ -53,8 +54,9 @@ export async function createOrganizationWithOwner(input: {
   ownerIsPlatformAdmin: boolean;
   slug: string;
   displayName: string;
+  /** Also decides which side it gets. */
   type: OrgType;
-  status: OrgStatus;
+  status: Extract<OrgStatus, "APPLIED" | "APPROVED">;
   about?: string | null;
   supportEmail?: string | null;
   approvedById?: string | null;
@@ -75,13 +77,14 @@ export async function createOrganizationWithOwner(input: {
           displayName: input.displayName,
           type: input.type,
           status: input.status,
+          ...sidesFor(input.type, approved ? "APPROVED" : "PENDING"),
           about: input.about || null,
           supportEmail: input.supportEmail || null,
           approvedById: approved ? (input.approvedById ?? null) : null,
           approvedAt: approved ? new Date() : null,
           memberships: { create: { userId: input.ownerId, role: "OWNER" } },
         },
-        select: { id: true, slug: true },
+        select: { id: true, slug: true, sellStatus: true },
       });
       await writeAudit(tx, {
         ...input.audit,
@@ -215,7 +218,8 @@ export type AcceptInvitationResult =
       ok: true;
       organizationId: string;
       organizationSlug: string;
-      organizationType: OrgType;
+      /** Its team works in the studio. */
+      organizationSells: boolean;
       role: MemberRole;
     }
   | {
@@ -244,7 +248,9 @@ export async function openInvitation(input: { token: string; userId: string; use
     db.invitation.findUnique({
       where: linkedId ? { id: linkedId } : { tokenHash: hashInvitationToken(input.token) },
       include: {
-        organization: { select: { status: true, type: true, slug: true, displayName: true } },
+        organization: {
+          select: { status: true, sellStatus: true, buyStatus: true, slug: true, displayName: true },
+        },
       },
     }),
     // Read from the row, not the (cookie-cached) session.
@@ -273,8 +279,8 @@ export async function openInvitation(input: { token: string; userId: string; use
 }
 
 /** The published notice to record an answer against, or null when none is needed or none was shown. */
-async function noticeShown(type: OrgType, key: string | undefined) {
-  return hasOrganizationNotice(type) && key === ORGANIZATION_NOTICE_KEY
+async function noticeShown(organization: { buyStatus: OrgSideStatus }, key: string | undefined) {
+  return hasOrganizationNotice(organization) && key === ORGANIZATION_NOTICE_KEY
     ? publishedNotice("ORGANIZATION_ACCESS", ORGANIZATION_NOTICE_BODY)
     : null;
 }
@@ -295,8 +301,8 @@ export async function acceptOrgInvitation(input: {
   const opened = await openInvitation(input);
   if (!opened.ok) return opened;
   const { invitation } = opened;
-  const notice = await noticeShown(invitation.organization.type, input.notice);
-  if (!notice && hasOrganizationNotice(invitation.organization.type)) {
+  const notice = await noticeShown(invitation.organization, input.notice);
+  if (!notice && hasOrganizationNotice(invitation.organization)) {
     return { ok: false, reason: "notice-changed" };
   }
   const now = new Date();
@@ -357,7 +363,7 @@ export async function acceptOrgInvitation(input: {
       ok: true,
       organizationId: invitation.organizationId,
       organizationSlug: invitation.organization.slug,
-      organizationType: invitation.organization.type,
+      organizationSells: isSeller(invitation.organization),
       role: invitation.role,
     };
   }).catch((err: unknown) => {
@@ -388,7 +394,7 @@ export async function declineOrgInvitation(input: {
   const opened = await openInvitation(input);
   if (!opened.ok) return opened;
   const { invitation } = opened;
-  const notice = await noticeShown(invitation.organization.type, input.notice);
+  const notice = await noticeShown(invitation.organization, input.notice);
   return db.$transaction(async (tx) => {
     const { count } = await tx.invitation.updateMany({
       where: { id: invitation.id, tokenHash: invitation.tokenHash, status: "PENDING" },

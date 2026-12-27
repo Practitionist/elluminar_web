@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 
 import type { CatalogVisibility, PublishStatus } from "@/generated/prisma/enums";
 import { writeAudit } from "@/lib/audit";
+import { canSell } from "@/lib/auth/tenant-access";
 import { isPublicItem } from "@/lib/catalog-visibility";
 import { amountInputToMinor } from "@/lib/commerce/amounts";
 import { saveListPrice } from "@/lib/commerce/list-price";
@@ -497,7 +498,7 @@ export const submitCourseForReview = editorClient
   .inputSchema(submitCourseForReviewSchema)
   .action(async ({ parsedInput, ctx }) => {
     const course = await assertCourseInTenant(parsedInput.courseId, ctx.tenant.id);
-    if (ctx.tenant.status !== "APPROVED") {
+    if (!canSell(ctx.tenant)) {
       throw new ActionError("Your studio must be approved before publishing.");
     }
     const [lessonCount, price] = await Promise.all([

@@ -5,6 +5,7 @@ import { z } from "zod";
 
 import type { Prisma } from "@/generated/prisma/client";
 import { writeAudit } from "@/lib/audit";
+import { canSell } from "@/lib/auth/tenant-access";
 import { isPublicItem } from "@/lib/catalog-visibility";
 import { amountInputToMinor } from "@/lib/commerce/amounts";
 import { saveListPrice } from "@/lib/commerce/list-price";
@@ -377,7 +378,7 @@ export const submitProjectForReview = editorClient
     });
     const newest = project?.versions[0];
     if (!project || !newest) throw new ActionError("Project not found.");
-    if (ctx.tenant.status !== "APPROVED") {
+    if (!canSell(ctx.tenant)) {
       throw new ActionError("Your studio must be approved before publishing.");
     }
     const nothingToSend = "This project is already live or awaiting review.";

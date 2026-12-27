@@ -1,179 +1,142 @@
 import { describe, expect, it } from "vitest";
 
-import type { OrgType } from "@/generated/prisma/enums";
+import type { OrgSideStatus, OrgStatus } from "@/generated/prisma/enums";
 import {
-  canAccessTenantType,
-  tenantStatusDenial,
-  ORG_TENANT_TYPES,
-  STUDIO_TENANT_TYPES,
+  accountStatusFor,
+  buyingStatus,
+  canBuy,
+  canSell,
+  isBuyer,
+  isSeller,
+  sellingStatus,
+  sidesFor,
+  tenantDenial,
   tenantHomePath,
 } from "@/lib/auth/tenant-access";
 
 /**
- * Membership and role alone must not open a surface: a COLLEGE member must
+ * Membership and role alone must not open a surface: a member of an organization that only buys must
  * never reach `/studio/<their-slug>`, even though the URL is typeable.
  */
 
-const ALL_TYPES: readonly OrgType[] = ["STUDIO", "COMPANY", "COLLEGE"];
+const org = (
+  sellStatus: OrgSideStatus,
+  buyStatus: OrgSideStatus,
+  status: OrgStatus = "APPROVED",
+) => ({ status, sellStatus, buyStatus });
 
-describe("canAccessTenantType — creator studio (/studio/**)", () => {
-  const cases: Array<[OrgType, boolean]> = [
-    ["STUDIO", true],
-    // The hole this closes: an org tenant must never reach the studio.
-    ["COLLEGE", false],
-    ["COMPANY", false],
-  ];
+const SELLER = org("APPROVED", "NONE");
+const BUYER = org("NONE", "APPROVED");
+/** Refused by the database for now; the predicates are ready for it. */
+const BOTH = org("APPROVED", "APPROVED");
 
-  it.each(cases)("%s → %s", (tenantType, expected) => {
-    expect(
-      canAccessTenantType({
-        tenantType,
-        allowedTypes: STUDIO_TENANT_TYPES,
-        isPlatformAdmin: false,
-      }),
-    ).toBe(expected);
+describe("the state of a side", () => {
+  it.each<[OrgStatus, OrgSideStatus, OrgSideStatus]>([
+    ["APPROVED", "APPROVED", "APPROVED"],
+    ["APPROVED", "PENDING", "PENDING"],
+    ["APPROVED", "SUSPENDED", "SUSPENDED"],
+    // The account holds its sides back, whatever they say.
+    ["APPLIED", "APPROVED", "PENDING"],
+    ["IN_REVIEW", "APPROVED", "PENDING"],
+    ["SUSPENDED", "APPROVED", "SUSPENDED"],
+    ["SUSPENDED", "PENDING", "SUSPENDED"],
+    ["CLOSED", "APPROVED", "SUSPENDED"],
+    ["APPROVED", "NONE", "NONE"],
+    ["SUSPENDED", "NONE", "NONE"],
+  ])("account %s, side %s → %s", (status, side, expected) => {
+    expect(sellingStatus(org(side, "NONE", status))).toBe(expected);
+    expect(buyingStatus(org("NONE", side, status))).toBe(expected);
+    expect(canSell(org(side, "NONE", status))).toBe(expected === "APPROVED");
+    expect(canBuy(org("NONE", side, status))).toBe(expected === "APPROVED");
+  });
+
+  it("one side says nothing about the other", () => {
+    expect([canSell(SELLER), canBuy(SELLER)]).toEqual([true, false]);
+    expect([canSell(BUYER), canBuy(BUYER)]).toEqual([false, true]);
+    const sellingSuspended = org("SUSPENDED", "APPROVED");
+    expect([canSell(sellingSuspended), canBuy(sellingSuspended)]).toEqual([false, true]);
+    expect([isSeller(sellingSuspended), isBuyer(sellingSuspended)]).toEqual([true, true]);
   });
 });
 
-describe("canAccessTenantType — org portal (/org/**)", () => {
-  const cases: Array<[OrgType, boolean]> = [
-    ["COLLEGE", true],
-    ["COMPANY", true],
-    ["STUDIO", false],
-  ];
+describe("tenantDenial", () => {
+  const deny = (
+    o: typeof SELLER,
+    side?: "sell" | "buy",
+    more: { requireApproved?: boolean; isPlatformAdmin?: boolean } = {},
+  ) => tenantDenial({ org: o, side, isPlatformAdmin: false, ...more });
 
-  it.each(cases)("%s → %s", (tenantType, expected) => {
-    expect(
-      canAccessTenantType({
-        tenantType,
-        allowedTypes: ORG_TENANT_TYPES,
-        isPlatformAdmin: false,
-      }),
-    ).toBe(expected);
-  });
-});
-
-describe("canAccessTenantType — escape hatches", () => {
-  it.each(ALL_TYPES)("platform admin opens the studio on a %s tenant", (tenantType) => {
-    expect(
-      canAccessTenantType({
-        tenantType,
-        allowedTypes: STUDIO_TENANT_TYPES,
-        isPlatformAdmin: true,
-      }),
-    ).toBe(true);
+  it("keeps the studio for sellers and the org portal for buyers", () => {
+    expect(deny(SELLER, "sell")).toBeNull();
+    expect(deny(SELLER, "buy")).toBe("wrong-surface");
+    expect(deny(BUYER, "buy")).toBeNull();
+    // The hole this closes: a college must never reach the studio.
+    expect(deny(BUYER, "sell")).toBe("wrong-surface");
+    expect([deny(BOTH, "sell"), deny(BOTH, "buy")]).toEqual([null, null]);
   });
 
-  it.each(ALL_TYPES)("platform admin opens the org portal on a %s tenant", (tenantType) => {
-    expect(
-      canAccessTenantType({
-        tenantType,
-        allowedTypes: ORG_TENANT_TYPES,
-        isPlatformAdmin: true,
-      }),
-    ).toBe(true);
+  it("names the wrong surface before the state, which is nobody's business there", () => {
+    expect(deny(org("NONE", "SUSPENDED", "SUSPENDED"), "sell")).toBe("wrong-surface");
   });
 
-  it.each(ALL_TYPES)("a deploy context never widens access for a %s tenant", (tenantType) => {
-    // There is no preview override: the predicate takes no environment input.
-    expect(
-      canAccessTenantType({
-        tenantType,
-        allowedTypes: STUDIO_TENANT_TYPES,
-        isPlatformAdmin: false,
-      }),
-    ).toBe(tenantType === "STUDIO");
-  });
-});
-
-describe("canAccessTenantType — no constraint", () => {
-  it.each(ALL_TYPES)("an omitted allowedTypes imposes nothing (%s)", (tenantType) => {
-    expect(canAccessTenantType({ tenantType, isPlatformAdmin: false })).toBe(true);
-  });
-
-  it("treats an empty allowedTypes as no constraint, not as deny-all", () => {
-    expect(
-      canAccessTenantType({
-        tenantType: "STUDIO",
-        allowedTypes: [],
-        isPlatformAdmin: false,
-      }),
-    ).toBe(true);
-  });
-});
-
-describe("tenantHomePath", () => {
-  const cases: Array<[OrgType, string]> = [
-    ["STUDIO", "/studio/acme"],
-    ["COMPANY", "/org/acme"],
-    ["COLLEGE", "/org/acme"],
-  ];
-
-  it.each(cases)("%s → %s", (tenantType, expected) => {
-    expect(tenantHomePath("acme", tenantType)).toBe(expected);
-  });
-
-  it("sends a denied tenant to a surface that will actually accept it", () => {
-    for (const tenantType of ALL_TYPES) {
-      const home = tenantHomePath("acme", tenantType);
-      if (home.startsWith("/studio/")) {
-        expect(
-          canAccessTenantType({
-            tenantType,
-            allowedTypes: STUDIO_TENANT_TYPES,
-            isPlatformAdmin: false,
-          }),
-        ).toBe(true);
-      } else if (home.startsWith("/org/")) {
-        expect(
-          canAccessTenantType({
-            tenantType,
-            allowedTypes: ORG_TENANT_TYPES,
-            isPlatformAdmin: false,
-          }),
-        ).toBe(true);
-      }
-    }
-  });
-});
-
-describe("surface type lists", () => {
-  it("keeps the studio and the org portal disjoint", () => {
-    for (const t of STUDIO_TENANT_TYPES) {
-      expect(ORG_TENANT_TYPES).not.toContain(t);
-    }
-  });
-});
-
-describe("tenantStatusDenial", () => {
-  it("blocks suspended and closed tenants from everything", () => {
+  it("blocks a suspended side, and every side of a suspended or closed account", () => {
+    const sellingSuspended = org("SUSPENDED", "APPROVED");
+    expect(deny(sellingSuspended, "sell")).toBe("inactive");
+    expect(deny(sellingSuspended, "buy")).toBeNull();
     for (const status of ["SUSPENDED", "CLOSED"] as const) {
-      expect(tenantStatusDenial({ status, isPlatformAdmin: false })).toBe("inactive");
-      expect(tenantStatusDenial({ status, requireApproved: true, isPlatformAdmin: false })).toBe(
-        "inactive",
-      );
+      expect(deny({ ...BOTH, status }, "sell")).toBe("inactive");
+      expect(deny({ ...BOTH, status }, "buy")).toBe("inactive");
+      expect(deny({ ...BOTH, status })).toBe("inactive");
     }
   });
 
   it("lets applicants use their surface but not approval-gated capabilities", () => {
     for (const status of ["APPLIED", "IN_REVIEW"] as const) {
-      expect(tenantStatusDenial({ status, isPlatformAdmin: false })).toBeNull();
-      expect(tenantStatusDenial({ status, requireApproved: true, isPlatformAdmin: false })).toBe(
-        "not-approved",
-      );
+      const applicant = org("PENDING", "NONE", status);
+      expect(deny(applicant, "sell")).toBeNull();
+      expect(deny(applicant, "sell", { requireApproved: true })).toBe("not-approved");
+      expect(deny(applicant, undefined, { requireApproved: true })).toBe("not-approved");
+    }
+    // Approved to buy, still waiting to sell.
+    const waiting = org("PENDING", "APPROVED");
+    expect(deny(waiting, "sell", { requireApproved: true })).toBe("not-approved");
+    expect(deny(waiting, "buy", { requireApproved: true })).toBeNull();
+    expect(deny(waiting, undefined, { requireApproved: true })).toBeNull();
+  });
+
+  it("never blocks platform admins, who must be able to open any tenant", () => {
+    const admin = { requireApproved: true, isPlatformAdmin: true };
+    expect(deny(BUYER, "sell", admin)).toBeNull();
+    expect(deny(org("SUSPENDED", "NONE", "SUSPENDED"), "sell", admin)).toBeNull();
+  });
+});
+
+describe("tenantHomePath", () => {
+  it("sends a denied tenant to a surface that will actually accept it", () => {
+    expect(tenantHomePath({ slug: "acme", ...SELLER })).toBe("/studio/acme");
+    expect(tenantHomePath({ slug: "acme", ...BUYER })).toBe("/org/acme");
+  });
+});
+
+describe("sidesFor", () => {
+  it("a studio asks to sell, a college or company to buy", () => {
+    expect(sidesFor("STUDIO", "PENDING")).toEqual({ sellStatus: "PENDING", buyStatus: "NONE" });
+    for (const type of ["COLLEGE", "COMPANY"] as const) {
+      expect(sidesFor(type, "APPROVED")).toEqual({ sellStatus: "NONE", buyStatus: "APPROVED" });
     }
   });
+});
 
-  it("allows an approved tenant everything", () => {
-    expect(tenantStatusDenial({ status: "APPROVED", isPlatformAdmin: false })).toBeNull();
-    expect(
-      tenantStatusDenial({ status: "APPROVED", requireApproved: true, isPlatformAdmin: false }),
-    ).toBeNull();
-  });
-
-  it("never blocks platform admins, who must be able to open a suspended tenant", () => {
-    expect(
-      tenantStatusDenial({ status: "SUSPENDED", requireApproved: true, isPlatformAdmin: true }),
-    ).toBeNull();
+describe("accountStatusFor", () => {
+  it.each<[OrgSideStatus, OrgSideStatus, OrgStatus]>([
+    ["APPROVED", "NONE", "APPROVED"],
+    ["NONE", "SUSPENDED", "SUSPENDED"],
+    ["PENDING", "NONE", "APPLIED"],
+    // Suspending one side leaves the other open.
+    ["SUSPENDED", "APPROVED", "APPROVED"],
+    ["SUSPENDED", "PENDING", "APPLIED"],
+    ["SUSPENDED", "SUSPENDED", "SUSPENDED"],
+  ])("selling %s, buying %s → %s", (sellStatus, buyStatus, expected) => {
+    expect(accountStatusFor({ sellStatus, buyStatus })).toBe(expected);
   });
 });

@@ -2,6 +2,7 @@ import "server-only";
 
 import type { Prisma } from "@/generated/prisma/client";
 import { CONTENT_TEAM_ROLES, hasOrgRole, type OrgRole } from "@/lib/auth/roles";
+import { SELLER } from "@/lib/auth/tenant-access";
 import { consentedUserIds, hasConsent } from "@/lib/consent";
 import { db } from "@/lib/db";
 
@@ -120,7 +121,7 @@ export async function mayAgreeToNaming(userId: string): Promise<boolean> {
   const count = await db.membership.count({
     where: {
       userId,
-      organization: { type: "STUDIO" },
+      organization: SELLER,
       OR: [
         { status: "ACTIVE", role: { in: [...CONTENT_TEAM_ROLES] } },
         { coursesTaught: { some: {} } },

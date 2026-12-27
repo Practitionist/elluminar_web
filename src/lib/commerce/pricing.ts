@@ -2,6 +2,7 @@ import "server-only";
 
 import type { Prisma } from "@/generated/prisma/client";
 import type { MentorLevel } from "@/generated/prisma/enums";
+import { canSell } from "@/lib/auth/tenant-access";
 import { db } from "@/lib/db";
 import { sellerCommissionBps } from "@/lib/commerce/commission";
 import { COUPON_NOT_FOR_THIS_CART, couponProblem } from "@/lib/commerce/coupon-problem";
@@ -74,18 +75,18 @@ export async function getActiveLearnerEntitlements(
 
 /**
  * What may be sold: published, not private (private items are programme-only),
- * from a seller the platform has approved. Listing pages filter on the same
+ * from an organization the platform has approved to sell. Listing pages filter on the same
  * facts, but an id can be posted without ever loading a listing.
  */
 function isPurchasable(item: {
   status: string;
   visibility: string;
-  organization: { status: string };
+  organization: Parameters<typeof canSell>[0];
 }) {
   return (
     item.status === "PUBLISHED" &&
     item.visibility !== "PRIVATE" &&
-    item.organization.status === "APPROVED"
+    canSell(item.organization)
   );
 }
 
@@ -110,7 +111,7 @@ export async function assertPurchasable(target: {
   const select = {
     status: true,
     visibility: true,
-    organization: { select: { status: true } },
+    organization: { select: { status: true, sellStatus: true } },
   } as const;
   if (target.cohortId) {
     const cohort = await db.cohort.findUnique({

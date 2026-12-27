@@ -23,7 +23,8 @@ import { canOpenItem } from "@/lib/catalog-visibility";
 const item = (
   visibility: "MARKETPLACE" | "STUDIO_PAGE_ONLY" | "PRIVATE",
   status: "APPROVED" | "APPLIED" | "SUSPENDED" = "APPROVED",
-) => ({ id: "item", organizationId: "org", visibility, organization: { status } });
+  sellStatus: "APPROVED" | "PENDING" | "SUSPENDED" | "NONE" = "APPROVED",
+) => ({ id: "item", organizationId: "org", visibility, organization: { status, sellStatus } });
 
 beforeEach(() => {
   session.current = null;
@@ -31,7 +32,7 @@ beforeEach(() => {
 });
 
 describe("canOpenItem", () => {
-  it("anyone opens a public item of an approved organization, without a session lookup", async () => {
+  it("anyone opens a public item of an approved seller, without a session lookup", async () => {
     expect(await canOpenItem("COURSE", item("MARKETPLACE"))).toBe(true);
     expect(await canOpenItem("PROJECT", item("STUDIO_PAGE_ONLY"))).toBe(true);
     expect(count.membership).not.toHaveBeenCalled();
@@ -41,7 +42,10 @@ describe("canOpenItem", () => {
     item("PRIVATE"),
     item("MARKETPLACE", "SUSPENDED"),
     item("MARKETPLACE", "APPLIED"),
-  ])("a signed-out visitor or a stranger does not open $visibility / $organization.status", async (i) => {
+    item("MARKETPLACE", "APPROVED", "SUSPENDED"),
+    item("MARKETPLACE", "APPROVED", "PENDING"),
+    item("MARKETPLACE", "APPROVED", "NONE"),
+  ])("a signed-out visitor or a stranger does not open $visibility / $organization", async (i) => {
     expect(await canOpenItem("COURSE", i)).toBe(false);
     session.current = { user: { id: "u", role: "USER" } };
     expect(await canOpenItem("COURSE", i)).toBe(false);

@@ -3,9 +3,8 @@ import "server-only";
 import type { ConsentRecord } from "@/generated/prisma/client";
 import { publishedNotice, recordConsent } from "@/lib/consent";
 import { ORGANIZATION_NOTICE_BODY, ORGANIZATION_NOTICE_KEY } from "@/lib/consent/organization-notice";
+import { BUYER } from "@/lib/auth/tenant-access";
 import { db } from "@/lib/db";
-
-const REPORTING_TYPES = ["COMPANY" as const, "COLLEGE" as const];
 
 /**
  * The colleges and companies a person is or was in, newest first, each with when they last read the
@@ -14,7 +13,7 @@ const REPORTING_TYPES = ["COMPANY" as const, "COLLEGE" as const];
 export async function loadPersonOrganizations(userId: string) {
   const [memberships, records] = await Promise.all([
     db.membership.findMany({
-      where: { userId, organization: { type: { in: REPORTING_TYPES } } },
+      where: { userId, organization: BUYER },
       orderBy: { createdAt: "desc" },
       select: {
         status: true,
@@ -51,7 +50,7 @@ export async function recordOrganizationNoticeRead(input: {
       userId,
       organizationId,
       status: { not: "REMOVED" },
-      organization: { type: { in: REPORTING_TYPES } },
+      organization: BUYER,
     },
     select: { id: true },
   });

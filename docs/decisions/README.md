@@ -19,7 +19,7 @@ would make us revisit it. Business decisions are kept in Notion (Elluminar / Dec
 | [0012](0012-credentials-verify-page-first.md) | Credentials: hosted verification page first | Yes |
 | [0013](0013-docs-in-repo-confidential-in-notion.md) | Design in the repository; confidential material in Notion | Yes |
 | [0014](0014-single-file-schema-rewrite.md) | One schema file, rewritten from scratch; frozen from the first real customer data | Yes |
-| [0015](0015-organization-and-typed-membership.md) | One Organization, a typed Membership, no Better Auth organization plugin | Yes |
+| [0015](0015-organization-and-typed-membership.md) | One Organization, a typed Membership, no Better Auth organization plugin. Amended by 0028 | Yes |
 | [0016](0016-double-entry-ledger.md) | Double-entry ledger enforced by the database. Amended by 0019 | Yes |
 | [0017](0017-new-supabase-project.md) | A new Supabase project in Mumbai with one baseline migration | Partly: the baseline exists; the owner creates the project |
 | [0018](0018-access-grants.md) | Course access is a set of independent grants, not a status | Yes |
@@ -32,6 +32,7 @@ would make us revisit it. Business decisions are kept in Notion (Elluminar / Dec
 | [0025](0025-billing-a-college.md) | A college gets a proforma, pays, then gets the invoice; staff can let it start before it pays, or give a free trial | Yes; details waiting for the owner, questions for an accountant |
 | [0026](0026-consumer-rules-2027.md) | Company details as settings, complaints with legal limits, the lowest price of 30 days beside a discount | Yes; the wording is approved as a draft, a lawyer checks it before the first sale |
 | [0027](0027-project-versions.md) | A project has versions: an approved one never changes and stays on sale while the next is written | Yes; replaces the freezing part of 0021 |
+| [0028](0028-buy-and-sell-sides.md) | An organisation sells and buys through two sides with their own approval; its type is a label | Yes; both sides at once are refused for now |
 
 New records take the next number and are never renumbered. A superseded record stays and
 links to its replacement.
