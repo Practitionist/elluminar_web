@@ -627,6 +627,8 @@ describe("the files of an organization", () => {
       const updates = readFileSync(file, "utf8")
         // The table has another name since 20261228000000.
         .replaceAll('"org_licenses"', '"licenses"')
+        // And the role since 20270103000000.
+        .replaceAll("'MEMBER'", "'ORG_STUDENT'")
         .match(/^UPDATE [^;]*;/gm)!;
       expect(updates).toHaveLength(5);
       for (const sql of updates) await db.$executeRawUnsafe(sql);
