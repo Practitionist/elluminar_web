@@ -1,8 +1,11 @@
 import "server-only";
 
+import { env } from "@/env";
 import type { OutboxEmail, Prisma } from "@/generated/prisma/client";
+import { BRAND } from "@/lib/brand";
 import { db } from "@/lib/db";
 import { sendEmail } from "@/lib/email";
+import { firstOwnLink } from "@/lib/email/layout";
 import { withInvitationLinks } from "@/lib/enterprise/invitation-links";
 import { notifyStaffDaily } from "@/lib/observability/staff-notice";
 import { createRunReporter } from "@/lib/observability/throttled-capture";
@@ -72,6 +75,24 @@ type Recipient = { userId: string } | { invitationId: string };
 export type NewReminder = Omit<Message, "kind"> & Recipient;
 export type NewOutboxEmail = NewReminder & Pick<Message, "kind">;
 
+const reminder = (reason: string, button: string) => ({
+  why: `You got this email because ${reason}.`,
+  button,
+});
+/** What the layout needs beyond the stored words, by the kind of email (its key in REMINDERS). */
+const INVITED = reminder("this address has an invitation that nobody has answered", "Read the invitation");
+const DUE = reminder("you have a project with a due date", "Open the project");
+const LAYOUT: Record<string, { why: string; button: string }> = {
+  "live-class": reminder("you are enrolled in this class", "Open your dashboard"),
+  kickoff: reminder("you are the student or the mentor of this project", "Open the project"),
+  "project-due": DUE,
+  "project-past-due": DUE,
+  "review-due": reminder("you are the mentor of this project", "Open the project"),
+  "invitation-waiting": INVITED,
+  "invitation-last-call": INVITED,
+};
+const OTHER = reminder(`you use ${BRAND.name}`, "Open");
+
 /** Stores each email once: one whose kind, subject matter, time and recipient are known is skipped. */
 export async function queueEmails(emails: NewOutboxEmail[]): Promise<number> {
   if (emails.length === 0) return 0;
@@ -133,10 +154,12 @@ export async function sendDueEmails(
     // Exactly one of the two is there (SQL CHECK).
     const to = (invitation ?? email.user!).email;
     const text = invitation ? withInvitationLinks(email.text, invitation) : email.text;
+    const { why, button } = LAYOUT[email.kind] ?? OTHER;
+    const url = firstOwnLink(text, env.NEXT_PUBLIC_APP_URL);
     let id: string;
     try {
       ({ id } = await sendEmail(
-        { to, subject: email.subject, text },
+        { to, subject: email.subject, text, why, action: url ? { label: button, url } : undefined },
         { key: `outbox/${email.id}`, timeoutMs: SEND_TIMEOUT_MS },
       ));
     } catch {

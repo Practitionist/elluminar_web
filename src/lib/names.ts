@@ -69,6 +69,9 @@ export function sanitizeName(raw: string, fallback: string, maxLength = MAX_PERS
   return [...tidy(name)].slice(0, maxLength).join("").trim() || fallback;
 }
 
+/** A title somebody typed (a course, a project, a cohort), made safe to put in an email. */
+export const titleForEmail = (title: string) => sanitizeName(title, "(untitled)", 200);
+
 /** An organisation's display name. */
 export const organizationNameSchema = z
   .string()

@@ -26,26 +26,57 @@ beforeEach(() => {
   send.mockResolvedValue({ data: { id: "1" }, error: null });
 });
 
+const why = "You got this email because of a test.";
+
 describe("sendEmail", () => {
-  it("escapes plain text in the HTML part and keeps the text part as written", async () => {
-    const text = `<img src=x onerror="alert('1')"> & https://a.test/?x=1&y=2`;
-    await sendEmail({ to: "a@example.test", subject: "Hi", text });
-    const message = send.mock.calls[0]![0];
-    expect(message.html).toBe(
-      "<pre>&lt;img src=x onerror=&quot;alert(&#39;1&#39;)&quot;&gt; &amp; https://a.test/?x=1&amp;y=2</pre>",
-    );
-    expect(message.text).toBe(text);
+  it("sends the words as text and as HTML, with why it came in both", async () => {
+    await sendEmail({ to: "a@example.test", subject: "Hi", text: "Hello\n\nSecond line", why });
+    const { text, html } = send.mock.calls[0]![0];
+    expect(text).toContain("Hello\n\nSecond line");
+    expect(text).toContain(why);
+    expect(html).toContain("Second line");
+    expect(html).toContain(why);
+    expect(html).toContain("prefers-color-scheme: dark");
+    expect(html).toContain('name="viewport"');
+    expect(html).not.toContain('class="button"');
+  });
+
+  it("escapes what was typed, and links only to our own site", async () => {
+    const text = `<img src=x onerror="alert('1')"> & https://evil.test/?x=1 https://app.test.evil.test/a\n\nOpen: https://app.test/learn.`;
+    await sendEmail({
+      to: "a@example.test",
+      subject: "<script>",
+      text,
+      why: "<b>why</b>",
+      action: { label: "<Go>", url: "https://app.test/learn" },
+    });
+    const { html } = send.mock.calls[0]![0];
+    expect(html).not.toMatch(/<img|<script>|<b>why|<Go>/);
+    expect(html).toContain("&lt;img src=x onerror=&quot;alert(&#39;1&#39;)&quot;&gt; &amp; https://evil.test/?x=1");
+    const hrefs = [...html.matchAll(/href="([^"]*)"/g)].map((m) => m[1]);
+    expect(hrefs).toEqual(["https://app.test/learn", "https://app.test/learn"]);
+  });
+
+  it("has no button to another site", async () => {
+    await sendEmail({
+      to: "a@example.test",
+      subject: "Hi",
+      text: "Hello",
+      why,
+      action: { label: "Go", url: "https://evil.test/" },
+    });
+    expect(send.mock.calls[0]![0].html).not.toContain("evil.test");
   });
 
   it("keeps the subject on one line", async () => {
-    await sendEmail({ to: "a@example.test", subject: "Hi\r\nBcc: v@example.test\u2028x", text: "" });
+    await sendEmail({ to: "a@example.test", subject: "Hi\r\nBcc: v@example.test\u2028x", text: "", why });
     expect(send.mock.calls[0]![0].subject).toBe("Hi Bcc: v@example.test x");
   });
 });
 
 describe("sendEmail with a retry key", () => {
   const retry = { key: "outbox/1", timeoutMs: 1_000 };
-  const message = { to: "a@example.test", subject: "Hi", text: "Hello" };
+  const message = { to: "a@example.test", subject: "Hi", text: "Hello", why };
   const keyOf = (call: number) => send.mock.calls[call]![1].idempotencyKey as string;
 
   it("repeats the key for the same message, and never for another one", async () => {
@@ -73,9 +104,12 @@ describe("sendInvitationEmail", () => {
       organizationName: "Bank https://evil.example/login",
       inviterName: "<b>evil.com</b>",
     });
-    const { subject, text } = send.mock.calls[0]![0];
+    const { subject, text, html } = send.mock.calls[0]![0];
     expect(subject).not.toMatch(/:\/\/|evil\.example/);
     expect(text.match(/https?:\/\/\S+/g)).toEqual(["https://app.test/accept-invitation/tok"]);
     expect(text).not.toMatch(/evil\.com|</);
+    expect(new Set([...html.matchAll(/href="([^"]*)"/g)].map((m) => m[1]))).toEqual(
+      new Set(["https://app.test/accept-invitation/tok"]),
+    );
   });
 });

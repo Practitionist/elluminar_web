@@ -145,7 +145,9 @@ can each send one event per window):
 ## Email delivery
 
 Every message goes through `sendEmail` (`src/lib/email/index.ts`), which applies the rules in
-`src/lib/email/delivery-guard.ts`:
+`src/lib/email/delivery-guard.ts`. It also gives every message the one layout of
+`src/lib/email/layout.ts`: the words as text and as HTML, why the person got it, and at most one
+button to a page of ours.
 
 | `EMAIL_DELIVERY_MODE` | Behaviour |
 |---|---|
