@@ -699,8 +699,18 @@ async function buildTargets() {
     { area: "learner", name: "join-kickoff", route: "/join/kickoff/[id]", mobile: true },
     (r) => `/join/kickoff/${r.id}`,
   );
+  // Its next one is in two days, so the page says so and does not send the browser on.
+  addDynamic(
+    await one(
+      "defense",
+      `select u.email, i.id from project_runs i join users u on u.id = i.user_id where u.email = $1`,
+      [SEEDED("defense-repeat")],
+    ),
+    { area: "learner", name: "join-defense", route: "/join/defense/[id]", mobile: true },
+    (r) => `/join/defense/${r.id}`,
+  );
 
-  /** The one project of a student of the demo seed (prisma/seeds/screen-states.ts). */
+  /** The one project of a student of the demo seed (prisma/seeds/screen-states.ts and defense-states.ts). */
   const runOf = (email: string) =>
     one(
       `project of ${email}`,
@@ -713,6 +723,9 @@ async function buildTargets() {
     ["project-overdue", "overdue", false],
     ["project-passed", "learner1", true],
     ["project-failed-appeal", "appeal", false],
+    ["project-defense-to-plan", "defense-plan", false],
+    ["project-defense-now", "defense-now", true],
+    ["project-defense-repeat", "defense-repeat", false],
   ] as const) {
     addDynamic(
       await runOf(SEEDED(local)),
@@ -894,6 +907,9 @@ async function buildTargets() {
   for (const [name, local] of [
     ["instance-kickoff-now", "kickoff-now"],
     ["instance-review", "review-waiting"],
+    ["instance-defense-to-plan", "defense-plan"],
+    ["instance-defense-now", "defense-now"],
+    ["instance-defense-repeat", "defense-repeat"],
   ]) {
     const run = await runOf(SEEDED(local));
     addDynamic(

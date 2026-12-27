@@ -3,6 +3,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { ProjectChatCard } from "@/components/chat/chat-page";
+import { DefenseReportButtons } from "@/components/learning/defense-actions";
+import { DefenseCall } from "@/components/learning/defense-call";
 import { KickoffCall } from "@/components/learning/kickoff-call";
 import { Pill, type PillTone } from "@/components/shared";
 import { requireUser } from "@/lib/auth/session";
@@ -16,6 +18,8 @@ import {
   neverHandedIn,
   neverHandedInMessage,
 } from "@/lib/learning/appeals";
+import { defensePlan, defenseSelect } from "@/lib/learning/defense";
+import { reportBlocker } from "@/lib/learning/defense-call";
 import {
   countDays,
   daysGivenBack,
@@ -71,7 +75,7 @@ const STATUS_HINT: Record<string, string> = {
   IN_PROGRESS: "Build, and hand in each step when it's ready.",
   IN_REVIEW: "Your mentor is reviewing your latest work. You can still finish the steps you check yourself.",
   CHANGES_REQUESTED: "Your mentor requested changes — check the feedback and resubmit.",
-  DEFENSE_PENDING: "The last step is a live defense call. It isn't available yet.",
+  DEFENSE_PENDING: "The last step before the final marking is a live defense call with your mentor.",
   PASSED: "Mentor-verified. Your credential is ready to share.",
   FAILED:
     "Not passed this time. The feedback below explains why. If you want to fix the work and be marked once more, contact support: our team can allow one more review.",
@@ -130,6 +134,7 @@ export default async function ProjectWorkspacePage({
       },
       projectVersion: { include: { rubric: { include: GUIDE_CRITERIA } } },
       license: paymentSelect.license,
+      liveSessions: defenseSelect.liveSessions,
       ...extensionSelect,
       orderItem: {
         select: { id: true, totalMinor: true, fulfillmentStatus: true, refundRuleVersion: true },
@@ -183,6 +188,8 @@ export default async function ProjectWorkspacePage({
   const credential = run.credentials.find((c) => !c.revokedAt) ?? run.credentials[0];
   // The final marking does not wait for steps the student checks alone.
   const allDone = readyForFinalMarking(steps);
+  const defense = defensePlan(run);
+  const defenseNext = defense.left || defense.planned !== null || defense.undecided !== null;
   const selfChecksLeft = steps.some((s) => !s.isReviewCheckpoint && !isStepDone(s));
   const statusHint =
     since && run.status === "IN_REVIEW"
@@ -193,7 +200,7 @@ export default async function ProjectWorkspacePage({
           : run.status === "PASSED" && !credential
             ? "You passed. Your credential is being prepared and will appear here within a day."
             : allDone && run.status === "IN_PROGRESS"
-              ? `Your mentor has everything they mark and gives the final marking next.${selfChecksLeft ? " It doesn't wait for the steps you check yourself, so finish those now if you want your mentor to see them." : ""}`
+              ? `Your mentor has everything they mark and ${defenseNext ? "holds your live defense" : "gives the final marking"} next.${selfChecksLeft ? " It doesn't wait for the steps you check yourself, so finish those now if you want your mentor to see them." : ""}`
               : STATUS_HINT[run.status]));
   const refundOpen = paidItem ? await hasOpenRefund(db, paidItem.id) : false;
   const daysBack = countDays(await daysGivenBack(db, run.id));
@@ -223,8 +230,9 @@ export default async function ProjectWorkspacePage({
   }
   // The same rules `submitStep` applies. A step the student checks alone never waits for a review.
   const open = !refundOpen && !notOpen && !markedAgain;
-  const canSubmit = open && ["IN_PROGRESS", "CHANGES_REQUESTED"].includes(run.status);
-  const canSelfCheck = open && (canSubmit || run.status === "IN_REVIEW");
+  const working = open && ["IN_PROGRESS", "CHANGES_REQUESTED"].includes(run.status);
+  const canSubmit = working && !defense.planned && !(defense.passed && allDone);
+  const canSelfCheck = open && (working || run.status === "IN_REVIEW");
 
   // Until the call is over, and after it only when it was missed. An open refund stops the call too.
   const missed = run.kickoffOutcome !== null && run.kickoffOutcome !== "HELD";
@@ -364,6 +372,34 @@ export default async function ProjectWorkspacePage({
           </div>
         ) : null}
 
+        {defense.needed && isStartedRun(run.status) && !refundOpen && !notOpen ? (
+          <div className="border-border bg-card space-y-3 rounded-2xl border p-5 text-sm">
+            <p className="font-extrabold">Your live defense</p>
+            <DefenseCall
+              run={run}
+              defense={defense}
+              ready={allDone}
+              planBy={run.finalMarkingDueAt}
+              now={now}
+              viewer="student"
+            />
+            {/* The same rule `reportDefense` applies. */}
+            {defense.planned && reportBlocker(defense.planned, "MENTOR_ABSENT", now) === null ? (
+              <div className="space-y-2">
+                <p className="text-muted-foreground">
+                  Did your mentor not come? Tell us, and you get a new time. If you could not come yourself, contact
+                  support.
+                </p>
+                <DefenseReportButtons
+                  projectRunId={run.id}
+                  callId={defense.planned.id}
+                  outcomes={["MENTOR_ABSENT"]}
+                />
+              </div>
+            ) : null}
+          </div>
+        ) : null}
+
         {run.dueAt && isStartedRun(run.status) && !markedAgain ? (
           <div className="border-border bg-card space-y-2 rounded-2xl border p-5 text-sm">
             <p className="font-extrabold">
@@ -373,7 +409,7 @@ export default async function ProjectWorkspacePage({
             {isPastDue(run.dueAt, now) && !allDone && !reviewDue && !refundOpen && !notOpen ? (
               <p>You can still hand in work, but your mentor may now mark the project as it is.</p>
             ) : null}
-            {reviewDue && !refundOpen && !notOpen ? (
+            {reviewDue && !refundOpen && !notOpen && !(allDone && defenseNext) ? (
               <p className="text-muted-foreground">
                 Your mentor is asked to answer by {formatIstDate(reviewDue)}, {REVIEW_DUE_DAYS} days
                 after your work came in. If it takes longer, your due date moves by the extra days.

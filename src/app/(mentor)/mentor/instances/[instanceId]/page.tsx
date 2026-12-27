@@ -8,12 +8,20 @@ import {
   KickoffOutcomeButtons,
 } from "@/components/learning/kickoff-actions";
 import { KickoffCall } from "@/components/learning/kickoff-call";
+import {
+  DefenseReportButtons,
+  PlanDefenseDialog,
+  RecordDefenseForm,
+} from "@/components/learning/defense-actions";
+import { DefenseCall } from "@/components/learning/defense-call";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { requireUser } from "@/lib/auth/session";
 import { db } from "@/lib/db";
-import { formatIstDate, formatIstDateTime } from "@/lib/ist";
+import { formatIstDate, formatIstDateTime, istInputValue } from "@/lib/ist";
 import { appealBeingMarked } from "@/lib/learning/appeals";
+import { defensePlan, defenseSelect } from "@/lib/learning/defense";
+import { reportBlocker } from "@/lib/learning/defense-call";
 import { kickoffMoveBlocker } from "@/lib/learning/kickoff";
 import { KICKOFF_WAIT_MINUTES, kickoffState } from "@/lib/learning/kickoff-call";
 import { isStartedRun, workNotOpenReason } from "@/lib/learning/project-runs";
@@ -22,6 +30,7 @@ import { reviewedWorkText } from "@/lib/learning/marking";
 import {
   isStepDone,
   loadRunProgress,
+  readyForFinalMarking,
   reviewedWorkSelect,
   stepsToMark,
 } from "@/lib/learning/review-rounds";
@@ -62,6 +71,7 @@ export default async function MentorRunPage({
       mentorAssignments: { select: { role: true, unassignedAt: true } },
       project: { include: { product: true } },
       projectVersion: { include: { rubric: { include: GUIDE_CRITERIA } } },
+      liveSessions: defenseSelect.liveSessions,
       stepSubmissions: {
         orderBy: { submittedAt: "desc" },
         include: { files: { include: { mediaAsset: { select: { filename: true } } } } },
@@ -105,6 +115,19 @@ export default async function MentorRunPage({
     weightBps: c.weightBps,
     levels: c.levels.map((l) => ({ id: l.id, label: l.label, scoreBps: l.scoreBps })),
   }));
+  const defense = defensePlan(run);
+  const ready = readyForFinalMarking(steps);
+  // The same rules `planDefense`, `reportDefense` and `recordDefense` apply.
+  const toRecord = defense.undecided ?? defense.planned;
+  const canRecord =
+    toRecord?.mentorAssignmentId === assignment.id && reportBlocker(toRecord, "HELD", now) === null
+      ? toRecord
+      : null;
+  const canPlan =
+    assignment.role === "PRIMARY" &&
+    !notOpen &&
+    !defense.undecided &&
+    (defense.planned ? defense.planned.scheduledStartAt > now : defense.left && ready);
   const appeal = await appealBeingMarked(db, run.id);
   const unfinished = steps.filter((s) => !isStepDone(s));
   const stepsLeft = stepsToMark(steps).filter((s) => !isStepDone(s)).map((s) => s.title);
@@ -207,6 +230,50 @@ export default async function MentorRunPage({
                     Agree when each step is handed in.
                   </li>
                 </ol>
+              </div>
+            ) : null}
+          </CardContent>
+        </Card>
+      ) : null}
+
+      {isStartedRun(run.status) && defense.needed ? (
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">The live defense</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-4 text-sm">
+            <p className="text-muted-foreground">
+              A call in which the student explains the work. A PASS of the project needs a passed defense. Each one you hold
+              pays its fee, whichever way it goes. Don&apos;t record the call: write down the reason instead.
+            </p>
+            <DefenseCall
+              run={run}
+              defense={defense}
+              ready={ready}
+              planBy={run.finalMarkingDueAt}
+              now={now}
+              viewer="mentor"
+            />
+            {canPlan ? (
+              <PlanDefenseDialog
+                projectRunId={run.id}
+                plannedAt={defense.planned ? istInputValue(defense.planned.scheduledStartAt) : null}
+              />
+            ) : null}
+            {canRecord ? <RecordDefenseForm projectRunId={run.id} callId={canRecord.id} /> : null}
+            {canRecord && canRecord === defense.planned ? (
+              <div className="space-y-2">
+                <p className="text-muted-foreground">
+                  Did it not take place? Wait {KICKOFF_WAIT_MINUTES} minutes from the start before you report it. A student
+                  who missed it gets one free new call.
+                </p>
+                {reportBlocker(canRecord, "STUDENT_ABSENT", now) === null ? (
+                  <DefenseReportButtons
+                    projectRunId={run.id}
+                    callId={canRecord.id}
+                    outcomes={["STUDENT_ABSENT", "MENTOR_ABSENT"]}
+                  />
+                ) : null}
               </div>
             ) : null}
           </CardContent>
@@ -338,7 +405,11 @@ export default async function MentorRunPage({
           </CardHeader>
           <CardContent className="space-y-3">
             {run.finalMarkingDueAt ? (
-              <p className="text-sm">Please give it by {formatIstDate(run.finalMarkingDueAt)}.</p>
+              <p className="text-sm">
+                {defense.planned || defense.undecided || defense.left
+                  ? "The live defense comes first."
+                  : `Please give it by ${formatIstDate(run.finalMarkingDueAt)}.`}
+              </p>
             ) : null}
             {appeal ? (
               <p className="text-sm">
@@ -356,7 +427,7 @@ export default async function MentorRunPage({
                 passed. Neither can be given while a review is waiting, and neither waits for the
                 steps the student checks alone.
               </p>
-            ) : (
+            ) : defense.planned || defense.undecided || defense.left ? null : (
               <p className="text-sm">
                 Everything you review is handed in, so you can give the final marking.
                 {selfChecksLeft.length > 0

@@ -73,7 +73,7 @@ in id order. Skipping some is fine; going back up is a deadlock.
 1. The buyer's user row (`lockBuyer`; checkout and fulfilment, always first), then order, coupon, cohorts, cart (checkout and fulfilment).
    A new order line then takes a key-share lock on its product and price.
 2. Licence, then program group, program enrolment and seat (`src/lib/enterprise/fanout.ts`).
-3. Mentor, then project run, then its reviews and assignments (`src/lib/learning/project-runs.ts`).
+3. Mentor, then project run, then its reviews, assignments and calls (`src/lib/learning/project-runs.ts`).
 4. Refund or dispute: payment, then dispute, project run, ledger account, order, invoice series.
 5. Product, then memberships, project version and prices (`lockProduct` in `src/lib/product.ts`): whoever edits, prices or approves a
    course or a project. It is the lock of the course or project too. The price history locks the prices when the

@@ -11,8 +11,9 @@ import type { ProjectRunStatus } from "@/generated/prisma/enums";
 import { postMentorFee } from "@/lib/commerce/mentor-fees";
 import { issueProjectCredential } from "@/lib/credentials/issue";
 import { queueEventEmail } from "@/lib/event-emails";
-import { formatIstDate } from "@/lib/ist";
+import { formatIstDate, formatIstDateTime } from "@/lib/ist";
 import { appealBeingMarked } from "@/lib/learning/appeals";
+import { loadDefense, markingWaitsReason } from "@/lib/learning/defense";
 import {
   addDays,
   dueDateMoved,
@@ -28,7 +29,6 @@ import {
   lockRun,
   OPEN_REVIEW_STATUSES,
   UNFINISHED_RUN_STATUSES,
-  workNotOpenReason,
 } from "@/lib/learning/project-runs";
 import {
   attemptsAllowed,
@@ -39,6 +39,7 @@ import {
   stepsToMark,
   type RunStep,
 } from "@/lib/learning/review-rounds";
+import { requireMentorOfRun, requireOpenForWork } from "@/lib/learning/run-guards";
 import { currentVerdictWhere } from "@/lib/learning/verdict";
 import { MAX_SUBMISSION_FILES } from "@/lib/learning/uploads";
 import { notify } from "@/lib/notices";
@@ -167,6 +168,18 @@ export const submitStep = authActionClient
         );
       }
       const { steps, plan } = await loadRunProgress(tx, run);
+      const defense = await loadDefense(tx, run.id);
+      if (!selfCheck && defense.planned) {
+        throw new ActionError(
+          `Your live defense is about this work, so it can't be changed before the call on ${formatIstDateTime(defense.planned.scheduledStartAt)}.`,
+        );
+      }
+      // After a FAIL that staff opened again the steps are sent back, so they can be handed in.
+      if (!selfCheck && defense.passed && readyForFinalMarking(steps)) {
+        throw new ActionError(
+          "You passed your live defense with this work, so it can't be changed before the final marking.",
+        );
+      }
       const forReview = !selfCheck && plan.canReview(projectStep.id);
       const now = new Date();
       const assignment = await tx.mentorAssignment.findFirst({
@@ -228,8 +241,8 @@ export const submitStep = authActionClient
             userId: assignment.mentorProfile.userId,
             kind: "mentor-work",
             category: "MENTOR",
-            title: "Ready for the final marking",
-            body: `Everything you review in “${projectRun.project.product.title}” is handed in. Please give the final marking by ${formatIstDate(finalMarkingDueAt)}.`,
+            title: defense.left ? "Ready for the live defense" : "Ready for the final marking",
+            body: `Everything you review in “${projectRun.project.product.title}” is handed in. Please ${defense.left ? "set a time for the live defense" : "give the final marking"} by ${formatIstDate(finalMarkingDueAt)}.`,
             actionUrl: `/mentor/instances/${projectRun.id}`,
           });
         }
@@ -276,39 +289,6 @@ const rubricScoreSchema = z.object({
   maxScore: z.number().min(1).optional(),
   comment: z.string().max(2000).optional(),
 });
-
-/** Read it under the run's lock: a mentor who was replaced meanwhile can no longer decide anything. */
-async function requireMentorOfRun(
-  tx: Prisma.TransactionClient,
-  userId: string,
-  projectRunId: string,
-) {
-  const assignment = await tx.mentorAssignment.findFirst({
-    where: {
-      projectRunId,
-      unassignedAt: null,
-      mentorProfile: { userId, status: "ACTIVE" },
-    },
-    include: { mentorProfile: true },
-  });
-  if (!assignment) throw new ActionError("You're not the mentor on this project.");
-  return assignment;
-}
-
-/** Refuses until the project starts, and while a kickoff is owed. The caller holds the run's lock, so the time cannot move meanwhile. */
-async function requireOpenForWork(tx: Prisma.TransactionClient, projectRunId: string) {
-  const run = await tx.projectRun.findUniqueOrThrow({
-    where: { id: projectRunId },
-    select: {
-      mentorKickoffAt: true,
-      kickoffOutcome: true,
-      mentorMissedKickoffAt: true,
-      studentMissedKickoffAt: true,
-    },
-  });
-  const closed = workNotOpenReason(run, new Date());
-  if (closed) throw new ActionError(closed);
-}
 
 /** Mentor completes a checkpoint review: approve or request changes. Either way it earns its fee. */
 export const reviewStepSubmission = authActionClient
@@ -539,7 +519,7 @@ export const reviewStepSubmission = authActionClient
 /** Why this run cannot be passed now, or null. The caller holds the run's lock. */
 async function passBlocker(
   tx: Prisma.TransactionClient,
-  run: { id: string; project: { defenseRequired: boolean } },
+  run: { id: string },
   steps: RunStep[],
 ): Promise<string | null> {
   // The latest attempt decides. Work handed in after the last step review is judged by this verdict.
@@ -563,18 +543,6 @@ async function passBlocker(
     },
   });
   if (handedIn === 0) return "Nothing has been handed in yet, so there is nothing to pass.";
-
-  // The credential says a live defense was passed, so one must have been: the current verdict of a
-  // DEFENSE review, after any appeal, is PASS.
-  if (run.project.defenseRequired) {
-    const defense = await tx.projectReview.findFirst({
-      where: { projectRunId: run.id, decision: "PASS", ...currentVerdictWhere("DEFENSE") },
-      select: { id: true },
-    });
-    if (!defense) {
-      return "This project requires a live defense. Record a passing defense review before issuing a PASS.";
-    }
-  }
   return null;
 }
 
@@ -680,6 +648,10 @@ export const finalizeProjectRun = authActionClient
           .filter((s) => s.latest && !seen.has(s.latest.id))
           .map((s) => s.title);
         if (unseen.length > 0) throw new ActionError(workNotSeen(unseen));
+        // The credential says a live defense was passed, so one must have been.
+        const defense = await loadDefense(tx, run.id);
+        const waits = markingWaitsReason(defense, decision, readyForFinalMarking(steps));
+        if (waits) throw new ActionError(waits);
         if (decision === "PASS") {
           const blocked = await passBlocker(tx, projectRun, steps);
           if (blocked) throw new ActionError(blocked);

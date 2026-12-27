@@ -37,6 +37,9 @@ const atIst = (value: string, shape: RegExp, time = "") =>
  * Form inputs carry no zone, and `new Date(value)` would read them in the browser's (or, for a date,
  * in UTC). These read them as Indian time. Anything else gives an invalid date, which zod refuses.
  */
+/** The other way round: what a `datetime-local` field shows for this moment. */
+export const istInputValue = (at: Date) => new Date(at.getTime() + OFFSET_MS).toISOString().slice(0, 16);
+
 export const parseIstDateTime = (value: string) => atIst(value, DATE_TIME);
 /** The first moment of a `type="date"` value, for a "starts" field. */
 export const parseIstDayStart = (value: string) => atIst(value, DATE, "T00:00:00.000");

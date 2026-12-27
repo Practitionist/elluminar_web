@@ -109,7 +109,10 @@ describe("review verdicts", () => {
     await expect(verdict("PASS", { mentorAssignmentId: null })).rejects.toThrow(
       /completed_by_a_mentor/,
     );
-    await expect(verdict("PASS", { kind: "DEFENSE" })).rejects.toThrow(/defense_has_session/);
+    await expect(verdict("PASS", { kind: "DEFENSE" })).rejects.toSatisfy(refusedWith(/says why/));
+    await expect(verdict("PASS", { kind: "DEFENSE", summary: "Explained it well." })).rejects.toThrow(
+      /defense_has_session/,
+    );
     await expect(
       db.projectReview.create({
         data: { projectRunId: projectRun.id, kind: "MENTOR_FINAL", decision: "PASS" },

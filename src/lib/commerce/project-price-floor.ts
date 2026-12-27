@@ -3,6 +3,7 @@ import "server-only";
 import type { Prisma } from "@/generated/prisma/client";
 import type { ProjectTier } from "@/generated/prisma/enums";
 import { type MentorFeeSnapshot, mentorFeeSnapshot } from "@/lib/commerce/mentor-fees";
+import { DEFENSES_INCLUDED } from "@/lib/learning/defense";
 import { stepReviewsOf } from "@/lib/learning/project-content";
 import { captureExceptionThrottled } from "@/lib/observability/throttled-capture";
 
@@ -15,7 +16,7 @@ type Tx = Pick<Prisma.TransactionClient, "mentorFeeRate">;
 
 /**
  * The most a run can earn its mentor within the price: every included review, the last of which is the
- * final marking, and the defense if there is one. Steps the student checks alone cost nothing.
+ * final marking, and the defense if there is one, held twice. Steps the student checks alone cost nothing.
  */
 export function mentorFeeBudgetMinor(
   fees: Pick<MentorFeeSnapshot, "checkpointFeeMinor" | "finalFeeMinor" | "defenseFeeMinor">,
@@ -24,7 +25,7 @@ export function mentorFeeBudgetMinor(
   return (
     fees.checkpointFeeMinor * BigInt(stepReviewsOf(includedReviews)) +
     fees.finalFeeMinor +
-    (fees.defenseFeeMinor ?? 0n)
+    (fees.defenseFeeMinor ?? 0n) * BigInt(DEFENSES_INCLUDED)
   );
 }
 

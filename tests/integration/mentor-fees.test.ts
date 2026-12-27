@@ -156,48 +156,56 @@ describe("a required defense", () => {
   async function withDefense(decision: "PASS" | "FAIL") {
     const ctx = await run({ tier: "CAPSTONE", defenseRequired: true });
     await handInForFinal(ctx);
-    const session = await db.liveSession.create({
-      data: {
-        organizationId: ctx.tenant.id,
-        purpose: "DEFENSE",
-        projectRunId: ctx.projectRun.id,
-        mentorAssignmentId: ctx.assignment.id,
-        title: "Defense",
-        scheduledStartAt: new Date(Date.now() - 7_200_000),
-        scheduledEndAt: new Date(Date.now() - 3_600_000),
-        joinUrl: "https://meet.example.test/d",
-        hostId: ctx.mentor.id,
-      },
-    });
-    const record = (d: "PASS" | "FAIL", supersedesReviewId?: string) =>
-      db.projectReview.create({
+    /** A call that was held, after the one before it, and what the mentor decided about it. */
+    const record = async (d: "PASS" | "FAIL", supersedes?: { id: string; liveSessionId: string | null }) => {
+      const call = await db.liveSession.create({
+        data: {
+          organizationId: ctx.tenant.id,
+          purpose: "DEFENSE",
+          projectRunId: ctx.projectRun.id,
+          mentorAssignmentId: ctx.assignment.id,
+          replacesSessionId: supersedes?.liveSessionId,
+          title: "Defense",
+          scheduledStartAt: new Date(Date.now() - 7_200_000),
+          scheduledEndAt: new Date(Date.now() - 3_600_000),
+          joinUrl: "https://meet.example.test/d",
+          hostId: ctx.mentor.id,
+          status: "ENDED",
+          outcome: "HELD",
+          outcomeAt: new Date(),
+          outcomeById: ctx.mentor.id,
+        },
+      });
+      return db.projectReview.create({
         data: {
           projectRunId: ctx.projectRun.id,
           kind: "DEFENSE",
           reviewerId: ctx.mentor.id,
           mentorAssignmentId: ctx.assignment.id,
-          liveSessionId: session.id,
-          supersedesReviewId,
+          liveSessionId: call.id,
+          supersedesReviewId: supersedes?.id,
           status: "COMPLETED",
           decision: d,
+          summary: "What the student could explain, and what not.",
           completedAt: new Date(),
         },
       });
+    };
     const defense = await record(decision);
     actAs(ctx.mentor);
     return { ctx, defense, record };
   }
 
-  it("must currently stand at PASS: a failed one blocks, and a successful appeal unblocks", async () => {
+  it("must currently stand at PASS: a failed one blocks, and a passed repeat unblocks", async () => {
     const { ctx, defense, record } = await withDefense("FAIL");
     expect((await decide(ctx.projectRun.id, "PASS"))?.serverError).toContain("live defense");
-    await record("PASS", defense.id);
+    await record("PASS", defense);
     expect((await decide(ctx.projectRun.id, "PASS"))?.serverError).toBeUndefined();
   });
 
-  it("a pass overturned on appeal no longer counts", async () => {
+  it("a pass that was replaced no longer counts", async () => {
     const { ctx, defense, record } = await withDefense("PASS");
-    await record("FAIL", defense.id);
+    await record("FAIL", defense);
     expect((await decide(ctx.projectRun.id, "PASS"))?.serverError).toContain("live defense");
   });
 });

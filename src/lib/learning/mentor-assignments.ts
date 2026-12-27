@@ -5,6 +5,7 @@ import type { MentorLevel, MentorStatus, ProjectTier } from "@/generated/prisma/
 import { writeAudit } from "@/lib/audit";
 import { loadMentorFeeSnapshot, MentorFeeRateMissingError } from "@/lib/commerce/mentor-fees";
 import { formatIstDate } from "@/lib/ist";
+import { callOffDefense } from "@/lib/learning/defense";
 import { addDays, giveDaysBack, lateNow } from "@/lib/learning/due-dates";
 import {
   DAY_MS,
@@ -203,6 +204,8 @@ export async function startVacancy(
       data: { dueAt, finalMarkingDueAt: null },
     });
   }
+  const defenseOff =
+    wasPrimary > 0 ? await callOffDefense(tx, projectRunId, { userId: input.actorId, at: now }) : "";
   const mentor = await tx.mentorProfile.findUniqueOrThrow({
     where: { id: mentorProfileId },
     select: { userId: true },
@@ -222,7 +225,7 @@ export async function startVacancy(
             kind: "project-change" as const,
             category: "PROJECT" as const,
             title: "Your mentor is no longer available",
-            body: `We're finding a new mentor for “${run.project.product.title}”. ${lateDays > 0 && dueAt ? `Your last review was late, so your project is now due on ${formatIstDate(dueAt)}. ` : ""}Your due date will move by the days you wait. ${options}`,
+            body: `We're finding a new mentor for “${run.project.product.title}”. ${defenseOff}${lateDays > 0 && dueAt ? `Your last review was late, so your project is now due on ${formatIstDate(dueAt)}. ` : ""}Your due date will move by the days you wait. ${options}`,
             actionUrl: `/learn/projects/${projectRunId}`,
           },
         ]

@@ -5,6 +5,11 @@ import {
   KickoffLinkDialog,
   KickoffOutcomeButtons,
 } from "@/components/learning/kickoff-actions";
+import {
+  AllowDefenseButton,
+  DefenseReportButtons,
+  PlanDefenseDialog,
+} from "@/components/learning/defense-actions";
 import { Pill, type PillTone } from "@/components/shared";
 import {
   Table,
@@ -16,7 +21,7 @@ import {
 } from "@/components/ui/table";
 import { requirePlatformAdmin } from "@/lib/auth/session";
 import { db } from "@/lib/db";
-import { formatIstDate, formatIstDateTime, istDay, istDayStart } from "@/lib/ist";
+import { formatIstDate, formatIstDateTime, istDay, istDayStart, istInputValue } from "@/lib/ist";
 import { daysText } from "@/lib/learning/due-date-reminders";
 import {
   CHANGE_MENTOR_AFTER_DAYS,
@@ -28,6 +33,9 @@ import {
   REVIEW_DUE_DAYS,
   reviewDaysLate,
 } from "@/lib/learning/due-dates";
+import { currentCall } from "@/lib/learning/calls";
+import { type DefensePlan, defensePlan, defenseSelect, defenseUsedUp } from "@/lib/learning/defense";
+import { heldByRefund, reportBlocker } from "@/lib/learning/defense-call";
 import { freeCallLeft, kickoffMoveBlocker, refundHeldKickoff } from "@/lib/learning/kickoff";
 import { kickoffState } from "@/lib/learning/kickoff-call";
 import { ACTIVE_ASSIGNMENT_WHERE, mentorBlocker } from "@/lib/learning/mentor-assignments";
@@ -35,19 +43,21 @@ import { formatScore, reviewedWorkText } from "@/lib/learning/marking";
 import {
   DAY_MS,
   isBeforeCall,
+  isStartedRun,
   mentorMissedKickoff,
   UNFINISHED_RUN_STATUSES,
   vacancyIsOverdue,
   vacantSince,
 } from "@/lib/learning/project-runs";
 import {
+  readyForFinalMarking,
   reviewedWorkSelect,
   reviewPlan,
   runReviewSelect,
   stepsOutOfReviews,
 } from "@/lib/learning/review-rounds";
 import { currentVerdictWhere } from "@/lib/learning/verdict";
-import { KICKOFF_OUTCOMES } from "@/lib/validation/mentor";
+import { DEFENSE_OUTCOMES, KICKOFF_OUTCOMES, type KickoffOutcome } from "@/lib/validation/mentor";
 
 import { AddTimeForm } from "./add-time-form";
 import { AppealDecision } from "./appeal-decision";
@@ -93,8 +103,9 @@ export default async function AdminProjectsPage({
       orderBy: { createdAt: "asc" },
       include: {
         project: {
-          select: { product: { select: { title: true } }, tier: true, techStack: true },
+          select: { product: { select: { title: true } }, tier: true, techStack: true, defenseRequired: true },
         },
+        liveSessions: defenseSelect.liveSessions,
         projectVersion: {
           select: {
             includedReviews: true,
@@ -218,6 +229,8 @@ export default async function AdminProjectsPage({
       run,
       since,
       current,
+      defense: defensePlan(run),
+      ready: readyForFinalMarking(steps),
       hasLink: Boolean(current?.kickoffUrl),
       // With a mentor, and not over yet. Without a time it can already have its link.
       kickoffAhead: current !== undefined && kickoffState(run, now) !== "over",
@@ -428,7 +441,7 @@ export default async function AdminProjectsPage({
               </TableRow>
             </TableHeader>
             <TableBody>
-              {rows.map(({ run, since, current, hasLink, kickoffAhead, kickoffPassed, kickoffChoice, paid, markedAgain, outOfReviews, mentorOptions }) => (
+              {rows.map(({ run, since, current, defense, ready, hasLink, kickoffAhead, kickoffPassed, kickoffChoice, paid, markedAgain, outOfReviews, mentorOptions }) => (
                 <TableRow key={run.id} className="border-border border-t">
                   <TableCell>
                     <div className="font-medium">{run.project.product.title}</div>
@@ -467,6 +480,7 @@ export default async function AdminProjectsPage({
                     {mentorMissedKickoff(run) ? (
                       <Pill tone="destructive">mentor owes a kickoff</Pill>
                     ) : null}
+                    {isStartedRun(run.status) && defense.needed ? <DefenseStanding defense={defense} ready={ready} now={now} /> : null}
                     {markedAgain ? <Pill tone="distinction">marked again after an appeal</Pill> : null}
                     {outOfReviews.map((m) => (
                       <div key={m.id} className="text-muted-foreground mt-1 text-xs">
@@ -590,6 +604,9 @@ export default async function AdminProjectsPage({
                             </div>
                           </details>
                         ) : null}
+                        {current && isStartedRun(run.status) && defense.needed ? (
+                          <DefenseActions run={run} defense={defense} ready={ready} now={now} />
+                        ) : null}
                         {current ? <MarkUnavailableDialog projectRunId={run.id} /> : null}
                         {!paid && vacancyIsOverdue(since, now) ? (
                           <WithdrawButton projectRunId={run.id} />
@@ -656,4 +673,72 @@ function MoreBelow({ count }: { count: number }) {
       {count} more. They move up here as these are settled.
     </p>
   ) : null;
+}
+
+/** Where the live defense stands, for the status column. */
+function DefenseStanding({ defense, ready, now }: { defense: DefensePlan; ready: boolean; now: Date }) {
+  const { planned } = defense;
+  if (planned) {
+    return planned.scheduledStartAt > now ? (
+      <div className="text-muted-foreground mt-1 text-xs">
+        Live defense {formatIstDateTime(planned.scheduledStartAt)}
+      </div>
+    ) : (
+      <Pill tone="distinction">live defense not decided</Pill>
+    );
+  }
+  if (defense.undecided) return <Pill tone="distinction">live defense not decided</Pill>;
+  if (defense.passed) return <div className="text-muted-foreground mt-1 text-xs">Live defense passed</div>;
+  if (!ready) return null;
+  return defense.left ? (
+    <Pill tone="distinction">live defense not planned</Pill>
+  ) : (
+    <Pill tone="destructive">no live defense left</Pill>
+  );
+}
+
+/** What staff can do about it. The same rules as in `src/actions/defense.ts`. */
+function DefenseActions({
+  run,
+  defense,
+  ready,
+  now,
+}: {
+  run: { id: string; extraDefenses: number; orderItem: Parameters<typeof heldByRefund>[0]["orderItem"] };
+  defense: DefensePlan;
+  ready: boolean;
+  now: Date;
+}) {
+  const { planned } = defense;
+  const reported = currentCall(defense.calls.filter((call) => call !== planned));
+  // The coming one, or else the last one as long as nothing was decided about it.
+  const call =
+    planned && planned.scheduledStartAt <= now ? planned : reported?.projectReviews.length === 0 ? reported : null;
+  return (
+    <>
+      {(planned ? planned.scheduledStartAt > now || heldByRefund(run, planned) : defense.left && ready && !defense.undecided) ? (
+        <PlanDefenseDialog
+          projectRunId={run.id}
+          plannedAt={planned ? istInputValue(planned.scheduledStartAt) : null}
+        />
+      ) : null}
+      {call && reportBlocker(call, "MENTOR_ABSENT", now) === null ? (
+        <details className="text-left">
+          <summary className="cursor-pointer text-sm font-semibold">
+            {call.outcome ? "Correct the live defense report" : "Report the live defense"}
+          </summary>
+          <div className="mt-2">
+            <DefenseReportButtons
+              projectRunId={run.id}
+              callId={call.id}
+              outcomes={(Object.keys(DEFENSE_OUTCOMES) as KickoffOutcome[]).filter((o) => o !== call.outcome)}
+            />
+          </div>
+        </details>
+      ) : null}
+      {defenseUsedUp(defense) ? (
+        <AllowDefenseButton projectRunId={run.id} extraDefenses={run.extraDefenses} />
+      ) : null}
+    </>
+  );
 }

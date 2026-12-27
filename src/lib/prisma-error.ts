@@ -72,6 +72,7 @@ const INDEX_COLUMNS: Record<string, string[]> = {
   project_versions_one_open_key: ["project_id"],
   project_runs_one_per_order_item_key: ["order_item_id"],
   project_runs_one_per_program_project_key: ["program_enrollment_id", "project_id"],
+  project_reviews_one_defense_per_call_key: ["live_session_id"],
   project_reviews_one_original_verdict_key: ["project_run_id", "kind"],
   project_reviews_second_marked_once_key: ["project_run_id", "kind", "second_mark_of_id"],
   project_reviews_superseded_once_key: ["project_run_id", "kind", "supersedes_review_id"],

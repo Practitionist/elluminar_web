@@ -15,8 +15,9 @@ import { ActionError } from "@/lib/safe-action";
  */
 
 type Tx = Prisma.TransactionClient;
+type CallPurpose = "KICKOFF" | "DEFENSE";
 
-const callSelect = {
+export const callSelect = {
   id: true,
   scheduledStartAt: true,
   mentorAssignmentId: true,
@@ -45,7 +46,7 @@ export const currentCall = <C extends Pick<Call, "outcome">>(calls: C[]): C | un
 export const callsWith = <C extends Pick<Call, "outcome">>(calls: C[], outcome: CallOutcome): C[] =>
   calls.filter((call) => call.outcome === outcome);
 
-export const loadCalls = async (tx: Pick<Tx, "liveSession">, projectRunId: string, purpose: "KICKOFF") =>
+export const loadCalls = async (tx: Pick<Tx, "liveSession">, projectRunId: string, purpose: CallPurpose) =>
   inOrder(
     await tx.liveSession.findMany({
       where: { projectRunId, purpose, mentorAssignmentId: { not: null } },
@@ -59,12 +60,12 @@ type RunRef = {
   project: { product: { title: string } };
 };
 
-const CALL_TITLES = { KICKOFF: "Kickoff" } as const;
+const CALL_TITLES = { KICKOFF: "Kickoff", DEFENSE: "Live defense" } as const;
 
 /** Whose call it is: the assignment, its mentor, and the link they gave for it. */
 type Host = { id: string; joinUrl: string | null; mentorProfile: { userId: string } };
 
-const callData = (run: RunRef, purpose: "KICKOFF", startsAt: Date, host: Host) => ({
+const callData = (run: RunRef, purpose: CallPurpose, startsAt: Date, host: Host) => ({
   organizationId: run.sellerOrganizationId,
   purpose,
   projectRunId: run.id,
@@ -96,7 +97,7 @@ export async function setOutcome(
 export async function planCall(
   tx: Tx,
   run: RunRef,
-  purpose: "KICKOFF",
+  purpose: CallPurpose,
   calls: Call[],
   plan: { startsAt: Date; host: Host },
   by: { userId: string; at: Date },

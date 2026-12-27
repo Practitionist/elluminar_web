@@ -99,9 +99,9 @@ Goal: the existing product becomes production-safe and can take real payments.
 **Exit gate:** every launch blocker closed. The commercial target, supply and demand plan are
 kept in Notion (Elluminar / Growth & Sales).
 
-Projects that require a defense (every size except Sprint) cannot currently be passed,
-because nothing in the application records a defense review. Capstone and Flagship are
-listed as "Coming soon" and cannot be bought until that flow exists.
+Projects that require a defense (every size except Sprint) can be passed since the live defense
+exists ([decision 0040](../decisions/0040-calls-and-defence.md)). Capstone and Flagship stay
+listed as "Coming soon" and cannot be bought until the owner puts them on sale.
 
 ## Horizons 2 to 4 (hypotheses)
 

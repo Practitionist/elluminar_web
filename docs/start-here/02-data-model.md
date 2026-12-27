@@ -252,7 +252,8 @@ changes the weights and includes 3 reviews: version 2. Meera still has version 1
 - A completed review and its scores can never be edited or deleted. Scores are written first, then
   the review completes.
 - A completed human review names its reviewer and `MentorAssignment`, which carries the agreed fees.
-  A completed defense also names the live session it was held in.
+  A completed defense also names the call it was held in. That call says HELD and is with the same mentor, and the review
+  says why. A repeated defense supersedes the one before it.
 - An appeal is a new review with `supersedesReviewId`, and each review can be superseded once. The
   current verdict is the one nothing supersedes (`currentVerdictWhere`). A second mark
   (`secondMarkOfId`) is by someone else and is never the verdict itself. The application
@@ -354,6 +355,7 @@ Unique and partial-unique indexes on plain columns are declared in `prisma/schem
 | Nobody reviews their own project, a reviewer is the mentor of the assignment, and a marking whose appeal was accepted is replaced by a different reviewer | Triggers `mentor_assignments_guard`, `project_reviews_guard` (SQL) |
 | What a completed review was about never changes and belongs to its run; after an accepted appeal it is the same work | Composite foreign keys (schema), triggers `reviewed_submissions_guard`, `project_reviews_guard` (SQL) |
 | A completed step review or final marking names the hand-ins it looked at, when there were any | Trigger `project_reviews_need_evidence` (SQL) |
+| A decided defense rests on a call that was held by the same mentor, says why, and is the only one of that call | Triggers `project_reviews_guard`, `project_reviews_need_evidence`, `live_sessions_call_guard` (SQL), partial unique `project_reviews_one_defense_per_call_key` (schema) |
 | One review per person and product, with exactly one proof, which is an enrollment or run of the same person and the same product | Unique on `(userId, productId)` and two foreign keys through three ids (schema), `product_reviews_exactly_one_proof` (SQL) |
 | A review has 1 to 5 stars and 20 to 2,000 characters; a deleted one has no text, answer or name; one taken down has its reason, time and person; "Passed" is only about a project | `product_reviews_*` CHECKs (SQL) |
 | Nobody grades their own homework | CHECK `assignment_submissions_graded_by_someone_else` (SQL) |

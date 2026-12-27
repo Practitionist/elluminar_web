@@ -94,7 +94,7 @@ on a local server.
 
 ## The two rehearsals
 
-`college-journey.test.ts` and `individual-journey.test.ts` go through the business once, as people would.
+`college-journey.test.ts`, `individual-journey.test.ts` and `capstone-journey.test.ts` go through the business once, as people would.
 After the set-up (staff, a studio with things on sale) nothing is written to the database by hand: everyone
 signs up through the real endpoints and acts through server actions, and the clock moves day by day with the
 daily job and a sweep called through their routes. `tests/integration/support/journey.ts` holds these tools,
@@ -106,6 +106,9 @@ and `checkBooks`, which compares the ledger, the payments, the invoices and cred
   the administrators' file and page are compared with what happened, and neither may show a fail, an appeal, a mark or a time.
 - **An individual**: sign-up with the code and 18+, a free course, a coupon, a project to its public
   certificate; and four who stop: before the start, after it, after the first review, after a mentor's absence.
+
+- **A Capstone** (`capstone-journey.test.ts`): two people from the purchase to the certificate, one whose mentor misses the
+  first live defense and one who repeats a failed one. It switches these projects on for itself.
 
 They run here and not in a browser because they need weeks to pass, a payment company that can be told what to
 do, and exact amounts. The browser tests cover what this level cannot see: that the screens work.
@@ -221,6 +224,10 @@ session or a user to the local database; nothing else is written by hand.
   and the result is computed; a pass and its credential come together, once; the public view holds nothing
   private and follows the student's and the mentor's choices; an appeal is asked once, decided by staff, marked
   by a different mentor and paid once.
+- **Calls** (`call-records.test.ts`): each planned kickoff is a row, and the rows and the project's columns agree after every
+  step; the database refuses a call that moves or a second planned one.
+- **The live defense** (`defense.test.ts`): who plans, joins, reports and decides it; missed, failed, repeated, corrected, with
+  a new mentor and after an appeal; two clicks pay one fee; what the database refuses.
 - **Due dates** (`due-dates.test.ts`): the extension and time from staff are added once by two clicks; a late review
   moves the due date once, and never for a day that a vacancy or a missed kickoff gave back; no FAIL is given
   while a review waits; days on hold for a refund are given back; each reminder is sent once and stops when its reason is gone.

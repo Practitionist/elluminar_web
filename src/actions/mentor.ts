@@ -11,6 +11,7 @@ import { db } from "@/lib/db";
 import { formatIstDate, formatIstDateTime } from "@/lib/ist";
 import { appealBeingMarked, loadVerdict } from "@/lib/learning/appeals";
 import { kickoffCalls, loadCalls, planCall, plannedCall, setOutcome } from "@/lib/learning/calls";
+import { callOffDefense, defenseUsedUp, loadDefense } from "@/lib/learning/defense";
 import {
   addDays,
   giveDaysBack,
@@ -465,7 +466,9 @@ export const replaceMentor = adminActionClient
           dueAt: reviewsDueAt,
         },
       });
+      const defenseOff = await callOffDefense(tx, run.id, { userId: actorId, at: now });
       const { steps } = await loadRunProgress(tx, run);
+      const defenseLeft = (await loadDefense(tx, run.id)).left;
       const finalMarkingOwed =
         appeal !== null || (moved.count === 0 && readyForFinalMarking(steps));
       const updated = await tx.projectRun.updateMany({
@@ -490,6 +493,7 @@ export const replaceMentor = adminActionClient
       const learnerNotes = [
         `A new mentor has taken over “${run.project.product.title}”.`,
         ...(newKickoffAt ? [`Your kickoff is ${formatIstDateTime(newKickoffAt)}.`] : []),
+        ...(defenseOff ? [defenseOff.trim()] : []),
         ...(dueAt && dueAt.getTime() !== run.dueAt?.getTime()
           ? [`Your new due date is ${formatIstDate(dueAt)}, because of the time you waited.`]
           : []),
@@ -508,7 +512,7 @@ export const replaceMentor = adminActionClient
           kind: "mentor-work",
           category: "MENTOR",
           title: "New project assignment",
-          body: `You're now the primary mentor for “${run.project.product.title}”.${moved.count > 0 ? ` Submissions waiting for your review: ${moved.count}. Please review by ${formatIstDate(reviewsDueAt)}.` : ""}${finalMarkingOwed ? ` It waits for the final marking. Please give it by ${formatIstDate(reviewsDueAt)}.` : ""}${kickoffAhead ? ` The kickoff is ${formatIstDateTime(kickoffAhead)}. Add a meeting link for it.` : ""}`,
+          body: `You're now the primary mentor for “${run.project.product.title}”.${moved.count > 0 ? ` Submissions waiting for your review: ${moved.count}. Please review by ${formatIstDate(reviewsDueAt)}.` : ""}${finalMarkingOwed ? ` It waits for ${defenseLeft ? "the live defense. Please set a time for it" : "the final marking. Please give it"} by ${formatIstDate(reviewsDueAt)}.` : ""}${kickoffAhead ? ` The kickoff is ${formatIstDateTime(kickoffAhead)}. Add a meeting link for it.` : ""}`,
           actionUrl: `/mentor/instances/${run.id}`,
         },
         ...(current
@@ -939,6 +943,8 @@ export const grantReviewRound = adminActionClient
         throw new ActionError("This project is being marked again after an appeal.");
       }
       const { steps, plan } = await loadRunProgress(tx, run);
+      // Without another defense the new marking could only be a FAIL. One that was passed still counts.
+      const moreDefense = failed && defenseUsedUp(await loadDefense(tx, run.id));
       if (failed) {
         await fundReopening(tx, run, now);
         // A finished run takes no place, so opening it again needs a free one, as an assignment does.
@@ -966,6 +972,7 @@ export const grantReviewRound = adminActionClient
         where: { id: run.id, status: run.status, extraReviews: run.extraReviews },
         data: {
           extraReviews: run.extraReviews + 1,
+          ...(moreDefense ? { extraDefenses: run.extraDefenses + 1 } : {}),
           ...(failed
             ? {
                 status: "CHANGES_REQUESTED",
@@ -1021,6 +1028,15 @@ export const grantReviewRound = adminActionClient
             before: String(plan.allowed),
             after: String(plan.allowed + 1),
           },
+          ...(moreDefense
+            ? [
+                {
+                  field: "extraDefenses",
+                  before: String(run.extraDefenses),
+                  after: String(run.extraDefenses + 1),
+                },
+              ]
+            : []),
           ...(failed ? [{ field: "status", before: run.status, after: "CHANGES_REQUESTED" }] : []),
           ...(failed || pastDue
             ? [
@@ -1039,7 +1055,7 @@ export const grantReviewRound = adminActionClient
         category: "PROJECT",
         title: "You have one more mentor review",
         body: failed
-          ? `“${run.project.product.title}” is open again. Fix the work, hand in the steps your mentor reviews, and your mentor will mark it once more. It is now due on ${formatIstDate(reopenedDueAt)}.`
+          ? `“${run.project.product.title}” is open again. Fix the work, hand in the steps your mentor reviews, and your mentor will ${moreDefense ? "hold one more live defense and then " : ""}mark it once more. It is now due on ${formatIstDate(reopenedDueAt)}.`
           : `You can hand in a step of “${run.project.product.title}” for one more review.${pastDue ? ` It is now due on ${formatIstDate(reopenedDueAt)}.` : ""}`,
         actionUrl: `/learn/projects/${projectRunId}`,
       });

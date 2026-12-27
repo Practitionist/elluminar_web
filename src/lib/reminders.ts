@@ -152,6 +152,55 @@ const kickoff: FindReminders = async (now, only) => {
   });
 };
 
+/** A live defense, to its student and its mentor. It always has a meeting link. */
+const defense: FindReminders = async (now, only) => {
+  const calls = await db.liveSession.findMany({
+    where: {
+      id: only?.aboutId,
+      purpose: "DEFENSE",
+      outcome: null,
+      scheduledStartAt: { gt: now, lte: after(now, KICKOFF_LEAD_MS) },
+      projectRun: { status: { in: STARTED_RUN_STATUSES } },
+      mentorAssignment: { unassignedAt: null, mentorProfile: { status: "ACTIVE" } },
+    },
+    select: {
+      id: true,
+      scheduledStartAt: true,
+      host: { select: { id: true, erasedAt: true, banned: true } },
+      projectRun: {
+        select: {
+          id: true,
+          project: { select: { product: { select: { title: true } } } },
+          user: { select: { id: true, erasedAt: true, banned: true } },
+        },
+      },
+    },
+  });
+  return calls.flatMap(({ id, scheduledStartAt, host, projectRun }) => {
+    if (!projectRun) return [];
+    const starts = formatIstDateTime(scheduledStartAt);
+    const title = titleForEmail(projectRun.project.product.title);
+    return [
+      { user: projectRun.user, page: `/learn/projects/${projectRun.id}` },
+      { user: host, page: `/mentor/instances/${projectRun.id}` },
+    ]
+      .filter(({ user }) => !user.erasedAt && !user.banned && (!only || user.id === only.userId))
+      .map(({ user, page }) => ({
+        aboutId: id,
+        aboutAt: scheduledStartAt,
+        userId: user.id,
+        dueAt: before(scheduledStartAt, KICKOFF_LEAD_MS),
+        usefulUntil: scheduledStartAt,
+        subject: `Live defense at ${starts}: ${title}`,
+        text: [
+          `The live defense of “${title}” is at ${starts}.`,
+          "",
+          `Open the project and join from there: ${env.NEXT_PUBLIC_APP_URL}${page}`,
+        ].join("\n"),
+      }));
+  });
+};
+
 /**
  * Email about a due date belongs to a day in India that begins at 9 in the morning, and can be sent until 9 the next
  * day. So what the day's share of email left over goes out after the share is renewed, at 5:30.
@@ -259,6 +308,7 @@ const REMINDERS: Record<ReminderKind, FindReminders> = {
   ...EVENT_EMAILS,
   "live-class": liveClass,
   kickoff,
+  defense,
   "project-due": projectDue("tomorrow"),
   "project-past-due": projectDue("past"),
   "review-due": reviewDue,

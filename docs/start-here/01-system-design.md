@@ -60,8 +60,9 @@ flowchart LR
 | `(org)/org/[tenantSlug]` | Companies and colleges | `requireOrgTenant` |
 | `(mentor)` | Vetted mentors | `requireUser` plus mentor assignment |
 | `(admin)` | Platform staff | `requirePlatformAdmin` |
-| `api/calendar/[kind]/[id]` | Calendar file for a class or kickoff | signed in, and the access rule is part of the read (`src/lib/learning/calendar-access.ts`) |
+| `api/calendar/[kind]/[id]` | Calendar file for a class, kickoff or live defense | signed in, and the access rule is part of the read (`src/lib/learning/calendar-access.ts`) |
 | `join/kickoff/[id]` | Redirects to a kickoff's meeting link | signed in; the link is read only with the access and time rule (`src/lib/learning/kickoff-call.ts`) |
+| `join/defense/[id]` | Redirects to a live defense's meeting link | the same rule (`src/lib/learning/defense-call.ts`) |
 | `join/[id]` | Redirects to a class's meeting link | signed in; the link is read only with the access and time rule (`src/lib/learning/live-access.ts`) |
 | `api/health` | Uptime checks | none; answers 200 or 503 without details |
 | `api/webhooks/*`, `api/cron/*` | Vendors, scheduler | signature or bearer secret; every route fails closed when its secret is unset |

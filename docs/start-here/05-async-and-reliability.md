@@ -206,7 +206,7 @@ count starts anew at 5:30 am, within its 24 hours.
 ## Reminder email
 
 These reminders exist: a live class, 45 to 75 minutes before it starts, to every learner with live access
-to the cohort; a project kickoff, a day before, to the learner and the mentor; due dates, listed under "Due dates";
+to the cohort; a project kickoff or live defense, a day before, to the learner and the mentor; due dates, listed under "Due dates";
 invitations nobody has answered, under "Invitations that wait"; and one question a week after somebody finished a course or
 project, whether they would review it (`reviewRequests` in `src/lib/reviews/daily.ts`), at most `REVIEW_DAILY_LIMIT` a day and
 never to someone who wrote one or could not. "Notify me" has its own section below. They link to our own
