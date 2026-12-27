@@ -42,3 +42,17 @@ An organisation's type decided what it could do: a studio sold, a college or com
 ## Revisit when
 
 Teaching and administration are separate roles, an organisation asks for both sides, or staff need to see the history of a side outside the audit log.
+
+## Sources
+
+Looked at on 27 December 2026: India first, then abroad, then software documentation.
+
+- India: no clear standard for one account that both buys and sells was found. SWAYAM treats host institution and parent
+  institution as roles ([2021 regulations](https://www.ugc.gov.in/pdfnews/2727945_SWAYAM-Regulations-2021.pdf), seen only as
+  an excerpt).
+- Abroad: Shopify Collective lets one store be supplier and retailer
+  ([suppliers](https://help.shopify.com/en/manual/online-sales-channels/shopify-collective/suppliers/installation)). Faire
+  asks for separate accounts ([support page](https://www.faire.com/support/articles/36788720475419)).
+- Software: Stripe gives one account several configurations, each with its own capabilities
+  ([Accounts v2](https://docs.stripe.com/connect/accounts-v2)).
+- Not known: whether Indian colleges want to sell courses on a platform like this one. The plan for both sides is #122.
