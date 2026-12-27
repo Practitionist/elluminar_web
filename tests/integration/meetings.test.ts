@@ -120,10 +120,14 @@ describe("a kickoff", () => {
       rescheduleKickoff({ projectRunId, kickoffAt: daysAhead(days) });
     expect((await move(1))?.serverError).toContain("only move later");
 
-    expect((await cancelKickoff({ projectRunId }))?.serverError).toBeUndefined();
+    const first = (await reload(projectRunId)).mentorKickoffAt!;
+    const cancel = (kickoffAt: Date) => cancelKickoff({ projectRunId, kickoffAt });
+    expect((await cancel(first))?.serverError).toBeUndefined();
     expect((await reload(projectRunId)).mentorKickoffAt).toBeNull();
     expect((await move(2))?.serverError).toContain("only move later");
     expect((await move(6))?.serverError).toBeUndefined();
+    // The first request, sent again, does not cancel the new time.
+    expect((await cancel(first))?.serverError).toContain("another time now");
     expect((await reload(projectRunId)).mentorKickoffAt).not.toBeNull();
     expect(await notices(ctx.learner.id)).toBe(2);
 
@@ -134,11 +138,12 @@ describe("a kickoff", () => {
   it("cannot be changed once its time has come", async () => {
     const ctx = await start();
     const projectRunId = ctx.projectRun.id;
+    const passed = new Date(Date.now() - DAY);
     await db.projectRun.update({
       where: { id: projectRunId },
-      data: { mentorKickoffAt: new Date(Date.now() - DAY) },
+      data: { mentorKickoffAt: passed },
     });
-    expect((await cancelKickoff({ projectRunId }))?.serverError).toContain("has passed");
+    expect((await cancelKickoff({ projectRunId, kickoffAt: passed }))?.serverError).toContain("has passed");
     const moved = await rescheduleKickoff({ projectRunId, kickoffAt: daysAhead(6) });
     expect(moved?.serverError).toContain("has passed");
   });

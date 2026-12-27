@@ -32,6 +32,7 @@ import {
   createUser,
   createVersion,
   scoreAll,
+  workShown,
   TEST_FEES,
   TEST_SETTINGS,
   withoutGuards,
@@ -92,19 +93,31 @@ async function review(
   });
   expect(result?.serverError).toBeUndefined();
 }
-const verdict = async (ctx: Bought, decision: "PASS" | "FAIL", mentor = ctx.mentor) => {
+const verdict = async (
+  ctx: Bought,
+  decision: "PASS" | "FAIL",
+  mentor = ctx.mentor,
+  shown?: string[],
+) => {
   const scores = await scoreAll(ctx.projectRun.id, 55);
+  const stepSubmissionIds = shown ?? (await workShown(ctx.projectRun.id));
   actAs(mentor);
   return finalizeProjectRun({
     projectRunId: ctx.projectRun.id,
     decision,
     summary: "Marked every step against the guide.",
     scores,
+    stepSubmissionIds,
   });
 };
-const grant = (ctx: Bought, extraReviews: number) => {
+const grant = async (ctx: Bought, extraReviews: number, seen?: "FAILED" | "IN_PROGRESS") => {
+  const status = seen ?? (await reload(ctx)).status;
   actAs(ctx.admin);
-  return grantReviewRound({ projectRunId: ctx.projectRun.id, extraReviews });
+  return grantReviewRound({
+    projectRunId: ctx.projectRun.id,
+    extraReviews,
+    reopen: status === "FAILED",
+  });
 };
 const reload = (ctx: Bought) =>
   db.projectRun.findUniqueOrThrow({ where: { id: ctx.projectRun.id } });
@@ -132,6 +145,27 @@ describe("the reviews a project includes", () => {
     expect((await verdict(ctx, "PASS"))?.serverError).toBeUndefined();
     expect((await reload(ctx)).status).toBe("PASSED");
     expect(await reviewsOf(ctx)).toBe(2);
+    expect(await feesPaid()).toBe(2);
+  });
+
+  it("the final marking is refused when it was made on work that was replaced since", async () => {
+    const ctx = await running();
+    await submit(ctx);
+    await review(ctx, "CHANGES_REQUESTED");
+    await submit(ctx, ctx.projectStep.id, "The first fix.");
+    const shown = await workShown(ctx.projectRun.id);
+    // It opens no review, so nothing else tells the mentor.
+    expect((await submit(ctx, ctx.projectStep.id, "Something else."))?.data?.inReview).toBe(false);
+
+    for (const decision of ["PASS", "FAIL"] as const) {
+      const stale = await verdict(ctx, decision, ctx.mentor, shown);
+      expect(stale?.serverError).toContain("new work after you opened this page: M1");
+    }
+    expect((await reload(ctx)).status).toBe("IN_PROGRESS");
+    expect(await feesPaid()).toBe(1);
+    expect(await db.credential.count()).toBe(0);
+
+    expect((await verdict(ctx, "PASS"))?.serverError).toBeUndefined();
     expect(await feesPaid()).toBe(2);
   });
 
@@ -262,6 +296,23 @@ describe("the reviews a project includes", () => {
     expect(await feesPaid()).toBe(2);
   });
 
+  it("a review allowed for a step does not open a project that has failed since", async () => {
+    const ctx = await running();
+    await submit(ctx);
+    await review(ctx, "CHANGES_REQUESTED");
+    await db.projectRun.update({
+      where: { id: ctx.projectRun.id },
+      data: { dueAt: new Date(Date.now() - 2 * DAY) },
+    });
+    expect((await verdict(ctx, "FAIL"))?.serverError).toBeUndefined();
+
+    // A FAIL leaves the number of extra reviews as it was, so that alone does not tell.
+    const late = await grant(ctx, 0, "IN_PROGRESS");
+    expect(late?.serverError).toContain("gave the final marking meanwhile");
+    expect(await reload(ctx)).toMatchObject({ status: "FAILED", extraReviews: 0 });
+    expect((await grant(ctx, 0))?.serverError).toBeUndefined();
+  });
+
   it("a full mentor's failed run opens only with a free place, or for another mentor", async () => {
     const ctx = await running({ status: "FAILED", completedAt: new Date() });
     const limit = (maxActiveRuns: number) =>
@@ -274,6 +325,7 @@ describe("the reviews a project includes", () => {
     const opened = await grantReviewRound({
       projectRunId: ctx.projectRun.id,
       extraReviews: 0,
+      reopen: true,
       findNewMentor: true,
     });
     expect(opened?.serverError).toBeUndefined();

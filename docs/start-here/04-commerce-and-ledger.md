@@ -424,7 +424,8 @@ row:
 5. Mark the Payment captured with its provider payment reference, and lock the cohorts in id order.
 6. For each item, move `fulfillmentStatus` from PENDING to FULFILLED by compare-and-swap, grant
    access (`grantCourseAccess`) or create the project run, and post the SALE entries.
-7. Issue the invoice if it can be, convert the cart, create the notification. Send email after commit.
+7. Issue the invoice if it can be, create the notification. Send email after commit. What was sold leaves the
+   buyer's active cart, before the grants; a line added since stays (`takeSoldLinesFromCart`).
 
 The order's row lock decides between the webhook and the browser: the second caller
 waits, sees the status has changed and gets zero rows. Both return success.
@@ -483,7 +484,8 @@ one is always the final marking; the others are for the steps a mentor reviews, 
 first (`reviewPlan`). Work handed in after that waits for the final marking. Steps that the student checks
 alone open no review and earn no fee. A FAIL needs every step done, or a due date that passed, and no review waiting. Staff can
 allow one more review on the admin projects page (`grantReviewRound`): for a step, or after a FAIL, which
-opens the run again. `ProjectRun.extraReviews` counts them and the audit log keeps who and when. Why:
+opens the run again. A failed run whose student was enrolled again on another licence moves to that one then, if it has
+a mentored run left (`fundReopening`). `ProjectRun.extraReviews` counts them and the audit log keeps who and when. Why:
 [ADR 0021](../decisions/0021-project-reviews-and-frozen-runs.md).
 
 **When a project can be refunded.** `projectRefund` (`src/lib/commerce/project-refund.ts`) decides, for the
@@ -667,8 +669,8 @@ alone.
 **Final marking.** `finalizeProjectRun` locks the run first. A PASS needs the latest hand-in of every
 step a mentor reviews to be approved, or handed in for the final marking, and no review waiting; a FAIL
 cancels the reviews still waiting. A verdict that staff allowed after a FAIL supersedes it. Every criterion
-needs a score, and the server computes the overall result. A
-submission, a replacement or a refund request arriving at the same moment either came first and counts,
+needs a score, and the server computes the overall result. The form sends the hand-ins the mentor had on the
+page, and a marking made before the latest ones is refused. A submission, a replacement or a refund request arriving at the same moment either came first and counts,
 or waits for the lock and is refused.
 
 **Appeal of a FAIL.** A student can ask once, within 14 days (`appealBlocker`). Staff decide on the admin

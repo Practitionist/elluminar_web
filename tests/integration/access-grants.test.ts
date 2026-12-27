@@ -19,6 +19,7 @@ import {
   createUser,
   enrol,
   scoreAll,
+  workShown,
   type TestUser,
 } from "./support/fixtures";
 import { actAs } from "./support/session";
@@ -396,6 +397,7 @@ const pass = async (projectRunId: string) =>
     decision: "PASS",
     summary: "Solid work across every milestone, well defended.",
     scores: await scoreAll(projectRunId, 90),
+    stepSubmissionIds: await workShown(projectRunId),
   });
 
 describe("project refunds and final verdicts", () => {

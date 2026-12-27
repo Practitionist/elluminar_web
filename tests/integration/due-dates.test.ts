@@ -29,6 +29,7 @@ import {
   handInForFinal,
   passTwoFactor,
   scoreAll,
+  workShown,
   withoutGuards,
 } from "./support/fixtures";
 import { actAs } from "./support/session";
@@ -115,12 +116,14 @@ async function review(ctx: Run, decision: "APPROVED" | "CHANGES_REQUESTED", ment
 }
 const fail = async (ctx: Run) => {
   const scores = await scoreAll(ctx.id, 30);
+  const stepSubmissionIds = await workShown(ctx.id);
   actAs(ctx.mentor);
   return finalizeProjectRun({
     projectRunId: ctx.id,
     decision: "FAIL",
     summary: "Marked every step against the guide.",
     scores,
+    stepSubmissionIds,
   });
 };
 async function replace(ctx: Run, kickoffAt?: Date) {
@@ -374,7 +377,11 @@ describe("time that staff give", () => {
       await review(ctx, "CHANGES_REQUESTED");
       await db.projectRun.update({ where: { id: ctx.id }, data: { dueAt } });
       actAs(ctx.admin);
-      const allowed = await grantReviewRound({ projectRunId: ctx.id, extraReviews: 0 });
+      const allowed = await grantReviewRound({
+        projectRunId: ctx.id,
+        extraReviews: 0,
+        reopen: false,
+      });
       expect(allowed?.serverError).toBeUndefined();
       return ctx;
     };
@@ -524,7 +531,7 @@ describe("the days on record", () => {
     await db.projectRun.update({ where: { id: ctx.id }, data: { dueAt: inDays(-1) } });
     expect((await fail(ctx))?.serverError).toBeUndefined();
     actAs(ctx.admin);
-    const allowed = await grantReviewRound({ projectRunId: ctx.id, extraReviews: 0 });
+    const allowed = await grantReviewRound({ projectRunId: ctx.id, extraReviews: 0, reopen: true });
     expect(allowed?.serverError).toBeUndefined();
     expect((await reload(ctx)).status).toBe("CHANGES_REQUESTED");
     expect((await extend(ctx))?.serverError).toContain("already used");

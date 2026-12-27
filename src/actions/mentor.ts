@@ -63,7 +63,7 @@ import {
   vacancyIsOverdue,
   vacantSince,
 } from "@/lib/learning/project-runs";
-import { lockRunForExtraReview, PAYMENT_ENDED, paymentEnded } from "@/lib/learning/reopen";
+import { fundReopening, lockRunForExtraReview } from "@/lib/learning/reopen";
 import {
   isStepDone,
   loadRunProgress,
@@ -724,7 +724,13 @@ export const rescheduleKickoff = authActionClient
  * to work and the learner's refund stays open, unless it was a free new call in a project that has started.
  */
 export const cancelKickoff = adminActionClient
-  .inputSchema(z.object({ projectRunId: z.uuid() }))
+  .inputSchema(
+    z.object({
+      projectRunId: z.uuid(),
+      /** The time staff saw, so a request that arrives late does not cancel the one set since. */
+      kickoffAt: z.coerce.date(),
+    }),
+  )
   .action(async ({ parsedInput, ctx }) => {
     const { projectRunId } = parsedInput;
     await db.$transaction(async (tx) => {
@@ -735,6 +741,9 @@ export const cancelKickoff = adminActionClient
       const cancelledAt = run.mentorKickoffAt;
       if (!cancelledAt) {
         throw new ActionError("This project has no kickoff to cancel.");
+      }
+      if (cancelledAt.getTime() !== parsedInput.kickoffAt.getTime()) {
+        throw new ActionError("The kickoff has another time now. Reload the page.");
       }
       const now = new Date();
       if (cancelledAt <= now) {
@@ -852,6 +861,8 @@ export const grantReviewRound = adminActionClient
       projectRunId: z.uuid(),
       /** How many were allowed on top when staff decided, so two decisions at once allow one. */
       extraReviews: z.number().int().min(0),
+      /** Whether staff saw a project that did not pass, and so decided to open it again. */
+      reopen: z.boolean(),
       /** After a FAIL: open the run without its mentor, so staff can assign another (`replaceMentor`). */
       findNewMentor: z.boolean().default(false),
     }),
@@ -871,6 +882,13 @@ export const grantReviewRound = adminActionClient
       if (run.extraReviews !== parsedInput.extraReviews) {
         throw new ActionError("Another review was allowed meanwhile. Reload the page.");
       }
+      if (failed !== parsedInput.reopen) {
+        throw new ActionError(
+          failed
+            ? "The mentor gave the final marking meanwhile, and the project did not pass. Reload the page and decide again."
+            : "This project was opened again meanwhile. Reload the page.",
+        );
+      }
       if (await hasOpenRefund(tx, run.orderItemId)) {
         throw new ActionError("The student has a refund open for this project. Decide it first.");
       }
@@ -883,7 +901,7 @@ export const grantReviewRound = adminActionClient
       }
       const { steps, plan } = await loadRunProgress(tx, run);
       if (failed) {
-        if (paymentEnded(run, now)) throw new ActionError(PAYMENT_ENDED);
+        await fundReopening(tx, run, now);
         // A finished run takes no place, so opening it again needs a free one, as an assignment does.
         if (
           mentor?.profile.status === "ACTIVE" &&

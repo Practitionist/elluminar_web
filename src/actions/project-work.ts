@@ -46,6 +46,9 @@ const TERMINAL_VERDICT_CONFLICT = "A final verdict has already been recorded for
 /** As fulfilment's: the database is a network hop away, and the default 5s budget is too tight. */
 const FINALIZE_TX_OPTIONS = { timeout: 15_000, maxWait: 5_000 };
 
+const workNotSeen = (titles: string[]) =>
+  `The student handed in new work after you opened this page: ${titles.join(", ")}. Read it on this page, then give the final marking again.`;
+
 function isUniqueViolation(err: unknown) {
   return err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002";
 }
@@ -581,6 +584,8 @@ export const finalizeProjectRun = authActionClient
           z.object({ rubricCriterionId: z.uuid(), scoreBps: z.number().int().min(0).max(10_000) }),
         )
         .max(100),
+      /** The latest hand-in of each step, as the page showed them: only work the mentor saw is marked. */
+      stepSubmissionIds: z.array(z.uuid()).max(100),
       minutesSpent: reviewMinutesSchema,
     }),
   )
@@ -654,6 +659,10 @@ export const finalizeProjectRun = authActionClient
         if (waiting > 0) {
           throw new ActionError("Finish the reviews that are still waiting before the final marking.");
         }
+        // Work handed in again for the final marking opens no review, so nothing else would show it.
+        const seen = new Set(parsedInput.stepSubmissionIds);
+        const unseen = steps.filter((s) => s.latest && !seen.has(s.latest.id)).map((s) => s.title);
+        if (unseen.length > 0) throw new ActionError(workNotSeen(unseen));
         if (decision === "PASS") {
           const blocked = await passBlocker(tx, projectRun, steps);
           if (blocked) throw new ActionError(blocked);

@@ -70,6 +70,10 @@ export default async function MentorRunPage({
   const { steps, plan } = await loadRunProgress(db, run);
   const stepById = new Map(steps.map((m) => [m.id, m]));
   const submissionById = new Map(run.stepSubmissions.map((s) => [s.id, s]));
+  // Work that came in between the two reads is not on the page, so it is not counted as seen.
+  const shownSubmissionIds = steps.flatMap((s) =>
+    s.latest && submissionById.has(s.latest.id) ? [s.latest.id] : [],
+  );
   const finalized = ["PASSED", "FAILED", "REFUNDED", "WITHDRAWN"].includes(run.status);
 
   const now = new Date();
@@ -336,7 +340,11 @@ export default async function MentorRunPage({
             {notOpen ? (
               <p className="text-sm text-muted-foreground">{notOpen}</p>
             ) : (
-              <FinalizeForm projectRunId={run.id} criteria={criteria} />
+              <FinalizeForm
+                projectRunId={run.id}
+                criteria={criteria}
+                stepSubmissionIds={shownSubmissionIds}
+              />
             )}
           </CardContent>
         </Card>

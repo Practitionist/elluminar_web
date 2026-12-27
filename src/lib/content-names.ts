@@ -1,6 +1,7 @@
 import "server-only";
 
 import type { Prisma } from "@/generated/prisma/client";
+import { isPublicItem } from "@/lib/catalog-visibility";
 import { CONTENT_TEAM_ROLES, hasOrgRole, type OrgRole } from "@/lib/auth/roles";
 import { consentedUserIds, hasConsent } from "@/lib/consent";
 import { db } from "@/lib/db";
@@ -10,8 +11,9 @@ import { db } from "@/lib/db";
  * may ever be derived from it.
  *
  * - The studio's owner or admin chooses, among its active members who may teach (`nameableWhere`).
- * - A public page shows a name only while that person agrees to it (`CONTENT_NAME_PUBLIC`), and never
- *   for a banned or an erased account.
+ * - A page shows a name only while that person agrees to it (`CONTENT_NAME_PUBLIC`), and never for a
+ *   banned or an erased account. They agree to pages that anyone can open, so a PRIVATE item, or one of a
+ *   studio that is not approved, names nobody, whoever is looking (`isPublicItem`).
  * - An instructor is shown while they are on the studio's team: they teach the course today. An author
  *   stays after leaving, because they still wrote it, and can take their consent back at any time.
  */
@@ -26,6 +28,27 @@ export const nameableWhere = (organizationId: string) =>
     role: { in: [...CONTENT_TEAM_ROLES] },
     user: { banned: false, erasedAt: null },
   }) satisfies Prisma.MembershipWhereInput;
+
+/**
+ * Whether all of these people may be named, holding their memberships until the transaction ends. Someone who is
+ * being removed from the team at the same moment has either left already, or leaves after they were named.
+ */
+export async function lockNameable(
+  tx: Prisma.TransactionClient,
+  organizationId: string,
+  userIds: string[],
+): Promise<boolean> {
+  if (userIds.length === 0) return true;
+  await tx.$queryRaw`
+    SELECT "id" FROM "memberships"
+     WHERE "organization_id" = ${organizationId}::uuid AND "user_id" = ANY(${userIds}::uuid[])
+     ORDER BY "id" FOR SHARE`;
+  // Its own statement, so it reads what the lock waited for.
+  const allowed = await tx.membership.count({
+    where: { ...nameableWhere(organizationId), userId: { in: userIds } },
+  });
+  return allowed === userIds.length;
+}
 
 /** What the rules below need of a named person's membership. */
 export const NAMED_MEMBER = {
@@ -45,18 +68,24 @@ export const mayShowInstructor = (m: NamedMember) =>
 
 export const mayShowAuthor = (m: NamedMember) => reachable(m) && m.status !== "SUSPENDED";
 
+type Item = Parameters<typeof isPublicItem>[0];
+
 /** The names a course's page shows, in the studio's order. */
 export async function publicInstructorNames(
-  instructors: Array<{ membership: NamedMember }>,
+  course: Item & { instructors: Array<{ membership: NamedMember }> },
 ): Promise<string[]> {
-  const people = instructors.map((i) => i.membership).filter(mayShowInstructor);
+  if (!isPublicItem(course)) return [];
+  const people = course.instructors.map((i) => i.membership).filter(mayShowInstructor);
   const agreed = await consentedUserIds(people.map((p) => p.user.id), PURPOSE);
   return people.filter((p) => agreed.has(p.user.id)).map((p) => p.user.name);
 }
 
 /** The name a project's page shows, or null. */
-export async function publicAuthorName(author: NamedMember | null): Promise<string | null> {
-  if (!author || !mayShowAuthor(author)) return null;
+export async function publicAuthorName(
+  project: Item & { author: NamedMember | null },
+): Promise<string | null> {
+  const { author } = project;
+  if (!isPublicItem(project) || !author || !mayShowAuthor(author)) return null;
   return (await hasConsent({ userId: author.user.id, purpose: PURPOSE })) ? author.user.name : null;
 }
 
@@ -84,12 +113,13 @@ export async function loadNameChoices(organizationId: string): Promise<NameChoic
 }
 
 /**
- * What a person needs to choose about their own name: whether it is shown, and the published pages
- * they are named on. Null when it does not concern them.
+ * What a person needs to choose about their own name: whether it is shown, and the public pages they are
+ * named on. A page that is not public is left out: it shows no name, and someone who left the studio may no
+ * longer read its title. Null when it does not concern them.
  */
 export async function loadOwnNaming(userId: string) {
   const published = { status: "PUBLISHED" } as const;
-  const studio = { select: { displayName: true } };
+  const studio = { select: { displayName: true, status: true } };
   const [shown, onTeam, taught, written] = await Promise.all([
     hasConsent({ userId, purpose: PURPOSE }),
     mayAgreeToNaming(userId),
@@ -97,12 +127,12 @@ export async function loadOwnNaming(userId: string) {
       where: { userId, course: published },
       select: {
         membership: NAMED_MEMBER,
-        course: { select: { id: true, title: true, organization: studio } },
+        course: { select: { id: true, title: true, visibility: true, organization: studio } },
       },
     }),
     db.project.findMany({
       where: { authorId: userId, ...published },
-      select: { id: true, title: true, author: NAMED_MEMBER, organization: studio },
+      select: { id: true, title: true, visibility: true, author: NAMED_MEMBER, organization: studio },
     }),
   ]);
   if (!shown && !onTeam) return null;
@@ -111,7 +141,9 @@ export async function loadOwnNaming(userId: string) {
     pages: [
       ...taught.filter((t) => mayShowInstructor(t.membership)).map((t) => t.course),
       ...written.filter((p) => p.author && mayShowAuthor(p.author)),
-    ].map((p) => ({ id: p.id, title: p.title, studio: p.organization.displayName })),
+    ]
+      .filter(isPublicItem)
+      .map((p) => ({ id: p.id, title: p.title, studio: p.organization.displayName })),
   };
 }
 

@@ -60,7 +60,7 @@ export default async function ProjectDetailPage({
   if (!loaded) notFound();
   const { project, version } = loaded;
 
-  const authorName = await publicAuthorName(project.author);
+  const authorName = await publicAuthorName(project);
   const comingSoon = isProjectComingSoon(project);
   const basePrice = priceDisplay(
     project.prices.find((p) => p.mentorLevel === null) ?? null,

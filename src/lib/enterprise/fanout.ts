@@ -258,7 +258,7 @@ export async function moveSeatToProgramGroup(input: {
  * the kickoff can get a new time later; one withdrawn earlier cost nothing and gives its place back. For the same reason a learner whose run was used does not start a second one
  * by losing the seat and getting it again.
  */
-async function mentoredRunAvailable(
+export async function mentoredRunAvailable(
   tx: Tx,
   input: { licenseId: string; projectId: string; userId: string },
 ): Promise<boolean> {

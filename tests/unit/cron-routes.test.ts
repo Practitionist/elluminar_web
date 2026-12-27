@@ -14,6 +14,7 @@ const db = vi.hoisted(() => {
     cart: table("cart"),
     order: table("order"),
     license: table("license"),
+    enrollment: table("enrollment"),
     enrollmentGrant: table("enrollmentGrant"),
     auditRequestContext: table("auditRequestContext"),
     webhookEvent: table("webhookEvent"),

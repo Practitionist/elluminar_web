@@ -34,6 +34,7 @@ import {
   createUser,
   createVersion,
   scoreAll,
+  workShown,
   TEST_FEES,
   TEST_SETTINGS,
 } from "./support/fixtures";
@@ -93,14 +94,17 @@ const verdict = async (
   ctx: Run,
   decision: "PASS" | "FAIL",
   given?: Awaited<ReturnType<typeof scoreAll>>,
+  shown?: string[],
 ) => {
   const scores = given ?? (await scoreAll(ctx.projectRun.id, 70));
+  const stepSubmissionIds = shown ?? (await workShown(ctx.projectRun.id));
   actAs(ctx.mentor);
   return finalizeProjectRun({
     projectRunId: ctx.projectRun.id,
     decision,
     summary: "Reviewed every milestone against the rubric.",
     scores,
+    stepSubmissionIds,
   });
 };
 async function review(ctx: Run, decision: "APPROVED" | "CHANGES_REQUESTED") {
@@ -664,11 +668,13 @@ describe("the refund of a project", () => {
 
   it("that fails at the bank after a cancelled kickoff brings the run back as started", async () => {
     const ctx = await startedRun({ mentorKickoffAt: daysAhead(3) });
-    const { startedAt } = await reload(ctx.projectRun.id);
+    const { startedAt, mentorKickoffAt } = await reload(ctx.projectRun.id);
     actAs(ctx.admin);
-    expect(
-      (await cancelKickoff({ projectRunId: ctx.projectRun.id }))?.serverError,
-    ).toBeUndefined();
+    const cancelled = await cancelKickoff({
+      projectRunId: ctx.projectRun.id,
+      kickoffAt: mentorKickoffAt!,
+    });
+    expect(cancelled?.serverError).toBeUndefined();
     expect((await askRefund(ctx))?.serverError).toBeUndefined();
     const { refund } = await approveRefund(ctx);
     expect((await reload(ctx.projectRun.id)).status).toBe("REFUNDED");
@@ -912,7 +918,7 @@ describe("steps and the final verdict", () => {
       const scores = await scoreAll(ctx.projectRun.id, 70);
       const submitting = submit(ctx);
       await new Promise((resolve) => setTimeout(resolve, 5));
-      const deciding = verdict(ctx, decision, scores);
+      const deciding = verdict(ctx, decision, scores, []);
       const [submitted, decided] = await Promise.all([submitting, deciding]);
       const run = await reload(ctx.projectRun.id);
       if (decided?.serverError) {
