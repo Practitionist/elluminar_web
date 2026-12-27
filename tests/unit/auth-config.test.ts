@@ -133,6 +133,44 @@ describe("sessions", () => {
     expect(await sessionUser(cookie)).toBeNull();
   });
 
+  const YESTERDAY = new Date(Date.now() - 86_400_000);
+  const TOMORROW = new Date(Date.now() + 86_400_000);
+
+  it.each([
+    ["blocked", { banned: true }],
+    ["blocked until a day to come", { banned: true, banExpires: TOMORROW }],
+    ["erased", { erasedAt: YESTERDAY }],
+  ])("are not there for a person who is %s, in any endpoint", async (_state, columns) => {
+    await signedUp();
+    const cookie = cookiesOf(await signIn());
+    Object.assign(store.user[0]!, columns);
+
+    expect(await sessionUser(cookie)).toBeNull();
+    const headers = new Headers({ cookie });
+    expect(await auth.api.getSession({ headers, query: { disableRefresh: true } })).toBeNull();
+    // What needs a session finds none, over HTTP and from our own actions.
+    expect((await call("/update-user", { name: "Asha Rao" }, { cookie })).status).toBe(401);
+    expect((await call("/change-password", { currentPassword: PASSWORD, newPassword: "another long password" }, { cookie })).status).toBe(401);
+    for (const attempt of [
+      () => auth.api.verifyPassword({ body: { password: PASSWORD }, headers }),
+      () => auth.api.requestEmailChangeEmailOTP({ body: { newEmail: "new@example.test" }, headers }),
+      () => auth.api.changeEmailEmailOTP({ body: { newEmail: "new@example.test", otp: "123456" }, headers }),
+      () => auth.api.listSessions({ headers }),
+    ]) {
+      await expect(attempt()).rejects.toMatchObject({ statusCode: 401 });
+    }
+    expect(store.user[0]).toMatchObject({ name: "Asha", email: "asha@example.test" });
+  });
+
+  it("go on once a block with an end date is over", async () => {
+    await signedUp();
+    const cookie = cookiesOf(await signIn());
+    Object.assign(store.user[0]!, { banned: true, banExpires: YESTERDAY });
+    const user = await sessionUser(cookie);
+    expect(user).toMatchObject({ name: "Asha" });
+    expect(user).not.toHaveProperty("erasedAt");
+  });
+
   it("never touch Redis, which holds only rate-limit counters", async () => {
     await signedUp();
     await sessionUser(cookiesOf(await signIn()));

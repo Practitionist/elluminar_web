@@ -376,6 +376,22 @@ other way in, on purpose.
 3. They sign in and set two-factor up again at once. Until they do, the password or the Google account
    alone is enough to set it up, so stay with them until it is done.
 
+### Block an account
+
+Setting `banned` closes the account from the next request on. The rest leaves an audit row and tidies up:
+
+```sql
+begin;
+insert into audit_logs (id, actor_kind, action, entity_type, entity_id)
+  select gen_random_uuid(), 'SYSTEM', 'user.blocked', 'User', id from users where email = '<them>';
+update users set banned = true, ban_reason = '<why>', ban_expires = null where email = '<them>';
+delete from sessions where user_id = (select id from users where email = '<them>');
+commit;
+```
+
+A page or a file that was opened before can stay open until its own address ends: a video six hours at most, a file ten
+minutes. Chat access goes with the next run of the sweeper.
+
 ## 11. Verification
 
 - `/api/health` answers 200 (point an uptime check at it; 503 means the database did not answer).

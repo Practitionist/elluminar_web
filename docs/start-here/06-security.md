@@ -2,7 +2,7 @@
 title: Security
 type: explanation
 status: partial
-last-reviewed: 2026-12-26
+last-reviewed: 2026-12-27
 ---
 
 # Security
