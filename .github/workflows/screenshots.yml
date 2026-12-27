@@ -61,6 +61,8 @@ jobs:
       DIRECT_URL: "postgresql://ci:ci@localhost:5432/ci"
       NEXT_PUBLIC_APP_URL: "http://localhost:3000"
       EMAIL_DELIVERY_MODE: log
+      # A made-up test key id and no secret: the orders page can show "Pay now", and no provider can be called.
+      RAZORPAY_KEY_ID: rzp_test_pictures
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
