@@ -5,6 +5,7 @@ import * as Sentry from "@sentry/nextjs";
 import { issueInvoice } from "@/lib/commerce/invoices";
 import { postLedgerTransaction } from "@/lib/commerce/ledger";
 import { ledgerKeys, saleRecipe } from "@/lib/commerce/ledger-recipes";
+import { refundTermsFor } from "@/lib/commerce/refund-terms";
 import { couponCapReached, lockCohortSeats, lockCouponUsage } from "@/lib/commerce/reservations";
 import { reissueCourseCredentialAfterRepurchase } from "@/lib/credentials/issue";
 import { db } from "@/lib/db";
@@ -194,9 +195,7 @@ async function afterFulfilment(result: Extract<FulfillmentOutcome, { outcome: "f
         `Total: ${formatMoney(order.totalMinor)}${order.taxMinor > 0n ? ` (includes ${formatMoney(order.taxMinor)} GST)` : ""}`,
         "",
         "Start here: " + (process.env.NEXT_PUBLIC_APP_URL ?? "") + "/learn",
-        ...(result.paymentId
-          ? ["14-day refund window on courses; projects refundable until mentor kickoff."]
-          : []),
+        ...(result.paymentId ? refundTermsFor(order.items) : []),
       ].join("\n"),
     }).catch((err) => {
       // `sendEmail` has already reported it (throttled); one report per

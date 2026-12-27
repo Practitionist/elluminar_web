@@ -36,6 +36,7 @@ export default async function LearnOrgPage() {
               consumptions: { select: { amountMinor: true, userId: true, courseId: true, projectId: true } },
               scopeItems: { select: { courseId: true } },
               payments: { where: { status: "CAPTURED" }, select: { amountMinor: true } },
+              program: { select: { title: true } },
             },
           },
         },
@@ -239,7 +240,30 @@ export default async function LearnOrgPage() {
               </section>
             );
           }
-          return null;
+
+          const hasSeat = license.seatsAssigned.length > 0;
+          return (
+            <section key={license.id} className="space-y-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-base font-extrabold">
+                  {tenant.displayName} — {license.program?.title ?? "program"}
+                </h2>
+                <Pill tone={hasSeat ? "success" : "neutral"}>
+                  {hasSeat ? "your seat is active" : "no seat assigned"}
+                </Pill>
+              </div>
+              <p className="text-sm text-muted-foreground">
+                {hasSeat
+                  ? "Your courses and projects appear under your programs once your organisation adds you to a group."
+                  : "Ask your admin for a seat on this license."}
+              </p>
+              {hasSeat ? (
+                <Button render={<Link href="/learn/programs" />} size="sm" className="rounded-full">
+                  Open your programs
+                </Button>
+              ) : null}
+            </section>
+          );
         }),
       )}
     </div>

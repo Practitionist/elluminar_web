@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { getSession } from "@/lib/auth/session";
 import { db } from "@/lib/db";
 import { resolveCartPricing } from "@/lib/commerce/pricing";
-import { PROJECT_REFUND_TERMS } from "@/lib/commerce/refund-terms";
+import { COURSE_REFUND_TERMS, PROJECT_REFUND_TERMS } from "@/lib/commerce/refund-terms";
 import { formatMoney } from "@/lib/money";
 
 import { CartLines } from "./cart-lines";
@@ -96,7 +96,7 @@ export default async function CartPage() {
               blocked={pricing.unavailable.length > 0}
             />
             <p className="mt-4 text-xs text-muted-foreground">
-              Courses have a refund window, shown on the course page. {PROJECT_REFUND_TERMS}
+              {COURSE_REFUND_TERMS} {PROJECT_REFUND_TERMS}
             </p>
           </div>
         </aside>
