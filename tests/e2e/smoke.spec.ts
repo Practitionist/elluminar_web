@@ -9,14 +9,24 @@ test("landing page renders the value proposition", async ({ page }) => {
 
 test("catalog lists the seeded demo course", async ({ page }) => {
   await page.goto("/courses");
-  await expect(page.getByText("Full-Stack Next.js in Production")).toBeVisible();
+  // Once under “Courses” and once under its category.
+  await expect(page.getByText("Full-Stack Next.js in Production").first()).toBeVisible();
 });
 
 test("project catalog and detail render with mentor pricing", async ({ page }) => {
   await page.goto("/projects");
-  await page.getByText("Real-Time Collaborative Editor").click();
+  await page.getByText("Rate-Limited Public API").first().click();
+  await expect(page).toHaveURL(/\/projects\/demo-academy\/rate-limited-api$/);
   await expect(page.getByText(/mentor review/i).first()).toBeVisible();
   await expect(page.getByText(/₹100/).first()).toBeVisible();
+});
+
+test("a project that needs a live defense has no price yet", async ({ page }) => {
+  await page.goto("/projects");
+  await page.getByText("Real-Time Collaborative Editor").first().click();
+  await expect(page.getByText(/mentor review/i).first()).toBeVisible();
+  await expect(page.getByText("Coming soon", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Add to cart" })).toHaveCount(0);
 });
 
 test("storefront renders", async ({ page }) => {

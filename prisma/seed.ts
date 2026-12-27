@@ -670,7 +670,56 @@ async function seedDemoContent() {
       ],
     });
   }
-  console.log("✓ Demo content (Demo Academy: course, cohort, capstone and sprint projects)");
+
+  // A free course, and a coupon to try in the cart.
+  const freeCourse = await db.course.upsert({
+    where: { organizationId_slug: { organizationId: org.id, slug: "git-in-an-afternoon" } },
+    update: {},
+    create: {
+      organizationId: org.id,
+      createdById: ownerUser.id,
+      title: "Git in an Afternoon",
+      slug: "git-in-an-afternoon",
+      subtitle: "Commits, branches and pull requests, without fear",
+      description: "A short free course for people who have never worked in a shared repository.",
+      level: "BEGINNER",
+      categoryId: category.id,
+      status: "PUBLISHED",
+      estimatedMinutes: 90,
+      publishedAt: new Date(),
+    },
+  });
+  if ((await db.courseSection.count({ where: { courseId: freeCourse.id } })) === 0) {
+    const base = { organizationId: org.id, courseId: freeCourse.id };
+    const section = await db.courseSection.create({
+      data: { ...base, title: "Start here", position: 0 },
+    });
+    await db.lesson.createMany({
+      data: ["Your first commit", "Branches and pull requests"].map((title, position) => ({
+        ...base,
+        sectionId: section.id,
+        type: "ARTICLE" as const,
+        title,
+        position,
+        body: "Follow along in a new folder on your own computer.",
+      })),
+    });
+  }
+  if (
+    !(await db.price.findFirst({ where: { courseId: freeCourse.id, currency: INR, region: null } }))
+  ) {
+    await db.price.create({
+      data: { itemType: "COURSE", courseId: freeCourse.id, currency: INR, amountMinor: 0n },
+    });
+  }
+  if (!(await db.coupon.findFirst({ where: { code: "DEMO10" } }))) {
+    await db.coupon.create({
+      data: { code: "DEMO10", name: "Demo discount", discountType: "PERCENT", percentBps: 1000 },
+    });
+  }
+  console.log(
+    "✓ Demo content (Demo Academy: paid and free course, cohort, coupon, capstone and sprint projects)",
+  );
 }
 
 async function seedEnterpriseDemo() {
