@@ -2,7 +2,7 @@
 title: Deployment runbook
 type: how-to
 status: live
-last-reviewed: 2026-12-26
+last-reviewed: 2026-12-27
 ---
 
 # Deployment runbook
@@ -25,7 +25,8 @@ data. At launch, repeat these steps for a separate production project.
 
 1. Create a project in `ap-south-1` (Mumbai). Note the project ref: the database user is
    `postgres.<project-ref>`.
-2. **Disable the Data API before anything else**: Settings → API → switch it off (nothing uses it).
+2. **Disable the Data API before anything else**: Integrations → Data API → turn **Enable Data API** off
+   (nothing uses it).
 3. Environment variables:
    - `DATABASE_URL`: Supavisor **transaction** pooler, port **6543** (runtime). No `?pgbouncer=true`
      is needed: `src/lib/db.ts` connects through `@prisma/adapter-pg`, which sends unnamed prepared
@@ -34,6 +35,9 @@ data. At launch, repeat these steps for a separate production project.
    - `DATABASE_CA_CERT`: the certificate from Project Settings → Database → SSL Configuration, as
      PEM text. Without it runtime connections are encrypted but the server is not verified.
    - `NEXT_PUBLIC_SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` (Storage only).
+     [Supabase says](https://supabase.com/docs/guides/getting-started/migrating-to-new-api-keys) it
+     deprecates the `anon` and `service_role` keys in early 2027: put a secret key (`sb_secret_…`) in
+     this variable. Uploads with a secret key are untested.
 
    Then set the server-side time limits on the role, in the SQL editor. The transaction pooler
    does not pass on limits that the application asks for, and
@@ -54,13 +58,17 @@ data. At launch, repeat these steps for a separate production project.
    search path mutable" finding ("RLS enabled, no policy" on every table is the intended state). Do
    not add `FORCE ROW LEVEL SECURITY`: the application connects as the table owner and has no
    policies. Background: [Security](../start-here/06-security.md).
-6. Seed **reference data only**: platform settings, categories, plans, feature flags, the default
-   certificate template and the platform organization. `pnpm db:seed` refuses any database that is not on `localhost` unless
+6. Seed **reference data only**, once. The owner, or a developer for them, runs it from a terminal
+   with a checkout of this repository (their computer, or a GitHub Codespace, untested). No workflow
+   does it, and payments fail until it has run. Reference data is platform settings, categories,
+   plans, feature flags, the default certificate template and the platform organization.
+   `pnpm db:seed` refuses any database that is not on `localhost` unless
    `SEED_ALLOW_REMOTE_TARGET` names it as `user@host:port/database`, the identity printed in the
    refusal. The host alone is not enough, because every project in the region shares the pooler
    host. A remote database gets reference data unless `SEED_SCOPE=demo` is set explicitly; never set
    it here. The commercial `SEED_*` values (two commissions and eight mentor fees, listed in
-   `prisma/seeds/commercial.ts`) come from Notion (Elluminar / Business Model & Pricing). Set the
+   `prisma/seeds/commercial.ts`) are required. A practice database takes made-up ones; for production
+   they come from Notion (Elluminar / Business Model & Pricing). Set the
    six `SEED_SELLER_*` company details before the first sale: without them sales go through but no
    invoice is issued, and none is issued later. Leave `SEED_SELLER_GSTIN` and `SEED_SELLER_SAC_CODE`
    empty until the company is registered for GST; setting them switches tax on
@@ -71,9 +79,12 @@ data. At launch, repeat these steps for a separate production project.
 
    ```bash
    SEED_SCOPE=reference \
-   SEED_ALLOW_REMOTE_TARGET=postgres.<project-ref>@aws-0-ap-south-1.pooler.supabase.com:5432/postgres \
+   SEED_ALLOW_REMOTE_TARGET=postgres.<project-ref>@<pooler-host>:5432/postgres \
    pnpm db:seed
    ```
+
+   The pooler host differs between projects: copy the `SEED_ALLOW_REMOTE_TARGET` line that the
+   refusal prints.
 
    `NODE_ENV=production` forces reference data whatever `SEED_SCOPE` says. The rules are in
    `prisma/seeds/guard.ts`.
@@ -179,7 +190,8 @@ message that should go out throws and is reported to Sentry; its body is never l
 
 | Context | Set | Effect |
 |---|---|---|
-| Production deploy | nothing (defaults to `live`) | Mail goes to everyone |
+| Production deploy, live | nothing (defaults to `live`) | Mail goes to everyone |
+| Production deploy, while it uses the practice database | `EMAIL_DELIVERY_MODE=allowlist` and `EMAIL_ALLOWLIST` | Mail goes only to those; remove both at launch |
 | Previews, `dev` included | `EMAIL_ALLOWLIST`, e.g. your own address or `@yourdomain` | Mail goes only to those; the rest is held. Seeded and test accounts may hold real addresses, so never set `live` here |
 | A preview where no mail should leave | `EMAIL_DELIVERY_MODE=log` | Recipient and subject logged, nothing sent |
 | Your machine | nothing | With no key, mail is logged with its body (the links); with a key, the allowlist applies |
@@ -202,9 +214,15 @@ message that should go out throws and is reported to Sentry; its body is never l
 1. **Practise on Hobby; move to Pro before the first sale.** Hobby does not allow commercial use,
    cannot connect a private repository owned by a GitHub organisation, and runs a schedule at most
    every 15 minutes. On Pro, set the sweep in `vercel.ts` to `*/10 * * * *`.
-2. Import the repository, but **do not deploy yet**: a project's first deployment is a production
-   one, whatever the branch. Settings → Environments → Production: set the branch to `prod`.
-   Settings → General: Node.js 22.x.
+2. Create the branch `prod` from `dev` if it does not exist. Import the repository and add no
+   variables yet. A project's first deployment is a production one, whatever the branch; without
+   `DIRECT_URL` it should fail at install and publish nothing (untested). Then Settings → Environments
+   → Production: set the branch to `prod`.
+
+   The Node.js version comes from `engines` in `package.json` (22.x), which overrides the project
+   setting. `packageManager` pins pnpm, but
+   [Vercel picks pnpm from the lockfile](https://vercel.com/docs/package-managers) unless Corepack is
+   on (`ENABLE_EXPERIMENTAL_COREPACK=1`): check the version in the first build log (untested).
 3. Settings → Environment Variables: keep "Automatically expose System Environment Variables" on.
    The environment name, preview URLs, trusted origins and client-IP lookup depend on it. Then add
    the variables from sections 1 to 5 and 9, scoped as follows:
@@ -215,9 +233,12 @@ message that should go out throws and is reported to Sentry; its body is never l
    | `DATABASE_URL`, `DIRECT_URL`, `NEXT_PUBLIC_SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` | dev project while practising; the production project at launch | dev project, always |
    | `BETTER_AUTH_SECRET` | its own value | a different value |
    | `CRON_SECRET` | set, to run the jobs | leave unset |
-   | `EMAIL_ALLOWLIST` | leave unset | your own addresses |
+   | `EMAIL_DELIVERY_MODE` | `allowlist` while practising; unset at launch | unset, or `log` (section 4) |
+   | `EMAIL_ALLOWLIST` | your test addresses while practising; unset at launch | your own addresses |
    | `RAZORPAY_*` | test keys until launch | test keys only |
    | everything else | set | set |
+
+   A preview without `DATABASE_URL`, `DIRECT_URL` and `BETTER_AUTH_SECRET` fails to build (untested).
 
 4. Settings → Deployment Protection: keep Vercel Authentication on for previews. Reviewers need
    access to the team or a shareable link.
@@ -247,7 +268,7 @@ shows 200 in the Vercel logs.
 
 1. Move the team to Pro and change the sweep to `*/10 * * * *`.
 2. Create the production Supabase project (section 1), fill it with the workflow (section 13), and
-   point Production at it.
+   point Production at it. Remove `EMAIL_DELIVERY_MODE` and `EMAIL_ALLOWLIST` from Production.
 3. Add the custom domain, set `NEXT_PUBLIC_APP_URL` to it and redeploy. The value is fixed at
    build time.
 4. Update the addresses registered elsewhere: the Razorpay webhook URL and the Google redirect
@@ -262,8 +283,9 @@ shows 200 in the Vercel logs.
 upload source maps: `SENTRY_ORG`, `SENTRY_PROJECT` (the slugs) and `SENTRY_AUTH_TOKEN` (secret). If
 one of the three is missing the build still succeeds, without source maps. Reporting is on only on a Vercel production or preview deployment
 (`src/lib/sentry-env.ts`). Both scheduled
-jobs report to Sentry cron monitors, `daily-maintenance` and `money-sweep`; the free plan
-includes one, so enable the second in Sentry or the sweep's check-ins are dropped. When the sweep
+jobs report to Sentry cron monitors, `daily-maintenance` and `money-sweep`. Sentry includes
+[one monitor](https://docs.sentry.io/pricing/quotas/manage-cron-monitors/) and more need a
+pay-as-you-go budget, so on the free plan expect one job to go unmonitored (untested). When the sweep
 moves to every 10 minutes, change `src/lib/observability/cron-monitor.ts` with `vercel.ts`.
 
 ## 10. First run
@@ -336,6 +358,10 @@ Check these before the repository becomes public, and again after any transfer o
 - Settings → Actions → General → Workflow permissions: read-only.
 - Settings → Advanced Security: private vulnerability reporting on, which is the button that
   [`SECURITY.md`](../../SECURITY.md) sends people to; secret scanning and push protection on.
+- Settings → Rules → Rulesets → New branch ruleset: enforcement **Active**, target `dev` and `prod`.
+  Tick **Restrict deletions**, **Block force pushes**, **Require a pull request before merging** and
+  **Require status checks to pass** with `verify`, `integration`, `secret-scan`, `schema-freeze` and
+  `browser` (untested).
 - Actions in `.github/workflows/` are pinned to a full commit SHA with the version in a comment.
   Keep it so when updating one.
 
@@ -384,6 +410,8 @@ Do this for practice now, with the first value of each pair, and again for produ
    - Once the Vercel project exists: in Vercel, Settings → Git → **Deploy Hooks**, create one for the same
      branch. Add its address here as the environment secret `VERCEL_DEPLOY_HOOK_URL`. It works like a
      password. Until then, redeploy in Vercel by hand after a run.
+     The hook builds one branch. While `prod` uses the practice database, the `dev` hook does not
+     rebuild `prod`: approve the run before releasing, or redeploy `prod` by hand afterwards.
 4. Never add `DIRECT_URL` under Settings → Secrets and variables → Actions → **Repository secrets**.
    GitHub would hand it to an environment that lacks its own. The run checks for this and refuses.
 5. Last, because it switches the workflow on: Settings → Secrets and variables → Actions →
