@@ -8,7 +8,8 @@ rules; a change here needs one that fails without it.
    is zero and holds no project: it has no payment, ledger entry or invoice. A paid order comes from
    the `Payment` row matched by provider order reference, never from a caller's id, and the paid
    amount must equal `Payment.amountMinor` and `Order.totalMinor`. A capture for an order with something that staff took
-   off sale (`offSaleItemWhere`) is held for a refund instead (`holdForRefund`).
+   off sale (`offSaleItemWhere`), or that the buyer already has (`owningOrderId` in `ownership.ts`, the same rule that the
+   checkout refuses by), is held for a refund instead (`holdForRefund`).
 2. Every status change is `updateMany({ where: { id, status: EXPECTED } })` and requires
    `count === 1`: orders, order items, refunds, subscriptions.
 3. Webhook, browser and sweeper reach the same functions, so each must be safe to run twice.
@@ -69,7 +70,7 @@ rules; a change here needs one that fails without it.
 A transaction that takes several of these row locks takes them in this order, and rows of one kind
 in id order. Skipping some is fine; going back up is a deadlock.
 
-1. The buyer's user row (checkout only), then order, coupon, cohorts, cart (checkout and fulfilment).
+1. The buyer's user row (`lockBuyer`; checkout and fulfilment, always first), then order, coupon, cohorts, cart (checkout and fulfilment).
    A new order line then takes a key-share lock on its product and price.
 2. Licence, then program group, program enrolment and seat (`src/lib/enterprise/fanout.ts`).
 3. Mentor, then project run, then its reviews and assignments (`src/lib/learning/project-runs.ts`).
