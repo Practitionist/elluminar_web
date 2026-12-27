@@ -162,6 +162,16 @@ describe("sessions", () => {
     expect(store.user[0]).toMatchObject({ name: "Asha", email: "asha@example.test" });
   });
 
+  it("are not made for a blocked person, who reads at sign-in how to object", async () => {
+    await signedUp();
+    store.user[0]!.banned = true;
+    const response = await signIn();
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({ message: expect.stringContaining("complaints page") });
+    expect(await signIn(undefined, "wrong password").then((r) => r.status)).toBe(401);
+    expect(store.session).toHaveLength(0);
+  });
+
   it("go on once a block with an end date is over", async () => {
     await signedUp();
     const cookie = cookiesOf(await signIn());

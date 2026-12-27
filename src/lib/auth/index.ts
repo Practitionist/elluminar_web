@@ -318,6 +318,9 @@ export const auth = betterAuth({
       adminRoles: ["ADMIN"],
       // Role names are the PlatformRole enum values, so the permission table must be too.
       roles: platformRoles,
+      // DRAFT, waiting for the owner. Shown at sign-in, to whoever has the right password.
+      bannedUserMessage:
+        "This account is blocked. The email we sent to its address says why. If you don't agree, write to us on the complaints page.",
     }),
     twoFactor({
       issuer: "elluminar",
