@@ -1,6 +1,7 @@
 import type { MetadataRoute } from "next";
 
 import { env } from "@/env";
+import { publishedArticles } from "@/lib/blog/articles";
 import { LISTED_WHERE } from "@/lib/catalog-visibility";
 import { db } from "@/lib/db";
 import { portfoliosInSearch } from "@/lib/portfolio/public-view";
@@ -37,11 +38,19 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     portfoliosInSearch(),
   ]);
 
+  const articles = publishedArticles();
+
   return [
     { url: base, priority: 1 },
     { url: `${base}/courses`, priority: 0.9 },
     { url: `${base}/projects`, priority: 0.9 },
     { url: `${base}/pricing`, priority: 0.8 },
+    ...(articles.length > 0 ? [{ url: `${base}/blog`, priority: 0.7 }] : []),
+    ...articles.map((a) => ({
+      url: `${base}/blog/${a.name}`,
+      lastModified: a.date,
+      priority: 0.6,
+    })),
     ...organizations.map((t) => ({
       url: `${base}/c/${t.slug}`,
       lastModified: t.updatedAt,
