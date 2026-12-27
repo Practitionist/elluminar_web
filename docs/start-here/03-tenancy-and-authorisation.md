@@ -55,7 +55,7 @@ security with no policies is enabled on every table only to close Supabase's Dat
 | Role | May |
 |---|---|
 | ORG_OWNER | Everything. Only an owner manages the team, invites an admin and changes billing details |
-| ORG_ADMIN | The rest: content, prices, coupons, earnings and instructors of a studio; contracts, people, programmes, reports and invoices of a buyer |
+| ORG_ADMIN | The rest: content, prices, coupons, earnings, instructors and answers to reviews of a studio; contracts, people, programmes, reports and invoices of a buyer |
 | ORG_INSTRUCTOR | Content, prices, live classes, students' questions and grading |
 | ORG_STUDENT | Nothing here. The learners of a company or college are members too, and must never grade a peer |
 
@@ -356,6 +356,22 @@ project, whether their name is shown, and how to object. A new order or an uncha
 
 The record stays in every case, so a name comes back if the reason ends. `tests/integration/content-names.test.ts` holds
 these cases.
+
+## Who may review a course or project
+
+People who took it, from a third of a course or the final marking of a project, and nobody close to it. The table of every
+way to have an item is in [ADR 0039](../decisions/0039-reviews-from-buyers.md).
+
+- **The proof is never sent.** `saveReview` (`src/actions/reviews.ts`) finds the enrollment or run for the signed-in person and
+  the product (`findProof` in `src/lib/reviews/standing.ts`), and the row's foreign keys hold person, product and proof together.
+- **`outsiderWhere` is asked twice**, when a review is saved and when reviews are shown: not our staff, never on the studio's
+  team, not a mentor of the item. So a review disappears by itself when its writer joins.
+- **Other people read reviews only through `src/lib/reviews/public.ts`**, which says what is shown: the short name with consent,
+  "Passed" only when ticked and true, a refund when there was one.
+- **The studio answers** with the right `reviews.answer`, once, on `/studio/[tenantSlug]/reviews`. **Staff** read what the filter
+  held and what was reported on `/admin/reviews`, and take down only for one of the listed reasons.
+
+`tests/integration/reviews.test.ts` holds these rules.
 
 ## Gaps closed after pull request old#93 (hardening follow-ups)
 

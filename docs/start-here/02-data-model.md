@@ -13,7 +13,7 @@ from the first real customer data; until then the baseline may still be correcte
 ([ADR 0014](../decisions/0014-single-file-schema-rewrite.md)). It is one file again since 27 December 2026
 ([ADR 0035](../decisions/0035-one-clean-start.md)).
 
-The schema has 108 models and 104 enums in one file. It is applied to a new, empty Supabase project;
+The schema has 112 models and 107 enums in one file. It is applied to a new, empty Supabase project;
 no data is carried over from the old database, which held seed data only.
 
 ## Conventions
@@ -89,7 +89,7 @@ erDiagram
 | Ledger | LedgerAccount, LedgerTransaction, LedgerEntry, Payout, PayoutItem |
 | Enterprise | Program, ProgramItem, ProgramGroup, License, LicenseScopeItem, PoolRedemption, LicenseSeat, ProgramEnrollment, ReportExport |
 | Credentials and portfolio | CertificateTemplate, Credential, PortfolioProfile |
-| Community | DiscussionThread, DiscussionPost, Chat, ChatMember, ChatMessage, ChatReport, ChatBlock, ChatAccount |
+| Community | DiscussionThread, DiscussionPost, Chat, ChatMember, ChatMessage, ChatReport, ChatBlock, ChatAccount, ProductInterest, ProductReview, ProductReviewVersion, ProductReviewReport |
 | Platform | MediaAsset, VideoAsset, WebhookEvent, Notification, NoticePreference, OutboxEmail, ContentDecision, ContentChange, Complaint, AuditLog, AuditLogChange, AuditRequestContext, NoticeVersion, ConsentRecord, FeatureFlag, PlatformSettings, MentorFeeRate |
 
 ## Identity, organizations and roles
@@ -333,6 +333,8 @@ Unique and partial-unique indexes on plain columns are declared in `prisma/schem
 | Nobody reviews their own project, a reviewer is the mentor of the assignment, and a marking whose appeal was accepted is replaced by a different reviewer | Triggers `mentor_assignments_guard`, `project_reviews_guard` (SQL) |
 | What a completed review was about never changes and belongs to its run; after an accepted appeal it is the same work | Composite foreign keys (schema), triggers `reviewed_submissions_guard`, `project_reviews_guard` (SQL) |
 | A completed step review or final marking names the hand-ins it looked at, when there were any | Trigger `project_reviews_need_evidence` (SQL) |
+| One review per person and product, with exactly one proof, which is an enrollment or run of the same person and the same product | Unique on `(userId, productId)` and two foreign keys through three ids (schema), `product_reviews_exactly_one_proof` (SQL) |
+| A review has 1 to 5 stars and 20 to 2,000 characters; a deleted one has no text, answer or name; one taken down has its reason, time and person; "Passed" is only about a project | `product_reviews_*` CHECKs (SQL) |
 | Nobody grades their own homework | CHECK `assignment_submissions_graded_by_someone_else` (SQL) |
 | An access grant or project run that names an order line belongs to the buyer of that order, and none of them changes its person | Triggers `enrollment_grants_order_line_of_learner`, `project_runs_order_line_of_learner`, `orders_buyer_immutable`, `order_items_order_immutable`, `enrollments_learner_immutable` (SQL) |
 | One appeal per final marking, only of a FAIL; a decided one never changes and none is deleted | Unique on `projectReviewId` (schema), `verdict_appeals_decision_complete`, triggers `verdict_appeals_*` (SQL) |
@@ -391,7 +393,8 @@ Unique and partial-unique indexes on plain columns are declared in `prisma/schem
 | An instructor of a course and the author of a project have, or had, a membership in its studio; a person is an instructor of a course once | Composite foreign keys to `memberships`, unique `(course_id, user_id)` (schema) |
 | A lesson belongs to a section of its own course, in its own organization | Composite foreign keys (schema) |
 | An outbox email is unique per kind, subject, time and recipient, and is only tried within 24 hours | Uniques on `outbox_emails` (schema), `outbox_emails_useful_within_a_day` (SQL) |
-| An outbox email goes to an account or to an invitation's address, never both | `outbox_emails_exactly_one_recipient` (SQL) |
+| An outbox email goes to an account, to an invitation's address or to somebody who waits for an item, and only to one of them | `outbox_emails_exactly_one_recipient` (SQL) |
+| One entry per account or address and item that somebody waits for, with "no cohort" counted as a value; an address is lower case, and only an address is asked to confirm | `product_interests_one_per_user_key`, `product_interests_one_per_email_key` (schema, recreated `NULLS NOT DISTINCT` in SQL), `product_interests_*` CHECKs (SQL) |
 | The Supabase Data API can read and write nothing | Row-level security on every table with no policies; `REVOKE` from `anon`, `authenticated` and `service_role`, including default privileges; function execution revoked from `PUBLIC`; every function pins `search_path` (SQL) |
 
 ## Dropped in the rewrite

@@ -221,6 +221,12 @@ session or a user to the local database; nothing else is written by hand.
 - **Notices and choices** (`notice-choices.test.ts`): a switched-off reminder is not sent, also when it already waits; a
   receipt and a result arrive whatever the switches say; the link in an email changes one kind of one person, and a changed
   signature does nothing; an erased person gets nothing, and a banned one only news of payments and complaints; the number of unread notices.
+- **Reviews** (`reviews.test.ts`): every way to have an item and what it allows; another person's proof refused by the database; the
+  same text with one and five stars treated the same; the average with the fifth review and not the fourth; names and "Passed" only
+  with a yes and when true; staff decide about what they saw; the studio answers once; the email comes once.
+- **"Notify me"** (`notify-me.test.ts`): one message although two jobs run at once; a typed address gets only the question, once a
+  day, and the same answer as any other; a no holds; another person's link or id confirms nothing; ten people for a free seat and
+  ten more a day later; what is deleted and when.
 - **Schema** (`schema.test.ts`): every `public` table has row-level security; one payment
   row per provider order.
 

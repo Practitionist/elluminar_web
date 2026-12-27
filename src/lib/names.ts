@@ -38,6 +38,14 @@ const LINK = new RegExp(
 
 const has = (pattern: RegExp, text: string) => text.search(pattern) !== -1;
 
+/** Text of several lines without characters that nobody can see, such as one that turns the direction of the line around. */
+export const withoutHidden = (text: string) =>
+  text
+    .replace(/\r\n?/g, "\n")
+    .split("\n")
+    .map((line) => line.replace(/\t/g, " ").replace(HIDDEN, ""))
+    .join("\n");
+
 /** Normal form for storing: composed characters, single spaces, no outer spaces. */
 function tidy(name: string): string {
   return name.normalize("NFC").replace(/\p{Zs}+/gu, " ").trim();

@@ -3,7 +3,13 @@ import "server-only";
 import type { ConsentDecision, ConsentPurpose } from "@/generated/prisma/enums";
 import type { Prisma } from "@/generated/prisma/client";
 import { assertConsentScope, isConsentGranted } from "@/lib/consent/current";
-import { CONTENT_NAME_NOTICE, MENTOR_NAME_NOTICE, PRIVACY_NOTICE, TERMS_NOTICE } from "@/lib/consent/notices";
+import {
+  CONTENT_NAME_NOTICE,
+  MENTOR_NAME_NOTICE,
+  PRIVACY_NOTICE,
+  REVIEW_NAME_NOTICE,
+  TERMS_NOTICE,
+} from "@/lib/consent/notices";
 import { db } from "@/lib/db";
 import { isUniqueViolationOn } from "@/lib/prisma-error";
 
@@ -135,7 +141,13 @@ const NAME_NOTICES = {
   MENTOR_NAME_PUBLIC: MENTOR_NAME_NOTICE,
   /** An instructor's or author's name on the pages of their courses and projects. */
   CONTENT_NAME_PUBLIC: CONTENT_NAME_NOTICE,
+  /** A person's short name on their reviews. */
+  REVIEW_NAME_PUBLIC: REVIEW_NAME_NOTICE,
 } as const;
+type NamePurpose = keyof typeof NAME_NOTICES;
+
+/** The words a person agrees to when they show their name, to pass to `answerNamePublic`. */
+export const nameNotice = (purpose: NamePurpose) => publishedNotice(purpose, NAME_NOTICES[purpose]);
 
 /**
  * A person turns their public name on or off. Asking for what it already is records nothing. Two answers at
@@ -144,24 +156,31 @@ const NAME_NOTICES = {
  */
 export async function setNamePublic(
   userId: string,
-  purpose: keyof typeof NAME_NOTICES,
+  purpose: NamePurpose,
   show: boolean,
 ): Promise<void> {
-  const notice = show ? await publishedNotice(purpose, NAME_NOTICES[purpose]) : null;
-  await db.$transaction(async (tx) => {
-    await tx.$queryRaw`SELECT "id" FROM "users" WHERE "id" = ${userId}::uuid FOR NO KEY UPDATE`;
-    const answers = await answersOf(tx, { userId, purpose });
-    if (isConsentGranted(answers) === show) return;
-    const latest = answers[0];
+  const notice = show ? await nameNotice(purpose) : null;
+  await db.$transaction((tx) => answerNamePublic(tx, userId, purpose, notice));
+}
+
+/** `setNamePublic` in the caller's transaction: a yes to this notice, or a no. */
+export async function answerNamePublic(
+  tx: Prisma.TransactionClient,
+  userId: string,
+  purpose: NamePurpose,
+  notice: { id: string } | null,
+): Promise<void> {
+  await tx.$queryRaw`SELECT "id" FROM "users" WHERE "id" = ${userId}::uuid FOR NO KEY UPDATE`;
+  const answers = await answersOf(tx, { userId, purpose });
+  if (isConsentGranted(answers) === (notice !== null)) return;
+  const latest = answers[0];
+  await recordConsent(tx, {
+    userId,
+    purpose,
     // A "no" follows a "yes", so there is an answer whose notice it withdraws.
-    const noticeVersionId = notice?.id ?? latest!.noticeVersionId;
-    await recordConsent(tx, {
-      userId,
-      purpose,
-      noticeVersionId,
-      decision: show ? "GRANTED" : "WITHDRAWN",
-      recordedAt: new Date(Math.max(Date.now(), latest ? latest.recordedAt.getTime() + 1 : 0)),
-    });
+    noticeVersionId: notice?.id ?? latest!.noticeVersionId,
+    decision: notice ? "GRANTED" : "WITHDRAWN",
+    recordedAt: new Date(Math.max(Date.now(), latest ? latest.recordedAt.getTime() + 1 : 0)),
   });
 }
 

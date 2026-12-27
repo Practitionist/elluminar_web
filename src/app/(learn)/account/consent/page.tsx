@@ -24,6 +24,7 @@ const PURPOSES: Record<ConsentPurpose, string> = {
   MENTOR_NAME_PUBLIC: "Your name on students' credentials",
   ORGANIZATION_ACCESS: "What a college or company can see",
   CONTENT_NAME_PUBLIC: "Your name on courses and projects",
+  REVIEW_NAME_PUBLIC: "Your short name on your reviews",
 };
 const DECISIONS: Record<ConsentDecision, string> = {
   GRANTED: "Agreed",
@@ -83,6 +84,17 @@ export default async function ConsentPage() {
             </div>
           ) : null}
           <ContentNameChoice shown={naming.shown} />
+        </AccountSection>
+      ) : null}
+      {isConsentGranted(records.filter((r) => r.purpose === "REVIEW_NAME_PUBLIC")) ? (
+        <AccountSection title="Your short name on your reviews">
+          <p className="text-sm text-muted-foreground">
+            At least one of your reviews shows it. Take the tick away on{" "}
+            <Link href="/learn/reviews" className="font-semibold text-primary hover:underline">
+              the review
+            </Link>
+            , and your name disappears from it.
+          </p>
         </AccountSection>
       ) : null}
       {recorded.length > 0 ? (

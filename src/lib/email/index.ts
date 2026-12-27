@@ -57,7 +57,8 @@ type RetrySafety = { key: string; timeoutMs: number };
  * (`./layout.ts`).
  *
  * It does not ask whether the person wants the message: the outbox does, right before it calls this, and every
- * email that can be switched off goes through the outbox.
+ * email that can be switched off goes through the outbox, except the question of "Notify me", which asks it itself
+ * (`src/lib/interests/mail.ts`).
  *
  * Throws when a message should go out and cannot (no key on a deploy, or
  * Resend refuses). Callers that send after a committed transaction catch and

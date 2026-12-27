@@ -10,6 +10,7 @@ import {
   Paperclip,
   PlayCircle,
   ScreenShare,
+  Star,
 } from "lucide-react";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
@@ -30,6 +31,7 @@ import { getDueDate } from "@/lib/learning/deadline";
 import { listStudentClasses } from "@/lib/learning/live-access";
 import { finalizeExpiredQuizAttempts } from "@/lib/learning/quiz-attempts";
 import { lessonFileLinks } from "@/lib/learning/lesson-files";
+import { reviewLinkLabel } from "@/lib/reviews/own";
 import { isStorageConfigured } from "@/lib/storage";
 import { cn } from "@/lib/utils";
 import { parseUuidParam } from "@/lib/route-params";
@@ -91,6 +93,7 @@ export default async function CoursePlayerPage({
     db.enrollmentGrant.count({ where: { enrollmentId: enrollment.id, ...freeGrantWhere } }),
     db.enrollmentGrant.count({ where: { enrollmentId: enrollment.id, ...liveGrantWhere() } }),
   ]);
+  const reviewLabel = await reviewLinkLabel(session.user.id, courseId);
   const canLeave = free > 0 && free === live;
   const progress = await db.lessonProgress.findMany({
     where: { enrollmentId: enrollment.id },
@@ -180,6 +183,15 @@ export default async function CoursePlayerPage({
               <MessageSquare className="size-3.5" />
               Discussions
             </Link>
+            {reviewLabel ? (
+              <Link
+                href={`/learn/reviews/${courseId}`}
+                className="mt-2 flex items-center gap-1.5 text-xs font-bold text-primary hover:underline"
+              >
+                <Star className="size-3.5" />
+                {reviewLabel}
+              </Link>
+            ) : null}
             {canLeave ? (
               <div className="mt-2 border-t border-border pt-2">
                 <LeaveCourseButton enrollmentId={enrollment.id} inCohort={enrollment.cohortId !== null} />
