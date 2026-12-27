@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import { nameProblem, organizationNameSchema, sanitizeName, titleForEmail } from "@/lib/names";
-import { createCreatorApplicationSchema, updateTenantSettingsSchema } from "@/lib/validation/tenant";
+import { applyAsOrganizationSchema } from "@/lib/validation/enterprise";
+import { updateTenantSettingsSchema } from "@/lib/validation/tenant";
 
 const REAL_NAMES = [
   "Aarav Sharma",
@@ -101,7 +102,7 @@ describe("organisation names", () => {
 
   it("are checked by the application and the settings form", () => {
     const bad = "Pay at https://evil.example";
-    expect(createCreatorApplicationSchema.safeParse({ name: bad, slug: "abc" }).success).toBe(false);
+    expect(applyAsOrganizationSchema.safeParse({ name: bad, slug: "abc", type: "STUDIO" }).success).toBe(false);
     expect(
       updateTenantSettingsSchema.safeParse({ displayName: bad, tenantSlug: "abc" }).success,
     ).toBe(false);

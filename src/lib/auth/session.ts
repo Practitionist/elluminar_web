@@ -139,7 +139,9 @@ export async function resolveTenantAccess(
   opts: TenantAccessOptions = {},
 ) {
   const tenant = await db.organization.findUnique({ where: { slug: tenantSlug } });
-  if (!tenant) return { ok: false as const, reason: "not-found" as TenantDenial, tenant: null };
+  if (!tenant) {
+    return { ok: false as const, reason: "not-found" as TenantDenial, tenant: null, membership: null };
+  }
   const membership = await db.membership.findUnique({
     where: {
       organizationId_userId: { organizationId: tenant.id, userId: session.user.id },
@@ -147,7 +149,7 @@ export async function resolveTenantAccess(
     },
   });
   const isPlatformAdmin = isAdminRole(session.user.role);
-  const deny = (reason: TenantDenial) => ({ ok: false as const, reason, tenant });
+  const deny = (reason: TenantDenial) => ({ ok: false as const, reason, tenant, membership });
 
   // Membership is checked first on purpose: a non-member must never learn
   // anything about this tenant, including which surface or state it is in.
@@ -185,9 +187,9 @@ export async function requireTenantMember(
     case "not-found":
       redirect("/studio");
     // A switched-off tenant has no home to fall back to; /studio would bounce
-    // a single-tenant owner straight back here.
+    // a single-tenant owner straight back here. Its owner reads there what it means.
     case "inactive":
-      redirect("/learn");
+      redirect(roleMay(access.membership?.role, "application.view") ? "/onboarding" : "/learn");
     // Wrong surface, missing role, or awaiting approval: back to the tenant's
     // own home rather than a hardcoded /studio, which would bounce an
     // under-privileged org member through a denied surface.

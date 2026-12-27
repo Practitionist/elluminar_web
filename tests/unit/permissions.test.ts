@@ -25,6 +25,7 @@ const EXPECTED: Record<Right, [side: string, roles: string, approval: boolean]> 
   "team.view": ["whole", "OA", false],
   "team.manage": ["whole", "O", false],
   "team.resend": ["whole", "O", true],
+  "application.view": ["whole", "O", false],
   "admins.invite": ["whole", "O", true],
   "portal.view": ["buy", "OA", false],
   "people.import": ["buy", "OA", true],
