@@ -48,3 +48,55 @@ export function projectGaps(project: {
   }
   return gaps;
 }
+
+type VersionContent = {
+  brief: string;
+  includedReviews: number;
+  steps: Array<{
+    title: string;
+    description: string;
+    deliverables: string[];
+    expectedWeek: number | null;
+    isReviewCheckpoint: boolean;
+  }>;
+  rubric: {
+    criteria: Array<{
+      name: string;
+      description: string | null;
+      weightBps: number;
+      levels: Array<{ label: string; description: string | null; scoreBps: number }>;
+    }>;
+  };
+};
+
+/** What a new version changes, in words for the staff who read it. */
+export function versionChanges(before: VersionContent, after: VersionContent): string[] {
+  const steps = (v: VersionContent) =>
+    v.steps.map((s) => [s.title, s.description, s.deliverables, s.expectedWeek, s.isReviewCheckpoint]);
+  const guide = (v: VersionContent) =>
+    v.rubric.criteria.map((c) => [
+      c.name,
+      c.description,
+      c.weightBps,
+      c.levels.map((l) => [l.label, l.description, l.scoreBps]),
+    ]);
+  const differ = (a: unknown, b: unknown) => JSON.stringify(a) !== JSON.stringify(b);
+  const changes: string[] = [];
+  if (before.includedReviews !== after.includedReviews) {
+    changes.push(`Mentor reviews: ${after.includedReviews} instead of ${before.includedReviews}`);
+  }
+  if (before.brief !== after.brief) changes.push("The brief");
+  if (differ(steps(before), steps(after))) {
+    const known = new Set(steps(before).map((s) => JSON.stringify(s)));
+    const touched = after.steps.filter((_, i) => !known.has(JSON.stringify(steps(after)[i])));
+    const kept = new Set(after.steps.map((s) => s.title));
+    const gone = before.steps.filter((s) => !kept.has(s.title));
+    if (touched.length > 0) {
+      changes.push(`Steps new or changed: ${touched.map((s) => s.title).join(", ")}`);
+    }
+    if (gone.length > 0) changes.push(`Steps removed: ${gone.map((s) => s.title).join(", ")}`);
+    if (touched.length === 0 && gone.length === 0) changes.push("The order or number of the steps");
+  }
+  if (differ(guide(before), guide(after))) changes.push("The marking guide");
+  return changes;
+}
