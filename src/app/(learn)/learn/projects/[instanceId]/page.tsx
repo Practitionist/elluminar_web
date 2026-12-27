@@ -34,6 +34,7 @@ import {
   isBeforeKickoff,
   isPastDue,
   isStartedRun,
+  isUnfinishedRun,
   OPEN_REVIEW_STATUSES,
   vacantSince,
   workNotOpenReason,
@@ -398,11 +399,13 @@ export default async function ProjectWorkspacePage({
             Mentor reviews used: {plan.used} of {plan.allowed}
           </p>
           <p className="text-muted-foreground mt-1">
-            {plan.leftForSteps > 0
-              ? `Left: ${plan.leftForSteps} for the steps your mentor reviews, and 1 for the final marking.`
-              : plan.left > 0
-                ? "The one that is left is your final marking."
-                : "None are left."}{" "}
+            {!isUnfinishedRun(instance.status)
+              ? ""
+              : plan.leftForSteps > 0
+                ? `Left: ${plan.leftForSteps} for the steps your mentor reviews, and 1 for the final marking. `
+                : plan.left > 0
+                  ? "The one that is left is your final marking. "
+                  : "None are left. "}
             Steps you check yourself don&apos;t use a review.
           </p>
           <details className="mt-3">
@@ -438,7 +441,7 @@ export default async function ProjectWorkspacePage({
                   <span className="text-base font-extrabold">
                     {i + 1}. {m.title}
                   </span>
-                  <span className="flex gap-2">
+                  <span className="flex flex-wrap gap-2">
                     <Pill tone={selfCheck ? "neutral" : "info"}>
                       {selfCheck ? "you check this" : "mentor reviews this"}
                     </Pill>

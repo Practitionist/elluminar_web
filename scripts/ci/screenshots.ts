@@ -88,6 +88,7 @@ const ADMIN = SEEDED("admin");
 const NEWCOMER = "newcomer@demo.test";
 const NEW_STAFF = "new-staff@demo.test";
 const INVITE_TOKEN = "screenshot-invitation-token";
+const COLLEGE_INVITE_TOKEN = "screenshot-college-invitation-token";
 
 async function prepareData() {
   // Throwaway rows the demo seed does not create. Ids and `updated_at` have no database default.
@@ -103,13 +104,18 @@ async function prepareData() {
      on conflict (email) do nothing`,
     [randomUUID(), NEW_STAFF],
   );
-  await db.query(
-    `insert into invitations (id, organization_id, email, role, token_hash, expires_at, inviter_id, updated_at)
-     select $1, o.id, $2, 'MEMBER', $3, now() + interval '3 days', u.id, now()
-     from organizations o, users u where o.slug = 'acme' and u.email = 'priya@acme.test'
-     on conflict do nothing`,
-    [randomUUID(), NEWCOMER, createHash("sha256").update(INVITE_TOKEN).digest("hex")],
-  );
+  for (const [slug, inviter, token] of [
+    ["acme", "priya@acme.test", INVITE_TOKEN],
+    ["nalanda", "registrar@nalanda.test", COLLEGE_INVITE_TOKEN],
+  ]) {
+    await db.query(
+      `insert into invitations (id, organization_id, email, role, token_hash, expires_at, inviter_id, updated_at)
+       select $1, o.id, $2, 'MEMBER', $3, now() + interval '3 days', u.id, now()
+       from organizations o, users u where o.slug = $4 and u.email = $5
+       on conflict do nothing`,
+      [randomUUID(), NEWCOMER, createHash("sha256").update(token).digest("hex"), slug, inviter],
+    );
+  }
   // A contract that waits for its payment, with its proforma. Everything in it is invented.
   const contractId = randomUUID();
   await db.query(
@@ -195,6 +201,18 @@ async function buildTargets() {
     path: `/accept-invitation/${INVITE_TOKEN}`,
     email: NEWCOMER,
   });
+  add({
+    area: "marketing",
+    name: "accept-invitation-college",
+    route: "/accept-invitation/[id]",
+    path: `/accept-invitation/${COLLEGE_INVITE_TOKEN}`,
+    email: NEWCOMER,
+    mobile: true,
+  });
+  // The demo seed's passed project.
+  const PROJECT_CODE = "PRJ2-DEMA-7KXW";
+  pub("verify-project", "/verify/[code]", `/verify/${PROJECT_CODE}`, true);
+  pub("certificate-project", "/verify/[code]/certificate", `/verify/${PROJECT_CODE}/certificate`);
   add({ area: "marketing", name: "onboarding", route: "/onboarding", path: "/onboarding", email: NEWCOMER });
 
   // ── Learner ────────────────────────────────────────────────────────
@@ -207,7 +225,9 @@ async function buildTargets() {
       "live class",
       `select u.email, s.id from live_sessions s
        join enrollments e on e.cohort_id = s.cohort_id join users u on u.id = e.user_id
-       where s.status = 'SCHEDULED' order by s.scheduled_start_at limit 1`,
+       -- A class that is open now would send the browser on to the meeting.
+       where s.status = 'SCHEDULED' and s.scheduled_start_at > now() + interval '1 hour'
+       order by s.scheduled_start_at limit 1`,
     ),
     { area: "learner", name: "join-class", route: "/join/[id]", mobile: true },
     (r) => `/join/${r.id}`,
@@ -226,7 +246,7 @@ async function buildTargets() {
   learn("account-email", "/account/email");
   learn("account-devices", "/account/devices");
   learn("account-consent", "/account/consent");
-  add({ area: "learner", name: "cart", route: "/cart", path: "/cart", email: LEARNER });
+  add({ area: "learner", name: "cart", route: "/cart", path: "/cart", email: LEARNER, mobile: true });
 
   const prefer = `(u.email = '${LEARNER}') desc, u.email`;
   const enrolled = `exists (select 1 from enrollment_grants g where g.enrollment_id = e.id and g.revoked_at is null)`;
@@ -294,11 +314,33 @@ async function buildTargets() {
     await one(
       "kickoff",
       `select u.email, i.id from project_instances i join users u on u.id = i.user_id
-       order by (i.mentor_kickoff_at > now()) desc nulls last, ${prefer} limit 1`,
+       -- One that can be joined now would send the browser on to the meeting.
+       order by (i.mentor_kickoff_at > now() + interval '1 day') desc nulls last, ${prefer} limit 1`,
     ),
     { area: "learner", name: "join-kickoff", route: "/join/kickoff/[id]", mobile: true },
     (r) => `/join/kickoff/${r.id}`,
   );
+
+  /** The one project of a student of the demo seed (prisma/seeds/screen-states.ts). */
+  const runOf = (email: string) =>
+    one(
+      `project of ${email}`,
+      `select u.email, i.id from project_instances i join users u on u.id = i.user_id where u.email = $1`,
+      [email],
+    );
+  for (const [name, local, mobile] of [
+    ["project-kickoff-now", "kickoff-now", true],
+    ["project-in-review", "review-waiting", false],
+    ["project-overdue", "overdue", false],
+    ["project-passed", "learner1", true],
+    ["project-failed-appeal", "appeal", false],
+  ] as const) {
+    addDynamic(
+      await runOf(SEEDED(local)),
+      { area: "learner", name, route: "/learn/projects/[instanceId]", mobile },
+      (r) => `/learn/projects/${r.id}`,
+    );
+  }
 
   addDynamic(
     await one(
@@ -426,6 +468,18 @@ async function buildTargets() {
     { area: "mentor", name: "instance", route: "/mentor/instances/[instanceId]" },
     (r) => `/mentor/instances/${r.id}`,
   );
+
+  for (const [name, local] of [
+    ["instance-kickoff-now", "kickoff-now"],
+    ["instance-review", "review-waiting"],
+  ]) {
+    const run = await runOf(SEEDED(local));
+    addDynamic(
+      run && { ...run, email: SEEDED("mentor1") },
+      { area: "mentor", name, route: "/mentor/instances/[instanceId]" },
+      (r) => `/mentor/instances/${r.id}`,
+    );
+  }
 
   // ── Admin ──────────────────────────────────────────────────────────
   for (const page of ["", "tenants", "mentors", "moderation", "orders", "refunds", "disputes", "payouts", "coupons", "licenses", "company", "flags", "projects"]) {
