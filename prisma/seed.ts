@@ -12,10 +12,10 @@ import {
   ensureEnrollment,
   ensureMember,
   ensureOrg,
+  ensurePublishedVersion,
   ensureUser,
   INR,
   paise,
-  runTermsOf,
   SEED_EMAIL_DOMAIN,
 } from "./seeds/helpers";
 
@@ -509,45 +509,42 @@ async function seedDemoContent() {
       tier: "CAPSTONE",
       summary:
         "Build a Google-Docs-style collaborative editor with CRDT sync, presence, and offline support.",
-      brief:
-        "Ambiguous, production-scale brief: requirements are deliberately incomplete. Ask, decide, and justify.",
       techStack: ["typescript", "websockets", "crdt", "postgres"],
       categoryId: category.id,
       durationWeeksMin: 4,
       durationWeeksMax: 8,
       mentorMinutesBudget: 240,
-      status: "PUBLISHED",
-      approvedReviews: 2,
-      rubricId: rubric.id,
       defenseRequired: true,
-      publishedAt: new Date(),
-      steps: {
-        create: [
-          {
-            title: "Architecture & sync design",
-            description: "Document your CRDT/OT choice and data flow",
-            position: 0,
-            expectedWeek: 1,
-            deliverables: ["Design doc", "Sequence diagram"],
-          },
-          {
-            title: "Core editing + sync",
-            description: "Two clients converge under concurrent edits",
-            position: 1,
-            expectedWeek: 3,
-            isReviewCheckpoint: true,
-            deliverables: ["Working two-client demo"],
-          },
-          {
-            title: "Presence, offline & hardening",
-            description: "Presence cursors, offline queue, conflict tests",
-            position: 2,
-            expectedWeek: 5,
-            deliverables: ["Conflict test suite", "Offline demo"],
-          },
-        ],
-      },
     },
+  });
+  await ensurePublishedVersion(db, project, {
+    brief:
+      "Ambiguous, production-scale brief: requirements are deliberately incomplete. Ask, decide, and justify.",
+    rubricId: rubric.id,
+    steps: [
+      {
+        title: "Architecture & sync design",
+        description: "Document your CRDT/OT choice and data flow",
+        position: 0,
+        expectedWeek: 1,
+        deliverables: ["Design doc", "Sequence diagram"],
+      },
+      {
+        title: "Core editing + sync",
+        description: "Two clients converge under concurrent edits",
+        position: 1,
+        expectedWeek: 3,
+        isReviewCheckpoint: true,
+        deliverables: ["Working two-client demo"],
+      },
+      {
+        title: "Presence, offline & hardening",
+        description: "Presence cursors, offline queue, conflict tests",
+        position: 2,
+        expectedWeek: 5,
+        deliverables: ["Conflict test suite", "Offline demo"],
+      },
+    ],
   });
   if (
     !(await db.price.findFirst({ where: { projectId: project.id, currency: INR, region: null } }))
@@ -585,38 +582,35 @@ async function seedDemoContent() {
       slug: "rate-limited-api",
       tier: "SPRINT",
       summary: "Build a small public API that stays up when one client sends far too many requests.",
-      brief:
-        "Design the endpoints, choose a rate-limiting approach and show with a load test that one noisy client cannot slow the others down.",
       techStack: ["typescript", "postgres", "redis"],
       categoryId: category.id,
       durationWeeksMin: 1,
       durationWeeksMax: 2,
       mentorMinutesBudget: 60,
-      status: "PUBLISHED",
-      approvedReviews: 2,
-      rubricId: rubric.id,
       defenseRequired: false,
-      publishedAt: new Date(),
-      steps: {
-        create: [
-          {
-            title: "API and limits",
-            description: "Endpoints, storage and the rate limiter working together",
-            position: 0,
-            expectedWeek: 1,
-            isReviewCheckpoint: true,
-            deliverables: ["Working API"],
-          },
-          {
-            title: "Load test and write-up",
-            description: "Results under load and the trade-offs you made",
-            position: 1,
-            expectedWeek: 2,
-            deliverables: ["Load test report"],
-          },
-        ],
-      },
     },
+  });
+  await ensurePublishedVersion(db, sprint, {
+    brief:
+      "Design the endpoints, choose a rate-limiting approach and show with a load test that one noisy client cannot slow the others down.",
+    rubricId: rubric.id,
+    steps: [
+      {
+        title: "API and limits",
+        description: "Endpoints, storage and the rate limiter working together",
+        position: 0,
+        expectedWeek: 1,
+        isReviewCheckpoint: true,
+        deliverables: ["Working API"],
+      },
+      {
+        title: "Load test and write-up",
+        description: "Results under load and the trade-offs you made",
+        position: 1,
+        expectedWeek: 2,
+        deliverables: ["Load test report"],
+      },
+    ],
   });
   if (
     !(await db.price.findFirst({ where: { projectId: sprint.id, currency: INR, region: null } }))
@@ -1030,7 +1024,8 @@ async function seedEnterpriseDemo() {
           const project = await db.project.findUniqueOrThrow({ where: { id: item.projectId } });
           await db.projectRun.create({
             data: {
-              ...runTermsOf(project),
+              // The program's project was put on sale above.
+              projectVersionId: project.publishedVersionId!,
               sellerOrganizationId: demo.id,
               projectId: item.projectId,
               userId: student.id,
@@ -1124,7 +1119,7 @@ async function seedEnterpriseDemo() {
   ) {
     const projectRun = await db.projectRun.create({
       data: {
-        ...runTermsOf(sprint),
+        projectVersionId: sprint.publishedVersionId!,
         sellerOrganizationId: demo.id,
         projectId: sprint.id,
         userId: acmeUsers.m2.id,
