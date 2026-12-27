@@ -46,8 +46,12 @@ beforeEach(() => {
 });
 
 /** A bought project in progress: kicked off ten days ago, due in four, with one step for the mentor. */
-async function running(run: Partial<Prisma.ProjectRunUncheckedCreateInput> = {}) {
+async function running(
+  run: Partial<Prisma.ProjectRunUncheckedCreateInput> = {},
+  moreSteps: Array<{ title: string; isReviewCheckpoint: boolean }> = [],
+) {
   const ctx = await boughtProject({
+    version: { moreSteps },
     run: {
       status: "IN_PROGRESS",
       startedAt: inDays(-12),
@@ -114,9 +118,9 @@ async function review(ctx: Run, decision: "APPROVED" | "CHANGES_REQUESTED", ment
     summary: "Read it end to end against the guide.",
   });
 }
-const fail = async (ctx: Run) => {
+const fail = async (ctx: Run, shown?: string[]) => {
   const scores = await scoreAll(ctx.id, 30);
-  const stepSubmissionIds = await workShown(ctx.id);
+  const stepSubmissionIds = shown ?? (await workShown(ctx.id));
   actAs(ctx.mentor);
   return finalizeProjectRun({
     projectRunId: ctx.id,
@@ -353,6 +357,73 @@ describe("the final marking", () => {
     expect((await fail(own))?.serverError).toBeUndefined();
     expect(await reload(own)).toMatchObject({ status: "FAILED", finalMarkingDueAt: null });
     expect(await daysMoved(own)).toBe(2);
+  });
+
+  const withSelfCheck = () => running({}, [{ title: "Own", isReviewCheckpoint: false }]);
+  const tick = (ctx: Run) => {
+    actAs(ctx.learner);
+    return submitStep({ projectRunId: ctx.id, projectStepId: ctx.version.steps[1]!.id });
+  };
+  const READY = "Ready for the final marking";
+
+  it("never waits for a step the student checks alone", async () => {
+    const ctx = await withSelfCheck();
+    await waitingFor(ctx, 1);
+    await review(ctx, "APPROVED");
+    expect((await reload(ctx)).finalMarkingDueAt).toEqual(reviewDueAt(new Date()));
+    // The student owes nothing now, so the one extension is not spent on it.
+    expect((await extend(ctx))?.serverError).toContain("everything your mentor marks");
+
+    // Ticking it off while the mentor is late neither restarts the date nor takes days away.
+    const late = reviewDueAt(inDays(-5));
+    await db.projectRun.update({ where: { id: ctx.id }, data: { finalMarkingDueAt: late } });
+    const shown = await workShown(ctx.id);
+    expect((await tick(ctx))?.serverError).toBeUndefined();
+    expect((await reload(ctx)).finalMarkingDueAt).toEqual(late);
+    expect(await told(ctx.mentor.id, READY)).toBe(0);
+    expect(await daysMoved(ctx)).toBe(0);
+
+    // Nor does it hold up a marking that is being written.
+    expect((await fail(ctx, shown))?.serverError).toBeUndefined();
+    expect(await reload(ctx)).toMatchObject({ status: "FAILED", finalMarkingDueAt: null });
+    expect(await daysMoved(ctx)).toBe(2);
+  });
+
+  it("can be a FAIL with a self-check left, also before the due date", async () => {
+    const ctx = await withSelfCheck();
+    expect((await tick(ctx))?.serverError).toBeUndefined();
+    expect((await reload(ctx)).finalMarkingDueAt).toBeNull();
+    expect((await fail(ctx))?.serverError).toContain("not finished yet: M1");
+
+    const other = await withSelfCheck();
+    await waitingFor(other, 1);
+    await review(other, "APPROVED");
+    expect((await fail(other))?.serverError).toBeUndefined();
+  });
+
+  it("starts again after a FAIL once the reviewed work is handed in again", async () => {
+    const ctx = await withSelfCheck();
+    await waitingFor(ctx, 1);
+    await review(ctx, "APPROVED");
+    expect((await fail(ctx))?.serverError).toBeUndefined();
+    actAs(ctx.admin);
+    const opened = await grantReviewRound({ projectRunId: ctx.id, extraReviews: 0, reopen: true });
+    expect(opened?.serverError).toBeUndefined();
+    expect((await tick(ctx))?.serverError).toBeUndefined();
+    expect((await reload(ctx)).finalMarkingDueAt).toBeNull();
+
+    expect((await submit(ctx))?.data?.inReview).toBe(false);
+    expect((await reload(ctx)).finalMarkingDueAt).toEqual(reviewDueAt(new Date()));
+    await submit(ctx);
+    expect(await told(ctx.mentor.id, READY)).toBe(1);
+  });
+
+  it("is owed by a new mentor also when only a self-check is left", async () => {
+    const ctx = await withSelfCheck();
+    await waitingFor(ctx, 1);
+    await review(ctx, "APPROVED");
+    await replace(ctx);
+    expect((await reload(ctx)).finalMarkingDueAt).toEqual(reviewDueAt(new Date()));
   });
 
   it("passes to a new mentor with 3 fresh days", async () => {

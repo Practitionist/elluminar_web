@@ -171,7 +171,8 @@ export const isPastDue = (dueAt: Date | null, now: Date): boolean =>
 
 /**
  * Why a FAIL cannot be given yet, or null. The final marking comes after the student has fixed the work,
- * so it waits until every step is done (`isStepDone`) or the due date has passed.
+ * so it waits until every step they mark is done (`stepsToMark`) or the due date has passed. A step the
+ * student checks alone is never waited for.
  * No review may be open: its step is not finished because of the mentor.
  */
 export function failNotAllowedReason(
@@ -179,7 +180,7 @@ export function failNotAllowedReason(
   now: Date,
 ): string | null {
   if (run.stepsLeft.length === 0 || isPastDue(run.dueAt, now)) return null;
-  return `These steps are not finished yet: ${run.stepsLeft.join(", ")}. You can record a FAIL once every step is done${run.dueAt ? `, or after the due date, ${formatIstDate(run.dueAt)}` : ""}.`;
+  return `These steps are not finished yet: ${run.stepsLeft.join(", ")}. You can record a FAIL once every step you review is done${run.dueAt ? `, or after the due date, ${formatIstDate(run.dueAt)}` : ""}.`;
 }
 
 /**

@@ -222,7 +222,7 @@ changes the weights and includes 3 reviews: version 2. Meera still has version 1
 - A final marking has a score for every criterion of the run's own guide; one left out is missing, never
   zero. `overallScoreBps` in `src/lib/learning/marking.ts` computes the result from the weights.
 - A review is due 3 days after the hand-in (`ProjectReview.dueAt`), and the final marking 3 days after the last
-  step was done (`ProjectRun.finalMarkingDueAt`, because its row is written only when it is given). Both are
+  step a mentor reviews was done (`ProjectRun.finalMarkingDueAt`, because its row is written only when it is given). Both are
   null while the run has no mentor.
 - `ProjectRun.dueAt` moves for the student's one extension, for time staff add and for days the student had to
   wait. Each time is a `ProjectDayCredit` with its reason, its days and whose click it was, and that table alone decides

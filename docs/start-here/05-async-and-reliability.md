@@ -192,7 +192,7 @@ window is open. What is still waiting at 9 am expires unsent; the notice in the 
 | Student | 7 days before the due date | Yes | No |
 | Student | The day before | Yes | Yes |
 | Student | The day after, with work still missing | Yes | Yes |
-| Mentor | Work is handed in, or every step is done | Yes, at once | No |
+| Mentor | Work is handed in, or everything the mentor reviews is done | Yes, at once | No |
 | Mentor | The day before a review is due (2 days after the hand-in) | Yes | Yes |
 | Staff | Daily, while a review or a project is late | One notice for all | No |
 

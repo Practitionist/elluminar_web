@@ -43,7 +43,12 @@ import {
 } from "@/lib/learning/project-runs";
 import { paymentEnded, paymentSelect } from "@/lib/learning/reopen";
 import { GUIDE_CRITERIA } from "@/lib/learning/project-versions";
-import { attemptsAllowed, isStepDone, loadRunProgress } from "@/lib/learning/review-rounds";
+import {
+  attemptsAllowed,
+  isStepDone,
+  loadRunProgress,
+  readyForFinalMarking,
+} from "@/lib/learning/review-rounds";
 import { formatMoney } from "@/lib/money";
 import { isStorageConfigured } from "@/lib/storage";
 import { parseUuidParam } from "@/lib/route-params";
@@ -178,7 +183,9 @@ export default async function ProjectWorkspacePage({
       : null;
   const missingSteps = neverHandedIn(steps);
   const credential = run.credentials.find((c) => !c.revokedAt) ?? run.credentials[0];
-  const allDone = steps.length > 0 && steps.every(isStepDone);
+  // The final marking does not wait for steps the student checks alone.
+  const allDone = readyForFinalMarking(steps);
+  const selfChecksLeft = steps.some((s) => !s.isReviewCheckpoint && !isStepDone(s));
   const statusHint =
     since && run.status === "IN_REVIEW"
       ? "Your latest submission is waiting for a new mentor."
@@ -188,7 +195,7 @@ export default async function ProjectWorkspacePage({
           : run.status === "PASSED" && !credential
             ? "You passed. Your credential is being prepared and will appear here within a day."
             : allDone && run.status === "IN_PROGRESS"
-              ? "Every step is done. Your mentor gives the final marking next."
+              ? `Your mentor has everything they mark and gives the final marking next.${selfChecksLeft ? " It doesn't wait for the steps you check yourself, so finish those now if you want your mentor to see them." : ""}`
               : STATUS_HINT[run.status]));
   const refundOpen = paidItem ? await hasOpenRefund(db, paidItem.id) : false;
   const daysBack = countDays(await daysGivenBack(db, run.id));
@@ -403,7 +410,8 @@ export default async function ProjectWorkspacePage({
                 : plan.left > 0
                   ? "The one that is left is your final marking. "
                   : "None are left. "}
-            Steps you check yourself don&apos;t use a review.
+            Steps you check yourself don&apos;t use a review, and the final marking doesn&apos;t
+            wait for them.
           </p>
           <details className="mt-3">
             <summary className="cursor-pointer font-semibold">The brief</summary>

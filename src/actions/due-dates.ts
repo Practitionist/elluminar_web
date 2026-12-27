@@ -29,7 +29,7 @@ import {
   vacantSince,
   workNotOpenReason,
 } from "@/lib/learning/project-runs";
-import { isStepDone, loadRunSteps } from "@/lib/learning/review-rounds";
+import { loadRunSteps, readyForFinalMarking } from "@/lib/learning/review-rounds";
 import { ActionError, adminActionClient, ownerActionClient } from "@/lib/safe-action";
 
 const CHANGED = "The project changed meanwhile. Reload and retry.";
@@ -86,7 +86,7 @@ export const extendDueDate = ownerActionClient
           vacant: vacantSince(run) !== null,
           refundOpen: await hasOpenRefund(tx, run.orderItemId),
           markedAgain: (await appealBeingMarked(tx, run.id)) !== null,
-          allDone: steps.every(isStepDone),
+          allDone: readyForFinalMarking(steps),
         },
         now,
       );

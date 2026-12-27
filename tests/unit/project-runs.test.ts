@@ -160,7 +160,7 @@ describe("when work can be handed in and judged", () => {
     expect(workNotOpenReason(run({ mentorKickoffAt: null }), NOW)).toContain("isn't scheduled");
   });
 
-  it("a FAIL needs every step done, or a due date that passed", () => {
+  it("a FAIL needs every step the mentor marks done, or a due date that passed", () => {
     const stepsLeft = ["Load test"];
     expect(failNotAllowedReason({ dueAt: kickoff, stepsLeft }, before)).toMatch(
       /Load test.*12 Jan 2027/,

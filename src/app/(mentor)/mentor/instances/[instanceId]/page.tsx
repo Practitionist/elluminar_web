@@ -17,7 +17,7 @@ import { kickoffMoveBlocker } from "@/lib/learning/kickoff";
 import { KICKOFF_WAIT_MINUTES, kickoffState } from "@/lib/learning/kickoff-call";
 import { isStartedRun, workNotOpenReason } from "@/lib/learning/project-runs";
 import { GUIDE_CRITERIA } from "@/lib/learning/project-versions";
-import { isStepDone, loadRunProgress } from "@/lib/learning/review-rounds";
+import { isStepDone, loadRunProgress, stepsToMark } from "@/lib/learning/review-rounds";
 import { KICKOFF_OUTCOMES } from "@/lib/validation/mentor";
 import { getSignedReadUrl, isStorageConfigured } from "@/lib/storage";
 import { parseUuidParam } from "@/lib/route-params";
@@ -94,7 +94,9 @@ export default async function MentorRunPage({
     levels: c.levels.map((l) => ({ id: l.id, label: l.label, scoreBps: l.scoreBps })),
   }));
   const appeal = await appealBeingMarked(db, run.id);
-  const stepsLeft = steps.filter((s) => !isStepDone(s)).map((s) => s.title);
+  const unfinished = steps.filter((s) => !isStepDone(s));
+  const stepsLeft = stepsToMark(steps).filter((s) => !isStepDone(s)).map((s) => s.title);
+  const selfChecksLeft = unfinished.map((s) => s.title).filter((title) => !stepsLeft.includes(title));
 
   const storageReady = isStorageConfigured();
   // Signed URLs must be resolved before render — JSX callbacks can't await.
@@ -323,19 +325,25 @@ export default async function MentorRunPage({
               <p className="text-sm">
                 The student appealed an earlier marking. Mark the work as it is, from the start: you
                 don&apos;t see the first scores. The student can&apos;t change the work now
-                {stepsLeft.length > 0
-                  ? `, and these steps were never finished: ${stepsLeft.join(", ")}`
+                {unfinished.length > 0
+                  ? `, and these steps were never finished: ${unfinished.map((s) => s.title).join(", ")}`
                   : ""}
                 .
               </p>
             ) : stepsLeft.length > 0 ? (
               <p className="text-sm">
                 Not finished yet: {stepsLeft.join(", ")}. A PASS needs every step you review approved
-                or handed in for the final marking. A FAIL needs every step finished, or a due date
-                that has passed. Neither can be given while a review is waiting.
+                or handed in for the final marking. A FAIL needs the same, or a due date that has
+                passed. Neither can be given while a review is waiting, and neither waits for the
+                steps the student checks alone.
               </p>
             ) : (
-              <p className="text-sm">Every step is done, so you can give the final marking.</p>
+              <p className="text-sm">
+                Everything you review is handed in, so you can give the final marking.
+                {selfChecksLeft.length > 0
+                  ? ` The student has not ticked off: ${selfChecksLeft.join(", ")}. The marking doesn't wait for these.`
+                  : ""}
+              </p>
             )}
             {notOpen ? (
               <p className="text-sm text-muted-foreground">{notOpen}</p>

@@ -33,6 +33,8 @@ import {
   isStepDone,
   loadRunProgress,
   loadRunSteps,
+  readyForFinalMarking,
+  stepsToMark,
   type RunStep,
 } from "@/lib/learning/review-rounds";
 import { currentVerdictWhere } from "@/lib/learning/verdict";
@@ -168,12 +170,14 @@ export const submitStep = authActionClient
         where: { projectRunId: projectRun.id, unassignedAt: null, role: "PRIMARY" },
         include: { mentorProfile: true },
       });
-      const allDone =
-        !forReview && steps.every((s) => s.id === projectStep.id || isStepDone(s));
+      const handedIn = { id: projectStep.id, status: forReview ? "IN_REVIEW" : "SUBMITTED" } as const;
+      const ready = readyForFinalMarking(
+        steps.map((s) => (s.id === projectStep.id ? { ...s, latest: handedIn } : s)),
+      );
       // Work handed in again does not give the mentor new days. A review that staff allowed after everything
-      // was done ends the wait for the final marking, and the days it was late are given back now.
+      // was handed in ends the wait for the final marking, and the days it was late are given back now.
       const finalMarkingDueAt =
-        allDone && assignment ? (run.finalMarkingDueAt ?? reviewDueAt(now)) : null;
+        ready && assignment ? (run.finalMarkingDueAt ?? reviewDueAt(now)) : null;
       const lateDays =
         run.finalMarkingDueAt && !finalMarkingDueAt
           ? await giveDaysBack(tx, run, { LATE_REVIEW: await lateNow(tx, run.id, now) }, {
@@ -217,15 +221,14 @@ export const submitStep = authActionClient
       });
 
       if (!forReview) {
-        // Nothing to review now. The mentor is told once, when the last open step is done.
-        const wasOpen = !isStepDone({ latest: steps.find((s) => s.id === projectStep.id)!.latest });
-        if (assignment && finalMarkingDueAt && wasOpen) {
+        // Nothing to review now. The mentor is told once, when the wait for the final marking begins.
+        if (assignment && finalMarkingDueAt && !run.finalMarkingDueAt) {
           await tx.notification.create({
             data: {
               userId: assignment.mentorProfile.userId,
               category: "MENTOR",
               title: "Ready for the final marking",
-              body: `Every step of “${projectRun.project.title}” is done. Please give the final marking by ${formatIstDate(finalMarkingDueAt)}.`,
+              body: `Everything you review in “${projectRun.project.title}” is handed in. Please give the final marking by ${formatIstDate(finalMarkingDueAt)}.`,
               actionUrl: `/mentor/instances/${projectRun.id}`,
             },
           });
@@ -480,8 +483,8 @@ export const reviewStepSubmission = authActionClient
         data: {
           status: parsedInput.decision === "APPROVED" ? "IN_PROGRESS" : "CHANGES_REQUESTED",
           dueAt: newDueAt,
-          // The last step was approved, so the final marking is next.
-          finalMarkingDueAt: steps.every(isStepDone) ? reviewDueAt(now) : null,
+          // The last step a mentor reviews was approved, so the final marking is next.
+          finalMarkingDueAt: readyForFinalMarking(steps) ? reviewDueAt(now) : null,
         },
       });
       if (moved.count !== 1) throw new ActionError("This project is already finalised.");
@@ -584,7 +587,7 @@ export const finalizeProjectRun = authActionClient
           z.object({ rubricCriterionId: z.uuid(), scoreBps: z.number().int().min(0).max(10_000) }),
         )
         .max(100),
-      /** The latest hand-in of each step, as the page showed them: only work the mentor saw is marked. */
+      /** The latest hand-in of each step a mentor reviews, as the page showed them: only work the mentor saw is marked. */
       stepSubmissionIds: z.array(z.uuid()).max(100),
       minutesSpent: reviewMinutesSchema,
     }),
@@ -659,15 +662,20 @@ export const finalizeProjectRun = authActionClient
         if (waiting > 0) {
           throw new ActionError("Finish the reviews that are still waiting before the final marking.");
         }
-        // Work handed in again for the final marking opens no review, so nothing else would show it.
+        // Work handed in again for the final marking opens no review, so nothing else would show it. A
+        // self-check ticked off meanwhile holds nothing up.
         const seen = new Set(parsedInput.stepSubmissionIds);
-        const unseen = steps.filter((s) => s.latest && !seen.has(s.latest.id)).map((s) => s.title);
+        const unseen = stepsToMark(steps)
+          .filter((s) => s.latest && !seen.has(s.latest.id))
+          .map((s) => s.title);
         if (unseen.length > 0) throw new ActionError(workNotSeen(unseen));
         if (decision === "PASS") {
           const blocked = await passBlocker(tx, projectRun, steps);
           if (blocked) throw new ActionError(blocked);
         } else {
-          const stepsLeft = steps.filter((s) => !isStepDone(s)).map((s) => s.title);
+          const stepsLeft = stepsToMark(steps)
+            .filter((s) => !isStepDone(s))
+            .map((s) => s.title);
           // An appeal is about work that was already failed, and the student cannot change it meanwhile.
           const tooEarly = appeal ? null : failNotAllowedReason({ dueAt, stepsLeft }, now);
           if (tooEarly) throw new ActionError(tooEarly);
