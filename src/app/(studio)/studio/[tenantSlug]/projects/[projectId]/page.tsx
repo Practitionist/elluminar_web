@@ -8,6 +8,7 @@ import { WaitingCount } from "@/components/studio/waiting-count";
 import { roleMay } from "@/lib/auth/permissions";
 import { isPlatformAdmin } from "@/lib/auth/roles";
 import { requireStudioTenant } from "@/lib/auth/session";
+import { canSell } from "@/lib/auth/tenant-access";
 import { OWN_LIST_PRICE } from "@/lib/commerce/list-price";
 import { getGstRateBps } from "@/lib/commerce/pricing";
 import { projectNetBlocker } from "@/lib/commerce/project-price-floor";
@@ -152,7 +153,7 @@ export default async function ProjectEditorPage({
         itemId={project.id}
         slug={project.product.slug}
         picture={pictureOf(project.product)}
-        canUpload={isStorageConfigured()}
+        canUpload={!isStorageConfigured() ? "off" : canSell(tenant) ? "yes" : "not-approved"}
       />
 
       <AuthorForm

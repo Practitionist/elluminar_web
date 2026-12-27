@@ -2,7 +2,7 @@
 title: Security
 type: explanation
 status: partial
-last-reviewed: 2026-12-26
+last-reviewed: 2026-12-27
 ---
 
 # Security
@@ -126,8 +126,11 @@ Held by `tests/unit/staff-two-factor.test.ts` and `tests/integration/staff-two-f
 
 - **Sentry** (`src/lib/sentry-privacy.ts`). No cookies, bodies, query strings, database values,
   local variables or inferred user details are collected, and only three harmless request
-  headers. The SDK treats an unset option as "collect", so all are stated. Invitation and reset
-  tokens, and the hash prefix sent to the breached-password service, are removed from the URLs in every event, span and log. We attach the user
+  headers. The SDK treats an unset option as "collect", so all are stated. The secret part of
+  every link that acts for its reader (invitations, reminders, "Notify me", stop links, password reset), of the signed addresses of
+  videos and files, and the hash prefix sent to the breached-password service are removed from the URLs in every event, span and
+  log. `tests/unit/sentry-privacy.test.ts` goes through the folders in `src/app`: a new page with a parameter in its address
+  fails it until somebody says whether that is a secret. We attach the user
   id ourselves.
 - **Session replay** starts only once the visitor chooses "Accept all", with text and inputs
   masked and media blocked. Withdrawing the choice stops it and drops the part not yet sent. It
@@ -145,7 +148,9 @@ Held by `tests/unit/staff-two-factor.test.ts` and `tests/integration/staff-two-f
   (`src/components/shared/formatted-text.tsx`). It builds React elements from the parts it knows and never uses HTML from a
   text; only `http`, `https` and `mailto` addresses become links, and pictures from other sites are not loaded.
 - **Pictures of courses and projects** are in the bucket anyone can read, also before the item is on sale and until they are
-  replaced. Their addresses can't be guessed. JPG and PNG only, up to 2 MB.
+  replaced. Their addresses can't be guessed. JPG and PNG only, up to 2 MB, which the bucket itself holds to
+  ([Deployment runbook](../deployment/01-deployment-runbook.md), section 1). What is sent there is online before it is saved, so
+  only a studio that staff have approved can upload one (right `pictures.upload`).
 - **Files.** An upload becomes usable only after storage reports the announced size and type
   (`completeMediaUpload` in `src/lib/storage.ts`); a mismatch is deleted. PDFs and common images
   open in the browser, and every other type is sent as a download.

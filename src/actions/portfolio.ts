@@ -11,10 +11,10 @@ import { notify } from "@/lib/notices";
 import { notifyStaff } from "@/lib/observability/staff-notice";
 import { claimAddress, holdAddress, wasOpen } from "@/lib/portfolio/address";
 import {
+  allowPortfolioSchema,
   hidePortfolioSchema,
   hidingReason,
   savePortfolioSchema,
-  seenPortfolioSchema,
   sharePortfolioSchema,
 } from "@/lib/portfolio/rules";
 import { portfoliosOn } from "@/lib/portfolio/switch";
@@ -161,10 +161,10 @@ export const sharePortfolio = ownerActionClient
 
 const CHANGED_FOR_STAFF = "This page has changed since you opened it. Reload it.";
 
-/** One decision of staff about a page that is still as they saw it, with its audit row and the notice to its person. */
+/** One decision of staff about a page, with its audit row and the notice to its person. */
 async function decide(
   staffId: string,
-  { portfolioId: id, seen }: { portfolioId: string; seen: Date },
+  id: string,
   where: Prisma.PortfolioProfileWhereInput,
   data: Prisma.PortfolioProfileUncheckedUpdateManyInput,
   audit: { action: string; changes?: Array<{ field: string; before?: string; after?: string }> },
@@ -172,7 +172,7 @@ async function decide(
 ) {
   await db.$transaction(async (tx) => {
     const [page] = await tx.portfolioProfile.updateManyAndReturn({
-      where: { id, updatedAt: seen, ...where },
+      where: { id, ...where },
       data,
       select: { userId: true },
     });
@@ -189,15 +189,18 @@ async function decide(
   revalidatePath("/admin/portfolios");
 }
 
-/** Staff hide one page for a reason from the list. Its person reads the reason, and can change the page. */
+/**
+ * Staff hide one page for a reason from the list, whatever its person does to it at that moment. They read the reason, and
+ * can change the page.
+ */
 export const hidePortfolio = adminActionClient
   .inputSchema(hidePortfolioSchema)
-  .action(async ({ parsedInput: { reason, ...page }, ctx }) => {
+  .action(async ({ parsedInput: { reason, portfolioId }, ctx }) => {
     const staffId = ctx.session.user.id;
     await decide(
       staffId,
-      page,
-      { hiddenAt: null, visibility: { not: "PRIVATE" } },
+      portfolioId,
+      { hiddenAt: null },
       { hiddenReason: reason, hiddenById: staffId, hiddenAt: new Date(), reworkedAt: null },
       { action: "portfolio.hidden", changes: [{ field: "reason", after: reason }] },
       {
@@ -209,16 +212,16 @@ export const hidePortfolio = adminActionClient
   });
 
 /**
- * Staff allow a page again, at any time: after its person changed it, or because hiding it was wrong. Who can open it is then
+ * Staff allow a page again as they saw it, at any time: after its person changed it, or because hiding it was wrong. Who can open it is then
  * what the person had chosen.
  */
 export const allowPortfolio = adminActionClient
-  .inputSchema(seenPortfolioSchema)
-  .action(async ({ parsedInput, ctx }) => {
+  .inputSchema(allowPortfolioSchema)
+  .action(async ({ parsedInput: { portfolioId, seen }, ctx }) => {
     await decide(
       ctx.session.user.id,
-      parsedInput,
-      { hiddenAt: { not: null } },
+      portfolioId,
+      { updatedAt: seen, hiddenAt: { not: null } },
       { hiddenReason: null, hiddenById: null, hiddenAt: null, reworkedAt: null },
       { action: "portfolio.allowed" },
       { title: "Your portfolio page is allowed again", body: "It can be opened again, unless you chose to hide it yourself." },

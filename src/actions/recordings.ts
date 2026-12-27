@@ -9,6 +9,7 @@ import { publishedNotice, recordConsent, withdrawConsent } from "@/lib/consent";
 import { CLASS_RECORDING_NOTICE } from "@/lib/consent/notices";
 import { db } from "@/lib/db";
 import {
+  lockRecordedClass,
   markRecordingChecked,
   recordedClassWhere,
   recordingPlayback,
@@ -44,6 +45,17 @@ const classSchema = z.object({ tenantSlug: slugSchema, liveSessionId: z.uuid() }
 const CHECKED = z.literal(true, {
   error: "Confirm that nobody who didn't agree can be seen or heard.",
 });
+
+/** The newest "no" on the page of whoever checked; null when there was none. */
+const seenNo = z.coerce.date().nullable();
+
+function refuseCheck(tenantSlug: string): never {
+  // The page then shows who it was.
+  revalidatePath(`/studio/${tenantSlug}/cohorts`);
+  throw new ActionError(
+    "Somebody said no to being recorded after you opened this page. Look at the list again, and check the recording once more.",
+  );
+}
 
 /** A class of this studio that is over, whose students knew that it was recorded. */
 async function recordedClass(id: string, organizationId: string) {
@@ -116,7 +128,7 @@ export const setClassRecorded = editorClient
 /** Starts the upload of a recording, once somebody confirmed who is in it. The present one is taken away. */
 export const startClassRecording = editorClient
   .use(rateLimit("video-upload", { perOrganization: true }))
-  .inputSchema(classSchema.extend({ file: videoFileSchema, checked: CHECKED }))
+  .inputSchema(classSchema.extend({ file: videoFileSchema, checked: CHECKED, seenNo }))
   .action(async ({ parsedInput, ctx }) => {
     const session = await recordedClass(parsedInput.liveSessionId, ctx.tenant.id);
     const now = new Date();
@@ -138,12 +150,17 @@ export const startClassRecording = editorClient
       if (err instanceof VideoUploadError) throw new ActionError(err.message);
       throw err;
     }
-    const replaced = await markRecordingChecked({
+    const { checked, replaced } = await markRecordingChecked({
       liveSessionId: session.id,
       organizationId: ctx.tenant.id,
       userId: ctx.session.user.id,
+      seenNo: parsedInput.seenNo,
       replaces: true,
     });
+    if (!checked) {
+      await cancelVideoUpload(ctx.tenant.id, { liveSessionId: session.id });
+      refuseCheck(ctx.tenant.slug);
+    }
     if (replaced) await removeVideoIfUnused(replaced);
     return upload;
   });
@@ -182,15 +199,17 @@ export const cancelClassRecording = editorClient
 
 /** After somebody took back their yes: the studio looked again, and the recording is shown again. */
 export const confirmClassRecording = editorClient
-  .inputSchema(classSchema.extend({ checked: CHECKED }))
+  .inputSchema(classSchema.extend({ checked: CHECKED, seenNo }))
   .action(async ({ parsedInput, ctx }) => {
     const session = await recordedClass(parsedInput.liveSessionId, ctx.tenant.id);
-    await markRecordingChecked({
+    const { checked } = await markRecordingChecked({
       liveSessionId: session.id,
       organizationId: ctx.tenant.id,
       userId: ctx.session.user.id,
+      seenNo: parsedInput.seenNo,
       replaces: false,
     });
+    if (!checked) refuseCheck(ctx.tenant.slug);
     await writeAudit(db, {
       actorId: ctx.session.user.id,
       actorKind: ctx.membership ? "USER" : "ADMIN",
@@ -239,12 +258,16 @@ export const answerClassRecording = ownerActionClient
       throw new ActionError("This class can't be joined at the moment.");
     }
     const notice = await publishedNotice("SESSION_RECORDING", CLASS_RECORDING_NOTICE);
-    await recordConsent(db, {
-      userId,
-      purpose: "SESSION_RECORDING",
-      noticeVersionId: notice.id,
-      decision: parsedInput.agree ? "GRANTED" : "DECLINED",
-      liveSessionId: session.id,
+    await db.$transaction(async (tx) => {
+      await lockRecordedClass(tx, session.id);
+      await recordConsent(tx, {
+        userId,
+        purpose: "SESSION_RECORDING",
+        noticeVersionId: notice.id,
+        decision: parsedInput.agree ? "GRANTED" : "DECLINED",
+        liveSessionId: session.id,
+        recordedAt: new Date(),
+      });
     });
     return { ok: true };
   });
@@ -253,14 +276,14 @@ export const answerClassRecording = ownerActionClient
 export const withdrawRecordingConsent = ownerActionClient
   .inputSchema(z.object({ liveSessionId: z.uuid() }))
   .action(async ({ parsedInput, ctx }) => {
-    const withdrawn = await withdrawConsent({
-      userId: ctx.session.user.id,
-      purpose: "SESSION_RECORDING",
-      liveSessionId: parsedInput.liveSessionId,
+    const { liveSessionId } = parsedInput;
+    const withdrawn = await db.$transaction(async (tx) => {
+      await lockRecordedClass(tx, liveSessionId);
+      return withdrawConsent({ userId: ctx.session.user.id, purpose: "SESSION_RECORDING", liveSessionId }, tx);
     });
     if (withdrawn) {
       const session = await db.liveSession.findUnique({
-        where: { id: parsedInput.liveSessionId },
+        where: { id: liveSessionId },
         select: { title: true, hostId: true, recordingVideoAssetId: true, organization: { select: { slug: true } } },
       });
       if (session?.recordingVideoAssetId) {
