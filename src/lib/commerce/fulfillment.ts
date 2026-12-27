@@ -6,6 +6,7 @@ import { takeSoldLinesFromCart } from "@/lib/commerce/cart-lines";
 import { issueInvoice } from "@/lib/commerce/invoices";
 import { postLedgerTransaction } from "@/lib/commerce/ledger";
 import { ledgerKeys, saleRecipe } from "@/lib/commerce/ledger-recipes";
+import { BRAND } from "@/lib/brand";
 import { refundTermsFor } from "@/lib/commerce/refund-terms";
 import { couponCapReached, lockCohortSeats, lockCouponUsage } from "@/lib/commerce/reservations";
 import { reissueCourseCredentialAfterRepurchase } from "@/lib/credentials/issue";
@@ -13,7 +14,7 @@ import { db } from "@/lib/db";
 import { sendEmail } from "@/lib/email";
 import { grantCourseAccess } from "@/lib/learning/access-grants";
 import { formatMoney } from "@/lib/money";
-import { sanitizeName } from "@/lib/names";
+import { sanitizeName, titleForEmail } from "@/lib/names";
 
 import type { Prisma } from "@/generated/prisma/client";
 import type { PaymentMethod, ProviderMode } from "@/generated/prisma/enums";
@@ -190,13 +191,15 @@ async function afterFulfilment(result: Extract<FulfillmentOutcome, { outcome: "f
         "",
         result.paymentId ? "Thanks for your purchase! You're in." : "You're in. There was nothing to pay.",
         "",
-        ...order.items.map((i) => `• ${i.title} — ${formatMoney(i.totalMinor)}`),
+        ...order.items.map((i) => `• ${titleForEmail(i.title)} — ${formatMoney(i.totalMinor)}`),
         "",
         `Total: ${formatMoney(order.totalMinor)}${order.taxMinor > 0n ? ` (includes ${formatMoney(order.taxMinor)} GST)` : ""}`,
         "",
         "Start here: " + (process.env.NEXT_PUBLIC_APP_URL ?? "") + "/learn",
         ...(result.paymentId ? refundTermsFor(order.items) : []),
       ].join("\n"),
+      why: `You got this email because you placed an order on ${BRAND.name}.`,
+      action: { label: "Start learning", url: (process.env.NEXT_PUBLIC_APP_URL ?? "") + "/learn" },
     }).catch((err) => {
       // `sendEmail` has already reported it (throttled); one report per
       // order here would spend the quota on a single missing key.
