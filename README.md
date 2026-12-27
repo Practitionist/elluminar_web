@@ -158,6 +158,10 @@ Each environment gets its own database: the dev Supabase project now, and a sepa
 - **`RESEND_API_KEY`** (secret) **and `EMAIL_FROM`:** from the Resend dashboard, with a verified sending domain. On a deploy with no key, sending fails loudly; nothing is written to the log in its place. Under `pnpm dev` with no key, mail is printed to the console.
 - **`EMAIL_DELIVERY_MODE` and `EMAIL_ALLOWLIST`:** the delivery guard. `live` delivers to anyone and is the default on the production deploy only. `allowlist` is the default everywhere else and delivers only to the addresses or `@domain` entries in `EMAIL_ALLOWLIST`, because preview databases can hold real addresses. `log` delivers nothing. Never set `live` on a preview.
 
+### Messages in the browser (Web Push)
+
+- **`WEB_PUSH_PUBLIC_KEY` and `WEB_PUSH_PRIVATE_KEY`** (secret)**:** optional, both or none. Without them the feature is hidden. Production only. How to make them: [Deployment runbook](docs/deployment/01-deployment-runbook.md), section 4a.
+
 ### Uploaded video (Cloudflare Stream)
 
 - **`CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_STREAM_API_TOKEN`** (secret)**, `CLOUDFLARE_STREAM_CUSTOMER_CODE`, `CLOUDFLARE_STREAM_SIGNING_KEY_ID` and `CLOUDFLARE_STREAM_SIGNING_KEY`** (secret)**:** optional, all or none. Until all five are set, uploading is hidden and lessons play pasted links. The signing key makes the playback addresses.

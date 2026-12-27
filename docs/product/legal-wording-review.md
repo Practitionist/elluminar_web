@@ -380,6 +380,20 @@ may see progress, and there is still no analytics cookie.
 | Page behind its "stop" link | End the daily summary? / You then get single emails again, as before. To stop some of them, sign in and choose on the next page. | It ends the summary, not the emails. |
 | Privacy Policy, section 2, after "timezone" (not published yet) | , when you want no messages and which ones you want | New personal data. |
 
+## Messages in the browser
+
+**Waiting for the owner.** Drafts of 27 December 2026 (issue #54, part 2). The sentences for the Privacy Policy go onto that page before
+the keys are set.
+
+| Where | Wording | Why |
+|---|---|---|
+| Account, Notifications, "Messages in the browser" | A short message on this device, also when the site is closed. It never says a mark, an amount or a name. They end when you sign out on the device. / Button: Allow messages on this device | Said before the browser asks. |
+| Same place, on an iPhone | On an iPhone or iPad this works only from the home screen, with iOS 16.4 or later. In Safari press Share, then “Add to Home Screen”. Open the site from there, sign in and come back to this page. | Apple allows it only there. |
+| The messages | There is news about a result. Open the page to see it. / There is a new review or certificate for you. / Something changed in your project or your access. / A class or call was set, moved or cancelled. / You have a class or call coming up. / A due date is coming near. / You have a new message. / Somebody replied to your question. / There is news about your work as a mentor. / There is news from your studio. | Anyone near the screen can read them. |
+| Privacy Policy, section 2 (not published yet) | **Messages in the browser**: if you allow them on a device, the address and keys your browser gives us for it, and which kinds of message we sent there. | New personal data. |
+| Privacy Policy, section 4, Processors (not published yet) | If you allow messages in your browser, they pass the servers of its maker (Google, Mozilla, Microsoft or Apple). They are encrypted, so the maker can't read them, but it can see that we sent you one and when. | A new recipient. |
+| Privacy Policy, section 6 (not published yet) | the address of a browser: when you end messages there, sign out or your sign-in runs out; which messages we sent to it: after 7 days. | Deleted by itself. |
+
 ## Questions for the lawyer
 
 1. Are we a seller of our own stock ("inventory") while only our own content is sold, and are we an "intermediary" for what
