@@ -119,6 +119,8 @@ model User {
   accounts   Account[]
   twoFactors TwoFactor[]
 
+  noticePreferences NoticePreference[]
+
   memberships           Membership[]
   invitationsSent       Invitation[]    @relation("InvitationInviter")
   invitationsAccepted   Invitation[]    @relation("InvitationAcceptedBy")
@@ -3542,7 +3544,7 @@ model OutboxEmail {
   user          User?             @relation(fields: [userId], references: [id], onDelete: Cascade)
   invitationId  String?           @map("invitation_id") @db.Uuid
   invitation    Invitation?       @relation(fields: [invitationId], references: [id], onDelete: Cascade)
-  /// A key of REMINDERS in src/lib/reminders.ts.
+  /// A key of REMINDER_EMAILS in src/lib/email/outbox.ts.
   kind          String
   /// What it is about (a class, a project run) and the time it announces. With kind and recipient they are the message's key.
   aboutId       String            @map("about_id") @db.Uuid
@@ -3600,6 +3602,8 @@ model Notification {
 
   @@unique([userId, dedupeKey])
   @@index([userId, createdAt(sort: Desc)])
+  /// Keeps the number in the menu cheap.
+  @@index([userId], map: "notifications_unread_idx", where: raw("read_at IS NULL"))
   @@map("notifications")
 }
 
@@ -3616,6 +3620,37 @@ enum NotificationCategory {
   COMPLAINT
   /// A person is named on a course or project, or staff took one off sale or sent it back.
   CONTENT
+}
+
+/// A person's choice about one kind of notice, one way. Only what differs from the default is stored, so switching back
+/// deletes the row. Written by src/lib/notices/choices.ts, which refuses a kind that cannot be switched off and ignores a row
+/// for one.
+model NoticePreference {
+  id          String             @id @default(uuid(7)) @db.Uuid
+  userId      String             @map("user_id") @db.Uuid
+  user        User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// A key of NOTICE_KINDS in src/lib/notices/kinds.ts.
+  kind        String
+  channel     NoticeChannel
+  enabled     Boolean
+  changedAt   DateTime           @default(now()) @map("changed_at") @db.Timestamptz(3)
+  changedFrom NoticeChoiceSource @map("changed_from")
+
+  @@unique([userId, kind, channel])
+  @@map("notice_preferences")
+}
+
+enum NoticeChannel {
+  /// The notices on this site.
+  APP
+  EMAIL
+}
+
+enum NoticeChoiceSource {
+  /// The account page.
+  PAGE
+  /// The link in an email, or the mail program's own button. Nobody was signed in.
+  EMAIL_LINK
 }
 
 /// Why staff sent a course or project back or took it off sale (one of the two, SQL CHECK). The studio reads the reason. Written
