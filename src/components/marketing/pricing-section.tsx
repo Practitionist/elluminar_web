@@ -23,8 +23,8 @@ type Plan = {
   dark?: boolean;
 };
 
-// No prices here: they are announced at launch. /pricing shows whatever the
-// database holds for each plan.
+// No prices here: /pricing shows whatever the database holds for each plan. A paid plan that is
+// on sale says so in place of "Launching soon".
 const PLANS: Plan[] = [
   {
     code: "FREE",
@@ -94,7 +94,7 @@ const PLANS: Plan[] = [
   },
 ];
 
-export function PricingSection() {
+export function PricingSection({ plansOnSale }: { plansOnSale: string[] }) {
   return (
     <section className="w-full py-16 md:py-24 lg:py-28">
       <div className="container px-4 md:px-6">
@@ -107,13 +107,15 @@ export function PricingSection() {
             </SectionHeading>
             <p className="text-muted-foreground">
               Every published course and project can be bought on its own.
-              Memberships are optional and not on sale yet.
+              Memberships are optional{plansOnSale.length > 0 ? "" : " and not on sale yet"}.
             </p>
           </div>
         </FadeIn>
 
         <div className="mx-auto grid max-w-6xl items-stretch gap-5 md:grid-cols-2 lg:grid-cols-4">
-          {PLANS.map((plan, i) => (
+          {PLANS.map((p) =>
+            plansOnSale.includes(p.code) ? { ...p, price: "On sale", note: "See the price of the plan" } : p,
+          ).map((plan, i) => (
             <FadeIn key={plan.code} direction="up" delay={0.06 * i}>
               <div
                 className={cn(
@@ -226,7 +228,9 @@ export function PricingSection() {
         </div>
 
         <p className="mt-10 text-center text-xs font-semibold text-muted-foreground">
-          Paid plans are not on sale yet. Pricing is announced at launch.
+          {plansOnSale.length > 0
+            ? "A plan renews by itself at its price until you cancel it."
+            : "Paid plans are not on sale yet. Pricing is announced at launch."}
         </p>
       </div>
     </section>
