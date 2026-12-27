@@ -26,6 +26,7 @@ import {
 } from "@/lib/enterprise/fanout";
 import { lockAndCheckProgramFrozen, PROGRAM_FROZEN_MESSAGE } from "@/lib/enterprise/program-freeze";
 import { validateUnlockEdge } from "@/lib/enterprise/unlock";
+import { differs, noteChange } from "@/lib/moderation";
 import { ActionError, tenantActionClient } from "@/lib/safe-action";
 import {
   bulkEnrollSchema,
@@ -110,21 +111,31 @@ export const upsertProgram = orgAdminClient
             ? { id: templateId, organizationId: ctx.tenant.id }
             : { organizationId: ctx.tenant.id, kind: "PROGRAM" },
       });
-      const template = existing
-        ? await db.certificateTemplate.update({
-            where: { id: existing.id, organizationId: ctx.tenant.id },
-            data: { coBrandPartnerName: parsedInput.coBrandPartnerName },
-          })
-        : await db.certificateTemplate.create({
-            data: {
-              organizationId: ctx.tenant.id,
-              kind: "PROGRAM",
-              name: `${ctx.tenant.displayName} co-branded`,
-              layout: "LANDSCAPE_A4",
-              heading: "Program Certificate",
-              coBrandPartnerName: parsedInput.coBrandPartnerName,
-            },
-          });
+      const { coBrandPartnerName } = parsedInput;
+      const template = await db.$transaction(async (tx) => {
+        const saved = existing
+          ? await tx.certificateTemplate.update({
+              where: { id: existing.id, organizationId: ctx.tenant.id },
+              data: { coBrandPartnerName },
+            })
+          : await tx.certificateTemplate.create({
+              data: {
+                organizationId: ctx.tenant.id,
+                kind: "PROGRAM",
+                name: `${ctx.tenant.displayName} co-branded`,
+                layout: "LANDSCAPE_A4",
+                heading: "Program Certificate",
+                coBrandPartnerName,
+              },
+            });
+        await noteChange(tx, {
+          organizationId: ctx.tenant.id,
+          actorId: ctx.session.user.id,
+          item: null,
+          kinds: differs(existing?.coBrandPartnerName, coBrandPartnerName) ? ["PARTNER_NAME"] : [],
+        });
+        return saved;
+      });
       templateId = template.id;
     }
 

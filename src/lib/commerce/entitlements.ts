@@ -43,7 +43,15 @@ export async function resolveCourseAccess(userId: string, courseId: string) {
       organization: { select: { isPlatform: true } },
     },
   });
-  if (!course || course.status !== "PUBLISHED") return { access: false as const, enrollment: null };
+  if (!course) return { access: false as const, enrollment: null };
+  // Taken off sale, it opens for nobody new. Someone who was in it keeps it when their
+  // subscription or their organization's licence is renewed.
+  if (course.status !== "PUBLISHED") {
+    const wasIn = await db.enrollmentGrant.count({
+      where: { source: { in: ["SUBSCRIPTION", "ORG_LICENSE"] }, enrollment: { userId, courseId } },
+    });
+    if (wasIn === 0) return { access: false as const, enrollment: null };
+  }
   const publiclyListed = course.visibility === "MARKETPLACE";
 
   // CATALOG seat access (never CREDIT_POOL — those redeem explicitly).

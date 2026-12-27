@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 
 import { Pill, type PillTone } from "@/components/shared";
+import { DecisionNote } from "@/components/studio/decision-note";
 import { roleMay } from "@/lib/auth/permissions";
 import { isPlatformAdmin } from "@/lib/auth/roles";
 import { requireStudioTenant } from "@/lib/auth/session";
@@ -8,6 +9,7 @@ import { getGstRateBps } from "@/lib/commerce/pricing";
 import { projectNetBlocker } from "@/lib/commerce/project-price-floor";
 import { loadNameChoices } from "@/lib/content-names";
 import { db } from "@/lib/db";
+import { lastDecision } from "@/lib/moderation";
 import { taxFromInclusive } from "@/lib/money";
 import { parseUuidParam } from "@/lib/route-params";
 
@@ -76,6 +78,7 @@ export default async function ProjectEditorPage({
   }
 
   const nameChoices = await loadNameChoices(tenant.id);
+  const decision = await lastDecision({ projectId: project.id }, project.publishedAt);
   const steps = version.steps.map((m) => ({
     title: m.title,
     description: m.description,
@@ -105,6 +108,8 @@ export default async function ProjectEditorPage({
           {project.status.toLowerCase()}
         </Pill>
       </div>
+
+      <DecisionNote decision={decision} />
 
       <ProjectEditorForms
         tenantSlug={tenantSlug}

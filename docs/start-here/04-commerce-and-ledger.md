@@ -623,6 +623,10 @@ So a late payment whose buyer has already used the coupon as often as they may g
 (`holdForRefund`): the learner is told, staff are alerted, and a refund of the whole payment waits on the
 admin refunds page. It can be approved but not rejected, and reverses no sale, because there was none.
 
+The same happens to a payment for an order in which staff took something off sale before the money arrived
+(`offSaleItemWhere` in `src/lib/commerce/reservations.ts`), because an order at the provider cannot be cancelled. The
+whole order is returned, also what was still for sale in it. An order that was paid before the take-down keeps what it bought.
+
 **Payouts, credit pools and licences.** `recordPayout` (`src/actions/ops.ts`) pays only an
 EARNINGS_PAYABLE account of an organisation or mentor. It locks the account row, sums its
 entries, refuses an amount above what can be paid now, then creates the `Payout` (PAID, MANUAL) and posts the

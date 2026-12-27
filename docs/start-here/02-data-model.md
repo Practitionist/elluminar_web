@@ -12,7 +12,7 @@ last-reviewed: 2026-12-27
 from the first real customer data; until then the baseline may still be corrected in place
 ([ADR 0014](../decisions/0014-single-file-schema-rewrite.md)).
 
-The schema has 97 models and 97 enums in one file. It is applied to a new, empty Supabase project;
+The schema has 99 models and 99 enums in one file. It is applied to a new, empty Supabase project;
 no data is carried over from the old database, which held seed data only.
 
 ## Conventions
@@ -85,7 +85,7 @@ erDiagram
 | Enterprise | Program, ProgramItem, ProgramGroup, License, LicenseScopeItem, PoolRedemption, LicenseSeat, ProgramEnrollment, ReportExport |
 | Credentials and portfolio | CertificateTemplate, Credential, PortfolioProfile |
 | Community | DiscussionThread, DiscussionPost |
-| Platform | MediaAsset, VideoAsset, WebhookEvent, Notification, OutboxEmail, Complaint, AuditLog, AuditLogChange, AuditRequestContext, NoticeVersion, ConsentRecord, FeatureFlag, PlatformSettings, MentorFeeRate |
+| Platform | MediaAsset, VideoAsset, WebhookEvent, Notification, OutboxEmail, ContentDecision, ContentChange, Complaint, AuditLog, AuditLogChange, AuditRequestContext, NoticeVersion, ConsentRecord, FeatureFlag, PlatformSettings, MentorFeeRate |
 
 ## Identity, organizations and roles
 
@@ -290,6 +290,7 @@ Unique and partial-unique indexes on plain columns are declared in `prisma/schem
 | Completed lesson progress, taken and revoked seats, paid orders, received payments, paid payouts, processed refunds and answered invitations have their dates | `lesson_progress_completed_has_date`, `license_seats_status_matches_dates`, `orders_paid_has_date`, `payments_captured_has_date`, `payouts_paid_has_date`, `refunds_processed_has_date`, `invitations_answer_matches_status` (SQL) |
 | An approved project version, its steps and its guide never change, and neither does the version of a run | Triggers `project_versions_frozen`, `project_steps_guard`, `rubrics_guard`, `rubric_criteria_guard`, `rubric_levels_guard`, `project_runs_version_immutable` (SQL) |
 | Only an approved version is on sale, sold or started, and only one of the same project; a published project has one | Triggers `*_version_approved`, `projects_on_sale_has_version`, `order_items_version_matches_item_type` (SQL), composite foreign keys (schema) |
+| One open row of changes per course, project or organisation; a decision of staff is about one item and has a reason | Partial uniques `content_changes_one_open_per_*_key` (schema), `content_changes_at_most_one_item`, `content_changes_has_kinds`, `content_changes_seen_by_someone`, `content_decisions_exactly_one_item`, `content_decisions_has_reason` (SQL) |
 | One open version per project, with 2 to 10 reviews | Partial unique `project_versions_one_open_key` (schema), `project_versions_values_valid` (SQL) |
 | Work is handed in to a step of the run's own version | Two composite foreign keys on `StepSubmission` (schema) |
 | An organization sells or buys, and not both for now. A row inserted without either gets it from its type and status | `organizations_has_a_side`, `organizations_one_side_for_now`, trigger `organizations_fill_sides` (SQL) |

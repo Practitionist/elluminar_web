@@ -175,11 +175,14 @@ model User {
   programEnrollments     ProgramEnrollment[]
   reportExportsRequested ReportExport[]      @relation("ReportRequestedBy")
 
-  credentials       Credential[]
-  portfolioProfile  PortfolioProfile?
-  discussionThreads DiscussionThread[]
-  discussionPosts   DiscussionPost[]
-  paymentsReversed  Payment[]          @relation("PaymentReversedBy")
+  credentials        Credential[]
+  portfolioProfile   PortfolioProfile?
+  discussionThreads  DiscussionThread[]
+  discussionPosts    DiscussionPost[]
+  contentDecisions   ContentDecision[]
+  contentChanges     ContentChange[]    @relation("ContentChangedBy")
+  contentChangesSeen ContentChange[]    @relation("ContentChangeSeenBy")
+  paymentsReversed   Payment[]          @relation("PaymentReversedBy")
 
   @@index([role])
   @@map("users")
@@ -335,6 +338,8 @@ model Organization {
   videoAssets          VideoAsset[]
   auditLogs            AuditLog[]
   consentRecords       ConsentRecord[]
+  contentDecisions     ContentDecision[]
+  contentChanges       ContentChange[]
 
   @@unique([isPlatform], map: "organizations_one_platform_key", where: raw("is_platform"))
   @@index([type, status])
@@ -530,6 +535,8 @@ model Course {
   poolRedemptions   PoolRedemption[]
   licenseScopeItems LicenseScopeItem[]
   couponScopeItems  CouponScopeItem[]
+  decisions         ContentDecision[]
+  changes           ContentChange[]
 
   @@unique([organizationId, slug])
   @@unique([organizationId, id])
@@ -1155,6 +1162,8 @@ model Project {
   discussionThreads DiscussionThread[]
   poolRedemptions   PoolRedemption[]
   couponScopeItems  CouponScopeItem[]
+  decisions         ContentDecision[]
+  changes           ContentChange[]
 
   @@unique([organizationId, slug])
   @@unique([organizationId, id])
@@ -3394,8 +3403,80 @@ enum NotificationCategory {
   LIVE
   DISCUSSION
   COMPLAINT
-  /// A person is named on a course or project.
+  /// A person is named on a course or project, or staff took one off sale or sent it back.
   CONTENT
+}
+
+/// Why staff sent a course or project back or took it off sale (one of the two, SQL CHECK). The studio reads the reason. Written
+/// by src/lib/moderation.ts.
+model ContentDecision {
+  id             String              @id @default(uuid(7)) @db.Uuid
+  organizationId String              @map("organization_id") @db.Uuid
+  organization   Organization        @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  courseId       String?             @map("course_id") @db.Uuid
+  course         Course?             @relation(fields: [organizationId, courseId], references: [organizationId, id], onDelete: Restrict)
+  projectId      String?             @map("project_id") @db.Uuid
+  project        Project?            @relation(fields: [organizationId, projectId], references: [organizationId, id], onDelete: Restrict)
+  kind           ContentDecisionKind
+  reason         String              @db.Text
+  decidedById    String              @map("decided_by_id") @db.Uuid
+  decidedBy      User                @relation(fields: [decidedById], references: [id], onDelete: Restrict)
+  createdAt      DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([courseId, createdAt])
+  @@index([projectId, createdAt])
+  @@index([organizationId])
+  @@index([decidedById])
+  @@map("content_decisions")
+}
+
+enum ContentDecisionKind {
+  SENT_BACK
+  TAKEN_DOWN
+}
+
+/// What went online without an approval, for staff to look at: one open row per course, project or organization until staff
+/// mark it as seen. No copy of the content. Without a course and a project it is the organization itself.
+/// A course that waits for approval has one too, so staff never approve a lesson they did not see.
+model ContentChange {
+  id              String              @id @default(uuid(7)) @db.Uuid
+  organizationId  String              @map("organization_id") @db.Uuid
+  organization    Organization        @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  courseId        String?             @map("course_id") @db.Uuid
+  course          Course?             @relation(fields: [organizationId, courseId], references: [organizationId, id], onDelete: Cascade)
+  projectId       String?             @map("project_id") @db.Uuid
+  project         Project?            @relation(fields: [organizationId, projectId], references: [organizationId, id], onDelete: Cascade)
+  kinds           ContentChangeKind[]
+  firstChangedAt  DateTime            @map("first_changed_at") @db.Timestamptz(3)
+  /// Always later than before, so "seen" counts only for what staff had in front of them.
+  lastChangedAt   DateTime            @map("last_changed_at") @db.Timestamptz(3)
+  lastChangedById String              @map("last_changed_by_id") @db.Uuid
+  lastChangedBy   User                @relation("ContentChangedBy", fields: [lastChangedById], references: [id], onDelete: Restrict)
+  seenAt          DateTime?           @map("seen_at") @db.Timestamptz(3)
+  seenById        String?             @map("seen_by_id") @db.Uuid
+  seenBy          User?               @relation("ContentChangeSeenBy", fields: [seenById], references: [id], onDelete: Restrict)
+
+  @@unique([courseId], map: "content_changes_one_open_per_course_key", where: raw("seen_at IS NULL"))
+  @@unique([projectId], map: "content_changes_one_open_per_project_key", where: raw("seen_at IS NULL"))
+  @@unique([organizationId], map: "content_changes_one_open_per_organization_key", where: raw("course_id IS NULL AND project_id IS NULL AND seen_at IS NULL"))
+  @@index([organizationId])
+  @@index([courseId])
+  @@index([projectId])
+  @@index([lastChangedById])
+  @@index([seenById])
+  @@map("content_changes")
+}
+
+enum ContentChangeKind {
+  TITLE
+  /// The other words on its page: subtitle, summary, description, lists.
+  PAGE_TEXT
+  /// The instructors or the author.
+  NAMES
+  LESSONS
+  ORGANIZATION_NAME
+  /// The partner printed on the certificates of an organization's programmes.
+  PARTNER_NAME
 }
 
 /// A complaint from anyone, with or without an account, and what became of it. Holds personal data: the daily job

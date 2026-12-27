@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { confirmCheckout, createCheckout } from "@/actions/checkout";
 import { grantReviewRound, replaceMentor } from "@/actions/mentor";
+import { takeOffline } from "@/actions/moderation";
 import {
   finalizeProjectRun,
   reviewStepSubmission,
@@ -562,7 +563,10 @@ describe("editing a project", () => {
     ) => {
       seen ??= await author.staffPage();
       actAs(admin);
-      return reviewProject({ projectId: ctx.project.id, decision, seen });
+      const about = { projectId: ctx.project.id, seen };
+      return decision === "PUBLISHED"
+        ? reviewProject({ ...about, decision })
+        : reviewProject({ ...about, decision, reason: "The steps are not clear enough yet." });
     };
     expect((await decide("PUBLISHED"))?.serverError).toContain("isn't waiting for approval");
     expect((await author.send())?.serverError).toBeUndefined();
@@ -607,8 +611,11 @@ describe("editing a project", () => {
       await db.projectRun.findUniqueOrThrow({ where: { id: ctx.projectRun.id } }),
     ).toMatchObject({ projectVersionId: ctx.version.id });
 
-    // Staff can take what is on sale off sale; its author sends it again as the next version.
-    expect((await decide("DRAFT"))?.serverError).toBeUndefined();
+    // Staff take what is on sale off sale; its author sends it again as the next version.
+    expect((await decide("DRAFT"))?.serverError).toContain("isn't waiting for approval");
+    const reason = "The brief promises a job, which is not true.";
+    const down = await takeOffline({ itemType: "PROJECT", itemId: ctx.project.id, reason });
+    expect(down?.serverError).toBeUndefined();
     expect((await author.current()).status).toBe("DRAFT");
     expect((await author.send())?.serverError).toBeUndefined();
     const again = await author.newest();

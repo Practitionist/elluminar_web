@@ -294,6 +294,12 @@ describe("people who act on one thing at the same moment", () => {
         organizationId: tenant.id,
         learnerId: (await createUser()).id,
       });
+      // Another course of the studio waits for staff.
+      const { course: waiting } = await createCourse(tenant.id);
+      const { updatedAt } = await db.course.update({
+        where: { id: waiting.id },
+        data: { status: "IN_REVIEW" },
+      });
       const [admin, buyer] = [await createUser({ role: "admin" }), await createUser()];
       actAs(buyer);
       await addToCart({ itemType: "COHORT_SEAT", cohortId: cohort.id });
@@ -314,7 +320,9 @@ describe("people who act on one thing at the same moment", () => {
         runAs(owner, () =>
           setProjectPrice({ tenantSlug: tenant.slug, projectId: project.id, amountRupees: 100_000 }),
         ),
-        runAs(admin, () => reviewCourse({ courseId: course.id, decision: "PUBLISHED" })),
+        runAs(admin, () =>
+          reviewCourse({ courseId: waiting.id, decision: "PUBLISHED", seen: { updatedAt, changedAt: null } }),
+        ),
         runAs(buyer, () => createCheckout({ billingStateCode: "29" })),
       ]);
       expect(results.map((r) => r?.serverError)).toEqual(Array(results.length).fill(undefined));

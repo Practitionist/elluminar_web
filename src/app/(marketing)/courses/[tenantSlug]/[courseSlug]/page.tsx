@@ -9,7 +9,7 @@ import { EnrolFreeButton } from "@/components/catalog/enrol-free-button";
 import { GradientThumb, Pill } from "@/components/shared";
 import { JsonLd } from "@/components/shared/json-ld";
 import { env } from "@/env";
-import { canOpenItem, isPublicItem } from "@/lib/catalog-visibility";
+import { canOpenItem, canPreviewItem, isPublicItem } from "@/lib/catalog-visibility";
 import { joinNames, NAMED_MEMBER, publicInstructorNames } from "@/lib/content-names";
 import { db } from "@/lib/db";
 import { formatIstDate } from "@/lib/ist";
@@ -19,10 +19,13 @@ import { shareMetadata, shortText, unsharedMetadata } from "@/lib/seo/share";
 import { PRIOR_PRICE_NOTE, priceDisplay, type PriceDisplay } from "@/lib/ui/price";
 import { cn } from "@/lib/utils";
 
-/** The course, or null unless this visitor may open it. Shared by the page and its metadata. */
+/**
+ * The course, or null unless this visitor may open it. Shared by the page and its metadata. One that is not published
+ * opens for its studio and for staff only, as a preview of what a buyer will see.
+ */
 const loadCourse = cache(async (tenantSlug: string, courseSlug: string) => {
   const course = await db.course.findFirst({
-    where: { organization: { slug: tenantSlug }, slug: courseSlug, status: "PUBLISHED" },
+    where: { organization: { slug: tenantSlug }, slug: courseSlug },
     include: {
       organization: { select: { slug: true, displayName: true, status: true, sellStatus: true } },
       category: true,
@@ -47,8 +50,12 @@ const loadCourse = cache(async (tenantSlug: string, courseSlug: string) => {
       },
     },
   });
-  if (!course || !(await canOpenItem("COURSE", course))) return null;
-  return course;
+  if (!course) return null;
+  const mayOpen =
+    course.status === "PUBLISHED"
+      ? await canOpenItem("COURSE", course)
+      : await canPreviewItem(course.organizationId);
+  return mayOpen ? course : null;
 });
 
 export async function generateMetadata({
@@ -59,7 +66,8 @@ export async function generateMetadata({
   const { tenantSlug, courseSlug } = await params;
   const course = await loadCourse(tenantSlug, courseSlug);
   if (!course) return {};
-  if (!isPublicItem(course)) return unsharedMetadata(course.title);
+  // A preview is for the studio and staff only, so its link has nothing to show to others.
+  if (course.status !== "PUBLISHED" || !isPublicItem(course)) return unsharedMetadata(course.title);
   return shareMetadata({
     title: course.title,
     description: course.subtitle || course.description,
@@ -78,6 +86,7 @@ export default async function CourseDetailPage({
   const course = await loadCourse(tenantSlug, courseSlug);
   if (!course) notFound();
 
+  const preview = course.status !== "PUBLISHED";
   const instructorNames = await publicInstructorNames(course);
   // The course's own price buys self-paced access; without that, only the cohorts are for sale.
   const price: PriceDisplay = course.selfPacedEnabled
@@ -90,7 +99,13 @@ export default async function CourseDetailPage({
 
   return (
     <div className="mx-auto w-full max-w-6xl px-4 py-12">
-      {isPublicItem(course) ? (
+      {preview ? (
+        <div role="note" className="mb-8 rounded-2xl border border-border bg-muted px-5 py-4 text-sm">
+          <strong>Preview.</strong> This is the page as a buyer will see it. The course is not on sale, so
+          nothing can be bought here, and only the studio and our team can open this page.
+        </div>
+      ) : null}
+      {!preview && isPublicItem(course) ? (
         <JsonLd
           data={courseJsonLd({
             title: course.title,
@@ -219,7 +234,8 @@ export default async function CourseDetailPage({
         </div>
 
         <aside>
-          <div className="sticky top-20 space-y-4">
+          {/* Off sale, every button in here is off. */}
+          <fieldset disabled={preview} className="sticky top-20 min-w-0 space-y-4">
             <div className="overflow-hidden rounded-2xl border border-border bg-card">
               <GradientThumb keyer={course.slug} className="h-24" />
               <div className="space-y-4 p-5">
@@ -319,7 +335,7 @@ export default async function CourseDetailPage({
                 </div>
               </div>
             ) : null}
-          </div>
+          </fieldset>
         </aside>
       </div>
     </div>

@@ -22,6 +22,7 @@ import {
   versionToEdit,
   versionToPrice,
 } from "@/lib/learning/project-versions";
+import { closeChanges, differs, noteChange, recordDecision } from "@/lib/moderation";
 import { formatMoney, taxFromInclusive } from "@/lib/money";
 import { ActionError, adminActionClient, tenantActionClient } from "@/lib/safe-action";
 import {
@@ -29,6 +30,7 @@ import {
   saveProjectBriefSchema,
   saveProjectStepsSchema,
 } from "@/lib/validation/project";
+import { reviewDecisionSchema } from "@/lib/validation/moderation";
 import { personIdSchema, slugSchema } from "@/lib/validation/tenant";
 
 const editorClient = tenantActionClient("content.edit");
@@ -124,15 +126,24 @@ export const updateProjectBasics = editorClient
     }),
   )
   .action(async ({ parsedInput, ctx }) => {
-    await assertProjectInTenant(parsedInput.projectId, ctx.tenant.id);
-    await db.project.update({
-      where: { id: parsedInput.projectId, organizationId: ctx.tenant.id },
-      data: {
-        title: parsedInput.title,
-        summary: parsedInput.summary,
-        techStack: parsedInput.techStack,
-        visibility: parsedInput.visibility,
-      },
+    const before = await assertProjectInTenant(parsedInput.projectId, ctx.tenant.id);
+    const { title, summary, techStack } = parsedInput;
+    await db.$transaction(async (tx) => {
+      await tx.project.update({
+        where: { id: parsedInput.projectId, organizationId: ctx.tenant.id },
+        data: { title, summary, techStack, visibility: parsedInput.visibility },
+      });
+      await noteChange(tx, {
+        organizationId: ctx.tenant.id,
+        actorId: ctx.session.user.id,
+        item: { projectId: parsedInput.projectId },
+        kinds: [
+          ...(differs(before.title, title) ? (["TITLE"] as const) : []),
+          ...(differs(before.summary, summary) || differs(before.techStack, techStack)
+            ? (["PAGE_TEXT"] as const)
+            : []),
+        ],
+      });
     });
     revalidatePath(`/studio/${ctx.tenant.slug}/projects/${parsedInput.projectId}`);
     return { ok: true };
@@ -174,6 +185,12 @@ export const setProjectAuthor = tenantActionClient("names.choose")
         entityType: "Project",
         entityId: projectId,
         changes: [{ field: "authorId", before: project.authorId, after: userId }],
+      });
+      await noteChange(tx, {
+        organizationId,
+        actorId: ctx.session.user.id,
+        item: { projectId },
+        kinds: ["NAMES"],
       });
       await notifyNamed(tx, {
         userIds: userId ? [userId] : [],
@@ -407,13 +424,12 @@ export const submitProjectForReview = editorClient
 
 /**
  * Staff decide on the version they read. Approving it freezes it and puts it on sale at once. Sending it back
- * leaves what is on sale as it is; sending back the version on sale takes the project off sale.
+ * needs a reason and leaves what is on sale as it is (`takeOffline` in `src/actions/moderation.ts` ends a sale).
  */
 export const reviewProject = adminActionClient
   .inputSchema(
     z.object({
       projectId: z.uuid(),
-      decision: z.enum(["PUBLISHED", "DRAFT"]),
       /** What staff were looking at. The decision is about exactly this, so any change since refuses it. */
       seen: z.object({
         versionId: z.uuid(),
@@ -423,7 +439,7 @@ export const reviewProject = adminActionClient
         /** The licences the page named as costing more (`licencesFacingMoreReviews`). */
         licenceIds: z.array(z.uuid()),
       }),
-    }),
+    }).and(reviewDecisionSchema),
   )
   .action(async ({ parsedInput, ctx }) => {
     const { projectId, decision, seen } = parsedInput;
@@ -439,10 +455,7 @@ export const reviewProject = adminActionClient
         where: { id: seen.versionId, projectId },
       });
       if (!project || !version) throw new ActionError("Project not found.");
-      const waiting = version.submittedAt !== null && version.approvedAt === null;
-      const takeDown =
-        !approve && project.status === "PUBLISHED" && project.publishedVersionId === version.id;
-      if (!waiting && !takeDown) {
+      if (version.submittedAt === null || version.approvedAt !== null) {
         throw new ActionError("This project isn't waiting for approval. Reload the page.");
       }
       const changed =
@@ -467,29 +480,28 @@ export const reviewProject = adminActionClient
         }
       }
       const now = new Date();
-      if (waiting) {
-        const { count } = await tx.projectVersion.updateMany({
-          where: {
-            id: version.id,
-            projectId,
-            updatedAt: seen.versionUpdatedAt,
-            submittedAt: version.submittedAt,
-            approvedAt: null,
-          },
-          data: approve ? { approvedAt: now } : { submittedAt: null },
-        });
-        if (count !== 1) throw new ActionError(changed);
-      }
-      if (approve || takeDown) {
+      const { count } = await tx.projectVersion.updateMany({
+        where: {
+          id: version.id,
+          projectId,
+          updatedAt: seen.versionUpdatedAt,
+          submittedAt: version.submittedAt,
+          approvedAt: null,
+        },
+        data: approve ? { approvedAt: now } : { submittedAt: null },
+      });
+      if (count !== 1) throw new ActionError(changed);
+      const item = { projectId };
+      if (parsedInput.decision === "DRAFT") {
+        const { reason } = parsedInput;
+        await recordDecision(tx, { item, kind: "SENT_BACK", reason, staffId: ctx.session.user.id });
+      } else {
         const { count } = await tx.project.updateMany({
           where: { id: projectId, status: project.status, updatedAt: seen.updatedAt },
-          data: approve
-            ? { status: "PUBLISHED", publishedVersionId: version.id, publishedAt: now }
-            : { status: "DRAFT" },
+          data: { status: "PUBLISHED", publishedVersionId: version.id, publishedAt: now },
         });
         if (count !== 1) throw new ActionError(changed);
-      }
-      if (approve) {
+        await closeChanges(tx, item, ctx.session.user.id);
         const affected = await licencesFacingMoreReviews(
           {
             id: projectId,
@@ -516,7 +528,7 @@ export const reviewProject = adminActionClient
           {
             field: "status",
             before: project.status,
-            after: approve ? "PUBLISHED" : takeDown ? "DRAFT" : project.status,
+            after: approve ? "PUBLISHED" : project.status,
           },
         ],
       });

@@ -1,6 +1,7 @@
 import "server-only";
 
 import type { CatalogVisibility, OrgSideStatus, OrgStatus } from "@/generated/prisma/enums";
+import { rolesWith } from "@/lib/auth/permissions";
 import { isPlatformAdmin } from "@/lib/auth/roles";
 import { APPROVED_SELLER, canSell } from "@/lib/auth/tenant-access";
 import { getSession } from "@/lib/auth/session";
@@ -27,6 +28,25 @@ type CatalogItem = {
 /** Readable by anyone who has the link: STUDIO_PAGE_ONLY is listed on the storefront, PRIVATE nowhere. */
 export function isPublicItem(item: Pick<CatalogItem, "visibility" | "organization">): boolean {
   return canSell(item.organization) && item.visibility !== "PRIVATE";
+}
+
+/**
+ * Whether the current visitor may see the page of a course that is not published: the people who write it, and platform
+ * staff. For everyone else, people who hold it included, the page does not exist.
+ */
+export async function canPreviewItem(organizationId: string): Promise<boolean> {
+  const user = (await getSession())?.user;
+  if (!user) return false;
+  if (isPlatformAdmin(user.role)) return true;
+  const writes = await db.membership.count({
+    where: {
+      organizationId,
+      userId: user.id,
+      status: "ACTIVE",
+      role: { in: rolesWith("content.edit") },
+    },
+  });
+  return writes > 0;
 }
 
 /**

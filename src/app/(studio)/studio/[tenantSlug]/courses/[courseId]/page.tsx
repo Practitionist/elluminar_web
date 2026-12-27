@@ -2,12 +2,14 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { Pill, type PillTone } from "@/components/shared";
+import { DecisionNote } from "@/components/studio/decision-note";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { roleMay } from "@/lib/auth/permissions";
 import { isPlatformAdmin } from "@/lib/auth/roles";
 import { requireStudioTenant } from "@/lib/auth/session";
 import { loadNameChoices } from "@/lib/content-names";
 import { db } from "@/lib/db";
+import { lastDecision } from "@/lib/moderation";
 import { parseUuidParam } from "@/lib/route-params";
 
 import { CohortsPanel } from "./cohorts-panel";
@@ -66,6 +68,7 @@ export default async function CourseEditorPage({
 
   const categories = await db.category.findMany({ orderBy: { position: "asc" } });
   const nameChoices = await loadNameChoices(tenant.id);
+  const decision = await lastDecision({ courseId: course.id }, course.publishedAt);
   const price = course.prices.find((p) => p.active);
 
   return (
@@ -87,12 +90,23 @@ export default async function CourseEditorPage({
             /{course.slug}
           </p>
         </div>
-        <PublishControls
-          tenantSlug={tenantSlug}
-          courseId={course.id}
-          status={course.status}
-        />
+        <div className="flex flex-wrap items-center gap-3">
+          <Link
+            href={`/courses/${tenantSlug}/${course.slug}`}
+            target="_blank"
+            className="text-sm font-semibold underline underline-offset-4"
+          >
+            See the page as a buyer
+          </Link>
+          <PublishControls
+            tenantSlug={tenantSlug}
+            courseId={course.id}
+            status={course.status}
+          />
+        </div>
       </div>
+
+      <DecisionNote decision={decision} />
 
       <Tabs defaultValue="curriculum">
         <TabsList>
