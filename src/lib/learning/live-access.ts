@@ -119,7 +119,7 @@ export async function listStudentClasses(
     orderBy: { scheduledStartAt: opts.past ? "desc" : "asc" },
     take: opts.past ? 50 : undefined,
     include: {
-      course: { select: { title: true } },
+      course: { select: { product: { select: { title: true } } } },
       recordingLesson: { select: { id: true, courseId: true, archivedAt: true } },
     },
   });

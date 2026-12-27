@@ -35,7 +35,7 @@ export default async function AdminDisputesPage() {
     payment: {
       select: {
         order: { select: { orderNo: true } },
-        subscription: { select: { plan: { select: { name: true } } } },
+        subscription: { select: { plan: { select: { product: { select: { title: true } } } } } },
       },
     },
   } as const;
@@ -122,7 +122,7 @@ export default async function AdminDisputesPage() {
                   <TableCell>
                     {d.payment?.order
                       ? `Order #${d.payment.order.orderNo}`
-                      : (d.payment?.subscription?.plan.name ?? "—")}
+                      : (d.payment?.subscription?.plan.product.title ?? "—")}
                   </TableCell>
                   <TableCell>
                     <div className="font-medium">{formatMoney(d.amountMinor, d.currency)}</div>

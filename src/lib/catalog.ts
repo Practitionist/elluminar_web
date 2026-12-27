@@ -10,29 +10,13 @@ import { toCourseCardData, toProjectCardData } from "@/lib/ui/catalog-card";
 import type { Prisma } from "@/generated/prisma/client";
 import { OWN_LIST_PRICE } from "@/lib/commerce/list-price";
 
-/** Marketplace course search: Postgres FTS over the GIN index, ILIKE fallback. */
-export async function searchPublishedCourseIds(q: string): Promise<string[]> {
+/** Marketplace search of one type of product: Postgres FTS over the GIN index `products_fts_idx`, ILIKE fallback. */
+async function searchListed(type: "COURSE" | "PROJECT", q: string): Promise<string[]> {
   const query = q.trim();
   if (!query) return [];
   const rows = await db.$queryRaw<Array<{ id: string }>>`
-    SELECT id FROM "courses"
-    WHERE status = 'PUBLISHED' AND visibility = 'MARKETPLACE'
-      AND (
-        to_tsvector('english', coalesce(title,'') || ' ' || coalesce(subtitle,''))
-          @@ plainto_tsquery('english', ${query})
-        OR title ILIKE ${"%" + query + "%"}
-      )
-    LIMIT 60
-  `;
-  return rows.map((r) => r.id);
-}
-
-export async function searchPublishedProjectIds(q: string): Promise<string[]> {
-  const query = q.trim();
-  if (!query) return [];
-  const rows = await db.$queryRaw<Array<{ id: string }>>`
-    SELECT id FROM "projects"
-    WHERE status = 'PUBLISHED' AND visibility = 'MARKETPLACE'
+    SELECT id FROM "products"
+    WHERE type = ${type}::"ProductType" AND status = 'PUBLISHED' AND visibility = 'MARKETPLACE'
       AND (
         to_tsvector('english', coalesce(title,'') || ' ' || coalesce(summary,''))
           @@ plainto_tsquery('english', ${query})
@@ -42,6 +26,9 @@ export async function searchPublishedProjectIds(q: string): Promise<string[]> {
   `;
   return rows.map((r) => r.id);
 }
+
+export const searchPublishedCourseIds = (q: string) => searchListed("COURSE", q);
+export const searchPublishedProjectIds = (q: string) => searchListed("PROJECT", q);
 
 /* ────────────────────────────────────────────────────────────────────────────
  * Cached browse readers
@@ -92,21 +79,33 @@ export const getCatalogCategories = unstable_cache(
   { revalidate: CATALOG_REVALIDATE, tags: ["catalog"] },
 );
 
+/** The listed products, of one category when its slug is given. */
+const listedIn = (category?: string): Prisma.ProductWhereInput => ({
+  ...LISTED_WHERE,
+  ...(category ? { category: { slug: category } } : {}),
+});
+
 async function fetchCourseEntries(
   where: Prisma.CourseWhereInput,
 ): Promise<CatalogCourseEntry[]> {
   const rows = await db.course.findMany({
     where,
-    orderBy: [{ enrollments: { _count: "desc" } }, { publishedAt: "desc" }],
+    orderBy: [{ enrollments: { _count: "desc" } }, { product: { publishedAt: "desc" } }],
     take: 48,
     include: {
       organization: { select: { slug: true, displayName: true } },
-      category: { select: { slug: true, name: true } },
-      product: { select: { prices: { where: OWN_LIST_PRICE, include: { periods: true } } } },
+      product: {
+        select: {
+          title: true,
+          slug: true,
+          categoryId: true,
+          prices: { where: OWN_LIST_PRICE, include: { periods: true } },
+        },
+      },
     },
   });
   return rows.map((course) => ({
-    categoryId: course.categoryId,
+    categoryId: course.product.categoryId,
     card: toCourseCardData(course),
   }));
 }
@@ -139,11 +138,7 @@ export function asProjectTier(value?: string): (typeof PROJECT_TIERS)[number] | 
 
 const getBrowseCourses = unstable_cache(
   async (category?: string, level?: string) => {
-    const where: Prisma.CourseWhereInput = {
-      ...LISTED_WHERE,
-      kind: "COURSE",
-    };
-    if (category) where.category = { slug: category };
+    const where: Prisma.CourseWhereInput = { product: listedIn(category), kind: "COURSE" };
     const validLevel = asCourseLevel(level);
     if (validLevel) where.level = validLevel;
     return fetchCourseEntries(where);
@@ -161,11 +156,10 @@ export async function getCourseCatalog(filters: {
   if (!q) return getBrowseCourses(category, level);
 
   const where: Prisma.CourseWhereInput = {
-    ...LISTED_WHERE,
+    product: listedIn(category),
     kind: "COURSE",
     id: { in: await searchPublishedCourseIds(q) },
   };
-  if (category) where.category = { slug: category };
   const validLevel = asCourseLevel(level);
     if (validLevel) where.level = validLevel;
   return fetchCourseEntries(where);
@@ -176,28 +170,31 @@ async function fetchProjectEntries(
 ): Promise<CatalogProjectEntry[]> {
   const rows = await db.project.findMany({
     where,
-    orderBy: [{ runs: { _count: "desc" } }, { publishedAt: "desc" }],
+    orderBy: [{ runs: { _count: "desc" } }, { product: { publishedAt: "desc" } }],
     take: 48,
     include: {
       organization: { select: { slug: true, displayName: true } },
-      category: { select: { slug: true, name: true } },
-      product: { select: { prices: { where: { ...OWN_LIST_PRICE, mentorLevel: null } } } },
+      product: {
+        select: {
+          title: true,
+          slug: true,
+          categoryId: true,
+          prices: { where: { ...OWN_LIST_PRICE, mentorLevel: null } },
+        },
+      },
     },
   });
   return rows.map((project) => ({
-    categoryId: project.categoryId,
+    categoryId: project.product.categoryId,
     card: toProjectCardData(project),
   }));
 }
 
 const getBrowseProjects = unstable_cache(
   async (tier?: string, category?: string) => {
-    const where: Prisma.ProjectWhereInput = {
-      ...LISTED_WHERE,
-    };
+    const where: Prisma.ProjectWhereInput = { product: listedIn(category) };
     const validTier = asProjectTier(tier);
     if (validTier) where.tier = validTier;
-    if (category) where.category = { slug: category };
     return fetchProjectEntries(where);
   },
   ["catalog", "projects", "browse"],
@@ -213,11 +210,10 @@ export async function getProjectCatalog(filters: {
   if (!q) return getBrowseProjects(tier, category);
 
   const where: Prisma.ProjectWhereInput = {
-    ...LISTED_WHERE,
+    product: listedIn(category),
     id: { in: await searchPublishedProjectIds(q) },
   };
   const validTier = asProjectTier(tier);
     if (validTier) where.tier = validTier;
-  if (category) where.category = { slug: category };
   return fetchProjectEntries(where);
 }

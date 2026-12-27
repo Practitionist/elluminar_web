@@ -69,15 +69,17 @@ export default async function LearnOrgPage() {
   // Catalog data for redemption listings.
   const [courses, projects] = await Promise.all([
     db.course.findMany({
-      where: LISTED_WHERE,
-      include: { product: { select: { prices: { where: OWN_LIST_PRICE } } } },
+      where: { product: LISTED_WHERE },
+      include: { product: { select: { title: true, prices: { where: OWN_LIST_PRICE } } } },
       orderBy: { enrollments: { _count: "desc" } },
       take: 100,
     }),
     db.project.findMany({
-      where: LISTED_WHERE,
+      where: { product: LISTED_WHERE },
       include: {
-        product: { select: { prices: { where: { ...OWN_LIST_PRICE, mentorLevel: null } } } },
+        product: {
+          select: { title: true, prices: { where: { ...OWN_LIST_PRICE, mentorLevel: null } } },
+        },
       },
       orderBy: { runs: { _count: "desc" } },
       take: 50,
@@ -113,7 +115,7 @@ export default async function LearnOrgPage() {
                   <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                     {covered.map((course) => (
                       <div key={course.id} className="rounded-2xl border border-border bg-card p-4">
-                        <p className="line-clamp-2 text-sm font-extrabold">{course.title}</p>
+                        <p className="line-clamp-2 text-sm font-extrabold">{course.product.title}</p>
                         <p className="mt-0.5 text-xs font-semibold text-muted-foreground">
                           Included with your seat
                         </p>
@@ -162,7 +164,7 @@ export default async function LearnOrgPage() {
                     const affordable = balance >= price.amountMinor;
                     return (
                       <div key={course.id} className="rounded-2xl border border-border bg-card p-4">
-                        <p className="line-clamp-2 text-sm font-extrabold">{course.title}</p>
+                        <p className="line-clamp-2 text-sm font-extrabold">{course.product.title}</p>
                         <p className="mt-0.5 text-xs font-semibold text-muted-foreground">
                           {formatMoney(price.amountMinor)}
                         </p>
@@ -181,7 +183,7 @@ export default async function LearnOrgPage() {
                               licenseId={license.id}
                               itemType="COURSE"
                               courseId={course.id}
-                              title={course.title}
+                              title={course.product.title}
                               priceLabel={formatMoney(price.amountMinor)}
                               disabled={!affordable}
                             />
@@ -201,7 +203,7 @@ export default async function LearnOrgPage() {
                           <Pill tone="distinction">{project.tier.toLowerCase()}</Pill>
                           <Pill tone="info">mentor-reviewed</Pill>
                         </div>
-                        <p className="mt-2 line-clamp-2 text-sm font-extrabold">{project.title}</p>
+                        <p className="mt-2 line-clamp-2 text-sm font-extrabold">{project.product.title}</p>
                         <p className="mt-0.5 text-xs font-semibold text-muted-foreground">
                           {formatMoney(price.amountMinor)}
                         </p>
@@ -222,7 +224,7 @@ export default async function LearnOrgPage() {
                               licenseId={license.id}
                               itemType="PROJECT"
                               projectId={project.id}
-                              title={project.title}
+                              title={project.product.title}
                               priceLabel={formatMoney(price.amountMinor)}
                               disabled={!affordable}
                             />

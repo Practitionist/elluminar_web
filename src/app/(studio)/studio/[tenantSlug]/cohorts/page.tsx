@@ -35,7 +35,7 @@ export default async function StudioCohortsPage({
     where: { organizationId: tenant.id },
     orderBy: { startsAt: "desc" },
     include: {
-      course: { select: { id: true, title: true } },
+      course: { select: { id: true, product: { select: { title: true } } } },
       _count: { select: { enrollments: { where: accessGrantingEnrollmentWhere() } } },
       liveSessions: {
         orderBy: { scheduledStartAt: "asc" },
@@ -62,7 +62,7 @@ export default async function StudioCohortsPage({
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <div className="text-base font-extrabold">
-                    {cohort.course.title} — {cohort.name}
+                    {cohort.course.product.title} — {cohort.name}
                   </div>
                   <p className="mt-1 text-xs font-semibold text-muted-foreground">
                     {formatIstDate(cohort.startsAt)} ·{" "}

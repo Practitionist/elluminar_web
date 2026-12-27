@@ -37,7 +37,7 @@ export default async function BillingPage() {
     include: {
       invoices: { orderBy: { issuedAt: "asc" }, select: { id: true, number: true, kind: true, voidedAt: true } },
       order: true,
-      subscription: { include: { plan: true } },
+      subscription: { include: { plan: { include: { product: true } } } },
     },
   });
 
@@ -54,7 +54,7 @@ export default async function BillingPage() {
           {sub ? (
             <div className="space-y-3">
               <div className="flex flex-wrap items-center gap-3">
-                <span className="text-xl font-extrabold">{planDisplayName(sub.plan.name)}</span>
+                <span className="text-xl font-extrabold">{planDisplayName(sub.plan.product.title)}</span>
                 <Pill tone={SUBSCRIPTION_STATUS_TONE[sub.status] ?? "neutral"}>
                   {sub.status.toLowerCase().replace("_", " ")}
                 </Pill>
@@ -117,7 +117,7 @@ export default async function BillingPage() {
                     <div className="font-bold">
                       {p.order
                         ? `Order #${p.order.orderNo}`
-                        : `${planDisplayName(p.subscription?.plan.name ?? "Membership")} renewal`}
+                        : `${planDisplayName(p.subscription?.plan.product.title ?? "Membership")} renewal`}
                     </div>
                     <div className="text-xs text-muted-foreground">
                       {p.capturedAt && formatIstDate(p.capturedAt)}

@@ -54,7 +54,7 @@ const liveClass: FindReminders = async (now, only) => {
       id: true,
       title: true,
       scheduledStartAt: true,
-      course: { select: { title: true } },
+      course: { select: { product: { select: { title: true } } } },
       cohort: {
         select: {
           enrollments: {
@@ -75,7 +75,7 @@ const liveClass: FindReminders = async (now, only) => {
       usefulUntil: scheduledStartAt,
       subject: `Live class at ${starts}: ${title}`,
       text: [
-        `Your live class “${title}”${course ? ` (${course.title})` : ""} starts at ${starts}.`,
+        `Your live class “${title}”${course ? ` (${course.product.title})` : ""} starts at ${starts}.`,
         "",
         `Join from your dashboard: ${env.NEXT_PUBLIC_APP_URL}/learn`,
       ].join("\n"),
@@ -103,7 +103,7 @@ const kickoff: FindReminders = async (now, only) => {
     select: {
       id: true,
       mentorKickoffAt: true,
-      project: { select: { title: true } },
+      project: { select: { product: { select: { title: true } } } },
       user: { select: { id: true, erasedAt: true, banned: true } },
       mentorAssignments: {
         where: mentorOnDuty,
@@ -135,9 +135,9 @@ const kickoff: FindReminders = async (now, only) => {
         userId: user.id,
         dueAt: before(kickoffAt, KICKOFF_LEAD_MS),
         usefulUntil: kickoffAt,
-        subject: `Project kickoff at ${starts}: ${run.project.title}`,
+        subject: `Project kickoff at ${starts}: ${run.project.product.title}`,
         text: [
-          `The kickoff for “${run.project.title}” is at ${starts}.`,
+          `The kickoff for “${run.project.product.title}” is at ${starts}.`,
           "",
           ...todo,
           `Open the project and join from there: ${env.NEXT_PUBLIC_APP_URL}${page}`,
@@ -183,7 +183,7 @@ const projectDue =
           aboutAt: run.dueAt,
           userId: run.user.id,
           ...window,
-          subject: `${when === "past" ? "Was due on" : "Due on"} ${day}: ${run.project.title}`,
+          subject: `${when === "past" ? "Was due on" : "Due on"} ${day}: ${run.project.product.title}`,
           text: `${body}\n\nOpen the project: ${env.NEXT_PUBLIC_APP_URL}/learn/projects/${run.id}`,
         };
       });

@@ -19,10 +19,9 @@ import { cn } from "@/lib/utils";
 /** The course, or null unless this visitor may open it. Shared by the page and its metadata. */
 const loadCourse = cache(async (tenantSlug: string, courseSlug: string) => {
   const course = await db.course.findFirst({
-    where: { organization: { slug: tenantSlug }, slug: courseSlug, status: "PUBLISHED" },
+    where: { organization: { slug: tenantSlug }, product: { slug: courseSlug, status: "PUBLISHED" } },
     include: {
       organization: { select: { slug: true, displayName: true, status: true, sellStatus: true } },
-      category: true,
       instructors: { orderBy: { position: "asc" }, select: { membership: NAMED_MEMBER } },
       sections: {
         where: { archivedAt: null },
@@ -38,11 +37,17 @@ const loadCourse = cache(async (tenantSlug: string, courseSlug: string) => {
           _count: { select: { enrollments: { where: accessGrantingEnrollmentWhere() } } },
         },
       },
-      product: { select: { prices: { where: OWN_LIST_PRICE, include: { periods: true } } } },
+      product: {
+        include: {
+          category: true,
+          prices: { where: OWN_LIST_PRICE, include: { periods: true } },
+        },
+      },
     },
   });
-  if (!course || !(await canOpenItem("COURSE", course))) return null;
-  return course;
+  if (!course) return null;
+  const item = { ...course, visibility: course.product.visibility };
+  return (await canOpenItem("COURSE", item)) ? item : null;
 });
 
 export async function generateMetadata({
@@ -53,7 +58,7 @@ export async function generateMetadata({
   const { tenantSlug, courseSlug } = await params;
   const course = await loadCourse(tenantSlug, courseSlug);
   if (!course) return {};
-  return { title: course.title, description: course.subtitle ?? undefined };
+  return { title: course.product.title, description: course.product.summary ?? undefined };
 }
 
 const LESSON_ICON = { VIDEO: Play, QUIZ: HelpCircle } as const;
@@ -81,17 +86,17 @@ export default async function CourseDetailPage({
         <div>
           <div className="flex flex-wrap items-center gap-2">
             <Pill tone="primary">{course.level.toLowerCase()}</Pill>
-            {course.category ? (
-              <Pill tone="neutral">{course.category.name}</Pill>
+            {course.product.category ? (
+              <Pill tone="neutral">{course.product.category.name}</Pill>
             ) : null}
             {course.liveEnabled ? <Pill tone="info">Live cohorts</Pill> : null}
           </div>
           <h1 className="mt-4 font-display text-3xl font-medium tracking-tight sm:text-4xl">
-            {course.title}
+            {course.product.title}
           </h1>
-          {course.subtitle ? (
+          {course.product.summary ? (
             <p className="mt-2 text-lg text-muted-foreground">
-              {course.subtitle}
+              {course.product.summary}
             </p>
           ) : null}
           <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
@@ -190,7 +195,7 @@ export default async function CourseDetailPage({
         <aside>
           <div className="sticky top-20 space-y-4">
             <div className="overflow-hidden rounded-2xl border border-border bg-card">
-              <GradientThumb keyer={course.slug} className="h-24" />
+              <GradientThumb keyer={course.product.slug} className="h-24" />
               <div className="space-y-4 p-5">
                 <div className="flex items-baseline gap-2">
                   <span

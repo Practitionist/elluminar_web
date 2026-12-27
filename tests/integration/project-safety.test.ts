@@ -141,7 +141,7 @@ async function onSale(over: { tier: "SPRINT" | "CAPSTONE"; defenseRequired?: boo
     learnerId: (await createUser()).id,
     ...over,
   });
-  await db.project.update({ where: { id: project.id }, data: { status: "PUBLISHED" } });
+  await db.product.update({ where: { id: project.id }, data: { status: "PUBLISHED" } });
   await db.price.create({
     data: { productType: "PROJECT", productId: project.id, amountMinor: 118_000n },
   });

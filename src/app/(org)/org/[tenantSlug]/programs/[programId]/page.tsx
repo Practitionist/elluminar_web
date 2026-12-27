@@ -81,16 +81,16 @@ export default async function ProgramBuilderPage({
     OR: [{ organizationId: tenant.id }, LISTED_WHERE],
   };
   const [courses, projects] = await Promise.all([
-    db.course.findMany({
-      where: attachable,
+    db.product.findMany({
+      where: { type: "COURSE", ...attachable },
       select: { id: true, title: true },
       orderBy: { title: "asc" },
       take: 200,
     }),
     db.project.findMany({
-      where: attachable,
-      select: { id: true, title: true, tier: true, defenseRequired: true },
-      orderBy: { title: "asc" },
+      where: { product: attachable },
+      select: { id: true, product: { select: { title: true } }, tier: true, defenseRequired: true },
+      orderBy: { product: { title: "asc" } },
       take: 200,
     }),
   ]);
@@ -170,7 +170,7 @@ export default async function ProgramBuilderPage({
             courses={courses}
             projects={projects.map((p) => ({
               id: p.id,
-              title: `${p.title} (${p.tier.toLowerCase()})`,
+              title: `${p.product.title} (${p.tier.toLowerCase()})`,
               comingSoon: isProjectComingSoon(p),
             }))}
           />

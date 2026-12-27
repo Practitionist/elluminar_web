@@ -10,6 +10,7 @@ import {
   boughtProject,
   createCourse,
   createLedgerAccount,
+  createPlan,
   createProjectRun,
   createTenant,
   createUser,
@@ -261,9 +262,13 @@ describe("links stay inside one organization", () => {
     const { project } = await createProjectRun({ organizationId: mine, learnerId: (await createUser()).id });
     const uses = [
       (mediaAssetId: string) =>
-        db.lessonResource.create({ data: { organizationId: mine, lessonId: lesson.id, mediaAssetId } }),
-      (thumbnailAssetId: string) => db.course.update({ where: { id: course.id }, data: { thumbnailAssetId } }),
-      (thumbnailAssetId: string) => db.project.update({ where: { id: project.id }, data: { thumbnailAssetId } }),
+        db.lessonResource.create({
+          data: { organizationId: mine, lessonId: lesson.id, mediaAssetId },
+        }),
+      (thumbnailAssetId: string) =>
+        db.product.update({ where: { id: course.id }, data: { thumbnailAssetId } }),
+      (thumbnailAssetId: string) =>
+        db.product.update({ where: { id: project.id }, data: { thumbnailAssetId } }),
     ];
     for (const use of uses) {
       await expect(use(foreign.id)).rejects.toSatisfy(otherOrganization);
@@ -423,7 +428,7 @@ describe("one way to write a fact", () => {
   it("currency codes are upper case on every table that has one", async () => {
     const user = await createUser();
     const { tenant } = await createTenant({ type: "COLLEGE" });
-    const plan = await db.subscriptionPlan.create({ data: { code: "p", name: "P" } });
+    const plan = await createPlan("p", "P");
     const coupon = (code: string, currency: string | null) =>
       db.coupon.create({
         data: {

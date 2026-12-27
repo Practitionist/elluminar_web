@@ -61,7 +61,7 @@ export async function createTrial(tx: Prisma.TransactionClient, trial: NewTrial,
     if (program !== 1) throw new ActionError("Program not found in this organisation.");
   } else if (
     courseIds.length === 0 ||
-    (await tx.course.count({ where: { id: { in: courseIds }, ...LISTED_WHERE } })) !==
+    (await tx.course.count({ where: { id: { in: courseIds }, product: LISTED_WHERE } })) !==
       courseIds.length
   ) {
     throw new ActionError("One of the selected courses isn't available.");

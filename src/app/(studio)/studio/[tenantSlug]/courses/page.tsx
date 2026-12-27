@@ -34,9 +34,9 @@ export default async function StudioCoursesPage({
 
   const courses = await db.course.findMany({
     where: { organizationId: tenant.id },
-    orderBy: { updatedAt: "desc" },
+    orderBy: { product: { updatedAt: "desc" } },
     include: {
-      product: { select: { prices: { where: OWN_LIST_PRICE } } },
+      product: { include: { prices: { where: OWN_LIST_PRICE } } },
       _count: { select: { lessons: { where: { archivedAt: null } }, enrollments: true } },
     },
   });
@@ -78,13 +78,13 @@ export default async function StudioCoursesPage({
                       href={`/studio/${tenantSlug}/courses/${c.id}`}
                       className="font-bold hover:underline"
                     >
-                      {c.title}
+                      {c.product.title}
                     </Link>
-                    <div className="text-xs text-muted-foreground">/{c.slug}</div>
+                    <div className="text-xs text-muted-foreground">/{c.product.slug}</div>
                   </TableCell>
                   <TableCell>
-                    <Pill tone={STATUS_TONE[c.status] ?? "neutral"}>
-                      {c.status.toLowerCase().replace("_", " ")}
+                    <Pill tone={STATUS_TONE[c.product.status] ?? "neutral"}>
+                      {c.product.status.toLowerCase().replace("_", " ")}
                     </Pill>
                   </TableCell>
                   <TableCell>{c._count.lessons}</TableCell>

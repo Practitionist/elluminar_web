@@ -41,7 +41,7 @@ export function ClassList({ classes }: { classes: StudentClass[] }) {
               {STATE[state].label}
             </Pill>
             <div className="mt-2 text-sm font-extrabold break-words">{c.title}</div>
-            {c.course ? <div className="text-xs text-muted-foreground">{c.course.title}</div> : null}
+            {c.course ? <div className="text-xs text-muted-foreground">{c.course.product.title}</div> : null}
             <div className="mt-1 text-xs font-semibold text-muted-foreground">
               {state === "upcoming" ? "Starts at " : ""}
               {formatIstDateTime(c.scheduledStartAt)}

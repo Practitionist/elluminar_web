@@ -26,7 +26,7 @@ export default async function StudioOverviewPage({
     await Promise.all([
       db.course.count({ where: { organizationId: tenant.id } }),
       db.project.count({ where: { organizationId: tenant.id } }),
-      db.course.count({ where: { organizationId: tenant.id, status: "PUBLISHED" } }),
+      db.course.count({ where: { organizationId: tenant.id, product: { status: "PUBLISHED" } } }),
       db.enrollment.count({ where: { sellerOrganizationId: tenant.id } }),
     ]);
 

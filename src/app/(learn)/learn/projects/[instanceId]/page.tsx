@@ -120,6 +120,7 @@ export default async function ProjectWorkspacePage({
     include: {
       project: {
         include: {
+          product: { select: { title: true } },
           organization: { select: { displayName: true } },
         },
       },
@@ -240,7 +241,7 @@ export default async function ProjectWorkspacePage({
           </Link>
           <div className="mt-2 flex flex-wrap items-center gap-2">
             <h1 className="font-display text-2xl font-medium tracking-tight sm:text-3xl">
-              {run.project.title}
+              {run.project.product.title}
             </h1>
             <Pill tone="distinction">{run.project.tier.toLowerCase()}</Pill>
             <Pill tone={PROJECT_STATUS_TONE[run.status] ?? "neutral"}>

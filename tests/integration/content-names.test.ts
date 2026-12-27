@@ -27,7 +27,7 @@ async function studio() {
   const { tenant, owner } = await createTenant();
   const { course } = await createCourse(tenant.id);
   const run = await createProjectRun({ organizationId: tenant.id, learnerId: (await createUser()).id });
-  const project = await db.project.update({
+  const project = await db.product.update({
     where: { id: run.project.id },
     data: { status: "PUBLISHED", visibility: "MARKETPLACE" },
   });
@@ -158,8 +158,8 @@ describe("what the public pages show", () => {
       return seen.course + seen.project;
     };
     expect(await everything()).toContain(person.name);
-    await db.course.update({ where: { id: s.course.id }, data: { visibility: "PRIVATE" } });
-    await db.project.update({
+    await db.product.update({ where: { id: s.course.id }, data: { visibility: "PRIVATE" } });
+    await db.product.update({
       where: { id: s.project.id },
       data: { visibility: "PRIVATE", title: "Renamed in private" },
     });
@@ -295,9 +295,14 @@ describe("who may be named, and by whom", () => {
     await s.teach();
     await s.wrote(null);
     expect(await db.courseInstructor.count()).toBe(0);
-    expect((await db.course.findUniqueOrThrow({ where: { id: s.course.id } })).status).toBe("PUBLISHED");
-    const project = await db.project.findUniqueOrThrow({ where: { id: s.project.id } });
-    expect([project.status, project.authorId]).toEqual(["PUBLISHED", null]);
+    expect((await db.product.findUniqueOrThrow({ where: { id: s.course.id } })).status).toBe(
+      "PUBLISHED",
+    );
+    const project = await db.project.findUniqueOrThrow({
+      where: { id: s.project.id },
+      include: { product: true },
+    });
+    expect([project.product.status, project.authorId]).toEqual(["PUBLISHED", null]);
   });
 });
 
@@ -352,8 +357,8 @@ describe("the notice to a named person", () => {
     const s = await studio();
     const person = await s.join();
     await agree(person);
-    await db.course.update({ where: { id: s.course.id }, data: { visibility: "PRIVATE" } });
-    await db.project.update({
+    await db.product.update({ where: { id: s.course.id }, data: { visibility: "PRIVATE" } });
+    await db.product.update({
       where: { id: s.project.id },
       data: { visibility: "PRIVATE", title: "Renamed" },
     });

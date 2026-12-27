@@ -40,9 +40,13 @@ export default async function ProjectEditorPage({
     where: { id: projectId, organizationId: tenant.id },
     include: {
       author: { select: { user: { select: { id: true, name: true } } } },
-      publishedVersion: { select: { number: true, includedReviews: true } },
       versions: { ...NEWEST_VERSION, include: VERSION_CONTENT },
-      product: { select: { prices: { where: OWN_LIST_PRICE } } },
+      product: {
+        include: {
+          prices: { where: OWN_LIST_PRICE },
+          publishedVersion: { select: { number: true, includedReviews: true } },
+        },
+      },
     },
   });
   const version = project?.versions[0];
@@ -52,7 +56,7 @@ export default async function ProjectEditorPage({
     steps: version.steps,
     criteria: version.rubric.criteria,
   });
-  const onSale = project.status === "PUBLISHED" ? project.publishedVersion : null;
+  const onSale = project.product.status === "PUBLISHED" ? project.product.publishedVersion : null;
   const state = version.approvedAt ? "approved" : version.submittedAt ? "waiting" : "draft";
   const seen = { versionId: version.id, updatedAt: version.updatedAt };
   const editing = { tenantSlug, projectId: project.id, state, seen } as const;
@@ -98,11 +102,11 @@ export default async function ProjectEditorPage({
     <div className="max-w-3xl space-y-6">
       <div className="flex flex-wrap items-center gap-2.5">
         <h1 className="font-display text-2xl font-medium tracking-tight sm:text-3xl">
-          {project.title}
+          {project.product.title}
         </h1>
         <Pill tone="distinction">{project.tier.toLowerCase()}</Pill>
-        <Pill tone={STATUS_TONE[project.status] ?? "neutral"}>
-          {project.status.toLowerCase()}
+        <Pill tone={STATUS_TONE[project.product.status] ?? "neutral"}>
+          {project.product.status.toLowerCase()}
         </Pill>
       </div>
 
@@ -111,10 +115,10 @@ export default async function ProjectEditorPage({
         projectId={project.id}
         blockedPrices={blockedPrices}
         defaults={{
-          title: project.title,
-          summary: project.summary,
+          title: project.product.title,
+          summary: project.product.summary ?? "",
           techStack: project.techStack.join(", "),
-          visibility: project.visibility,
+          visibility: project.product.visibility,
           baseRupees: basePrice ? Number(basePrice.amountMinor) / 100 : null,
           seniorRupees: seniorPrice ? Number(seniorPrice.amountMinor) / 100 : null,
           principalRupees: principalPrice ? Number(principalPrice.amountMinor) / 100 : null,

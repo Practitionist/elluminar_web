@@ -90,7 +90,7 @@ export async function generateReport(reportExportId: string) {
             select: {
               enrollment: {
                 include: {
-                  course: { select: { title: true } },
+                  course: { select: { product: { select: { title: true } } } },
                   grants: { where: fundedGrantWhere(report.organizationId) },
                 },
               },
@@ -100,7 +100,10 @@ export async function generateReport(reportExportId: string) {
             // The newest run of each project: an earlier one was stopped.
             orderBy: { createdAt: "desc" },
             distinct: ["projectId"],
-            select: { ...projectResultSelect, project: { select: { title: true } } },
+            select: {
+              ...projectResultSelect,
+              project: { select: { product: { select: { title: true } } } },
+            },
           },
         },
       });
@@ -117,10 +120,10 @@ export async function generateReport(reportExportId: string) {
             ...pe.enrollmentGrants.flatMap(({ enrollment: e }) => {
               const view = courseView(e, e.grants);
               return view
-                ? [`${e.course.title}: ${view.completed ? "completed" : `${view.percent}%`}`]
+                ? [`${e.course.product.title}: ${view.completed ? "completed" : `${view.percent}%`}`]
                 : [];
             }),
-            ...pe.projectRuns.map((i) => `${i.project.title}: ${projectResult(i)}`),
+            ...pe.projectRuns.map((i) => `${i.project.product.title}: ${projectResult(i)}`),
           ].join(" | "),
         ]),
       );
@@ -135,10 +138,10 @@ export async function generateReport(reportExportId: string) {
             orderBy: { createdAt: "desc" },
           },
           user: { select: shownPersonSelect(report.organizationId) },
-          course: { select: { title: true } },
+          course: { select: { product: { select: { title: true } } } },
         },
         // Not by activity: the order would tell what the "Activity" column leaves out.
-        orderBy: [{ course: { title: "asc" } }, { id: "asc" }],
+        orderBy: [{ course: { product: { title: "asc" } } }, { id: "asc" }],
       });
       csv = toCsv(
         ["Student", "Email", "Course", "Source", "Progress %", "Activity", "Status"],
@@ -150,7 +153,7 @@ export async function generateReport(reportExportId: string) {
             [
               name,
               email,
-              e.course.title,
+              e.course.product.title,
               e.grants[0]?.source ?? "",
               view.percent,
               view.activity,

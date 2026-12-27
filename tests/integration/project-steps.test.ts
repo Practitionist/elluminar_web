@@ -461,7 +461,7 @@ async function authored(ctx: {
 }) {
   const ids = { tenantSlug: ctx.tenant.slug, projectId: ctx.project.id };
   const current = () =>
-    db.project.findUniqueOrThrow({
+    db.product.findUniqueOrThrow({
       where: { id: ctx.project.id },
       include: { publishedVersion: true },
     });
@@ -575,13 +575,13 @@ describe("editing a project", () => {
     expect((await decide("PUBLISHED", old))?.serverError).toContain("after you opened the page");
     // The summary needs no approval of its own, but a decision is about the one that was read.
     const beforeSummary = await author.staffPage();
-    const { title, techStack, visibility } = await author.current();
+    const { title, visibility } = await author.current();
     actAs(ctx.owner);
     const rewritten = await updateProjectBasics({
       ...author.ids,
       title,
       summary: "A summary that is long enough to save.",
-      techStack,
+      techStack: ctx.project.techStack,
       visibility,
     });
     expect(rewritten?.serverError).toBeUndefined();
@@ -762,9 +762,9 @@ describe("editing a project", () => {
       ["all levels", () => db.$executeRaw`TRUNCATE "rubric_levels"`, /not allowed/],
       ["a level", () => db.rubricLevel.update({ where: { id: level.id }, data: { scoreBps: 1 } }), /it is final/],
       ["another version for a run", () => db.projectRun.update({ where: { id: projectRun.id }, data: { projectVersionId: next.id } }), /not allowed/],
-      ["a draft on sale", () => db.project.update({ where: { id: project.id }, data: { publishedVersionId: next.id } }), /is not approved/],
-      ["another project's version on sale", () => db.project.update({ where: { id: project.id }, data: { publishedVersionId: other.version.id } }), /foreign key/i],
-      ["on sale with no version", () => db.project.update({ where: { id: project.id }, data: { publishedVersionId: null } }), /projects_on_sale_has_version/],
+      ["a draft on sale", () => db.product.update({ where: { id: project.id }, data: { publishedVersionId: next.id } }), /is not approved/],
+      ["another project's version on sale", () => db.product.update({ where: { id: project.id }, data: { publishedVersionId: other.version.id } }), /foreign key/i],
+      ["on sale with no version", () => db.product.update({ where: { id: project.id }, data: { publishedVersionId: null } }), /projects_on_sale_has_version/],
       ["a second draft", () => createVersion(project, { rubricId: rubric.id, steps: [] }, { approve: false }), /unique/i],
       ["work for a step of another version", () => db.stepSubmission.create({ data: { projectRunId: projectRun.id, projectVersionId: version.id, projectStepId: next.steps[0]!.id } }), /foreign key/i],
       ["work under another version", () => db.stepSubmission.create({ data: { projectRunId: projectRun.id, projectVersionId: next.id, projectStepId: next.steps[0]!.id } }), /foreign key/i],
@@ -848,7 +848,7 @@ describe("editing a project", () => {
       data: { organizationId, licenseId: license.id, userId: student.id, status: "ACTIVATED", activatedAt: new Date() },
     });
     const enrolWhile = async (status: "DRAFT" | "PUBLISHED") => {
-      await db.project.update({ where: { id: ctx.project.id }, data: { status } });
+      await db.product.update({ where: { id: ctx.project.id }, data: { status } });
       actAs(owner);
       const result = await bulkEnrollSeats({
         tenantSlug: tenant.slug,

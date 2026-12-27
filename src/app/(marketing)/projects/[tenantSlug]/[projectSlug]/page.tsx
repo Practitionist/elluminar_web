@@ -20,17 +20,22 @@ import { cn } from "@/lib/utils";
 /** The project, or null unless this visitor may open it. Shared by the page and its metadata. */
 const loadProject = cache(async (tenantSlug: string, projectSlug: string) => {
   const project = await db.project.findFirst({
-    where: { organization: { slug: tenantSlug }, slug: projectSlug, status: "PUBLISHED" },
+    where: { organization: { slug: tenantSlug }, product: { slug: projectSlug, status: "PUBLISHED" } },
     include: {
       organization: { select: { slug: true, displayName: true, status: true, sellStatus: true } },
       author: NAMED_MEMBER,
-      publishedVersion: { include: VERSION_CONTENT },
-      product: { select: { prices: { where: OWN_LIST_PRICE } } },
+      product: {
+        include: {
+          publishedVersion: { include: VERSION_CONTENT },
+          prices: { where: OWN_LIST_PRICE },
+        },
+      },
     },
   });
-  const version = project?.publishedVersion;
-  if (!version || !(await canOpenItem("PROJECT", project))) return null;
-  return { project, version };
+  const version = project?.product.publishedVersion;
+  if (!version) return null;
+  const item = { ...project, visibility: project.product.visibility };
+  return (await canOpenItem("PROJECT", item)) ? { project: item, version } : null;
 });
 
 export async function generateMetadata({
@@ -42,7 +47,7 @@ export async function generateMetadata({
   const loaded = await loadProject(tenantSlug, projectSlug);
   if (!loaded) return {};
   const { project } = loaded;
-  return { title: project.title, description: project.summary };
+  return { title: project.product.title, description: project.product.summary };
 }
 
 const LEVEL_LABELS: Record<string, string> = {
@@ -89,9 +94,9 @@ export default async function ProjectDetailPage({
             ) : null}
           </div>
           <h1 className="mt-4 font-display text-3xl font-medium tracking-tight sm:text-4xl">
-            {project.title}
+            {project.product.title}
           </h1>
-          <p className="mt-2 text-lg text-muted-foreground">{project.summary}</p>
+          <p className="mt-2 text-lg text-muted-foreground">{project.product.summary}</p>
           <p className="mt-2 text-sm text-muted-foreground">
             By{" "}
             <Link
@@ -187,7 +192,7 @@ export default async function ProjectDetailPage({
 
         <aside>
           <div className="sticky top-20 overflow-hidden rounded-2xl border border-border bg-card">
-            <GradientThumb keyer={project.slug} variant="dark" className="h-24" />
+            <GradientThumb keyer={project.product.slug} variant="dark" className="h-24" />
             <div className="space-y-4 p-5">
               <div>
                 <div

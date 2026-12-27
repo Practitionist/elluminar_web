@@ -19,6 +19,7 @@ import { buy, deliverWebhook, startCheckout } from "./support/checkout";
 import { fakeProvider } from "./support/fake-provider";
 import {
   createCourse,
+  createPlan,
   createTenant,
   createUser,
   fulfilmentFootprint,
@@ -125,7 +126,7 @@ describe("an unregistered supplier", () => {
   it("invoices each subscription charge once, however often it is delivered", async () => {
     await unregisterSupplier();
     const user = await createUser();
-    const plan = await db.subscriptionPlan.create({ data: { code: "PLAIN", name: "Plain" } });
+    const plan = await createPlan("PLAIN", "Plain");
     await db.subscription.create({
       data: { userId: user.id, planId: plan.id, mode: "TEST", providerSubRef: "sub_plain" },
     });

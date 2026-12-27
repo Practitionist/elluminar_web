@@ -13,25 +13,21 @@ import { displayFromPrices, type PriceLike } from "@/lib/ui/price";
 type OrgRef = { slug: string; displayName: string };
 
 type CourseInput = {
-  title: string;
-  slug: string;
   kind?: string | null;
   level?: string | null;
   liveEnabled?: boolean | null;
   organization: OrgRef;
-  product: { prices: PriceLike[] };
+  product: { title: string; slug: string; prices: PriceLike[] };
 };
 
 type ProjectInput = {
-  title: string;
-  slug: string;
   tier: ProjectTier;
   defenseRequired: boolean;
   durationWeeksMin?: number | null;
   durationWeeksMax?: number | null;
   partnerCompanyName?: string | null;
   organization: OrgRef;
-  product: { prices: PriceLike[] };
+  product: { title: string; slug: string; prices: PriceLike[] };
 };
 
 const LEVEL_LABEL: Record<string, string> = {
@@ -53,15 +49,15 @@ export function toCourseCardData(course: CourseInput): CourseCardData {
       ? (LEVEL_LABEL[course.level] ?? undefined)
       : undefined;
   return {
-    title: course.title,
-    href: `/courses/${course.organization.slug}/${course.slug}`,
+    title: course.product.title,
+    href: `/courses/${course.organization.slug}/${course.product.slug}`,
     kindLabel: course.kind === "MINI" ? "Mini" : "Course",
     metaLabel,
     creatorLabel: course.organization.displayName,
     rating: null,
     ratingCount: null,
     price: displayFromPrices(course.product.prices),
-    gradientKey: course.slug,
+    gradientKey: course.product.slug,
   };
 }
 
@@ -74,8 +70,8 @@ export function toProjectCardData(project: ProjectInput): ProjectCardData {
         : `${min}–${max} wk project`
       : undefined;
   return {
-    title: project.title,
-    href: `/projects/${project.organization.slug}/${project.slug}`,
+    title: project.product.title,
+    href: `/projects/${project.organization.slug}/${project.product.slug}`,
     tierLabel: TIER_LABEL[project.tier] ?? project.tier,
     durationLabel,
     partnerLabel: project.partnerCompanyName ?? project.organization.displayName,
@@ -83,7 +79,7 @@ export function toProjectCardData(project: ProjectInput): ProjectCardData {
     ratingCount: null,
     price: displayFromPrices(project.product.prices),
     comingSoon: isProjectComingSoon(project),
-    gradientKey: project.slug,
+    gradientKey: project.product.slug,
     variant: "dark",
   };
 }

@@ -39,10 +39,15 @@ export async function seedScreenStates(
     where: { id: input.projectId },
     include: {
       organization: { select: { displayName: true } },
-      publishedVersion: { include: { steps: { orderBy: { position: "asc" } } } },
+      product: {
+        select: {
+          title: true,
+          publishedVersion: { include: { steps: { orderBy: { position: "asc" } } } },
+        },
+      },
     },
   });
-  const version = project.publishedVersion!;
+  const version = project.product.publishedVersion!;
   const { steps } = version;
   const [firstStep] = steps;
   const criteria = await db.rubricCriterion.findMany({ where: { rubricId: version.rubricId } });
@@ -248,7 +253,7 @@ export async function seedScreenStates(
         kind: "PROJECT",
         projectRunId: passed.id,
         holderName: passed.user.name,
-        title: project.title,
+        title: project.product.title,
         issuerName: project.organization.displayName,
         grade: "86%",
         verificationCode: "PRJ2-DEMA-7KXW",

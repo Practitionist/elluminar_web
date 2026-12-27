@@ -165,8 +165,8 @@ async function buildTargets() {
   addDynamic(
     await one(
       "public course",
-      `select o.slug as tenant, c.slug from courses c join organizations o on o.id = c.organization_id
-       where c.status = 'PUBLISHED'
+      `select o.slug as tenant, c.slug from products c join organizations o on o.id = c.organization_id
+       where c.type = 'COURSE' and c.status = 'PUBLISHED'
        order by (select count(*) from enrollments e where e.course_id = c.id) desc limit 1`,
     ),
     { area: "marketing", name: "course-detail", route: "/courses/[tenantSlug]/[courseSlug]", mobile: true },
@@ -175,8 +175,8 @@ async function buildTargets() {
   addDynamic(
     await one(
       "public project",
-      `select o.slug as tenant, p.slug from projects p join organizations o on o.id = p.organization_id
-       where p.status = 'PUBLISHED'
+      `select o.slug as tenant, p.slug from products p join organizations o on o.id = p.organization_id
+       where p.type = 'PROJECT' and p.status = 'PUBLISHED'
        order by (select count(*) from project_runs i where i.project_id = p.id) desc limit 1`,
     ),
     { area: "marketing", name: "project-detail", route: "/projects/[tenantSlug]/[projectSlug]" },
@@ -385,8 +385,8 @@ async function buildTargets() {
   const OWNER = "owner@demo-academy.test";
   const studioCourse = await one(
     "studio course",
-    `select c.id from courses c join organizations o on o.id = c.organization_id
-     where o.slug = 'demo-academy' and c.status = 'PUBLISHED'
+    `select c.id from products c join organizations o on o.id = c.organization_id
+     where o.slug = 'demo-academy' and c.type = 'COURSE' and c.status = 'PUBLISHED'
      order by (select count(*) from lessons l where l.course_id = c.id and l.type in ('QUIZ','ASSIGNMENT')) desc limit 1`,
   );
   addDynamic(

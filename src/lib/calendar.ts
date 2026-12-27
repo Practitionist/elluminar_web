@@ -150,14 +150,14 @@ export function kickoffEvent(
     mentorKickoffAt: Date;
     createdAt: Date;
     updatedAt: Date;
-    project: { title: string };
+    project: { product: { title: string } };
   },
   joinUrl: string,
 ): CalendarEvent {
   return {
     uid: `kickoff-${run.id}`,
     sequence: sequenceOf(run),
-    title: `Kickoff: ${run.project.title}`,
+    title: `Kickoff: ${run.project.product.title}`,
     startsAt: run.mentorKickoffAt,
     endsAt: new Date(run.mentorKickoffAt.getTime() + KICKOFF_MS),
     url: joinUrl,

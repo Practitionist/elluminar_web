@@ -53,7 +53,7 @@ export default async function MentorRunPage({
     include: {
       user: { select: { name: true, email: true } },
       mentorAssignments: { select: { role: true, unassignedAt: true } },
-      project: true,
+      project: { include: { product: true } },
       projectVersion: { include: { rubric: { include: GUIDE_CRITERIA } } },
       stepSubmissions: {
         orderBy: { submittedAt: "desc" },
@@ -128,7 +128,7 @@ export default async function MentorRunPage({
           ← Mentor workspace
         </Link>
         <div className="mt-1 flex flex-wrap items-center gap-2">
-          <h1 className="text-2xl font-semibold tracking-tight">{run.project.title}</h1>
+          <h1 className="text-2xl font-semibold tracking-tight">{run.project.product.title}</h1>
           <Badge>{run.project.tier.toLowerCase()}</Badge>
           <Badge variant="outline">{run.status.toLowerCase().replace(/_/g, " ")}</Badge>
         </div>

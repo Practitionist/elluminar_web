@@ -134,9 +134,7 @@ model User {
   consentRecords        ConsentRecord[]
   featureFlagsUpdated   FeatureFlag[]
 
-  coursesCreated        Course[]               @relation("CourseCreatedBy")
   productsCreated       Product[]              @relation("ProductCreatedBy")
-  projectsCreated       Project[]              @relation("ProjectCreatedBy")
   programsCreated       Program[]              @relation("ProgramCreatedBy")
   enrollments           Enrollment[]
   accessGrantsMade      EnrollmentGrant[]      @relation("EnrollmentGrantedBy")
@@ -472,8 +470,6 @@ model Category {
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   products Product[]
-  courses  Course[]
-  projects Project[]
 
   @@map("categories")
 }
@@ -535,32 +531,21 @@ enum ProductType {
   PLAN
 }
 
-/// One course with a delivery-mode toggle (self-paced, live or both).
+/// One course with a delivery-mode toggle (self-paced, live or both). Its name, address and place in the catalogue are on
+/// its product. Write both in one transaction, holding the product (`lockProduct`).
 model Course {
-  id                    String               @id @default(uuid(7)) @db.Uuid
+  id                    String               @id @db.Uuid
   organizationId        String               @map("organization_id") @db.Uuid
   organization          Organization         @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   productType           ProductType          @default(COURSE) @map("product_type")
   /// Its shared half, with the same id and the same seller.
   product               Product              @relation(fields: [organizationId, id, productType], references: [organizationId, id, type], onDelete: Restrict)
-  createdById           String?              @map("created_by_id") @db.Uuid
-  createdBy             User?                @relation("CourseCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
   kind                  CourseKind           @default(COURSE)
-  title                 String
-  slug                  String
-  subtitle              String?
   description           String?              @db.Text
   outcomes              String[]             @default([])
   prerequisites         String[]             @default([])
   language              String               @default("en")
   level                 CourseLevel          @default(BEGINNER)
-  categoryId            String?              @map("category_id") @db.Uuid
-  category              Category?            @relation(fields: [categoryId], references: [id], onDelete: SetNull)
-  tags                  String[]             @default([])
-  thumbnailAssetId      String?              @map("thumbnail_asset_id") @db.Uuid
-  thumbnailAsset        MediaAsset?          @relation("CourseThumbnail", fields: [organizationId, thumbnailAssetId], references: [organizationId, id], onDelete: Restrict)
-  status                PublishStatus        @default(DRAFT)
-  visibility            CatalogVisibility    @default(MARKETPLACE)
   selfPacedEnabled      Boolean              @default(true) @map("self_paced_enabled")
   liveEnabled           Boolean              @default(false) @map("live_enabled")
   estimatedMinutes      Int?                 @map("estimated_minutes")
@@ -568,7 +553,6 @@ model Course {
   certificateTemplateId String?              @map("certificate_template_id") @db.Uuid
   certificateTemplate   CertificateTemplate? @relation(fields: [certificateTemplateId], references: [id], onDelete: SetNull)
   refundWindowDays      Int                  @default(14) @map("refund_window_days")
-  publishedAt           DateTime?            @map("published_at") @db.Timestamptz(3)
   createdAt             DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt             DateTime             @updatedAt @map("updated_at") @db.Timestamptz(3)
 
@@ -583,11 +567,7 @@ model Course {
   licenseScopeItems LicenseScopeItem[]
 
   @@unique([organizationId, id, productType])
-  @@unique([organizationId, slug])
   @@unique([organizationId, id])
-  @@index([status, visibility])
-  @@index([categoryId])
-  @@index([thumbnailAssetId])
   @@map("courses")
 }
 
@@ -1158,39 +1138,25 @@ model SubmissionFile {
 
 //////////////////////////////////////////////////////////////// PROJECTS & MENTORSHIP ////////////////////////////////////////////////////////////////
 
-/// A mentor-reviewed project blueprint (Sprint, Capstone, Flagship).
+/// A mentor-reviewed project blueprint (Sprint, Capstone, Flagship). Its name, address, place in the catalogue and version
+/// on sale are on its product. A change here also moves the product's `updatedAt`, which staff decide by.
 model Project {
-  id                     String               @id @default(uuid(7)) @db.Uuid
+  id                     String               @id @db.Uuid
   organizationId         String               @map("organization_id") @db.Uuid
   organization           Organization         @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   productType            ProductType          @default(PROJECT) @map("product_type")
   /// Its shared half, with the same id and the same seller.
   product                Product              @relation(fields: [organizationId, id, productType], references: [organizationId, id, type], onDelete: Restrict)
-  createdById            String?              @map("created_by_id") @db.Uuid
-  createdBy              User?                @relation("ProjectCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
   /// Who wrote it, for the name on its page. No rights, no money. Reached through the membership, like a course's instructors.
   authorId               String?              @map("author_id") @db.Uuid
   author                 Membership?          @relation(fields: [organizationId, authorId], references: [organizationId, userId], onDelete: Restrict)
-  title                  String
-  slug                   String
   tier                   ProjectTier
-  summary                String
   techStack              String[]             @default([]) @map("tech_stack")
-  categoryId             String?              @map("category_id") @db.Uuid
-  category               Category?            @relation(fields: [categoryId], references: [id], onDelete: SetNull)
-  tags                   String[]             @default([])
-  thumbnailAssetId       String?              @map("thumbnail_asset_id") @db.Uuid
-  thumbnailAsset         MediaAsset?          @relation("ProjectThumbnail", fields: [organizationId, thumbnailAssetId], references: [organizationId, id], onDelete: Restrict)
   durationWeeksMin       Int                  @map("duration_weeks_min")
   durationWeeksMax       Int                  @map("duration_weeks_max")
   /// Mentor time budget in minutes.
   mentorMinutesBudget    Int                  @map("mentor_minutes_budget")
-  status                 PublishStatus        @default(DRAFT)
-  visibility             CatalogVisibility    @default(MARKETPLACE)
   defenseRequired        Boolean              @default(false) @map("defense_required")
-  /// The version on sale, or the last one that was while the project is off sale. Only an approved one — trigger.
-  publishedVersionId     String?              @map("published_version_id") @db.Uuid
-  publishedVersion       ProjectVersion?      @relation("ProjectPublishedVersion", fields: [id, publishedVersionId], references: [projectId, id], onDelete: Restrict)
   partnerCompanyName     String?              @map("partner_company_name")
   prerequisites          String[]             @default([])
   outcomes               String[]             @default([])
@@ -1198,7 +1164,6 @@ model Project {
   certificateTemplateId  String?              @map("certificate_template_id") @db.Uuid
   certificateTemplate    CertificateTemplate? @relation(fields: [certificateTemplateId], references: [id], onDelete: SetNull)
   refundableUntilKickoff Boolean              @default(true) @map("refundable_until_kickoff")
-  publishedAt            DateTime?            @map("published_at") @db.Timestamptz(3)
   createdAt              DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt              DateTime             @updatedAt @map("updated_at") @db.Timestamptz(3)
 
@@ -1207,12 +1172,8 @@ model Project {
   discussionThreads DiscussionThread[]
 
   @@unique([organizationId, id, productType])
-  @@unique([organizationId, slug])
   @@unique([organizationId, id])
   @@index([organizationId, authorId])
-  @@index([status, visibility, tier])
-  @@index([categoryId])
-  @@index([thumbnailAssetId])
   @@map("projects")
 }
 
@@ -1237,11 +1198,10 @@ model ProjectVersion {
   /// Every save changes it, so a save or a decision made on what was read earlier is refused.
   updatedAt       DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  steps              ProjectStep[]
-  publishedBy        Product[]     @relation("PublishedVersion")
-  publishedByProject Project[]     @relation("ProjectPublishedVersion")
-  orderItems         OrderItem[]
-  runs               ProjectRun[]
+  steps       ProjectStep[]
+  publishedBy Product[]     @relation("PublishedVersion")
+  orderItems  OrderItem[]
+  runs        ProjectRun[]
 
   @@unique([organizationId, id])
   @@unique([projectId, id])
@@ -2223,17 +2183,14 @@ enum DisputeStaffDecision {
 
 /// Subscription plans. Entitlements are typed columns read by src/lib/commerce/entitlements.
 model SubscriptionPlan {
-  id          String       @id @default(uuid(7)) @db.Uuid
+  id          String       @id @db.Uuid
   productType ProductType  @default(PLAN) @map("product_type")
   /// Its shared half, with the same id and the same seller.
   product     Product      @relation(fields: [id, productType], references: [id, type], onDelete: Restrict)
-  code        String       @unique
   audience    PlanAudience @default(LEARNER)
-  name        String
   tagline     String?
   description String?      @db.Text
   position    Int          @default(0)
-  active      Boolean      @default(true)
 
   // Learner entitlements
   libraryAccess          Boolean @default(false) @map("library_access")
@@ -3217,9 +3174,7 @@ model MediaAsset {
   createdAt      DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt      DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  courseThumbnails  Course[]         @relation("CourseThumbnail")
   productThumbnails Product[]        @relation("ProductThumbnail")
-  projectThumbnails Project[]        @relation("ProjectThumbnail")
   lessonResources   LessonResource[]
   submissionFiles   SubmissionFile[]
   reportExports     ReportExport[]

@@ -2,7 +2,6 @@
 
 import { revalidatePath } from "next/cache";
 
-import type { CatalogVisibility, PublishStatus } from "@/generated/prisma/enums";
 import { writeAudit } from "@/lib/audit";
 import { canSell } from "@/lib/auth/tenant-access";
 import { isPublicItem } from "@/lib/catalog-visibility";
@@ -14,6 +13,7 @@ import { lessonBodyForType, videoAssetIdForLessonType } from "@/lib/learning/les
 import { findEmptyQuizLesson } from "@/lib/learning/quiz";
 import { answerKeyChanged, correctIndexesProblem } from "@/lib/learning/quiz-authoring";
 import { isForeignKeyViolation } from "@/lib/prisma-error";
+import { lockProduct } from "@/lib/product";
 import { ActionError, adminActionClient, studioActionClient } from "@/lib/safe-action";
 import {
   createCourseSchema,
@@ -73,21 +73,26 @@ async function assertNoEmptyQuiz(courseId: string) {
 export const createCourse = editorClient
   .inputSchema(createCourseSchema)
   .action(async ({ parsedInput, ctx }) => {
-    const dup = await db.course.findFirst({
-      where: { organizationId: ctx.tenant.id, slug: parsedInput.slug },
+    const dup = await db.product.findFirst({
+      where: { organizationId: ctx.tenant.id, type: "COURSE", slug: parsedInput.slug },
       select: { id: true },
     });
     if (dup) throw new ActionError("A course with that slug already exists.");
-    const course = await db.course.create({
+    const course = await db.product.create({
       data: {
+        type: "COURSE",
         organizationId: ctx.tenant.id,
         createdById: ctx.session.user.id,
         title: parsedInput.title,
         slug: parsedInput.slug,
-        subtitle: parsedInput.subtitle,
-        level: parsedInput.level,
+        summary: parsedInput.subtitle,
         categoryId: parsedInput.categoryId || null,
-        sections: { create: [{ title: "Getting started", position: 0 }] },
+        course: {
+          create: {
+            level: parsedInput.level,
+            sections: { create: [{ title: "Getting started", position: 0 }] },
+          },
+        },
       },
     });
     revalidatePath(`/studio/${ctx.tenant.slug}/courses`);
@@ -98,24 +103,29 @@ export const updateCourseSettings = editorClient
   .inputSchema(updateCourseSettingsSchema)
   .action(async ({ parsedInput, ctx }) => {
     await assertCourseInTenant(parsedInput.courseId, ctx.tenant.id);
-    await db.course.update({
-      where: { id: parsedInput.courseId, organizationId: ctx.tenant.id },
+    // One transaction for both rows, so the price history sees one save.
+    await db.product.update({
+      where: { id: parsedInput.courseId, type: "COURSE", organizationId: ctx.tenant.id },
       data: {
         title: parsedInput.title,
-        subtitle: parsedInput.subtitle,
-        description: parsedInput.description ?? undefined,
-        level: parsedInput.level,
+        summary: parsedInput.subtitle,
         categoryId: parsedInput.categoryId || null,
         tags: parsedInput.tags,
-        outcomes: parsedInput.outcomes,
-        prerequisites: parsedInput.prerequisites,
-        language: parsedInput.language,
         visibility: parsedInput.visibility,
-        selfPacedEnabled: parsedInput.selfPacedEnabled,
-        liveEnabled: parsedInput.liveEnabled,
-        estimatedMinutes:
-          parsedInput.estimatedHours != null ? Math.round(parsedInput.estimatedHours * 60) : null,
-        certificateEnabled: parsedInput.certificateEnabled,
+        course: {
+          update: {
+            description: parsedInput.description ?? undefined,
+            level: parsedInput.level,
+            outcomes: parsedInput.outcomes,
+            prerequisites: parsedInput.prerequisites,
+            language: parsedInput.language,
+            selfPacedEnabled: parsedInput.selfPacedEnabled,
+            liveEnabled: parsedInput.liveEnabled,
+            estimatedMinutes:
+              parsedInput.estimatedHours != null ? Math.round(parsedInput.estimatedHours * 60) : null,
+            certificateEnabled: parsedInput.certificateEnabled,
+          },
+        },
       },
     });
     revalidatePath(`/studio/${ctx.tenant.slug}/courses/${parsedInput.courseId}`);
@@ -134,10 +144,11 @@ export const setCourseInstructors = studioActionClient(NAMING_ROLES)
     const organizationId = ctx.tenant.id;
     await db.$transaction(async (tx) => {
       // Two people saving at once take turns.
-      const [course] = await tx.$queryRaw<
-        Array<{ title: string; status: PublishStatus; visibility: CatalogVisibility }>
-      >`SELECT "title", "status"::text AS "status", "visibility"::text AS "visibility" FROM "courses"
-        WHERE "id" = ${courseId}::uuid AND "organization_id" = ${organizationId}::uuid FOR UPDATE`;
+      await lockProduct(tx, courseId);
+      const course = await tx.product.findFirst({
+        where: { id: courseId, type: "COURSE", organizationId },
+        select: { title: true, status: true, visibility: true },
+      });
       if (!course) throw new ActionError("Course not found.");
       if (!(await lockNameable(tx, organizationId, userIds))) {
         throw new ActionError("Only people on your team who can teach can be named. Reload the page.");
@@ -507,9 +518,10 @@ export const submitCourseForReview = editorClient
     // Compare-and-swap: a course already live or awaiting review stays where it
     // is. Unconditionally, a stale submit would pull a PUBLISHED course out of
     // the catalogue and back into the moderation queue.
-    const { count } = await db.course.updateMany({
+    const { count } = await db.product.updateMany({
       where: {
         id: course.id,
+        type: "COURSE",
         organizationId: ctx.tenant.id,
         status: { in: ["DRAFT", "ARCHIVED"] },
       },
@@ -524,13 +536,15 @@ export const submitCourseForReview = editorClient
 export const reviewCourse = adminActionClient
   .inputSchema(reviewCourseSchema)
   .action(async ({ parsedInput, ctx }) => {
-    const course = await db.course.findUnique({ where: { id: parsedInput.courseId } });
+    const course = await db.product.findUnique({
+      where: { id: parsedInput.courseId, type: "COURSE" },
+    });
     if (!course) throw new ActionError("Course not found.");
     // Checked again: the last question can be deleted while the course waits for review.
     if (parsedInput.decision === "PUBLISHED") await assertNoEmptyQuiz(course.id);
     await db.$transaction(async (tx) => {
-      const { count } = await tx.course.updateMany({
-        where: { id: course.id, status: course.status },
+      const { count } = await tx.product.updateMany({
+        where: { id: course.id, type: "COURSE", status: course.status },
         data: {
           status: parsedInput.decision,
           publishedAt: parsedInput.decision === "PUBLISHED" ? new Date() : course.publishedAt,

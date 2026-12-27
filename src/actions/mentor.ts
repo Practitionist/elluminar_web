@@ -227,7 +227,7 @@ export const assignMentorToRun = adminActionClient
       await lockRun(tx, projectRunId);
       const run = await tx.projectRun.findUnique({
         where: { id: projectRunId },
-        include: { project: true },
+        include: { project: { include: { product: true } } },
       });
       if (!run || run.status !== "PENDING_KICKOFF") {
         throw new ActionError("Instance not found or already kicked off.");
@@ -277,14 +277,14 @@ export const assignMentorToRun = adminActionClient
             userId: run.userId,
             category: "PROJECT",
             title: "Your mentor is assigned 🚀",
-            body: `Kickoff for “${run.project.title}” is ${formatIstDateTime(kickoffAt)}.${run.orderItemId ? " You can ask for a full refund until then." : ""}`,
+            body: `Kickoff for “${run.project.product.title}” is ${formatIstDateTime(kickoffAt)}.${run.orderItemId ? " You can ask for a full refund until then." : ""}`,
             actionUrl: `/learn/projects/${run.id}`,
           },
           {
             userId: profile.userId,
             category: "MENTOR",
             title: "New project assignment",
-            body: `You're the primary mentor for “${run.project.title}”. The kickoff is ${formatIstDateTime(kickoffAt)}.${parsedInput.joinUrl ? "" : " Add a meeting link for it."}`,
+            body: `You're the primary mentor for “${run.project.product.title}”. The kickoff is ${formatIstDateTime(kickoffAt)}.${parsedInput.joinUrl ? "" : " Add a meeting link for it."}`,
             actionUrl: `/mentor/instances/${run.id}`,
           },
         ],
@@ -352,7 +352,7 @@ export const replaceMentor = adminActionClient
       const run = await tx.projectRun.findUnique({
         where: { id: projectRunId },
         include: {
-          project: true,
+          project: { include: { product: true } },
           mentorAssignments: {
             orderBy: { assignedAt: "desc" },
             include: { mentorProfile: { select: { userId: true } } },
@@ -468,7 +468,7 @@ export const replaceMentor = adminActionClient
       // Someone taken off earlier was told then.
       const former = current ?? primary[0];
       const learnerNotes = [
-        `A new mentor has taken over “${run.project.title}”.`,
+        `A new mentor has taken over “${run.project.product.title}”.`,
         ...(newKickoffAt ? [`Your kickoff is ${formatIstDateTime(newKickoffAt)}.`] : []),
         ...(dueAt && dueAt.getTime() !== run.dueAt?.getTime()
           ? [`Your new due date is ${formatIstDate(dueAt)}, because of the time you waited.`]
@@ -487,7 +487,7 @@ export const replaceMentor = adminActionClient
             userId: profile.userId,
             category: "MENTOR",
             title: "New project assignment",
-            body: `You're now the primary mentor for “${run.project.title}”.${moved.count > 0 ? ` Submissions waiting for your review: ${moved.count}. Please review by ${formatIstDate(reviewsDueAt)}.` : ""}${finalMarkingOwed ? ` It waits for the final marking. Please give it by ${formatIstDate(reviewsDueAt)}.` : ""}${kickoffAhead ? ` The kickoff is ${formatIstDateTime(kickoffAhead)}. Add a meeting link for it.` : ""}`,
+            body: `You're now the primary mentor for “${run.project.product.title}”.${moved.count > 0 ? ` Submissions waiting for your review: ${moved.count}. Please review by ${formatIstDate(reviewsDueAt)}.` : ""}${finalMarkingOwed ? ` It waits for the final marking. Please give it by ${formatIstDate(reviewsDueAt)}.` : ""}${kickoffAhead ? ` The kickoff is ${formatIstDateTime(kickoffAhead)}. Add a meeting link for it.` : ""}`,
             actionUrl: `/mentor/instances/${run.id}`,
           },
           ...(current
@@ -496,7 +496,7 @@ export const replaceMentor = adminActionClient
                   userId: current.mentorProfile.userId,
                   category: "MENTOR" as const,
                   title: FORMER_MENTOR_TITLE,
-                  body: `“${run.project.title}” has moved to another mentor. ${FEES_STAY}`,
+                  body: `“${run.project.product.title}” has moved to another mentor. ${FEES_STAY}`,
                   actionUrl: "/mentor",
                 },
               ]
@@ -546,7 +546,7 @@ async function runAwaitingKickoff(
   const run = await tx.projectRun.findFirst({
     where: { id: projectRunId, ...kickoffManagerWhere(user) },
     include: {
-      project: { select: { title: true, durationWeeksMax: true } },
+      project: { select: { product: { select: { title: true } }, durationWeeksMax: true } },
       ...heldKickoffSelect,
       mentorAssignments: {
         select: {
@@ -666,7 +666,7 @@ export const rescheduleKickoff = authActionClient
       if (moved.count !== 1) {
         throw new ActionError("The project changed meanwhile. Reload and retry.");
       }
-      const news = `Kickoff for “${run.project.title}” is now ${formatIstDateTime(kickoffAt)}.`;
+      const news = `Kickoff for “${run.project.product.title}” is now ${formatIstDateTime(kickoffAt)}.`;
       const dueMoved = dueAt?.getTime() !== run.dueAt?.getTime();
       const rights = missed
         ? `${paid ? " You can ask for a full refund until it has been held." : ""}${dueAt && dueMoved ? ` Your new due date is ${formatIstDate(dueAt)}.` : ""}`
@@ -756,7 +756,7 @@ export const cancelKickoff = adminActionClient
       if (cancelled.count !== 1) {
         throw new ActionError("The project changed meanwhile. Reload and retry.");
       }
-      const news = `The kickoff for “${run.project.title}” on ${formatIstDateTime(cancelledAt)} is cancelled.`;
+      const news = `The kickoff for “${run.project.product.title}” on ${formatIstDateTime(cancelledAt)} is cancelled.`;
       await tx.notification.createMany({
         data: kickoffNotices(
           run,
@@ -800,7 +800,7 @@ export const withdrawRun = adminActionClient
           userId: true,
           sellerOrganizationId: true,
           orderItem: { select: { totalMinor: true } },
-          project: { select: { title: true } },
+          project: { select: { product: { select: { title: true } } } },
         },
       });
       if (!run || !isStartedRun(run.status)) {
@@ -829,7 +829,7 @@ export const withdrawRun = adminActionClient
           userId: run.userId,
           category: "PROJECT",
           title: "Your project has been withdrawn",
-          body: `“${run.project.title}” was withdrawn because we couldn't find a new mentor. Your other courses and projects are not affected.`,
+          body: `“${run.project.product.title}” was withdrawn because we couldn't find a new mentor. Your other courses and projects are not affected.`,
           actionUrl: `/learn/projects/${run.id}`,
         },
       });
@@ -1000,8 +1000,8 @@ export const grantReviewRound = adminActionClient
           category: "PROJECT",
           title: "You have one more mentor review",
           body: failed
-            ? `“${run.project.title}” is open again. Fix the work, hand in the steps your mentor reviews, and your mentor will mark it once more. It is now due on ${formatIstDate(reopenedDueAt)}.`
-            : `You can hand in a step of “${run.project.title}” for one more review.${pastDue ? ` It is now due on ${formatIstDate(reopenedDueAt)}.` : ""}`,
+            ? `“${run.project.product.title}” is open again. Fix the work, hand in the steps your mentor reviews, and your mentor will mark it once more. It is now due on ${formatIstDate(reopenedDueAt)}.`
+            : `You can hand in a step of “${run.project.product.title}” for one more review.${pastDue ? ` It is now due on ${formatIstDate(reopenedDueAt)}.` : ""}`,
           actionUrl: `/learn/projects/${projectRunId}`,
         },
       });

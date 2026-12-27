@@ -86,6 +86,18 @@ export async function ensureMember(
   });
 }
 
+/** A course or a project of a studio, found by its address or made with its own row in one go. One that exists stays as it is. */
+export async function ensureProduct(
+  db: PrismaClient,
+  data: Prisma.ProductUncheckedCreateInput & { type: "COURSE" | "PROJECT"; organizationId: string },
+) {
+  const { type, organizationId, slug } = data;
+  const product =
+    (await db.product.findFirst({ where: { type, organizationId, slug } })) ??
+    (await db.product.create({ data }));
+  return { ...product, organizationId };
+}
+
 /**
  * The list price of a product, or of one cohort, mentor level or billing interval of it. One that exists keeps its
  * amount. The three are always named: the price of a cohort is not the price of its course.
@@ -192,7 +204,7 @@ export async function ensurePublishedVersion(
       where: { id },
       data: { submittedAt: now, approvedAt: now },
     });
-    await tx.project.update({
+    await tx.product.update({
       where: { id: projectId },
       data: { status: "PUBLISHED", publishedVersionId: id, publishedAt: now },
     });

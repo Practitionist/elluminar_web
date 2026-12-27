@@ -25,11 +25,11 @@ export default async function DiscussionsPage({
   // Threads are course content: same access resolution as the course player.
   const course = await db.course.findUnique({
     where: { id: courseId },
-    select: { slug: true, organization: { select: { slug: true } } },
+    select: { product: { select: { slug: true } }, organization: { select: { slug: true } } },
   });
   if (!course) notFound();
   const { access } = await resolveCourseAccess(session.user.id, courseId);
-  if (!access) redirect(`/courses/${course.organization.slug}/${course.slug}`);
+  if (!access) redirect(`/courses/${course.organization.slug}/${course.product.slug}`);
 
   const threads = await db.discussionThread.findMany({
     where: { courseId, status: { not: "REMOVED" } },

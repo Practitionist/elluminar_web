@@ -27,7 +27,7 @@ export function KickoffCall({
     studentMissedKickoffAt: Date | null;
     createdAt: Date;
     updatedAt: Date;
-    project: { title: string };
+    project: { product: { title: string } };
   };
   hasLink: boolean;
   now: Date;

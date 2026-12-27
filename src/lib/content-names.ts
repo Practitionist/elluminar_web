@@ -128,12 +128,23 @@ export async function loadOwnNaming(userId: string) {
       where: { userId, course: published },
       select: {
         membership: NAMED_MEMBER,
-        course: { select: { id: true, title: true, visibility: true, organization: studio } },
+        course: {
+          select: {
+            id: true,
+            product: { select: { title: true, visibility: true } },
+            organization: studio,
+          },
+        },
       },
     }),
     db.project.findMany({
       where: { authorId: userId, ...published },
-      select: { id: true, title: true, visibility: true, author: NAMED_MEMBER, organization: studio },
+      select: {
+        id: true,
+        product: { select: { title: true, visibility: true } },
+        author: NAMED_MEMBER,
+        organization: studio,
+      },
     }),
   ]);
   if (!shown && !onTeam) return null;
@@ -143,8 +154,8 @@ export async function loadOwnNaming(userId: string) {
       ...taught.filter((t) => mayShowInstructor(t.membership)).map((t) => t.course),
       ...written.filter((p) => p.author && mayShowAuthor(p.author)),
     ]
-      .filter(isPublicItem)
-      .map((p) => ({ id: p.id, title: p.title, studio: p.organization.displayName })),
+      .filter((p) => isPublicItem({ ...p, visibility: p.product.visibility }))
+      .map((p) => ({ id: p.id, title: p.product.title, studio: p.organization.displayName })),
   };
 }
 

@@ -82,6 +82,11 @@ UPDATE "program_items" SET "product_id" = coalesce("course_id", "project_id"), "
 UPDATE "pool_redemptions" SET "product_id" = coalesce("course_id", "project_id"), "product_type" = "item_type"::text::"ProductType";
 UPDATE "coupon_scope_items" SET "product_id" = coalesce("course_id", "project_id", "plan_id");
 
+-- Triggers that name a column which moves. Part 5 makes the ones for the price history again.
+DROP TRIGGER "projects_version_approved" ON "projects";
+DROP TRIGGER "courses_record_price_periods" ON "courses";
+DROP TRIGGER "projects_record_price_periods" ON "projects";
+
 -- Dropping a column drops the keys, indexes and checks that name it.
 ALTER TABLE "prices" ALTER COLUMN "product_id" SET NOT NULL,
 ALTER COLUMN "product_type" SET NOT NULL,
@@ -128,6 +133,30 @@ CREATE TYPE "CouponScopeKind" AS ENUM ('ITEM_TYPE', 'PRODUCT', 'ORGANIZATION');
 ALTER TABLE "coupon_scope_items" ALTER COLUMN "kind" TYPE "CouponScopeKind"
   USING ((CASE WHEN "product_id" IS NULL THEN "kind"::text ELSE 'PRODUCT' END)::"CouponScopeKind");
 DROP TYPE "CouponScopeKind_old";
+ALTER TABLE "courses" DROP COLUMN "created_by_id",
+DROP COLUMN "title",
+DROP COLUMN "slug",
+DROP COLUMN "status",
+DROP COLUMN "visibility",
+DROP COLUMN "category_id",
+DROP COLUMN "tags",
+DROP COLUMN "thumbnail_asset_id",
+DROP COLUMN "published_at",
+DROP COLUMN "subtitle";
+ALTER TABLE "projects" DROP COLUMN "created_by_id",
+DROP COLUMN "title",
+DROP COLUMN "slug",
+DROP COLUMN "status",
+DROP COLUMN "visibility",
+DROP COLUMN "category_id",
+DROP COLUMN "tags",
+DROP COLUMN "thumbnail_asset_id",
+DROP COLUMN "published_at",
+DROP COLUMN "summary",
+DROP COLUMN "published_version_id";
+ALTER TABLE "subscription_plans" DROP COLUMN "code",
+DROP COLUMN "name",
+DROP COLUMN "active";
 
 -- ─── Part 3: keys and indexes ────────────────────────────────────────────────────────────────────
 
@@ -202,11 +231,10 @@ ALTER TABLE "subscription_plans" ADD CONSTRAINT "subscription_plans_product_type
 ALTER TABLE "products" ADD CONSTRAINT "products_seller_matches_type"
   CHECK (("type" = 'PLAN') = ("organization_id" IS NULL));
 -- A project on sale has a version that is. It never waits for staff itself: its open version does.
-ALTER TABLE "products" ADD CONSTRAINT "products_project_fields" CHECK (
-  CASE WHEN "type" = 'PROJECT' THEN
-    "summary" IS NOT NULL AND "status" <> 'IN_REVIEW' AND ("status" <> 'PUBLISHED' OR "published_version_id" IS NOT NULL)
-  ELSE "published_version_id" IS NULL END
+ALTER TABLE "products" ADD CONSTRAINT "projects_on_sale_has_version" CHECK (
+  "type" <> 'PROJECT' OR ("status" <> 'IN_REVIEW' AND ("status" <> 'PUBLISHED' OR "published_version_id" IS NOT NULL))
 );
+ALTER TABLE "products" ADD CONSTRAINT "products_project_has_summary" CHECK ("type" <> 'PROJECT' OR "summary" IS NOT NULL);
 
 -- src/lib/catalog.ts searches with exactly this expression.
 CREATE INDEX "products_fts_idx" ON "products" USING GIN (
@@ -323,8 +351,6 @@ BEGIN
 END $$;
 
 DROP TRIGGER "prices_record_period" ON "prices";
-DROP TRIGGER "courses_record_price_periods" ON "courses";
-DROP TRIGGER "projects_record_price_periods" ON "projects";
 DROP TRIGGER "cohorts_record_price_periods" ON "cohorts";
 DROP TRIGGER "organizations_record_price_periods" ON "organizations";
 CREATE CONSTRAINT TRIGGER "prices_record_period"
@@ -347,63 +373,17 @@ CREATE CONSTRAINT TRIGGER "organizations_record_price_periods"
   WHEN ((OLD."status", OLD."sell_status") IS DISTINCT FROM (NEW."status", NEW."sell_status"))
   EXECUTE FUNCTION price_periods_on_item();
 
--- TEMPORARY, until the code writes `products` itself: a course, project or plan written the old way gets its product.
--- Triggers of one event run in the order of their names, so the capital letters put this before the key check (RI_…).
-CREATE FUNCTION mirror_product() RETURNS trigger
-LANGUAGE plpgsql SET search_path = public, pg_temp AS $$
-DECLARE p "products";
-BEGIN
-  p."id" := NEW."id";
-  p."type" := NEW."product_type";
-  p."visibility" := 'MARKETPLACE';
-  p."tags" := ARRAY[]::text[];
-  p."created_at" := NEW."created_at";
-  p."updated_at" := NEW."updated_at";
-  IF NEW."product_type" = 'PLAN' THEN
-    p."title" := NEW."name";
-    p."slug" := NEW."code";
-    p."status" := CASE WHEN NEW."active" THEN 'PUBLISHED' ELSE 'ARCHIVED' END;
-  ELSE
-    p."organization_id" := NEW."organization_id";
-    p."created_by_id" := NEW."created_by_id";
-    p."title" := NEW."title";
-    p."slug" := NEW."slug";
-    p."status" := NEW."status";
-    p."visibility" := NEW."visibility";
-    p."category_id" := NEW."category_id";
-    p."tags" := NEW."tags";
-    p."thumbnail_asset_id" := NEW."thumbnail_asset_id";
-    p."published_at" := NEW."published_at";
-    IF NEW."product_type" = 'COURSE' THEN
-      p."summary" := NEW."subtitle";
-    ELSE
-      p."summary" := NEW."summary";
-      p."published_version_id" := NEW."published_version_id";
-    END IF;
-  END IF;
-  INSERT INTO "products" SELECT p.* ON CONFLICT ("id") DO UPDATE SET
-    "created_by_id" = EXCLUDED."created_by_id", "title" = EXCLUDED."title", "slug" = EXCLUDED."slug",
-    "summary" = EXCLUDED."summary", "status" = EXCLUDED."status", "visibility" = EXCLUDED."visibility",
-    "category_id" = EXCLUDED."category_id", "tags" = EXCLUDED."tags",
-    "thumbnail_asset_id" = EXCLUDED."thumbnail_asset_id", "published_version_id" = EXCLUDED."published_version_id",
-    "published_at" = EXCLUDED."published_at", "updated_at" = EXCLUDED."updated_at";
-  RETURN NULL;
-END $$;
-CREATE TRIGGER "MIRROR_product" AFTER INSERT OR UPDATE ON "courses" FOR EACH ROW EXECUTE FUNCTION mirror_product();
-CREATE TRIGGER "MIRROR_product" AFTER INSERT OR UPDATE ON "projects" FOR EACH ROW EXECUTE FUNCTION mirror_product();
-CREATE TRIGGER "MIRROR_product" AFTER INSERT OR UPDATE ON "subscription_plans" FOR EACH ROW EXECUTE FUNCTION mirror_product();
-
 -- Close the new table and functions to Supabase's Data API: row-level security with no policies, and no privileges.
 ALTER TABLE "products" ENABLE ROW LEVEL SECURITY;
-REVOKE EXECUTE ON FUNCTION product_has_its_row(), order_item_price_matches_cohort(), mirror_product() FROM PUBLIC;
+REVOKE EXECUTE ON FUNCTION product_has_its_row(), order_item_price_matches_cohort() FROM PUBLIC;
 DO $$
 DECLARE role_name text;
 BEGIN
   FOREACH role_name IN ARRAY ARRAY['anon', 'authenticated', 'service_role'] LOOP
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = role_name) THEN
       EXECUTE format('REVOKE ALL ON TABLE public."products" FROM %I', role_name);
-      EXECUTE format('REVOKE ALL ON FUNCTION public.product_has_its_row(), public.order_item_price_matches_cohort(), '
-        'public.mirror_product() FROM %I', role_name);
+      EXECUTE format('REVOKE ALL ON FUNCTION public.product_has_its_row(), public.order_item_price_matches_cohort() '
+        'FROM %I', role_name);
     END IF;
   END LOOP;
 END $$;

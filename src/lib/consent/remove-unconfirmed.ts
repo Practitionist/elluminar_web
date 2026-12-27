@@ -32,8 +32,6 @@ export const KEPT_LISTS = {
   dayCreditsGiven: true,
   consentRecords: true,
   featureFlagsUpdated: true,
-  coursesCreated: true,
-  projectsCreated: true,
   productsCreated: true,
   programsCreated: true,
   enrollments: true,

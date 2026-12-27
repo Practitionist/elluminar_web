@@ -15,6 +15,7 @@ import { fakeProvider } from "./support/fake-provider";
 import {
   boughtProject,
   createCourse,
+  createPlan,
   createProjectRun,
   createTenant,
   createUser,
@@ -85,12 +86,8 @@ const licence = (organizationId: string, data: Record<string, unknown> = {}) =>
   });
 
 async function liveSubscription(user: TestUser) {
-  const plan = await db.subscriptionPlan.create({
-    data: {
-      code: `PLUS-${Math.random().toString(36).slice(2, 8)}`,
-      name: "Plus",
-      libraryAccess: true,
-    },
+  const plan = await createPlan(`PLUS-${Math.random().toString(36).slice(2, 8)}`, "Plus", {
+    libraryAccess: true,
   });
   return db.subscription.create({
     data: {

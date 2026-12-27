@@ -35,9 +35,9 @@ export default async function StudioProjectsPage({
 
   const projects = await db.project.findMany({
     where: { organizationId: tenant.id },
-    orderBy: { updatedAt: "desc" },
+    orderBy: { product: { updatedAt: "desc" } },
     include: {
-      product: { select: { prices: { where: { ...OWN_LIST_PRICE, mentorLevel: null } } } },
+      product: { include: { prices: { where: { ...OWN_LIST_PRICE, mentorLevel: null } } } },
       _count: { select: { runs: true } },
       versions: {
         ...NEWEST_VERSION,
@@ -83,7 +83,7 @@ export default async function StudioProjectsPage({
                       href={`/studio/${tenantSlug}/projects/${p.id}`}
                       className="font-bold hover:underline"
                     >
-                      {p.title}
+                      {p.product.title}
                     </Link>
                     <div className="text-xs text-muted-foreground">
                       {p.versions[0]?._count.steps ?? 0} steps
@@ -93,8 +93,8 @@ export default async function StudioProjectsPage({
                     <Pill tone="distinction">{p.tier.toLowerCase()}</Pill>
                   </TableCell>
                   <TableCell>
-                    <Pill tone={STATUS_TONE[p.status] ?? "neutral"}>
-                      {p.status.toLowerCase()}
+                    <Pill tone={STATUS_TONE[p.product.status] ?? "neutral"}>
+                      {p.product.status.toLowerCase()}
                     </Pill>
                     {p.versions[0]?.submittedAt && !p.versions[0].approvedAt ? (
                       <Pill tone="distinction">in review</Pill>

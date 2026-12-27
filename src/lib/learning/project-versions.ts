@@ -2,6 +2,7 @@ import "server-only";
 
 import type { Prisma } from "@/generated/prisma/client";
 import type { PublishStatus } from "@/generated/prisma/enums";
+import { lockProduct } from "@/lib/product";
 
 /**
  * The versions of a project (`ProjectVersion`): what a buyer gets. An approved one never changes, in the
@@ -31,11 +32,6 @@ export const NEWEST_VERSION = {
   take: 1,
 } satisfies Prisma.Project$versionsArgs;
 
-/** Everything that opens, changes or approves a version takes this lock first. */
-export async function lockProject(tx: Tx, projectId: string) {
-  await tx.$queryRaw`SELECT "id" FROM "projects" WHERE "id" = ${projectId}::uuid FOR UPDATE`;
-}
-
 /**
  * The open version for a change by its author: the newest one, or the next one with the same content when
  * the newest is approved. Null when the author was not looking at the newest as it is now.
@@ -45,7 +41,8 @@ export async function versionToEdit(
   project: { id: string; organizationId: string },
   seen: { versionId: string; updatedAt: Date },
 ) {
-  await lockProject(tx, project.id);
+  // Everything that opens, changes or approves a version, or prices it, takes this lock first.
+  await lockProduct(tx, project.id);
   const newest = await tx.projectVersion.findFirst({
     where: { projectId: project.id, organizationId: project.organizationId },
     orderBy: { number: "desc" },

@@ -34,10 +34,11 @@ export async function resolveCourseAccess(userId: string, courseId: string) {
   // course by id — a draft, another tenant's private programme.
   const course = await db.course.findUnique({
     where: { id: courseId },
-    select: { status: true, visibility: true },
+    select: { product: { select: { status: true, visibility: true } } },
   });
-  if (!course || course.status !== "PUBLISHED") return { access: false as const, enrollment: null };
-  const publiclyListed = course.visibility === "MARKETPLACE";
+  if (!course || course.product.status !== "PUBLISHED")
+    return { access: false as const, enrollment: null };
+  const publiclyListed = course.product.visibility === "MARKETPLACE";
 
   // CATALOG seat access (never CREDIT_POOL — those redeem explicitly).
   const seatWhere = {
@@ -102,7 +103,7 @@ export async function resolveCourseAccess(userId: string, courseId: string) {
 export async function getActiveSubscriptionWithPlan(userId: string) {
   return db.subscription.findFirst({
     where: { userId, status: { in: ["ACTIVE", "TRIALING", "PAST_DUE", "PAUSED"] } },
-    include: { plan: true, credits: { orderBy: { periodStart: "desc" } } },
+    include: { plan: { include: { product: true } }, credits: { orderBy: { periodStart: "desc" } } },
     orderBy: { createdAt: "desc" },
   });
 }

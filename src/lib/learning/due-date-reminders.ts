@@ -38,7 +38,7 @@ export function studentNotice(
   run: Pick<RunWithWorkLeft, "dueAt" | "extensionUsed" | "project">,
   when: "soon" | "tomorrow" | "past",
 ): Notice {
-  const name = `“${run.project.title}”`;
+  const name = `“${run.project.product.title}”`;
   const day = formatIstDate(run.dueAt);
   const extension = run.extensionUsed
     ? ""

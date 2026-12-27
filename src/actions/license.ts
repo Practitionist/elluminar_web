@@ -106,7 +106,7 @@ export const createLicense = orgAdminClient
     if (parsedInput.kind === "CATALOG" && parsedInput.catalogCourseIds.length > 0) {
       const courseIds = [...new Set(parsedInput.catalogCourseIds)];
       const listed = await db.course.count({
-        where: { id: { in: courseIds }, ...LISTED_WHERE },
+        where: { id: { in: courseIds }, product: LISTED_WHERE },
       });
       if (listed !== courseIds.length) {
         throw new ActionError("One of the selected courses isn't available.");

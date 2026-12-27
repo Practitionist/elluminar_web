@@ -399,14 +399,14 @@ export function reviewsCanStart(run: KickoffFacts, now: Date): Date {
 
 /** The notice of a due date that moved. */
 export const dueDateMoved = (
-  run: { id: string; userId: string; project: { title: string } },
+  run: { id: string; userId: string; project: { product: { title: string } } },
   why: string,
   dueAt: Date,
 ) => ({
   userId: run.userId,
   category: "PROJECT" as const,
   title: "Your due date has moved",
-  body: `${why} “${run.project.title}” is now due on ${formatIstDate(dueAt)}.`,
+  body: `${why} “${run.project.product.title}” is now due on ${formatIstDate(dueAt)}.`,
   actionUrl: `/learn/projects/${run.id}`,
 });
 
@@ -454,7 +454,7 @@ export async function resumeAfterRefund(
       userId: true,
       sellerOrganizationId: true,
       dueAt: true,
-      project: { select: { title: true } },
+      project: { select: { product: { select: { title: true } } } },
     },
   });
   if (!isStartedRun(run.status)) return;
@@ -579,7 +579,7 @@ export async function loadOwedReviews(now: Date, filter: OwedFilter = {}, take =
   const where = owedWhere(now, filter);
   const select = {
     id: true,
-    project: { select: { title: true } },
+    project: { select: { product: { select: { title: true } } } },
     user: person,
     mentorAssignments: {
       where: ON_DUTY,
@@ -614,7 +614,7 @@ export async function loadOwedReviews(now: Date, filter: OwedFilter = {}, take =
   ]
     .map(({ run, dueAt, what }) => ({
       projectRunId: run.id,
-      title: run.project.title,
+      title: run.project.product.title,
       student: run.user,
       // The query asks for a run with one.
       mentor: run.mentorAssignments[0]!.mentorProfile.user,
@@ -669,7 +669,7 @@ export async function loadRunsWithWorkLeft(now: Date, filter: WorkLeftFilter, ta
       id: true,
       dueAt: true,
       ...extensionSelect,
-      project: { select: { title: true } },
+      project: { select: { product: { select: { title: true } } } },
       user: person,
     },
   });

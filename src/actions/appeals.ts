@@ -55,7 +55,7 @@ export const requestAppeal = ownerActionClient
           sellerOrganizationId: true,
           orderItemId: true,
           projectVersionId: true,
-          project: { select: { title: true } },
+          project: { select: { product: { select: { title: true } } } },
           ...paymentSelect,
         },
       });
@@ -84,7 +84,7 @@ export const requestAppeal = ownerActionClient
       await notifyStaff(tx, {
         category: "PROJECT",
         title: "A student appealed a final marking",
-        body: `“${run.project.title}”. Decide whether a different mentor marks it once more.`,
+        body: `“${run.project.product.title}”. Decide whether a different mentor marks it once more.`,
         actionUrl: "/admin/projects",
       });
       await writeAudit(tx, {
@@ -180,7 +180,7 @@ export const decideAppeal = adminActionClient
             userId: run.userId,
             category: "PROJECT",
             title: "Your appeal was declined",
-            body: `The final marking of “${run.project.title}” stands. The reason is on the project page.`,
+            body: `The final marking of “${run.project.product.title}” stands. The reason is on the project page.`,
             actionUrl: `/learn/projects/${run.id}`,
           },
         });
@@ -243,14 +243,14 @@ export const decideAppeal = adminActionClient
             userId: run.userId,
             category: "PROJECT",
             title: "Your appeal was accepted",
-            body: `A different mentor will mark “${run.project.title}” once more, as you handed it in. That result is final.`,
+            body: `A different mentor will mark “${run.project.product.title}” once more, as you handed it in. That result is final.`,
             actionUrl: `/learn/projects/${run.id}`,
           },
           {
             userId: mentor.profile.userId,
             category: "MENTOR",
             title: "A project to mark after an appeal",
-            body: `Give “${run.project.title}” a new final marking. The student can't change the work meanwhile. Please give it by ${formatIstDate(reviewDueAt(now))}.`,
+            body: `Give “${run.project.product.title}” a new final marking. The student can't change the work meanwhile. Please give it by ${formatIstDate(reviewDueAt(now))}.`,
             actionUrl: `/mentor/instances/${run.id}`,
           },
           ...former
@@ -259,7 +259,7 @@ export const decideAppeal = adminActionClient
               userId: a.mentorProfile.userId,
               category: "MENTOR" as const,
               title: FORMER_MENTOR_TITLE,
-              body: `The student appealed the final marking of “${run.project.title}”, and a different mentor marks it once more. ${FEES_STAY}`,
+              body: `The student appealed the final marking of “${run.project.product.title}”, and a different mentor marks it once more. ${FEES_STAY}`,
               actionUrl: "/mentor",
             })),
         ],

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 
+import type { Prisma } from "@/generated/prisma/client";
 import { CourseCard, GradientThumb, Pill, ProjectCard } from "@/components/shared";
 import { canBuy, canSell } from "@/lib/auth/tenant-access";
 import { OWN_LIST_PRICE } from "@/lib/commerce/list-price";
@@ -40,23 +41,39 @@ export default async function StorefrontPage({
   params: Promise<{ tenantSlug: string }>;
 }) {
   const { tenantSlug } = await params;
+  const onThisPage = {
+    status: "PUBLISHED",
+    visibility: { in: ["MARKETPLACE", "STUDIO_PAGE_ONLY"] },
+  } satisfies Prisma.ProductWhereInput;
   const tenant = await db.organization.findUnique({
     // The page speaks for the organization in public, so only an approved one has it.
     where: { slug: tenantSlug, status: "APPROVED" },
     include: {
       courses: {
-        where: { status: "PUBLISHED", visibility: { in: ["MARKETPLACE", "STUDIO_PAGE_ONLY"] } },
+        where: { product: onThisPage },
         include: {
-          product: { select: { prices: { where: OWN_LIST_PRICE, include: { periods: true } } } },
+          product: {
+            select: {
+              title: true,
+              slug: true,
+              prices: { where: OWN_LIST_PRICE, include: { periods: true } },
+            },
+          },
         },
-        orderBy: { publishedAt: "desc" },
+        orderBy: { product: { publishedAt: "desc" } },
       },
       projects: {
-        where: { status: "PUBLISHED", visibility: { in: ["MARKETPLACE", "STUDIO_PAGE_ONLY"] } },
+        where: { product: onThisPage },
         include: {
-          product: { select: { prices: { where: { ...OWN_LIST_PRICE, mentorLevel: null } } } },
+          product: {
+            select: {
+              title: true,
+              slug: true,
+              prices: { where: { ...OWN_LIST_PRICE, mentorLevel: null } },
+            },
+          },
         },
-        orderBy: { publishedAt: "desc" },
+        orderBy: { product: { publishedAt: "desc" } },
       },
     },
   });

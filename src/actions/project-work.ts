@@ -73,7 +73,7 @@ export const submitStep = authActionClient
   .action(async ({ parsedInput, ctx }) => {
     const projectRun = await db.projectRun.findUnique({
       where: { id: parsedInput.projectRunId },
-      include: { project: true },
+      include: { project: { include: { product: true } } },
     });
     if (!projectRun || projectRun.userId !== ctx.session.user.id) {
       throw new ActionError("Project not found.");
@@ -228,7 +228,7 @@ export const submitStep = authActionClient
               userId: assignment.mentorProfile.userId,
               category: "MENTOR",
               title: "Ready for the final marking",
-              body: `Everything you review in “${projectRun.project.title}” is handed in. Please give the final marking by ${formatIstDate(finalMarkingDueAt)}.`,
+              body: `Everything you review in “${projectRun.project.product.title}” is handed in. Please give the final marking by ${formatIstDate(finalMarkingDueAt)}.`,
               actionUrl: `/mentor/instances/${projectRun.id}`,
             },
           });
@@ -255,7 +255,7 @@ export const submitStep = authActionClient
             userId: assignment.mentorProfile.userId,
             category: "MENTOR",
             title: "Submission awaiting your review",
-            body: `“${projectRun.project.title}”: please review it by ${formatIstDate(dueAt)}.`,
+            body: `“${projectRun.project.product.title}”: please review it by ${formatIstDate(dueAt)}.`,
             actionUrl: `/mentor/instances/${projectRun.id}`,
           },
         });
@@ -344,7 +344,12 @@ export const reviewStepSubmission = authActionClient
         },
       },
       include: {
-        projectRun: { include: { project: true, projectVersion: { select: { rubricId: true } } } },
+        projectRun: {
+          include: {
+            project: { include: { product: true } },
+            projectVersion: { select: { rubricId: true } },
+          },
+        },
         stepSubmission: true,
       },
     });
@@ -447,7 +452,7 @@ export const reviewStepSubmission = authActionClient
           projectRunId: review.projectRunId,
         },
         assignment,
-        projectTitle: review.projectRun.project.title,
+        projectTitle: review.projectRun.project.product.title,
         createdById: ctx.session.user.id,
       });
       if (review.stepSubmissionId) {
@@ -605,7 +610,7 @@ export const finalizeProjectRun = authActionClient
         },
       },
       include: {
-        project: true,
+        project: { include: { product: true } },
         // The guide this run started with; the run never changes it.
         projectVersion: {
           select: {
@@ -737,7 +742,7 @@ export const finalizeProjectRun = authActionClient
         await postMentorFee(tx, {
           review: { id: verdict.id, kind: "MENTOR_FINAL", projectRunId: projectRun.id },
           assignment,
-          projectTitle: projectRun.project.title,
+          projectTitle: projectRun.project.product.title,
           createdById: ctx.session.user.id,
         });
       }, FINALIZE_TX_OPTIONS);

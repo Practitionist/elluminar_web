@@ -59,7 +59,7 @@ export default async function CourseEditorPage({
           },
         },
       },
-      product: { select: { prices: { where: OWN_LIST_PRICE } } },
+      product: { include: { prices: { where: OWN_LIST_PRICE } } },
       cohorts: {
         orderBy: { startsAt: "desc" },
         include: { prices: { where: { currency: "INR", region: null } } },
@@ -78,23 +78,23 @@ export default async function CourseEditorPage({
         <div>
           <div className="flex items-center gap-2.5">
             <h1 className="font-display text-2xl font-medium tracking-tight sm:text-3xl">
-              {course.title}
+              {course.product.title}
             </h1>
-            <Pill tone={STATUS_TONE[course.status] ?? "neutral"}>
-              {course.status.toLowerCase().replace("_", " ")}
+            <Pill tone={STATUS_TONE[course.product.status] ?? "neutral"}>
+              {course.product.status.toLowerCase().replace("_", " ")}
             </Pill>
           </div>
           <p className="mt-1 text-sm text-muted-foreground">
             <Link href={`/c/${tenantSlug}`} className="hover:underline">
               /c/{tenantSlug}
             </Link>
-            /{course.slug}
+            /{course.product.slug}
           </p>
         </div>
         <PublishControls
           tenantSlug={tenantSlug}
           courseId={course.id}
-          status={course.status}
+          status={course.product.status}
         />
       </div>
 
@@ -136,14 +136,14 @@ export default async function CourseEditorPage({
             courseId={course.id}
             categories={categories.map((c) => ({ id: c.id, name: c.name }))}
             defaults={{
-              title: course.title,
-              subtitle: course.subtitle ?? "",
+              title: course.product.title,
+              subtitle: course.product.summary ?? "",
               level: course.level,
-              categoryId: course.categoryId ?? "",
-              tags: course.tags.join(", "),
+              categoryId: course.product.categoryId ?? "",
+              tags: course.product.tags.join(", "),
               outcomes: course.outcomes.join("\n"),
               prerequisites: course.prerequisites.join("\n"),
-              visibility: course.visibility,
+              visibility: course.product.visibility,
               selfPacedEnabled: course.selfPacedEnabled,
               liveEnabled: course.liveEnabled,
               estimatedHours: course.estimatedMinutes != null ? course.estimatedMinutes / 60 : null,
