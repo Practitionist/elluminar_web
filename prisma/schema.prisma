@@ -734,7 +734,12 @@ model Cohort {
   endsAt             DateTime?    @map("ends_at") @db.Timestamptz(3)
   enrollmentClosesAt DateTime?    @map("enrollment_closes_at") @db.Timestamptz(3)
   capacity           Int?
+  /// DRAFT, OPEN and CANCELLED are decided by people. Whether an open one has started or is over is read from its dates:
+  /// `cohortStatusAt` in src/lib/commerce/cohort-seats.ts.
   status             CohortStatus @default(DRAFT)
+  /// Set together, once, and only on a cancelled cohort: SQL CHECK. The people in it read the reason.
+  cancelledAt        DateTime?    @map("cancelled_at") @db.Timestamptz(3)
+  cancelReason       String?      @map("cancel_reason") @db.Text
   createdAt          DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt          DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
 
@@ -746,6 +751,7 @@ model Cohort {
   discussionThreads DiscussionThread[]
   chat              Chat?
   interests         ProductInterest[]
+  moves             CohortMove[]
 
   @@unique([courseId, slug])
   @@unique([courseId, id])
@@ -753,6 +759,21 @@ model Cohort {
   @@index([courseId, status])
   @@index([organizationId, startsAt])
   @@map("cohorts")
+}
+
+/// The start of a cohort was moved to another day. Whoever ordered a seat before it can ask for a refund until the new
+/// start (`courseRefundTerms`), and its email is about this row. Who moved it is in the audit log.
+model CohortMove {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  cohortId       String   @map("cohort_id") @db.Uuid
+  cohort         Cohort   @relation(fields: [organizationId, cohortId], references: [organizationId, id], onDelete: Restrict)
+  fromStartsAt   DateTime @map("from_starts_at") @db.Timestamptz(3)
+  toStartsAt     DateTime @map("to_starts_at") @db.Timestamptz(3)
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([organizationId, cohortId, createdAt])
+  @@map("cohort_moves")
 }
 
 //////////////////////////////////////////////////////////////// LEARNING & ASSESSMENT ////////////////////////////////////////////////////////////////
