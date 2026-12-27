@@ -89,31 +89,48 @@ export async function peopleWhoDidNotAgree(liveSessionId: string): Promise<NotAg
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 
+/** The time of the newest answer that is not a yes, or null. Goes to the page with the names, and back with the check. */
+export const newestNo = (noes: Array<{ recordedAt: Date }>): Date | null =>
+  noes.length === 0 ? null : new Date(Math.max(...noes.map((no) => no.recordedAt.getTime())));
+
+/** Answers and checks of one class take turns, so each has a time that fits what it could see. */
+export async function lockRecordedClass(tx: Prisma.TransactionClient, liveSessionId: string) {
+  const [row] = await tx.$queryRaw<Array<{ video: string | null }>>`
+    SELECT "recording_video_asset_id" AS "video" FROM "live_sessions" WHERE "id" = ${liveSessionId}::uuid FOR UPDATE`;
+  return row ?? null;
+}
+
 /**
- * The studio says that nobody who did not agree can be seen or heard. `replaces`: a new file is coming, so the present one
- * is taken away in the same step. Otherwise the new check would show the old file again. Returns its id, for
- * `removeVideoIfUnused` after the commit.
+ * The studio says that nobody who did not agree can be seen or heard. `seenNo`: the newest "no" that its page showed. With
+ * a newer one nothing changes and `checked` is false: whoever checked did not know of it. `replaces`: a new file is coming,
+ * so the present one is taken away in the same step. Otherwise the new check would show the old file again. `replaced` is
+ * its id, for `removeVideoIfUnused` after the commit.
  */
 export async function markRecordingChecked(input: {
   liveSessionId: string;
   organizationId: string;
   userId: string;
+  seenNo: Date | null;
   replaces: boolean;
-}): Promise<string | null> {
-  const { liveSessionId: id, organizationId } = input;
+}): Promise<{ checked: boolean; replaced: string | null }> {
+  const { liveSessionId: id, organizationId, seenNo } = input;
   return db.$transaction(async (tx) => {
-    const [before] = await tx.$queryRaw<Array<{ video: string | null }>>`
-      SELECT "recording_video_asset_id" AS "video" FROM "live_sessions"
-      WHERE "id" = ${id}::uuid AND "organization_id" = ${organizationId}::uuid FOR UPDATE`;
-    await tx.liveSession.updateMany({
-      where: { ...recordedClassWhere, id, organizationId },
+    const before = await lockRecordedClass(tx, id);
+    const { count } = await tx.liveSession.updateMany({
+      where: {
+        ...recordedClassWhere,
+        id,
+        organizationId,
+        consentRecords: { none: { ...NOES.where, ...(seenNo ? { recordedAt: { gt: seenNo } } : {}) } },
+      },
       data: {
         recordingCheckedAt: new Date(),
         recordingCheckedById: input.userId,
         ...(input.replaces ? { recordingVideoAssetId: null } : {}),
       },
     });
-    return input.replaces ? (before?.video ?? null) : null;
+    if (count !== 1) return { checked: false, replaced: null };
+    return { checked: true, replaced: input.replaces ? (before?.video ?? null) : null };
   });
 }
 

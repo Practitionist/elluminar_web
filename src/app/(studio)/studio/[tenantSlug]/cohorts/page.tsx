@@ -4,7 +4,7 @@ import { requireStudioTenant } from "@/lib/auth/session";
 import { liveClassEvent } from "@/lib/calendar";
 import { db } from "@/lib/db";
 import { formatIstDate, formatIstDateTime } from "@/lib/ist";
-import { peopleWhoDidNotAgree } from "@/lib/learning/class-recording";
+import { newestNo, peopleWhoDidNotAgree } from "@/lib/learning/class-recording";
 import { accessGrantingEnrollmentWhere } from "@/lib/learning/enrollment";
 import { classJoinUrl } from "@/lib/learning/live-access";
 import { classState, joinOpensAt, joinPath } from "@/lib/learning/live-class";
@@ -164,6 +164,7 @@ export default async function StudioCohortsPage({
                             isShown={isRecordingShown(times, s.consentRecords, now)}
                             keptUntil={formatIstDate(recordingKeptUntil(times))}
                             notAgreed={notAgreed}
+                            seenNo={newestNo(s.consentRecords)?.toISOString() ?? null}
                             upload={s.uploads[0] ?? null}
                           />
                         ) : null}
