@@ -15,6 +15,7 @@ import { chromium, type Browser, type BrowserContext } from "@playwright/test";
 import { Client } from "pg";
 
 import { blockWords } from "../../src/lib/auth/block-reasons";
+import { summaryContent } from "../../src/lib/email/daily-summary";
 import { renderEmail, type EmailContent } from "../../src/lib/email/layout";
 import { totpFor } from "./totp";
 
@@ -663,6 +664,15 @@ async function prepareData() {
       [randomUUID(), NEWCOMER, createHash("sha256").update(token).digest("hex"), slug, inviter],
     );
   }
+  await db.query(
+    `insert into notice_settings (user_id, updated_at) select id, now() from users where email = $1 on conflict do nothing`,
+    [NEWCOMER],
+  );
+  await db.query(
+    `insert into notice_preferences (id, user_id, kind, channel, enabled, changed_from)
+     select gen_random_uuid(), id, 'daily-summary', 'EMAIL', true, 'PAGE' from users where email = $1 on conflict do nothing`,
+    [NEWCOMER],
+  );
   // More unread notices than the bell counts.
   await db.query(
     `insert into notifications (id, user_id, category, title, body, action_url)
@@ -874,8 +884,10 @@ async function buildTargets() {
   });
   // As `stopToken` in src/lib/notices/stop-links.ts makes it, which only the server can load.
   const learnerId = await userByEmail(LEARNER);
-  const stopSignature = createHmac("sha256", secret).update(`notice-stop:${learnerId}:due-soon`).digest("base64url");
-  pub("unsubscribe", "/unsubscribe/[token]", `/unsubscribe/${learnerId}.due-soon.${stopSignature}`, true);
+  for (const [name, kind] of [["unsubscribe", "due-soon"], ["unsubscribe-summary", "daily-summary"]] as const) {
+    const signature = createHmac("sha256", secret).update(`notice-stop:${learnerId}:${kind}`).digest("base64url");
+    pub(name, "/unsubscribe/[token]", `/unsubscribe/${learnerId}.${kind}.${signature}`, true);
+  }
   pub("unsubscribe-stopped", "/unsubscribe/stopped");
   // The demo seed's passed project.
   const PROJECT_CODE = "PRJ2-DEMA-7KXW";
@@ -925,6 +937,8 @@ async function buildTargets() {
   learn("account-email", "/account/email");
   learn("account-devices", "/account/devices");
   learn("account-notifications", "/account/notifications", LEARNER, true);
+  // Without quiet hours, and with one email a day.
+  learn("account-notifications-summary", "/account/notifications", NEWCOMER);
   learn("account-consent", "/account/consent");
   learn("account-data", "/account/data", LEARNER, true);
   learn("account-data-erasure-waiting", "/account/data", NEWCOMER, true);
@@ -1526,6 +1540,21 @@ const EMAILS: Array<[string, EmailContent]> = [
       why: "You got this email because you are enrolled in this class.",
       stopUrl: link("/unsubscribe/example"),
       action: { label: "Open your dashboard", url: link("/learn") },
+    },
+  ],
+  [
+    "daily-summary",
+    {
+      ...summaryContent(
+        [
+          { subject: "The result of your project: Example project", text: link("/learn/projects/example") },
+          { subject: "Due on 12 May 2027: Another example", text: link("/learn/projects/another") },
+          { subject: "New message: Example project", text: link("/learn/messages/example") },
+        ],
+        BASE,
+      ),
+      why: "You got this email because you chose one email a day for everything that can wait.",
+      stopUrl: link("/unsubscribe/example"),
     },
   ],
   [

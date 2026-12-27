@@ -145,6 +145,7 @@ export async function unreadChatEmails(
           aboutId: chat.id,
           aboutAt: first.sentAt,
           userId: m.userId,
+          noticeKey: hoursNoticeKey(chat.id, first.sentAt),
           dueAt,
           usefulUntil,
           subject: `New message: ${titleOf(chat)}`,

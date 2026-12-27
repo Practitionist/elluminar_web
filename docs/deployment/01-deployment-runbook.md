@@ -520,6 +520,11 @@ until a person has resolved it.
      `pnpm exec prisma migrate resolve --applied <name>`.
 4. Start "DB migrate" by hand and approve it.
 
+**Going back to an older version of the site.** A version from before `20270126000000_quiet_hours` knows neither quiet hours nor
+summaries. Before going back, run on the database `update outbox_emails set status = 'EXPIRED' where summary_id in (select id from outbox_emails
+where kind = 'daily-summary' and status = 'PENDING') or (kind = 'daily-summary' and status = 'PENDING')`, or an email can come twice. After coming back, delete the rows of
+`notice_settings` whose person was erased meanwhile.
+
 A practice database without anything worth keeping has a simpler way: create a new Supabase project and
 connect it as above.
 

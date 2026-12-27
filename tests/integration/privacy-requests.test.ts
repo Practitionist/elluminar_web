@@ -463,6 +463,7 @@ async function fullLife() {
   await db.noticePreference.create({
     data: { userId: person.id, kind: "chat-message", channel: "EMAIL", enabled: false, changedFrom: "PAGE" },
   });
+  await db.noticeSettings.create({ data: { userId: person.id, quietFrom: 60, quietUntil: 420 } });
   const at = later(1);
   await db.outboxEmail.create({
     data: {
@@ -574,6 +575,7 @@ describe("a person with everything: copy, erasure, search", () => {
     for (const gone of [
       db.session.count({ where: { userId } }), db.account.count({ where: { userId } }), db.cart.count({ where: { userId } }),
       db.notification.count({ where: { userId } }), db.outboxEmail.count({ where: { userId } }),
+      db.noticePreference.count({ where: { userId } }), db.noticeSettings.count({ where: { userId } }),
       db.portfolioProfile.count({ where: { userId } }), db.portfolioLink.count(), db.portfolioItem.count(), db.submissionFile.count(), db.chatBlock.count(),
       db.mediaAsset.count({ where: { uploadedById: userId } }), db.productReview.count(), db.productReviewVersion.count(),
       db.productReviewReport.count(), db.productInterest.count(),

@@ -172,6 +172,46 @@ first invitation, reviews of steps, and the work of mentors, studios and staff.
 - **The number on the bell** counts at most ten rows of an index that holds only unread notices. An open page asks again once
   a minute while it can be seen, and that does not extend the session. Opening a notice marks it as read.
 
+## Quiet hours and the daily summary
+
+Everybody has quiet hours from 22:00 to 08:00 until they choose others or none on their account page (`NoticeSettings`; no
+row means the default). The times are in the account's time zone (`User.timezone`) if it names a real one, otherwise in
+India's. No page asks for the zone, so every account made with our form has India's today.
+
+- **Who waits** is said by each kind in `NOTICE_KINDS` (`quiet`), and a kind without it does not compile. `now` never waits:
+  codes, a first invitation, complaints and requests, work for staff. The others wait until the quiet hours end, if at least
+  so many minutes of their use are left then (`leaves`): half an hour for most, so that two runs of the sweep fit in, an hour
+  for a class or call, four hours for a class that was moved or cancelled, which means one tomorrow before noon is told at
+  once.
+- **Too late in the morning means at once**, never "before the quiet hours". A reminder is only known once it is due, and for
+  a class at 08:30 an email at 07:15 is better than one the evening before.
+- **What somebody has just asked for** does not wait: a receipt goes out directly with `sendEmail`, and the question to an
+  address that was just typed is marked `asked` in `REMINDER_EMAILS`.
+- **Where:** the outbox asks right before sending and moves `nextAttemptAt`. A change of the choices makes everything that
+  waits be looked at again. An address without an account has the default hours.
+- **The wave at 08:00** stays inside the shares of the day, because they are counted at each send. Email that can't wait goes
+  first, then what waited (`PATIENT_KINDS`). A class at 08:30 was told between 07:15 and 07:30, so it does not meet the wave.
+  A class of 200 is still larger than the day's share: the first 60 get an email, and staff are told.
+
+**One email a day** is a choice, off at first (`daily-summary`, kept as a `NoticePreference`). What can wait gets `summaryAt`, the
+next 08:00, or the end of the quiet hours if 08:00 is in them. It goes alone if that would be too late: so does something that
+became due in the half hour after a summary, because an email lives 24 hours.
+
+1. At that moment `startSummary` asks about each waiting email once more. One that is no longer wanted goes back to waiting,
+   one whose notice in the app was read (`noticeKey`), after what it is about, is closed. With none left there is no summary.
+2. The summary is an outbox row of its own. Its key holds the person and the day, so two runs make one. The emails in it point
+   to it (`summaryId`) and are sent with it, all of them or there is no summary. It counts as one email in the shares, and they count as none.
+3. Its words are stored with the first attempt and never change, so a retry is recognised by Resend.
+4. If the day has no place for it, the lines go by themselves. A result or refund then still has its own share.
+5. After a failure it matters whether the provider **refused** it (`EmailRefusedError`) or the outcome is **unknown**, as after a timeout or
+   when the run died (`inDoubt`). A refused one did not arrive: if the person stops something meanwhile, or its first line
+   loses its use, the lines still wanted go by themselves. One that may have arrived is only ever tried again as it is, because its
+   lines have other keys and would come twice. If the person stops something then, nothing more is sent, and its lines are lost
+   with it; what they are about is on the site. A ban stops it too, except while a refund is in it.
+
+Reminders of an invitation are never in it, because their links are made when they are sent. The link to stop, in the
+summary, ends the summary and leads to all choices.
+
 ## Email delivery
 
 Every message goes through `sendEmail` (`src/lib/email/index.ts`), which applies the rules in
@@ -337,7 +377,7 @@ notice a day.
 there says what it returns. Give it its kind of notice in `REMINDER_EMAILS` (`src/lib/email/outbox.ts`). No migration is needed.
 
 **Personal data.** Rows are deleted 30 days after their time and with the account. Erasing a person by hand
-must delete their `outbox_emails`, `notice_preferences` and `product_interests` rows too, the last also by their address
+must delete their `outbox_emails`, `notice_preferences`, `notice_settings` and `product_interests` rows too, the last also by their address
 (`product_interests.email`), with the outbox rows of invitations to it,
 and overwrite `left_name` and `left_email` in their `memberships`.
 

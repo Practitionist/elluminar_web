@@ -10,7 +10,7 @@ import { Prisma } from "@/generated/prisma/client";
 import type { ProjectRunStatus } from "@/generated/prisma/enums";
 import { postMentorFee } from "@/lib/commerce/mentor-fees";
 import { issueProjectCredential } from "@/lib/credentials/issue";
-import { queueEventEmail } from "@/lib/event-emails";
+import { eventNoticeKey, queueEventEmail } from "@/lib/event-emails";
 import { formatIstDate, formatIstDateTime } from "@/lib/ist";
 import { appealBeingMarked } from "@/lib/learning/appeals";
 import { loadDefense, markingWaitsReason } from "@/lib/learning/defense";
@@ -605,8 +605,9 @@ export const finalizeProjectRun = authActionClient
     const finalScoreBps = overallScoreBps(criteria, parsedInput.scores);
     if (gaps || finalScoreBps === null) throw new ActionError(gaps ?? "The scores are incomplete.");
 
+    let verdictId: string;
     try {
-      await db.$transaction(async (tx) => {
+      verdictId = await db.$transaction(async (tx) => {
         // Everything below is read under this lock, so work handed in, a mentor replaced or a refund
         // requested at the same moment either came first and counts, or waits and is refused.
         await lockRun(tx, projectRun.id);
@@ -726,6 +727,7 @@ export const finalizeProjectRun = authActionClient
           createdById: ctx.session.user.id,
         });
         await queueEventEmail(tx, "final-marking", verdict.id);
+        return verdict.id;
       }, FINALIZE_TX_OPTIONS);
     } catch (err) {
       if (isUniqueViolation(err)) throw new ActionError(TERMINAL_VERDICT_CONFLICT);
@@ -758,6 +760,7 @@ export const finalizeProjectRun = authActionClient
           : "Final review: not passed",
       body: parsedInput.summary.slice(0, 200),
       actionUrl: `/learn/projects/${projectRun.id}`,
+      dedupeKey: eventNoticeKey("final-marking", verdictId),
     });
 
     revalidatePath(`/mentor/instances/${projectRun.id}`);

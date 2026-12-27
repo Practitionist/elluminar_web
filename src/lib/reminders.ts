@@ -8,7 +8,7 @@ import { db } from "@/lib/db";
 import { queueEmails, type ReminderKind, sendDueEmails, type NewReminder } from "@/lib/email/outbox";
 import { EVENT_EMAILS } from "@/lib/event-emails";
 import { formatIstDate, formatIstDateTime, istDay, istDayStart } from "@/lib/ist";
-import { mentorNotice, studentNotice } from "@/lib/learning/due-date-reminders";
+import { mentorNotice, mentorNoticeKey, studentNotice, studentNoticeKey } from "@/lib/learning/due-date-reminders";
 import { dayFromToday, loadOwedReviews, loadRunsWithWorkLeft } from "@/lib/learning/due-dates";
 import { cohortCancelledEmails, cohortMovedEmails } from "@/lib/learning/cohort-notices";
 import { accessGrantingEnrollmentWhere } from "@/lib/learning/enrollment";
@@ -26,7 +26,9 @@ import { reviewRequests } from "@/lib/reviews/daily";
  *  - its key: `aboutId` (what it is about), `aboutAt` (the time it announces) and the recipient: a
  *    `userId`, or an `invitationId` or `interestId` for someone who may have no account. The same key is sent once; a
  *    new time is a new key;
- *  - `dueAt` and `usefulUntil`, at most 24 hours apart, with `dueAt <= now < usefulUntil`.
+ *  - `dueAt` and `usefulUntil`, at most 24 hours apart, with `dueAt <= now < usefulUntil`. Say truly until when it is of use:
+ *    quiet hours and the daily summary put it off, but never so far that it comes too late;
+ *  - `noticeKey`, when the app has a notice about the same thing: once that is read, the daily summary leaves it out.
  *
  * The same function answers "still wanted?": right before sending it is asked again with `only`, and
  * a reminder it no longer returns is not sent. So everything that must be true of the recipient
@@ -239,6 +241,7 @@ const projectDue =
           aboutId: run.id,
           aboutAt: run.dueAt,
           userId: run.user.id,
+          noticeKey: studentNoticeKey(run, when),
           ...window,
           subject: `${when === "past" ? "Was due on" : "Due on"} ${day}: ${title}`,
           text: `${body}\n\nOpen the project: ${env.NEXT_PUBLIC_APP_URL}/learn/projects/${run.id}`,
@@ -263,6 +266,7 @@ const reviewDue: FindReminders = async (now, only) => {
         aboutId: review.projectRunId,
         aboutAt: review.dueAt,
         userId: review.mentor.id,
+        noticeKey: mentorNoticeKey(review),
         ...window,
         subject: `Review due on ${formatIstDate(review.dueAt)}: ${title}`,
         text: `${body}\n\nOpen the project: ${env.NEXT_PUBLIC_APP_URL}/mentor/instances/${review.projectRunId}`,
