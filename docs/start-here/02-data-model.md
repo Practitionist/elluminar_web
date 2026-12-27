@@ -12,7 +12,7 @@ last-reviewed: 2026-12-27
 from the first real customer data; until then the baseline may still be corrected in place
 ([ADR 0014](../decisions/0014-single-file-schema-rewrite.md)).
 
-The schema has 96 models and 97 enums in one file. It is applied to a new, empty Supabase project;
+The schema has 97 models and 97 enums in one file. It is applied to a new, empty Supabase project;
 no data is carried over from the old database, which held seed data only.
 
 ## Conventions
@@ -79,7 +79,7 @@ erDiagram
 | Organizations | Organization, OrgSocialLink, Membership, Invitation |
 | Catalog | Category, Course, CourseInstructor, CourseSection, Lesson, LessonResource, Cohort |
 | Learning and assessment | Enrollment, EnrollmentGrant, LessonProgress, LiveSession, Quiz, QuizQuestion, QuizOption, QuizAttempt, QuizAnswer, QuizAnswerSelection, Assignment, AssignmentSubmission, SubmissionFile |
-| Projects and mentorship | Project, ProjectVersion, ProjectStep, ProjectRun, ProjectDayCredit, MentorAssignment, StepSubmission, Rubric, RubricCriterion, RubricLevel, ProjectReview, RubricScore, VerdictAppeal, MentorProfile |
+| Projects and mentorship | Project, ProjectVersion, ProjectStep, ProjectRun, ProjectDayCredit, MentorAssignment, StepSubmission, Rubric, RubricCriterion, RubricLevel, ProjectReview, ReviewedSubmission, RubricScore, VerdictAppeal, MentorProfile |
 | Commerce | Price, PricePeriod, Cart, CartItem, Coupon, CouponScopeItem, CouponRedemption, Order, OrderItem, Payment, Refund, ExternalRefund, PaymentDispute, SubscriptionPlan, PlanProviderRef, Subscription, SubscriptionCredit, Invoice, InvoiceLine, InvoiceSeries, Proforma |
 | Ledger | LedgerAccount, LedgerTransaction, LedgerEntry, Payout |
 | Enterprise | Program, ProgramItem, ProgramGroup, License, LicenseScopeItem, PoolRedemption, LicenseSeat, ProgramEnrollment, ReportExport |
@@ -125,7 +125,8 @@ On an `Enrollment` and a `ProjectRun` the column is called `sellerOrganizationId
 project, never the student's college. A licence, a seat and a program enrollment carry the buyer's `organizationId`.
 
 Two links deliberately cross tenants and are plain foreign keys: a program may include courses and
-projects from any organization (`ProgramItem.courseId`, `ProgramItem.projectId`), and a credit-pool
+projects of another organization (`ProgramItem.courseId`, `ProgramItem.projectId`; for now only the platform's,
+`src/lib/enterprise/contract-items.ts`), and a credit-pool
 licence may be spent on any organization's catalog (`PoolRedemption.courseId`, `projectId`).
 
 The database stops a cross-tenant reference; it does not decide who may act. Every action must
@@ -222,6 +223,10 @@ changes the weights and includes 3 reviews: version 2. Meera still has version 1
   (`secondMarkOfId`) is by someone else and is never the verdict itself. The application
   writes a superseding final marking in two cases: staff allowed one more after a FAIL and new work, or
   they accepted a student's appeal (`VerdictAppeal`). No screen writes a second mark yet.
+- `ReviewedSubmission` says which hand-ins a completed review was about: the one of a step review, or the latest of each
+  step the mentor marks. It is written before the review completes and is final with it. The marking after an accepted
+  appeal must be about exactly the hand-ins of the one it replaces. A marking from before the table has rows only where
+  each step had been handed in once; without rows the page says nothing and that comparison is skipped.
 - A final marking has a score for every criterion of the run's own guide; one left out is missing, never
   zero. `overallScoreBps` in `src/lib/learning/marking.ts` computes the result from the weights.
 - A review is due 3 days after the hand-in (`ProjectReview.dueAt`), and the final marking 3 days after the last
@@ -290,6 +295,9 @@ Unique and partial-unique indexes on plain columns are declared in `prisma/schem
 | One active primary mentor per project run | Partial unique `mentor_assignments_one_active_primary_key` (schema) |
 | One original PASS or FAIL verdict per run for final review and for defense; each review superseded and second-marked at most once | Partial unique `project_reviews_one_original_verdict_key`, uniques `project_reviews_superseded_once_key` and `project_reviews_second_marked_once_key` (schema) |
 | Nobody reviews their own project, a reviewer is the mentor of the assignment, and a marking whose appeal was accepted is replaced by a different reviewer | Triggers `mentor_assignments_guard`, `project_reviews_guard` (SQL) |
+| What a completed review was about never changes and belongs to its run; after an accepted appeal it is the same work | Composite foreign keys (schema), triggers `reviewed_submissions_guard`, `project_reviews_guard` (SQL) |
+| Nobody grades their own homework | CHECK `assignment_submissions_graded_by_someone_else` (SQL) |
+| An access grant or project run that names an order line belongs to the buyer of that order, and none of them changes its person | Triggers `enrollment_grants_order_line_of_learner`, `project_runs_order_line_of_learner`, `orders_buyer_immutable`, `order_items_order_immutable`, `enrollments_learner_immutable` (SQL) |
 | One appeal per final marking, only of a FAIL; a decided one never changes and none is deleted | Unique on `projectReviewId` (schema), `verdict_appeals_decision_complete`, triggers `verdict_appeals_*` (SQL) |
 | A review's decision matches its kind and status; a completed one is final | `project_reviews_*` CHECKs, triggers `project_reviews_guard` and `rubric_scores_guard` (SQL) |
 | Every ledger transaction names what its kind is about, and nothing else | `ledger_transactions_links_match_kind` (SQL) |
@@ -353,7 +361,7 @@ request that first uses it.
 | XpEvent, UserStreak, Badge, UserBadge | Read but never written; gamification is P2 | old#102 (gamification, P2) |
 | DeviceToken, NotificationPreference | No native app; preferences unused | Notification preferences return with the consent work |
 | AiWallet, AiCreditPack, AiUsageEvent, AiConversation, AiMessage | Horizon 2 hypothesis | Horizon 2 |
-| SandboxSession, UserProviderIdentity | Written only by the parked Fermion integration ([decision 0011](../decisions/0011-fermion-parked.md)) | If Fermion is resumed |
+| SandboxSession, UserProviderIdentity | Written only by the parked Fermion integration ([decision 0011](../decisions/0011-fermion-parked.md)) | Not planned; Fermion is given up |
 | DefenseSession | Defense was modelled three ways; it is now `ProjectReview(kind = DEFENSE)` plus `LiveSession(purpose = DEFENSE)` | Not needed |
 | IntegrityFlag, ProctorRecord, PeerReviewTask, LiveAttendance | Horizon 3 hypotheses | Horizon 3 |
 | TalentBookmark, MentorEndorsement | Horizon 4 hypotheses | Horizon 4 |
