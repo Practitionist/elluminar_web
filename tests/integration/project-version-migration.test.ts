@@ -1,10 +1,7 @@
-import { readFileSync } from "node:fs";
-
 import { describe, expect, it } from "vitest";
 
-import { db } from "@/lib/db";
-
 import { databaseMessage } from "./support/database-error";
+import { replayMigration } from "./support/replay-migration";
 
 /** Replays the conversion of 20261230000000_project_versions over rows of the old shape. */
 
@@ -77,35 +74,9 @@ const work = (id: number, runId: number, projectId: number, stepId: number) =>
   `INSERT INTO "step_submissions" VALUES ('${uuid(id)}', '${uuid(runId)}', '${uuid(projectId)}', '${uuid(stepId)}')`;
 
 /** Parts 1 to 3: the guards of part 4 name functions of the public schema and have their own tests. */
-const statements = () =>
-  readFileSync("prisma/migrations/20261230000000_project_versions/migration.sql", "utf8")
-    .split("-- ─── Part 4")[0]!
-    .replace(/^\s*--.*$/gm, "")
-    .split(/;\s*(?:\n|$)/)
-    .filter((statement) => statement.trim());
-
-const undo = new Error("undo");
-async function replay<T>(
-  rows: string[],
-  read: (sql: <R>(query: string) => Promise<R[]>) => Promise<T>,
-) {
-  let result: T | undefined;
-  await db
-    .$transaction(
-      async (tx) => {
-        for (const statement of [...BEFORE, ...rows, ...statements()]) {
-          await tx.$executeRawUnsafe(statement);
-        }
-        result = await read((query) => tx.$queryRawUnsafe(query));
-        throw undo;
-      },
-      { timeout: 20_000 },
-    )
-    .catch((err: unknown) => {
-      if (err !== undo) throw err;
-    });
-  return result!;
-}
+const migration = { folder: "20261230000000_project_versions", until: "-- ─── Part 4", before: BEFORE };
+const replay = <T>(rows: string[], read: Parameters<typeof replayMigration<T>>[2]) =>
+  replayMigration(migration, rows, read);
 
 describe("the migration that gives versions their own table", () => {
   it("makes one version per different set of terms and points everything at the right one", async () => {

@@ -1,23 +1,26 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { mentorNotice, staffSummary, studentNotice } from "@/lib/learning/due-date-reminders";
 import {
   capToFunding,
   countDays,
   dayFromToday,
+  daysGivenBack,
   daysNotGiven,
   extensionBlocker,
+  giveDaysBack,
   lateSpan,
   mentorShouldChange,
   reviewDaysLate,
-  replayDays,
   reviewDueAt,
   reviewsCanStart,
-  spanFromText,
   spanToText,
   waitSpan,
+  type LostDays,
 } from "@/lib/learning/due-dates";
 import { isPastDue } from "@/lib/learning/project-runs";
+
+vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
 
 /** `day` January 2027, at `time` in India. */
 const jan = (day: number, time = "10:00") =>
@@ -68,7 +71,6 @@ describe("the days a student gets back", () => {
   it("can leave a gap, which is kept as two spans", () => {
     const spans = daysNotGiven([waitSpan(jan(1), 5)], [waitSpan(jan(3), 1)]);
     expect(spans.map(spanToText)).toEqual(["2027-01-01/2027-01-02", "2027-01-04/2027-01-05"]);
-    expect(spans.map(spanToText).map(spanFromText)).toEqual(spans);
   });
 
   it("are none for a wait of no days", () => {
@@ -77,25 +79,53 @@ describe("the days a student gets back", () => {
 });
 
 describe("the days on record", () => {
-  const on = (reason: string, from: number, days: number, field: "days" | "daysTakenBack" = "days") => ({
-    reason,
-    field,
-    span: waitSpan(jan(from), days),
+  type Row = { reason: string; fromDay: Date; toDay: Date; days: number } & Record<string, unknown>;
+  /** The table, as far as `giveDaysBack` uses it. */
+  function table() {
+    const rows: Row[] = [];
+    const audited: unknown[] = [];
+    const tx = {
+      projectDayCredit: {
+        findMany: async () => rows.map((row) => ({ ...row })),
+        createMany: async ({ data }: { data: Row[] }) => void rows.push(...data),
+      },
+      auditLog: { create: async (row: unknown) => void audited.push(row) },
+    } as unknown as Parameters<typeof giveDaysBack>[0];
+    const give = (lost: LostDays) =>
+      giveDaysBack(tx, { id: "run", sellerOrganizationId: "org" }, lost, { userId: "u", kind: "ADMIN" });
+    return { rows, audited, give, total: async () => countDays(await daysGivenBack(tx, "run")) };
+  }
+
+  it("keep every reason, move the date once per day, and name the late review", async () => {
+    const { rows, audited, give, total } = table();
+    const late = { ...waitSpan(jan(5), 2), projectReviewId: "review" };
+    expect(await give({ LATE_REVIEW: [late] })).toBe(2);
+    expect(await give({ LATE_REVIEW: [late] })).toBe(0);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      reason: "LATE_REVIEW",
+      days: 2,
+      fromDay: new Date("2027-01-05T00:00:00Z"),
+      toDay: new Date("2027-01-06T00:00:00Z"),
+      projectReviewId: "review",
+      givenById: "u",
+    });
+    expect(await give({ MISSED_KICKOFF: [waitSpan(jan(3), 10)] })).toBe(8);
+    expect(rows.map((r) => r.days)).toEqual([2, 10]);
+    expect(await total()).toBe(10);
+    // One line of history for each row, and none for the call that gave nothing.
+    expect(audited).toHaveLength(2);
   });
 
-  it("are kept per reason, so a wrong kickoff report can be undone and a late review stays", () => {
-    const after = replayDays([
-      on("MISSED_KICKOFF", 3, 10),
-      on("LATE_REVIEW", 5, 2),
-      on("MISSED_KICKOFF", 3, 10, "daysTakenBack"),
+  it("adds only what is new when the same review stays late", async () => {
+    const { rows, give, total } = table();
+    await give({ LATE_REVIEW: [waitSpan(jan(5), 2)] });
+    expect(await give({ LATE_REVIEW: [waitSpan(jan(5), 4)] })).toBe(2);
+    expect(rows.map((r) => r.fromDay)).toEqual([
+      new Date("2027-01-05T00:00:00Z"),
+      new Date("2027-01-07T00:00:00Z"),
     ]);
-    expect(countDays(after.get("MISSED_KICKOFF")!)).toBe(0);
-    expect(countDays(after.get("LATE_REVIEW")!)).toBe(2);
-  });
-
-  it("can be given again for the same reason after they were taken away", () => {
-    const rows = [on("MISSED_KICKOFF", 3, 4), on("MISSED_KICKOFF", 3, 4, "daysTakenBack")];
-    expect(countDays(replayDays([...rows, on("MISSED_KICKOFF", 3, 4)]).get("MISSED_KICKOFF")!)).toBe(4);
+    expect(await total()).toBe(4);
   });
 });
 
@@ -119,7 +149,7 @@ describe("the student's one extension", () => {
   const run = {
     status: "IN_PROGRESS" as const,
     dueAt: jan(10),
-    dueDateExtendedAt: null,
+    extensionUsed: false,
     notOpen: null,
     vacant: false,
     refundOpen: false,
@@ -138,7 +168,7 @@ describe("the student's one extension", () => {
   it("is refused in every state where it would be wasted, doubled or unfair", () => {
     const refused = (over: Partial<Parameters<typeof extensionBlocker>[0]>) =>
       extensionBlocker({ ...run, ...over }, jan(9));
-    expect(refused({ dueDateExtendedAt: jan(1) })).toContain("already used");
+    expect(refused({ extensionUsed: true })).toContain("already used");
     expect(refused({ refundOpen: true })).toContain("refund open");
     expect(refused({ markedAgain: true })).toContain("marking this work again");
     expect(refused({ vacant: true })).toContain("no mentor");
@@ -188,12 +218,12 @@ describe("a due date", () => {
 });
 
 describe("what people are told", () => {
-  const run = { dueAt: jan(10), dueDateExtendedAt: null, project: { title: "Search" } };
+  const run = { dueAt: jan(10), extensionUsed: false, project: { title: "Search" } };
 
   it("names the date, and the extension only while it can still be taken", () => {
     for (const when of ["soon", "tomorrow", "past"] as const) {
       expect(studentNotice(run, when).body).toMatch(/10 Jan 2027.*14 days once/);
-      expect(studentNotice({ ...run, dueDateExtendedAt: jan(1) }, when).body).not.toContain("14");
+      expect(studentNotice({ ...run, extensionUsed: true }, when).body).not.toContain("14");
     }
     expect(
       mentorNotice({ title: "Search", dueAt: jan(10), what: "final marking" }).body,

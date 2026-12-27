@@ -12,7 +12,7 @@ last-reviewed: 2026-12-27
 from the first real customer data; until then the baseline may still be corrected in place
 ([ADR 0014](../decisions/0014-single-file-schema-rewrite.md)).
 
-The schema has 95 models and 95 enums in one file. It is applied to a new, empty Supabase project;
+The schema has 96 models and 96 enums in one file. It is applied to a new, empty Supabase project;
 no data is carried over from the old database, which held seed data only.
 
 ## Conventions
@@ -79,7 +79,7 @@ erDiagram
 | Organizations | Organization, OrgSocialLink, Membership, Invitation |
 | Catalog | Category, Course, CourseInstructor, CourseSection, Lesson, LessonResource, Cohort |
 | Learning and assessment | Enrollment, EnrollmentGrant, LessonProgress, LiveSession, Quiz, QuizQuestion, QuizOption, QuizAttempt, QuizAnswer, QuizAnswerSelection, Assignment, AssignmentSubmission, SubmissionFile |
-| Projects and mentorship | Project, ProjectVersion, ProjectStep, ProjectRun, MentorAssignment, StepSubmission, Rubric, RubricCriterion, RubricLevel, ProjectReview, RubricScore, VerdictAppeal, MentorProfile |
+| Projects and mentorship | Project, ProjectVersion, ProjectStep, ProjectRun, ProjectDayCredit, MentorAssignment, StepSubmission, Rubric, RubricCriterion, RubricLevel, ProjectReview, RubricScore, VerdictAppeal, MentorProfile |
 | Commerce | Price, PricePeriod, Cart, CartItem, Coupon, CouponScopeItem, CouponRedemption, Order, OrderItem, Payment, Refund, ExternalRefund, PaymentDispute, SubscriptionPlan, PlanProviderRef, Subscription, SubscriptionCredit, Invoice, InvoiceLine, InvoiceSeries, Proforma |
 | Ledger | LedgerAccount, LedgerTransaction, LedgerEntry, Payout |
 | Enterprise | Program, ProgramItem, ProgramGroup, License, LicenseScopeItem, PoolRedemption, LicenseSeat, ProgramEnrollment, ReportExport |
@@ -224,9 +224,11 @@ changes the weights and includes 3 reviews: version 2. Meera still has version 1
 - A review is due 3 days after the hand-in (`ProjectReview.dueAt`), and the final marking 3 days after the last
   step was done (`ProjectRun.finalMarkingDueAt`, because its row is written only when it is given). Both are
   null while the run has no mentor.
-- `ProjectRun.dueAt` moves for the student's one extension (`dueDateExtendedAt`), for time staff add and for
-  days the student had to wait. The audit log keeps the days given back, so none is given twice
-  ([ADR 0024](../decisions/0024-due-dates.md)).
+- `ProjectRun.dueAt` moves for the student's one extension, for time staff add and for days the student had to
+  wait. Each time is a `ProjectDayCredit` with its reason, its days and whose click it was, and that table alone decides
+  what was given already: one extension per run, and each waited day once per reason. A day waited for two reasons has
+  two rows and moves the date once, so sum the days with `daysGivenBack` and not in SQL. A new date for a project
+  that has not started is not a credit ([ADR 0024](../decisions/0024-due-dates.md)).
 
 ## Credentials
 

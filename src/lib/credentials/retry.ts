@@ -45,6 +45,7 @@ export async function issueMissingProjectCredentials(now = new Date()) {
   failures.flush();
   if (failing > 0) {
     await notifyStaffDaily(
+      "credentials-failing",
       {
         category: "CREDENTIAL",
         title: "Project credentials can't be issued",

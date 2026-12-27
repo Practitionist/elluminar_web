@@ -9,16 +9,16 @@ import {
   isBeforeKickoff,
   lockRun,
   MENTOR_VACANCY_REFUND_DAYS,
-  RUN_ENTITY_TYPES,
   runStateSelect,
   VACANT_RUN_WHERE,
   vacancyIsOverdue,
   vacantSince,
 } from "@/lib/learning/project-runs";
+import { notifyOnce } from "@/lib/notices";
 import { notifyStaffDaily } from "@/lib/observability/staff-notice";
 import { createRunReporter } from "@/lib/observability/throttled-capture";
 
-/** The audit row that says the learner was told, which keeps it to once per vacancy. */
+/** The audit row that says the learner was told. */
 const REFUND_OPENED = "project.mentor_vacancy.refund_opened";
 
 /**
@@ -56,6 +56,7 @@ async function remindStaff(waits: Array<{ since: Date }>, now: Date): Promise<nu
   const longest = Math.max(...waits.map((w) => now.getTime() - w.since.getTime()));
   const days = Math.floor(longest / DAY_MS);
   return notifyStaffDaily(
+    "mentor-vacancies",
     {
       category: "MENTOR",
       title: "Projects need a mentor",
@@ -89,25 +90,21 @@ async function announceRefundOption(
   // Nothing was paid: staff withdraw the run instead (`withdrawRun`).
   if (!run.orderItem || run.orderItem.totalMinor <= 0n) return false;
   if (await hasOpenRefund(tx, run.orderItemId)) return false;
-  const told = await tx.auditLog.count({
-    where: {
-      entityType: { in: RUN_ENTITY_TYPES },
-      entityId: projectRunId,
-      action: REFUND_OPENED,
-      createdAt: { gte: since },
-    },
-  });
-  if (told > 0) return false;
-
-  await tx.notification.create({
-    data: {
-      userId: run.userId,
-      category: "PROJECT",
-      title: "You can ask for a refund",
-      body: `“${run.project.title}” has had no mentor for ${MENTOR_VACANCY_REFUND_DAYS} days. ${vacancyOptionText({ paid: true, beforeKickoff: isBeforeKickoff(run, now), since, now })}`,
-      actionUrl: `/learn/projects/${projectRunId}`,
-    },
-  });
+  // The start of the vacancy is in the key, so a later one is told again.
+  const told = await notifyOnce(
+    [
+      {
+        userId: run.userId,
+        category: "PROJECT",
+        title: "You can ask for a refund",
+        body: `“${run.project.title}” has had no mentor for ${MENTOR_VACANCY_REFUND_DAYS} days. ${vacancyOptionText({ paid: true, beforeKickoff: isBeforeKickoff(run, now), since, now })}`,
+        actionUrl: `/learn/projects/${projectRunId}`,
+        dedupeKey: `refund-offer:${projectRunId}:${since.toISOString()}`,
+      },
+    ],
+    tx,
+  );
+  if (told === 0) return false;
   await tx.auditLog.create({
     data: {
       actorKind: "SYSTEM",

@@ -22,6 +22,8 @@ const OFFSET_MS = 5.5 * 3_600_000;
 
 /** The number of the Indian calendar day `at` falls on. Two of them subtract to whole days. */
 export const istDay = (at: Date) => Math.floor((at.getTime() + OFFSET_MS) / DAY_MS);
+/** Such a day number as a key or an audit row writes it: "2027-01-10". */
+export const isoDay = (day: number) => new Date(day * DAY_MS).toISOString().slice(0, 10);
 /** The moment that Indian day begins, or `hour` o'clock on it. */
 export const istDayStart = (day: number, hour = 0) =>
   new Date(day * DAY_MS - OFFSET_MS + hour * 3_600_000);

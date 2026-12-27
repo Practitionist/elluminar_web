@@ -7,7 +7,7 @@ import { ORG_TENANT_TYPES } from "@/lib/auth/tenant-access";
 import { enrollSeatsInProgramGroup, SeatEnrolledElsewhereError } from "@/lib/enterprise/fanout";
 import { activateSeatsOnLicense, importRosterRows } from "@/lib/enterprise/roster";
 import { formatIstDate, istDay, istDayStart } from "@/lib/ist";
-import { notifyOnce } from "@/lib/learning/due-date-reminders";
+import { noticeKey, notifyOnce } from "@/lib/notices";
 import { isUniqueViolationOn } from "@/lib/prisma-error";
 import { ActionError } from "@/lib/safe-action";
 
@@ -233,6 +233,7 @@ export async function remindAboutTrialEnds(now = new Date()) {
               title: `Your free trial ends ${when}`,
               body: `What ${organization.displayName} opened for you in its free trial ends after ${day}. Projects you have not finished are withdrawn then. Finished projects and certificates stay yours.`,
               actionUrl: "/learn/org",
+              dedupeKey: noticeKey("trial-ends-learner", id, endsAt, when),
             }
           : [],
       ),
@@ -242,6 +243,7 @@ export async function remindAboutTrialEnds(now = new Date()) {
         title: `The free trial of ${organization.displayName} ends ${when}`,
         body: `It ends after ${day}. Your people then lose its courses, and unfinished projects are withdrawn. Finished projects and certificates stay. To go on without a break, agree a contract with us before that day.`,
         actionUrl: `/org/${organization.slug}/licenses/${id}`,
+        dedupeKey: noticeKey("trial-ends-organization", id, endsAt, when),
       })),
     ]);
   }

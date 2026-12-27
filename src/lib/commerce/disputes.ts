@@ -236,6 +236,7 @@ export async function remindAboutDisputes(now = new Date()) {
   let disputeRemindersSent = 0;
   for (const dispute of due) {
     disputeRemindersSent += await notifyStaffDaily(
+      `dispute-answer:${dispute.id}`,
       {
         category: "BILLING",
         title: `Answer dispute ${dispute.providerDisputeRef}`,

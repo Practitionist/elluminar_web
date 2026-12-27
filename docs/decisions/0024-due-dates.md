@@ -23,7 +23,7 @@ A project had a due date that nobody was reminded of. The day after it the mento
 
 **The final marking is a review.** It has no row until it is given, so the run keeps when it is due (`ProjectRun.finalMarkingDueAt`): 3 days after the last step was done, a new mentor took over or an appeal was accepted. Handing in a finished step again does not restart it. Steps the student checks alone are never waited for.
 
-**A day is given back once.** Late reviews, a time without a mentor and a missed kickoff all move the due date and can cover the same days. Each reason writes its days to the audit log, which cannot be changed, and the date moves only by days that no reason had yet (`giveDaysBack` in `src/lib/learning/due-dates.ts`). When staff correct a wrong report of a missed kickoff, the days given for it are taken away again, but not those lost for another reason too. The days of a late review are given when it is completed, when its mentor is replaced or leaves, and before staff add time counted from today.
+**A day is given back once.** Late reviews, a time without a mentor and a missed kickoff all move the due date and can cover the same days. Each reason has its own rows in `ProjectDayCredit`, and the date moves only by days that no reason had yet (`giveDaysBack` in `src/lib/learning/due-dates.ts`). When staff correct a wrong report of a missed kickoff, the days given for it are taken away again, but not those lost for another reason too. The days of a late review are given when it is completed, when its mentor is replaced or leaves, and before staff add time counted from today.
 
 **Example.** Asha's project is due on 20 January. She hands in a step on Monday 4 January. Ravi's review is due by Thursday 7 January and comes on Saturday 9 January, two days late: she is now due on 22 January and is told why. On 23 January she still has a step to do and adds 14 days: 5 February. She cannot do that again.
 
@@ -41,6 +41,18 @@ A project had a due date that nobody was reminded of. The day after it the mento
 
 Projects from a licence or a programme follow the same rules. The extension and time from staff stop at the end of the licence that pays, because the project ends with it. When that leaves no extra day they are refused, and the extension is not used up. Days given back are not cut off, so they still count if the licence is renewed; the project page says when the licence ends first.
 
+## Changed on 27 December 2026: a table for the days
+
+The first version read the days back out of the audit log, because it holds the same facts. Issue #113 (step 7) moves them to a table instead: in the log the facts have no type, no link and no rule, and a renamed line would have changed a student's date. No date and no number of days changes.
+
+- Every time days are added there is a row: the four waits (a late review, no mentor, a missed kickoff, a refund request), the student's extension, time from staff, another review that staff allow, and the 3 days to make changes. The audit log is still written, as history.
+- The database refuses a second extension of a run, a second row for the same reason and first day, and a second time to make the changes of one review. The run's lock comes first, so nobody sees these refusals.
+- One row per late review would be wrong: staff can add time while a review is late, which gives the days until then, and the review gives the rest when it comes.
+- Time from staff has no such rule. Two clicks add it once because the second sees another due date.
+- Days taken away again keep their row, with `takenBackAt`.
+
+The promised kickoff time and the number of absences reported are still read from the audit log. They move when the kickoff becomes a meeting of its own (#43).
+
 ## How others do it
 
 - India: upGrad lets a student take an extension [themselves in the course](https://sites.google.com/upgrad.com/upgradhelpcenter/home/penalties-and-extensions/what-are-penalties). No published review time was found for an Indian platform.
@@ -51,7 +63,6 @@ Both were read as search results, not in full.
 ## Rejected
 
 - **Failing a project by itself at the due date.** The owner's rule: a person decides.
-- **A table of due-date changes.** The audit log holds the same facts, and rows of it already decide the promised kickoff time.
 - **One date up to which days were given.** A correction of an old kickoff report reaches back behind it.
 - **A review row opened for the final marking.** It would count as a used review and as an open one, which blocks a PASS.
 - **A new schedule.** The daily job and the 15-minute sweep carry everything.

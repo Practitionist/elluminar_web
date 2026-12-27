@@ -4,6 +4,8 @@ import type { Prisma } from "@/generated/prisma/client";
 import type { NotificationCategory } from "@/generated/prisma/enums";
 import { db } from "@/lib/db";
 import { sendEmail } from "@/lib/email";
+import { isoDay, istDay } from "@/lib/ist";
+import { notifyOnce } from "@/lib/notices";
 
 /** A little under a day, so a schedule that drifts still reminds daily and a repeated run does not. */
 const REMINDER_GAP_MS = 20 * 3_600_000;
@@ -43,8 +45,12 @@ export async function emailStaff(message: { subject: string; text: string; key: 
   return { notReached: staff.length - reached.length };
 }
 
-/** Tells every platform admin, at most once a day (or per `gapMs`) per title. Returns how many were told. */
+/**
+ * Tells every platform admin, at most once a day (or per `gapMs`) per `kind`, whatever the words are. The gap decides, and
+ * the day in the key stops two runs at once. `kind` has only letters, digits, hyphens and colons. Returns how many were told.
+ */
 export async function notifyStaffDaily(
+  kind: string,
   notice: StaffNotice,
   now = new Date(),
   gapMs = REMINDER_GAP_MS,
@@ -55,15 +61,13 @@ export async function notifyStaffDaily(
       erasedAt: null,
       notifications: {
         none: {
-          title: notice.title,
+          dedupeKey: { startsWith: `${kind}:` },
           createdAt: { gt: new Date(now.getTime() - gapMs) },
         },
       },
     },
     select: { id: true },
   });
-  const { count } = await db.notification.createMany({
-    data: staff.map(({ id }) => ({ userId: id, ...notice })),
-  });
-  return count;
+  const dedupeKey = `${kind}:${isoDay(istDay(now))}`;
+  return notifyOnce(staff.map(({ id }) => ({ userId: id, ...notice, dedupeKey })));
 }

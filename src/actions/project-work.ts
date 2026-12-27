@@ -16,6 +16,7 @@ import {
   dueDateMoved,
   giveDaysBack,
   lateNow,
+  recordTimeGiven,
   reviewDueAt,
 } from "@/lib/learning/due-dates";
 import { markingGaps, overallScoreBps } from "@/lib/learning/marking";
@@ -481,6 +482,16 @@ export const reviewStepSubmission = authActionClient
         },
       });
       if (moved.count !== 1) throw new ActionError("This project is already finalised.");
+      if (withLateDays && newDueAt && newDueAt > withLateDays) {
+        await recordTimeGiven(tx, {
+          projectRunId: review.projectRunId,
+          reason: "TIME_TO_FIX",
+          from: withLateDays,
+          to: newDueAt,
+          givenById: ctx.session.user.id,
+          projectReviewId: review.id,
+        });
+      }
       if (dueAt && newDueAt && newDueAt > dueAt) {
         const late =
           lateDays > 0
