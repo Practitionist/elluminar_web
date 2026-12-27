@@ -4,6 +4,7 @@ import {
   MAX_UPLOAD_BYTES,
   RESOURCE_MIME_ALLOWLIST,
 } from "@/lib/learning/uploads";
+import { EMBED_HELP, isAllowedEmbed } from "@/lib/learning/embed-hosts";
 import { personIdSchema, slugSchema } from "@/lib/validation/tenant";
 import { optionalHttpUrlSchema } from "@/lib/validation/url";
 
@@ -68,12 +69,11 @@ export const upsertSectionSchema = z.object({
   description: z.string().max(500).optional(),
 });
 
-/** An EMBED lesson's `body` becomes an iframe `src`: https, and a real host name. */
-export const embedUrlSchema = z.url({
-  protocol: /^https$/,
-  hostname: z.regexes.domain,
-  error: "Enter an https:// URL to embed.",
-}).max(2000);
+/** An EMBED lesson's `body` becomes an iframe `src`: https, and one of the sites the browser is allowed to open. */
+export const embedUrlSchema = z
+  .string()
+  .max(2000)
+  .refine(isAllowedEmbed, { error: `This address can't be embedded. ${EMBED_HELP}` });
 
 export const upsertLessonSchema = z.object({
   tenantSlug: slugSchema,
@@ -92,7 +92,7 @@ export const upsertLessonSchema = z.object({
   if (lesson.type !== "EMBED") return;
   const url = embedUrlSchema.safeParse(lesson.body ?? "");
   if (!url.success) {
-    ctx.addIssue({ code: "custom", path: ["body"], message: "Enter an https:// URL to embed." });
+    ctx.addIssue({ code: "custom", path: ["body"], message: url.error.issues[0]!.message });
   }
 });
 

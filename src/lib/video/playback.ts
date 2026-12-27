@@ -1,5 +1,7 @@
 import "server-only";
 
+import * as Sentry from "@sentry/nextjs";
+
 import type { VideoProvider, VideoStatus } from "@/generated/prisma/enums";
 import { isPlatformAdmin } from "@/lib/auth/roles";
 import { isPublicItem } from "@/lib/catalog-visibility";
@@ -46,11 +48,14 @@ export function signedPlayback(
     return { kind: "none" };
   }
   const expiresAt = playbackEnds(video.durationSec ?? 0, now);
-  return {
-    kind: "hosted",
-    ...host.signPlayback(video.providerVideoRef, expiresAt),
-    expiresAt: expiresAt.toISOString(),
-  };
+  try {
+    const addresses = host.signPlayback(video.providerVideoRef, expiresAt);
+    return { kind: "hosted", ...addresses, expiresAt: expiresAt.toISOString() };
+  } catch (err) {
+    // A wrong key in the settings. The rest of the page still works.
+    Sentry.captureException(err, { tags: { vendor: "video-host" } });
+    return { kind: "none" };
+  }
 }
 
 /**

@@ -1,13 +1,17 @@
 import { withSentryConfig } from "@sentry/nextjs";
 import type { NextConfig } from "next";
 
+import { EMBED_FRAME_SOURCES } from "./src/lib/learning/embed-hosts";
 import { noindexRules, vercelBuildEnv } from "./src/lib/vercel-build-env";
 
 // Content-Security-Policy (issue old#35). External origins with a reason to exist:
 // Razorpay (checkout.js script + payment iframe + telemetry), Supabase (storage,
-// signed URLs), Fermion/codedamn (video CDN, future embedded rooms/labs), Sentry
+// signed URLs), Fermion/codedamn (video CDN, future embedded rooms/labs), the video host
+// (uploads from the browser, playback: src/lib/video), the sites a lesson may embed, Sentry
 // (error ingest). `'unsafe-inline'` in script-src is required by Next.js without
 // nonce middleware — nonce hardening is a follow-up under old#35.
+const VIDEO_HOST = "https://*.cloudflarestream.com https://*.videodelivery.net";
+
 const csp = [
   "default-src 'self'",
   `script-src 'self' 'unsafe-inline' https://checkout.razorpay.com${
@@ -17,8 +21,8 @@ const csp = [
   "img-src 'self' data: blob: https:",
   "media-src 'self' blob: https:",
   "font-src 'self' data:",
-  "frame-src 'self' https://api.razorpay.com https://checkout.razorpay.com https://*.fermion.app https://*.codedamn.com",
-  "connect-src 'self' https://*.supabase.co wss://*.supabase.co https://api.razorpay.com https://lumberjack.razorpay.com https://checkout.razorpay.com https://*.fermion.app https://*.codedamn.com https://backend.codedamn.com https://*.ingest.sentry.io https://*.sentry.io",
+  `frame-src 'self' https://api.razorpay.com https://checkout.razorpay.com https://*.fermion.app https://*.codedamn.com ${EMBED_FRAME_SOURCES.join(" ")}`,
+  `connect-src 'self' ${VIDEO_HOST} https://*.supabase.co wss://*.supabase.co https://api.razorpay.com https://lumberjack.razorpay.com https://checkout.razorpay.com https://*.fermion.app https://*.codedamn.com https://backend.codedamn.com https://*.ingest.sentry.io https://*.sentry.io`,
   "worker-src 'self' blob:",
   "object-src 'none'",
   "base-uri 'self'",

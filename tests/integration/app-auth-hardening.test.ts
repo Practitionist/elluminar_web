@@ -201,7 +201,7 @@ describe("quiz authoring", () => {
 });
 
 describe("EMBED lessons", () => {
-  it("require an https URL and clear the body when retyped", async () => {
+  it("require an allowed site and clear the body when retyped", async () => {
     const { tenant, owner } = await createTenant();
     const { course, section, lesson } = await createCourse(tenant.id);
     actAs(owner);
@@ -215,10 +215,13 @@ describe("EMBED lessons", () => {
     const bad = await upsertLesson({ ...base, type: "EMBED", body: "http://example.com" });
     expect(bad?.validationErrors).toBeTruthy();
 
-    const ok = await upsertLesson({ ...base, type: "EMBED", body: "https://example.com/x" });
+    const unknown = await upsertLesson({ ...base, type: "EMBED", body: "https://example.com/x" });
+    expect(unknown?.validationErrors).toBeTruthy();
+
+    const ok = await upsertLesson({ ...base, type: "EMBED", body: "https://player.vimeo.com/video/1" });
     expect(ok?.serverError).toBeUndefined();
     expect((await db.lesson.findUniqueOrThrow({ where: { id: lesson.id } })).body).toBe(
-      "https://example.com/x",
+      "https://player.vimeo.com/video/1",
     );
 
     await upsertLesson({ ...base, type: "VIDEO" });
