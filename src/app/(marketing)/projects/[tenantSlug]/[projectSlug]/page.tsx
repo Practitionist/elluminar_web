@@ -5,7 +5,9 @@ import { notFound } from "next/navigation";
 import { cache } from "react";
 
 import { AddToCartButton } from "@/components/catalog/add-to-cart-button";
+import { NotifyMe } from "@/components/catalog/notify-me";
 import { GradientThumb, Pill } from "@/components/shared";
+import { ProductReviews } from "@/components/shared/product-reviews";
 import { canOpenItem, isPublicItem } from "@/lib/catalog-visibility";
 import { OWN_LIST_PRICE } from "@/lib/commerce/list-price";
 import { isProjectComingSoon } from "@/lib/commerce/project-availability";
@@ -14,6 +16,7 @@ import { NAMED_MEMBER, publicAuthorName } from "@/lib/content-names";
 import { db } from "@/lib/db";
 import { includedReviewsText } from "@/lib/learning/project-content";
 import { VERSION_CONTENT } from "@/lib/learning/project-versions";
+import { loadProductReviews } from "@/lib/reviews/public";
 import { shareMetadata, unsharedMetadata } from "@/lib/seo/share";
 import { PICTURE_SELECT, pictureOf } from "@/lib/ui/picture";
 import { priceDisplay } from "@/lib/ui/price";
@@ -75,7 +78,7 @@ export default async function ProjectDetailPage({
   if (!loaded) notFound();
   const { project, version } = loaded;
 
-  const authorName = await publicAuthorName(project);
+  const [authorName, reviews] = await Promise.all([publicAuthorName(project), loadProductReviews(project)]);
   const comingSoon = isProjectComingSoon(project);
   const basePrice = priceDisplay(
     project.product.prices.find((p) => p.mentorLevel === null) ?? null,
@@ -198,6 +201,8 @@ export default async function ProjectDetailPage({
               </div>
             ))}
           </div>
+
+          <ProductReviews loaded={reviews} studio={project.organization.displayName} />
         </div>
 
         <aside>
@@ -229,7 +234,9 @@ export default async function ProjectDetailPage({
                   </p>
                 ) : null}
               </div>
-              {comingSoon ? null : (
+              {comingSoon ? (
+                isPublicItem(project) ? <NotifyMe productId={project.id} /> : null
+              ) : (
                 <AddToCartButton
                   itemType="PROJECT"
                   projectId={project.id}

@@ -6,9 +6,11 @@ import { cache } from "react";
 
 import { AddToCartButton } from "@/components/catalog/add-to-cart-button";
 import { EnrolFreeButton } from "@/components/catalog/enrol-free-button";
+import { NotifyMe } from "@/components/catalog/notify-me";
 import { GradientThumb, Pill } from "@/components/shared";
 import { FormattedText } from "@/components/shared/formatted-text";
 import { JsonLd } from "@/components/shared/json-ld";
+import { ProductReviews } from "@/components/shared/product-reviews";
 import { env } from "@/env";
 import { canOpenItem, canPreviewItem, isPublicItem } from "@/lib/catalog-visibility";
 import { OWN_LIST_PRICE } from "@/lib/commerce/list-price";
@@ -18,6 +20,7 @@ import { formatIstDate } from "@/lib/ist";
 import { accessGrantingEnrollmentWhere } from "@/lib/learning/enrollment";
 import { opensAsPreview } from "@/lib/learning/lesson-fields";
 import { markdownToText } from "@/lib/markdown";
+import { loadProductReviews } from "@/lib/reviews/public";
 import { courseJsonLd } from "@/lib/seo/course-json-ld";
 import { shareMetadata, shortText, unsharedMetadata } from "@/lib/seo/share";
 import { PICTURE_SELECT, pictureOf } from "@/lib/ui/picture";
@@ -96,7 +99,10 @@ export default async function CourseDetailPage({
   if (!course) notFound();
 
   const preview = course.product.status !== "PUBLISHED";
-  const instructorNames = await publicInstructorNames(course);
+  const [instructorNames, reviews] = await Promise.all([
+    publicInstructorNames(course),
+    loadProductReviews(course),
+  ]);
   // The course's own price buys self-paced access; without that, only the cohorts are for sale.
   const price: PriceDisplay = course.selfPacedEnabled
     ? priceDisplay(course.product.prices[0] ?? null)
@@ -106,6 +112,16 @@ export default async function CourseDetailPage({
   // The same rule as the page of a preview lesson. A private course has no visitors to open one.
   const lessonsOpen = preview || isPublicItem(course);
   const lessonCount = course.sections.reduce((n, s) => n + s.lessons.length, 0);
+
+  const now = new Date();
+  const isFull = (c: (typeof course.cohorts)[number]) =>
+    c.capacity != null && c._count.enrollments >= c.capacity;
+  const isClosed = (c: (typeof course.cohorts)[number]) =>
+    c.enrollmentClosesAt !== null && c.enrollmentClosesAt < now;
+  const canNotify = !preview && isPublicItem(course);
+  const sellsSelfPaced = course.selfPacedEnabled && course.product.prices.length > 0;
+  // A full cohort has a button of its own. This is for a course with nothing to get at all.
+  const nothingYet = !sellsSelfPaced && !course.cohorts.some((c) => c.prices.length > 0 && !isClosed(c));
 
   const studioUrl = `${env.NEXT_PUBLIC_APP_URL}/c/${course.organization.slug}`;
 
@@ -133,8 +149,9 @@ export default async function CourseDetailPage({
               name: c.name,
               startsAt: c.startsAt,
               price: c.prices[0] ?? null,
-              full: c.capacity != null && c._count.enrollments >= c.capacity,
+              full: isFull(c),
             })),
+            rating: reviews.rating,
           })}
         />
       ) : null}
@@ -253,6 +270,8 @@ export default async function CourseDetailPage({
               </div>
             ))}
           </div>
+
+          <ProductReviews loaded={reviews} studio={course.organization.displayName} />
         </div>
 
         <aside>
@@ -285,7 +304,8 @@ export default async function CourseDetailPage({
                     {PRIOR_PRICE_NOTE} this one: {price.compareLabel}
                   </p>
                 ) : null}
-                {course.selfPacedEnabled && course.product.prices.length > 0 ? (
+                {canNotify && nothingYet ? <NotifyMe productId={course.id} /> : null}
+                {sellsSelfPaced ? (
                   price.isFree ? (
                     <EnrolFreeButton item={{ courseId: course.id }} />
                   ) : (
@@ -344,7 +364,9 @@ export default async function CourseDetailPage({
                               : "—"}
                           </span>
                         </div>
-                        {seatPrice && priceDisplay(seatPrice).isFree ? (
+                        {canNotify && seatPrice && isFull(cohort) && !isClosed(cohort) ? (
+                          <NotifyMe productId={course.id} cohortId={cohort.id} />
+                        ) : seatPrice && priceDisplay(seatPrice).isFree ? (
                           <EnrolFreeButton item={{ cohortId: cohort.id }} size="sm" />
                         ) : (
                           <AddToCartButton

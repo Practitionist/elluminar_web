@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { Pill, type PillTone } from "@/components/shared";
 import { DecisionNote } from "@/components/studio/decision-note";
 import { PictureForm } from "@/components/studio/picture-form";
+import { WaitingCount } from "@/components/studio/waiting-count";
 import { roleMay } from "@/lib/auth/permissions";
 import { isPlatformAdmin } from "@/lib/auth/roles";
 import { requireStudioTenant } from "@/lib/auth/session";
@@ -119,6 +120,7 @@ export default async function ProjectEditorPage({
       </div>
 
       <DecisionNote decision={decision} />
+      <WaitingCount productId={project.id} />
 
       <ProjectEditorForms
         tenantSlug={tenantSlug}

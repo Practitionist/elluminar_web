@@ -37,11 +37,15 @@ export const ACTION_RATE_LIMITS = {
   // Per address, so a class behind one connection has to fit.
   "lesson-preview": { requests: 120, window: "10 m" },
   "discussion-post": { requests: 20, window: "10 m" },
+  "review-save": { requests: 20, window: "1 h" },
+  "review-report": { requests: 10, window: "1 d" },
   // One for each page opened and each hour on it.
   "chat-connect": { requests: 60, window: "10 m" },
   "chat-report": { requests: 10, window: "1 h" },
   // Sends mail to an address the caller typed; `COPIES_PER_ADDRESS` is the cap that holds without Redis.
   complaint: { requests: 5, window: "1 h" },
+  // Sends mail to an address the caller typed too; the caps without Redis are in `src/lib/interests/mail.ts`.
+  "notify-me": { requests: 10, window: "1 h" },
   "complaint-status": { requests: 20, window: "10 m" },
   // `COPIES_PER_DAY` is the cap that holds without Redis.
   "data-copy": { requests: 5, window: "1 h" },

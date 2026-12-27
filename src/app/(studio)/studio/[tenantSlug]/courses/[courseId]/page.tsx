@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 
 import { Pill, type PillTone } from "@/components/shared";
 import { DecisionNote } from "@/components/studio/decision-note";
+import { WaitingCount } from "@/components/studio/waiting-count";
 import { PictureForm } from "@/components/studio/picture-form";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { roleMay } from "@/lib/auth/permissions";
@@ -115,6 +116,7 @@ export default async function CourseEditorPage({
       </div>
 
       <DecisionNote decision={decision} />
+      <WaitingCount productId={course.id} />
 
       <Tabs defaultValue="curriculum">
         <TabsList>

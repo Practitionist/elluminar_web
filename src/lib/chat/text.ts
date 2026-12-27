@@ -56,5 +56,8 @@ export function sharesContact(body: string): boolean {
     .filter((part) => part.kind === "text" || part.kind === "link")
     .map((part) => part.text)
     .join(" ");
-  return CONTACTS.some((contact) => contact.test(words));
+  return holdsContact(words);
 }
+
+/** The same for a text in which nothing is code. */
+export const holdsContact = (text: string): boolean => CONTACTS.some((contact) => contact.test(text));

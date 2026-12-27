@@ -30,7 +30,7 @@ Authorisation on a page or layout does not protect the action behind it.
 `rateLimit(policy)` in `src/lib/safe-action.ts` is middleware on the action clients; each
 limited action names its policy (`src/lib/rate-limit.ts`, a sliding window in Upstash Redis).
 The policies cover checkout, subscriptions, refund requests, the cart, creating and trying coupons, uploads, discussion
-posts, complaints, applications, roster imports and invitations. The limits are set to stop scripted abuse and should never be felt by a person. Mail to addresses that a
+posts, reviews and reports of them, "Notify me", complaints, applications, roster imports and invitations. The limits are set to stop scripted abuse and should never be felt by a person. Mail to addresses that a
 person typed has a second, daily cap counted in the database, resends included
 ([Tenancy and authorisation](03-tenancy-and-authorisation.md)).
 
@@ -208,7 +208,8 @@ The seed creates its demo tenants and users on reserved `.test` addresses, witho
 ## Claims on public pages
 
 A public page may only describe what works. Testimonials, statistics, named people and success
-stories appear only when they are bound to real, consented data (issue old#37). Phrases for things
+stories appear only when they are bound to real, consented data (issue old#37). Reviews are: each has a proof that its writer
+took the item ([ADR 0039](../decisions/0039-reviews-from-buyers.md)), and without one the page says nothing about reviews. Phrases for things
 that are not built are refused by `tests/unit/public-claims.test.ts`.
 
 ## Secrets
@@ -238,6 +239,10 @@ that are not built are refused by `tests/unit/public-claims.test.ts`.
   revoked, except that a refund is named as one.
 - The public page of a course or project names its instructors or author only while each of them consents
   (`CONTENT_NAME_PUBLIC`, off by default); `src/lib/content-names.ts` is the only reader for it.
+- A review shows a short name only while its writer agrees (`REVIEW_NAME_PUBLIC`, off by default). Its text can hold anything a
+  person typed; it is shown as plain text, never as a link. Earlier texts are in `product_review_versions` for 90 days.
+- `product_interests.email` holds addresses of people without an account. Nobody but the jobs reads them, and they go after 3
+  days without a yes, a day after the message, or after 12 months ([Async and reliability](05-async-and-reliability.md)).
 - India's Digital Personal Data Protection Rules were notified in November 2025. The main
   obligations (notice, security safeguards, breach intimation, erasure, data-principal rights)
   apply from about 13 May 2027. The policy register
@@ -280,14 +285,18 @@ yes. The lawyer has confirmed none of them (issue #40).
 | Text of messages from the payment provider, with names, emails and phone numbers of buyers | `paymentMessages` | 180 days after it was handled | Longer than a card payment is usually disputed | Proposal |
 | Report files of colleges and companies | `reportFiles` | 30 days | The report can be made again | Proposal |
 | Notices in the app | `notices` | 12 months | What they are about has its own page | Proposal |
+| What a review said before it was changed, and a review its writer deleted | `reviewTexts` | 90 days | For a complaint about it. Nobody sees it on a page | Proposal |
+| Who waits for a course or project ("Notify me") | `waitingAddresses` | 12 months, less when the item is gone for good | To send the one message | Proposal |
+| An address that never said yes to that | `unconfirmedAddresses` | 3 days | The question in the mailbox works that long | Proposal |
+| An entry whose message went out, or whose owner said no | `finishedWaiting` | 1 day | The limits of a day are counted from it | Proposal |
 | Chats: our copy, and at the chat service | `chats` | 12 months after the chat closed, longer while a report is open | To settle a complaint or an appeal | Proposal |
 | Proof that a chat event was handled, without its text | `chatEvents` | 30 days | So that it is not handled twice | Proposal |
 | Recordings of classes | `classRecordings` | 90 days after the cohort ended | To watch a class again. Students are told this number | Proposal |
 | Uploads that were never finished | `unfinishedUploads` | 1 day | Nothing uses them | Proposal |
 
-- **A payment message keeps its text longer** while a refund, a dispute or a complaint of its buyer is open, and when it
-  failed: it can only be repeated from that text (`emptyOldPaymentMessages` in `src/lib/commerce/payment-messages.ts`). There is no
-  button yet with which staff close a failed one. The row, its number and its result stay, so a message that comes twice is
+- **A payment message keeps its text longer** while a refund, a dispute or a complaint of its buyer is open (`emptyOldPaymentMessages` in `src/lib/commerce/payment-messages.ts`). **One that failed keeps its text until somebody closes it, because it
+  can only be repeated from that text. Nobody can close one today:** there is no button for it yet, so for now it stays for good
+  (a small later task). The row, its number and its result stay, so a message that comes twice is
   still handled once. The payment and the books are other rows and are not touched.
 - **A report** stays in the list and says "deleted, make a new one" (`deleteOldReportFiles` in `src/lib/enterprise/reports.ts`).
 

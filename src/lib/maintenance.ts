@@ -16,6 +16,7 @@ import { remindAboutContractPayments } from "@/lib/enterprise/contract-payments"
 import { endLicensedAccess } from "@/lib/enterprise/licensed-access";
 import { deleteOldReportFiles, generateReport } from "@/lib/enterprise/reports";
 import { remindAboutTrialEnds } from "@/lib/enterprise/trials";
+import { purgeInterests } from "@/lib/interests/entries";
 import { revokeLapsedSubscriptionAccess } from "@/lib/learning/access-grants";
 import { remindAboutDueDates } from "@/lib/learning/due-date-reminders";
 import { clearOldRecordings } from "@/lib/learning/class-recording";
@@ -26,6 +27,7 @@ import { purgeNotices } from "@/lib/notices";
 import { createRunReporter } from "@/lib/observability/throttled-capture";
 import { runErasures } from "@/lib/privacy/erase";
 import { remindAboutRequests } from "@/lib/privacy/requests";
+import { purgeReviews } from "@/lib/reviews/daily";
 import { clearUnfinishedUploads } from "@/lib/storage";
 import { clearUnusedVideos, remindAboutVideoMinutes } from "@/lib/video/jobs";
 
@@ -96,6 +98,16 @@ const STEPS: Record<string, Step> = {
   /** Closed complaints past their time, which hold personal data. */
   async closedComplaints(now) {
     return { complaintsPurged: await purgeComplaints(now) };
+  },
+
+  /** What a review said before it was changed, and reviews their writer deleted. */
+  async oldReviews(now) {
+    return purgeReviews(now);
+  },
+
+  /** Who waited for a course or project: told, taken back, never confirmed, or a year old. */
+  async interests(now) {
+    return { interestsPurged: await purgeInterests(now) };
   },
 
   /** Accounts whose owners asked for erasure, once the waiting time is over and nothing is in the way. */

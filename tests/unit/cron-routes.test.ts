@@ -30,6 +30,9 @@ const db = vi.hoisted(() => {
     liveSession: table("liveSession"),
     notification: table("notification"),
     mediaAsset: table("mediaAsset"),
+    productInterest: table("productInterest"),
+    productReview: table("productReview"),
+    productReviewVersion: table("productReviewVersion"),
   };
   return {
     ...tables,
@@ -153,6 +156,9 @@ describe("daily maintenance", () => {
       "notification.deleteMany",
       "order.updateMany",
       "outboxEmail.deleteMany",
+      "productInterest.deleteMany",
+      "productReview.deleteMany",
+      "productReviewVersion.deleteMany",
       "reportExport.updateMany",
     ]);
   });

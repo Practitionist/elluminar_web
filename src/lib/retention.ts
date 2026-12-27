@@ -27,6 +27,13 @@ export const RETENTION = {
   /** The college can make the report again. */
   reportFiles: { days: 30, confirmed: "PROPOSAL", from: "the day it was made" },
   notices: { days: 365, confirmed: "PROPOSAL", from: "the notice" },
+  /** What a review said before it was changed, and a review its writer deleted. The page about reviews names the number. */
+  reviewTexts: { days: 90, confirmed: "PROPOSAL", from: "the change" },
+  /** Who waits for a course or project ("Notify me"), with an account or an address alone. */
+  waitingAddresses: { days: 365, confirmed: "PROPOSAL", from: "asking for the message" },
+  unconfirmedAddresses: { days: 3, confirmed: "PROPOSAL", from: "typing the address" },
+  /** A day later and not at once, because the day's limits are counted from the rows. */
+  finishedWaiting: { days: 1, confirmed: "PROPOSAL", from: "the message, or the no" },
   chats: { days: 365, confirmed: "PROPOSAL", from: "the day the chat closed" },
   /** Rows without text: they only prove that an event was handled. */
   chatEvents: { days: 30, confirmed: "PROPOSAL", from: "its arrival" },
