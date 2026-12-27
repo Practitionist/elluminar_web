@@ -33,6 +33,7 @@ import {
 } from "@/actions/submissions";
 import { db } from "@/lib/db";
 import { generateReport } from "@/lib/enterprise/reports";
+import { runDailyMaintenance } from "@/lib/maintenance";
 
 import {
   createCourse,
@@ -174,5 +175,63 @@ describe("a report written by the server", () => {
       "FAILED",
     );
     expect((await db.mediaAsset.findMany()).map((a) => a.status)).toEqual(["FAILED"]);
+  });
+});
+
+describe("the daily clearing of unfinished uploads", () => {
+  const HOUR = 3_600_000;
+
+  async function file(status: "UPLOADING" | "FAILED" | "READY", ageHours: number) {
+    const { tenant, owner } = await createTenant();
+    const { id } = await db.mediaAsset.create({
+      data: {
+        organizationId: tenant.id,
+        uploadedById: owner.id,
+        bucket: "uploads",
+        path: `${tenant.id}/${status}-${ageHours}.pdf`,
+        filename: "a.pdf",
+        mime: "application/pdf",
+        status,
+        createdAt: new Date(Date.now() - ageHours * HOUR),
+      },
+    });
+    return { id, tenant, path: `${tenant.id}/${status}-${ageHours}.pdf` };
+  }
+  const left = async () => (await db.mediaAsset.findMany()).map((a) => a.id).sort();
+
+  it("removes the row and the stored file after a day, and keeps finished and recent ones", async () => {
+    const abandoned = await file("UPLOADING", 25);
+    const refused = await file("FAILED", 25);
+    const finished = await file("READY", 24 * 400);
+    const sending = await file("UPLOADING", 23);
+
+    const { results, failedSteps } = await runDailyMaintenance();
+
+    expect(failedSteps).toEqual([]);
+    expect(results).toMatchObject({ unfinishedUploadsCleared: 2 });
+    expect(await left()).toEqual([finished.id, sending.id].sort());
+    expect(bucket.remove.mock.calls.flatMap(([paths]) => paths as string[]).sort()).toEqual(
+      [abandoned.path, refused.path].sort(),
+    );
+  });
+
+  it("keeps the row while storage fails, and removes both the next day", async () => {
+    const abandoned = await file("UPLOADING", 25);
+    bucket.remove.mockResolvedValueOnce({ error: { message: "down" } });
+    expect((await runDailyMaintenance()).failedSteps).toEqual(["unfinishedUploads"]);
+    expect(await left()).toEqual([abandoned.id]);
+    expect((await runDailyMaintenance()).results).toMatchObject({ unfinishedUploadsCleared: 1 });
+    expect(await left()).toEqual([]);
+  });
+
+  it("keeps a file that something uses, whatever its status says", async () => {
+    const used = await file("FAILED", 25);
+    const { lesson } = await createCourse(used.tenant.id);
+    await db.lessonResource.create({
+      data: { organizationId: used.tenant.id, lessonId: lesson.id, mediaAssetId: used.id },
+    });
+    await runDailyMaintenance();
+    expect(await left()).toEqual([used.id]);
+    expect(bucket.remove).not.toHaveBeenCalled();
   });
 });

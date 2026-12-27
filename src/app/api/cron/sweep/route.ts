@@ -11,6 +11,7 @@ import { sweepStuckRefunds } from "@/lib/commerce/refunds";
 import { bearerMatches } from "@/lib/http-guards";
 import { runMonitored } from "@/lib/observability/cron-monitor";
 import { sweepReminders } from "@/lib/reminders";
+import { sweepVideos } from "@/lib/video/jobs";
 
 /**
  * Money-path sweeper, run every few minutes. The second net under the webhook:
@@ -20,8 +21,9 @@ import { sweepReminders } from "@/lib/reminders";
  *  4. orders that expired in the last day → ask the provider whether they were paid
  *  5. chats: events that failed → handle; who is in each chat → compare and correct
  *  6. reminder emails that are due → send
+ *  7. uploaded videos that should be ready by now → ask the video host
  *
- * The last two ask other services and have a time budget each, so a slow one never holds up the money steps.
+ * The last three ask other services and have a time budget each, so a slow one never holds up the money steps.
  *
  * Each step is idempotent and bounded, and one step failing does not skip the
  * others. Vercel Schedules (`vercel.ts`) calls it with GET.
@@ -34,6 +36,7 @@ const STEPS = {
   unpaidOrders: () => reconcileUnpaidOrders(),
   chats: async () => ({ ...(await retryChatEvents()), ...(await syncChats({ all: true })) }),
   reminders: () => sweepReminders(),
+  videos: () => sweepVideos(),
 };
 
 async function runSweep() {

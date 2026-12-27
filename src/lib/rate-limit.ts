@@ -30,6 +30,10 @@ export const ACTION_RATE_LIMITS = {
   "coupon-preview": { requests: 15, window: "10 m" },
   "coupon-create": { requests: 30, window: "1 h" },
   "upload-presign": { requests: 60, window: "10 m" },
+  "video-upload": { requests: 30, window: "1 h" },
+  // An open editor asks every 10 seconds while a video is being prepared.
+  "video-status": { requests: 120, window: "10 m" },
+  "video-playback": { requests: 60, window: "10 m" },
   "discussion-post": { requests: 20, window: "10 m" },
   // One for each page opened and each hour on it.
   "chat-connect": { requests: 60, window: "10 m" },

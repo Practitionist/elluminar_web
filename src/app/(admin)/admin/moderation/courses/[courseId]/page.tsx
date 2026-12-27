@@ -2,17 +2,17 @@ import { ChevronLeft } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
-import { LessonArticle, LessonEmbed, LessonFiles } from "@/components/learning/lesson-body";
+import { LessonArticle, LessonEmbed, LessonFiles, LessonVideo } from "@/components/learning/lesson-body";
 import { Pill } from "@/components/shared";
 import { DecisionNote } from "@/components/studio/decision-note";
 import type { LessonType } from "@/generated/prisma/enums";
 import { requirePlatformAdmin } from "@/lib/auth/session";
 import { db } from "@/lib/db";
-import { getVideoPlayback } from "@/lib/fermion/video";
 import { lessonFileLinks } from "@/lib/learning/lesson-files";
 import { lastDecision } from "@/lib/moderation";
 import { parseUuidParam } from "@/lib/route-params";
 import { cn } from "@/lib/utils";
+import { lessonPlayback } from "@/lib/video/playback";
 
 import { TakeOfflineDialog } from "../../take-offline-dialog";
 import { CourseReviewButtons } from "./course-review-buttons";
@@ -37,7 +37,7 @@ export default async function CourseForStaffPage({
   params: Promise<{ courseId: string }>;
   searchParams: Promise<{ lesson?: string | string[] }>;
 }) {
-  await requirePlatformAdmin();
+  const { user } = await requirePlatformAdmin();
   const courseId = parseUuidParam((await params).courseId);
   const { lesson: wanted } = await searchParams;
   // The change first: one made while the page loads is then newer than what an approval names, and refuses it.
@@ -139,7 +139,7 @@ export default async function CourseForStaffPage({
             ))}
           </nav>
           <div className="min-w-0 space-y-4">
-            <LessonForStaff id={lessons[at]!.id} />
+            <LessonForStaff id={lessons[at]!.id} viewer={user} />
             {next ? (
               <Link href={href(next.id)} className="text-sm font-semibold underline underline-offset-4">
                 Next lesson: {next.title}
@@ -155,7 +155,13 @@ export default async function CourseForStaffPage({
 }
 
 /** One lesson with everything in it, the right answers of a quiz too. The page has checked who is reading. */
-async function LessonForStaff({ id }: { id: string }) {
+async function LessonForStaff({
+  id,
+  viewer,
+}: {
+  id: string;
+  viewer: { id: string; role?: string | null };
+}) {
   const lesson = await db.lesson.findUniqueOrThrow({
     where: { id },
     include: {
@@ -178,7 +184,14 @@ async function LessonForStaff({ id }: { id: string }) {
         <h2 className="mt-2 font-display text-xl font-medium">{lesson.title}</h2>
       </div>
       {type === "ARTICLE" ? <LessonArticle body={body} /> : null}
-      {type === "VIDEO" ? <Video assetId={lesson.videoAssetId} /> : null}
+      {type === "VIDEO" ? (
+        <LessonVideo
+          // Another video starts anew; new addresses for the same one don't.
+          key={`${id}:${lesson.videoAssetId}`}
+          lessonId={id}
+          playback={await lessonPlayback(viewer, id)}
+        />
+      ) : null}
       {type === "RESOURCE" ? <LessonFiles files={await lessonFileLinks(id)} /> : null}
       {type === "EMBED" ? (
         <>
@@ -223,30 +236,5 @@ async function LessonForStaff({ id }: { id: string }) {
         </div>
       ) : null}
     </article>
-  );
-}
-
-/** Plain player: unlike the student's, it saves no progress. */
-async function Video({ assetId }: { assetId: string | null }) {
-  const playback = assetId ? await getVideoPlayback(assetId).catch(() => null) : null;
-  const url =
-    playback?.kind === "external"
-      ? playback.url
-      : playback?.kind === "fermion"
-        ? (playback.data.playbackUrl ?? playback.data.m3u8Url)
-        : null;
-  if (!url) {
-    return (
-      <p className="text-sm text-muted-foreground">
-        {assetId ? "This video can't be played yet." : "No video yet."}
-      </p>
-    );
-  }
-  return (
-    <video
-      src={url}
-      controls
-      className="aspect-video w-full rounded-2xl border border-border bg-black"
-    />
   );
 }

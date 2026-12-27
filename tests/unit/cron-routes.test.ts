@@ -27,6 +27,7 @@ const db = vi.hoisted(() => {
     quizAttempt: table("quizAttempt"),
     complaint: table("complaint"),
     proforma: table("proforma"),
+    liveSession: table("liveSession"),
   };
   return {
     ...tables,

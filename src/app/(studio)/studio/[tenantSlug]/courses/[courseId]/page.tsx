@@ -11,6 +11,7 @@ import { loadNameChoices } from "@/lib/content-names";
 import { db } from "@/lib/db";
 import { lastDecision } from "@/lib/moderation";
 import { parseUuidParam } from "@/lib/route-params";
+import { isVideoUploadAvailable } from "@/lib/video";
 
 import { CohortsPanel } from "./cohorts-panel";
 import { CoursePricingForm } from "./course-pricing-form";
@@ -51,7 +52,8 @@ export default async function CourseEditorPage({
             where: { archivedAt: null },
             orderBy: { position: "asc" },
             include: {
-              videoAsset: { select: { status: true, provider: true } },
+              videoAsset: { select: { provider: true } },
+              videoUploads: { select: { id: true, status: true, failure: true } },
               resources: { select: { id: true, title: true } },
             },
           },
@@ -119,6 +121,7 @@ export default async function CourseEditorPage({
           <CurriculumBuilder
             tenantSlug={tenantSlug}
             courseId={course.id}
+            canUploadVideo={isVideoUploadAvailable()}
             sections={course.sections.map((s) => ({
               id: s.id,
               title: s.title,
@@ -129,7 +132,12 @@ export default async function CourseEditorPage({
                 isFreePreview: l.isFreePreview,
                 releaseAfterDays: l.releaseAfterDays,
                 durationSec: l.durationSec,
-                videoStatus: l.videoAsset?.status ?? null,
+                video: l.videoAsset
+                  ? l.videoAsset.provider === "EXTERNAL"
+                    ? "link"
+                    : "uploaded"
+                  : null,
+                upload: l.videoUploads[0] ?? null,
                 body: l.body,
                 resources: l.resources.map((r) => ({
                   id: r.id,

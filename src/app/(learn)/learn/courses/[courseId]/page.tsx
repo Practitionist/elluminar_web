@@ -22,7 +22,6 @@ import { Progress } from "@/components/ui/progress";
 import { requireUser } from "@/lib/auth/session";
 import { resolveCourseAccess } from "@/lib/commerce/entitlements";
 import { db } from "@/lib/db";
-import { getVideoPlayback } from "@/lib/fermion/video";
 import { formatIstDate } from "@/lib/ist";
 import { isLessonUnlocked } from "@/lib/learning/lesson-access";
 import { getDueDate } from "@/lib/learning/deadline";
@@ -32,6 +31,7 @@ import { lessonFileLinks } from "@/lib/learning/lesson-files";
 import { isStorageConfigured } from "@/lib/storage";
 import { cn } from "@/lib/utils";
 import { parseUuidParam } from "@/lib/route-params";
+import { lessonPlayback } from "@/lib/video/playback";
 
 import { AssignmentPanel } from "./assignment-panel";
 import { MarkCompleteButton } from "./mark-complete-button";
@@ -105,10 +105,10 @@ export default async function CoursePlayerPage({
   const isCompleted = activeProgress?.status === "COMPLETED";
 
   // Type-specific data
-  let playback: Awaited<ReturnType<typeof getVideoPlayback>> | null = null;
-  if (unlocked && activeLesson.type === "VIDEO" && activeLesson.videoAssetId) {
-    playback = await getVideoPlayback(activeLesson.videoAssetId).catch(() => null);
-  }
+  const playback =
+    unlocked && activeLesson.type === "VIDEO"
+      ? await lessonPlayback(session.user, activeLesson.id)
+      : null;
   const assignment =
     unlocked && activeLesson.type === "ASSIGNMENT"
       ? await db.courseAssignment.findUnique({
@@ -264,15 +264,11 @@ export default async function CoursePlayerPage({
             </div>
           ) : activeLesson.type === "VIDEO" ? (
             <VideoLessonPlayer
+              // Another video starts anew; new addresses for the same one don't.
+              key={`${activeLesson.id}:${activeLesson.videoAssetId}`}
               courseId={courseId}
               lessonId={activeLesson.id}
-              playback={
-                playback?.kind === "external"
-                  ? { kind: "external", url: playback.url }
-                  : playback?.kind === "fermion"
-                    ? { kind: "fermion", data: playback.data as Record<string, unknown> }
-                    : { kind: "pending" }
-              }
+              playback={playback ?? { kind: "none" }}
               resumeAt={activeProgress?.lastPositionSec ?? 0}
             />
           ) : activeLesson.type === "ARTICLE" ? (

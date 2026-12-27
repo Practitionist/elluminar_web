@@ -5,6 +5,7 @@ import { getPlatformSettings } from "@/lib/commerce/pricing";
 import { BankDetailsForm } from "./bank-details-form";
 import { PublicDetailsSections } from "./public-details-sections";
 import { TrialLimitsForm } from "./trial-limits-form";
+import { VideoLimitsForm } from "./video-limits-form";
 
 export const metadata = { title: "Company details" };
 
@@ -54,6 +55,20 @@ export default async function AdminCompanyPage() {
           </p>
         </div>
         <TrialLimitsForm maxStudents={s.trialMaxStudents} maxDays={s.trialMaxDays} />
+      </section>
+      <section className="border-border bg-card space-y-4 rounded-2xl border p-5">
+        <div>
+          <h2 className="text-base font-extrabold">Uploaded video</h2>
+          <p className="text-muted-foreground mt-1 text-sm">
+            The video host bills by the minute, stored and watched. A studio at its limit can&apos;t
+            upload more. Watching never stops: you are told in the app when a month gets near the
+            number.
+          </p>
+        </div>
+        <VideoLimitsForm
+          studioMinutes={s.videoStudioMinutes}
+          monthlyMinutes={s.videoMonthlyMinutes}
+        />
       </section>
     </div>
   );

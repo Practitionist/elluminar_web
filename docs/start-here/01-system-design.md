@@ -22,11 +22,13 @@ flowchart LR
     P --> R[App Router pages and layouts<br/>guards in src/lib/auth/session.ts]
     B --> A[Server actions<br/>clients in src/lib/safe-action.ts]
     RZ[Razorpay] --> W[/api/webhooks/razorpay/]
+    VH[Cloudflare Stream] --> WF[/api/webhooks/video/]
+    B -->|uploads and plays video| VH
     CR[Scheduler] --> C[/api/cron/maintenance/]
     R & A & W & C --> L[src/lib domain modules]
     L --> DB[(Supabase Postgres<br/>Mumbai)]
     L --> ST[Supabase Storage]
-    L --> EXT[Razorpay · Resend]
+    L --> EXT[Razorpay · Resend · Cloudflare Stream]
     A --> RD[(Upstash Redis<br/>rate limits)]
 ```
 
@@ -41,7 +43,7 @@ flowchart LR
 | Payments | Razorpay behind a `PaymentProvider` interface | `src/lib/payments/` |
 | Email | Resend, plain text | `src/lib/email/` |
 | Files | Supabase Storage with the service-role key and presigned uploads | `src/lib/storage.ts` |
-| Video, live | External links; Fermion is given up ([ADR 0011](../decisions/0011-fermion-parked.md)) | `src/lib/fermion/`, until the video work removes it |
+| Uploaded video | Cloudflare Stream behind a `VideoHost` interface ([ADR 0032](../decisions/0032-uploaded-video.md)); off without keys | `src/lib/video/` |
 | Rate limiting | Counters in Upstash Redis, for auth endpoints and for server actions; nothing else is kept there | `src/lib/auth/rate-limit-storage.ts`, `src/lib/rate-limit.ts` |
 | Observability | Sentry: errors, logs, traces, replay with consent, cron monitors | `sentry.*.config.ts`, `src/lib/sentry-env.ts`, `src/lib/sentry-privacy.ts` |
 | Validation | Zod 4; environment through `@t3-oss/env-nextjs` | `src/env.ts`, `src/lib/validation/` |

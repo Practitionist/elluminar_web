@@ -30,7 +30,7 @@ The platform is 25 subsystems in 5 areas, made up of 113 parts. Each row names t
 |  | Reports | report exports; background generation and retry | `src/actions/reports.ts`, `src/lib/enterprise/reports.ts` | No doc yet |
 | **Platform operations (7)** | Admin back office | tenant and mentor review; content moderation; project and mentor matching; orders, refunds and payouts; licences and coupons; feature flags | `src/app/(admin)` | No doc yet |
 |  | Webhooks, scheduled jobs and recovery | webhook inbox; Razorpay event processing; sweeper (events, refunds, unpaid orders); daily maintenance | `src/lib/commerce/razorpay-events.ts`, `src/lib/commerce/reconcile.ts`, `src/app/api/cron/sweep/route.ts`, `src/app/api/cron/maintenance/route.ts` | [Async and reliability](docs/start-here/05-async-and-reliability.md), [decision 0007](docs/decisions/0007-postgres-as-the-queue.md) |
-|  | Files and media | uploads and storage; media cleanup; video, live classes and labs (Fermion, parked) | `src/lib/storage.ts`, `src/lib/learning/uploads.ts`, `src/lib/fermion/client.ts` | [Decision 0011](docs/decisions/0011-fermion-parked.md) |
+|  | Files and media | uploads and storage; media cleanup; uploaded video, captions and class recordings (off) | `src/lib/storage.ts`, `src/lib/learning/uploads.ts`, `src/lib/video/assets.ts`, `src/lib/learning/class-recording.ts` | [Decision 0032](docs/decisions/0032-uploaded-video.md) |
 |  | Email | transactional email; delivery guard (live, allowlist, log) | `src/lib/email/index.ts`, `src/lib/email/delivery-guard.ts` | [Async and reliability](docs/start-here/05-async-and-reliability.md) |
 |  | Observability | error, log and trace capture; cron monitor; quota throttle | `sentry.server.config.ts`, `src/lib/sentry-env.ts`, `src/lib/observability/throttled-capture.ts` | [Async and reliability](docs/start-here/05-async-and-reliability.md) (open items) |
 |  | Security, privacy and legal pages | database lock-down; trust boundaries; terms, privacy and refund-policy pages; anonymisation, data export and erasure (not built, issue old#24) | `src/lib/http-guards.ts`, `src/lib/brand.ts` | [Security](docs/start-here/06-security.md), [decision 0003](docs/decisions/0003-database-and-data-api.md) |
@@ -45,7 +45,7 @@ Vendors belong to the subsystem that depends on them:
 - **Authentication and onboarding:** better-auth, Google OAuth; Upstash Redis holds the rate-limit counters.
 - **Checkout, payments and fulfilment; subscriptions; refunds:** Razorpay.
 - **Email:** Resend.
-- **Files and media:** Supabase Storage; Fermion (parked).
+- **Files and media:** Supabase Storage; Cloudflare Stream for video.
 - **Observability:** Sentry.
 - **Infrastructure, deployment and CI:** Vercel, functions in Mumbai (`bom1`); Supabase Postgres; GitHub Actions.
 
@@ -105,7 +105,7 @@ Runbook: [`docs/deployment/01-deployment-runbook.md`](docs/deployment/01-deploym
 - **better-auth** — email/password, Google, admin, 2FA. Organisations, memberships and invitations are our own tables; there is no SSO and there are no teams ([ADR 0015](docs/decisions/0015-organization-and-typed-membership.md))
 - **Zod 4** everywhere (env, actions, forms, entitlements)
 - **Razorpay** (orders + subscriptions + refunds) behind a provider interface; Dodo Payments post-MVP
-- **Fermion** for video/DRM, live classes and code labs is given up ([ADR 0011](docs/decisions/0011-fermion-parked.md)); its module `src/lib/fermion` goes with the video work, and lessons use external video URLs meanwhile
+- **Cloudflare Stream** for uploaded video, behind `src/lib/video` ([ADR 0032](docs/decisions/0032-uploaded-video.md)); without its keys lessons use pasted links. Live classes are on Google Meet, Zoom or Teams
 - **Sentry** (@sentry/nextjs) — error capture, structured logs, traces, session replay (with consent), cron check-ins
 - Tailwind v4 + shadcn/ui, Resend (plain-text email)
 
@@ -158,9 +158,10 @@ Each environment gets its own database: the dev Supabase project now, and a sepa
 - **`RESEND_API_KEY`** (secret) **and `EMAIL_FROM`:** from the Resend dashboard, with a verified sending domain. On a deploy with no key, sending fails loudly; nothing is written to the log in its place. Under `pnpm dev` with no key, mail is printed to the console.
 - **`EMAIL_DELIVERY_MODE` and `EMAIL_ALLOWLIST`:** the delivery guard. `live` delivers to anyone and is the default on the production deploy only. `allowlist` is the default everywhere else and delivers only to the addresses or `@domain` entries in `EMAIL_ALLOWLIST`, because preview databases can hold real addresses. `log` delivers nothing. Never set `live` on a preview.
 
-### Video, live classes and labs (Fermion, parked)
+### Uploaded video (Cloudflare Stream)
 
-- **`FERMION_API_KEY`, `FERMION_WEBHOOK_SECRET` and `FERMION_API_BASE_URL`:** not required. Without a key, lessons play external video URLs. Live sessions always need an external meeting link. No stored video, class or event names Fermion any more, and the webhook refuses every request. See [decision 0011](docs/decisions/0011-fermion-parked.md).
+- **`CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_STREAM_API_TOKEN`** (secret)**, `CLOUDFLARE_STREAM_CUSTOMER_CODE`, `CLOUDFLARE_STREAM_SIGNING_KEY_ID` and `CLOUDFLARE_STREAM_SIGNING_KEY`** (secret)**:** optional, all or none. Until all five are set, uploading is hidden and lessons play pasted links. The signing key makes the playback addresses.
+- **`CLOUDFLARE_STREAM_WEBHOOK_SECRET`** (secret): optional. Without it the webhook refuses every request, and the 15-minute sweep notices finished videos. Steps: [Deployment runbook](docs/deployment/01-deployment-runbook.md), section 3.
 
 ### Observability (Sentry)
 
@@ -205,7 +206,7 @@ Each environment gets its own database: the dev Supabase project now, and a sepa
 - **`old#N`** in docs and code comments is issue or pull request N of the previous, retired repository. The numbers start again in this one, so a plain `#N` always means this repository. (A few comments under `prisma/`, `src/lib/commerce/` and `src/lib/payments/` still write the old form.)
 - **Money**: all amounts are `BigInt` minor units (paise); percentages are basis points.
 - **Fulfillment links are reverse-only**: `Enrollment.orderItemId`, `ProjectRun.orderItemId`, etc. — one order item can fan out to several fulfillments.
-- **Vendor boundaries**: no Fermion/Razorpay types outside `src/lib/fermion` / `src/lib/payments`.
+- **Vendor boundaries**: no video-host/Razorpay types outside `src/lib/video` / `src/lib/payments`.
 - **Webhooks are idempotent**: every provider event lands in `WebhookEvent` (unique per provider+eventRef) before processing.
 - **The schema is frozen from the first real customer data.** Every change is a new migration folder; CI fails an edit to one already on `dev` ([decision 0020](docs/decisions/0020-merge-and-migration-rules.md)). See `prisma/schema.prisma` (one file) and [`docs/start-here/02-data-model.md`](docs/start-here/02-data-model.md).
 - **Closed security findings** are listed in [`docs/start-here/06-security.md`](docs/start-here/06-security.md).

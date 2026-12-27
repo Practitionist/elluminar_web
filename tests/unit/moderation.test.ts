@@ -50,13 +50,14 @@ describe("a page from another site in a lesson", () => {
   const show = (body: string | null) => renderPage(createElement(LessonEmbed, { title: "Demo", body }));
 
   it("is sandboxed and never learns the address of the course", async () => {
-    const html = await show("https://example.test/embed");
+    const html = await show("https://player.vimeo.com/video/1");
     expect(html).toContain('sandbox="allow-scripts allow-same-origin allow-presentation allow-popups"');
-    expect(html).toContain('referrerPolicy="no-referrer"');
+    // The name of this site and nothing after it. With no name at all, YouTube refuses to play.
+    expect(html).toContain('referrerPolicy="strict-origin"');
   });
 
-  it("is not opened at an address that is not https", async () => {
-    for (const body of ["javascript:alert(1)", "http://example.test", "", null]) {
+  it("is not opened at an address that is not https or not on the list", async () => {
+    for (const body of ["javascript:alert(1)", "http://player.vimeo.com/video/1", "https://example.test", "", null]) {
       expect(await show(body)).not.toContain("<iframe");
     }
   });

@@ -130,6 +130,7 @@ model User {
   organizationsApproved Organization[]  @relation("OrganizationApprovedBy")
   mediaUploaded         MediaAsset[]    @relation("MediaUploadedBy")
   videosUploaded        VideoAsset[]    @relation("VideoUploadedBy")
+  recordingsChecked     LiveSession[]   @relation("RecordingCheckedBy")
   notifications         Notification[]
   outboxEmails          OutboxEmail[]
   complaints            Complaint[]     @relation("ComplaintFrom")
@@ -630,6 +631,7 @@ model Lesson {
   assignment        CourseAssignment?
   discussionThreads DiscussionThread[]
   recordingSources  LiveSession[]      @relation("RecordingLesson")
+  videoUploads      VideoAsset[]       @relation("LessonVideoUpload")
 
   @@unique([organizationId, id])
   @@index([courseId, position])
@@ -851,6 +853,14 @@ model LiveSession {
   endedAt               DateTime?          @map("ended_at") @db.Timestamptz(3)
   recordingVideoAssetId String?            @map("recording_video_asset_id") @db.Uuid
   recordingVideoAsset   VideoAsset?        @relation("LiveSessionRecording", fields: [organizationId, recordingVideoAssetId], references: [organizationId, id], onDelete: Restrict)
+  /// Students were told before the class that it is recorded. Only such a class can get a recording, and only a class of a
+  /// cohort: mentor calls, kickoffs and defenses are never recorded (SQL CHECK).
+  isRecorded            Boolean            @default(false) @map("is_recorded")
+  /// When someone of the studio confirmed that nobody who did not agree can be seen or heard. An answer after it hides
+  /// the recording until it is confirmed again.
+  recordingCheckedAt    DateTime?          @map("recording_checked_at") @db.Timestamptz(3)
+  recordingCheckedById  String?            @map("recording_checked_by_id") @db.Uuid
+  recordingCheckedBy    User?              @relation("RecordingCheckedBy", fields: [recordingCheckedById], references: [id], onDelete: Restrict)
   recordingLessonId     String?            @map("recording_lesson_id") @db.Uuid
   recordingLesson       Lesson?            @relation("RecordingLesson", fields: [organizationId, recordingLessonId], references: [organizationId, id], onDelete: Restrict)
   createdAt             DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
@@ -858,8 +868,10 @@ model LiveSession {
 
   projectReviews ProjectReview[]
   consentRecords ConsentRecord[]
+  uploads        VideoAsset[]    @relation("RecordingUpload")
 
   @@unique([projectRunId, id])
+  @@unique([organizationId, id])
   @@index([cohortId, scheduledStartAt])
   @@index([organizationId, status, scheduledStartAt])
   @@index([courseId])
@@ -3405,19 +3417,33 @@ enum MediaStatus {
 
 /// Hosted or linked video. EXTERNAL videos play from playbackUrl.
 model VideoAsset {
-  id               String        @id @default(uuid(7)) @db.Uuid
-  organizationId   String        @map("organization_id") @db.Uuid
-  organization     Organization  @relation(fields: [organizationId], references: [id], onDelete: Restrict)
-  provider         VideoProvider @default(EXTERNAL)
-  providerVideoRef String?       @map("provider_video_ref")
-  playbackUrl      String?       @map("playback_url")
-  title            String?
-  durationSec      Int?          @map("duration_sec")
-  status           VideoStatus   @default(UPLOAD_PENDING)
-  uploadedById     String?       @map("uploaded_by_id") @db.Uuid
-  uploadedBy       User?         @relation("VideoUploadedBy", fields: [uploadedById], references: [id], onDelete: Restrict)
-  createdAt        DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt        DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
+  id                  String        @id @default(uuid(7)) @db.Uuid
+  organizationId      String        @map("organization_id") @db.Uuid
+  organization        Organization  @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  provider            VideoProvider @default(EXTERNAL)
+  providerVideoRef    String?       @map("provider_video_ref")
+  playbackUrl         String?       @map("playback_url")
+  title               String?
+  /// The real length, once the host has measured it.
+  durationSec         Int?          @map("duration_sec")
+  /// The longest an uploaded video may be. It counts towards the studio's limit until the real length is known.
+  reservedSec         Int?          @map("reserved_sec")
+  sizeBytes           BigInt?       @map("size_bytes")
+  status              VideoStatus   @default(UPLOAD_PENDING)
+  /// Why an upload FAILED.
+  failure             VideoFailure?
+  /// Where an upload goes once the host says it is ready; until then the lesson or class keeps what it has. At most one
+  /// of the two (SQL CHECK), and one upload at a time for each.
+  targetLessonId      String?       @unique @map("target_lesson_id") @db.Uuid
+  targetLesson        Lesson?       @relation("LessonVideoUpload", fields: [organizationId, targetLessonId], references: [organizationId, id], onDelete: Restrict)
+  targetLiveSessionId String?       @unique @map("target_live_session_id") @db.Uuid
+  targetLiveSession   LiveSession?  @relation("RecordingUpload", fields: [organizationId, targetLiveSessionId], references: [organizationId, id], onDelete: Restrict)
+  /// Nothing uses it any more: it is being deleted at the host, and the row goes when that has worked.
+  removeRequestedAt   DateTime?     @map("remove_requested_at") @db.Timestamptz(3)
+  uploadedById        String?       @map("uploaded_by_id") @db.Uuid
+  uploadedBy          User?         @relation("VideoUploadedBy", fields: [uploadedById], references: [id], onDelete: Restrict)
+  createdAt           DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt           DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   lessons        Lesson[]
   liveRecordings LiveSession[] @relation("LiveSessionRecording")
@@ -3430,6 +3456,16 @@ model VideoAsset {
 
 enum VideoProvider {
   EXTERNAL
+  CLOUDFLARE_STREAM
+}
+
+enum VideoFailure {
+  NOT_A_VIDEO
+  TOO_LONG
+  DAMAGED
+  /// The host no longer has it.
+  MISSING
+  UNKNOWN
 }
 
 enum VideoStatus {
@@ -3466,6 +3502,7 @@ enum WebhookProvider {
   RAZORPAY
   /// Chat. Its body is emptied once handled: the messages have their own table and retention time.
   STREAM
+  CLOUDFLARE_STREAM
 }
 
 enum WebhookStatus {
@@ -3875,6 +3912,9 @@ model PlatformSettings {
   trialMaxDays          Int       @default(60) @map("trial_max_days")
   /// Yearly turnover at which GST registration becomes due. The default is the public legal figure, Rs 20 lakh.
   gstTurnoverLimitMinor BigInt    @default(200000000) @map("gst_turnover_limit_minor")
+  /// Minutes of uploaded video one studio may keep, and minutes watched in a month before which staff are warned.
+  videoStudioMinutes    Int       @default(3000) @map("video_studio_minutes")
+  videoMonthlyMinutes   Int       @default(20000) @map("video_monthly_minutes")
   updatedAt             DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   @@map("platform_settings")

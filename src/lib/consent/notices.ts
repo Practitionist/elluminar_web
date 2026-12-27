@@ -35,4 +35,13 @@ export const MENTOR_NAME_NOTICE =
 export const CONTENT_NAME_NOTICE =
   "Show my name on the public pages of the courses I teach and the projects I wrote, for every studio I work with. Anyone can open these pages, and search engines can list them. Only my name is shown, never my email address or picture. A course stops showing my name when I leave its studio. A project I wrote keeps showing it, because I wrote it. I can turn this off at any time, and my name then disappears from all of these pages.";
 
+/** How long a recording of a class stays after its cohort has ended. Part of what students agree to. */
+export const RECORDING_KEEP_DAYS = 90;
+
+/**
+ * DRAFT, waiting for the owner. Shown before joining a class that is recorded, and kept word for word with each answer.
+ * Nobody sees it while the switch `class-recordings` is off (`src/lib/learning/recording-rules.ts`).
+ */
+export const CLASS_RECORDING_NOTICE = `This class is recorded in the meeting app, so that students of your cohort can watch it again. If you speak, turn on your camera or write in the chat, the recording can show your voice, picture, name and messages. Only students of your cohort, the studio's team and ${BRAND.name} staff can watch it. It is deleted ${RECORDING_KEEP_DAYS} days after your cohort ends. You can say no and still join: keep your camera and microphone off, don't write in the chat, and enter the meeting under a name that isn't yours. If you say yes, you can take it back at any time in your account under Consent. The recording is then hidden until the studio has cut you out or checked that you are not in it. For questions or a complaint, use our Complaints page.`;
+
 export const ACCEPT_REQUIRED_MESSAGE = "Please accept the Terms of Service to continue.";

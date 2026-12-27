@@ -168,6 +168,11 @@ session or a user to the local database; nothing else is written by hand.
   report are accepted by the database and end linked and READY; a storage fault leaves no READY row.
   Only the calls to storage are faked. A row that the database refuses is invisible to a unit test
   with a mocked database, so every new writer to a table with a CHECK needs a case here.
+- **Uploaded video** (`video.test.ts`, `class-recordings.test.ts`): a lesson gets a video only once the host says it is
+  ready, and staff see each change; forged, repeated and unknown events; the studio's limit under two uploads at once; who can watch; what is
+  deleted and what stays; recordings: the question before joining, only the cohort, hidden after a withdrawal, deleted
+  in time. The host is a stand-in (`tests/integration/support/fake-video-host.ts`); the real adapter is held to the answers in
+  the host's documentation by `tests/unit/cloudflare-stream.test.ts`. No account has been tried yet.
 - **Plain invoices** (`plain-invoices.test.ts`): while the supplier is not registered for GST, an order, a
   subscription charge and a licence payment each get one invoice and no tax reaches the order, the ledger,
   the invoice or the credit note; GST cannot be half switched on; an order priced before the switch is not

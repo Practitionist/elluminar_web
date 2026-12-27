@@ -292,6 +292,15 @@ describe("links stay inside one organization", () => {
         hostId: mine.owner.id,
       },
     });
+    // Students were told that it is recorded, and somebody checked who is in the recording.
+    const unannounced = await db.videoAsset.create({ data: { organizationId: mine.tenant.id } });
+    await expect(
+      db.liveSession.update({ where: { id }, data: { recordingVideoAssetId: unannounced.id } }),
+    ).rejects.toThrow();
+    await db.liveSession.update({
+      where: { id },
+      data: { isRecorded: true, recordingCheckedAt: now(), recordingCheckedById: mine.owner.id },
+    });
     const video = (organizationId: string) => db.videoAsset.create({ data: { organizationId } });
     const set = (data: Prisma.LiveSessionUncheckedUpdateInput) => db.liveSession.update({ where: { id }, data });
     await expect(set({ recordingLessonId: foreign.lesson.id })).rejects.toSatisfy(otherOrganization);

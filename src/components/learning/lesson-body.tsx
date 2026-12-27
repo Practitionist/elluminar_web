@@ -1,7 +1,9 @@
 import { Pill } from "@/components/shared";
 import { Button } from "@/components/ui/button";
+import { LessonPlayer } from "@/components/video/lesson-player";
 import type { LessonFile } from "@/lib/learning/lesson-files";
 import { embedUrlSchema } from "@/lib/validation/course";
+import type { Playback } from "@/lib/video/playback";
 
 /** The parts of a lesson that a student and a member of staff see alike. Who may open it is the page's business. */
 
@@ -13,6 +15,18 @@ export function LessonArticle({ body }: { body: string | null }) {
       </div>
     </div>
   );
+}
+
+/** Plays a pasted link or an uploaded video and saves no progress. `playback` comes from `lessonPlayback`, which checks who asks. */
+export function LessonVideo({ lessonId, playback }: { lessonId: string; playback: Playback | null }) {
+  if (!playback || playback.kind === "none") {
+    return (
+      <div className="rounded-2xl border border-border bg-card px-6 py-16 text-center text-sm text-muted-foreground">
+        This video isn&apos;t available yet. Please come back later.
+      </div>
+    );
+  }
+  return <LessonPlayer lessonId={lessonId} playback={playback} />;
 }
 
 export function LessonFiles({ files }: { files: LessonFile[] }) {
@@ -46,7 +60,7 @@ export function LessonFiles({ files }: { files: LessonFile[] }) {
 }
 
 export function LessonEmbed({ title, body }: { title: string; body: string | null }) {
-  // Re-checked on render: rows written before the https rule may hold anything.
+  // Re-checked on render: a row written before the list of sites may hold anything.
   if (!body || !embedUrlSchema.safeParse(body).success) {
     return (
       <div className="rounded-2xl border border-border bg-card px-6 py-16 text-center text-sm text-muted-foreground">
@@ -56,14 +70,14 @@ export function LessonEmbed({ title, body }: { title: string; body: string | nul
   }
   return (
     <div className="aspect-video w-full overflow-hidden rounded-2xl border border-border">
-      {/* Instructor-supplied third-party page: sandboxed, and no referrer
-          so the course URL never leaks to it. */}
+      {/* Instructor-supplied third-party page: sandboxed. It learns the name of this site and
+          never the course: YouTube shows an error to a page that sends nothing. */}
       <iframe
         src={body}
         title={title}
         className="h-full w-full"
         sandbox="allow-scripts allow-same-origin allow-presentation allow-popups"
-        referrerPolicy="no-referrer"
+        referrerPolicy="strict-origin"
         allowFullScreen
       />
     </div>

@@ -18,6 +18,13 @@ import { closeChanges, differs, editLessons, noteChange, recordDecision } from "
 import { isForeignKeyViolation } from "@/lib/prisma-error";
 import { ActionError, adminActionClient, tenantActionClient } from "@/lib/safe-action";
 import {
+  clearVideos,
+  giveUpUploads,
+  NO_VIDEOS,
+  takeVideosOffLessons,
+  type UnusedVideos,
+} from "@/lib/video/assets";
+import {
   createCourseSchema,
   deleteEntitySchema,
   deleteQuizQuestionSchema,
@@ -41,21 +48,6 @@ async function assertCourseInTenant(courseId: string, organizationId: string) {
   const course = await db.course.findFirst({ where: { id: courseId, organizationId } });
   if (!course) throw new ActionError("Course not found.");
   return course;
-}
-
-/**
- * An editor in two organizations must not bridge organization A's video into an
- * organization B lesson — the asset has to belong to this course's organization (same check as
- * `attachLessonResources` in `src/actions/resources.ts`). Missing and
- * someone-else's share one message so the error can't be used to probe ids.
- */
-async function assertVideoAssetInTenant(videoAssetId: string, organizationId: string) {
-  const asset = await db.videoAsset.findFirst({
-    where: { id: videoAssetId, organizationId },
-    select: { id: true },
-  });
-  if (!asset) throw new ActionError("Video not found.");
-  return asset;
 }
 
 /** Where-fragment pinning a lesson to a course this organization owns. */
@@ -240,14 +232,11 @@ export const upsertLesson = editorClient
   .action(async ({ parsedInput, ctx }) => {
     await assertCourseInTenant(parsedInput.courseId, ctx.tenant.id);
 
-    // The studio form has no videoAssetId field, so any id arriving here was
-    // hand-crafted: the caller named an asset, they have to prove they own it.
-    let videoAssetId = parsedInput.videoAssetId ?? undefined;
-    if (videoAssetId) await assertVideoAssetInTenant(videoAssetId, ctx.tenant.id);
-
-    const lessonId = await editLessons(ctx, parsedInput.courseId, async (tx) => {
-      // Dev/testing escape hatch: an external video URL creates an EXTERNAL VideoAsset.
-      if (!videoAssetId && parsedInput.type === "VIDEO" && parsedInput.externalVideoUrl) {
+    const { lessonId, videos } = await editLessons(ctx, parsedInput.courseId, async (tx) => {
+      // A pasted link. An uploaded video reaches its lesson in `src/lib/video/assets.ts`, never through this form.
+      let videoAssetId: string | undefined;
+      let videos: UnusedVideos = NO_VIDEOS;
+      if (parsedInput.type === "VIDEO" && parsedInput.externalVideoUrl) {
         const asset = await tx.videoAsset.create({
           data: {
             organizationId: ctx.tenant.id,
@@ -268,8 +257,8 @@ export const upsertLesson = editorClient
         releaseAfterDays: parsedInput.releaseAfterDays ?? null,
         durationSec: parsedInput.durationSec ?? null,
         body: lessonBodyForType(parsedInput.type, parsedInput.body),
-        // The studio form never sends videoAssetId, so editing a VIDEO lesson's title must not
-        // detach its video: leave the column alone (undefined) unless an asset was named.
+        // Editing a VIDEO lesson's title must not detach its video: the column is left alone
+        // (undefined) unless a link was pasted.
         videoAssetId:
           parsedInput.lessonId && parsedInput.type === "VIDEO" && !videoAssetId
             ? undefined
@@ -278,9 +267,24 @@ export const upsertLesson = editorClient
 
       let lessonId = parsedInput.lessonId;
       if (lessonId) {
+        const where = { id: lessonId, ...lessonInCourse(parsedInput.courseId, ctx.tenant.id) };
+        const before = await tx.lesson.findFirst({
+          where,
+          select: { id: true, videoAsset: { select: { id: true, provider: true } } },
+        });
+        if (!before) throw new ActionError("Lesson not found.");
+        const keepsVideo = data.videoAssetId === undefined;
+        if (!keepsVideo) {
+          videos = {
+            givenUp: await giveUpUploads(tx, { organizationId: ctx.tenant.id, targetLessonId: before.id }),
+            detached: before.videoAsset ? [before.videoAsset.id] : [],
+          };
+        }
+        const hosted = keepsVideo && before.videoAsset && before.videoAsset.provider !== "EXTERNAL";
         const { count } = await tx.lesson.updateMany({
-          where: { id: lessonId, ...lessonInCourse(parsedInput.courseId, ctx.tenant.id) },
-          data,
+          where,
+          // The length of an uploaded video is measured, not typed.
+          data: hosted ? { ...data, durationSec: undefined } : data,
         });
         if (count !== 1) throw new ActionError("Lesson not found.");
       } else {
@@ -326,8 +330,9 @@ export const upsertLesson = editorClient
           });
         }
       }
-      return lessonId;
+      return { lessonId, videos };
     });
+    await clearVideos(videos);
     revalidatePath(`/studio/${ctx.tenant.slug}/courses/${parsedInput.courseId}`);
     return { lessonId };
   });
@@ -421,6 +426,23 @@ export const deleteEntity = editorClient
   .inputSchema(deleteEntitySchema)
   .action(async ({ parsedInput, ctx }) => {
     await assertCourseInTenant(parsedInput.courseId, ctx.tenant.id);
+    let videos: UnusedVideos = NO_VIDEOS;
+    /**
+     * One attempt to delete or archive. Nobody can open these lessons any more, also when they are only archived, so
+     * their videos go in the same step.
+     */
+    const editWithoutVideos = (edit: Parameters<typeof editLessons<{ count: number }>>[2]) =>
+      editLessons(ctx, parsedInput.courseId, async (tx) => {
+        const lessons = await tx.lesson.findMany({
+          where: {
+            ...(parsedInput.kind === "SECTION" ? { sectionId: parsedInput.id } : { id: parsedInput.id }),
+            ...lessonInCourse(parsedInput.courseId, ctx.tenant.id),
+          },
+          select: { id: true },
+        });
+        videos = await takeVideosOffLessons(tx, ctx.tenant.id, lessons.map((l) => l.id));
+        return edit(tx);
+      });
     if (parsedInput.kind === "SECTION") {
       const where = {
         id: parsedInput.id,
@@ -429,9 +451,9 @@ export const deleteEntity = editorClient
         archivedAt: null,
       };
       const count = await deleteOrArchive(
-        () => editLessons(ctx, parsedInput.courseId, (tx) => tx.courseSection.deleteMany({ where })),
+        () => editWithoutVideos((tx) => tx.courseSection.deleteMany({ where })),
         () =>
-          editLessons(ctx, parsedInput.courseId, async (tx) => {
+          editWithoutVideos(async (tx) => {
             const archivedAt = new Date();
             const section = await tx.courseSection.updateMany({ where, data: { archivedAt } });
             await tx.lesson.updateMany({
@@ -451,14 +473,13 @@ export const deleteEntity = editorClient
         ...lessonInCourse(parsedInput.courseId, ctx.tenant.id),
       };
       const count = await deleteOrArchive(
-        () => editLessons(ctx, parsedInput.courseId, (tx) => tx.lesson.deleteMany({ where })),
+        () => editWithoutVideos((tx) => tx.lesson.deleteMany({ where })),
         () =>
-          editLessons(ctx, parsedInput.courseId, (tx) =>
-            tx.lesson.updateMany({ where, data: { archivedAt: new Date() } }),
-          ),
+          editWithoutVideos((tx) => tx.lesson.updateMany({ where, data: { archivedAt: new Date() } })),
       );
       if (count !== 1) throw new ActionError("Lesson not found.");
     }
+    await clearVideos(videos);
     revalidatePath(`/studio/${ctx.tenant.slug}/courses/${parsedInput.courseId}`);
     return { ok: true };
   });

@@ -3,7 +3,7 @@
 import { ChevronDown, ChevronUp, Pencil, Plus, X } from "lucide-react";
 import Link from "next/link";
 import { useAction } from "next-safe-action/hooks";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import {
@@ -18,6 +18,8 @@ import {
   removeLessonResource,
   requestResourceUpload,
 } from "@/actions/resources";
+import { cancelLessonVideoUpload, checkLessonVideo, startLessonVideo } from "@/actions/video";
+import { showActionError } from "@/app/(learn)/account/action-error";
 import { Pill, type PillTone } from "@/components/shared";
 import { Button } from "@/components/ui/button";
 import {
@@ -38,6 +40,14 @@ import {
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
+import { LessonVideo } from "@/components/video/lesson-video";
+import {
+  useVideoUploads,
+  type SavedUpload,
+  type UploadState,
+  type VideoUploads,
+} from "@/components/video/use-video-uploads";
+import { EMBED_HELP } from "@/lib/learning/embed-hosts";
 
 type LessonRow = {
   id: string;
@@ -46,7 +56,10 @@ type LessonRow = {
   isFreePreview: boolean;
   releaseAfterDays: number | null;
   durationSec: number | null;
-  videoStatus: string | null;
+  /** Where its video is: uploaded here, or a pasted link. */
+  video: "uploaded" | "link" | null;
+  /** An upload that is not ready yet. */
+  upload: SavedUpload | null;
   body: string | null;
   resources: Array<{ id: string; title: string }>;
 };
@@ -90,23 +103,54 @@ const LESSON_TYPES = [
   { value: "EMBED", label: "Embed" },
 ];
 
-const VIDEO_STATUS_TONE: Record<string, PillTone> = {
-  READY: "success",
-  FAILED: "destructive",
-  PROCESSING: "distinction",
-  UPLOADING: "distinction",
-  UPLOAD_PENDING: "distinction",
+const UPLOAD_PILL: Record<UploadState["phase"], { label: string; tone: PillTone }> = {
+  starting: { label: "uploading", tone: "distinction" },
+  sending: { label: "uploading", tone: "distinction" },
+  paused: { label: "upload paused", tone: "distinction" },
+  unfinished: { label: "upload not finished", tone: "destructive" },
+  preparing: { label: "video being prepared", tone: "distinction" },
+  failed: { label: "upload failed", tone: "destructive" },
 };
+
+function VideoPill({ lesson, uploads }: { lesson: LessonRow; uploads: VideoUploads }) {
+  const state = uploads.stateOf(lesson.id);
+  const pill = state
+    ? UPLOAD_PILL[state.phase]
+    : lesson.video
+      ? ({ label: "video ready", tone: "success" } as const)
+      : ({ label: "no video", tone: "neutral" } as const);
+  return (
+    <Pill tone={pill.tone} className="shrink-0">
+      {pill.label}
+      {state?.phase === "sending" ? ` ${state.percent}%` : ""}
+    </Pill>
+  );
+}
 
 export function CurriculumBuilder({
   tenantSlug,
   courseId,
   sections,
+  canUploadVideo,
 }: {
   tenantSlug: string;
   courseId: string;
   sections: SectionRow[];
+  canUploadVideo: boolean;
 }) {
+  const videoActions = useMemo(
+    () => ({
+      start: (lessonId: string, file: { sizeBytes: number; durationSec: number | null }) =>
+        startLessonVideo({ tenantSlug, lessonId, file }),
+      check: (lessonId: string) => checkLessonVideo({ tenantSlug, lessonId }),
+      cancel: (lessonId: string) => cancelLessonVideoUpload({ tenantSlug, lessonId }),
+    }),
+    [tenantSlug],
+  );
+  const uploads = useVideoUploads(
+    videoActions,
+    Object.fromEntries(sections.flatMap((s) => s.lessons.map((l) => [l.id, l.upload]))),
+  );
   const sectionAction = useAction(upsertSection, {
     onSuccess: () => toast.success("Section saved"),
     onError: ({ error }) => toast.error(error.serverError ?? "Failed"),
@@ -195,14 +239,7 @@ export function CurriculumBuilder({
                       preview
                     </Pill>
                   )}
-                  {lesson.type === "VIDEO" && lesson.videoStatus && (
-                    <Pill
-                      tone={VIDEO_STATUS_TONE[lesson.videoStatus] ?? "neutral"}
-                      className="shrink-0"
-                    >
-                      {lesson.videoStatus.toLowerCase().replace("_", " ")}
-                    </Pill>
-                  )}
+                  {lesson.type === "VIDEO" && <VideoPill lesson={lesson} uploads={uploads} />}
                 </div>
                 <div className="flex shrink-0 items-center gap-1">
                   {lesson.type === "QUIZ" && (
@@ -238,6 +275,7 @@ export function CurriculumBuilder({
                     courseId={courseId}
                     sectionId={section.id}
                     lesson={lesson}
+                    uploads={canUploadVideo ? uploads : null}
                   />
                   <Button
                     variant="ghost"
@@ -274,6 +312,7 @@ export function CurriculumBuilder({
               tenantSlug={tenantSlug}
               courseId={courseId}
               sectionId={section.id}
+              uploads={canUploadVideo ? uploads : null}
             />
           </div>
         </div>
@@ -291,13 +330,19 @@ function LessonDialog({
   courseId,
   sectionId,
   lesson,
+  uploads,
 }: {
   tenantSlug: string;
   courseId: string;
   sectionId: string;
   lesson?: LessonRow;
+  /** Null while no video host is set up: then only a link can be pasted. */
+  uploads: VideoUploads | null;
 }) {
   const [open, setOpen] = useState(false);
+  /** A new video lesson is saved first; the dialog then stays open for its file. */
+  const [savedId, setSavedId] = useState<string | null>(null);
+  const lessonId = lesson?.id ?? savedId ?? undefined;
   const [type, setType] = useState(lesson?.type ?? "VIDEO");
   const [isFreePreview, setIsFreePreview] = useState(lesson?.isFreePreview ?? false);
   const [pendingFiles, setPendingFiles] = useState<Array<{ file: File; title: string }>>([]);
@@ -308,7 +353,7 @@ function LessonDialog({
   });
 
   const { execute, isPending } = useAction(upsertLesson, {
-    onSuccess: async ({ data }) => {
+    onSuccess: async ({ data, input }) => {
       // RESOURCE lessons: push chosen files through presigned uploads, then attach.
       if (type === "RESOURCE" && pendingFiles.length > 0 && data?.lessonId) {
         const attached: Array<{ assetId: string; title: string }> = [];
@@ -358,11 +403,21 @@ function LessonDialog({
         }
         setPendingFiles([]);
       }
+      if (type === "VIDEO" && uploads && !lessonId && data?.lessonId && !input.externalVideoUrl) {
+        setSavedId(data.lessonId);
+        toast.success("Lesson saved. Now add its video.");
+        return;
+      }
       toast.success("Lesson saved");
-      setOpen(false);
+      close();
     },
-    onError: ({ error }) => toast.error(error.serverError ?? "Failed"),
+    onError: showActionError,
   });
+
+  function close() {
+    setOpen(false);
+    setSavedId(null);
+  }
 
   function onSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -373,7 +428,7 @@ function LessonDialog({
       tenantSlug,
       courseId,
       sectionId,
-      lessonId: lesson?.id,
+      lessonId,
       type: type as never,
       title: String(form.get("title")),
       isFreePreview,
@@ -389,7 +444,7 @@ function LessonDialog({
   }
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog open={open} onOpenChange={(next) => (next ? setOpen(true) : close())}>
       <DialogTrigger
         render={
           lesson ? (
@@ -416,7 +471,7 @@ function LessonDialog({
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-2">
               <Label>Type</Label>
-              <Select value={type} onValueChange={(v) => setType(v ?? "")} disabled={Boolean(lesson)}>
+              <Select value={type} onValueChange={(v) => setType(v ?? "")} disabled={Boolean(lessonId)}>
                 <SelectTrigger>
                   <SelectValue />
                 </SelectTrigger>
@@ -429,29 +484,55 @@ function LessonDialog({
                 </SelectContent>
               </Select>
             </div>
-            <div className="space-y-2">
-              <Label htmlFor="durationMin">Duration (min)</Label>
-              <Input
-                id="durationMin"
-                name="durationMin"
-                type="number"
-                min={0}
-                defaultValue={lesson?.durationSec ? Math.round(lesson.durationSec / 60) : ""}
-              />
-            </div>
+            {lesson?.video === "uploaded" ? (
+              <div className="space-y-2">
+                <p className="text-sm font-medium">Duration</p>
+                <p className="text-sm text-muted-foreground">
+                  {Math.max(1, Math.round((lesson.durationSec ?? 0) / 60))} min, from the video
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-2">
+                <Label htmlFor="durationMin">Duration (min)</Label>
+                <Input
+                  id="durationMin"
+                  name="durationMin"
+                  type="number"
+                  min={0}
+                  defaultValue={lesson?.durationSec ? Math.round(lesson.durationSec / 60) : ""}
+                />
+              </div>
+            )}
           </div>
+          {type === "VIDEO" && uploads ? (
+            lessonId ? (
+              <LessonVideo
+                tenantSlug={tenantSlug}
+                lessonId={lessonId}
+                uploads={uploads}
+                hasUploadedVideo={lesson?.video === "uploaded"}
+                hasLink={lesson?.video === "link"}
+              />
+            ) : (
+              <p className="text-sm text-muted-foreground">
+                Save the lesson first. Then you can upload its video here.
+              </p>
+            )
+          ) : null}
           {type === "VIDEO" && (
             <div className="space-y-2">
-              <Label htmlFor="externalVideoUrl">Video URL</Label>
+              <Label htmlFor="externalVideoUrl">
+                {uploads ? "Or paste a link to a video file" : "Link to a video file"}
+              </Label>
               <Input
                 id="externalVideoUrl"
                 name="externalVideoUrl"
                 type="url"
-                placeholder="https://… (or upload via Fermion once configured)"
+                placeholder="https://…"
               />
               <p className="text-xs text-muted-foreground">
-                DRM uploads via Fermion appear here once FERMION_API_KEY is set;
-                an external URL works for drafts and testing.
+                The address of the file itself, ending in .mp4. Anyone who has it can watch the video.
+                {lesson?.video ? " Saving a new link replaces the present video." : ""}
               </p>
             </div>
           )}
@@ -556,6 +637,7 @@ function LessonDialog({
                 placeholder="https://"
                 defaultValue={lesson?.type === "EMBED" ? (lesson.body ?? "") : ""}
               />
+              <p className="text-xs text-muted-foreground">{EMBED_HELP}</p>
             </div>
           )}
           <div className="grid grid-cols-2 items-end gap-4">
