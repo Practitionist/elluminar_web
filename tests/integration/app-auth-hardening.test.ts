@@ -290,7 +290,7 @@ describe("invitations", () => {
   async function invite(
     type: "STUDIO" | "COMPANY",
     status: "APPROVED" | "SUSPENDED" = "APPROVED",
-    role?: "ORG_ADMIN",
+    role?: "ORG_ADMIN" | "ORG_STUDENT",
   ) {
     const { tenant, owner } = await createTenant({ type, status });
     const invitee = await createUser();
@@ -323,6 +323,16 @@ describe("invitations", () => {
       notice: ORGANIZATION_NOTICE_KEY,
     });
     expect(toPortal?.data).toEqual({ ok: true, destination: `/org/${admin.tenant.slug}` });
+  });
+
+  it("still accepts a studio's older invitation without a task", async () => {
+    const { tenant, invitee, token } = await invite("STUDIO", "APPROVED", "ORG_STUDENT");
+    expect((await acceptInvitation({ token }))?.data).toEqual({ ok: true, destination: "/studio" });
+    expect(
+      await db.membership.count({
+        where: { organizationId: tenant.id, userId: invitee.id, role: "ORG_STUDENT", status: "ACTIVE" },
+      }),
+    ).toBe(1);
   });
 
   it("refuses a suspended organization and leaves the invitation pending", async () => {

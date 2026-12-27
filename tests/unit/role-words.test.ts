@@ -5,6 +5,7 @@ import ts from "typescript";
 import { describe, expect, it } from "vitest";
 
 import { ORGANIZATION_ROLE_LABEL } from "@/lib/auth/roles";
+import { inviteMemberSchema } from "@/lib/validation/tenant";
 
 /**
  * People are called student, instructor, author, mentor, college or company, never "creator" or
@@ -64,5 +65,12 @@ describe("the words for roles", () => {
       ORG_INSTRUCTOR: "instructor",
       ORG_STUDENT: "member",
     });
+  });
+
+  it("lets a studio invite colleagues with a task only", () => {
+    const invite = (role: string) =>
+      inviteMemberSchema.safeParse({ tenantSlug: "studio", email: "a@example.test", role }).success;
+    expect(["ORG_ADMIN", "ORG_INSTRUCTOR"].map(invite)).toEqual([true, true]);
+    expect(["ORG_STUDENT", "ORG_OWNER", "MEMBER"].map(invite)).toEqual([false, false, false]);
   });
 });
