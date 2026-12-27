@@ -1,6 +1,7 @@
 import "server-only";
 
 import { MEMBER_INVITATION_TTL_MS } from "@/lib/auth/organizations";
+import { APPROVED_BUYER } from "@/lib/auth/tenant-access";
 import { db } from "@/lib/db";
 import { istDay } from "@/lib/ist";
 import { MAX_ORG_NAME, sanitizeName } from "@/lib/names";
@@ -29,7 +30,7 @@ export async function findWaitingInvitations(input: {
       status: "PENDING",
       role: "MEMBER",
       expiresAt: { gt: now },
-      organization: { status: "APPROVED", type: { in: ["COMPANY", "COLLEGE"] } },
+      organization: APPROVED_BUYER,
       // An attempt that failed may still have arrived, so it counts. One not tried yet does not.
       outboxEmails: { none: { kind, attempts: { gt: 0 }, aboutAt: { not: window.dueAt } } },
     },

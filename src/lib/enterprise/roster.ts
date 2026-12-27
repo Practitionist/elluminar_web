@@ -1,6 +1,7 @@
 import "server-only";
 
 import { writeAudit } from "@/lib/audit";
+import { APPROVED_BUYER } from "@/lib/auth/tenant-access";
 import { db } from "@/lib/db";
 import { recordDepartures } from "@/lib/enterprise/departures";
 import { endLicensedAccess } from "@/lib/enterprise/licensed-access";
@@ -353,7 +354,7 @@ function takeUpAllowed(userId: string, now: Date) {
   return {
     license: { status: "ACTIVE" as const, startsAt: { lte: now }, endsAt: { gte: now } },
     organization: {
-      status: "APPROVED" as const,
+      ...APPROVED_BUYER,
       memberships: { some: { userId, status: "ACTIVE" as const } },
     },
   };

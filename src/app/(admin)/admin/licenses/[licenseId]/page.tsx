@@ -5,6 +5,7 @@ import { BillingDetailsForm, PurchaseOrderForm } from "@/components/billing/bill
 import { ProformaList } from "@/components/billing/proforma-list";
 import { Pill } from "@/components/shared";
 import { requirePlatformAdmin } from "@/lib/auth/session";
+import { buyingStatus } from "@/lib/auth/tenant-access";
 import {
   bankAccountFrom,
   bankHoldUntil,
@@ -23,7 +24,7 @@ import { formatIstDate, formatIstDateTime } from "@/lib/ist";
 import { formatMoney } from "@/lib/money";
 import { parseUuidParam } from "@/lib/route-params";
 
-import { TenantReviewButtons } from "../../tenants/tenant-review-buttons";
+import { SideReview } from "../../tenants/side-review";
 import { LicenseAdminButtons } from "../license-admin-buttons";
 import { MoveStudentsForm } from "./move-students-form";
 import { ProformaButtons } from "./proforma-buttons";
@@ -265,7 +266,7 @@ export default async function AdminContractPage({
       <section className={CARD}>
         <div>
           <h2 className="text-base font-extrabold">
-            Suspend {organization.displayName} ({organization.status.toLowerCase()})
+            {organization.displayName} as a buyer
           </h2>
           <p className="text-muted-foreground mt-1 text-sm">
             Suspending closes their portal and stops new students on all their contracts. They can
@@ -273,7 +274,7 @@ export default async function AdminContractPage({
             started keep going; to end that, cancel the contract.
           </p>
         </div>
-        <TenantReviewButtons tenantId={organization.id} />
+        <SideReview tenantId={organization.id} side="buy" status={buyingStatus(organization)} />
       </section>
     </div>
   );

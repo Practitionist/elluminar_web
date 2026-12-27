@@ -20,7 +20,7 @@ const loadCourse = cache(async (tenantSlug: string, courseSlug: string) => {
   const course = await db.course.findFirst({
     where: { organization: { slug: tenantSlug }, slug: courseSlug, status: "PUBLISHED" },
     include: {
-      organization: { select: { slug: true, displayName: true, status: true } },
+      organization: { select: { slug: true, displayName: true, status: true, sellStatus: true } },
       category: true,
       instructors: { orderBy: { position: "asc" }, select: { membership: NAMED_MEMBER } },
       sections: {

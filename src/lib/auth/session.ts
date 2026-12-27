@@ -4,17 +4,11 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { cache } from "react";
 
-import type { OrgType, PlatformRole } from "@/generated/prisma/enums";
+import type { PlatformRole } from "@/generated/prisma/enums";
 import { auth } from "@/lib/auth";
 import { isStaffRole } from "@/lib/auth/admin-access";
 import { hasOrgRole, type OrgRole, isPlatformAdmin as isAdminRole } from "@/lib/auth/roles";
-import {
-  canAccessTenantType,
-  ORG_TENANT_TYPES,
-  STUDIO_TENANT_TYPES,
-  tenantHomePath,
-  tenantStatusDenial,
-} from "@/lib/auth/tenant-access";
+import { type OrgSide, tenantDenial, tenantHomePath } from "@/lib/auth/tenant-access";
 import { TWO_FACTOR_PATH, TWO_FACTOR_SETUP_PATH, twoFactorStep } from "@/lib/auth/two-factor";
 import { confirmAgeHref, hasConfirmedAdulthood, NEXT_PATH_HEADER } from "@/lib/consent/gate";
 import { db } from "@/lib/db";
@@ -112,7 +106,8 @@ type Session = NonNullable<Awaited<ReturnType<typeof getSession>>>;
 
 export type TenantAccessOptions = {
   allowedRoles?: readonly OrgRole[];
-  allowedTypes?: readonly OrgType[];
+  /** The side of the organization this surface works for (`lib/auth/tenant-access`). */
+  side?: OrgSide;
   /** The capability needs a platform-approved tenant (selling, publishing, payouts). */
   requireApproved?: boolean;
 };
@@ -120,9 +115,9 @@ export type TenantAccessOptions = {
 export type TenantDenial =
   /** No such tenant, or the caller is not a member. Indistinguishable on purpose. */
   | "not-found"
-  /** Member, but this tenant type does not use this surface. */
+  /** Member, but this tenant does not have the side this surface works for. */
   | "wrong-surface"
-  /** Tenant is suspended or closed. */
+  /** Tenant, or its side, is suspended or closed. */
   | "inactive"
   /** Tenant is still awaiting approval and the capability needs it. */
   | "not-approved"
@@ -134,9 +129,9 @@ export type TenantDenial =
  * into a redirect (`requireTenantMember`); server actions turn it into an
  * error (`tenantActionClient`). One decision, so the two cannot drift.
  *
- * `allowedTypes` is what keeps surfaces apart: membership and org role are
- * identical across tenant types, so without it a COLLEGE owner can open the
- * creator studio and author marketplace courses.
+ * `side` is what keeps surfaces apart: membership and org role are identical
+ * for buyers and sellers, so without it a college's owner can open the creator
+ * studio and author marketplace courses.
  */
 export async function resolveTenantAccess(
   session: Session,
@@ -157,21 +152,13 @@ export async function resolveTenantAccess(
   // Membership is checked first on purpose: a non-member must never learn
   // anything about this tenant, including which surface or state it is in.
   if (!membership && !isPlatformAdmin) return deny("not-found");
-  if (
-    !canAccessTenantType({
-      tenantType: tenant.type,
-      allowedTypes: opts.allowedTypes,
-      isPlatformAdmin,
-    })
-  ) {
-    return deny("wrong-surface");
-  }
-  const statusDenial = tenantStatusDenial({
-    status: tenant.status,
+  const denial = tenantDenial({
+    org: tenant,
+    side: opts.side,
     requireApproved: opts.requireApproved,
     isPlatformAdmin,
   });
-  if (statusDenial) return deny(statusDenial);
+  if (denial) return deny(denial);
   if (
     membership &&
     opts.allowedRoles &&
@@ -192,13 +179,13 @@ export async function resolveTenantAccess(
 export async function requireTenantMember(
   tenantSlug: string,
   allowedRoles?: readonly OrgRole[],
-  allowedTypes?: readonly OrgType[],
+  side?: OrgSide,
   opts: Pick<TenantAccessOptions, "requireApproved"> = {},
 ) {
   const session = await requireUser();
   const access = await resolveTenantAccess(session, tenantSlug, {
     allowedRoles,
-    allowedTypes,
+    side,
     ...opts,
   });
   if (access.ok) return { session, tenant: access.tenant, membership: access.membership };
@@ -214,16 +201,16 @@ export async function requireTenantMember(
     // own home rather than a hardcoded /studio, which would bounce an
     // under-privileged org member through a denied surface.
     default:
-      redirect(tenantHomePath(tenantSlug, access.tenant!.type));
+      redirect(tenantHomePath(access.tenant!));
   }
 }
 
-/** Creator-studio gate (`/studio/**`) — STUDIO tenants only. */
+/** Creator-studio gate (`/studio/**`) — organizations that sell. */
 export function requireStudioTenant(tenantSlug: string, allowedRoles?: readonly OrgRole[]) {
-  return requireTenantMember(tenantSlug, allowedRoles, STUDIO_TENANT_TYPES);
+  return requireTenantMember(tenantSlug, allowedRoles, "sell");
 }
 
-/** Org-portal gate (`/org/**`) — COMPANY/COLLEGE tenants only. */
+/** Org-portal gate (`/org/**`) — organizations that buy. */
 export function requireOrgTenant(tenantSlug: string, allowedRoles?: readonly OrgRole[]) {
-  return requireTenantMember(tenantSlug, allowedRoles, ORG_TENANT_TYPES);
+  return requireTenantMember(tenantSlug, allowedRoles, "buy");
 }

@@ -617,14 +617,14 @@ describe("a college that is suspended", () => {
     const { tenant, owner, staff, license, now, pay } = await contract();
     const { id } = await proformaFor(license.id);
     actAs(staff);
-    await reviewTenant({ tenantId: tenant.id, decision: "SUSPENDED" });
+    await reviewTenant({ tenantId: tenant.id, side: "buy", decision: "SUSPENDED" });
     expect(await findReadableProforma(id, { userId: owner.id, isStaff: false })).toMatchObject({
       owedMinor: 100_000n,
     });
     expect((await pay(1_000, "UTR-1"))?.data?.activated).toBe(false);
     expect((await now()).status).toBe("DRAFT");
     expect(await db.invoice.count()).toBe(1);
-    await reviewTenant({ tenantId: tenant.id, decision: "APPROVED" });
+    await reviewTenant({ tenantId: tenant.id, side: "buy", decision: "APPROVED" });
     expect((await now()).status).toBe("ACTIVE");
   });
 });

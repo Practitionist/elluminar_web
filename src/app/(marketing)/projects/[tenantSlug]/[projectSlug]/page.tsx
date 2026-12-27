@@ -21,7 +21,7 @@ const loadProject = cache(async (tenantSlug: string, projectSlug: string) => {
   const project = await db.project.findFirst({
     where: { organization: { slug: tenantSlug }, slug: projectSlug, status: "PUBLISHED" },
     include: {
-      organization: { select: { slug: true, displayName: true, status: true } },
+      organization: { select: { slug: true, displayName: true, status: true, sellStatus: true } },
       author: NAMED_MEMBER,
       publishedVersion: { include: VERSION_CONTENT },
       prices: { where: { active: true, currency: "INR", region: null } },

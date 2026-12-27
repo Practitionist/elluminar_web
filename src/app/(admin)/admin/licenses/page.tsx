@@ -10,7 +10,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { requirePlatformAdmin } from "@/lib/auth/session";
-import { ORG_TENANT_TYPES } from "@/lib/auth/tenant-access";
+import { APPROVED_BUYER } from "@/lib/auth/tenant-access";
 import { LISTED_WHERE } from "@/lib/catalog-visibility";
 import { contractDescription } from "@/lib/commerce/billing-details";
 import { getPlatformSettings } from "@/lib/commerce/pricing";
@@ -40,7 +40,7 @@ export default async function AdminLicensesPage() {
       },
     }),
     db.organization.findMany({
-      where: { status: "APPROVED", type: { in: [...ORG_TENANT_TYPES] } },
+      where: APPROVED_BUYER,
       orderBy: { displayName: "asc" },
       select: { id: true, displayName: true, programs: { select: { id: true, title: true } } },
     }),

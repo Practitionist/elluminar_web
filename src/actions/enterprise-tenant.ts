@@ -8,6 +8,7 @@ import {
   sendInvitationEmail,
 } from "@/lib/auth/organizations";
 import { isPlatformAdmin } from "@/lib/auth/roles";
+import { tenantHomePath } from "@/lib/auth/tenant-access";
 import { ActionError, adminActionClient, authActionClient, rateLimit } from "@/lib/safe-action";
 import {
   adminCreateEnterpriseTenantSchema,
@@ -97,5 +98,5 @@ export const applyAsOrganization = authActionClient
     const tenant = created.organization;
 
     revalidatePath("/studio");
-    return { tenantSlug: tenant.slug, type: parsedInput.type };
+    return { home: tenantHomePath(tenant) };
   });

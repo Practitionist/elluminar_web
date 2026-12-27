@@ -12,7 +12,7 @@ last-reviewed: 2026-12-27
 from the first real customer data; until then the baseline may still be corrected in place
 ([ADR 0014](../decisions/0014-single-file-schema-rewrite.md)).
 
-The schema has 96 models and 96 enums in one file. It is applied to a new, empty Supabase project;
+The schema has 96 models and 97 enums in one file. It is applied to a new, empty Supabase project;
 no data is carried over from the old database, which held seed data only.
 
 ## Conventions
@@ -97,8 +97,11 @@ There are two role systems, and only two:
   `INSTRUCTOR`, `MEMBER`), one role per membership, with a `status` (`ACTIVE`, `SUSPENDED`,
   `REMOVED`). What each role may do is a permission matrix in `src/lib/auth`, not a rank order.
 
-`Organization` is the tenant: a studio, a company or a college (`type`), with an
-approval lifecycle (`status`: `APPLIED`, `IN_REVIEW`, `APPROVED`, `SUSPENDED`, `CLOSED`), billing
+`Organization` is the tenant. `type` says what it calls itself (a studio, a company or a college) and
+decides nothing but wording. What it may do is `sellStatus` and `buyStatus` (`NONE`, `PENDING`,
+`APPROVED`, `SUSPENDED`), which staff approve one by one, and `status` (`APPLIED`, `IN_REVIEW`,
+`APPROVED`, `SUSPENDED`, `CLOSED`) is the account as a whole
+([ADR 0028](../decisions/0028-buy-and-sell-sides.md)). The row also holds billing
 and GST details. It replaces both Better Auth's `organization` table and the old `Tenant`. Better
 Auth's organization plugin is not installed, so there is no vendor endpoint that can create
 members or organizations: every write goes through the application's own actions.
@@ -282,6 +285,7 @@ Unique and partial-unique indexes on plain columns are declared in `prisma/schem
 | Only an approved version is on sale, sold or started, and only one of the same project; a published project has one | Triggers `*_version_approved`, `projects_on_sale_has_version`, `order_items_version_matches_item_type` (SQL), composite foreign keys (schema) |
 | One open version per project, with 2 to 10 reviews | Partial unique `project_versions_one_open_key` (schema), `project_versions_values_valid` (SQL) |
 | Work is handed in to a step of the run's own version | Two composite foreign keys on `StepSubmission` (schema) |
+| An organization sells or buys, and not both for now. A row inserted without either gets it from its type and status | `organizations_has_a_side`, `organizations_one_side_for_now`, trigger `organizations_fill_sides` (SQL) |
 | At most one organization is the platform's own, it sells, and its legal details are only in `platform_settings` | Partial unique `organizations_one_platform_key` (schema), `organizations_platform_sells`, `organizations_platform_details_in_settings` (SQL) |
 | One active primary mentor per project run | Partial unique `mentor_assignments_one_active_primary_key` (schema) |
 | One original PASS or FAIL verdict per run for final review and for defense; each review superseded and second-marked at most once | Partial unique `project_reviews_one_original_verdict_key`, uniques `project_reviews_superseded_once_key` and `project_reviews_second_marked_once_key` (schema) |

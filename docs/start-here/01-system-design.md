@@ -55,7 +55,7 @@ flowchart LR
 | `(marketing)`, `(storefront)` | Public | none, but only approved organisations are shown; a private item needs membership or access (`src/lib/catalog-visibility.ts`) |
 | `(auth)`, `onboarding` | Signing in or up | none / `requireUser` |
 | `(learn)` | Learners | `requireUser` plus course entitlement |
-| `(studio)/studio/[tenantSlug]` | Studios | `requireStudioTenant` (membership, tenant type, status, role) |
+| `(studio)/studio/[tenantSlug]` | Studios | `requireStudioTenant` (membership, selling side, status, role) |
 | `(org)/org/[tenantSlug]` | Companies and colleges | `requireOrgTenant` |
 | `(mentor)` | Vetted mentors | `requireUser` plus mentor assignment |
 | `(admin)` | Platform staff | `requirePlatformAdmin` |

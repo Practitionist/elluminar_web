@@ -263,31 +263,38 @@ model TwoFactor {
 // belongs to an organization and with what role; there is no vendor organization table.
 
 model Organization {
-  id             String    @id @default(uuid(7)) @db.Uuid
-  type           OrgType   @default(STUDIO)
-  status         OrgStatus @default(APPLIED)
+  id             String        @id @default(uuid(7)) @db.Uuid
+  /// What it calls itself, for wording only. What it may do is `sellStatus` and `buyStatus`.
+  type           OrgType       @default(STUDIO)
+  /// The account as a whole. A side works only while this is APPROVED too (`src/lib/auth/tenant-access.ts`).
+  status         OrgStatus     @default(APPLIED)
+  /// Whether it sells courses and projects, and whether staff allow it. An INSERT without either side gets them from
+  /// the type and the status (trigger `organizations_fill_sides`). One side at most for now (ADR 0028).
+  sellStatus     OrgSideStatus @default(NONE) @map("sell_status")
+  /// Whether it buys for its people: contracts, rosters, programmes, credit.
+  buyStatus      OrgSideStatus @default(NONE) @map("buy_status")
   /// Storefront path /c/[slug].
-  slug           String    @unique
-  displayName    String    @map("display_name")
-  about          String?   @db.Text
+  slug           String        @unique
+  displayName    String        @map("display_name")
+  about          String?       @db.Text
   gstin          String?
   /// GST state code (two digits) of the organization, used as the buyer state on contract invoices.
-  stateCode      String?   @map("state_code")
-  supportEmail   String?   @map("support_email")
+  stateCode      String?       @map("state_code")
+  supportEmail   String?       @map("support_email")
   /// How a college or company is named and addressed on its documents, and where its bills go. Set by its owner or by staff.
-  legalName      String?   @map("legal_name")
-  billingAddress String?   @map("billing_address") @db.Text
-  billingEmail   String?   @map("billing_email")
+  legalName      String?       @map("legal_name")
+  billingAddress String?       @map("billing_address") @db.Text
+  billingEmail   String?       @map("billing_email")
   /// Per-organization override; null means the platform default in PlatformSettings.
-  commissionBps  Int?      @map("commission_bps")
+  commissionBps  Int?          @map("commission_bps")
   /// The platform's own organization, at most one: its sales are platform revenue, never money owed to a seller.
-  isPlatform     Boolean   @default(false) @map("is_platform")
-  appliedAt      DateTime  @default(now()) @map("applied_at") @db.Timestamptz(3)
-  approvedById   String?   @map("approved_by_id") @db.Uuid
-  approvedBy     User?     @relation("OrganizationApprovedBy", fields: [approvedById], references: [id], onDelete: Restrict)
-  approvedAt     DateTime? @map("approved_at") @db.Timestamptz(3)
-  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  isPlatform     Boolean       @default(false) @map("is_platform")
+  appliedAt      DateTime      @default(now()) @map("applied_at") @db.Timestamptz(3)
+  approvedById   String?       @map("approved_by_id") @db.Uuid
+  approvedBy     User?         @relation("OrganizationApprovedBy", fields: [approvedById], references: [id], onDelete: Restrict)
+  approvedAt     DateTime?     @map("approved_at") @db.Timestamptz(3)
+  createdAt      DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   memberships          Membership[]
   invitations          Invitation[]
@@ -345,6 +352,14 @@ enum OrgStatus {
   APPROVED
   SUSPENDED
   CLOSED
+}
+
+enum OrgSideStatus {
+  /// It does not have this side.
+  NONE
+  PENDING
+  APPROVED
+  SUSPENDED
 }
 
 model OrgSocialLink {

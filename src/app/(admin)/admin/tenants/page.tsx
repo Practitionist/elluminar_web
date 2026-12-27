@@ -1,5 +1,4 @@
-import type { OrgStatus } from "@/generated/prisma/enums";
-import { Pill, type PillTone } from "@/components/shared";
+import { Pill } from "@/components/shared";
 import {
   Table,
   TableBody,
@@ -9,25 +8,18 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { requirePlatformAdmin } from "@/lib/auth/session";
+import { buyingStatus, sellingStatus } from "@/lib/auth/tenant-access";
 import { db } from "@/lib/db";
 
 import { CreateEnterpriseDialog } from "./create-enterprise-dialog";
-import { TenantReviewButtons } from "./tenant-review-buttons";
+import { SideReview } from "./side-review";
 
 export const metadata = { title: "Organisation approvals" };
 
-const TENANT_STATUS_TONE: Record<OrgStatus, PillTone> = {
-  APPLIED: "distinction",
-  IN_REVIEW: "info",
-  APPROVED: "success",
-  SUSPENDED: "destructive",
-  CLOSED: "neutral",
-};
-
 export default async function AdminTenantsPage() {
   await requirePlatformAdmin();
-  const tenants = await db.organization.findMany({
-    where: { status: { in: ["APPLIED", "IN_REVIEW", "SUSPENDED"] } },
+  const organizations = await db.organization.findMany({
+    where: { status: { not: "CLOSED" } },
     orderBy: { appliedAt: "asc" },
     include: {
       memberships: {
@@ -36,6 +28,11 @@ export default async function AdminTenantsPage() {
       },
     },
   });
+  // Whoever waits for a decision comes first, the longest wait at the top.
+  const tenants = organizations
+    .map((t) => ({ ...t, selling: sellingStatus(t), buying: buyingStatus(t) }))
+    .map((t) => ({ ...t, waits: [t.selling, t.buying].includes("PENDING") }))
+    .sort((a, b) => Number(b.waits) - Number(a.waits));
 
   return (
     <div className="space-y-6">
@@ -46,7 +43,7 @@ export default async function AdminTenantsPage() {
         <CreateEnterpriseDialog />
       </div>
       {tenants.length === 0 ? (
-        <p className="text-sm text-muted-foreground">No pending applications.</p>
+        <p className="text-sm text-muted-foreground">No organisations yet.</p>
       ) : (
         <div className="overflow-x-auto rounded-2xl border border-border">
           <Table>
@@ -62,10 +59,10 @@ export default async function AdminTenantsPage() {
                   About
                 </TableHead>
                 <TableHead className="text-xs font-bold uppercase text-muted-foreground">
-                  Status
+                  Selling
                 </TableHead>
-                <TableHead className="text-right text-xs font-bold uppercase text-muted-foreground">
-                  Actions
+                <TableHead className="text-xs font-bold uppercase text-muted-foreground">
+                  Buying
                 </TableHead>
               </TableRow>
             </TableHeader>
@@ -91,12 +88,10 @@ export default async function AdminTenantsPage() {
                       </p>
                     </TableCell>
                     <TableCell>
-                      <Pill tone={TENANT_STATUS_TONE[t.status] ?? "neutral"}>
-                        {t.status.toLowerCase()}
-                      </Pill>
+                      <SideReview tenantId={t.id} side="sell" status={t.selling} />
                     </TableCell>
-                    <TableCell className="text-right">
-                      <TenantReviewButtons tenantId={t.id} />
+                    <TableCell>
+                      <SideReview tenantId={t.id} side="buy" status={t.buying} />
                     </TableCell>
                   </TableRow>
                 );

@@ -5,7 +5,7 @@ import { redirect } from "next/navigation";
 import { Pill } from "@/components/shared";
 import { Button } from "@/components/ui/button";
 import { requireUser } from "@/lib/auth/session";
-import { canAccessTenantType, STUDIO_TENANT_TYPES, tenantHomePath } from "@/lib/auth/tenant-access";
+import { canSell, isSeller, sellingStatus, tenantHomePath } from "@/lib/auth/tenant-access";
 import { db } from "@/lib/db";
 
 export const metadata = { title: "Studio" };
@@ -17,29 +17,21 @@ export default async function StudioIndexPage() {
     where: { userId: session.user.id, status: "ACTIVE" },
     select: {
       role: true,
-      organization: { select: { slug: true, displayName: true, status: true, type: true } },
+      organization: { select: { slug: true, displayName: true, status: true, sellStatus: true } },
     },
   });
   const tenants = memberships.map((m) => ({ role: m.role, tenant: m.organization }));
 
-  // The studio switcher only offers STUDIO organizations, so an org-only member
+  // The studio switcher only offers organizations that sell, so an org-only member
   // is never bounced into a studio by the single-tenant shortcut.
   const isPlatformAdmin = isAdminRole(session.user.role);
-  const creatorTenants = tenants.filter((t) =>
-    canAccessTenantType({
-      tenantType: t.tenant.type,
-      allowedTypes: STUDIO_TENANT_TYPES,
-      isPlatformAdmin,
-    }),
-  );
+  const creatorTenants = tenants.filter((t) => isPlatformAdmin || isSeller(t.tenant));
 
   if (creatorTenants.length === 0) {
     // No studio of their own: send org members to their portal, everyone else
     // to onboarding, rather than dead-ending on an empty studio.
     const elsewhere = tenants[0];
-    redirect(
-      elsewhere ? tenantHomePath(elsewhere.tenant.slug, elsewhere.tenant.type) : "/onboarding",
-    );
+    redirect(elsewhere ? tenantHomePath(elsewhere.tenant) : "/onboarding");
   }
   if (creatorTenants.length === 1) redirect(`/studio/${creatorTenants[0].tenant.slug}`);
 
@@ -63,8 +55,8 @@ export default async function StudioIndexPage() {
             </div>
             <div className="flex gap-2">
               <Pill tone="neutral">{role.toLowerCase()}</Pill>
-              <Pill tone={tenant.status === "APPROVED" ? "success" : "distinction"}>
-                {tenant.status.toLowerCase()}
+              <Pill tone={canSell(tenant) ? "success" : "distinction"}>
+                {sellingStatus(tenant).toLowerCase()}
               </Pill>
             </div>
           </Link>

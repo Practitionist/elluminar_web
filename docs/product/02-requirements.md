@@ -23,7 +23,7 @@ test. Horizon 1 rows are commitments; later rows are hypotheses (see
 | Studio owner or admin | Member `owner`/`admin` of a STUDIO tenant | `/studio/[tenantSlug]`, storefront `/c/[tenantSlug]` |
 | Studio instructor | Member `instructor` of a STUDIO tenant | Studio authoring and grading; no billing or payouts |
 | Mentor | User with an ACTIVE `MentorProfile` and an assignment | `/mentor` |
-| Organisation admin | Member `owner`/`admin` of a COMPANY or COLLEGE tenant | `/org/[tenantSlug]` |
+| Organisation admin | Member `owner`/`admin` of a tenant that buys (a company or college today) | `/org/[tenantSlug]` |
 | Organisation learner | Member `member` of such a tenant | `/learn/org` |
 | Platform admin | `User.role = admin` | `/admin` |
 
@@ -38,7 +38,7 @@ The word people read, and the name the code keeps. Roles are defined in
 | Instructor | `OrgRole.INSTRUCTOR` |
 | Author | No field of its own yet; written in the studio |
 | Mentor | `MentorProfile` |
-| Studio | An `Organization` of type `STUDIO`; "creator" in some file and function names |
+| Studio | An `Organization` that sells (`sellStatus`), of type `STUDIO` today; "creator" in some file and function names |
 | College | `OrgType.COLLEGE`; "enterprise" in file and function names covers colleges and companies |
 | Company | `OrgType.COMPANY` |
 | Project a student is doing | `ProjectRun`; `/mentor/instances/<id>` in the address |
@@ -57,7 +57,7 @@ The word people read, and the name the code keeps. Roles are defined in
 |---|---|---|---|
 | AUTH-01 | Email and password with a code to confirm the address, Google sign-in | 1 | Built |
 | AUTH-02 | Organisation single sign-on with verified domains (OIDC first; SAML and SCIM on demand) | 1–2 | Not built: the earlier half was removed with the schema rewrite (old#97) |
-| AUTH-03 | Each surface enforces tenant type, tenant status and role, on pages and on actions | 1 | Built (pull request old#93) |
+| AUTH-03 | Each surface enforces the side it works for (selling or buying), its status and role, on pages and on actions | 1 | Built (pull request old#93) |
 | AUTH-04 | Every caller-supplied id is proven to belong to the caller's scope | 1 | Met for the audited actions (pull request old#93); held by a lint rule and tests |
 | AUTH-05 | Banning or anonymising a user ends their sessions at once | 1 | Banning: built. Anonymising: not built (old#24) |
 | AUTH-06 | Platform staff need two-factor for any staff page or action, whatever way they signed in | 1 | Built: authenticator app and backup codes (issue #22). It is not offered to learners, creators or organisation admins |

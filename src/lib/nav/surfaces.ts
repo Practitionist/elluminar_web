@@ -4,6 +4,7 @@ import { cache } from "react";
 
 import type { ShellUser, Surface } from "@/components/dashboard/types";
 import { hasOrgRole, isPlatformAdmin as isAdminRole } from "@/lib/auth/roles";
+import { APPROVED_BUYER, APPROVED_SELLER, isBuyer, isSeller } from "@/lib/auth/tenant-access";
 import { db } from "@/lib/db";
 
 type SessionLike = {
@@ -29,14 +30,15 @@ export const getAccessibleSurfaces = cache(
       where: { memberships: { some: { userId, status: "ACTIVE" } } },
       select: {
         slug: true,
-        type: true,
+        sellStatus: true,
+        buyStatus: true,
         memberships: { where: { userId, status: "ACTIVE" }, select: { role: true } },
       },
     });
-    const hasCreator = tenants.some((t) => t.type === "STUDIO");
+    const hasCreator = tenants.some(isSeller);
     let orgTenant: { slug: string } | undefined = tenants.find(
       (t) =>
-        (t.type === "COMPANY" || t.type === "COLLEGE") &&
+        isBuyer(t) &&
         // Learners hold a plain membership; the portal is for the people who run it.
         hasOrgRole(t.memberships[0]?.role, ["OWNER", "ADMIN"]),
     );
@@ -50,7 +52,7 @@ export const getAccessibleSurfaces = cache(
       surfaces.push({ href: "/studio", label: "Studio", icon: "studio" });
     } else if (isAdmin) {
       const t = await db.organization.findFirst({
-        where: { type: "STUDIO", status: "APPROVED" },
+        where: APPROVED_SELLER,
         select: { slug: true },
       });
       surfaces.push({
@@ -65,11 +67,8 @@ export const getAccessibleSurfaces = cache(
     if (!orgTenant && isAdmin) {
       orgTenant =
         (await db.organization.findFirst({
-          where: {
-            type: { in: ["COMPANY", "COLLEGE"] },
-            status: "APPROVED",
-          },
-          select: { slug: true, type: true },
+          where: APPROVED_BUYER,
+          select: { slug: true },
         })) ?? undefined;
     }
     if (orgTenant)

@@ -1,6 +1,7 @@
 import "server-only";
 
 import type { Prisma } from "@/generated/prisma/client";
+import { APPROVED_BUYER } from "@/lib/auth/tenant-access";
 
 type Tx = Prisma.TransactionClient;
 
@@ -19,7 +20,7 @@ export async function settledOnLicenseMinor(tx: Tx, licenseId: string): Promise<
 /**
  * Activates a DRAFT licence once the payments captured for it reach the value platform staff
  * confirmed. The value the buyer typed is never enough, and neither is a part payment, and the
- * organization must be approved. The caller holds the licence's row lock.
+ * organization must be approved to buy. The caller holds the licence's row lock.
  */
 export async function activateLicenseIfPaid(tx: Tx, licenseId: string): Promise<boolean> {
   const license = await tx.license.findUniqueOrThrow({
@@ -31,7 +32,7 @@ export async function activateLicenseIfPaid(tx: Tx, licenseId: string): Promise<
     return false;
   }
   const activated = await tx.license.updateMany({
-    where: { id: licenseId, status: "DRAFT", organization: { status: "APPROVED" } },
+    where: { id: licenseId, status: "DRAFT", organization: APPROVED_BUYER },
     data: { status: "ACTIVE", activatedAt: new Date() },
   });
   return activated.count === 1;

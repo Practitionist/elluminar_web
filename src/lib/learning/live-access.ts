@@ -3,7 +3,6 @@ import "server-only";
 import { env } from "@/env";
 import type { Prisma } from "@/generated/prisma/client";
 import { CONTENT_TEAM_ROLES } from "@/lib/auth/roles";
-import { STUDIO_TENANT_TYPES } from "@/lib/auth/tenant-access";
 import { db } from "@/lib/db";
 import { accessGrantingEnrollmentWhere } from "@/lib/learning/enrollment";
 import { classState, JOIN_OPENS_MINUTES, joinPath } from "@/lib/learning/live-class";
@@ -32,7 +31,7 @@ export function teamClassWhere(
   if (isPlatformAdmin) return { id: liveSessionId };
   return {
     organization: {
-      type: { in: [...STUDIO_TENANT_TYPES] },
+      sellStatus: { in: ["PENDING", "APPROVED"] },
       status: { notIn: ["SUSPENDED", "CLOSED"] },
       memberships: {
         some: { userId, status: "ACTIVE", role: { in: [...CONTENT_TEAM_ROLES] } },

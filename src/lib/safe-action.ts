@@ -2,10 +2,9 @@ import * as Sentry from "@sentry/nextjs";
 import { headers } from "next/headers";
 import { createMiddleware, createSafeActionClient } from "next-safe-action";
 
-import type { OrgType } from "@/generated/prisma/enums";
 import { CONTENT_TEAM_ROLES, isPlatformAdmin, type OrgRole } from "@/lib/auth/roles";
 import { getSession, resolveTenantAccess, type TenantDenial } from "@/lib/auth/session";
-import { ORG_TENANT_TYPES, STUDIO_TENANT_TYPES } from "@/lib/auth/tenant-access";
+import type { OrgSide } from "@/lib/auth/tenant-access";
 import { hasConfirmedAdulthood } from "@/lib/consent/gate";
 import { checkRateLimit, type RateLimitPolicy } from "@/lib/rate-limit";
 import { clientIp } from "@/lib/request-ip";
@@ -128,7 +127,7 @@ const TENANT_DENIAL_MESSAGE: Record<TenantDenial, string> = {
 };
 
 type TenantActionOptions = {
-  /** Set for anything that sells, publishes or moves money (see `tenantStatusDenial`). */
+  /** Set for anything that sells, publishes or moves money (see `tenantDenial`). */
   requireApproved?: boolean;
 };
 
@@ -136,13 +135,13 @@ type TenantActionOptions = {
  * Binds an action to a tenant the caller belongs to. The action's input must
  * include { tenantSlug }; ctx gains { tenant, membership }.
  *
- * `allowedTypes` gates the tenant's *surface* (see lib/auth/tenant-access).
+ * `side` gates the tenant's *surface* (see lib/auth/tenant-access).
  * Server actions are their own entry point, callable without rendering the page,
  * so the surface is checked here as well. Prefer `studioActionClient` / `orgActionClient`.
  */
 export function tenantActionClient(
   allowedRoles: readonly OrgRole[] = CONTENT_TEAM_ROLES,
-  allowedTypes?: readonly OrgType[],
+  side?: OrgSide,
   opts: TenantActionOptions = {},
 ) {
   return authActionClient.use(async ({ next, clientInput, ctx }) => {
@@ -150,7 +149,7 @@ export function tenantActionClient(
     if (!tenantSlug) throw new ActionError("Missing organisation.");
     const access = await resolveTenantAccess(ctx.session, tenantSlug, {
       allowedRoles,
-      allowedTypes,
+      side,
       ...opts,
     });
     if (!access.ok) throw new ActionError(TENANT_DENIAL_MESSAGE[access.reason]);
@@ -160,21 +159,21 @@ export function tenantActionClient(
   });
 }
 
-/** Creator-studio actions — STUDIO tenants only. */
+/** Creator-studio actions — organizations that sell. */
 export function studioActionClient(
   allowedRoles: readonly OrgRole[] = CONTENT_TEAM_ROLES,
   opts: TenantActionOptions = {},
 ) {
-  return tenantActionClient(allowedRoles, STUDIO_TENANT_TYPES, opts);
+  return tenantActionClient(allowedRoles, "sell", opts);
 }
 
 /**
- * Org-portal actions — COMPANY/COLLEGE tenants only.
+ * Org-portal actions — organizations that buy.
  *
  * `allowedRoles` is required rather than defaulted: org-portal work is licenses
  * and rosters, so the content-team default that suits the studio would quietly
  * hand INSTRUCTOR the keys. Every caller states its own roles.
  */
 export function orgActionClient(allowedRoles: readonly OrgRole[], opts: TenantActionOptions = {}) {
-  return tenantActionClient(allowedRoles, ORG_TENANT_TYPES, opts);
+  return tenantActionClient(allowedRoles, "buy", opts);
 }

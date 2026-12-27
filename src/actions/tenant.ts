@@ -16,6 +16,7 @@ import {
 } from "@/lib/auth/organizations";
 import { writeAudit } from "@/lib/audit";
 import { isPlatformAdmin } from "@/lib/auth/roles";
+import { accountStatusFor } from "@/lib/auth/tenant-access";
 import { db } from "@/lib/db";
 import { lockLicenses } from "@/lib/enterprise/fanout";
 import { activateLicenseIfPaid } from "@/lib/enterprise/license-funding";
@@ -169,7 +170,7 @@ export const acceptInvitation = authActionClient
     // Creator teams author in the studio. In enterprise and university orgs, owners and
     // admins run the org portal; everyone else is a learner.
     const destination =
-      result.organizationType === "STUDIO"
+      result.organizationSells
         ? "/studio"
         : result.role === "OWNER" || result.role === "ADMIN"
           ? `/org/${result.organizationSlug}`
@@ -218,21 +219,35 @@ async function startPaidContracts(
   return started;
 }
 
-/** Platform admin: approve or suspend a tenant application. */
+/**
+ * Platform admin: approve or suspend one side of an organization. The account follows: it is open while a side
+ * is approved, and suspended when none is left. An account that is switched off opens only by an approval.
+ */
 export const reviewTenant = adminActionClient
   .inputSchema(reviewTenantSchema)
   .action(async ({ parsedInput, ctx }) => {
     const tenant = await db.organization.findUnique({ where: { id: parsedInput.tenantId } });
     if (!tenant) throw new ActionError("Organisation not found.");
 
-    const approved = parsedInput.decision === "APPROVED";
+    const { side, decision } = parsedInput;
+    const field = side === "sell" ? "sellStatus" : "buyStatus";
+    if (tenant[field] === "NONE") {
+      throw new ActionError(`This organisation doesn't ${side}.`);
+    }
+    const approved = decision === "APPROVED";
+    const sides = { sellStatus: tenant.sellStatus, buyStatus: tenant.buyStatus };
+    const switchedOff = tenant.status === "SUSPENDED" || tenant.status === "CLOSED";
+    const status =
+      switchedOff && !approved ? tenant.status : accountStatusFor({ ...sides, [field]: decision });
     const started = await db.$transaction(async (tx) => {
       const changed = await tx.organization.updateMany({
-        where: { id: tenant.id, status: tenant.status },
+        where: { id: tenant.id, status: tenant.status, ...sides },
         data: {
-          status: parsedInput.decision,
-          approvedById: approved ? ctx.session.user.id : null,
-          approvedAt: approved ? new Date() : null,
+          status,
+          [field]: decision,
+          ...(approved
+            ? { approvedById: ctx.session.user.id, approvedAt: new Date() }
+            : status !== "APPROVED" && { approvedById: null, approvedAt: null }),
         },
       });
       if (changed.count !== 1) {
@@ -242,12 +257,15 @@ export const reviewTenant = adminActionClient
         actorId: ctx.session.user.id,
         actorKind: "ADMIN",
         organizationId: tenant.id,
-        action: `tenant.${parsedInput.decision.toLowerCase()}`,
+        action: `tenant.${decision.toLowerCase()}`,
         entityType: "Organization",
         entityId: tenant.id,
-        changes: [{ field: "status", before: tenant.status, after: parsedInput.decision }],
+        changes: [
+          { field, before: tenant[field], after: decision },
+          ...(status === tenant.status ? [] : [{ field: "status", before: tenant.status, after: status }]),
+        ],
       });
-      return approved ? await startPaidContracts(tx, tenant.id, ctx.session.user.id) : [];
+      return approved && side === "buy" ? await startPaidContracts(tx, tenant.id, ctx.session.user.id) : [];
     });
     for (const licenseId of started) {
       await activateSeatsOnLicense(licenseId).catch((err: unknown) =>

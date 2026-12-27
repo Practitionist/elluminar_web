@@ -3,6 +3,7 @@ import type { NavSection } from "@/components/dashboard/types";
 import { Pill } from "@/components/shared";
 import { canGrade , isPlatformAdmin as isAdminRole } from "@/lib/auth/roles";
 import { requireStudioTenant } from "@/lib/auth/session";
+import { canSell, sellingStatus } from "@/lib/auth/tenant-access";
 import { db } from "@/lib/db";
 import { getAccessibleSurfaces, toShellUser } from "@/lib/nav/surfaces";
 
@@ -79,10 +80,10 @@ export default async function StudioTenantLayout({
       surfaces={surfaces}
       user={toShellUser(session.user)}
     >
-      {tenant.status !== "APPROVED" ? (
+      {!canSell(tenant) ? (
         <div className="mb-5 flex items-center gap-2 rounded-xl border border-distinction/20 bg-distinction-subtle px-4 py-2.5 text-sm text-distinction-subtle-foreground">
           <Pill tone="distinction" className="px-2 py-0.5 text-[10px]">
-            {tenant.status.toLowerCase()}
+            {sellingStatus(tenant).toLowerCase()}
           </Pill>
           Your studio is under review — you can create content now; publishing
           unlocks on approval.
