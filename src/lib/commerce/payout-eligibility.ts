@@ -35,6 +35,7 @@ export function seatWaits(
     refunds: Array<{
       reason: RefundReason;
       status: RefundStatus;
+      requestedById: string | null;
       decidedById: string | null;
       refusalReason: string | null;
       failureClosedAt: Date | null;
@@ -45,9 +46,13 @@ export function seatWaits(
   const { terms, cohort } = seat;
   if (cohort.cancelledAt === null) return cohort.startsAt > now || (terms.until !== null && terms.until >= now);
   const refunds = seat.refunds.filter((r) => r.reason === "COHORT_CANCELLED");
-  const isSettled =
-    !refunds.some(isLeftToBuyerRefund) &&
-    refunds.some((r) => (r.status === "REJECTED" && r.decidedById !== null) || r.failureClosedAt !== null);
+  // A failed request of ours that was closed to ask the buyer settles nothing. What they then asked for can.
+  const isLeft = refunds.some(isLeftToBuyerRefund);
+  const isSettled = refunds.some(
+    (r) =>
+      (r.status === "REJECTED" && r.decidedById !== null) ||
+      (r.failureClosedAt !== null && (!isLeft || r.requestedById !== null)),
+  );
   if (isSettled) return false;
   return !terms.finished || now.getTime() < cohort.cancelledAt.getTime() + SELLER_PAYOUT_WAIT_DAYS * DAY_MS;
 }
@@ -64,7 +69,8 @@ async function waitingSeats(
       fulfillmentStatus: "FULFILLED",
       totalMinor: { gt: 0n },
       ledgerTransactions: { some: { kind: "SALE", entries: { some: { accountId: { in: accountIds } } } } },
-      cohort: { isNot: null },
+      // Not `cohort: { isNot: null }`: that lets lines without a cohort through.
+      cohortId: { not: null },
       OR: [
         { cohort: { status: "CANCELLED" } },
         { cohort: { startsAt: { gt: now } } },

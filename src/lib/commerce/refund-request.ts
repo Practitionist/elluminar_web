@@ -114,10 +114,11 @@ export async function askForRefund(asked: RefundAsked): Promise<{ projectRunId: 
   if (!item) {
     throw new ActionError(byStaff ? "There is no such item, or it is your own order." : "Order item not found.");
   }
+  // Before the order's status, which says less: an order that was refunded as a whole is no longer PAID.
+  if (item.fulfillmentStatus === "REFUNDED") throw new ActionError("Already refunded.");
   if (item.order.status !== "PAID" && item.order.status !== "PARTIALLY_REFUNDED") {
     throw new ActionError("This order isn't refundable.");
   }
-  if (item.fulfillmentStatus === "REFUNDED") throw new ActionError("Already refunded.");
   // A line discounted to zero has nothing to give back (and a zero refund
   // would break `refunds_amount_positive`).
   if (item.totalMinor <= 0n) {

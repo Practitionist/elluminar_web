@@ -434,6 +434,7 @@ cancelled cohort alone. The rows above that say otherwise are replaced by these.
 | Refund notice and email, when a certificate ended with it | Your certificate for it ended with the refund. Its public page says that the purchase was refunded. | |
 | Notice when staff stop a refund that they had started | We are not refunding this after all / We had started a refund of “[title]” and stopped it. You keep what you bought. Why: [reason] | |
 | Project page and call page, while a refund is open | A refund of this project is open. It is decided before work on the project goes on. | The buyer may not have asked for it. |
+| Project page of one that did not pass, while a refund that staff started is open | We decide the refund first. If it isn't sent, you can still appeal the final marking: the time until then doesn't count. | We must not use up their time to appeal. |
 
 ## What staff decide: certificates, mentors, coupons
 

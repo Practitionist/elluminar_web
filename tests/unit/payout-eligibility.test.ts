@@ -79,6 +79,7 @@ describe("a seat in a cohort", () => {
   const refund = (over: Partial<Seat["refunds"][number]>) => ({
     reason: "COHORT_CANCELLED" as const,
     status: "REJECTED" as const,
+    requestedById: null,
     decidedById: null,
     refusalReason: null,
     failureClosedAt: null,
@@ -100,6 +101,14 @@ describe("a seat in a cohort", () => {
     expect(waits(-230, null, { cancelled, refunds: [refund({ reason: "WITHIN_WINDOW", decidedById: "s" })] })).toBe(true);
     expect(waits(-230, null, { cancelled, refunds: [refund({ decidedById: "s", refusalReason: "Paid back." })] })).toBe(false);
     expect(waits(-230, null, { cancelled, refunds: [refund({ status: "FAILED", failureClosedAt: days(-1) })] })).toBe(false);
+  });
+
+  it("whose finished buyer asked after all is settled by the answer to that", () => {
+    const finished = { terms: { until: null, finished: { certificateEnds: true } }, cancelled: -9 };
+    const left = [refund({ status: "FAILED", failureClosedAt: days(-3) }), refund({ refusalReason: LEFT_TO_BUYER })];
+    for (const answer of [refund({ decidedById: "s" }), refund({ status: "FAILED", failureClosedAt: days(-1) })]) {
+      expect(waits(-60, null, { ...finished, refunds: [...left, { ...answer, requestedById: "buyer" }] })).toBe(false);
+    }
   });
 
   it("whose buyer finished waits for their choice for 45 days, also when our request was closed", () => {

@@ -54,6 +54,8 @@ export type RefundExecution =
   | { status: "failed"; reason: string }
   /** Outcome unknown (timeout / provider error). The sweeper will retry. */
   | { status: "pending" }
+  /** Not sent: its buyer has completed the course of the cancelled cohort since, and was asked (`leaveToFinished`). */
+  | { status: "left-to-buyer" }
   /** Someone else already moved it out of PROCESSING. */
   | { status: "noop" };
 
@@ -122,6 +124,9 @@ export async function executeRefund(
             return { status: "failed", reason };
           }
         }
+        // The last look before the money goes: approved a moment ago, or found by the sweeper much later. Never when the
+        // provider has it already, because then it only has to be recorded.
+        if (!providerRefund && (await leftBeforeSending(refund))) return { status: "left-to-buyer" };
         providerRefund ??= await provider.refund({
           providerPaymentRef: ref,
           amountMinor: refund.amountMinor,
@@ -179,6 +184,12 @@ export async function executeRefund(
   });
   return { status: finalized ? "processed" : "noop" };
 }
+
+const leftBeforeSending = (refund: { id: string; paymentId: string }) =>
+  db.$transaction(async (tx) => {
+    await lockPayment(tx, { id: refund.paymentId });
+    return leaveToFinished(tx, refund.id, new Date());
+  });
 
 function reportModeMismatch(refundId: string, onUnknownOutcome?: (err: unknown) => void) {
   const err = new Error("refund is for a payment taken in the other provider mode (test or live)");
@@ -454,13 +465,7 @@ export async function retryFailedRefund(refundId: string, staffUserId: string): 
         reason: "The customer's bank has disputed this payment. Wait for its decision.",
       };
     }
-    if (await leaveToFinished(tx, refundId, new Date())) {
-      return {
-        status: "refused" as const,
-        reason:
-          "The student has finished the course since, and a refund would end the certificate. We told them that they can ask for it, so nothing is owed here now.",
-      };
-    }
+    if (await leaveToFinished(tx, refundId, new Date())) return { status: "left-to-buyer" as const };
     const id = await nextAttempt(tx, current, staffUserId);
     await writeAudit(tx, {
       actorId: staffUserId,
