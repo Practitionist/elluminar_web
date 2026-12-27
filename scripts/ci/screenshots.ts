@@ -171,6 +171,7 @@ async function prepareReviews() {
 
 const WAITER = REVIEWER(2);
 const TYPED = "asha.example@demo.test";
+const SAID_YES = "ravi.example@demo.test";
 
 /** A full cohort of the reviewed course, a course with nothing on sale yet, and people who wait. All invented. */
 async function prepareInterests() {
@@ -206,15 +207,22 @@ async function prepareInterests() {
   );
   for (const [productId, cohort] of [[course.id, cohortId], [plannedId, null]]) {
     await db.query(
-      `insert into product_interests (id, product_id, cohort_id, user_id, confirmed_at)
-       select $1, $2, $3, id, now() from users where email = $4`,
+      `insert into product_interests (id, product_id, cohort_id, user_id, waiter_key, confirmed_at)
+       select $1, $2, $3, id, id, now() from users where email = $4`,
       [randomUUID(), productId, cohort, WAITER],
     );
   }
-  await db.query(
-    `insert into product_interests (id, product_id, email, mailed_at) values ($1, $2, $3, now())`,
-    [randomUUID(), plannedId, TYPED],
-  );
+  // One typed address with two questions, and another one that said yes to both.
+  for (const [address, confirmed] of [[TYPED, false], [SAID_YES, true]] as const) {
+    const waiterKey = randomUUID();
+    for (const [productId, cohort] of [[course.id, cohortId], [plannedId, null]]) {
+      await db.query(
+        `insert into product_interests (id, product_id, cohort_id, email, waiter_key, confirmed_at)
+         values ($1, $2, $3, $4, $5, case when $6::boolean then now() end)`,
+        [randomUUID(), productId, cohort, address, waiterKey, confirmed],
+      );
+    }
+  }
 }
 
 async function prepareData() {
@@ -389,12 +397,13 @@ async function buildTargets() {
     );
   }
   // As `interestToken` in src/lib/interests/links.ts makes them, which only the server can load.
-  const typed = await one("typed address", `select id from product_interests where email = $1`, [TYPED]);
-  const interest = (purpose: string) =>
-    `${typed?.id}.${createHmac("sha256", secret).update(`interest-${purpose}:${typed?.id}`).digest("base64url")}`;
-  pub("notify-me-confirm", "/notify-me/[token]", `/notify-me/${interest("confirm")}`, true);
-  pub("notify-me-confirmed", "/notify-me/confirmed");
-  pub("notify-me-stop", "/notify-me/stop/[token]", `/notify-me/stop/${interest("stop")}`);
+  const interest = async (purpose: string, email: string) => {
+    const row = await one("typed address", `select waiter_key as key from product_interests where email = $1`, [email]);
+    return `${row?.key}.${createHmac("sha256", secret).update(`interest-${purpose}:${row?.key}`).digest("base64url")}`;
+  };
+  pub("notify-me-confirm", "/notify-me/[token]", `/notify-me/${await interest("confirm", TYPED)}`, true);
+  pub("notify-me-confirmed", "/notify-me/[token]", `/notify-me/${await interest("confirm", SAID_YES)}`);
+  pub("notify-me-stop", "/notify-me/stop/[token]", `/notify-me/stop/${await interest("stop", SAID_YES)}`, true);
   pub("notify-me-stopped", "/notify-me/stop/stopped");
   add({ area: "marketing", name: "storefront", route: "/c/[tenantSlug]", path: "/c/demo-academy", mobile: true });
   const credential = await one(
@@ -1005,10 +1014,10 @@ const EMAILS: Array<[string, EmailContent]> = [
   [
     "notify-me-question",
     {
-      text: `Someone typed this address on elluminar and asked us to write to it once, when “Example course” opens.\n\nIf that was you, open this page and say yes: ${link("/notify-me/example")}\n\nIf it was not you, do nothing. You get no message, and we delete the address after 3 days.`,
+      text: `Someone typed this address on elluminar and asked us to write to it once, when “Example course” opens.\n\nIf that was you, say yes on the page below. If it was not you, do nothing: you get no message, and we delete the address after 3 days.\n\nOpen this page to answer: ${link("/notify-me/example")}`,
       why: "You got this email because this address was typed on elluminar.",
       stopUrl: link("/notify-me/stop/example"),
-      action: { label: "Say yes", url: link("/notify-me/example") },
+      action: { label: "Answer", url: link("/notify-me/example") },
     },
   ],
   [

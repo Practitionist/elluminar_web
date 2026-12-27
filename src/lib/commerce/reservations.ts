@@ -37,9 +37,20 @@ export async function lockCohortSeats(
   const [cohort] = await tx.$queryRaw<Array<Omit<CohortSeats, "taken">>>`
     SELECT "name", "status"::text AS "status", "capacity", "enrollment_closes_at" AS "enrollmentClosesAt"
     FROM "cohorts" WHERE "id" = ${cohortId}::uuid FOR UPDATE`;
-  if (!cohort) return null;
+  return cohort ? { ...cohort, taken: await countSeatsTaken(tx, cohortId, userId) } : null;
+}
+
+/**
+ * The people who have a seat or hold one in an open checkout, without `exceptUserId`. Only a hint unless the cohort is locked
+ * (`lockCohortSeats`).
+ */
+export async function countSeatsTaken(
+  client: Pick<Tx, "$queryRaw">,
+  cohortId: string,
+  exceptUserId: string | null = null,
+): Promise<number> {
   // One statement, so an order that is paid while we count is seen once: as a hold or as a grant.
-  const [row] = await tx.$queryRaw<Array<{ taken: number }>>`
+  const [row] = await client.$queryRaw<Array<{ taken: number }>>`
     SELECT count(*)::int AS "taken" FROM (
       SELECT e."user_id" FROM "enrollments" e
        WHERE e."cohort_id" = ${cohortId}::uuid AND EXISTS (
@@ -50,8 +61,8 @@ export async function lockCohortSeats(
       SELECT o."user_id" FROM "order_items" i JOIN "orders" o ON o."id" = i."order_id"
        WHERE i."cohort_id" = ${cohortId}::uuid
          AND o."status" = 'PENDING_PAYMENT' AND o."expires_at" > now()
-    ) holders WHERE holders."user_id" <> ${userId}::uuid`;
-  return { ...cohort, taken: row?.taken ?? 0 };
+    ) holders WHERE holders."user_id" IS DISTINCT FROM ${exceptUserId}::uuid`;
+  return row?.taken ?? 0;
 }
 
 /** Unpaid orders still inside their hold. */
@@ -150,7 +161,7 @@ export async function releaseUnpaidOrder(tx: Tx, orderId: string, userId: string
 }
 
 /** Like `hasOpenCouponOrder`, for a cohort with a limited number of seats. Read it under the cohort's lock. */
-export async function hasOpenCohortOrder(tx: Tx, cohortId: string, userId: string) {
+export async function hasOpenCohortOrder(tx: Pick<Tx, "orderItem">, cohortId: string, userId: string) {
   return (await tx.orderItem.count({ where: { cohortId, order: { userId, ...openOrderWhere() } } })) > 0;
 }
 

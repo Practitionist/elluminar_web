@@ -6,8 +6,8 @@ import { z } from "zod";
 
 import { getSession } from "@/lib/auth/session";
 import { addForAddress, addForUser, removeForUser } from "@/lib/interests/entries";
-import { askAddress } from "@/lib/interests/mail";
 import { cohortOf, findOffer, isOpen, offerPath, seatBlocker } from "@/lib/interests/offer";
+import { askNow } from "@/lib/reminders";
 import { ActionError, actionClient, authActionClient, rateLimit } from "@/lib/safe-action";
 
 const itemSchema = z.object({ productId: z.uuid(), cohortId: z.uuid().nullable() });
@@ -37,13 +37,15 @@ export const notifyMe = actionClient
 
     const session = await getSession();
     if (session) {
-      await addForUser(session.user, item);
+      if (!(await addForUser(session.user, item))) {
+        throw new ActionError("We wrote to you about this in the last 24 hours. You can ask again tomorrow.");
+      }
       revalidatePath(offerPath(offer));
       return { state: "waiting" as const };
     }
     if (!email) throw new ActionError("Enter your email address.");
-    await addForAddress(email, item);
-    after(() => askAddress(email));
+    const waiterKey = await addForAddress(email, item);
+    after(() => askNow(waiterKey));
     return { state: "asked" as const };
   });
 
