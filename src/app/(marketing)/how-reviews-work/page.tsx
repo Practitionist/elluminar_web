@@ -83,7 +83,8 @@ export default function HowReviewsWorkPage() {
           <Link href="/complaints" className="underline underline-offset-4">
             complaints page
           </Link>
-          . If the complaint is right, the review comes back. Anyone signed in can report a review.
+          . If the complaint is right, the review comes back. After we took a review down, our staff read the writer&apos;s next
+          text before it goes online. Anyone signed in can report a review.
         </p>
       </LegalSection>
 

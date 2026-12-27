@@ -76,7 +76,7 @@ export default async function AdminPortfoliosPage({
                 : `Hidden: ${hidingReason(found.hiddenReason)}. Not changed since.`}
           </p>
           {!found.hiddenReason ? (
-            <HidePortfolioDialog portfolioId={found.id} seen={found.updatedAt.toISOString()} />
+            <HidePortfolioDialog portfolioId={found.id} />
           ) : (
             <AllowPortfolioButton portfolioId={found.id} seen={found.updatedAt.toISOString()} />
           )}

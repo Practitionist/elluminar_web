@@ -119,7 +119,8 @@ export const PERSONAL_DATA = {
   CourseSection: { rows: "STAYS", why: STUDIO, mayHold: ["title", "description"], notCopied: NOT_ABOUT_THEM },
   Lesson: { rows: "STAYS", why: STUDIO, mayHold: ["title", "body"], notCopied: NOT_ABOUT_THEM },
   LessonResource: { rows: "STAYS", why: STUDIO, mayHold: ["title"], notCopied: NOT_ABOUT_THEM },
-  Cohort: { rows: "STAYS", why: STUDIO, mayHold: ["name", "slug", "description"], notCopied: NOT_ABOUT_THEM },
+  Cohort: { rows: "STAYS", why: STUDIO, mayHold: ["name", "slug", "description", "cancelReason"], notCopied: NOT_ABOUT_THEM },
+  CohortMove: { rows: "STAYS", why: STUDIO, notCopied: NOT_ABOUT_THEM },
 
   // ── Learning ─────────────────────────────────────────────────────────
   Enrollment: { rows: "STAYS", why: "Progress without a name.", people: ["userId"], copy: "courses" },

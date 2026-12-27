@@ -569,7 +569,32 @@ days it was on hold and waiting reviews are due 3 days from then (`resumeAfterRe
 
 **When a course can be refunded.** `courseRefundBlocker` decides, when the learner asks and again at
 approval as of the moment they asked: inside the window, at most 30 percent of the lessons completed, the
-course not completed, and a cohort not started.
+course not completed, and a cohort not started. The Orders page and the course page print the answer of the same function
+(`courseRefundTerms`), to the minute. What we do to a cohort only ever adds to it: a move keeps the window open until the new
+start for whoever ordered before it (`CohortMove`), and a cancelled cohort is always refunded whole.
+
+**When a cohort is for sale.** `cohortSaleBlocker` (`src/lib/commerce/cohort-seats.ts`) is the one rule for the course page,
+the cart, the checkout under the cohort's lock, "Notify me" and the studio: open, before its start and not after its last day
+to join. Nothing writes "started" or "over": `cohortStatusAt` reads them from the dates at the moment of asking, so no job
+can be late and moving the start needs no repair. A payment that began in time and arrives after the start is honoured, like
+any late one.
+
+**Moving and cancelling a cohort** (`src/lib/learning/cohort-changes.ts`). Another day of the start is a move: everybody in it
+gets a notice with the old and the new date, and an email. A cohort that has started can't be moved. The studio's owner or
+admin (`cohorts.cancel`) or staff cancel one that is not over, for good and with a reason that its people read. In one transaction the sale
+ends, the planned classes are called off without a notice each, and people are told. After it `requestCohortRefunds` asks for
+the money of every buyer, one request for each seat, and staff approve them on the Refunds page. The sweep repeats that step, so a
+crash loses nothing and a seat in dispute is asked for once the bank has decided for us. A request that staff refused is not made again.
+
+| Who has the seat | What happens |
+|---|---|
+| Paid, also with a coupon or a member's discount | What they paid goes back in full. The coupon use is free again once nothing of the order is kept |
+| Free, or free after a coupon | They are told, and keep the lessons |
+| An unpaid order | Its payment is held for a refund (`holdForRefund`) |
+| A college, a company, a credit pool or a membership | They open the self-paced course and never a cohort, so nothing changes |
+
+Until its refund is sent a buyer keeps the lessons. The chat can be read and not written in, as after any cohort, and
+certificates and reviews follow the refund as they do for a course.
 
 **Refunds.** A whole item, or half of a started project (`RefundKind` PARTIAL). A partial unique index (`refunds_open_per_order_item_key`) allows one refund per order item in
 REQUESTED, APPROVED, PROCESSING or PROCESSED. PROCESSED is in the list on purpose: a refunded item is

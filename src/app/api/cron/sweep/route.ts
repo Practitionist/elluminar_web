@@ -4,6 +4,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { env } from "@/env";
 import { retryChatEvents } from "@/lib/chat/events";
 import { syncChats } from "@/lib/chat/sync";
+import { requestCohortRefunds } from "@/lib/commerce/cohort-refunds";
 import { sweepDisputes } from "@/lib/commerce/disputes";
 import { retryFailedRazorpayEvents } from "@/lib/commerce/razorpay-events";
 import { reconcileUnpaidOrders } from "@/lib/commerce/reconcile";
@@ -18,11 +19,12 @@ import { sweepVideos } from "@/lib/video/jobs";
  *  1. webhook events whose processing failed or died mid-flight → reprocess
  *  2. refunds stuck in PROCESSING (crash or provider timeout) → finish or fail
  *  3. disputes whose payment was recorded after them, or whose loss waited for a refund → settle
- *  4. orders that expired in the last day → ask the provider whether they were paid
- *  5. chats: events that failed → handle; who is in each chat → compare and correct
- *  6. reminder emails that are due → send
- *  7. messages in the browser that are due → send
- *  8. uploaded videos that should be ready by now → ask the video host
+ *  4. seats of cancelled cohorts whose money nobody asked back yet → ask, for staff to approve
+ *  5. orders that expired in the last day → ask the provider whether they were paid
+ *  6. chats: events that failed → handle; who is in each chat → compare and correct
+ *  7. reminder emails that are due → send
+ *  8. messages in the browser that are due → send
+ *  9. uploaded videos that should be ready by now → ask the video host
  *
  * The last four ask other services and have a time budget each, so a slow one never holds up the money steps.
  *
@@ -34,6 +36,8 @@ const STEPS = {
   refunds: () => sweepStuckRefunds(),
   // After the refunds, because a lost dispute waits for the one in flight.
   disputes: () => sweepDisputes(),
+  // After the disputes, because a seat in dispute waits for the bank.
+  cohortRefunds: () => requestCohortRefunds(),
   unpaidOrders: () => reconcileUnpaidOrders(),
   chats: async () => ({ ...(await retryChatEvents()), ...(await syncChats({ all: true })) }),
   reminders: () => sweepReminders(),

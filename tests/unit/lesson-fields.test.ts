@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { LessonType } from "@/generated/prisma/client";
-import { videoAssetIdForLessonType } from "@/lib/learning/lesson-fields";
+import { mayBeType, videoAssetIdForLessonType } from "@/lib/learning/lesson-fields";
 
 /**
  * Regression cover for `upsertLesson`'s unconditional `videoAssetId ?? null`
@@ -45,5 +45,14 @@ describe("videoAssetIdForLessonType", () => {
     // The transition case: the update always writes the gated value, so the
     // row's old videoAssetId cannot survive a switch away from VIDEO.
     expect(videoAssetIdForLessonType("ARTICLE", ASSET)).toBeNull();
+  });
+});
+
+describe("mayBeType", () => {
+  it("makes no new code lab, and keeps the one that is there", () => {
+    expect(mayBeType("CODE_LAB")).toBe(false);
+    expect(mayBeType("CODE_LAB", "ARTICLE")).toBe(false);
+    expect(mayBeType("CODE_LAB", "CODE_LAB")).toBe(true);
+    expect(mayBeType("ARTICLE")).toBe(true);
   });
 });

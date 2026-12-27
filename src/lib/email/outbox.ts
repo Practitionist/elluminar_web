@@ -38,6 +38,13 @@ export const EVENT_KINDS = ["final-marking", "appeal-decided", "refund-sent"] as
 export type EventEmailKind = (typeof EVENT_KINDS)[number];
 export const EVENT_DAILY_LIMIT = DIRECT_MAIL_RESERVE / 2;
 
+/**
+ * A cohort was moved or cancelled. It goes to everybody in it at once, so it leaves places for the classes of the evening;
+ * who finds none today gets it on one of the next days (`src/lib/learning/cohort-notices.ts`).
+ */
+const COHORT_KINDS = ["cohort-moved", "cohort-cancelled"];
+export const COHORT_DAILY_LIMIT = 40;
+
 /** Reminders of an invitation not accepted yet. One large roster must not use up the due dates' share. */
 export const INVITATION_KINDS = ["invitation-waiting", "invitation-last-call"];
 export const INVITATION_DAILY_LIMIT = 15;
@@ -125,6 +132,8 @@ export const REMINDER_EMAILS = {
   "final-marking": reminder("result", "you handed in this project", "See the result"),
   "appeal-decided": reminder("result", "you appealed the final marking of this project", "See the decision"),
   "refund-sent": reminder("payment", "we refunded a payment of yours", "See your orders"),
+  "cohort-moved": reminder("cohort-change", "you have a seat in this cohort", "Open your dashboard"),
+  "cohort-cancelled": reminder("cohort-change", "you had a seat in this cohort", "Open your dashboard"),
   "live-class": reminder("class-reminder", "you are enrolled in this class", "Open your dashboard"),
   kickoff: reminder("class-reminder", "you are the student or the mentor of this project", "Open the project"),
   defense: reminder("class-reminder", "you are the student or the mentor of this project", "Open the project"),
@@ -166,6 +175,7 @@ const SHARES: Array<{ kinds: readonly string[]; limit: number; tellStaff?: true 
     tellStaff: true,
   },
   { kinds: PATIENT_KINDS, limit: PATIENT_DAILY_LIMIT },
+  { kinds: COHORT_KINDS, limit: COHORT_DAILY_LIMIT },
   { kinds: INVITATION_KINDS, limit: INVITATION_DAILY_LIMIT },
   { kinds: CHAT_KINDS, limit: CHAT_DAILY_LIMIT },
   { kinds: REVIEW_KINDS, limit: REVIEW_DAILY_LIMIT },

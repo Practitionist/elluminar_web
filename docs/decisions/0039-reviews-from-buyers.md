@@ -34,7 +34,7 @@ A visitor sees nothing of what students think. Invented quotes are refused by a 
 
 **Names.** "Asha M." only with a yes to its own notice (`REVIEW_NAME_PUBLIC`), given on the form for each review. A form that was opened before the name was taken away can't bring it back. The stored consent says yes exactly while one of the person's reviews shows the name. "Passed" needs a tick and a passed run, checked again each time it is shown. A failed one is never mentioned: the box does not appear, and the public rules say that its absence means nothing.
 
-**Taking down** needs one of five reasons and what staff had on their screen (compare-and-swap). The writer reads the reason and can write a new text. The studio answers once and cannot delete; staff can remove an answer for the same reasons, because it could say who the writer is.
+**Taking down** needs one of five reasons and what staff had on their screen (compare-and-swap). The writer reads the reason and can write a new text, which waits for staff, also when the writer deleted the review in between. The audit log knows that staff's last decision was to take it down; once they publish one, texts go online at once again. The studio answers once and cannot delete; staff can remove an answer for the same reasons, because it could say who the writer is.
 
 **What is kept.** The text before a change or a deletion stays 90 days, then the daily job deletes it.
 

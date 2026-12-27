@@ -18,6 +18,9 @@ import {
 } from "@/lib/learning/uploads";
 import type { Picture } from "@/lib/ui/picture";
 
+/** `not-approved`: staff have not approved the studio yet. `off`: no storage is set up. */
+export type PictureUpload = "yes" | "not-approved" | "off";
+
 type Props = {
   tenantSlug: string;
   itemType: "COURSE" | "PROJECT";
@@ -25,8 +28,7 @@ type Props = {
   /** For the pattern that stands in, the same as on the card. */
   slug: string;
   picture: Picture | null;
-  /** False while no storage is set up. */
-  canUpload: boolean;
+  canUpload: PictureUpload;
 };
 
 /** The picture of a course or a project. It is on the page and in the catalogue as soon as it is saved. */
@@ -131,7 +133,7 @@ export function PictureForm({ tenantSlug, itemType, itemId, slug, picture, canUp
               if (file) choose(file);
             }}
           />
-          {canUpload ? (
+          {canUpload === "yes" ? (
             <div className="space-y-1">
               <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => input.current?.click()}>
                 {shown ? "Choose another picture" : "Choose a picture"}
@@ -139,7 +141,11 @@ export function PictureForm({ tenantSlug, itemType, itemId, slug, picture, canUp
               <p className="text-xs text-muted-foreground">JPG or PNG, up to 2 MB.</p>
             </div>
           ) : (
-            <p className="text-sm text-muted-foreground">Pictures can&apos;t be uploaded at the moment.</p>
+            <p className="text-sm text-muted-foreground">
+              {canUpload === "off"
+                ? "Pictures can't be uploaded at the moment."
+                : "You can add a picture as soon as our staff have approved your studio."}
+            </p>
           )}
           {shown ? (
             <>

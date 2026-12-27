@@ -98,11 +98,11 @@ export async function withdrawConsent(input: {
   userId: string;
   purpose: ConsentPurpose;
   liveSessionId?: string | null;
-}): Promise<boolean> {
-  const answers = await answersOf(db, input);
+}, client: Client = db): Promise<boolean> {
+  const answers = await answersOf(client, input);
   const latest = answers[0];
   if (!latest || !isConsentGranted(answers)) return false;
-  await recordConsent(db, {
+  await recordConsent(client, {
     ...input,
     noticeVersionId: latest.noticeVersionId,
     decision: "WITHDRAWN",

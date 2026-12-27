@@ -100,6 +100,15 @@ export const NOTICE_KINDS = {
     // A class today or tomorrow morning: four hours after 08:00 is noon.
     quiet: { leaves: 4 * 60 },
   },
+  "cohort-change": {
+    label: "Your cohort is moved or cancelled",
+    why: "You need the new date, and to know what you can do about your money.",
+    app: "always",
+    email: "always",
+    browser: "choice",
+    // A new date or a refund can wait for the morning. The notice on this site is there at once.
+    quiet: { leaves: IN_TIME },
+  },
   "class-reminder": {
     label: "Reminder before a class, kickoff or live defense",
     app: null,

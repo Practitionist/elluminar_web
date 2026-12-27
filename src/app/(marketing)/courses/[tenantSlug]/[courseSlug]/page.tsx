@@ -7,16 +7,19 @@ import { cache } from "react";
 import { AddToCartButton } from "@/components/catalog/add-to-cart-button";
 import { EnrolFreeButton } from "@/components/catalog/enrol-free-button";
 import { NotifyMe } from "@/components/catalog/notify-me";
+import { OwnedProvider, UnlessOwned } from "@/components/catalog/owned";
 import { GradientThumb, Pill } from "@/components/shared";
 import { FormattedText } from "@/components/shared/formatted-text";
 import { JsonLd } from "@/components/shared/json-ld";
 import { ProductReviews } from "@/components/shared/product-reviews";
 import { env } from "@/env";
 import { canOpenItem, canPreviewItem, isPublicItem } from "@/lib/catalog-visibility";
+import { cohortSaleBlocker } from "@/lib/commerce/cohort-seats";
+import { seatRefundableUntil } from "@/lib/commerce/course-refund";
 import { OWN_LIST_PRICE } from "@/lib/commerce/list-price";
 import { joinNames, NAMED_MEMBER, publicInstructorNames } from "@/lib/content-names";
 import { db } from "@/lib/db";
-import { formatIstDate } from "@/lib/ist";
+import { formatIstDate, formatIstDateTime } from "@/lib/ist";
 import { seatsLeft } from "@/lib/interests/offer";
 import { opensAsPreview } from "@/lib/learning/lesson-fields";
 import { markdownToText } from "@/lib/markdown";
@@ -43,7 +46,8 @@ const loadCourse = cache(async (tenantSlug: string, courseSlug: string) => {
         include: { lessons: { where: { archivedAt: null }, orderBy: { position: "asc" } } },
       },
       cohorts: {
-        where: { status: "OPEN" },
+        // One whose last day to join has passed stays on the page, without a button, until it starts.
+        where: { status: "OPEN", startsAt: { gt: new Date() } },
         orderBy: { startsAt: "asc" },
         include: { prices: { where: { active: true, currency: "INR", region: null } } },
       },
@@ -113,7 +117,15 @@ export default async function CourseDetailPage({
   const seats = await seatsLeft(course.cohorts);
   const isFull = (c: (typeof course.cohorts)[number]) => seats.get(c.id) === 0;
   const isClosed = (c: (typeof course.cohorts)[number]) =>
-    c.enrollmentClosesAt !== null && c.enrollmentClosesAt < now;
+    cohortSaleBlocker({ ...c, now }) !== null;
+  const lastDayToJoin = (c: (typeof course.cohorts)[number]) =>
+    new Date(Math.min(c.enrollmentClosesAt?.getTime() ?? Infinity, c.startsAt.getTime() - 1));
+  const refundLine = (c: (typeof course.cohorts)[number]) => {
+    const until = seatRefundableUntil({ ...c, refundWindowDays: course.refundWindowDays }, now);
+    return until
+      ? `Bought today, a seat is refundable until ${formatIstDateTime(until)}, as long as you have completed no more than 30% of the lessons. Never once the cohort has started, unless we cancel it.`
+      : "A seat is not refundable, unless we cancel or move the cohort.";
+  };
   const canNotify = !preview && isPublicItem(course);
   const sellsSelfPaced = course.selfPacedEnabled && course.product.prices.length > 0;
   // A full cohort has a button of its own. This is for a course with nothing to get at all.
@@ -141,7 +153,7 @@ export default async function CourseDetailPage({
             studio: { name: course.organization.displayName, url: studioUrl },
             estimatedMinutes: course.estimatedMinutes,
             selfPacedPrice: course.selfPacedEnabled ? (course.product.prices[0] ?? null) : null,
-            cohorts: course.cohorts.map((c) => ({
+            cohorts: course.cohorts.filter((c) => !isClosed(c)).map((c) => ({
               name: c.name,
               startsAt: c.startsAt,
               price: c.prices[0] ?? null,
@@ -271,6 +283,7 @@ export default async function CourseDetailPage({
         </div>
 
         <aside>
+          <OwnedProvider productId={course.id}>
           {/* Off sale, every button in here is off. */}
           <fieldset disabled={preview} className="sticky top-20 min-w-0 space-y-4">
             <div className="overflow-hidden rounded-2xl border border-border bg-card">
@@ -301,17 +314,19 @@ export default async function CourseDetailPage({
                   </p>
                 ) : null}
                 {canNotify && nothingYet ? <NotifyMe productId={course.id} /> : null}
-                {sellsSelfPaced ? (
-                  price.isFree ? (
-                    <EnrolFreeButton item={{ courseId: course.id }} />
-                  ) : (
-                    <AddToCartButton
-                      itemType="COURSE"
-                      courseId={course.id}
-                      label="Add to cart"
-                    />
-                  )
-                ) : null}
+                <UnlessOwned go="Go to the course">
+                  {sellsSelfPaced ? (
+                    price.isFree ? (
+                      <EnrolFreeButton item={{ courseId: course.id }} />
+                    ) : (
+                      <AddToCartButton
+                        itemType="COURSE"
+                        courseId={course.id}
+                        label="Add to cart"
+                      />
+                    )
+                  ) : null}
+                </UnlessOwned>
                 <p className="text-xs text-muted-foreground">
                   {price.isFree
                     ? "Nothing to pay, and no payment details needed."
@@ -346,10 +361,15 @@ export default async function CourseDetailPage({
                             <div className="text-xs text-muted-foreground">
                               Starts{" "}
                               {formatIstDate(cohort.startsAt)}
-                              {left !== undefined
+                              {left !== undefined && !isClosed(cohort)
                                 ? ` · ${left} seats left`
                                 : ""}
                             </div>
+                            {!isClosed(cohort) ? (
+                              <div className="text-xs text-muted-foreground">
+                                Join until {formatIstDate(lastDayToJoin(cohort))}
+                              </div>
+                            ) : null}
                           </div>
                           <span className="font-extrabold">
                             {seatPrice
@@ -357,19 +377,26 @@ export default async function CourseDetailPage({
                               : "—"}
                           </span>
                         </div>
-                        {canNotify && seatPrice && isFull(cohort) && !isClosed(cohort) ? (
-                          <NotifyMe productId={course.id} cohortId={cohort.id} />
-                        ) : seatPrice && priceDisplay(seatPrice).isFree ? (
-                          <EnrolFreeButton item={{ cohortId: cohort.id }} size="sm" />
-                        ) : (
-                          <AddToCartButton
-                            itemType="COHORT_SEAT"
-                            cohortId={cohort.id}
-                            label="Reserve seat"
-                            variant="outline"
-                            size="sm"
-                          />
-                        )}
+                        <UnlessOwned cohortId={cohort.id} go="Go to the course" size="sm">
+                          {isClosed(cohort) ? (
+                            <p className="text-sm font-semibold">Enrolment has closed.</p>
+                          ) : canNotify && seatPrice && isFull(cohort) ? (
+                            <NotifyMe productId={course.id} cohortId={cohort.id} />
+                          ) : seatPrice && priceDisplay(seatPrice).isFree ? (
+                            <EnrolFreeButton item={{ cohortId: cohort.id }} size="sm" />
+                          ) : (
+                            <AddToCartButton
+                              itemType="COHORT_SEAT"
+                              cohortId={cohort.id}
+                              label="Reserve seat"
+                              variant="outline"
+                              size="sm"
+                            />
+                          )}
+                          {seatPrice && !isClosed(cohort) && !priceDisplay(seatPrice).isFree ? (
+                            <p className="text-xs text-muted-foreground">{refundLine(cohort)}</p>
+                          ) : null}
+                        </UnlessOwned>
                       </div>
                     );
                   })}
@@ -377,6 +404,7 @@ export default async function CourseDetailPage({
               </div>
             ) : null}
           </fieldset>
+          </OwnedProvider>
         </aside>
       </div>
     </div>

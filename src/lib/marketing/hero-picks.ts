@@ -3,6 +3,7 @@ import "server-only";
 import { unstable_cache } from "next/cache";
 
 import { LISTED_WHERE } from "@/lib/catalog-visibility";
+import { cohortOnSaleWhere } from "@/lib/commerce/cohort-seats";
 import { db } from "@/lib/db";
 import {
   arrangeHeroCards,
@@ -36,7 +37,7 @@ async function queryHeroShowcase(): Promise<HeroCard[]> {
         selfPacedEnabled: true,
         organization: { select: { slug: true } },
         cohorts: {
-          where: { status: { in: ["OPEN", "RUNNING"] } },
+          where: cohortOnSaleWhere(),
           select: { id: true },
           take: 1,
         },

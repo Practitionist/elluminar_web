@@ -446,9 +446,12 @@ Kept so that anyone who finds a remnant of the old behaviour recognises it.
 Describes `src/lib/auth/index.ts` today.
 
 - Sessions and verification values (email codes, password reset) are stored in Postgres
-  and nowhere else. There is no cookie cache and no `secondaryStorage`, so a role change, a ban
+  and nowhere else. There is no cookie cache and no `secondaryStorage`, so a role change, a block
   or a revoked session applies on the next request. The cost is two indexed lookups, session
   then user, each time a session is read; within one page render the read is shared.
+- **A blocked or erased person has no session** (`withoutClosedAccounts` in `src/lib/auth/closed-account.ts`). It stands in
+  front of the one query with which better-auth finds a session, so it holds for pages, actions, routes and better-auth's
+  own endpoints alike, and costs no further query. A block with an end date (`banExpires`) is over once that has passed.
 - An email sign-up is confirmed with a 6-digit code (`src/lib/auth/email-code.ts`), which also signs
   the person in. Both the code and a request for a new one must come with the account's password
   ([Security](06-security.md), "Passwords and new addresses").

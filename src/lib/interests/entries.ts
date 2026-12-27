@@ -220,6 +220,7 @@ export async function purgeInterests(now: Date): Promise<number> {
             OR: [
               { status: { in: ["RUNNING", "COMPLETED", "CANCELLED"] } },
               { enrollmentClosesAt: { lt: now } },
+              { startsAt: { lte: now } },
             ],
           },
         },

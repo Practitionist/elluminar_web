@@ -64,6 +64,7 @@ vi.mock("@/lib/commerce/disputes", () => ({
   sweepDisputes: async () => ({}),
   remindAboutDisputes: async () => ({}),
 }));
+vi.mock("@/lib/commerce/cohort-refunds", () => ({ requestCohortRefunds: async () => ({}) }));
 vi.mock("@/lib/commerce/turnover", () => ({ remindAboutGstLimit: async () => ({}) }));
 vi.mock("@/lib/privacy/erase", () => ({ runErasures: async () => ({}) }));
 vi.mock("@/lib/privacy/requests", () => ({ remindAboutRequests: async () => ({}) }));
