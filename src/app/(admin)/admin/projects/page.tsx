@@ -533,7 +533,7 @@ export default async function AdminProjectsPage({
                           <KickoffActions
                             projectRunId={run.id}
                             scheduled={run.mentorKickoffAt !== null && run.mentorKickoffAt > now}
-                            canCancel
+                            cancelAt={run.mentorKickoffAt}
                           />
                         ) : null}
                         {run.dueAt && kickoffPassed && !since ? (

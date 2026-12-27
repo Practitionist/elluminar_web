@@ -724,7 +724,13 @@ export const rescheduleKickoff = authActionClient
  * to work and the learner's refund stays open, unless it was a free new call in a project that has started.
  */
 export const cancelKickoff = adminActionClient
-  .inputSchema(z.object({ projectRunId: z.uuid() }))
+  .inputSchema(
+    z.object({
+      projectRunId: z.uuid(),
+      /** The time staff saw, so a request that arrives late does not cancel the one set since. */
+      kickoffAt: z.coerce.date(),
+    }),
+  )
   .action(async ({ parsedInput, ctx }) => {
     const { projectRunId } = parsedInput;
     await db.$transaction(async (tx) => {
@@ -735,6 +741,9 @@ export const cancelKickoff = adminActionClient
       const cancelledAt = run.mentorKickoffAt;
       if (!cancelledAt) {
         throw new ActionError("This project has no kickoff to cancel.");
+      }
+      if (cancelledAt.getTime() !== parsedInput.kickoffAt.getTime()) {
+        throw new ActionError("The kickoff has another time now. Reload the page.");
       }
       const now = new Date();
       if (cancelledAt <= now) {

@@ -668,11 +668,13 @@ describe("the refund of a project", () => {
 
   it("that fails at the bank after a cancelled kickoff brings the run back as started", async () => {
     const ctx = await startedRun({ mentorKickoffAt: daysAhead(3) });
-    const { startedAt } = await reload(ctx.projectRun.id);
+    const { startedAt, mentorKickoffAt } = await reload(ctx.projectRun.id);
     actAs(ctx.admin);
-    expect(
-      (await cancelKickoff({ projectRunId: ctx.projectRun.id }))?.serverError,
-    ).toBeUndefined();
+    const cancelled = await cancelKickoff({
+      projectRunId: ctx.projectRun.id,
+      kickoffAt: mentorKickoffAt!,
+    });
+    expect(cancelled?.serverError).toBeUndefined();
     expect((await askRefund(ctx))?.serverError).toBeUndefined();
     const { refund } = await approveRefund(ctx);
     expect((await reload(ctx.projectRun.id)).status).toBe("REFUNDED");
