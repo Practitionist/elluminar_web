@@ -12,6 +12,7 @@ import {
   APPEAL_DECIDED,
   APPEAL_REQUESTED,
   appealBlocker,
+  isHeldByStaff,
   loadVerdict,
   neverHandedIn,
   neverHandedInMessage,
@@ -76,7 +77,9 @@ export const requestAppeal = ownerActionClient
       }
       if (await hasOpenRefund(tx, run.orderItemId)) {
         throw new ActionError(
-          "You have a refund open for this project, and we decide that first. If it's declined, you can still appeal until your time to appeal ends.",
+          isHeldByStaff(verdict)
+            ? "A refund of this project is open, and we decide that first. If it isn't sent, you can still appeal: the time until then doesn't count."
+            : "You have a refund open for this project, and we decide that first. If it's declined, you can still appeal until your time to appeal ends.",
         );
       }
       const missing = neverHandedIn(await loadRunSteps(tx, run));

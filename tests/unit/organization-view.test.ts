@@ -30,6 +30,7 @@ const failed = (daysAgo: number, appeal: AppealableVerdict["appeal"] = null, ans
       decision: "FAIL" as const,
       completedAt: ago(daysAgo),
       appeal,
+      projectRun: { userId: "student", orderItem: null },
       supersedesReview: answered ? { appeal: { status: "ACCEPTED" as const } } : null,
     },
   ],
