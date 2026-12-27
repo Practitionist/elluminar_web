@@ -23,8 +23,10 @@ PITR.
 
 ## Exposure here
 
-- One project (ref `<project-ref>`, Mumbai) serves production, staging and every preview,
-  so a preview load test spends production compute.
+- Each environment gets its own project, in Mumbai
+  ([ADR 0017](../../../../docs/decisions/0017-new-supabase-project.md)): one for previews, local runs
+  and practice, and a separate one for production at launch. All previews share the first, so a
+  preview load test spends its compute.
 - `src/lib/db.ts` connects through `DATABASE_URL` (the transaction pooler) with a pool of at most
   5 connections per server instance; migrations use `DIRECT_URL`.
 - Storage buckets are listed in `docs/deployment/01-deployment-runbook.md`, section 1.
