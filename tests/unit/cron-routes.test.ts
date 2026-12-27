@@ -24,6 +24,7 @@ const db = vi.hoisted(() => {
     projectReview: table("projectReview"),
     outboxEmail: table("outboxEmail"),
     quizAttempt: table("quizAttempt"),
+    complaint: table("complaint"),
   };
   return {
     ...tables,
@@ -138,6 +139,7 @@ describe("daily maintenance", () => {
     expect(order.slice(0, -1).sort()).toEqual([
       "auditRequestContext.deleteMany",
       "cart.updateMany",
+      "complaint.deleteMany",
       "enrollmentGrant.updateMany",
       "order.updateMany",
       "outboxEmail.deleteMany",

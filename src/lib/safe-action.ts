@@ -22,6 +22,12 @@ const baseClient = createSafeActionClient({
   },
 });
 
+/**
+ * Anyone at all, also someone signed in who has not confirmed being 18 or older. For complaints and
+ * nothing else: `actionClient` would turn those people away.
+ */
+export const openActionClient = baseClient;
+
 const UNCONFIRMED_MESSAGE =
   "Please confirm that you're 18 or older first: open your dashboard to do it.";
 

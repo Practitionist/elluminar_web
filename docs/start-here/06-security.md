@@ -29,7 +29,7 @@ Authorisation on a page or layout does not protect the action behind it.
 `rateLimit(policy)` in `src/lib/safe-action.ts` is middleware on the action clients; each
 limited action names its policy (`src/lib/rate-limit.ts`, a sliding window in Upstash Redis).
 The policies cover checkout, subscriptions, refund requests, the cart, creating and trying coupons, uploads, discussion
-posts, applications, roster imports and invitations. The limits are set to stop scripted abuse and should never be felt by a person. Mail to addresses that a
+posts, complaints, applications, roster imports and invitations. The limits are set to stop scripted abuse and should never be felt by a person. Mail to addresses that a
 person typed has a second, daily cap counted in the database, resends included
 ([Tenancy and authorisation](03-tenancy-and-authorisation.md)).
 
@@ -143,6 +143,15 @@ Held by `tests/unit/staff-two-factor.test.ts` and `tests/integration/staff-two-f
   open in the browser, and every other type is sent as a download.
 - **Database.** Every connection that is not to this machine uses TLS. Set
   `DATABASE_CA_CERT` on every deployment, so that the server's certificate is verified as well.
+
+## Complaints
+
+`/complaints` takes a complaint from anyone, also someone signed in who has not confirmed their age; its
+actions use `openActionClient`, and nothing else does. The form can make us write to an address its
+sender typed, so copies are counted in the database: 3 a day per unproven address and 20 in all
+(`src/lib/complaints/mail.ts`). Over that the complaint is still recorded. A status needs the random
+number and the address. Audit rows hold no name, address or text. A complaint is deleted 2 years after it
+was answered. Known limit: without Redis nothing limits how many complaints are recorded.
 
 ## Administration
 

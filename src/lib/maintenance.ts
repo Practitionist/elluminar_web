@@ -7,6 +7,7 @@ import { remindAboutDisputes } from "@/lib/commerce/disputes";
 import { grantPeriodCredits } from "@/lib/commerce/subscriptions";
 import { remindAboutGstLimit } from "@/lib/commerce/turnover";
 import { issueMissingProjectCredentials } from "@/lib/credentials/retry";
+import { followUpComplaints, purgeComplaints } from "@/lib/complaints/daily";
 import { db } from "@/lib/db";
 import { purgeOutbox } from "@/lib/email/outbox";
 import { endLicensedAccess } from "@/lib/enterprise/licensed-access";
@@ -81,6 +82,11 @@ const STEPS: Record<string, Step> = {
     return { outboxEmailsPurged: await purgeOutbox(now) };
   },
 
+  /** Closed complaints past their time, which hold personal data. */
+  async closedComplaints(now) {
+    return { complaintsPurged: await purgeComplaints(now) };
+  },
+
   /** Webhooks the sweeper could not recover: surfaced, not retried. */
   async failingWebhooks() {
     const failing = await db.webhookEvent.count({
@@ -143,6 +149,11 @@ const STEPS: Record<string, Step> = {
   /** Disputes whose reply to the bank is due soon. */
   async disputeDeadlines(now) {
     return remindAboutDisputes(now);
+  },
+
+  /** Complaints with a legal limit: staff are reminded, and mail that could not go out is sent. */
+  async complaints(now) {
+    return followUpComplaints(now);
   },
 
   /** Yearly sales against the turnover at which GST registration is due. */

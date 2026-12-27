@@ -86,10 +86,13 @@ an error.
 One endpoint, wrapped in the Sentry cron monitor `daily-maintenance`, runs the steps in
 `src/lib/maintenance.ts`, cheapest first. The single statements abandon stale carts, expire
 pending orders, end the access of subscriptions that lapsed past their paid period, and delete the
-addresses behind audit rows older than 90 days and outbox email whose time passed 30 days ago. Then it counts unrecovered webhook events and
+addresses behind audit rows older than 90 days and outbox email whose time passed 30 days ago, and
+complaints closed 2 years ago (spam: 90 days). Then it counts unrecovered webhook events and
 licence renewals into the audit log and expires each licence past its end in its own transaction,
 together with the access and unfinished project runs it paid for. It reminds staff, daily, of each dispute
-whose reply is due within three days (`remindAboutDisputes`). It tells staff, weekly, when
+whose reply is due within three days (`remindAboutDisputes`). It tells them once a day how many complaints
+wait and how many are past a legal limit, and sends copies and answers that could not be emailed
+(`src/lib/complaints/daily.ts`). It tells staff, weekly, when
 the year's sales near the GST registration limit (`src/lib/commerce/turnover.ts`). It looks for projects in progress
 without a mentor (`src/lib/learning/vacancy-reminders.ts`): staff get one in-app reminder a day, and a
 learner who paid is told once when the refund option opens after 7 days. It looks at due dates
