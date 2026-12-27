@@ -24,6 +24,15 @@ export function videoAssetIdForLessonType(
 }
 
 /**
+ * What a visitor can open as a free preview. A quiz and an assignment need an account to answer, and code labs don't
+ * exist yet.
+ */
+const PREVIEW_TYPES: LessonType[] = ["VIDEO", "ARTICLE", "RESOURCE", "EMBED"];
+
+export const opensAsPreview = (lesson: { type: LessonType; isFreePreview: boolean }) =>
+  lesson.isFreePreview && PREVIEW_TYPES.includes(lesson.type);
+
+/**
  * `body` holds article text for ARTICLE and the iframe URL for EMBED; every
  * other type renders neither, so the stale value is cleared (`null`) when a
  * lesson is retyped. For ARTICLE `undefined` leaves the stored text alone and

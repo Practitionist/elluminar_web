@@ -313,7 +313,7 @@ describe("who can watch", () => {
     expect(await watch(null, s)).toBe("refused");
   });
 
-  it("anyone signed in for a free preview, but only of a course on sale", async () => {
+  it("anyone for a free preview, also without an account, but only of a course on sale", async () => {
     for (const [opts, expected] of [
       [{}, "hosted"],
       [{ status: "DRAFT" }, "refused"],
@@ -323,6 +323,7 @@ describe("who can watch", () => {
       await withVideo(s);
       await db.lesson.update({ where: { id: s.lesson.id }, data: { isFreePreview: true } });
       expect(await watch(await createUser(), s)).toBe(expected);
+      expect(await watch(null, s)).toBe(expected);
     }
   });
 

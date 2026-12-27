@@ -16,6 +16,7 @@ import { joinNames, NAMED_MEMBER, publicInstructorNames } from "@/lib/content-na
 import { db } from "@/lib/db";
 import { formatIstDate } from "@/lib/ist";
 import { accessGrantingEnrollmentWhere } from "@/lib/learning/enrollment";
+import { opensAsPreview } from "@/lib/learning/lesson-fields";
 import { markdownToText } from "@/lib/markdown";
 import { courseJsonLd } from "@/lib/seo/course-json-ld";
 import { shareMetadata, shortText, unsharedMetadata } from "@/lib/seo/share";
@@ -99,6 +100,8 @@ export default async function CourseDetailPage({
     ? priceDisplay(course.product.prices[0] ?? null)
     : { label: "Taught in cohorts", isFree: false };
   const description = course.description;
+  // The same rule as the page of a preview lesson. A private course has no visitors to open one.
+  const lessonsOpen = preview || isPublicItem(course);
   const lessonCount = course.sections.reduce((n, s) => n + s.lessons.length, 0);
 
   const studioUrl = `${env.NEXT_PUBLIC_APP_URL}/c/${course.organization.slug}`;
@@ -219,12 +222,21 @@ export default async function CourseDetailPage({
                       >
                         <span className="flex items-center gap-2.5">
                           <Icon className="size-4 shrink-0 text-muted-foreground/70" />
-                          {lesson.title}
+                          {lessonsOpen && opensAsPreview(lesson) ? (
+                            <Link
+                              href={`/courses/${tenantSlug}/${courseSlug}/lessons/${lesson.id}`}
+                              className="font-semibold text-foreground underline underline-offset-4"
+                            >
+                              {lesson.title}
+                            </Link>
+                          ) : (
+                            lesson.title
+                          )}
                         </span>
                         <span className="flex items-center gap-2">
-                          {lesson.isFreePreview ? (
+                          {lessonsOpen && opensAsPreview(lesson) ? (
                             <Pill tone="success" className="px-2 py-0.5 text-[10px]">
-                              preview
+                              free preview
                             </Pill>
                           ) : null}
                           {lesson.durationSec
