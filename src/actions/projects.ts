@@ -5,6 +5,7 @@ import { z } from "zod";
 
 import type { Prisma } from "@/generated/prisma/client";
 import { writeAudit } from "@/lib/audit";
+import { isPublicItem } from "@/lib/catalog-visibility";
 import { amountInputToMinor } from "@/lib/commerce/amounts";
 import { saveListPrice } from "@/lib/commerce/list-price";
 import { getGstRateBps } from "@/lib/commerce/pricing";
@@ -27,7 +28,7 @@ import {
   saveProjectBriefSchema,
   saveProjectStepsSchema,
 } from "@/lib/validation/project";
-import { slugSchema } from "@/lib/validation/tenant";
+import { personIdSchema, slugSchema } from "@/lib/validation/tenant";
 
 const editorClient = studioActionClient(["OWNER", "ADMIN", "INSTRUCTOR"]);
 
@@ -142,7 +143,7 @@ export const updateProjectBasics = editorClient
  */
 export const setProjectAuthor = studioActionClient(NAMING_ROLES)
   .inputSchema(
-    z.object({ tenantSlug: slugSchema, projectId: z.uuid(), userId: z.uuid().nullable() }),
+    z.object({ tenantSlug: slugSchema, projectId: z.uuid(), userId: personIdSchema.nullable() }),
   )
   .action(async ({ parsedInput, ctx }) => {
     const { projectId, userId } = parsedInput;
@@ -164,6 +165,11 @@ export const setProjectAuthor = studioActionClient(NAMING_ROLES)
         data: { authorId: userId },
       });
       if (count !== 1) throw new ActionError(EDITED_MEANWHILE);
+      // The update holds the row, so this is what the project is when the notice goes out.
+      const now = await tx.project.findFirstOrThrow({
+        where: { id: projectId, organizationId },
+        select: { title: true, status: true, visibility: true },
+      });
       await writeAudit(tx, {
         actorId: ctx.session.user.id,
         actorKind: ctx.membership ? "USER" : "ADMIN",
@@ -178,8 +184,10 @@ export const setProjectAuthor = studioActionClient(NAMING_ROLES)
         actorId: ctx.session.user.id,
         as: "author",
         studio: ctx.tenant.displayName,
-        title: project.title,
-        published: project.status === "PUBLISHED",
+        title: now.title,
+        published:
+          now.status === "PUBLISHED" &&
+          isPublicItem({ visibility: now.visibility, organization: ctx.tenant }),
       });
     });
     revalidatePath(`/studio/${ctx.tenant.slug}/projects/${projectId}`);

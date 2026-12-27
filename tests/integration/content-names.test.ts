@@ -196,6 +196,18 @@ describe("who may be named, and by whom", () => {
     expect((await db.project.findUniqueOrThrow({ where: { id: s.project.id } })).authorId).toBeNull();
   });
 
+  it("says how many people a course can name", async () => {
+    const s = await studio();
+    actAs(s.owner);
+    const userIds = Array.from({ length: 11 }, () => crypto.randomUUID());
+    const result = await setCourseInstructors({
+      tenantSlug: s.tenant.slug,
+      courseId: s.course.id,
+      userIds,
+    });
+    expect(result?.validationErrors?.userIds).toMatchObject({ _errors: ["Name at most 10 people."] });
+  });
+
   it("cannot reach another studio's course or project", async () => {
     const [mine, theirs] = [await studio(), await studio()];
     actAs(mine.owner);
@@ -275,6 +287,43 @@ describe("the notice to a named person", () => {
     await s.wrote(s.owner);
     await s.wrote(null);
     expect(await notices(s.owner)).toEqual([]);
+  });
+
+  it("an id in capitals is the same person", async () => {
+    const s = await studio();
+    actAs(s.owner);
+    const shouting = { ...s.owner, id: s.owner.id.toUpperCase() };
+    for (const person of [s.owner, shouting]) {
+      expect((await s.teach(person))?.serverError).toBeUndefined();
+      expect((await s.wrote(person))?.serverError).toBeUndefined();
+    }
+    expect(await db.notification.count({ where: { category: "CONTENT" } })).toBe(0);
+    expect(await db.auditLog.count({ where: { action: "course.instructors_changed" } })).toBe(1);
+    expect(await db.auditLog.count({ where: { action: "project.author_changed" } })).toBe(1);
+  });
+
+  it("does not say the name is shown while visitors cannot open the page", async () => {
+    const s = await studio();
+    const person = await s.join();
+    await agree(person);
+    await db.course.update({ where: { id: s.course.id }, data: { visibility: "PRIVATE" } });
+    await db.project.update({
+      where: { id: s.project.id },
+      data: { visibility: "PRIVATE", title: "Renamed" },
+    });
+    actAs(s.owner);
+    await s.teach(person);
+    await s.wrote(person);
+    const told = await db.notification.findMany({
+      where: { userId: person.id, category: "CONTENT" },
+      orderBy: { id: "asc" },
+    });
+    expect(told).toHaveLength(2);
+    for (const { body } of told) {
+      expect(body).toContain("once the page is public");
+      expect(body).not.toContain("now shown");
+    }
+    expect(told[1]!.body).toContain("Renamed");
   });
 });
 

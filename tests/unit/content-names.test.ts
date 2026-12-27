@@ -58,7 +58,7 @@ describe("what a named person reads", () => {
 
   it("says that the name is shown only when it is", () => {
     expect(notice(true, true).body).toContain("your name is now shown");
-    expect(notice(false, true).body).toContain("once it is published");
+    expect(notice(false, true).body).toContain("once the page is public");
     expect(notice(false, true).body).not.toContain("now shown");
   });
 });
@@ -68,10 +68,25 @@ describe("the list of instructors an owner sends", () => {
   const parse = (userIds: string[]) =>
     setCourseInstructorsSchema.safeParse({ tenantSlug: "studio", courseId: id(0), userIds }).success;
 
+  const mixed = "00000000-0000-7000-8000-0000000000ab";
+
+  it("comes back in the lower case the database uses, and says what is wrong with it", () => {
+    const base = { tenantSlug: "studio", courseId: id(0) };
+    expect(
+      setCourseInstructorsSchema.parse({ ...base, userIds: [mixed.toUpperCase()] }).userIds,
+    ).toEqual([mixed]);
+    const tooMany = setCourseInstructorsSchema.safeParse({
+      ...base,
+      userIds: Array.from({ length: 11 }, (_, i) => id(i)),
+    });
+    expect(tooMany.error?.issues.map((i) => i.message)).toEqual(["Name at most 10 people."]);
+  });
+
   it("may be empty, and names nobody twice and at most ten people", () => {
     expect(parse([])).toBe(true);
     expect(parse([id(1), id(2)])).toBe(true);
     expect(parse([id(1), id(1)])).toBe(false);
+    expect(parse([mixed, mixed.toUpperCase()])).toBe(false);
     expect(parse(Array.from({ length: 11 }, (_, i) => id(i)))).toBe(false);
   });
 });

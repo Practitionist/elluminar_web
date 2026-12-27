@@ -29,7 +29,8 @@ export function AuthorForm({
       toast.success("Author saved");
       router.refresh();
     },
-    onError: ({ error }) => toast.error(error.serverError ?? "Failed"),
+    onError: ({ error }) => 
+      toast.error(error.serverError ?? error.validationErrors?.userId?._errors?.[0] ?? "Save failed"),
   });
   const left = current && !choices.some((c) => c.userId === current.userId) ? current : null;
 

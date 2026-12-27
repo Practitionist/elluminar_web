@@ -2,7 +2,9 @@
 
 import { revalidatePath } from "next/cache";
 
+import type { CatalogVisibility, PublishStatus } from "@/generated/prisma/enums";
 import { writeAudit } from "@/lib/audit";
+import { isPublicItem } from "@/lib/catalog-visibility";
 import { amountInputToMinor } from "@/lib/commerce/amounts";
 import { saveListPrice } from "@/lib/commerce/list-price";
 import { nameableWhere, NAMING_ROLES, notifyNamed } from "@/lib/content-names";
@@ -131,8 +133,9 @@ export const setCourseInstructors = studioActionClient(NAMING_ROLES)
     const organizationId = ctx.tenant.id;
     await db.$transaction(async (tx) => {
       // Two people saving at once take turns.
-      const [course] = await tx.$queryRaw<Array<{ title: string; published: boolean }>>`
-        SELECT "title", "status" = 'PUBLISHED' AS "published" FROM "courses"
+      const [course] = await tx.$queryRaw<
+        Array<{ title: string; status: PublishStatus; visibility: CatalogVisibility }>
+      >`SELECT "title", "status"::text AS "status", "visibility"::text AS "visibility" FROM "courses"
         WHERE "id" = ${courseId}::uuid AND "organization_id" = ${organizationId}::uuid FOR UPDATE`;
       if (!course) throw new ActionError("Course not found.");
       const allowed = await tx.membership.count({
@@ -166,7 +169,10 @@ export const setCourseInstructors = studioActionClient(NAMING_ROLES)
         actorId: ctx.session.user.id,
         as: "instructor",
         studio: ctx.tenant.displayName,
-        ...course,
+        title: course.title,
+        published:
+          course.status === "PUBLISHED" &&
+          isPublicItem({ visibility: course.visibility, organization: ctx.tenant }),
       });
     });
     revalidatePath(`/studio/${ctx.tenant.slug}/courses/${courseId}`);
