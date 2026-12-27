@@ -5,6 +5,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 
 import { updateCourseSettings } from "@/actions/course";
+import { FormattedTextEditor } from "@/components/studio/formatted-text-editor";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -17,6 +18,7 @@ import {
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
+import { MAX_DESCRIPTION } from "@/lib/validation/course";
 
 export function CourseSettingsForm({
   tenantSlug,
@@ -30,6 +32,7 @@ export function CourseSettingsForm({
   defaults: {
     title: string;
     subtitle: string;
+    description: string;
     level: string;
     categoryId: string;
     tags: string;
@@ -64,6 +67,7 @@ export function CourseSettingsForm({
       courseId,
       title: String(form.get("title")),
       subtitle: String(form.get("subtitle") || "") || undefined,
+      description: String(form.get("description") ?? ""),
       level: level as never,
       categoryId: categoryId || null,
       tags: String(form.get("tags") || "")
@@ -93,6 +97,15 @@ export function CourseSettingsForm({
         <div className="space-y-2 md:col-span-2">
           <Label htmlFor="subtitle">Subtitle</Label>
           <Input id="subtitle" name="subtitle" defaultValue={defaults.subtitle} />
+        </div>
+        <div className="md:col-span-2">
+          <FormattedTextEditor
+            id="description"
+            name="description"
+            label="Description"
+            defaultValue={defaults.description}
+            maxLength={MAX_DESCRIPTION}
+          />
         </div>
         <div className="space-y-2">
           <Label>Level</Label>

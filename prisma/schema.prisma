@@ -517,6 +517,8 @@ model Product {
   tags               String[]          @default([])
   thumbnailAssetId   String?           @map("thumbnail_asset_id") @db.Uuid
   thumbnailAsset     MediaAsset?       @relation("ProductThumbnail", fields: [organizationId, thumbnailAssetId], references: [organizationId, id], onDelete: Restrict)
+  /// What the picture shows, for people who can't see it. There when the picture is, and only then: SQL CHECK.
+  thumbnailAlt       String?           @map("thumbnail_alt")
   /// Projects only. The version on sale, or the last one that was while the project is off sale. Only an approved one: trigger.
   publishedVersionId String?           @map("published_version_id") @db.Uuid
   publishedVersion   ProjectVersion?   @relation("PublishedVersion", fields: [id, publishedVersionId], references: [projectId, id], onDelete: Restrict)
@@ -560,6 +562,7 @@ model Course {
   /// Its shared half, with the same id and the same seller.
   product               Product              @relation(fields: [organizationId, id, productType], references: [organizationId, id, type], onDelete: Restrict)
   kind                  CourseKind           @default(COURSE)
+  /// Markdown (`src/lib/markdown.ts`).
   description           String?              @db.Text
   outcomes              String[]             @default([])
   prerequisites         String[]             @default([])
@@ -653,7 +656,7 @@ model Lesson {
   releaseAfterDays Int?          @map("release_after_days")
   releaseAt        DateTime?     @map("release_at") @db.Timestamptz(3)
   durationSec      Int?          @map("duration_sec")
-  /// Article body or embed notes, plain text or Markdown.
+  /// Of an article: its text, as Markdown (`src/lib/markdown.ts`). Of an embed: the address.
   body             String?       @db.Text
   videoAssetId     String?       @map("video_asset_id") @db.Uuid
   videoAsset       VideoAsset?   @relation(fields: [organizationId, videoAssetId], references: [organizationId, id], onDelete: Restrict)
@@ -835,6 +838,8 @@ enum EnrollmentGrantEndReason {
   SEAT_REVOKED
   LICENSE_ENDED
   STAFF_REVOKED
+  /// The student left a free course.
+  LEFT
 }
 
 model LessonProgress {
@@ -3723,6 +3728,7 @@ enum ContentChangeKind {
   ORGANIZATION_NAME
   /// The partner printed on the certificates of an organization's programmes.
   PARTNER_NAME
+  PICTURE
 }
 
 /// A complaint from anyone, with or without an account, and what became of it. Holds personal data: the daily job

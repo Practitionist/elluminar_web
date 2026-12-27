@@ -1,4 +1,5 @@
 import { Pill } from "@/components/shared";
+import { FormattedText } from "@/components/shared/formatted-text";
 import { Button } from "@/components/ui/button";
 import { LessonPlayer } from "@/components/video/lesson-player";
 import type { LessonFile } from "@/lib/learning/lesson-files";
@@ -7,12 +8,17 @@ import type { Playback } from "@/lib/video/playback";
 
 /** The parts of a lesson that a student and a member of staff see alike. Who may open it is the page's business. */
 
-export function LessonArticle({ body }: { body: string | null }) {
+export function LessonArticle({
+  body,
+  topHeading,
+}: {
+  body: string | null;
+  /** One below the heading with the lesson's title. */
+  topHeading?: 2 | 3;
+}) {
   return (
     <div className="rounded-2xl border border-border bg-card p-6">
-      <div className="prose prose-sm max-w-none whitespace-pre-line dark:prose-invert">
-        {body || "No content yet."}
-      </div>
+      <FormattedText text={body || "No content yet."} topHeading={topHeading} />
     </div>
   );
 }

@@ -5,12 +5,13 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
 import { writeAudit } from "@/lib/audit";
+import { getSession } from "@/lib/auth/session";
 import { db } from "@/lib/db";
 import { noteChange } from "@/lib/moderation";
 import {
   ActionError,
+  actionClient,
   adminActionClient,
-  authActionClient,
   rateLimit,
   tenantActionClient,
 } from "@/lib/safe-action";
@@ -125,13 +126,13 @@ export const removeLessonVideo = editorClient
 
 /**
  * New addresses for the player of a lesson, whose old ones stop working after some hours. Access is checked again, so
- * someone whose access ended can't go on.
+ * someone whose access ended can't go on. Open to visitors, who may watch a free preview and nothing else.
  */
-export const refreshLessonVideo = authActionClient
+export const refreshLessonVideo = actionClient
   .use(rateLimit("video-playback"))
   .inputSchema(z.object({ lessonId: z.uuid() }))
-  .action(async ({ parsedInput, ctx }) => {
-    const playback = await lessonPlayback(ctx.session.user, parsedInput.lessonId);
+  .action(async ({ parsedInput }) => {
+    const playback = await lessonPlayback((await getSession())?.user ?? null, parsedInput.lessonId);
     if (!playback) throw new ActionError("You don't have access to this video any more.");
     return playback;
   });

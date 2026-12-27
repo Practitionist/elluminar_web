@@ -210,7 +210,7 @@ async function LessonForStaff({
         <Pill tone="primary">{TYPE[type]}</Pill>
         <h2 className="mt-2 font-display text-xl font-medium">{lesson.title}</h2>
       </div>
-      {type === "ARTICLE" ? <LessonArticle body={body} /> : null}
+      {type === "ARTICLE" ? <LessonArticle body={body} topHeading={3} /> : null}
       {type === "VIDEO" ? (
         <LessonVideo
           // Another video starts anew; new addresses for the same one don't.

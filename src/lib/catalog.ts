@@ -6,6 +6,7 @@ import type { CourseCardData } from "@/components/shared/course-card";
 import type { ProjectCardData } from "@/components/shared/project-card";
 import { LISTED_WHERE } from "@/lib/catalog-visibility";
 import { db } from "@/lib/db";
+import { PICTURE_SELECT } from "@/lib/ui/picture";
 import { toCourseCardData, toProjectCardData } from "@/lib/ui/catalog-card";
 import type { Prisma } from "@/generated/prisma/client";
 import { OWN_LIST_PRICE } from "@/lib/commerce/list-price";
@@ -99,6 +100,7 @@ async function fetchCourseEntries(
           title: true,
           slug: true,
           categoryId: true,
+          ...PICTURE_SELECT,
           prices: { where: OWN_LIST_PRICE, include: { periods: true } },
         },
       },
@@ -179,6 +181,7 @@ async function fetchProjectEntries(
           title: true,
           slug: true,
           categoryId: true,
+          ...PICTURE_SELECT,
           prices: { where: { ...OWN_LIST_PRICE, mentorLevel: null } },
         },
       },

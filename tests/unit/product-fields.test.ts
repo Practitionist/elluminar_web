@@ -10,8 +10,8 @@ import { describe, expect, it } from "vitest";
  */
 const ON_PRODUCT = new Set(
   (
-    "title slug summary subtitle status visibility category categoryId tags thumbnailAssetId publishedAt " +
-    "createdBy createdById publishedVersion publishedVersionId name code active"
+    "title slug summary subtitle status visibility category categoryId tags thumbnailAssetId thumbnailAlt " +
+    "publishedAt createdBy createdById publishedVersion publishedVersionId name code active"
   ).split(" "),
 );
 const MODELS = /^(course|project|subscriptionPlan)$/;

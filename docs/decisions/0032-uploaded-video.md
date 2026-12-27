@@ -24,7 +24,7 @@ A teacher could only paste the address of a video file kept somewhere else. Anyo
 
 **The host is asked, never believed.** A webhook, the open editor and the 15-minute sweep all call `syncVideo`, which reads the video at the host. A lesson gets a video only when it is ready and private. Until then it keeps the one it has, so replacing a video never leaves students without one.
 
-**Addresses after the access check.** They are signed for one video and last for its length plus an hour, six hours at most. The player gets new ones before they end, with the access checked again. Team, platform staff, students with access and an unlocked lesson, and anyone signed in for a free preview of a course on sale can watch.
+**Addresses after the access check.** They are signed for one video and last for its length plus an hour, six hours at most. The player gets new ones before they end, with the access checked again. Team, platform staff, students with access and an unlocked lesson, and anyone for a free preview of a course on sale can watch. (At first only people who were signed in; visitors since the course editor, issue #48.)
 
 **Staff see it.** A new, replaced or removed video and every change of captions are on the staff list of changes, under the name of the uploader. A video that becomes ready while staff read a course makes them read again before they approve it. Automatic captions are listed when they are asked for, not when the host has written them. Staff play uploaded videos on the course's page in the admin area. When a course is taken off sale, its students keep watching and its free previews stop; an address made before ends by itself.
 

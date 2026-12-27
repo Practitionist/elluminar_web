@@ -141,6 +141,11 @@ Held by `tests/unit/staff-two-factor.test.ts` and `tests/integration/staff-two-f
   address or IP (above).
 - **Chat.** Once it is switched on, the names of the people in a chat and what they write go to the chat service. No email address, phone number
   or picture does. What happens to it later: [Chat](08-chat.md).
+- **Formatted text.** Lessons and course descriptions are Markdown, shown by one component
+  (`src/components/shared/formatted-text.tsx`). It builds React elements from the parts it knows and never uses HTML from a
+  text; only `http`, `https` and `mailto` addresses become links, and pictures from other sites are not loaded.
+- **Pictures of courses and projects** are in the bucket anyone can read, also before the item is on sale and until they are
+  replaced. Their addresses can't be guessed. JPG and PNG only, up to 2 MB.
 - **Files.** An upload becomes usable only after storage reports the announced size and type
   (`completeMediaUpload` in `src/lib/storage.ts`); a mismatch is deleted. PDFs and common images
   open in the browser, and every other type is sent as a download.

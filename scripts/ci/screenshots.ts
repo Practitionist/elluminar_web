@@ -53,6 +53,8 @@ type Target = {
   mobile?: boolean;
   /** Name of a button to press before the shot. */
   click?: string;
+  /** Name of a tab to open before the shot. */
+  tab?: string;
   /** For a picture of the page that is meant to be missing. */
   notFound?: boolean;
 };
@@ -127,6 +129,22 @@ async function prepareData() {
      select gen_random_uuid(), u.id, 'PROJECT', 'Your project is due soon', 'An example project is due on 12 May 2027.', '/learn/projects'
      from users u, generate_series(1, 10) where u.email = $1`,
     [SEEDED("learner1")],
+  );
+  // Formatted text, and a lesson that opens without an account.
+  const FORMATTED =
+    "# What you build\n\nA small **queue**, step by step:\n\n- one producer\n- two consumers\n\n" +
+    "Start with `npm install`, then read the [guide](https://example.com/guide).\n\n```\nqueue.push(job);\n```";
+  await db.query(
+    `update courses c set description = $1 from organizations o
+     where o.id = c.organization_id and o.slug = 'demo-academy'`,
+    [FORMATTED],
+  );
+  await db.query(
+    `update lessons set is_free_preview = true, body = $1 where id = (
+       select l.id from lessons l
+       join products p on p.id = l.course_id and p.status = 'PUBLISHED' and p.visibility = 'MARKETPLACE'
+       where l.type = 'ARTICLE' and l.archived_at is null order by l.id limit 1)`,
+    [FORMATTED],
   );
   await db.query(
     `insert into users (id, name, email, email_verified, adult_confirmed_at, updated_at)
@@ -212,6 +230,23 @@ async function buildTargets() {
     ),
     { area: "marketing", name: "course-detail", route: "/courses/[tenantSlug]/[courseSlug]", mobile: true },
     (r) => `/courses/${r.tenant}/${r.slug}`,
+  );
+  addDynamic(
+    await one(
+      "free preview lesson",
+      `select o.slug as tenant, p.slug, l.id from lessons l
+       join products p on p.id = l.course_id and p.status = 'PUBLISHED' and p.visibility = 'MARKETPLACE'
+       join organizations o on o.id = l.organization_id
+       where l.is_free_preview and l.type = 'ARTICLE' and l.archived_at is null
+       order by (l.body like '# What you build%') desc nulls last limit 1`,
+    ),
+    {
+      area: "marketing",
+      name: "lesson-preview",
+      route: "/courses/[tenantSlug]/[courseSlug]/lessons/[lessonId]",
+      mobile: true,
+    },
+    (r) => `/courses/${r.tenant}/${r.slug}/lessons/${r.id}`,
   );
   addDynamic(
     await one(
@@ -452,6 +487,18 @@ async function buildTargets() {
     { area: "studio", name: "course-editor", route: "/studio/[tenantSlug]/courses/[courseId]", email: OWNER },
     (r) => `/studio/demo-academy/courses/${r.id}`,
   );
+  addDynamic(
+    studioCourse,
+    {
+      area: "studio",
+      name: "course-editor-settings",
+      route: "/studio/[tenantSlug]/courses/[courseId]",
+      email: OWNER,
+      mobile: true,
+      tab: "Settings",
+    },
+    (r) => `/studio/demo-academy/courses/${r.id}`,
+  );
   for (const [kind, table] of [["quiz", "quizzes"], ["assignment", "course_assignments"]]) {
     addDynamic(
       await one(
@@ -667,6 +714,7 @@ async function capture(browser: Browser, t: Target, mobile: boolean): Promise<Re
   try {
     const response = await page.goto(t.path, { waitUntil: "load", timeout: 30_000 });
     await page.waitForLoadState("networkidle", { timeout: 8_000 }).catch(() => {});
+    if (t.tab) await page.getByRole("tab", { name: t.tab }).click();
     if (t.click) {
       await page.getByRole("button", { name: t.click }).click();
       await page.getByRole("button", { name: t.click }).waitFor({ state: "detached", timeout: 10_000 });

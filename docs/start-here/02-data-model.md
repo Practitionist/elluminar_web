@@ -359,6 +359,7 @@ Unique and partial-unique indexes on plain columns are declared in `prisma/schem
 | One active cart per signed-in user | Partial unique `carts_one_active_per_user_key` (schema) |
 | One live (trialing, active, past-due or paused) subscription per user | Partial unique `subscriptions_one_live_per_user_key` (schema) |
 | A product is exactly one course, project or plan with the same id and seller, and neither its type nor its seller changes | Composite foreign keys (schema), `*_product_type_fixed`, `products_seller_matches_type`, deferred triggers `products_have_their_row` and `*_leave_no_product`, trigger `products_identity_immutable` (SQL) |
+| A course's or project's picture always has words that say what it shows, for people who can't see it | `products_picture_has_alt` (SQL) |
 | No two products of one kind and studio share an address, and no two plans a code | Unique on `(organizationId, type, slug)` (schema, `NULLS NOT DISTINCT` in SQL) |
 | A cohort on a price, cart line or order line is one of that course's | Composite foreign keys to `cohorts` (schema), `*_cohort_only_on_course` (SQL) |
 | An order line's seller sells its product, and its price is that product's, for the same cohort | Composite foreign keys (schema), `order_items_seller_matches_type`, trigger `order_items_price_matches_cohort` (SQL) |

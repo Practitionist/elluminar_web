@@ -306,7 +306,7 @@ transaction-mode pooler.
 | What the studio does | Before it is online | Afterwards |
 |---|---|---|
 | Sends a course | Staff read every lesson on `/admin/moderation/courses/[courseId]` and approve exactly what they read, or send it back with a reason (`reviewCourse`) | |
-| Changes a lesson, a title, the words on the page or a name of something published | Nothing: it is online at once | One row on the staff list per item until staff mark it as seen or take the item off sale |
+| Changes a lesson, a title, the words on the page, a name or the picture of something published | Nothing: it is online at once | One row on the staff list per item until staff mark it as seen or take the item off sale |
 | Changes the organisation's name, or the partner on its certificates | Nothing | One row for the organisation |
 | Changes a project's brief, steps, marking guide or number of reviews | The next version waits for staff ([ADR 0027](../decisions/0027-project-versions.md)) | |
 
@@ -322,7 +322,12 @@ transaction-mode pooler.
 - **The reason is `ContentDecision`.** The studio reads it on the item's page and in a notice to its owner, its admins and whoever made the item.
   The audit row says what happened without the reason, because it can never be erased.
 - **A course that is not published opens as a preview** at its public address, for the studio's teaching roles and staff
-  (`canPreviewItem`). Lessons in it are read in the studio's editor and on the staff page only.
+  (`canPreviewItem`). Of its lessons, only the free previews open there; the others are read in the studio's editor and on
+  the staff page.
+- **A free preview lesson opens for anyone**, without an account, from the page of a public course on sale. The page
+  (`courses/[tenantSlug]/[courseSlug]/lessons/[lessonId]`) loads that one lesson and nothing else of the course. A quiz, an
+  assignment and a code lab can't be opened this way. Files and videos are limited for each visitor (`lesson-preview`), and new
+  addresses for a playing video too (`video-playback`).
 - **Staff open any course discussion** and can remove a question or one reply (`removeDiscussion`). The text stays in the
   database, nobody can open it, and its author is told why.
 

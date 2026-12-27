@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 
 import { Pill, type PillTone } from "@/components/shared";
 import { DecisionNote } from "@/components/studio/decision-note";
+import { PictureForm } from "@/components/studio/picture-form";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { roleMay } from "@/lib/auth/permissions";
 import { isPlatformAdmin } from "@/lib/auth/roles";
@@ -12,6 +13,8 @@ import { loadNameChoices } from "@/lib/content-names";
 import { db } from "@/lib/db";
 import { lastDecision } from "@/lib/moderation";
 import { parseUuidParam } from "@/lib/route-params";
+import { isStorageConfigured } from "@/lib/storage";
+import { PICTURE_SELECT, pictureOf } from "@/lib/ui/picture";
 import { isVideoUploadAvailable } from "@/lib/video";
 
 import { CohortsPanel } from "./cohorts-panel";
@@ -60,7 +63,9 @@ export default async function CourseEditorPage({
           },
         },
       },
-      product: { include: { prices: { where: OWN_LIST_PRICE } } },
+      product: {
+        include: { prices: { where: OWN_LIST_PRICE }, thumbnailAsset: PICTURE_SELECT.thumbnailAsset },
+      },
       cohorts: {
         orderBy: { startsAt: "desc" },
         include: { prices: { where: { currency: "INR", region: null } } },
@@ -149,6 +154,14 @@ export default async function CourseEditorPage({
           />
         </TabsContent>
         <TabsContent value="settings" className="mt-6 space-y-6">
+          <PictureForm
+            tenantSlug={tenantSlug}
+            itemType="COURSE"
+            itemId={course.id}
+            slug={course.product.slug}
+            picture={pictureOf(course.product)}
+            canUpload={isStorageConfigured()}
+          />
           <CourseSettingsForm
             tenantSlug={tenantSlug}
             courseId={course.id}
@@ -156,6 +169,7 @@ export default async function CourseEditorPage({
             defaults={{
               title: course.product.title,
               subtitle: course.product.summary ?? "",
+              description: course.description ?? "",
               level: course.level,
               categoryId: course.product.categoryId ?? "",
               tags: course.product.tags.join(", "),

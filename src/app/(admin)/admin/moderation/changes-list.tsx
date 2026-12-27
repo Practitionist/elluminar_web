@@ -22,6 +22,7 @@ const KIND: Record<ContentChangeKind, string> = {
   LESSONS: "lessons",
   ORGANIZATION_NAME: "the organisation's name",
   PARTNER_NAME: "the partner's name on its certificates",
+  PICTURE: "picture",
 };
 
 const PAGE_SIZE = 50;
@@ -53,7 +54,7 @@ export async function ChangesList() {
     <section>
       <h2 className="text-base font-extrabold">Changed after approval</h2>
       <p className="mt-1 mb-3 text-sm text-muted-foreground">
-        Lessons, titles and names go online at once. Look at each, then mark it as seen or take it off sale.
+        Lessons, titles, names and pictures go online at once. Look at each, then mark it as seen or take it off sale.
       </p>
       {changes.length === 0 ? (
         <p className="text-sm text-muted-foreground">Nothing new.</p>
