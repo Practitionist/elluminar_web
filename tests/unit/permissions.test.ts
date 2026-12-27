@@ -19,6 +19,7 @@ const EXPECTED: Record<Right, [side: string, roles: string, approval: boolean]> 
   "work.grade": ["sell", "OAI", false],
   "coupons.view": ["sell", "OA", false],
   "coupons.create": ["sell", "OA", true],
+  "reviews.answer": ["sell", "OA", false],
   "earnings.view": ["sell", "OA", false],
   "studio.edit": ["sell", "OA", false],
   "team.invite": ["sell", "OA", true],

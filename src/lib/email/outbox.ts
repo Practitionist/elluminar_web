@@ -38,6 +38,9 @@ export const INVITATION_DAILY_LIMIT = 15;
 /** Unread messages. The app shows them anyway, so a busy chat must not use up the due dates' share. */
 const CHAT_KINDS = ["chat-unread"];
 export const CHAT_DAILY_LIMIT = 15;
+/** Asking for a review. A cohort that finishes on one day must not use up the due dates' share. */
+const REVIEW_KINDS = ["review-request"];
+export const REVIEW_DAILY_LIMIT = 10;
 /**
  * Email that can wait for tomorrow's share, by its key in REMINDER_EMAILS. It gets a part of the outbox's share, so that a
  * busy day of due dates leaves room for a class in the evening.
@@ -48,6 +51,7 @@ export const PATIENT_KINDS = [
   "review-due",
   ...INVITATION_KINDS,
   ...CHAT_KINDS,
+  ...REVIEW_KINDS,
 ];
 export const PATIENT_DAILY_LIMIT = 30;
 
@@ -103,6 +107,7 @@ export const REMINDER_EMAILS = {
   "project-past-due": reminder("project-change", ...DUE),
   "review-due": reminder("due-soon", "you are the mentor of this project", "Open the project"),
   "chat-unread": reminder("chat-message", `you use ${BRAND.name}`, "Open"),
+  "review-request": reminder("review-request", "you finished this course or project", "Write a review"),
   "invitation-waiting": INVITED,
   "invitation-last-call": INVITED,
 };
@@ -119,6 +124,7 @@ const SHARES: Array<{ kinds: readonly string[]; limit: number; tellStaff?: true 
   { kinds: PATIENT_KINDS, limit: PATIENT_DAILY_LIMIT },
   { kinds: INVITATION_KINDS, limit: INVITATION_DAILY_LIMIT },
   { kinds: CHAT_KINDS, limit: CHAT_DAILY_LIMIT },
+  { kinds: REVIEW_KINDS, limit: REVIEW_DAILY_LIMIT },
 ];
 
 /**

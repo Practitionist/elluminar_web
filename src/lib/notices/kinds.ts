@@ -88,6 +88,11 @@ export const NOTICE_KINDS = {
     app: null,
     email: "choice",
   },
+  "review-request": {
+    label: "One question after you finish a course or project: will you review it?",
+    app: null,
+    email: "choice",
+  },
   case: {
     label: "Your complaints, and what we removed",
     why: "You need to know what we decided and what you can do about it.",

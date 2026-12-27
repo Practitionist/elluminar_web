@@ -32,6 +32,8 @@ export const RIGHTS = {
   "work.grade": { side: "sell", roles: TEACHERS, approval: false },
   "coupons.view": { side: "sell", roles: MANAGERS, approval: false },
   "coupons.create": { side: "sell", roles: MANAGERS, approval: true },
+  /** Answer a review of the studio's own course or project, in public and once. */
+  "reviews.answer": { side: "sell", roles: MANAGERS, approval: false },
   "earnings.view": { side: "sell", roles: MANAGERS, approval: false },
   /** The studio's public details. */
   "studio.edit": { side: "sell", roles: MANAGERS, approval: false },

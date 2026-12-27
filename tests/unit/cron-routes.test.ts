@@ -28,6 +28,8 @@ const db = vi.hoisted(() => {
     complaint: table("complaint"),
     proforma: table("proforma"),
     liveSession: table("liveSession"),
+    productReview: table("productReview"),
+    productReviewVersion: table("productReviewVersion"),
   };
   return {
     ...tables,
@@ -146,6 +148,8 @@ describe("daily maintenance", () => {
       "enrollmentGrant.updateMany",
       "order.updateMany",
       "outboxEmail.deleteMany",
+      "productReview.deleteMany",
+      "productReviewVersion.deleteMany",
     ]);
   });
 

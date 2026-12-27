@@ -15,6 +15,7 @@ import { STARTED_RUN_STATUSES } from "@/lib/learning/project-runs";
 import { findWaitingInvitations } from "@/lib/enterprise/waiting-invitations";
 import { titleForEmail } from "@/lib/names";
 import { createRunReporter } from "@/lib/observability/throttled-capture";
+import { reviewRequests } from "@/lib/reviews/daily";
 
 /**
  * Reminder emails. To add one, write a function like the ones below, list it in `REMINDERS`, and give it its kind of
@@ -241,6 +242,12 @@ const invitationWaiting =
     }));
   };
 
+/** One question a week after somebody finished a course or project: would they review it? */
+const reviewRequest: FindReminders = (now, only) => {
+  const { at, window } = mailDay(now);
+  return reviewRequests(istDay(at), window, only);
+};
+
 const REMINDERS: Record<ReminderKind, FindReminders> = {
   ...EVENT_EMAILS,
   "live-class": liveClass,
@@ -249,6 +256,7 @@ const REMINDERS: Record<ReminderKind, FindReminders> = {
   "project-past-due": projectDue("past"),
   "review-due": reviewDue,
   "chat-unread": unreadChatEmails,
+  "review-request": reviewRequest,
   "invitation-waiting": invitationWaiting("invitation-waiting", { from: 3, to: 9 }),
   "invitation-last-call": invitationWaiting("invitation-last-call", { from: 10, to: 13 }),
 };
