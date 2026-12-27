@@ -646,7 +646,9 @@ admin refunds page. It can be approved but not rejected, and reverses no sale, b
 
 The same happens to a payment for an order in which staff took something off sale before the money arrived
 (`offSaleItemWhere` in `src/lib/commerce/reservations.ts`), because an order at the provider cannot be cancelled. The
-whole order is returned, also what was still for sale in it. An order that was paid before the take-down keeps what it bought.
+whole order is returned, also what was still for sale in it. An order that was already
+fulfilled before the take-down keeps what it bought. A payment that the buyer made before the take-down, but that the
+provider reports to us only after it, is held for a refund too: we cannot tell the two moments apart.
 
 **Payouts, credit pools and licences.** Only an EARNINGS_PAYABLE account of an organisation or mentor is paid out ("What a
 seller can be paid", above). The bank reference is required and unique per account, so one transfer cannot be recorded twice.

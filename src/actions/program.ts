@@ -26,7 +26,7 @@ import {
 } from "@/lib/enterprise/fanout";
 import { lockAndCheckProgramFrozen, PROGRAM_FROZEN_MESSAGE } from "@/lib/enterprise/program-freeze";
 import { validateUnlockEdge } from "@/lib/enterprise/unlock";
-import { differs, noteChange } from "@/lib/moderation";
+import { differs, lockOrganization, noteChange } from "@/lib/moderation";
 import { ActionError, tenantActionClient } from "@/lib/safe-action";
 import {
   bulkEnrollSchema,
@@ -105,14 +105,15 @@ export const upsertProgram = orgAdminClient
     // Only a template this tenant owns is ever written — a platform-wide one is
     // shared, so co-branding falls back to the tenant's own PROGRAM template.
     if (parsedInput.coBrandPartnerName) {
-      const existing = await db.certificateTemplate.findFirst({
-        where:
-          templateId && ownsTemplate
-            ? { id: templateId, organizationId: ctx.tenant.id }
-            : { organizationId: ctx.tenant.id, kind: "PROGRAM" },
-      });
       const { coBrandPartnerName } = parsedInput;
+      const own =
+        templateId && ownsTemplate
+          ? { id: templateId, organizationId: ctx.tenant.id }
+          : { organizationId: ctx.tenant.id, kind: "PROGRAM" as const };
       const template = await db.$transaction(async (tx) => {
+        // Read under the lock: another save may have finished just before this one.
+        await lockOrganization(tx, ctx.tenant.id);
+        const existing = await tx.certificateTemplate.findFirst({ where: own });
         const saved = existing
           ? await tx.certificateTemplate.update({
               where: { id: existing.id, organizationId: ctx.tenant.id },

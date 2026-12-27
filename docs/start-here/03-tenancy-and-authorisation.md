@@ -299,7 +299,9 @@ transaction-mode pooler.
 - **The list is `ContentChange`**: what kind of change, first and last time, who. It holds no copy of the content. `noteChange` in
   `src/lib/moderation.ts` writes it in the transaction of the change, under the item's row lock. Marking a row as seen
   names the moment of the last change, so a newer one stays on the list. A course that waits for approval has a row too, and an
-  approval that does not name it is refused.
+  approval that does not name it is refused. The page keeps the revision that a review started with in its address (`since`),
+  also when staff open another lesson. After a change it says what is new, and only "I have looked again" or starting over
+  takes the newer revision.
 - **Taking off sale** is `takeOffline` in `src/actions/moderation.ts`, for staff only and with a reason. The item becomes a
   draft: it leaves every list at once, carts refuse it, and money for a checkout that was open is held for a refund. People
   who have it keep it, also when their subscription or licence is renewed. Only a new approval puts it back.

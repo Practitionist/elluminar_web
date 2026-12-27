@@ -55,3 +55,17 @@ export function searchTerm(q: string): string {
   const path = typed.split(/[?#]/)[0]!;
   return path.split("/").filter(Boolean).at(-1) ?? "";
 }
+
+/** The state of a course that staff review: its own words and settings, and the last change to its lessons or names. */
+export type Revision = { updatedAt: Date; changedAt: Date | null };
+
+/** For the page's address, so that opening another lesson keeps the revision the review started with. */
+export const revisionKey = ({ updatedAt, changedAt }: Revision) =>
+  `${updatedAt.getTime()}-${changedAt?.getTime() ?? 0}`;
+
+/** Null for anything that is not a revision, which starts the review anew. */
+export function parseRevision(key: unknown): Revision | null {
+  const [, updatedAt, changedAt] = (typeof key === "string" && /^(\d{1,15})-(\d{1,15})$/.exec(key)) || [];
+  if (!updatedAt || !changedAt) return null;
+  return { updatedAt: new Date(Number(updatedAt)), changedAt: changedAt === "0" ? null : new Date(Number(changedAt)) };
+}
