@@ -12,6 +12,7 @@ import {
   handInForFinal,
   payableBalance,
   scoreAll,
+  workShown,
   TEST_FEES,
 } from "./support/fixtures";
 import { actAs } from "./support/session";
@@ -32,6 +33,7 @@ const decide = async (projectRunId: string, decision: "PASS" | "FAIL") =>
     decision,
     summary: "Reviewed every milestone against the rubric.",
     scores: await scoreAll(projectRunId, 60),
+    stepSubmissionIds: await workShown(projectRunId),
   });
 
 const fees = () =>

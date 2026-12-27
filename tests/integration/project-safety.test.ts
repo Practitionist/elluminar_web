@@ -34,6 +34,7 @@ import {
   createUser,
   createVersion,
   scoreAll,
+  workShown,
   TEST_FEES,
   TEST_SETTINGS,
 } from "./support/fixtures";
@@ -93,14 +94,17 @@ const verdict = async (
   ctx: Run,
   decision: "PASS" | "FAIL",
   given?: Awaited<ReturnType<typeof scoreAll>>,
+  shown?: string[],
 ) => {
   const scores = given ?? (await scoreAll(ctx.projectRun.id, 70));
+  const stepSubmissionIds = shown ?? (await workShown(ctx.projectRun.id));
   actAs(ctx.mentor);
   return finalizeProjectRun({
     projectRunId: ctx.projectRun.id,
     decision,
     summary: "Reviewed every milestone against the rubric.",
     scores,
+    stepSubmissionIds,
   });
 };
 async function review(ctx: Run, decision: "APPROVED" | "CHANGES_REQUESTED") {
@@ -912,7 +916,7 @@ describe("steps and the final verdict", () => {
       const scores = await scoreAll(ctx.projectRun.id, 70);
       const submitting = submit(ctx);
       await new Promise((resolve) => setTimeout(resolve, 5));
-      const deciding = verdict(ctx, decision, scores);
+      const deciding = verdict(ctx, decision, scores, []);
       const [submitted, decided] = await Promise.all([submitting, deciding]);
       const run = await reload(ctx.projectRun.id);
       if (decided?.serverError) {

@@ -18,6 +18,7 @@ import {
   createUser,
   createVersion,
   scoreAll,
+  workShown,
   TEST_FEES,
   type TestUser,
 } from "./fixtures";
@@ -355,12 +356,14 @@ export async function giveFinalMarking(
   percent: number,
 ) {
   const scores = await scoreAll(runId, percent);
+  const stepSubmissionIds = await workShown(runId);
   await does(mentor.user, "give the final marking", () =>
     finalizeProjectRun({
       projectRunId: runId,
       decision,
       summary: "Marked the handed-in work against every criterion of the guide.",
       scores,
+      stepSubmissionIds,
     }),
   );
 }

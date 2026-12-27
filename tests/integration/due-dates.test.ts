@@ -29,6 +29,7 @@ import {
   handInForFinal,
   passTwoFactor,
   scoreAll,
+  workShown,
   withoutGuards,
 } from "./support/fixtures";
 import { actAs } from "./support/session";
@@ -115,12 +116,14 @@ async function review(ctx: Run, decision: "APPROVED" | "CHANGES_REQUESTED", ment
 }
 const fail = async (ctx: Run) => {
   const scores = await scoreAll(ctx.id, 30);
+  const stepSubmissionIds = await workShown(ctx.id);
   actAs(ctx.mentor);
   return finalizeProjectRun({
     projectRunId: ctx.id,
     decision: "FAIL",
     summary: "Marked every step against the guide.",
     scores,
+    stepSubmissionIds,
   });
 };
 async function replace(ctx: Run, kickoffAt?: Date) {

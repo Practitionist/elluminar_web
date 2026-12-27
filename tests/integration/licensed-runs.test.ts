@@ -14,6 +14,7 @@ import {
   createTenant,
   createUser,
   scoreAll,
+  workShown,
 } from "./support/fixtures";
 import { actAs } from "./support/session";
 
@@ -173,6 +174,7 @@ describe("a licence seat or licence ends", () => {
       decision: "PASS",
       summary: "Solid work across every milestone.",
       scores: await scoreAll(ctx.run.id, 90),
+      stepSubmissionIds: await workShown(ctx.run.id),
     });
     expect(verdict?.serverError).toBeTruthy();
     expect(await statusOf(ctx.run.id)).toBe("WITHDRAWN");

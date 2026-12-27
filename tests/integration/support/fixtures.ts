@@ -390,6 +390,17 @@ export async function scoreAll(projectRunId: string, percent: number) {
   return criteria.map((c) => ({ rubricCriterionId: c.id, scoreBps: percent * 100 }));
 }
 
+/** The latest hand-in of every step: what a mentor has on the page when giving the final marking. */
+export async function workShown(projectRunId: string) {
+  const latest = await db.stepSubmission.findMany({
+    where: { projectRunId },
+    orderBy: { attemptNo: "desc" },
+    distinct: ["projectStepId"],
+    select: { id: true },
+  });
+  return latest.map((s) => s.id);
+}
+
 /** The work of a run's only step, handed in for the final marking without a review of its own. */
 export function handInForFinal(ctx: {
   projectRun: { id: string };

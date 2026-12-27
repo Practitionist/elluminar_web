@@ -10,7 +10,7 @@ import { REFUND_REVOKE_REASON } from "@/lib/credentials/revoke";
 import { db } from "@/lib/db";
 
 import { databaseMessage } from "./support/database-error";
-import { boughtProject, createUser, createVersion, handInForFinal, scoreAll } from "./support/fixtures";
+import { boughtProject, createUser, createVersion, handInForFinal, scoreAll, workShown } from "./support/fixtures";
 import { actAs } from "./support/session";
 
 /** The final marking, the public page of its credential, and the one appeal of a FAIL. */
@@ -39,12 +39,14 @@ async function mark(
   opts: { by?: Parameters<typeof actAs>[0]; scores?: Scores } = {},
 ) {
   const scores = opts.scores ?? (await scoreAll(ctx.projectRun.id, 80));
+  const stepSubmissionIds = await workShown(ctx.projectRun.id);
   actAs(opts.by ?? ctx.mentor);
   return finalizeProjectRun({
     projectRunId: ctx.projectRun.id,
     decision,
     summary: PRIVATE_NOTE,
     scores,
+    stepSubmissionIds,
   });
 }
 const reload = (ctx: Ctx) =>

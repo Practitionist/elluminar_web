@@ -667,8 +667,8 @@ alone.
 **Final marking.** `finalizeProjectRun` locks the run first. A PASS needs the latest hand-in of every
 step a mentor reviews to be approved, or handed in for the final marking, and no review waiting; a FAIL
 cancels the reviews still waiting. A verdict that staff allowed after a FAIL supersedes it. Every criterion
-needs a score, and the server computes the overall result. A
-submission, a replacement or a refund request arriving at the same moment either came first and counts,
+needs a score, and the server computes the overall result. The form sends the hand-ins the mentor had on the
+page, and a marking made before the latest ones is refused. A submission, a replacement or a refund request arriving at the same moment either came first and counts,
 or waits for the lock and is refused.
 
 **Appeal of a FAIL.** A student can ask once, within 14 days (`appealBlocker`). Staff decide on the admin

@@ -32,6 +32,7 @@ import {
   createUser,
   createVersion,
   scoreAll,
+  workShown,
   TEST_FEES,
   TEST_SETTINGS,
   withoutGuards,
@@ -92,14 +93,21 @@ async function review(
   });
   expect(result?.serverError).toBeUndefined();
 }
-const verdict = async (ctx: Bought, decision: "PASS" | "FAIL", mentor = ctx.mentor) => {
+const verdict = async (
+  ctx: Bought,
+  decision: "PASS" | "FAIL",
+  mentor = ctx.mentor,
+  shown?: string[],
+) => {
   const scores = await scoreAll(ctx.projectRun.id, 55);
+  const stepSubmissionIds = shown ?? (await workShown(ctx.projectRun.id));
   actAs(mentor);
   return finalizeProjectRun({
     projectRunId: ctx.projectRun.id,
     decision,
     summary: "Marked every step against the guide.",
     scores,
+    stepSubmissionIds,
   });
 };
 const grant = (ctx: Bought, extraReviews: number) => {
@@ -132,6 +140,27 @@ describe("the reviews a project includes", () => {
     expect((await verdict(ctx, "PASS"))?.serverError).toBeUndefined();
     expect((await reload(ctx)).status).toBe("PASSED");
     expect(await reviewsOf(ctx)).toBe(2);
+    expect(await feesPaid()).toBe(2);
+  });
+
+  it("the final marking is refused when it was made on work that was replaced since", async () => {
+    const ctx = await running();
+    await submit(ctx);
+    await review(ctx, "CHANGES_REQUESTED");
+    await submit(ctx, ctx.projectStep.id, "The first fix.");
+    const shown = await workShown(ctx.projectRun.id);
+    // It opens no review, so nothing else tells the mentor.
+    expect((await submit(ctx, ctx.projectStep.id, "Something else."))?.data?.inReview).toBe(false);
+
+    for (const decision of ["PASS", "FAIL"] as const) {
+      const stale = await verdict(ctx, decision, ctx.mentor, shown);
+      expect(stale?.serverError).toContain("new work after you opened this page: M1");
+    }
+    expect((await reload(ctx)).status).toBe("IN_PROGRESS");
+    expect(await feesPaid()).toBe(1);
+    expect(await db.credential.count()).toBe(0);
+
+    expect((await verdict(ctx, "PASS"))?.serverError).toBeUndefined();
     expect(await feesPaid()).toBe(2);
   });
 
