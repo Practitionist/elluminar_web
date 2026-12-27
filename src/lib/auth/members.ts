@@ -13,6 +13,7 @@ import {
   invitationQuotaAllows,
   INVITATIONS_PER_DAY,
 } from "@/lib/auth/organizations";
+import { chatsChanged } from "@/lib/chat/sync";
 import { db } from "@/lib/db";
 import { recordDepartures } from "@/lib/enterprise/departures";
 import { closeInvitationsOf } from "@/lib/enterprise/person-invitations";
@@ -109,6 +110,7 @@ export async function removeMember(input: {
       ],
     });
   });
+  chatsChanged({ all: true });
 }
 
 export async function changeMemberRole(input: {
@@ -146,6 +148,7 @@ export async function changeMemberRole(input: {
       changes: [{ field: "role", before: member.role, after: role }],
     });
   });
+  chatsChanged({ all: true });
 }
 
 export async function cancelInvitation(input: {

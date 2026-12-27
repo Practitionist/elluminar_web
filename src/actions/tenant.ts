@@ -17,6 +17,7 @@ import {
 import { writeAudit } from "@/lib/audit";
 import { isPlatformAdmin } from "@/lib/auth/roles";
 import { accountStatusFor } from "@/lib/auth/tenant-access";
+import { chatsChanged } from "@/lib/chat/sync";
 import { db } from "@/lib/db";
 import { lockLicenses } from "@/lib/enterprise/fanout";
 import { activateLicenseIfPaid } from "@/lib/enterprise/license-funding";
@@ -267,6 +268,7 @@ export const reviewTenant = adminActionClient
       });
       return approved && side === "buy" ? await startPaidContracts(tx, tenant.id, ctx.session.user.id) : [];
     });
+    chatsChanged({ all: true });
     for (const licenseId of started) {
       await activateSeatsOnLicense(licenseId).catch((err: unknown) =>
         console.error("[tenant] seat activation", err),

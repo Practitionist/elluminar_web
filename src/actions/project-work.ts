@@ -4,6 +4,7 @@ import * as Sentry from "@sentry/nextjs";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
+import { chatsChanged } from "@/lib/chat/sync";
 import { db } from "@/lib/db";
 import { Prisma } from "@/generated/prisma/client";
 import type { ProjectRunStatus } from "@/generated/prisma/enums";
@@ -746,6 +747,7 @@ export const finalizeProjectRun = authActionClient
       throw err;
     }
 
+    chatsChanged({ projectRunId: projectRun.id });
     if (parsedInput.decision === "PASS") {
       // The verdict is committed, so a failure here must not read as one to the mentor. The daily job
       // issues what is missing (`issueMissingProjectCredentials`).

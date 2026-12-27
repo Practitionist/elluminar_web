@@ -9,6 +9,7 @@ import { isPublicItem } from "@/lib/catalog-visibility";
 import { amountInputToMinor } from "@/lib/commerce/amounts";
 import { saveListPrice } from "@/lib/commerce/list-price";
 import { lockNameable, NAMING_ROLES, notifyNamed } from "@/lib/content-names";
+import { chatsChanged } from "@/lib/chat/sync";
 import { db } from "@/lib/db";
 import { lessonBodyForType, videoAssetIdForLessonType } from "@/lib/learning/lesson-fields";
 import { findEmptyQuizLesson } from "@/lib/learning/quiz";
@@ -173,6 +174,7 @@ export const setCourseInstructors = studioActionClient(NAMING_ROLES)
           isPublicItem({ visibility: course.visibility, organization: ctx.tenant }),
       });
     });
+    chatsChanged({ courseId });
     revalidatePath(`/studio/${ctx.tenant.slug}/courses/${courseId}`);
     return { ok: true };
   });
@@ -480,6 +482,7 @@ export const upsertCohort = editorClient
       });
       cohortId = cohort.id;
     }
+    chatsChanged({ cohortId });
     if (parsedInput.seatPriceRupees != null) {
       await saveListPrice(
         { cohortId },

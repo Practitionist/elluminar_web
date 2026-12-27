@@ -4,7 +4,7 @@ import { db } from "@/lib/db";
 import { isForeignKeyViolation } from "@/lib/prisma-error";
 
 /**
- * Relations that do not hold an account back: sign-in data, notifications, unsent email and carts go with it, and
+ * Relations that do not hold an account back: sign-in data, notifications, unsent email, chat blocks and carts go with it, and
  * a complaint stays without the link to it. Every other relation
  * of `User` holds something that must be kept, and is counted below.
  * `tests/unit/remove-unconfirmed.test.ts` reads the schema and fails when one is in neither list.
@@ -17,6 +17,8 @@ export const DISPOSABLE_RELATIONS = [
   "outboxEmails",
   "complaints",
   "carts",
+  "chatBlocksMade",
+  "chatBlocks",
 ];
 
 export const KEPT_LISTS = {
@@ -66,9 +68,13 @@ export const KEPT_LISTS = {
   credentials: true,
   discussionThreads: true,
   discussionPosts: true,
+  chatMemberships: true,
+  chatMessages: true,
+  chatReports: true,
+  chatReportsClosed: true,
 } as const;
 
-export const KEPT_SINGLES = ["mentorProfile", "portfolioProfile"] as const;
+export const KEPT_SINGLES = ["mentorProfile", "portfolioProfile", "chatAccount"] as const;
 
 /**
  * Deletes an account that never confirmed being 18 or older, if it owns nothing that must be kept.
@@ -88,6 +94,7 @@ export async function removeUnconfirmedAccount(userId: string): Promise<boolean>
           email: true,
           mentorProfile: { select: { id: true } },
           portfolioProfile: { select: { id: true } },
+          chatAccount: { select: { userId: true } },
           _count: { select: KEPT_LISTS },
         },
       });

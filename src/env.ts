@@ -39,6 +39,12 @@ export const env = createEnv({
     FERMION_API_BASE_URL: z.url().optional(),
     FERMION_WEBHOOK_SECRET: z.string().optional(),
 
+    // Chat (Stream, chat only). Without both keys there is no chat anywhere (src/lib/chat).
+    STREAM_API_KEY: z.string().optional(),
+    STREAM_API_SECRET: z.string().optional(),
+    // How many people a month the plan allows; staff are warned at 70 percent. Unset: 1000.
+    STREAM_MONTHLY_USER_LIMIT: z.coerce.number().int().positive().optional(),
+
     // Email (Resend)
     RESEND_API_KEY: z.string().optional(),
     EMAIL_FROM: z.string().default("elluminar <onboarding@resend.dev>"),
@@ -83,6 +89,9 @@ export const env = createEnv({
     FERMION_API_KEY: process.env.FERMION_API_KEY,
     FERMION_API_BASE_URL: process.env.FERMION_API_BASE_URL,
     FERMION_WEBHOOK_SECRET: process.env.FERMION_WEBHOOK_SECRET,
+    STREAM_API_KEY: process.env.STREAM_API_KEY,
+    STREAM_API_SECRET: process.env.STREAM_API_SECRET,
+    STREAM_MONTHLY_USER_LIMIT: process.env.STREAM_MONTHLY_USER_LIMIT,
     RESEND_API_KEY: process.env.RESEND_API_KEY,
     EMAIL_FROM: process.env.EMAIL_FROM,
     EMAIL_DELIVERY_MODE: process.env.EMAIL_DELIVERY_MODE,
