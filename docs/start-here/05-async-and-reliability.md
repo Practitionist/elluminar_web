@@ -196,12 +196,16 @@ next 08:00, or the end of the quiet hours if 08:00 is in them. It goes alone if 
 became due in the half hour after a summary, because an email lives 24 hours.
 
 1. At that moment `startSummary` asks about each waiting email once more. One that is no longer wanted goes back to waiting,
-   one whose notice in the app was read (`noticeKey`) is closed. With none left there is no summary.
+   one whose notice in the app was read (`noticeKey`), after what it is about, is closed. With none left there is no summary.
 2. The summary is an outbox row of its own. Its key holds the person and the day, so two runs make one. The emails in it point
-   to it (`summaryId`) and are sent with it. It counts as one email in the shares, and they count as none.
+   to it (`summaryId`) and are sent with it, all of them or there is no summary. It counts as one email in the shares, and they count as none.
 3. Its words are stored with the first attempt and never change, so a retry is recognised by Resend.
-4. If the day has no place for it, or it could not be sent while its first line was of use, the lines go by themselves. A result
-   or refund then still has its own share.
+4. If the day has no place for it, the lines go by themselves. A result or refund then still has its own share.
+5. After a failure it matters whether the provider **refused** it (`EmailRefusedError`) or the outcome is **unknown**, as after a timeout or
+   when the run died (`inDoubt`). A refused one did not arrive: if the person stops something meanwhile, or its first line
+   loses its use, the lines still wanted go by themselves. One that may have arrived is only ever tried again as it is, because its
+   lines have other keys and would come twice. If the person stops something then, nothing more is sent, and its lines are lost
+   with it; what they are about is on the site. A ban stops it too, except while a refund is in it.
 
 Reminders of an invitation are never in it, because their links are made when they are sent. The link to stop, in the
 summary, ends the summary and leads to all choices.

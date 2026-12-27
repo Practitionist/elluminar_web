@@ -1,7 +1,8 @@
 -- When a person wants no messages, and one email a day for what can wait (issue #54, part 2).
 
 -- AlterTable
-ALTER TABLE "outbox_emails" ADD COLUMN     "notice_key" TEXT,
+ALTER TABLE "outbox_emails" ADD COLUMN     "in_doubt" BOOLEAN NOT NULL DEFAULT false,
+ADD COLUMN     "notice_key" TEXT,
 ADD COLUMN     "summary_at" TIMESTAMPTZ(3),
 ADD COLUMN     "summary_id" UUID;
 
