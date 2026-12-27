@@ -5,24 +5,22 @@ import { getPlatformSettings } from "@/lib/commerce/pricing";
 import { db } from "@/lib/db";
 import { notifyStaffDaily } from "@/lib/observability/staff-notice";
 import { createRunReporter } from "@/lib/observability/throttled-capture";
+import { timeIsUp, type Until } from "@/lib/timed-steps";
 import { getVideoHost } from "@/lib/video";
 import { finishRemovals, removeVideoIfUnused, syncVideo } from "@/lib/video/assets";
 import { UPLOAD_LIFETIME_MS } from "@/lib/video/limits";
 
 const MINUTE = 60_000;
 const BATCH = 20;
-/** The sweep has 300 seconds for all its steps. */
-const SWEEP_BUDGET_MS = 30_000;
 const DAILY_BATCH = 100;
 
 /**
  * Asks the host about videos that should have moved on by now, the one asked about longest ago first. It finds what a
  * lost webhook would have said, and works without webhooks.
  */
-export async function sweepVideos(now = new Date()) {
+export async function sweepVideos(now = new Date(), until: Until = Infinity) {
   const result = { videosAsked: 0, videosReady: 0, videosFailedToAsk: 0 };
   if (!getVideoHost()) return result;
-  const startedAt = Date.now();
   const rows = await db.videoAsset.findMany({
     where: {
       provider: { not: "EXTERNAL" },
@@ -36,7 +34,7 @@ export async function sweepVideos(now = new Date()) {
   });
   const failures = createRunReporter("video");
   for (const row of rows) {
-    if (Date.now() - startedAt > SWEEP_BUDGET_MS) break;
+    if (timeIsUp(until)) break;
     // Written before asking, so one that always fails goes to the end of the line.
     const claimed = await db.videoAsset.updateMany({
       where: { id: row.id, updatedAt: row.updatedAt },
@@ -59,7 +57,7 @@ export async function sweepVideos(now = new Date()) {
  * Once a day: finishes removals the host refused before, gives up uploads that are not finished after a day, and removes
  * videos that nothing uses. A finished video that a lesson or class has is never touched.
  */
-export async function clearUnusedVideos(now = new Date()) {
+export async function clearUnusedVideos(now = new Date(), until: Until = Infinity) {
   const result = { videosRemoved: 0, videoRemovalsFailed: 0 };
   if (!getVideoHost()) return result;
   const dayAgo = new Date(now.getTime() - UPLOAD_LIFETIME_MS);
@@ -77,6 +75,7 @@ export async function clearUnusedVideos(now = new Date()) {
     take: DAILY_BATCH,
     select: { id: true },
   })) {
+    if (timeIsUp(until)) break;
     try {
       // It may have arrived without anybody hearing of it.
       await syncVideo(id, now);
@@ -95,7 +94,7 @@ export async function clearUnusedVideos(now = new Date()) {
     take: DAILY_BATCH,
     select: { id: true },
   });
-  const finished = await finishRemovals(requested.map((r) => r.id));
+  const finished = await finishRemovals(requested.map((r) => r.id), until);
   result.videosRemoved += finished.removed;
   result.videoRemovalsFailed += finished.failed;
 
@@ -112,6 +111,7 @@ export async function clearUnusedVideos(now = new Date()) {
     take: DAILY_BATCH,
     select: { id: true },
   })) {
+    if (timeIsUp(until)) break;
     if (await removeVideoIfUnused(id)) result.videosRemoved += 1;
   }
 

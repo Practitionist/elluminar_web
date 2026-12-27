@@ -7,9 +7,9 @@ import { db } from "@/lib/db";
 import { HOLDING_REFUND_WHERE } from "@/lib/learning/project-runs";
 import { parseRazorpayEvent } from "@/lib/payments/razorpay-event-schema";
 import { keptSince } from "@/lib/retention";
+import { timeIsUp, type Until } from "@/lib/timed-steps";
 
 const BATCH = 200;
-const RUN_BUDGET_MS = 60_000;
 
 /** The provider's own ids of what a message is about. A body that cannot be read names nothing. */
 function refsOf(rawBody: string): string[] {
@@ -71,11 +71,10 @@ async function openRefs(refs: string[]): Promise<Set<string>> {
  * row stays, so a message that comes again is still known. One that failed keeps its text until it has been handled,
  * because it can only be repeated from that text. Safe to repeat, and to stop halfway.
  */
-export async function emptyOldPaymentMessages(now = new Date()) {
-  const startedAt = Date.now();
+export async function emptyOldPaymentMessages(now = new Date(), until: Until = Infinity) {
   const result = { paymentMessagesEmptied: 0, paymentMessagesHeld: 0 };
   let lastId: string | undefined;
-  while (Date.now() - startedAt < RUN_BUDGET_MS) {
+  while (!timeIsUp(until)) {
     const batch = await db.webhookEvent.findMany({
       where: {
         provider: "RAZORPAY",

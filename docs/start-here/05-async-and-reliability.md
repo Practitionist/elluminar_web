@@ -21,11 +21,11 @@ after it. Decision:
 | Chat events | Stream webhook, then the sweeper for a failed one | `src/app/api/webhooks/stream/route.ts`, `src/lib/chat/events.ts` |
 | Who is in each chat | `after()` in the action that changes access, then the sweeper for all chats | `src/lib/chat/sync.ts`; see [Chat](08-chat.md) |
 | Daily maintenance | Vercel Schedule calling `/api/cron/maintenance` with a bearer secret | `vercel.ts`, `src/app/api/cron/maintenance/route.ts` |
-| Money-path sweeper, every 15 minutes on Hobby, 10 on Pro | Vercel Schedule calling `/api/cron/sweep` with the same secret | `vercel.ts`, `src/app/api/cron/sweep/route.ts` |
+| Money-path sweeper, every 15 minutes on Hobby, 10 on Pro | Vercel Schedule calling `/api/cron/sweep` with the same secret | `vercel.ts`, `src/lib/sweep.ts` |
 | Report export | `after()` in the action, with the daily job as backstop | `src/actions/reports.ts` |
 | Email | Inline, awaited, after the transaction commits; one choke point, `sendEmail` | `src/lib/email/` |
 | Email and browser message about a class or call that changed and is near | `after()` in the action, from the same two queues; the sweeper takes over what fails | `src/lib/class-changes.ts`, `sendChangeNow` in `src/lib/reminders.ts` |
-| Reminder email | The last step of the sweeper, from the `OutboxEmail` table | `src/lib/reminders.ts`, `src/lib/email/outbox.ts` |
+| Reminder email | The first step of the sweeper, from the `OutboxEmail` table | `src/lib/reminders.ts`, `src/lib/email/outbox.ts` |
 | Messages in the browser | Queued with the notice; sent by the sweeper from the `BrowserMessage` table | `src/lib/browser-messages/` |
 | Notices in the app | Inline, with the event, through one function, `notify` | `src/lib/notices/` |
 
@@ -58,8 +58,11 @@ answer costs a redelivery, which the idempotent handler absorbs.
 
 ## The sweeper
 
-`/api/cron/sweep` is the second net under the webhook. Each step is idempotent and bounded, and
-one step failing does not skip the others:
+`/api/cron/sweep` runs the steps in `src/lib/sweep.ts`. It sends what is due, and is the second net under the webhook. Each step
+is idempotent and has time of its own ("The time of a run" below), and one step failing does not skip the others.
+
+**Reminder email** (`sweepReminders`, see "Reminder email") and **messages in the browser** (`sweepBrowserMessages`) come first, because a
+class that is near can't wait for a slow payment provider. An email about something that a later step does goes out with the next run. Then:
 
 1. **Webhook events** that failed, or were left in `PROCESSING` because the function died, are
    reprocessed (`retryFailedRazorpayEvents`). The sweeper claims an event by a compare-and-swap
@@ -88,13 +91,9 @@ one step failing does not skip the others:
    ten times in all. A run asks about at most 25 just-expired and 15 older orders, the one asked
    about longest ago first. `Payment.updatedAt` records the last check, so a late or missed run
    delays a check but does not lose it. An order paid later than that needs a manual check.
-5. **Reminder email** that is due is queued and sent (`sweepReminders`), see "Reminder email" below. It
-   comes after the money steps and stops after a minute, so a slow email provider never holds up the money steps.
-
-   **Messages in the browser** come next, for at most 30 seconds (`sweepBrowserMessages`).
-
+5. **Chats**: events that failed are handled, and who is in each chat is compared ([Chat](08-chat.md)).
 6. **Uploaded videos** that should be ready by now are asked about at the host (`sweepVideos` in
-   `src/lib/video/jobs.ts`), 20 per run for at most 30 seconds, the one asked about longest ago first. It is the net
+   `src/lib/video/jobs.ts`), 20 per run, the one asked about longest ago first. It is the net
    under the video webhook, and works without it.
 
 The sweep reports to the Sentry cron monitor `money-sweep`; a step that fails makes the check-in
@@ -137,6 +136,52 @@ that arrives later is still fulfilled, unless it would use a coupon again
 
 Both cron routes accept `GET` only, and compare the bearer secret in constant time,
 byte lengths first (`bearerMatches` in `src/lib/http-guards.ts`).
+
+## The time of a run
+
+A call of a function gets 300 seconds (`maxDuration` in both routes). Both timers run their steps with `runSteps`
+(`src/lib/timed-steps.ts`), which shares out 280 of them; the rest is for the start and the answer.
+
+- **Each step has seconds of its own**, which no other step can take. It is told until when it may begin something new (`until`), and
+  looks at that before each row. What it leaves is still due for the next run.
+- **What a step doesn't use goes to the next one.** So the numbers below are the least a step has, and mostly it has more.
+- **Then the run goes on without it.** The second number is how long the last thing may take, such as one call to the payment
+  provider. A step that still hasn't ended is reported and named in `failedSteps`. It may end beside the next one, which is safe,
+  because every step can run twice at once.
+- The answer names in `cutShort` the steps that stopped because their time was up.
+
+| The sweep, in this order | Begins new work for | Then for the last one |
+|---|---|---|
+| Reminder email | 45 s, half of it to queue | 10 s |
+| Messages in the browser | 15 s | 10 s |
+| Webhook events | 25 s | 10 s |
+| Refunds | 25 s | 10 s |
+| Disputes | 10 s | 5 s |
+| Refund requests of cancelled cohorts | 10 s; it stops after 100 and doesn't look at the clock | 5 s |
+| Unpaid orders | 30 s | 10 s |
+| Chats | 25 s | 10 s |
+| Uploaded videos | 15 s | 10 s |
+
+| The daily job | Begins new work for | Then for the last one |
+|---|---|---|
+| Steps of a few statements, 15 of them | 2 s each | 1 s |
+| Erasures | 20 s | 12 s |
+| Old notices, old report files, dispute deadlines, what waits for staff | 3 s each | 2 s |
+| Text of old payment messages, due dates | 8 s each | 4 s |
+| Unfinished uploads | 6 s | 4 s |
+| Chats | 8 s | 8 s |
+| Ended licences | 10 s | 5 s |
+| Mail about complaints | 6 s | 10 s |
+| Free trials that end, projects without a mentor | 4 s each | 2 s |
+| Quiz attempts that ran out, missing certificates, certificates given back | 5 s each | 3 s |
+| Stuck reports | 5 s | 5 s |
+| Old recordings | 3 s | 5 s |
+| Unused videos | 6 s | 8 s |
+| Minutes of video | 2 s | 8 s |
+| Subscription credits, last | 15 s | 5 s |
+
+A new step needs a row in `SWEEP_STEPS` or in `TIMES` (`src/lib/maintenance.ts`). `tests/unit/cron-routes.test.ts` fails when the
+limits together no longer fit, and holds that a payment provider that never answers stops nothing else.
 
 ## Error reporting budget
 

@@ -1,7 +1,5 @@
 import "server-only";
 
-import * as Sentry from "@sentry/nextjs";
-
 import { purgeAuditRequestContext } from "@/lib/audit";
 import { maintainChats } from "@/lib/chat/sync";
 import { remindAboutDisputes } from "@/lib/commerce/disputes";
@@ -31,6 +29,7 @@ import { runErasures } from "@/lib/privacy/erase";
 import { purgeReviews } from "@/lib/reviews/daily";
 import { tellStaffWhatWaits } from "@/lib/staff-work";
 import { clearUnfinishedUploads } from "@/lib/storage";
+import { runSteps, timeIsUp, type TimedStep, type Until } from "@/lib/timed-steps";
 import { clearUnusedVideos, remindAboutVideoMinutes } from "@/lib/video/jobs";
 
 /** Audit rows about a count rather than one row. */
@@ -38,11 +37,9 @@ const AGGREGATE_ENTITY_ID = "daily-maintenance";
 
 const DAY = 86_400_000;
 const CREDIT_BATCH = 200;
-/** Well inside the 300 seconds a function gets, so the run always reports its result. */
-const CREDIT_BUDGET_MS = 180_000;
 
 type Results = Record<string, number>;
-type Step = (now: Date) => Promise<Results>;
+type Step = (now: Date, until: Until) => Promise<Results>;
 
 async function auditCount(action: string, entityType: string, count: number) {
   if (count === 0) return;
@@ -59,11 +56,11 @@ async function auditCount(action: string, entityType: string, count: number) {
 
 /**
  * The daily jobs, cheapest first: one statement each, then the steps that work row by
- * row. A step that fails is reported and the others still run; all are safe to repeat.
+ * row. A step that fails is reported and the others still run; all are safe to repeat. How long each may take: `TIMES`.
  *
  * An access grant with an end date needs no step: readers compare the date.
  */
-const STEPS: Record<string, Step> = {
+const STEPS = {
   async staleCarts(now) {
     const { count } = await db.cart.updateMany({
       where: { status: "ACTIVE", updatedAt: { lt: new Date(now.getTime() - 30 * DAY) } },
@@ -123,33 +120,33 @@ const STEPS: Record<string, Step> = {
   },
 
   /** Accounts whose owners asked for erasure, once the waiting time is over and nothing is in the way. */
-  async erasures(now) {
-    return runErasures(now);
+  async erasures(now, until) {
+    return runErasures(now, until);
   },
 
   /** Notices in the app that are a year old. */
-  async oldNotices(now) {
-    return { noticesPurged: await purgeNotices(now) };
+  async oldNotices(now, until) {
+    return { noticesPurged: await purgeNotices(now, until) };
   },
 
   /** The text of messages from the payment provider, which holds buyers' names, emails and phone numbers. */
-  async oldPaymentMessages(now) {
-    return emptyOldPaymentMessages(now);
+  async oldPaymentMessages(now, until) {
+    return emptyOldPaymentMessages(now, until);
   },
 
   /** Files of colleges' reports. Before the next step, which deletes them from storage. */
-  async oldReportFiles(now) {
-    return deleteOldReportFiles(now);
+  async oldReportFiles(now, until) {
+    return deleteOldReportFiles(now, until);
   },
 
   /** Files whose upload was started and never finished, and files that nothing needs any more. */
-  async unfinishedUploads(now) {
-    return clearUnfinishedUploads(now);
+  async unfinishedUploads(now, until) {
+    return clearUnfinishedUploads(now, until);
   },
 
   /** Chats past their time, people who were erased, and the chat service's limit of people per month. */
-  async chats(now) {
-    return maintainChats(now);
+  async chats(now, until) {
+    return maintainChats(now, until);
   },
 
   /** Webhooks the sweeper could not recover: surfaced, not retried. */
@@ -175,7 +172,7 @@ const STEPS: Record<string, Step> = {
 
   // One transaction per licence: it expires, and the access and unfinished project runs it paid for
   // end with it. One that fails stays ACTIVE and is picked up again tomorrow.
-  async endedLicenses(now) {
+  async endedLicenses(now, until) {
     const ended = await db.license.findMany({
       where: { status: "ACTIVE", endsAt: { lte: now } },
       orderBy: { endsAt: "asc" },
@@ -189,6 +186,7 @@ const STEPS: Record<string, Step> = {
       licensedRunsWithdrawn: 0,
     };
     for (const { id } of ended) {
+      if (timeIsUp(until)) break;
       try {
         const outcome = await db.$transaction(
           async (tx) => {
@@ -216,13 +214,13 @@ const STEPS: Record<string, Step> = {
   },
 
   /** Disputes whose reply to the bank is due soon. */
-  async disputeDeadlines(now) {
-    return remindAboutDisputes(now);
+  async disputeDeadlines(now, until) {
+    return remindAboutDisputes(now, until);
   },
 
   /** Mail about complaints that could not go out. */
-  async complaints(now) {
-    return followUpComplaints(now);
+  async complaints(now, until) {
+    return followUpComplaints(now, until);
   },
 
   /** Yearly sales against the turnover at which GST registration is due. */
@@ -236,13 +234,13 @@ const STEPS: Record<string, Step> = {
   },
 
   /** Free trials that end within a week: their students and the college are told. */
-  async trialsEnding(now) {
-    return remindAboutTrialEnds(now);
+  async trialsEnding(now, until) {
+    return remindAboutTrialEnds(now, until);
   },
 
   /** Projects in progress without a mentor: staff are reminded, and the refund option is announced. */
-  async mentorVacancies(now) {
-    return remindAboutVacancies(now);
+  async mentorVacancies(now, until) {
+    return remindAboutVacancies(now, until);
   },
 
   /** Kickoffs in the next days that nobody could join: staff are reminded. */
@@ -251,8 +249,8 @@ const STEPS: Record<string, Step> = {
   },
 
   /** Projects and reviews that are due soon or late: the student and the mentor are told. */
-  async dueDates(now) {
-    return remindAboutDueDates(now);
+  async dueDates(now, until) {
+    return remindAboutDueDates(now, undefined, until);
   },
 
   /** Everything that waits for a person: one notice to staff, and an email later to those who have not read it. */
@@ -261,23 +259,23 @@ const STEPS: Record<string, Step> = {
   },
 
   /** Timed quiz attempts that ran out and were never opened again: graded on what was saved. */
-  async expiredQuizAttempts(now) {
-    return finalizeExpiredQuizAttempts({}, now);
+  async expiredQuizAttempts(now, until) {
+    return finalizeExpiredQuizAttempts({}, now, until);
   },
 
   /** Projects that passed but whose credential could not be issued at the time. */
-  async missingCredentials(now) {
-    return issueMissingProjectCredentials(now);
+  async missingCredentials(now, until) {
+    return issueMissingProjectCredentials(now, until);
   },
 
   /** Certificates lost to a refund, of learners who enrolled again, that could not be given back at the time. */
-  async refundedCertificates(now) {
-    return restoreCourseCredentials(now);
+  async refundedCertificates(now, until) {
+    return restoreCourseCredentials(now, until);
   },
 
   // Exports whose `after()` was cut short. Staleness is judged by last activity, so a
   // running report is not re-entered; the claim in `generateReport` is the second guard.
-  async stuckReports(now) {
+  async stuckReports(now, until) {
     const stuck = await db.reportExport.findMany({
       where: {
         status: { in: ["QUEUED", "RUNNING"] },
@@ -288,7 +286,10 @@ const STEPS: Record<string, Step> = {
       select: { id: true },
     });
     const failures = createRunReporter("maintenance");
+    let reportsRetried = 0;
     for (const { id } of stuck) {
+      if (timeIsUp(until)) break;
+      reportsRetried += 1;
       try {
         await generateReport(id);
       } catch (err) {
@@ -296,17 +297,17 @@ const STEPS: Record<string, Step> = {
       }
     }
     failures.flush();
-    return { reportsRetried: stuck.length };
+    return { reportsRetried };
   },
 
   /** Recordings of classes that were kept long enough. */
-  async oldRecordings(now) {
-    return clearOldRecordings(now);
+  async oldRecordings(now, until) {
+    return clearOldRecordings(now, until);
   },
 
   /** Uploads of videos that were never finished, and videos that nothing uses. */
-  async unusedVideos(now) {
-    return clearUnusedVideos(now);
+  async unusedVideos(now, until) {
+    return clearUnusedVideos(now, until);
   },
 
   /** Minutes of video watched this month against the number in the settings. */
@@ -316,8 +317,7 @@ const STEPS: Record<string, Step> = {
 
   // Backstop for the grant made when a charge arrives. Last, because it is the only
   // step whose length grows with the number of subscribers.
-  async periodCredits() {
-    const startedAt = Date.now();
+  async periodCredits(_now, until) {
     const failures = createRunReporter("maintenance");
     let refreshed = 0;
     let failed = 0;
@@ -334,6 +334,7 @@ const STEPS: Record<string, Step> = {
         select: { id: true },
       });
       for (const { id } of batch) {
+        if (timeIsUp(until)) break;
         lastId = id;
         try {
           await grantPeriodCredits(id);
@@ -343,30 +344,76 @@ const STEPS: Record<string, Step> = {
           failures.add("credit-grant-failed", err, { subscriptionId: id });
         }
       }
-      if (batch.length < CREDIT_BATCH) break;
-      if (Date.now() - startedAt > CREDIT_BUDGET_MS) {
+      if (timeIsUp(until)) {
         failures.add("credit-grants-cut-short", new Error("credit refresh ran out of time"), {
           lastId,
         });
         break;
       }
+      if (batch.length < CREDIT_BATCH) break;
     }
     failures.flush();
     return { creditsRefreshed: refreshed, creditsFailed: failed };
   },
+} satisfies Record<string, Step>;
+
+/** One statement, or a few of a fixed number. */
+const QUICK = [2, 1] as const;
+
+/**
+ * For how many seconds each step can begin something new, and how long the last thing may then take. Together they fit into the
+ * run (`src/lib/timed-steps.ts`); what a step leaves over goes to the next, so on an ordinary day the last one has most of it.
+ */
+const TIMES: Record<keyof typeof STEPS, readonly [begins: number, ends: number]> = {
+  staleCarts: QUICK,
+  pendingOrders: QUICK,
+  lapsedSubscriptions: QUICK,
+  auditContexts: QUICK,
+  outboxEmails: QUICK,
+  browserMessages: QUICK,
+  closedComplaints: QUICK,
+  oldReviews: QUICK,
+  interests: QUICK,
+  portfolioAddresses: QUICK,
+  erasures: [20, 12],
+  oldNotices: [3, 2],
+  oldPaymentMessages: [8, 4],
+  oldReportFiles: [3, 2],
+  unfinishedUploads: [6, 4],
+  chats: [8, 8],
+  failingWebhooks: QUICK,
+  licenseRenewals: QUICK,
+  endedLicenses: [10, 5],
+  disputeDeadlines: [3, 2],
+  complaints: [6, 10],
+  gstLimit: QUICK,
+  contractPayments: QUICK,
+  trialsEnding: [4, 2],
+  mentorVacancies: [4, 2],
+  kickoffLinks: QUICK,
+  dueDates: [8, 4],
+  staffWork: [3, 2],
+  expiredQuizAttempts: [5, 3],
+  missingCredentials: [5, 3],
+  refundedCertificates: [5, 3],
+  stuckReports: [5, 5],
+  oldRecordings: [3, 5],
+  unusedVideos: [6, 8],
+  videoMinutes: [2, 8],
+  periodCredits: [15, 5],
 };
 
-/** Runs every step. `failedSteps` names those that threw. */
+export const dailySteps = (now: Date): Record<string, TimedStep> =>
+  Object.fromEntries(
+    (Object.keys(STEPS) as Array<keyof typeof STEPS>).map((name) => {
+      const [begins, ends] = TIMES[name];
+      const step: Step = STEPS[name];
+      return [name, { begins, ends, run: (until) => step(now, until) }];
+    }),
+  );
+
+/** Runs every step. `failedSteps` names those that threw or did not end in their time, `cutShort` those that left something. */
 export async function runDailyMaintenance(now = new Date()) {
-  const results: Results = {};
-  const failedSteps: string[] = [];
-  for (const [name, step] of Object.entries(STEPS)) {
-    try {
-      Object.assign(results, await step(now));
-    } catch (err) {
-      failedSteps.push(name);
-      Sentry.captureException(err, { tags: { cron: "daily-maintenance", step: name } });
-    }
-  }
-  return { results, failedSteps };
+  const { results, failedSteps, cutShort } = await runSteps(dailySteps(now), "daily-maintenance");
+  return { results: Object.assign({}, ...Object.values(results)) as Results, failedSteps, cutShort };
 }

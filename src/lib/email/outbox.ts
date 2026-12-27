@@ -19,6 +19,7 @@ import { stopLinks } from "@/lib/notices/stop-links";
 import { notifyStaffDaily } from "@/lib/observability/staff-notice";
 import { createRunReporter } from "@/lib/observability/throttled-capture";
 import { keptSince } from "@/lib/retention";
+import { timeIsUp, type Until } from "@/lib/timed-steps";
 
 /**
  * Email that waits for its time in `OutboxEmail` and is sent by the 15-minute sweep: reminders, and results and refunds,
@@ -83,7 +84,8 @@ const JUST_ASKED_MS = 60 * MINUTE;
 /** An email nobody should get now is asked about again, in case a moved class moves back. */
 const RECHECK_MS = 10 * MINUTE;
 
-const RUN_BUDGET_MS = 60_000;
+/** After an answer to somebody, where no timer says until when. */
+const AFTERWARDS_MS = 60_000;
 const SEND_TIMEOUT_MS = 10_000;
 /** So many failures in a row are the provider's, not one address's: the rest wait for the next run. */
 const STOP_AFTER_FAILURES = 3;
@@ -262,6 +264,7 @@ export async function sendDueEmails(
   now = new Date(),
   /** Only about this, instead of with the next run. `asked`: somebody waits for it, so quiet hours don't count. */
   only?: { kind: ReminderKind; aboutId: string; asked?: true },
+  until: Until = Date.now() + AFTERWARDS_MS,
 ) {
   const startedAt = Date.now();
   const clock = () => new Date(now.getTime() + Date.now() - startedAt);
@@ -269,7 +272,7 @@ export async function sendDueEmails(
 
   let failuresInARow = 0;
   const usedUp = new Set<string>();
-  while (Date.now() - startedAt < RUN_BUDGET_MS && failuresInARow < STOP_AFTER_FAILURES) {
+  while (!timeIsUp(until) && failuresInARow < STOP_AFTER_FAILURES) {
     const at = clock();
     const next = (notNow: readonly string[]) =>
       db.outboxEmail.findFirst({

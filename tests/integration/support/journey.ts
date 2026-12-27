@@ -70,7 +70,7 @@ function moveClockTo(at: Date) {
   vi.setSystemTime(at);
 }
 
-async function runJob(name: string, job: typeof sweepJob) {
+async function runJob(name: string, job: (request: NextRequest) => Promise<Response>) {
   const response = await job(
     new NextRequest(`http://localhost:3000/api/cron/${name}`, {
       headers: { authorization: `Bearer ${JOURNEY_CRON_SECRET}` },

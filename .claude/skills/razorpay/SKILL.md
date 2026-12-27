@@ -23,7 +23,7 @@ repository and are cited to Razorpay's pages; re-check a page before relying on 
 | Webhooks | Signature over the raw body with the webhook secret; processed inline | `src/app/api/webhooks/razorpay/route.ts`, `src/lib/commerce/razorpay-events.ts` |
 | Refunds | Plain HTTPS with `X-Refund-Idempotency`, not the SDK | `postRefund` in `src/lib/payments/razorpay.ts`; `src/lib/commerce/refunds.ts` |
 | Subscriptions | Plans created on first subscribe; subscription signature `payment_id|subscription_id` | `src/lib/payments/razorpay.ts`, `src/actions/subscribe.ts`, `src/lib/commerce/subscriptions.ts` |
-| Recovery | Sweeper and provider polling | `src/lib/commerce/reconcile.ts`, `retryFailedRazorpayEvents`, `sweepStuckRefunds`, `src/app/api/cron/sweep/route.ts` |
+| Recovery | Sweeper and provider polling | `src/lib/commerce/reconcile.ts`, `retryFailedRazorpayEvents`, `sweepStuckRefunds`, `src/lib/sweep.ts` |
 
 Not used: RazorpayX (payouts are recorded by hand, issue #57), Customers and saved cards,
 Razorpay Invoices (invoices are issued in-house by `nextInvoiceNumber` in

@@ -32,6 +32,7 @@ import {
 import { getPaymentProvider } from "@/lib/payments";
 import { cancelRazorpaySubscription, fetchRazorpaySubscription } from "@/lib/payments/razorpay";
 import type { RazorpayEventPayload } from "@/lib/payments/razorpay-event-schema";
+import { timeIsUp, type Until } from "@/lib/timed-steps";
 
 /**
  * Payment disputes (chargebacks). Razorpay's events move one row per dispute; while it holds
@@ -172,7 +173,7 @@ export async function recordDisputeEvent(
  * Sweeper: gives disputes their payment when it was recorded after them, and reverses the losses that
  * had to wait for a refund in flight, and cancels mandates that Razorpay has not confirmed. Each is one transaction, and one that fails does not stop the rest.
  */
-export async function sweepDisputes() {
+export async function sweepDisputes(until: Until = Infinity) {
   const mode = getPaymentProvider().mode();
   if (!mode) return { linked: 0, decided: 0, mandatesCancelled: 0 };
   const waiting = await db.paymentDispute.findMany({
@@ -186,6 +187,7 @@ export async function sweepDisputes() {
   const tally = { linked: 0, decided: 0, mandatesCancelled: 0 };
   const failures = createRunReporter("dispute-sweep");
   for (const dispute of waiting) {
+    if (timeIsUp(until)) break;
     try {
       const after = await db.$transaction(async (tx) => {
         const paymentId = await lockPayment(tx, {
@@ -210,6 +212,7 @@ export async function sweepDisputes() {
     take: 10,
   });
   for (const dispute of mandates) {
+    if (timeIsUp(until)) break;
     // Claimed before trying, so one that always fails is tried hourly and not on every sweep.
     const claimed = await db.paymentDispute.updateMany({
       where: { id: dispute.id, updatedAt: dispute.updatedAt },
@@ -223,7 +226,7 @@ export async function sweepDisputes() {
 }
 
 /** Daily: disputes that still need an answer, one reminder a day each until the date has passed by a day. */
-export async function remindAboutDisputes(now = new Date()) {
+export async function remindAboutDisputes(now = new Date(), until: Until = Infinity) {
   const due = await db.paymentDispute.findMany({
     where: {
       status: "OPEN",
@@ -236,6 +239,7 @@ export async function remindAboutDisputes(now = new Date()) {
   });
   let disputeRemindersSent = 0;
   for (const dispute of due) {
+    if (timeIsUp(until)) break;
     disputeRemindersSent += await notifyStaffDaily(
       `dispute-answer:${dispute.id}`,
       {

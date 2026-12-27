@@ -6,6 +6,7 @@ import { fulfillCapturedPayment, PaymentMismatchError } from "@/lib/commerce/ful
 import { db } from "@/lib/db";
 import { createRunReporter } from "@/lib/observability/throttled-capture";
 import { getPaymentProvider } from "@/lib/payments";
+import { timeIsUp, type Until } from "@/lib/timed-steps";
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -38,10 +39,8 @@ const GROUPS = [
   },
 ];
 
-/** Stops a slow provider from using up the function's time; the rest stay due. */
-const RUN_BUDGET_MS = 90_000;
-
-export async function reconcileUnpaidOrders(now = new Date()) {
+/** `until`: a slow provider does not use up the time of the run; the rest stay due. */
+export async function reconcileUnpaidOrders(now = new Date(), until: Until = Infinity) {
   const provider = getPaymentProvider();
   const mode = provider.mode();
   if (!provider.isConfigured() || !mode) return { checked: 0, recovered: 0 };
@@ -71,7 +70,6 @@ export async function reconcileUnpaidOrders(now = new Date()) {
     ),
   );
   const payments = groups.flat();
-  const startedAt = Date.now();
   let checked = 0;
 
   // One report per run, not one per order: a provider outage fails every order
@@ -79,7 +77,7 @@ export async function reconcileUnpaidOrders(now = new Date()) {
   const failures = createRunReporter("reconcile");
   const recoveredOrders: Array<string | null> = [];
   for (const payment of payments) {
-    if (Date.now() - startedAt > RUN_BUDGET_MS) break;
+    if (timeIsUp(until)) break;
     const providerOrderRef = payment.providerOrderRef!;
     try {
       // Recorded before asking, so an order that always errors still goes to the back of

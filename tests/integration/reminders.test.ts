@@ -11,6 +11,8 @@ import {
 } from "@/lib/email/outbox";
 import { formatIstDateTime } from "@/lib/ist";
 import { sweepReminders } from "@/lib/reminders";
+import { SWEEP_STEPS } from "@/lib/sweep";
+import { runSteps } from "@/lib/timed-steps";
 
 import { databaseMessage } from "./support/database-error";
 import {
@@ -116,6 +118,23 @@ describe("a live class reminder", () => {
     expect(message.why).toContain("enrolled in this class");
     expect(message.action).toMatchObject({ label: "Open your dashboard" });
     expect(message.action?.url).toMatch(/\/learn$/);
+  });
+
+  it("is sent when the run has time, and waits for the next run when it has none", async () => {
+    await upcomingClass(2);
+    // Long enough ago that neither half of the step's time is left.
+    expect(await sweepReminders(new Date(), Date.now() - MINUTE)).toMatchObject({ queued: 0, sent: 0 });
+    expect(await sweepReminders(new Date(), Date.now() + 45_000)).toMatchObject({ queued: 2, sent: 2 });
+  });
+
+  it("goes out in a run of the sweep whose payment provider answers nothing in time", async () => {
+    const { people } = await upcomingClass();
+    const asked: string[] = [];
+    const slow = { ...SWEEP_STEPS.refunds!, run: async () => { asked.push(...recipients()); throw new Error("timed out"); } };
+    const { failedSteps } = await runSteps({ ...SWEEP_STEPS, webhookEvents: slow, refunds: slow, unpaidOrders: slow }, "sweep");
+    expect(failedSteps).toEqual(["webhookEvents", "refunds", "unpaidOrders"]);
+    // Before the provider was asked for the first time.
+    expect(asked[0]).toBe(people[0]!.email);
   });
 
   it("is sent once by two sweeps at the same time", async () => {

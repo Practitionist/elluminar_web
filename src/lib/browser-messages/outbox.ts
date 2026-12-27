@@ -17,6 +17,7 @@ import { waitsUntil } from "@/lib/notices/quiet-hours";
 import { personFor } from "@/lib/notices/settings";
 import { createRunReporter } from "@/lib/observability/throttled-capture";
 import { keptSince } from "@/lib/retention";
+import { timeIsUp, type Until } from "@/lib/timed-steps";
 
 /**
  * Messages to browsers wait in `BrowserMessage` and are sent by the 15-minute sweep, like email in the outbox. `notify` queues one
@@ -34,7 +35,8 @@ const MINUTE = 60_000;
 const DAY = 1_440 * MINUTE;
 /** As in the outbox: the first wait is longer than a function can live. */
 export const BROWSER_RETRY_MINUTES = [10, 30, 120] as const;
-const RUN_BUDGET_MS = 30_000;
+/** After an answer to somebody, where no timer says until when. */
+const AFTERWARDS_MS = 30_000;
 /** So many in a row are a service's or ours, not one browser's: the rest wait for the next run. */
 const STOP_AFTER_FAILURES = 5;
 /** Any constant: it only has to be the same for every claim. */
@@ -123,6 +125,7 @@ export async function sendBrowserMessages(
   now = new Date(),
   /** Only what has this key, instead of with the next run. */
   only?: string,
+  until: Until = Date.now() + AFTERWARDS_MS,
 ) {
   const results = { browserMessagesSent: 0, browsersEnded: 0 };
   if (!browserMessagesConfigured()) return results;
@@ -134,7 +137,7 @@ export async function sendBrowserMessages(
   await closeOverdue(now, failures);
 
   let failuresInARow = 0;
-  while (Date.now() - startedAt < RUN_BUDGET_MS && failuresInARow < STOP_AFTER_FAILURES) {
+  while (!timeIsUp(until) && failuresInARow < STOP_AFTER_FAILURES) {
     const at = clock();
     const message = await db.browserMessage.findFirst({
       where: {

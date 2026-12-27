@@ -12,6 +12,7 @@ import { db } from "@/lib/db";
 import { notifyStaffDaily } from "@/lib/observability/staff-notice";
 import { createRunReporter } from "@/lib/observability/throttled-capture";
 import { keptSince } from "@/lib/retention";
+import { timeIsUp, type Until } from "@/lib/timed-steps";
 
 /**
  * Makes the provider's chats match `desiredChats`. Doors that take access away call `chatsChanged`; the sweep repeats
@@ -22,7 +23,8 @@ const MINUTE = 60_000;
 const DAY = 1_440 * MINUTE;
 /** Longer than one chat ever takes, so a run that died does not hold it for long. */
 const LEASE_MS = 2 * MINUTE;
-const SWEEP_BUDGET_MS = 60_000;
+/** After an answer to somebody, where no timer says until when. */
+const AFTERWARDS_MS = 60_000;
 /** How often the provider's own list is read again, which also brings in messages whose event was lost. */
 const FULL_CHECK_MS = DAY;
 const USERS_WARN_AT = 0.7;
@@ -45,13 +47,13 @@ type SyncResult = { chatsSynced: number; chatsFailed: number };
 /** Brings every chat in the scope in step. Never throws: a chat that fails is reported and tried by the next sweep. */
 export async function syncChats(
   scope: ChatScope,
-  opts: { now?: Date; budgetMs?: number } = {},
+  opts: { now?: Date; until?: Until } = {},
 ): Promise<SyncResult> {
   const result = { chatsSynced: 0, chatsFailed: 0 };
   const provider = await chatProvider();
   if (!provider) return result;
   const now = opts.now ?? new Date();
-  const startedAt = Date.now();
+  const until = opts.until ?? Date.now() + AFTERWARDS_MS;
   const failures = createRunReporter("chat");
   const chats = await desiredChats(scope, now);
   const stale = (chat: DesiredChat) =>
@@ -59,7 +61,7 @@ export async function syncChats(
   // What is out of step first: the daily second look can wait.
   const due = [...chats.filter((c) => !isInStep(c)), ...chats.filter((c) => isInStep(c) && stale(c))];
   for (const chat of due) {
-    if (Date.now() - startedAt > (opts.budgetMs ?? SWEEP_BUDGET_MS)) break;
+    if (timeIsUp(until)) break;
     try {
       if (await syncOne(provider, chat, now)) result.chatsSynced += 1;
     } catch (err) {
@@ -192,7 +194,7 @@ export async function forgetInChats(userId: string, now = new Date()): Promise<b
  * The daily part: people who were erased, chats past their time, and the provider's limit of people per month. Also
  * while staff have switched chat off, because the first two are owed either way.
  */
-export async function maintainChats(now = new Date()) {
+export async function maintainChats(now = new Date(), until: Until = Infinity) {
   const results = { chatPeopleErased: 0, chatsDeleted: 0, chatUsersThisMonth: 0 };
   const provider = await configuredProvider();
   if (!provider) return results;
@@ -204,6 +206,7 @@ export async function maintainChats(now = new Date()) {
     take: 50,
   });
   for (const { userId } of erased) {
+    if (timeIsUp(until)) break;
     try {
       if (await forgetPerson(provider, userId, now)) results.chatPeopleErased += 1;
     } catch (err) {
@@ -220,6 +223,7 @@ export async function maintainChats(now = new Date()) {
     take: 50,
   });
   for (const { id, projectRunId } of old) {
+    if (timeIsUp(until)) break;
     try {
       await provider.deleteChat({ id, kind: projectRunId ? "PROJECT" : "COHORT" });
       await db.$transaction([

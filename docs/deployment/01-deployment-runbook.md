@@ -349,7 +349,8 @@ Vercel Schedules calls `/api/cron/maintenance` daily and `/api/cron/sweep` every
 Pro), with `GET` and `Authorization: Bearer $CRON_SECRET`. Schedules are active on production and
 inactive on previews. Without `CRON_SECRET` both routes answer 401, and stuck refunds and failed
 webhook events are never recovered. After setting it, redeploy and check that `/api/cron/sweep`
-shows 200 in the Vercel logs.
+shows 200 in the Vercel logs. A run has 300 seconds, which the plan must allow for a function. The answer names steps that ran out
+of time (`cutShort`) and steps that failed or did not end (`failedSteps`).
 
 ## 8. Launch
 

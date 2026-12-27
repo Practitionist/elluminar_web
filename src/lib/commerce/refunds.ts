@@ -26,6 +26,7 @@ import { notifyStaff } from "@/lib/observability/staff-notice";
 import { createRunReporter } from "@/lib/observability/throttled-capture";
 import { getPaymentProvider } from "@/lib/payments";
 import { ProviderRejectedError, type ProviderRefund } from "@/lib/payments/provider";
+import { timeIsUp, type Until } from "@/lib/timed-steps";
 
 type Tx = Prisma.TransactionClient;
 
@@ -749,7 +750,7 @@ function reportFinalized(refundId: string, { finalized, runUntouched }: Finalize
  * `updatedAt` of a PROCESSING refund is when it was last tried. The one tried longest
  * ago goes first, so refunds the provider keeps leaving open cannot hold back the rest.
  */
-export async function sweepStuckRefunds(now = new Date()) {
+export async function sweepStuckRefunds(now = new Date(), until: Until = Infinity) {
   // A database shared by test and live deployments holds both kinds; each sweeps its own.
   const mode = getPaymentProvider().mode();
   const stuck = await db.refund.findMany({
@@ -767,6 +768,7 @@ export async function sweepStuckRefunds(now = new Date()) {
   // for the same reason.
   const failures = createRunReporter("refund-sweep");
   for (const { id, updatedAt } of stuck) {
+    if (timeIsUp(until)) break;
     try {
       // Recorded before trying, so a refund that always fails still moves to the back.
       const claimed = await db.refund.updateMany({

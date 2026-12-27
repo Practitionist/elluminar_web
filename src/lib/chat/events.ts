@@ -9,6 +9,7 @@ import type { ChatProvider, ProviderEvent } from "@/lib/chat/provider";
 import { db } from "@/lib/db";
 import { notifyOnce } from "@/lib/notices";
 import { createRunReporter } from "@/lib/observability/throttled-capture";
+import { timeIsUp, type Until } from "@/lib/timed-steps";
 
 /**
  * The provider's events. Each is stored once, by a hash of its signed body, before it is handled, and answered at
@@ -79,7 +80,7 @@ async function handle(id: string, parse: () => ProviderEvent | null) {
 }
 
 /** Tries again what failed, or was stored by a run that died. */
-export async function retryChatEvents(now = new Date()) {
+export async function retryChatEvents(now = new Date(), until: Until = Infinity) {
   const provider = await configuredProvider();
   if (!provider) return { chatEventsRetried: 0 };
   const waiting = await db.webhookEvent.findMany({
@@ -93,11 +94,14 @@ export async function retryChatEvents(now = new Date()) {
     take: 100,
     select: { id: true, rawBody: true },
   });
+  let chatEventsRetried = 0;
   for (const { id, rawBody } of waiting) {
+    if (timeIsUp(until)) break;
     // Its signature was checked before it was stored.
     await handle(id, () => provider.parseEvent(rawBody));
+    chatEventsRetried += 1;
   }
-  return { chatEventsRetried: waiting.length };
+  return { chatEventsRetried };
 }
 
 async function markRead(chatId: string, userId: string, at: Date) {

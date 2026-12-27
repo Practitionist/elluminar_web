@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const order = vi.hoisted(() => [] as string[]);
 const db = vi.hoisted(() => {
@@ -52,6 +52,7 @@ const steps = vi.hoisted(() => ({
   refunds: vi.fn(async () => ({})),
   orders: vi.fn(async () => ({})),
   reminders: vi.fn(async () => ({})),
+  videos: vi.fn(async () => ({})),
 }));
 
 vi.mock("@/env", () => ({ env: { CRON_SECRET: "s3cret" } }));
@@ -74,6 +75,11 @@ vi.mock("@/lib/reminders", () => ({
   sweepBrowserMessages: async () => ({}),
 }));
 vi.mock("@/lib/email", () => ({ sendEmail: vi.fn() }));
+vi.mock("@/lib/video/jobs", () => ({
+  sweepVideos: steps.videos,
+  clearUnusedVideos: async () => ({}),
+  remindAboutVideoMinutes: async () => ({}),
+}));
 vi.mock("@/lib/commerce/reconcile", () => ({ reconcileUnpaidOrders: steps.orders }));
 vi.mock("@sentry/nextjs", () => ({
   captureException: sentry.captureException,
@@ -89,10 +95,15 @@ vi.mock("@sentry/nextjs", () => ({
   },
 }));
 
-import { GET as maintenance } from "@/app/api/cron/maintenance/route";
-import { GET as sweep } from "@/app/api/cron/sweep/route";
+import * as maintenanceRoute from "@/app/api/cron/maintenance/route";
+import * as sweepRoute from "@/app/api/cron/sweep/route";
+import { dailySteps } from "@/lib/maintenance";
+import { SWEEP_STEPS } from "@/lib/sweep";
+import { FUNCTION_SECONDS, RUN_SECONDS, runSteps, secondsOf } from "@/lib/timed-steps";
 import { config as vercel } from "../../vercel";
 
+const { GET: maintenance } = maintenanceRoute;
+const { GET: sweep } = sweepRoute;
 const request = (secret = "s3cret") =>
   new NextRequest("http://localhost/api/cron", { headers: { authorization: `Bearer ${secret}` } });
 
@@ -137,12 +148,65 @@ describe("the sweep", () => {
     expect(sentry.checkIns[0]!.status).toBe("error");
   });
 
-  it("sends reminder email only after every money step", async () => {
+  it("sends the reminders before anything that asks the payment provider", async () => {
     await sweep(request());
     const reminders = steps.reminders.mock.invocationCallOrder[0]!;
     for (const money of [steps.events, steps.refunds, steps.orders]) {
-      expect(money.mock.invocationCallOrder[0]!).toBeLessThan(reminders);
+      expect(money.mock.invocationCallOrder[0]!).toBeGreaterThan(reminders);
     }
+  });
+});
+
+describe("the time of a run", () => {
+  afterEach(() => void vi.useRealTimers());
+
+  it.each([
+    ["sweep", SWEEP_STEPS, sweepRoute.maxDuration],
+    ["daily job", dailySteps(new Date()), maintenanceRoute.maxDuration],
+  ])("the limits of all steps of the %s fit into what the function has", (_, all, maxDuration) => {
+    expect(maxDuration).toBe(FUNCTION_SECONDS);
+    expect(RUN_SECONDS).toBeLessThan(FUNCTION_SECONDS);
+    expect(secondsOf(all)).toBeLessThanOrEqual(RUN_SECONDS);
+    for (const [name, { begins, ends }] of Object.entries(all)) {
+      expect(Math.min(begins, ends), name).toBeGreaterThan(0);
+    }
+  });
+
+  it("a payment provider that never answers stops neither the reminders nor the other steps", async () => {
+    vi.useFakeTimers();
+    const startedAt = Date.now();
+    const never = () => new Promise<never>(() => undefined);
+    for (const step of [steps.events, steps.refunds, steps.orders]) step.mockImplementationOnce(never);
+    const running = sweep(request());
+    await vi.advanceTimersByTimeAsync(0);
+    expect(steps.reminders).toHaveBeenCalledTimes(1);
+    expect(steps.videos).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(RUN_SECONDS * 1_000);
+    const response = await running;
+    expect(steps.videos).toHaveBeenCalledTimes(1);
+    expect((await response.json()).failedSteps).toEqual(["webhookEvents", "refunds", "unpaidOrders"]);
+    expect(Date.now() - startedAt).toBeLessThanOrEqual(RUN_SECONDS * 1_000);
+  });
+
+  it("each step learns when to stop, and gets what the ones before it left over", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const startedAt = Date.now();
+    const untils: number[] = [];
+    const step = (begins: number, takes: number) => ({
+      begins,
+      ends: 5,
+      run: async (until: number) => {
+        untils.push((until - Date.now()) / 1_000);
+        vi.setSystemTime(Date.now() + takes * 1_000);
+        return {};
+      },
+    });
+    const { cutShort, failedSteps } = await runSteps({ quick: step(10, 1), slow: step(20, 254), last: step(15, 1) }, "test");
+    // 280 less what is kept for the later ones, and less its own last thing.
+    expect(untils).toEqual([280 - 45 - 5, 280 - 20 - 5 - 1, 280 - 5 - 255]);
+    expect(cutShort).toEqual(["slow"]);
+    expect(failedSteps).toEqual([]);
+    expect(Date.now() - startedAt).toBeLessThanOrEqual(RUN_SECONDS * 1_000);
   });
 });
 
