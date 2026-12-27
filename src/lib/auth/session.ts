@@ -7,7 +7,8 @@ import { cache } from "react";
 import type { PlatformRole } from "@/generated/prisma/enums";
 import { auth } from "@/lib/auth";
 import { isStaffRole } from "@/lib/auth/admin-access";
-import { hasOrgRole, type OrganizationRole, isPlatformAdmin as isAdminRole } from "@/lib/auth/roles";
+import { type Right, RIGHTS, type RightOn, roleMay } from "@/lib/auth/permissions";
+import { isPlatformAdmin as isAdminRole } from "@/lib/auth/roles";
 import { type OrgSide, tenantDenial, tenantHomePath } from "@/lib/auth/tenant-access";
 import { TWO_FACTOR_PATH, TWO_FACTOR_SETUP_PATH, twoFactorStep } from "@/lib/auth/two-factor";
 import { confirmAgeHref, hasConfirmedAdulthood, NEXT_PATH_HEADER } from "@/lib/consent/gate";
@@ -105,11 +106,10 @@ export const requirePlatformAdmin = () => requirePlatformRole("ADMIN");
 type Session = NonNullable<Awaited<ReturnType<typeof getSession>>>;
 
 export type TenantAccessOptions = {
-  allowedRoles?: readonly OrganizationRole[];
-  /** The side of the organization this surface works for (`lib/auth/tenant-access`). */
+  /** What the caller is about to do (`lib/auth/permissions`): it brings its side, roles and approval. */
+  right?: Right;
+  /** The side this surface works for, for a page whose right belongs to both sides or that has none. */
   side?: OrgSide;
-  /** The capability needs a platform-approved tenant (selling, publishing, payouts). */
-  requireApproved?: boolean;
 };
 
 export type TenantDenial =
@@ -121,7 +121,7 @@ export type TenantDenial =
   | "inactive"
   /** Tenant is still awaiting approval and the capability needs it. */
   | "not-approved"
-  /** Member without one of the required roles. */
+  /** Member whose role does not have the right. */
   | "role";
 
 /**
@@ -152,19 +152,15 @@ export async function resolveTenantAccess(
   // Membership is checked first on purpose: a non-member must never learn
   // anything about this tenant, including which surface or state it is in.
   if (!membership && !isPlatformAdmin) return deny("not-found");
+  const spec = opts.right && RIGHTS[opts.right];
   const denial = tenantDenial({
     org: tenant,
-    side: opts.side,
-    requireApproved: opts.requireApproved,
+    side: opts.side ?? (spec && spec.side !== "whole" ? spec.side : undefined),
+    requireApproved: spec?.approval,
     isPlatformAdmin,
   });
   if (denial) return deny(denial);
-  if (
-    membership &&
-    opts.allowedRoles &&
-    !hasOrgRole(membership.role, opts.allowedRoles) &&
-    !isPlatformAdmin
-  ) {
+  if (membership && opts.right && !roleMay(membership.role, opts.right) && !isPlatformAdmin) {
     return deny("role");
   }
   return { ok: true as const, tenant, membership };
@@ -178,16 +174,11 @@ export async function resolveTenantAccess(
  */
 export async function requireTenantMember(
   tenantSlug: string,
-  allowedRoles?: readonly OrganizationRole[],
-  side?: OrgSide,
-  opts: Pick<TenantAccessOptions, "requireApproved"> = {},
+  right: Right | undefined,
+  side: OrgSide,
 ) {
   const session = await requireUser();
-  const access = await resolveTenantAccess(session, tenantSlug, {
-    allowedRoles,
-    side,
-    ...opts,
-  });
+  const access = await resolveTenantAccess(session, tenantSlug, { right, side });
   if (access.ok) return { session, tenant: access.tenant, membership: access.membership };
 
   switch (access.reason) {
@@ -205,12 +196,15 @@ export async function requireTenantMember(
   }
 }
 
-/** Creator-studio gate (`/studio/**`) — organizations that sell. */
-export function requireStudioTenant(tenantSlug: string, allowedRoles?: readonly OrganizationRole[]) {
-  return requireTenantMember(tenantSlug, allowedRoles, "sell");
+/**
+ * Creator-studio gate (`/studio/**`) — organizations that sell. Only the layout, and an overview that checks
+ * its right itself, leave the right out.
+ */
+export function requireStudioTenant(tenantSlug: string, right?: RightOn<"sell">) {
+  return requireTenantMember(tenantSlug, right, "sell");
 }
 
-/** Org-portal gate (`/org/**`) — organizations that buy. */
-export function requireOrgTenant(tenantSlug: string, allowedRoles?: readonly OrganizationRole[]) {
-  return requireTenantMember(tenantSlug, allowedRoles, "buy");
+/** Org-portal gate (`/org/**`) — organizations that buy. The right is left out as in `requireStudioTenant`. */
+export function requireOrgTenant(tenantSlug: string, right?: RightOn<"buy">) {
+  return requireTenantMember(tenantSlug, right, "buy");
 }

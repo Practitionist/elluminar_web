@@ -11,7 +11,7 @@ export default async function TenantSettingsPage({
   params: Promise<{ tenantSlug: string }>;
 }) {
   const { tenantSlug } = await params;
-  const { tenant } = await requireStudioTenant(tenantSlug, ["ORG_OWNER", "ORG_ADMIN"]);
+  const { tenant } = await requireStudioTenant(tenantSlug, "studio.edit");
 
   const links = await db.orgSocialLink.findMany({
     where: { organizationId: tenant.id, kind: { in: ["WEBSITE", "YOUTUBE"] } },

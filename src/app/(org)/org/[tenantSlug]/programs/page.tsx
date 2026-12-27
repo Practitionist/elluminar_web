@@ -20,7 +20,7 @@ export default async function OrgProgramsPage({
   params: Promise<{ tenantSlug: string }>;
 }) {
   const { tenantSlug } = await params;
-  const { tenant } = await requireOrgTenant(tenantSlug, ["ORG_OWNER", "ORG_ADMIN"]);
+  const { tenant } = await requireOrgTenant(tenantSlug, "portal.view");
 
   const programs = await db.program.findMany({
     where: { organizationId: tenant.id },

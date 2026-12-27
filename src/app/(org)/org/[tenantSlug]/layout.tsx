@@ -1,7 +1,7 @@
 import { DashboardShell } from "@/components/dashboard/dashboard-shell";
 import type { NavItem, NavSection } from "@/components/dashboard/types";
 import { Pill } from "@/components/shared";
-import { hasOrgRole } from "@/lib/auth/roles";
+import { type RightOn, roleMay } from "@/lib/auth/permissions";
 import { requireOrgTenant } from "@/lib/auth/session";
 import { buyingStatus, canBuy } from "@/lib/auth/tenant-access";
 import { tenantLabels } from "@/lib/enterprise/labels";
@@ -20,25 +20,21 @@ export default async function OrgPortalLayout({
   const { session, tenant, membership } = await requireOrgTenant(tenantSlug);
 
   const labels = tenantLabels(tenant.type);
-  const isOrgAdmin = !membership || hasOrgRole(membership.role, ["ORG_OWNER", "ORG_ADMIN"]);
+  // Each entry names the right its page asks for. (No membership here means platform staff.)
+  const forRight = (right: RightOn<"buy">, item: NavItem): NavItem[] =>
+    !membership || roleMay(membership.role, right) ? [item] : [];
   const base = `/org/${tenantSlug}`;
   const surfaces = await getAccessibleSurfaces(session);
-
-  const adminItems: NavItem[] = isOrgAdmin
-    ? [
-        { href: `${base}/licenses`, label: "Contracts", icon: "licenses" },
-        { href: `${base}/roster`, label: labels.members, icon: "roster" },
-        { href: `${base}/programs`, label: "Programs", icon: "programs" },
-        { href: `${base}/reports`, label: "Reports", icon: "reports" },
-        { href: `${base}/settings`, label: "Settings", icon: "settings" },
-      ]
-    : [];
 
   const nav: NavSection[] = [
     {
       items: [
         { href: base, label: "Overview", icon: "overview", exact: true },
-        ...adminItems,
+        ...forRight("portal.view", { href: `${base}/licenses`, label: "Contracts", icon: "licenses" }),
+        ...forRight("portal.view", { href: `${base}/roster`, label: labels.members, icon: "roster" }),
+        ...forRight("portal.view", { href: `${base}/programs`, label: "Programs", icon: "programs" }),
+        ...forRight("reports.view", { href: `${base}/reports`, label: "Reports", icon: "reports" }),
+        ...forRight("billing.view", { href: `${base}/settings`, label: "Settings", icon: "settings" }),
       ],
     },
     {

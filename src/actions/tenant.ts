@@ -15,6 +15,7 @@ import {
   sendInvitationEmail,
 } from "@/lib/auth/organizations";
 import { writeAudit } from "@/lib/audit";
+import { roleMay } from "@/lib/auth/permissions";
 import { isPlatformAdmin } from "@/lib/auth/roles";
 import { accountStatusFor } from "@/lib/auth/tenant-access";
 import { db } from "@/lib/db";
@@ -25,8 +26,8 @@ import {
   ActionError,
   adminActionClient,
   authActionClient,
-  studioActionClient,
   rateLimit,
+  tenantActionClient,
 } from "@/lib/safe-action";
 import {
   acceptInvitationSchema,
@@ -72,7 +73,7 @@ const SOCIAL_KINDS = {
   linkedin: "LINKEDIN",
 } as const satisfies Record<string, SocialLinkKind>;
 
-export const updateTenantSettings = studioActionClient(["ORG_OWNER", "ORG_ADMIN"])
+export const updateTenantSettings = tenantActionClient("studio.edit")
   .inputSchema(updateTenantSettingsSchema)
   .action(async ({ parsedInput, ctx }) => {
     const organizationId = ctx.tenant.id;
@@ -102,8 +103,8 @@ export const updateTenantSettings = studioActionClient(["ORG_OWNER", "ORG_ADMIN"
     return { ok: true };
   });
 
-/** Studio team invitation; owners and admins invite, nobody invites an owner. */
-export const inviteMember = studioActionClient(["ORG_OWNER", "ORG_ADMIN"], { requireApproved: true })
+/** Studio team invitation: owners and admins invite, and nobody invites an owner. */
+export const inviteMember = tenantActionClient("team.invite")
   .use(rateLimit("member-invite", { perOrganization: true }))
   .inputSchema(inviteMemberSchema)
   .action(async ({ parsedInput, ctx }) => {
@@ -172,7 +173,7 @@ export const acceptInvitation = authActionClient
     const destination =
       result.organizationSells
         ? "/studio"
-        : result.role === "ORG_OWNER" || result.role === "ORG_ADMIN"
+        : roleMay(result.role, "portal.view")
           ? `/org/${result.organizationSlug}`
           : "/learn/org";
     return { ok: true, destination };

@@ -70,7 +70,8 @@ export function accountStatusFor(sides: {
  *  - Side or account suspended, or account closed: nothing. It was switched off.
  *  - Waiting for staff: may use its surface — an applicant is meant to draft while waiting (the
  *    layouts show them a banner) — but may not do anything that needs the platform's approval.
- *    Callers that sell, publish or move money pass `requireApproved`.
+ *    Rights that reach people outside, sell or commit say so in
+ *    `permissions.ts` (`approval`).
  *  - Platform admins are never blocked: they have to be able to open a suspended tenant to deal
  *    with it. There is no preview-deploy override: dashboards are reviewed with seeded per-role
  *    accounts, never by switching authorization off for a hostname.

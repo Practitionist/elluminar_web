@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 
 import { db } from "@/lib/db";
-import { ActionError, studioActionClient, rateLimit } from "@/lib/safe-action";
+import { ActionError, tenantActionClient, rateLimit } from "@/lib/safe-action";
 import {
   attachLessonResourcesSchema,
   removeLessonResourceSchema,
@@ -20,7 +20,7 @@ import {
   UPLOAD_PROBLEM,
 } from "@/lib/storage";
 
-const editorClient = studioActionClient(["ORG_OWNER", "ORG_ADMIN", "ORG_INSTRUCTOR"]);
+const editorClient = tenantActionClient("content.edit");
 
 async function assertCourseInTenant(courseId: string, organizationId: string) {
   const course = await db.course.findFirst({ where: { id: courseId, organizationId } });

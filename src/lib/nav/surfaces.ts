@@ -3,7 +3,8 @@ import "server-only";
 import { cache } from "react";
 
 import type { ShellUser, Surface } from "@/components/dashboard/types";
-import { hasOrgRole, isPlatformAdmin as isAdminRole } from "@/lib/auth/roles";
+import { roleMay } from "@/lib/auth/permissions";
+import { isPlatformAdmin as isAdminRole } from "@/lib/auth/roles";
 import { APPROVED_BUYER, APPROVED_SELLER, isBuyer, isSeller } from "@/lib/auth/tenant-access";
 import { db } from "@/lib/db";
 
@@ -40,7 +41,7 @@ export const getAccessibleSurfaces = cache(
       (t) =>
         isBuyer(t) &&
         // Learners hold a plain membership; the portal is for the people who run it.
-        hasOrgRole(t.memberships[0]?.role, ["ORG_OWNER", "ORG_ADMIN"]),
+        roleMay(t.memberships[0]?.role, "portal.view"),
     );
 
     const mentor = await db.mentorProfile.findUnique({

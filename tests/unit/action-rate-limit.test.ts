@@ -11,9 +11,9 @@ vi.mock("@sentry/nextjs", () => ({ setUser: vi.fn(), captureException: vi.fn() }
 
 import { z } from "zod";
 
-import { orgActionClient, rateLimit } from "@/lib/safe-action";
+import { rateLimit, tenantActionClient } from "@/lib/safe-action";
 
-const action = orgActionClient(["ORG_OWNER"])
+const action = tenantActionClient("billing.edit")
   .use(rateLimit("roster-import", { perOrganization: true }))
   .inputSchema(z.object({ tenantSlug: z.string() }))
   .action(async () => ({ ok: true }));
