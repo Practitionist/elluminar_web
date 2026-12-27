@@ -129,7 +129,7 @@ export default async function AdminRefundsPage() {
                 const byStaff = isStartedByStaff(r, r.payment.order?.userId ?? "");
                 return (
                 <TableRow key={r.id} className="border-t border-border">
-                  <TableCell>
+                  <TableCell className="min-w-60 align-top break-words whitespace-normal">
                     <div className="font-medium">
                       {r.orderItem?.title ?? "Whole payment (nothing was given for it)"}
                     </div>
@@ -142,13 +142,13 @@ export default async function AdminRefundsPage() {
                     ) : null}
                     {r.note && <p className="mt-1 text-xs text-muted-foreground">“{r.note}”</p>}
                   </TableCell>
-                  <TableCell>
+                  <TableCell className="max-w-56 align-top break-words whitespace-normal">
                     <div>{r.payment.order?.user.name}</div>
                     <div className="text-xs text-muted-foreground">
                       {r.payment.order?.user.email}
                     </div>
                   </TableCell>
-                  <TableCell>
+                  <TableCell className="max-w-56 align-top break-words whitespace-normal">
                     <Pill tone="neutral">
                       {byStaff ? "started by our team" : r.reason.toLowerCase().replace(/_/g, " ")}
                     </Pill>
