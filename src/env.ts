@@ -43,11 +43,6 @@ export const env = createEnv({
     CLOUDFLARE_STREAM_SIGNING_KEY: z.string().optional(),
     CLOUDFLARE_STREAM_WEBHOOK_SECRET: z.string().optional(),
 
-    // Fermion (video/DRM, live classes, code labs)
-    FERMION_API_KEY: z.string().optional(),
-    FERMION_API_BASE_URL: z.url().optional(),
-    FERMION_WEBHOOK_SECRET: z.string().optional(),
-
     // Email (Resend)
     RESEND_API_KEY: z.string().optional(),
     EMAIL_FROM: z.string().default("elluminar <onboarding@resend.dev>"),
@@ -95,9 +90,6 @@ export const env = createEnv({
     CLOUDFLARE_STREAM_SIGNING_KEY_ID: process.env.CLOUDFLARE_STREAM_SIGNING_KEY_ID,
     CLOUDFLARE_STREAM_SIGNING_KEY: process.env.CLOUDFLARE_STREAM_SIGNING_KEY,
     CLOUDFLARE_STREAM_WEBHOOK_SECRET: process.env.CLOUDFLARE_STREAM_WEBHOOK_SECRET,
-    FERMION_API_KEY: process.env.FERMION_API_KEY,
-    FERMION_API_BASE_URL: process.env.FERMION_API_BASE_URL,
-    FERMION_WEBHOOK_SECRET: process.env.FERMION_WEBHOOK_SECRET,
     RESEND_API_KEY: process.env.RESEND_API_KEY,
     EMAIL_FROM: process.env.EMAIL_FROM,
     EMAIL_DELIVERY_MODE: process.env.EMAIL_DELIVERY_MODE,

@@ -60,7 +60,6 @@ type LessonRow = {
   video: "uploaded" | "link" | null;
   /** An upload that is not ready yet. */
   upload: SavedUpload | null;
-  labRef: string | null;
   body: string | null;
   resources: Array<{ id: string; title: string }>;
 };
@@ -441,7 +440,6 @@ function LessonDialog({
       // empty value means the author cleared it.
       body: type === "ARTICLE" ? articleText : type === "EMBED" ? embedUrl : undefined,
       externalVideoUrl: String(form.get("externalVideoUrl") || ""),
-      labRef: type === "CODE_LAB" ? String(form.get("labRef") || "") || undefined : undefined,
     });
   }
 
@@ -547,12 +545,6 @@ function LessonDialog({
                 rows={8}
                 defaultValue={lesson?.type === "ARTICLE" ? (lesson.body ?? "") : ""}
               />
-            </div>
-          )}
-          {type === "CODE_LAB" && (
-            <div className="space-y-2">
-              <Label htmlFor="labRef">Fermion lab ID</Label>
-              <Input id="labRef" name="labRef" defaultValue={lesson?.labRef ?? ""} />
             </div>
           )}
           {type === "RESOURCE" && (

@@ -127,7 +127,6 @@ export default async function CourseEditorPage({
                     : "uploaded"
                   : null,
                 upload: l.videoUploads[0] ?? null,
-                labRef: l.labRef,
                 body: l.body,
                 resources: l.resources.map((r) => ({
                   id: r.id,
