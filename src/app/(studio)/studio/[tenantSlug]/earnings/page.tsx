@@ -1,25 +1,16 @@
 import { StatCard } from "@/components/dashboard/stat-card";
-import { Pill } from "@/components/shared";
+import { PayoutList, Pill } from "@/components/shared";
 import { requireStudioTenant } from "@/lib/auth/session";
 import { sellerCommissionBps } from "@/lib/commerce/commission";
 import { soldItems } from "@/lib/commerce/dispute-hold";
 import { payoutPositions, SELLER_PAYOUT_WAIT_DAYS } from "@/lib/commerce/payout-eligibility";
+import { entryInWords, entryWordsSelect, payeePayouts } from "@/lib/commerce/payout-lines";
 import { getPlatformSettings } from "@/lib/commerce/pricing";
 import { db } from "@/lib/db";
 import { formatIstDate } from "@/lib/ist";
 import { formatMoney } from "@/lib/money";
 
 export const metadata = { title: "Earnings" };
-
-const ENTRY_LABEL: Record<string, string> = {
-  SALE: "Sale",
-  POOL_REDEMPTION: "Sale",
-  REFUND: "Refund clawback",
-  CHARGEBACK: "Lost dispute",
-  MENTOR_FEE: "Mentor fee",
-  PAYOUT: "Payout",
-  ADJUSTMENT: "Adjustment",
-};
 
 export default async function EarningsPage({
   params,
@@ -42,8 +33,9 @@ export default async function EarningsPage({
       entries: {
         orderBy: { createdAt: "desc" },
         take: 50,
-        include: { transaction: { select: { kind: true, memo: true } } },
+        include: { transaction: { select: entryWordsSelect } },
       },
+      payouts: payeePayouts,
     },
   });
   const position = account
@@ -100,6 +92,16 @@ export default async function EarningsPage({
         <StatCard icon="orders" label="Items sold" value={totals._count._all + halves.length} tone="distinction" />
       </div>
 
+      {account && account.payouts.length > 0 ? (
+        <section>
+          <h2 className="text-base font-extrabold">Payouts</h2>
+          <p className="mt-1 mb-4 text-xs font-semibold text-muted-foreground">
+            Open one to see every sale and refund in it.
+          </p>
+          <PayoutList payouts={account.payouts} />
+        </section>
+      ) : null}
+
       <div>
         <div className="text-base font-extrabold">Ledger</div>
         {tenant.isPlatform ? (
@@ -112,7 +114,7 @@ export default async function EarningsPage({
           Commission: {(commissionBps / 100).toFixed(0)}%. Balance {formatMoney(position?.balanceMinor ?? 0n)}, of which{" "}
           {formatMoney(position?.waitingMinor ?? 0n)} is waiting: a sale can be paid out once it is{" "}
           {SELLER_PAYOUT_WAIT_DAYS} days old, unless the buyer&apos;s bank disputes it or it is being
-          refunded. A dispute lost later is taken from later payouts.
+          refunded. A refund or a lost dispute is taken from your next payout.
         </p>
         <div className="mt-4 space-y-2">
           {!account || account.entries.length === 0 ? (
@@ -122,16 +124,15 @@ export default async function EarningsPage({
           ) : (
             account.entries.map((e) => {
               const credit = e.direction === "CREDIT";
+              const words = entryInWords(e.transaction);
               return (
               <div
                 key={e.id}
                 className="flex items-center justify-between rounded-xl border border-border bg-card px-4 py-3 text-sm"
               >
                 <div className="flex items-center gap-2">
-                  <Pill tone="neutral">
-                    {ENTRY_LABEL[e.transaction.kind] ?? e.transaction.kind}
-                  </Pill>
-                  <span className="text-muted-foreground">{e.transaction.memo}</span>
+                  <Pill tone="neutral">{words.label}</Pill>
+                  <span className="text-muted-foreground">{words.detail}</span>
                 </div>
                 <div className="flex items-center gap-3">
                   <span

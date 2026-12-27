@@ -8,7 +8,7 @@ import {
   recordLicensePayment,
   setLicenseCreditAllowance,
 } from "@/actions/license";
-import { recordPayout } from "@/actions/ops";
+import { preparePayout, recordPayoutPaid } from "@/actions/payouts";
 import { decideRefund } from "@/actions/refunds";
 import { retryFailedRazorpayEvents } from "@/lib/commerce/razorpay-events";
 import { executeRefund, finalizeRefund, sweepStuckRefunds } from "@/lib/commerce/refunds";
@@ -536,25 +536,31 @@ describe("payouts", () => {
     const { tenant } = await createTenant();
     const account = await createLedgerAccount("EARNINGS_PAYABLE", { organizationId: tenant.id });
     const revenue = await createLedgerAccount("PLATFORM_REVENUE");
-    await db.ledgerTransaction.create({
-      data: {
-        kind: "ADJUSTMENT",
-        idempotencyKey: "test:earnings",
-        entries: {
-          create: [
-            { accountId: revenue.id, direction: "DEBIT", amountMinor: 100_000n },
-            { accountId: account.id, direction: "CREDIT", amountMinor: 100_000n },
-          ],
+    const earn = (idempotencyKey: string) =>
+      db.ledgerTransaction.create({
+        data: {
+          kind: "ADJUSTMENT",
+          idempotencyKey,
+          entries: {
+            create: [
+              { accountId: revenue.id, direction: "DEBIT", amountMinor: 100_000n },
+              { accountId: account.id, direction: "CREDIT", amountMinor: 100_000n },
+            ],
+          },
         },
-      },
-    });
+      });
     actAs(await createUser({ role: "admin" }));
-    const pay = (reference: string) =>
-      recordPayout({ ledgerAccountId: account.id, amountRupees: 100, reference });
+    const pay = async (reference: string) => {
+      const prepared = await preparePayout({ ledgerAccountId: account.id });
+      expect(prepared?.serverError).toBeUndefined();
+      return recordPayoutPaid({ payoutId: prepared!.data!.payoutId, reference });
+    };
+    await earn("test:earnings");
     expect((await pay("utr-001"))?.serverError).toBeUndefined();
+    await earn("test:later-earnings");
     expect((await pay(" UTR-001 "))?.serverError).toContain("already recorded");
     expect((await pay(""))?.validationErrors).toBeTruthy();
-    expect(await db.payout.count()).toBe(1);
+    expect(await db.payout.count({ where: { status: "PAID" } })).toBe(1);
     expect(await db.ledgerTransaction.count({ where: { kind: "PAYOUT" } })).toBe(1);
   });
 });

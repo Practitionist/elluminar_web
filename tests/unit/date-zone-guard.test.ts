@@ -13,7 +13,6 @@ const SRC = join(process.cwd(), "src");
 const ALLOWED: Record<string, number> = {
   // Rupee amounts, not dates.
   "app/(admin)/admin/moderation/page.tsx": 2,
-  "app/(admin)/admin/payouts/record-payout-dialog.tsx": 2,
   "app/(studio)/studio/[tenantSlug]/courses/[courseId]/cohorts-panel.tsx": 1,
 };
 

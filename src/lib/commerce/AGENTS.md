@@ -39,14 +39,15 @@ rules; a change here needs one that fails without it.
     paid out. Take the payment's lock (`lockPayment`) before asking. A loss is reversed only when it took
     exactly what was left of the payment; everything else goes to staff, never guessed,
     and only `decideDispute` records what they found.
-13. A seller is paid only what `payoutPositions` says can be paid now. Only a transfer already made may be
-    recorded above that, up to `alreadySentMaxMinor`. Mentor fees have no wait, and no
-    dispute or refund takes them back.
+13. A payout is the sum of the entries it lists (`PayoutItem`), and only `nextPayout` over `unpaidEntries` chooses them. Nobody
+    types an amount. A new kind of sale is added to `unpaidEntries`, or its earnings skip the 45 days. Mentor fees have no
+    wait, and no dispute or refund takes them back.
 14. Read an organisation's commission only through `sellerCommissionBps` (`commission.ts`): the platform's own
     organisation keeps the whole sale, and nothing is booked as owed to it.
 15. What a project can be refunded for is decided only by `projectRefund` (`project-refund.ts`), as of the moment
     the student asked and under the run's lock. A half refund reverses its share of the sale through
-    `splitSale`; read what is still sold through `stillSold`, never from `fulfillmentStatus` alone.
+    `splitSale`; a sale is judged by its own `refundRuleVersion`, so a changed rule is a new version beside the old one
+    (`refund-rule.ts`). Read what is still sold through `stillSold`, never from `fulfillmentStatus` alone.
 16. A FAILED refund is owed until `failureClosedAt`. Another attempt is a new row made only by `nextAttempt` in
     `refunds.ts`, which keeps the amount, reason and moment of asking. Never set a refund FAILED except through
     `failRefund` or where the same transaction closes it or announces it.
@@ -63,8 +64,9 @@ rules; a change here needs one that fails without it.
 A transaction that takes several of these row locks takes them in this order, and rows of one kind
 in id order. Skipping some is fine; going back up is a deadlock.
 
-1. The buyer's user row (free orders only), then order, coupon, cohorts, cart (checkout and fulfilment).
+1. The buyer's user row (checkout only), then order, coupon, cohorts, cart (checkout and fulfilment).
 2. Licence, then program group, program enrolment and seat (`src/lib/enterprise/fanout.ts`).
 3. Mentor, then project run, then its reviews and assignments (`src/lib/learning/project-runs.ts`).
 4. Refund or dispute: payment, then dispute, project run, ledger account, order, invoice series.
 5. Course enrolment (`grantCourseAccess`), then ledger account, then invoice series.
+6. Payout: ledger account, then payout.

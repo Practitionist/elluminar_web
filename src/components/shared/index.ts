@@ -4,6 +4,7 @@ export { GradientThumb } from "./gradient-thumb";
 export { RatingStars } from "./rating-stars";
 export { PriceTag } from "./price-tag";
 export { InvoiceLinks } from "./invoice-links";
+export { PayoutLines, PayoutList } from "./payout-list";
 export { PrintButton } from "./print-button";
 export { CourseCard, type CourseCardData } from "./course-card";
 export { ProjectCard, type ProjectCardData } from "./project-card";

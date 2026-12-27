@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { reviewHeldDispute, settleHeldDispute } from "@/actions/disputes";
-import { recordPayout } from "@/actions/ops";
+import { preparePayout, recordPayoutPaid } from "@/actions/payouts";
 import { decideRefund, requestRefund } from "@/actions/refunds";
 import { HOLDING_DISPUTE_WHERE } from "@/lib/commerce/dispute-hold";
 import { remindAboutDisputes, sweepDisputes } from "@/lib/commerce/disputes";
@@ -11,6 +11,7 @@ import { handleRazorpaySubscriptionEvent } from "@/lib/commerce/subscriptions";
 import { db } from "@/lib/db";
 
 import { buy, deliverWebhook } from "./support/checkout";
+import { inDays, staffOn } from "./support/clock";
 import { fakeProvider } from "./support/fake-provider";
 import {
   boughtProject,
@@ -105,8 +106,6 @@ const onlyDispute = () => db.paymentDispute.findFirstOrThrow();
 const positionAt = async (accountId: string, now: Date) =>
   (await payoutPositions(db, [accountId], now)).get(accountId)!;
 
-const inDays = (days: number) => new Date(Date.now() + days * DAY);
-
 const openGrants = (orderItemId: string) =>
   db.enrollmentGrant.count({ where: { orderItemId, revokedAt: null } });
 
@@ -121,23 +120,15 @@ async function netOfItem(orderItemId: string) {
   return [...net.values()];
 }
 
-const pay = (admin: TestUser, ledgerAccountId: string, amountMinor: bigint, reference: string) => {
+/** Prepares what can be paid now, which has to be this much, and enters the reference. */
+const pay = async (admin: TestUser, ledgerAccountId: string, amountMinor: bigint, reference: string) => {
   actAs(admin);
-  return recordPayout({ ledgerAccountId, amountRupees: Number(amountMinor) / 100, reference });
+  const prepared = await preparePayout({ ledgerAccountId });
+  if (!prepared?.data) return prepared;
+  const { payoutId } = prepared.data;
+  expect((await db.payout.findUniqueOrThrow({ where: { id: payoutId } })).amountMinor).toBe(amountMinor);
+  return recordPayoutPaid({ payoutId, reference });
 };
-
-/**
- * Moves the clock for staff who sign in on that day and give their two-factor code then. The pass that
- * `createUser` sets up lasts an hour, so without a new one the guard rightly refuses them.
- */
-async function staffOn(day: Date, staff: TestUser) {
-  await db.verification.updateMany({
-    where: { identifier: `two-factor-passed:sess_${staff.id}` },
-    data: { expiresAt: new Date(day.getTime() + 3_600_000) },
-  });
-  if (vi.isFakeTimers()) vi.setSystemTime(day);
-  else vi.useFakeTimers({ toFake: ["Date"], now: day });
-}
 
 const askRefund = (learner: TestUser, orderItemId: string) => {
   actAs(learner);
@@ -763,32 +754,23 @@ describe("what can be paid out", () => {
     expect((await pay(admin, account.id, earned, "utr-early"))?.serverError).toContain("45 days");
     await staffOn(after(45), admin);
     expect((await pay(admin, account.id, earned, "utr-ready"))?.serverError).toBeUndefined();
-    expect((await pay(admin, account.id, earned, "utr-again"))?.serverError).toContain("exceeds");
+    expect((await pay(admin, account.id, earned, "utr-again"))?.serverError).toContain("nothing to pay");
     expect(await db.payout.count()).toBe(1);
   });
 
-  it("records a transfer already made when the sale was disputed meanwhile, never above the balance", async () => {
+  it("records a transfer already made when the sale was disputed after it was prepared", async () => {
     const { admin, item, account, paymentRef } = await soldCourse();
     const earned = item.sellerEarningsMinor!;
+    await staffOn(inDays(46), admin);
+    const { payoutId } = (await preparePayout({ ledgerAccountId: account.id }))!.data!;
+    vi.useRealTimers();
     await deliver(disputeEvent("created", paymentRef));
-    actAs(admin);
-    const record = (amountMinor: bigint, alreadySent: boolean) =>
-      recordPayout({
-        ledgerAccountId: account.id,
-        amountRupees: Number(amountMinor) / 100,
-        reference: "utr-sent",
-        alreadySent,
-      });
-    expect((await record(earned, false))?.serverError).toContain("already sent");
-    expect((await record(earned + 1n, true))?.serverError).toContain("exceeds");
-    expect((await record(earned, true))?.serverError).toBeUndefined();
-    const audit = await db.auditLog.findFirstOrThrow({
-      where: { action: "payout.recorded" },
-      include: { changes: true },
+    expect(await positionAt(account.id, inDays(46))).toMatchObject({
+      preparedMinor: earned,
+      eligibleMinor: 0n,
     });
-    expect(audit.changes).toContainEqual(
-      expect.objectContaining({ field: "alreadySent", after: "true" }),
-    );
+    actAs(admin);
+    expect((await recordPayoutPaid({ payoutId, reference: "utr-sent" }))?.serverError).toBeUndefined();
     expect(await positionAt(account.id, inDays(46))).toMatchObject({
       balanceMinor: 0n,
       eligibleMinor: 0n,
@@ -821,30 +803,21 @@ describe("what can be paid out", () => {
         },
       },
     });
+    actAs(admin);
+    const { payoutId } = (await preparePayout({ ledgerAccountId: seller.id }))!.data!;
     await deliver(disputeEvent("lost", `pay_${item.id}`));
+    actAs(admin);
+    const record = () => recordPayoutPaid({ payoutId, reference: "utr-late" });
+    expect((await record())?.serverError).toBeUndefined();
+    expect((await record())?.serverError).toBeUndefined();
     expect(await positionAt(seller.id, new Date())).toEqual({
-      balanceMinor: 0n,
+      balanceMinor: -earned,
+      preparedMinor: 0n,
       eligibleMinor: 0n,
       waitingMinor: 0n,
-      alreadySentMaxMinor: earned,
     });
-
-    actAs(admin);
-    const record = (amountMinor: bigint, reference: string, alreadySent = true) =>
-      recordPayout({
-        ledgerAccountId: seller.id,
-        amountRupees: Number(amountMinor) / 100,
-        reference,
-        alreadySent,
-      });
-    expect((await record(earned, "utr-late", false))?.serverError).toContain("already sent");
-    expect((await record(earned + 1n, "utr-late"))?.serverError).toContain("exceeds");
-    expect((await record(earned, "utr-late"))?.serverError).toBeUndefined();
-    expect(await positionAt(seller.id, new Date())).toMatchObject({
-      balanceMinor: -earned,
-      alreadySentMaxMinor: 0n,
-    });
-    expect((await record(1n, "utr-more"))?.serverError).toContain("exceeds");
+    expect((await preparePayout({ ledgerAccountId: seller.id }))?.serverError).toContain("given back");
+    expect(await db.payout.count()).toBe(1);
   });
 
   it("leaves out a sale that is being refunded", async () => {

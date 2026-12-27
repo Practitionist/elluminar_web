@@ -1,4 +1,4 @@
-import { Pill, type PillTone } from "@/components/shared";
+import { PayoutLines, PayoutList, Pill } from "@/components/shared";
 import {
   Table,
   TableBody,
@@ -8,58 +8,61 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { requirePlatformAdmin } from "@/lib/auth/session";
-import { payoutPositions, SELLER_PAYOUT_WAIT_DAYS } from "@/lib/commerce/payout-eligibility";
+import {
+  payoutPosition,
+  SELLER_PAYOUT_WAIT_DAYS,
+  unpaidEntries,
+} from "@/lib/commerce/payout-eligibility";
+import { payoutWithLines } from "@/lib/commerce/payout-lines";
 import { db } from "@/lib/db";
 import { formatMoney } from "@/lib/money";
 
-import { RecordPayoutDialog } from "./record-payout-dialog";
+import { PreparedPayoutActions, PreparePayoutButton } from "./payout-actions";
 
 export const metadata = { title: "Payouts" };
 
-const PAYOUT_STATUS_TONE: Record<string, PillTone> = {
-  DRAFT: "neutral",
-  PROCESSING: "info",
-  PAID: "success",
-  FAILED: "destructive",
-  CANCELLED: "destructive",
-};
+const PAYEE = {
+  organization: { select: { displayName: true } },
+  mentorProfile: { select: { user: { select: { name: true } } } },
+} as const;
 
 export default async function AdminPayoutsPage() {
   await requirePlatformAdmin();
-  const [earningsAccounts, recentPayouts] = await Promise.all([
+  const [earningsAccounts, prepared, recent] = await Promise.all([
     db.ledgerAccount.findMany({
       where: { kind: "EARNINGS_PAYABLE", ownerKind: { in: ["ORGANIZATION", "MENTOR"] } },
-      include: {
-        organization: { select: { displayName: true } },
-        mentorProfile: { include: { user: { select: { name: true } } } },
-      },
+      include: PAYEE,
     }),
     db.payout.findMany({
+      where: { status: "DRAFT" },
+      orderBy: { createdAt: "asc" },
+      include: payoutWithLines,
+    }),
+    db.payout.findMany({
+      where: { status: { not: "DRAFT" } },
       orderBy: { createdAt: "desc" },
       take: 20,
-      include: {
-        account: {
-          include: {
-            organization: { select: { displayName: true } },
-            mentorProfile: { include: { user: { select: { name: true } } } },
-          },
-        },
-      },
+      include: payoutWithLines,
     }),
   ]);
 
-  const positions = await payoutPositions(
+  const entries = await unpaidEntries(
     db,
     earningsAccounts.map((a) => a.id),
     new Date(),
   );
   const accounts = earningsAccounts
-    .map((a) => ({ ...a, ...positions.get(a.id)! }))
-    .filter((a) => a.balanceMinor !== 0n || a.alreadySentMaxMinor > 0n)
+    .map((a) => ({ ...a, ...payoutPosition(entries.get(a.id)!) }))
+    .filter((a) => a.balanceMinor !== 0n)
     .sort((a, b) => (b.balanceMinor > a.balanceMinor ? 1 : b.balanceMinor < a.balanceMinor ? -1 : 0));
 
-  const ownerName = (a: (typeof accounts)[number]) =>
-    a.organization?.displayName ?? a.mentorProfile?.user.name ?? "—";
+  const ownerName = (accountId: string) => {
+    const account = earningsAccounts.find((a) => a.id === accountId);
+    return account?.organization?.displayName ?? account?.mentorProfile?.user.name ?? "—";
+  };
+  // Prepared, and its sale was disputed or asked back since.
+  const onHold = (payoutId: string, accountId: string) =>
+    entries.get(accountId)?.some((e) => e.payoutId === payoutId && e.waiting);
 
   return (
     <div className="space-y-8">
@@ -70,7 +73,7 @@ export default async function AdminPayoutsPage() {
         <p className="mt-1 text-sm text-muted-foreground">
           Balances owed to studios and mentors, paid by hand. A sale can be paid out once it is{" "}
           {SELLER_PAYOUT_WAIT_DAYS} days old, unless it is disputed or being refunded. Mentor fees
-          have no wait. A balance below zero is taken from the studio&apos;s later sales.
+          have no wait. What was given back is taken from the next payout.
         </p>
       </div>
 
@@ -108,7 +111,7 @@ export default async function AdminPayoutsPage() {
             ) : (
               accounts.map((a) => (
                 <TableRow key={a.id} className="border-t border-border">
-                  <TableCell className="font-medium">{ownerName(a)}</TableCell>
+                  <TableCell className="font-medium">{ownerName(a.id)}</TableCell>
                   <TableCell>
                     <Pill tone="neutral">{a.ownerKind.toLowerCase()}</Pill>
                   </TableCell>
@@ -122,13 +125,10 @@ export default async function AdminPayoutsPage() {
                     {formatMoney(a.waitingMinor, a.currency)}
                   </TableCell>
                   <TableCell className="text-right">
-                    {a.alreadySentMaxMinor > 0n ? (
-                      <RecordPayoutDialog
-                        ledgerAccountId={a.id}
-                        ownerName={ownerName(a)}
-                        eligibleRupees={Number(a.eligibleMinor) / 100}
-                        alreadySentMaxRupees={Number(a.alreadySentMaxMinor) / 100}
-                      />
+                    {prepared.some((p) => p.accountId === a.id) ? (
+                      <span className="text-xs text-muted-foreground">Prepared, see below</span>
+                    ) : a.eligibleMinor > 0n ? (
+                      <PreparePayoutButton ledgerAccountId={a.id} />
                     ) : (
                       <span className="text-xs text-muted-foreground">Nothing to pay</span>
                     )}
@@ -140,27 +140,35 @@ export default async function AdminPayoutsPage() {
         </Table>
       </div>
 
+      {prepared.length > 0 ? (
+        <section>
+          <h2 className="mb-3 text-base font-extrabold">Prepared, to be paid at the bank</h2>
+          <div className="space-y-4">
+            {prepared.map((p) => (
+              <div key={p.id} className="space-y-4 rounded-2xl border border-border bg-card p-5">
+                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                  <h3 className="font-bold">{ownerName(p.accountId)}</h3>
+                  <span className="text-lg font-extrabold">
+                    {formatMoney(p.amountMinor, p.currency)}
+                  </span>
+                </div>
+                {onHold(p.id, p.accountId) ? (
+                  <p role="alert" className="text-sm font-semibold text-destructive">
+                    A sale in this payout is disputed or being refunded now. If you have not sent
+                    the money yet, cancel this payout and prepare it again.
+                  </p>
+                ) : null}
+                <PayoutLines payout={p} />
+                <PreparedPayoutActions payoutId={p.id} />
+              </div>
+            ))}
+          </div>
+        </section>
+      ) : null}
+
       <section>
         <h2 className="mb-3 text-base font-extrabold">Recent payouts</h2>
-        <div className="space-y-2 text-sm">
-          {recentPayouts.map((p) => (
-            <div
-              key={p.id}
-              className="flex items-center justify-between rounded-2xl border border-border bg-card px-4 py-3"
-            >
-              <span>
-                {p.account.organization?.displayName ?? p.account.mentorProfile?.user.name}
-                {p.providerRef ? ` · ${p.providerRef}` : ""}
-              </span>
-              <span className="flex items-center gap-2">
-                <span className="font-medium">{formatMoney(p.amountMinor, p.currency)}</span>
-                <Pill tone={PAYOUT_STATUS_TONE[p.status] ?? "neutral"}>
-                  {p.status.toLowerCase()}
-                </Pill>
-              </span>
-            </div>
-          ))}
-        </div>
+        <PayoutList payouts={recent} name={(p) => ownerName(p.accountId)} />
       </section>
     </div>
   );
