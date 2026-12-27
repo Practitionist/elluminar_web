@@ -1,4 +1,9 @@
+import Link from "next/link";
+
 import { Pill, type PillTone } from "@/components/shared";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import {
   Table,
   TableBody,
@@ -7,6 +12,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { orderNoOf } from "@/lib/auth/find-person";
 import { requirePlatformAdmin } from "@/lib/auth/session";
 import { db } from "@/lib/db";
 import { formatIstDate } from "@/lib/ist";
@@ -25,14 +31,23 @@ const ORDER_STATUS_TONE: Record<string, PillTone> = {
   EXPIRED: "neutral",
 };
 
-export default async function AdminOrdersPage() {
+/** The newest orders, or any one by its number. */
+export default async function AdminOrdersPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ q?: string | string[] }>;
+}) {
   await requirePlatformAdmin();
-  const orders = await db.order.findMany({
-    where: { status: { not: "DRAFT" } },
+  const { q } = await searchParams;
+  const typed = typeof q === "string" ? q.trim() : "";
+  const orderNo = orderNoOf(typed);
+  // Something that is no number finds nothing, instead of showing all.
+  const orders = typed && orderNo === null ? [] : await db.order.findMany({
+    where: { status: { not: "DRAFT" }, ...(orderNo !== null && { orderNo }) },
     orderBy: { createdAt: "desc" },
     take: 100,
     include: {
-      user: { select: { name: true, email: true } },
+      user: { select: { id: true, name: true, email: true } },
       items: { select: { title: true } },
     },
   });
@@ -42,6 +57,22 @@ export default async function AdminOrdersPage() {
       <h1 className="font-display text-2xl font-medium tracking-tight sm:text-3xl">
         Orders
       </h1>
+      <form className="flex flex-wrap items-end gap-2">
+        <div className="space-y-1.5">
+          <Label htmlFor="order-q">Order number</Label>
+          <Input id="order-q" name="q" defaultValue={typed} inputMode="numeric" className="w-48" />
+        </div>
+        <Button type="submit" variant="outline">
+          Find
+        </Button>
+      </form>
+      <p className="text-sm text-muted-foreground">
+        {!typed
+          ? "The newest 100. An older one is found by its number."
+          : orders.length === 0
+            ? "There is no order with this number."
+            : null}
+      </p>
       <div className="overflow-x-auto rounded-2xl border border-border">
         <Table>
           <TableHeader>
@@ -71,7 +102,9 @@ export default async function AdminOrdersPage() {
               <TableRow key={o.id} className="border-t border-border">
                 <TableCell className="font-medium">#{o.orderNo}</TableCell>
                 <TableCell>
-                  <div>{o.user.name}</div>
+                  <Link href={`/admin/accounts?q=${o.user.id}`} prefetch={false} className="hover:underline">
+                    {o.user.name}
+                  </Link>
                   <div className="text-xs text-muted-foreground">{o.user.email}</div>
                 </TableCell>
                 <TableCell className="max-w-xs">
