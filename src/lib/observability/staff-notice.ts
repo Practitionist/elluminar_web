@@ -27,6 +27,14 @@ export async function notifyStaff(
   await notify(tx, staff.map(({ id }) => ({ userId: id, kind: "staff", ...notice })));
 }
 
+/** For whoever starts projects that were paid for: each waits for its first mentor. */
+export const mentorWanted = (titles: string[]): StaffNotice => ({
+  category: "MENTOR",
+  title: "A project needs its first mentor",
+  body: `${titles.map((title) => `“${title}”`).join(", ")}. The student waits for a mentor and a kickoff.`,
+  actionUrl: "/admin/projects",
+});
+
 /**
  * Emails every platform admin now, for what cannot wait until somebody opens the app. Call it after the commit.
  * Returns how many were not reached: `sendEmail` has reported why.

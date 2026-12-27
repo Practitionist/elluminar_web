@@ -139,10 +139,45 @@ const refundSent: FindEvents = async (now, only, client = db) => {
   });
 };
 
+/** Has the reason and the way to object in it, because a banned buyer cannot open the orders page. */
+const refundRefused: FindEvents = async (now, only, client = db) => {
+  const refunds = await client.refund.findMany({
+    where: {
+      id: only?.aboutId,
+      status: "REJECTED",
+      decidedAt: lately(now),
+      // Not one that a dispute closed: the buyer has that money.
+      decidedById: { not: null },
+      refusalReason: { not: null },
+      orderItemId: { not: null },
+    },
+    select: {
+      id: true,
+      decidedAt: true,
+      refusalReason: true,
+      orderItem: { select: { title: true, order: { select: { userId: true, orderNo: true } } } },
+    },
+  });
+  return refunds.map(({ id, decidedAt, refusalReason, orderItem }) => {
+    const { title, order } = orderItem!;
+    return {
+      ...about("refund-refused", id, order.userId, decidedAt!),
+      subject: `Your refund request was refused: order #${order.orderNo}`,
+      text: [
+        `We looked at your request for a refund of “${titleForEmail(title)}” and refused it. You keep what you bought.`,
+        `Your orders: ${page("/learn/orders")}`,
+        `Why: ${refusalReason}`,
+        `If you don't agree, send us a complaint: ${page("/complaints")}. We answer it within one month.`,
+      ].join("\n\n"),
+    };
+  });
+};
+
 export const EVENT_EMAILS: Record<EventEmailKind, FindEvents> = {
   "final-marking": finalMarking,
   "appeal-decided": appealDecided,
   "refund-sent": refundSent,
+  "refund-refused": refundRefused,
 };
 
 /** Queues the email about an event in the event's own transaction. */

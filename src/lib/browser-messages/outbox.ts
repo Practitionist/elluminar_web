@@ -114,6 +114,8 @@ export type AskedReminder = { kind: string; aboutId: string; aboutAt: Date; user
 export async function sendBrowserMessages(
   stillTrue: (reminder: AskedReminder, at: Date) => Promise<boolean>,
   now = new Date(),
+  /** Only what has this key, instead of with the next run. */
+  only?: string,
 ) {
   const results = { browserMessagesSent: 0, browsersEnded: 0 };
   if (!browserMessagesConfigured()) return results;
@@ -134,6 +136,7 @@ export async function sendBrowserMessages(
         attempts: { lt: BROWSER_RETRY_MINUTES.length },
         nextAttemptAt: { lte: at },
         usefulUntil: { gt: at },
+        key: only,
       },
       orderBy: [{ usefulUntil: "asc" }, { id: "asc" }],
       include: { subscription: true, notice: { select: { readAt: true } } },

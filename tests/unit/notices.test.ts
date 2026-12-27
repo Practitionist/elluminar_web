@@ -42,13 +42,13 @@ describe("a notice that is sent once", () => {
   it("goes to staff by kind and day, whatever it says", async () => {
     const now = new Date("2027-01-10T12:00:00Z");
     const say = (title: string) =>
-      notifyStaffDaily("late-work", { category: "MENTOR", title, body: "", actionUrl: "/admin" }, now);
+      notifyStaffDaily("staff-waiting", { category: "MENTOR", title, body: "", actionUrl: "/admin" }, now);
     expect(await say("Old words")).toBe(2);
     await say("New words");
     const keys = mocks.createMany.mock.calls.map(([{ data }]) =>
       (data as Array<{ dedupeKey: string }>).map((n) => n.dedupeKey),
     );
-    expect(keys).toEqual([Array(2).fill("late-work:2027-01-10"), Array(2).fill("late-work:2027-01-10")]);
+    expect(keys).toEqual([Array(2).fill("staff-waiting:2027-01-10"), Array(2).fill("staff-waiting:2027-01-10")]);
     expect(JSON.stringify(mocks.findPeople.mock.calls)).not.toContain("words");
   });
 });
@@ -63,6 +63,7 @@ describe("the kinds of notice", () => {
       "payment",
       "result",
       "project-change",
+      "application",
       "invitation",
       "case",
       "staff",
@@ -74,6 +75,7 @@ describe("the kinds of notice", () => {
       "project-change",
       "class-change",
       "due-soon",
+      "application",
       "case",
       "mentor-work",
       "studio",
