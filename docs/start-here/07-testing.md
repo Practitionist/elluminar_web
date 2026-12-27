@@ -2,7 +2,7 @@
 title: Testing
 type: explanation
 status: live
-last-reviewed: 2026-12-26
+last-reviewed: 2026-12-27
 ---
 
 # Testing
@@ -16,8 +16,8 @@ after it. Decision:
 | Kind | Where | Runs in CI |
 |---|---|---|
 | Unit (Vitest project `unit`): about 300 cases | `tests/unit/`, `src/lib/money.test.ts` | Yes, in `verify` |
-| Integration (Vitest project `integration`): 67 cases | `tests/integration/` | Yes, in `integration` |
-| End-to-end (Playwright): 2 files | `tests/e2e/` | No |
+| Integration (Vitest project `integration`), with two rehearsals of the whole business | `tests/integration/` | Yes, in `integration` |
+| Browser (Playwright): a few screens | `tests/e2e/` | Yes, in `browser` |
 
 Unit tests cover pure helpers (totals, coupon scope, money conversion, tenant access and status,
 roles, unlock rules; the Sentry throttle, webhook body cap and bearer check, Razorpay payload
@@ -42,6 +42,10 @@ locks, so they run against a real database, not mocks.
   roles with its default grants, so the migration's revoke block runs → `prisma migrate deploy` → a drift check that the migrations
   produce exactly `prisma/schema.prisma` (`prisma migrate diff --exit-code`) →
   `pnpm test:integration`.
+
+- `browser`: the built app with a seeded throwaway database and Chromium, then `pnpm e2e`. The set-up is
+  `.github/actions/demo-app/action.yml`, which the screenshots use too. It has a read-only token and no
+  secrets, so it runs the same for a fork. A test that had to be tried again leaves a trace for 3 days.
 
 ### Pull request screenshots
 
@@ -86,6 +90,33 @@ on a local server.
   previous webhook secret), so signature checks are real. It can be told to time out, refuse,
   answer either refund 409, or miss a refund on lookup.
 - Webhook tests build a request and call the route's handler.
+- A page can be rendered to HTML and read as text (`tests/support/render.ts`).
+
+## The two rehearsals
+
+`college-journey.test.ts` and `individual-journey.test.ts` go through the business once, as people would.
+After the set-up (staff, a studio with things on sale) nothing is written to the database by hand: everyone
+signs up through the real endpoints and acts through server actions, and the clock moves day by day with the
+daily job and a sweep called through their routes. `tests/integration/support/journey.ts` holds these tools,
+and `checkBooks`, which compares the ledger, the payments, the invoices and credit notes, and the mentor fees.
+
+- **A college**: the contract is paid in two parts; 25 lines of a roster with wrong, repeated and look-alike
+  addresses; people accept, decline or never answer; ten projects with kickoffs, one missed by the mentor and
+  one by the student; reviews, passes, fails and two appeals; someone leaves; the licence ends. At five moments
+  the administrators' file and page are compared with what happened, and neither may show a fail, an appeal, a mark or a time.
+- **An individual**: sign-up with the code and 18+, a free course, a coupon, a project to its public
+  certificate; and four who stop: before the start, after it, after the first review, after a mentor's absence.
+
+They run here and not in a browser because they need weeks to pass, a payment company that can be told what to
+do, and exact amounts. The browser tests cover what this level cannot see: that the screens work.
+
+## The browser tests
+
+`tests/e2e/` covers the roster import, sign-up from an invitation, the notice, the report download, joining a
+free course, a coupon in the cart, a project's page and a certificate. `playwright.config.ts` points the vendors' own
+address settings at `tests/e2e/support/stand-ins.ts`, which receives the email and stores the files, so the app
+has no code for tests. They stop before "Checkout": the payment window is Razorpay's. Set-up may write a
+session or a user to the local database; nothing else is written by hand.
 
 ## What the integration tests prove
 
@@ -159,12 +190,7 @@ on a local server.
 - **Schema** (`schema.test.ts`): every `public` table has row-level security; one payment
   row per provider order; concurrent payouts cannot overdraw.
 
-Not yet covered: subscriptions, the full project and mentor flows (only the checkpoint review
-is), and email delivery as configured on a deploy (its rules are unit-tested).
+Not yet covered: a purchase of a subscription, real payments at Razorpay, email as delivered to a real mailbox (its
+rules are unit-tested), files in the real storage, and phones.
 
 **Standard for a fix:** a test that fails without it.
-
-## Not decided
-
-Whether Playwright runs in CI (issue old#65 asks for it; the unmerged auth pull request old#79
-removes it). It belongs with the frontend pass.
