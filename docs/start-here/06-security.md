@@ -275,6 +275,14 @@ their words are approved. Until then people write to us through the complaints f
 
 Held by `tests/unit/personal-data.test.ts` and `tests/integration/privacy-requests.test.ts`.
 
+## Messages in the browser
+
+The browser gives us an address and two keys (`BrowserSubscription`). They are personal data: they are deleted with the session or the
+account, and a person's copy holds the address but not the keys. Whoever had both could show that browser a message only with our private
+key, which stays on the server. The list of allowed hosts in `src/lib/browser-messages/endpoints.ts` keeps our server from being
+sent to an address inside a network. The policy of the pages needed no change: `worker-src 'self'` allows the script, and the browser
+itself talks to the push service. `/sw.js` has a policy of its own that loads nothing.
+
 ## How long data is kept
 
 The times that delete something stand in one file, `src/lib/retention.ts`, and the daily job applies them
@@ -288,6 +296,7 @@ yes. The lawyer has confirmed none of them (issue #40).
 |---|---|---|---|---|
 | IP address and browser behind an audit row | `auditAddresses` | 90 days | To look into misuse. The row stays, without them | Agreed |
 | Reminder emails | `outboxEmails` | 30 days after the time they were for | To send again after a failure, and to answer questions | Agreed |
+| Messages to a browser, without their words | `browserMessages` | 7 days after the time they were for | So that nobody is told twice | Proposal |
 | Complaints | `complaints` | 2 years after the answer | A person has that long to go to a consumer commission | Agreed |
 | Complaints closed as spam | `spamComplaints` | 90 days | In case it was none | Agreed |
 | Text of messages from the payment provider, with names, emails and phone numbers of buyers | `paymentMessages` | 180 days after it was handled | Longer than a card payment is usually disputed | Proposal |

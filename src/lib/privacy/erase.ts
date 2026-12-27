@@ -6,6 +6,7 @@ import { endMembership } from "@/lib/auth/members";
 import { forgetInChats } from "@/lib/chat/sync";
 import { recordConsent } from "@/lib/consent";
 import { isConsentGranted } from "@/lib/consent/current";
+import { forgetBrowsers } from "@/lib/browser-messages/devices";
 import { db } from "@/lib/db";
 import { revokeSeatCore } from "@/lib/enterprise/roster";
 import { revokeCourseAccess } from "@/lib/learning/access-grants";
@@ -287,6 +288,7 @@ async function clearRecords(tx: Tx, user: { id: string }, addresses: string[], n
   await tx.cart.deleteMany({ where: { userId } });
   await tx.notification.deleteMany({ where: { userId } });
   await forgetChoices(tx, userId);
+  await forgetBrowsers(tx, userId);
   await tx.refund.updateMany({ where: { requestedById: userId, note: { not: null } }, data: { note: null } });
   await tx.complaint.updateMany({
     where: { OR: [{ userId }, { email: { in: addresses } }] },

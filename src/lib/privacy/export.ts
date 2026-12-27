@@ -56,7 +56,11 @@ async function aboutThem(userId: string) {
     }),
     db.session.findMany({
       where: { userId },
-      select: { userAgent: true, ipAddress: true, createdAt: true, updatedAt: true, expiresAt: true },
+      select: {
+        userAgent: true, ipAddress: true, createdAt: true, updatedAt: true, expiresAt: true,
+        // Not the keys: whoever has them could write to the browser.
+        browserSubscription: { select: { endpoint: true, createdAt: true, lastOkAt: true } },
+      },
     }),
     db.account.findMany({ where: { userId }, select: { providerId: true, createdAt: true } }),
     db.membership.findMany({
@@ -462,7 +466,7 @@ const nameOf = ({ projectRun, cohort }: Prisma.ChatGetPayload<{ select: typeof c
   projectRun?.project.product.title ?? (cohort ? `${cohort.course.product.title}, ${cohort.name}` : "");
 
 async function whatElse(userId: string) {
-  const [mentor, reviewsGiven, made, teaches, wrote, classes, emails, notices, choices, quietHours, complaints, requests, actions, consent] =
+  const [mentor, reviewsGiven, made, teaches, wrote, classes, emails, notices, choices, quietHours, browserMessages, complaints, requests, actions, consent] =
     await Promise.all([
       db.mentorProfile.findUnique({
         where: { userId },
@@ -518,6 +522,10 @@ async function whatElse(userId: string) {
         select: { kind: true, channel: true, enabled: true, changedAt: true },
       }),
       db.noticeSettings.findUnique({ where: { userId }, select: { quietFrom: true, quietUntil: true, updatedAt: true } }),
+      db.browserMessage.findMany({
+        where: { subscription: { is: { userId } } },
+        select: { kind: true, createdAt: true, status: true, lastAttemptAt: true },
+      }),
       db.complaint.findMany({
         // Sent from their account. Not by the address alone: anybody can type one.
         where: { userId },
@@ -575,7 +583,7 @@ async function whatElse(userId: string) {
       classesGiven: classes,
     },
     emails,
-    notices: { received: notices, choices, quietHours },
+    notices: { received: notices, choices, quietHours, browserMessages },
     complaints,
     privacyRequests: requests,
     actions: actions.map(({ requestContext, ...a }) => ({
