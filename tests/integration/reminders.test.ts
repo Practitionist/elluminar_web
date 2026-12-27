@@ -104,6 +104,20 @@ describe("a live class reminder", () => {
     ]);
   });
 
+  it("says why it came, has one button, and lets no typed link through", async () => {
+    const { session } = await upcomingClass();
+    await db.liveSession.update({
+      where: { id: session.id },
+      data: { title: "Free prize https://evil.example/claim" },
+    });
+    await sweepReminders();
+    const [message] = mail.mock.calls[0]!;
+    expect(`${message.subject}\n${message.text}`).not.toContain("evil.example");
+    expect(message.why).toContain("enrolled in this class");
+    expect(message.action).toMatchObject({ label: "Open your dashboard" });
+    expect(message.action?.url).toMatch(/\/learn$/);
+  });
+
   it("is sent once by two sweeps at the same time", async () => {
     const { people } = await upcomingClass(5);
     mail.mockImplementation(async () => {

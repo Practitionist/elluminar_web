@@ -11,6 +11,7 @@ import { dayFromToday, loadOwedReviews, loadRunsWithWorkLeft } from "@/lib/learn
 import { accessGrantingEnrollmentWhere } from "@/lib/learning/enrollment";
 import { STARTED_RUN_STATUSES } from "@/lib/learning/project-runs";
 import { findWaitingInvitations } from "@/lib/enterprise/waiting-invitations";
+import { titleForEmail } from "@/lib/names";
 import { createRunReporter } from "@/lib/observability/throttled-capture";
 
 /**
@@ -73,9 +74,9 @@ const liveClass: FindReminders = async (now, only) => {
       userId,
       dueAt: before(scheduledStartAt, CLASS_LEAD_MS),
       usefulUntil: scheduledStartAt,
-      subject: `Live class at ${starts}: ${title}`,
+      subject: `Live class at ${starts}: ${titleForEmail(title)}`,
       text: [
-        `Your live class “${title}”${course ? ` (${course.title})` : ""} starts at ${starts}.`,
+        `Your live class “${titleForEmail(title)}”${course ? ` (${titleForEmail(course.title)})` : ""} starts at ${starts}.`,
         "",
         `Join from your dashboard: ${env.NEXT_PUBLIC_APP_URL}/learn`,
       ].join("\n"),
@@ -135,9 +136,9 @@ const kickoff: FindReminders = async (now, only) => {
         userId: user.id,
         dueAt: before(kickoffAt, KICKOFF_LEAD_MS),
         usefulUntil: kickoffAt,
-        subject: `Project kickoff at ${starts}: ${run.project.title}`,
+        subject: `Project kickoff at ${starts}: ${titleForEmail(run.project.title)}`,
         text: [
-          `The kickoff for “${run.project.title}” is at ${starts}.`,
+          `The kickoff for “${titleForEmail(run.project.title)}” is at ${starts}.`,
           "",
           ...todo,
           `Open the project and join from there: ${env.NEXT_PUBLIC_APP_URL}${page}`,
@@ -176,14 +177,15 @@ const projectDue =
     return runs
       .filter(({ user }) => !user.erasedAt && !user.banned && (!only || user.id === only.userId))
       .map((run) => {
-        const { body } = studentNotice(run, when);
+        const title = titleForEmail(run.project.title);
+        const { body } = studentNotice({ ...run, project: { ...run.project, title } }, when);
         const day = formatIstDate(run.dueAt);
         return {
           aboutId: run.id,
           aboutAt: run.dueAt,
           userId: run.user.id,
           ...window,
-          subject: `${when === "past" ? "Was due on" : "Due on"} ${day}: ${run.project.title}`,
+          subject: `${when === "past" ? "Was due on" : "Due on"} ${day}: ${title}`,
           text: `${body}\n\nOpen the project: ${env.NEXT_PUBLIC_APP_URL}/learn/projects/${run.id}`,
         };
       });
@@ -200,13 +202,14 @@ const reviewDue: FindReminders = async (now, only) => {
   return owed
     .filter(({ mentor }) => !mentor.erasedAt && !mentor.banned)
     .map((review) => {
-      const { body } = mentorNotice(review);
+      const title = titleForEmail(review.title);
+      const { body } = mentorNotice({ ...review, title });
       return {
         aboutId: review.projectRunId,
         aboutAt: review.dueAt,
         userId: review.mentor.id,
         ...window,
-        subject: `Review due on ${formatIstDate(review.dueAt)}: ${review.title}`,
+        subject: `Review due on ${formatIstDate(review.dueAt)}: ${title}`,
         text: `${body}\n\nOpen the project: ${env.NEXT_PUBLIC_APP_URL}/mentor/instances/${review.projectRunId}`,
       };
     });

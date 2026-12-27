@@ -8,7 +8,9 @@ import { BRAND } from "@/lib/brand";
 import { COMPLAINT_KINDS, WAITING } from "@/lib/complaints/kinds";
 import { db } from "@/lib/db";
 import { sendEmail } from "@/lib/email";
+import type { EmailContent } from "@/lib/email/layout";
 import { formatIstDateTime } from "@/lib/ist";
+import { sanitizeName } from "@/lib/names";
 
 /**
  * Email about complaints. The form is open to anyone, so an address typed on it may be somebody else's.
@@ -55,9 +57,18 @@ export const complaintCopy = (c: Recorded) =>
   ].join("\n");
 
 /** Sends one message. False when it could not go out; the cause is reported and nothing else fails. */
-async function deliver(key: string, to: string, subject: string, lines: string[]): Promise<boolean> {
+async function deliver(
+  key: string,
+  to: string,
+  subject: string,
+  lines: string[],
+  { why, action = seeComplaint() }: { why: string; action?: EmailContent["action"] },
+): Promise<boolean> {
   try {
-    await sendEmail({ to, subject, text: lines.join("\n\n") }, { key, timeoutMs: SEND_TIMEOUT_MS });
+    await sendEmail(
+      { to, subject, text: lines.join("\n\n"), why, action },
+      { key, timeoutMs: SEND_TIMEOUT_MS },
+    );
     return true;
   } catch (err) {
     console.error("[complaint mail]", key);
@@ -68,7 +79,14 @@ async function deliver(key: string, to: string, subject: string, lines: string[]
 
 const isProven = (complaint: Complaint) => complaint.userId !== null;
 /** A typed name is typed text too. */
-const greeting = (complaint: Complaint) => (isProven(complaint) ? `Hi ${complaint.name},` : "Hello,");
+const greeting = (complaint: Complaint) =>
+  isProven(complaint) ? `Hi ${sanitizeName(complaint.name, "there")},` : "Hello,";
+const seeComplaint = () => ({ label: "See your complaint", url: complaintsUrl() });
+const why = (complaint: Complaint) => ({
+  why: isProven(complaint)
+    ? "You got this email because you sent us a complaint."
+    : "You got this email because this address was typed on our complaints form.",
+});
 const IGNORE = "If you did not send us anything, someone typed your address by mistake. You can ignore this email.";
 
 /**
@@ -113,6 +131,7 @@ export async function mailCopy(complaint: Complaint, now = new Date()): Promise<
           `We have recorded a complaint with the number ${complaint.number}. To read it and to see where it stands, open ${complaintsUrl()} and type this number and your email address.`,
           IGNORE,
         ],
+    why(complaint),
   );
   if (sent) {
     // A message held back by the delivery guard counts as sent: it is a preview, not a failure.
@@ -134,6 +153,7 @@ export const mailAcknowledgement = (complaint: Complaint) =>
       `Our grievance officer has read your complaint ${complaint.number}. You get an answer by ${formatIstDateTime(complaint.resolveBy)}.`,
       `You can see where it stands at ${complaintsUrl()}.`,
     ],
+    why(complaint),
   );
 
 export async function mailAnswer(complaint: Complaint, now = new Date()): Promise<boolean> {
@@ -148,6 +168,7 @@ export async function mailAnswer(complaint: Complaint, now = new Date()): Promis
       ...(isProven(complaint) && !complaint.copySentAt ? [complaintCopy(complaint)] : []),
       `This closes complaint ${complaint.number}. If it does not settle the matter, send a new complaint with this number at ${complaintsUrl()}, or call the National Consumer Helpline on 1915.`,
     ],
+    why(complaint),
   );
   if (sent) {
     await db.complaint.updateMany({
@@ -173,6 +194,10 @@ export async function mailUrgentNotice(complaint: Complaint, now = new Date()): 
       `A complaint asks for something to be taken down. The law gives us until ${formatIstDateTime(complaint.resolveBy)}.`,
       `Open it: ${env.NEXT_PUBLIC_APP_URL}/admin/complaints`,
     ],
+    {
+      why: "You got this email because you are our grievance officer.",
+      action: { label: "Open the complaints", url: `${env.NEXT_PUBLIC_APP_URL}/admin/complaints` },
+    },
   );
 }
 
