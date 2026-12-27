@@ -29,6 +29,7 @@ import {
   SEED_EMAIL_DOMAIN,
   splitSale,
 } from "./helpers";
+import { seedDefenseStates } from "./defense-states";
 import { seedScreenStates } from "./screen-states";
 
 /** Demo sales are those of a supplier not registered for GST: no tax anywhere. */
@@ -83,10 +84,10 @@ export async function seedComplexMockData(db: PrismaClient, commercials: SeedCom
 
   const mentor = await db.mentorProfile.upsert({
     where: { userId: mentorUser.id },
-    // Room for every run of `seedScreenStates`.
-    update: { maxActiveRuns: 8 },
+    // Room for every run of `seedScreenStates` and `seedDefenseStates`.
+    update: { maxActiveRuns: 12 },
     create: {
-      maxActiveRuns: 8,
+      maxActiveRuns: 12,
       userId: mentorUser.id,
       headline: "Staff engineer, distributed systems",
       bio: "Fifteen years building payment and data platforms.",
@@ -851,6 +852,11 @@ export async function seedComplexMockData(db: PrismaClient, commercials: SeedCom
     mentorUserId: mentorUser.id,
     adminId: admin.id,
     passedUserId: learners[0].id,
+  });
+  await seedDefenseStates(db, commercials, {
+    mentorProfileId: mentor.id,
+    mentorUserId: mentorUser.id,
+    adminId: admin.id,
   });
 
   console.log(
