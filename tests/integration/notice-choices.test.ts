@@ -51,6 +51,7 @@ async function upcomingClass(students: number) {
       scheduledStartAt: fromNow(50),
       scheduledEndAt: fromNow(110),
       hostId: owner.id,
+      joinUrl: "https://meet.example.test/x",
     },
   });
   return people;
