@@ -69,7 +69,7 @@ export default async function CourseDetailPage({
   const course = await loadCourse(tenantSlug, courseSlug);
   if (!course) notFound();
 
-  const instructorNames = await publicInstructorNames(course.instructors);
+  const instructorNames = await publicInstructorNames(course);
   // The course's own price buys self-paced access; without that, only the cohorts are for sale.
   const price: PriceDisplay = course.selfPacedEnabled
     ? priceDisplay(course.prices[0] ?? null)

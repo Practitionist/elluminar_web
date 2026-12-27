@@ -166,9 +166,12 @@ export function ReviewForm({
 export function FinalizeForm({
   projectRunId,
   criteria,
+  stepSubmissionIds,
 }: {
   projectRunId: string;
   criteria: FormCriterion[];
+  /** The hand-ins this page shows. The marking is refused when there is newer work. */
+  stepSubmissionIds: string[];
 }) {
   const router = useRouter();
   const [typed, setTyped] = useState<Typed>({});
@@ -177,7 +180,11 @@ export function FinalizeForm({
       toast.success("Final marking recorded");
       router.refresh();
     },
-    onError: ({ error }) => toast.error(error.serverError ?? "Failed"),
+    onError: ({ error }) => {
+      toast.error(error.serverError ?? "Failed");
+      // Shows work handed in meanwhile. What the mentor typed stays.
+      router.refresh();
+    },
   });
 
   function submit(decision: "PASS" | "FAIL", form: HTMLFormElement) {
@@ -201,7 +208,7 @@ export function FinalizeForm({
       )
     )
       return;
-    execute({ projectRunId, decision, summary, scores });
+    execute({ projectRunId, decision, summary, scores, stepSubmissionIds });
   }
 
   return (

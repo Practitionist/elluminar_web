@@ -58,6 +58,8 @@ export async function recordConsent(
     decision: ConsentDecision;
     liveSessionId?: string | null;
     organizationId?: string | null;
+    /** Left out: now. */
+    recordedAt?: Date;
   },
 ) {
   const liveSessionId = input.liveSessionId ?? null;
@@ -76,6 +78,7 @@ export async function recordConsent(
       decision: input.decision,
       liveSessionId,
       organizationId,
+      recordedAt: input.recordedAt,
     },
   });
 }
@@ -134,19 +137,32 @@ const NAME_NOTICES = {
   CONTENT_NAME_PUBLIC: CONTENT_NAME_NOTICE,
 } as const;
 
-/** A person turns their public name on or off. Asking for what it already is records nothing. */
+/**
+ * A person turns their public name on or off. Asking for what it already is records nothing. Two answers at
+ * once take turns on the person's row, and the later one gets the later time, so a "no" that was saved while a
+ * "yes" was still being written is the one that counts.
+ */
 export async function setNamePublic(
   userId: string,
   purpose: keyof typeof NAME_NOTICES,
   show: boolean,
 ): Promise<void> {
-  if (!show) {
-    await withdrawConsent({ userId, purpose });
-    return;
-  }
-  if (await hasConsent({ userId, purpose })) return;
-  const notice = await publishedNotice(purpose, NAME_NOTICES[purpose]);
-  await recordConsent(db, { userId, purpose, noticeVersionId: notice.id, decision: "GRANTED" });
+  const notice = show ? await publishedNotice(purpose, NAME_NOTICES[purpose]) : null;
+  await db.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT "id" FROM "users" WHERE "id" = ${userId}::uuid FOR NO KEY UPDATE`;
+    const answers = await answersOf(tx, { userId, purpose });
+    if (isConsentGranted(answers) === show) return;
+    const latest = answers[0];
+    // A "no" follows a "yes", so there is an answer whose notice it withdraws.
+    const noticeVersionId = notice?.id ?? latest!.noticeVersionId;
+    await recordConsent(tx, {
+      userId,
+      purpose,
+      noticeVersionId,
+      decision: show ? "GRANTED" : "WITHDRAWN",
+      recordedAt: new Date(Math.max(Date.now(), latest ? latest.recordedAt.getTime() + 1 : 0)),
+    });
+  });
 }
 
 /** The people who agreed to this session being recorded. Everyone else must not be in a recording. */

@@ -18,6 +18,7 @@ import {
   createUser,
   type TestUser,
 } from "./support/fixtures";
+import { someoneWaits } from "./support/overlap";
 import { actAs } from "./support/session";
 
 /** Who teaches a course and who wrote a project: who may be named, by whom, and what the public sees. */
@@ -50,9 +51,9 @@ async function studio() {
       projectId: project.id,
       userId: person?.id ?? null,
     });
-  /** What a visitor who is not signed in reads. */
-  const pages = async () => {
-    actAs(null);
+  /** What someone reads, or a visitor who is not signed in. */
+  const pages = async (viewer: TestUser | null = null) => {
+    actAs(viewer);
     const params = { tenantSlug: tenant.slug };
     return {
       course: textOf(
@@ -142,6 +143,33 @@ describe("what the public pages show", () => {
     expect(seen.project).not.toContain(person.name);
   });
 
+  it("pages that not everyone can open name nobody, and a former author does not read their new titles", async () => {
+    const s = await studio();
+    const person = await s.join();
+    actAs(s.owner);
+    await s.teach(person);
+    await s.wrote(person);
+    await agree(person);
+    const listed = async () => (await loadOwnNaming(person.id))?.pages.map((p) => p.id).sort();
+    expect(await listed()).toEqual([s.course.id, s.project.id].sort());
+
+    const everything = async () => {
+      const seen = await s.pages(s.owner);
+      return seen.course + seen.project;
+    };
+    expect(await everything()).toContain(person.name);
+    await db.course.update({ where: { id: s.course.id }, data: { visibility: "PRIVATE" } });
+    await db.project.update({
+      where: { id: s.project.id },
+      data: { visibility: "PRIVATE", title: "Renamed in private" },
+    });
+    expect(await everything()).toContain("Renamed in private");
+    expect(await everything()).not.toContain(person.name);
+
+    await db.membership.update({ where: s.membershipOf(person), data: { status: "REMOVED" } });
+    expect(await loadOwnNaming(person.id)).toMatchObject({ shown: true, pages: [] });
+  });
+
   it("a suspended member, and a banned or erased account, is not named", async () => {
     const s = await studio();
     const person = await s.join();
@@ -191,6 +219,24 @@ describe("who may be named, and by whom", () => {
     for (const person of [member, left, stranger]) {
       expect((await s.teach(s.owner, person))?.serverError).toContain("Only people on your team");
       expect((await s.wrote(person))?.serverError).toContain("Only people on your team");
+    }
+    expect(await db.courseInstructor.count()).toBe(0);
+    expect((await db.project.findUniqueOrThrow({ where: { id: s.project.id } })).authorId).toBeNull();
+  });
+
+  it("refuses someone whose membership is ending at that moment", async () => {
+    const s = await studio();
+    const name = { author: s.wrote, instructor: s.teach };
+    for (const as of ["author", "instructor"] as const) {
+      const person = await s.join();
+      const named = await db.$transaction(async (tx) => {
+        await tx.membership.update({ where: s.membershipOf(person), data: { status: "REMOVED" } });
+        actAs(s.owner);
+        const answer = name[as](person);
+        await someoneWaits();
+        return { answer };
+      });
+      expect((await named.answer)?.serverError).toContain("Only people on your team");
     }
     expect(await db.courseInstructor.count()).toBe(0);
     expect((await db.project.findUniqueOrThrow({ where: { id: s.project.id } })).authorId).toBeNull();
@@ -328,6 +374,32 @@ describe("the notice to a named person", () => {
 });
 
 describe("agreeing", () => {
+  it("a no that arrives while a yes is still being written counts", async () => {
+    const { owner } = await createTenant();
+    await agree(owner);
+    await agree(owner, false);
+    const given = await db.consentRecord.findFirstOrThrow({ where: { decision: "GRANTED" } });
+    const no = await db.$transaction(async (tx) => {
+      // The other tab: it holds the person's row, and has not committed its yes.
+      await tx.$queryRaw`SELECT "id" FROM "users" WHERE "id" = ${owner.id}::uuid FOR NO KEY UPDATE`;
+      await tx.consentRecord.create({
+        data: {
+          userId: owner.id,
+          purpose: given.purpose,
+          noticeVersionId: given.noticeVersionId,
+          decision: "GRANTED",
+          // The clock of another server can be a little ahead.
+          recordedAt: new Date(Date.now() + 2000),
+        },
+      });
+      const answer = agree(owner, false);
+      await someoneWaits();
+      return { answer };
+    });
+    expect((await no.answer)?.serverError).toBeUndefined();
+    expect((await loadOwnNaming(owner.id))?.shown).toBe(false);
+  });
+
   it("is for people who teach in a studio or are named", async () => {
     const outsider = await createUser();
     expect((await agree(outsider))?.serverError).toContain("Only an instructor or author");

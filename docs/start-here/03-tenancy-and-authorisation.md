@@ -297,6 +297,8 @@ on a published page at once, without another staff review. Being named is never 
 
 A public page shows a name only while that person agrees to it (`CONTENT_NAME_PUBLIC`, off by default, chosen in
 `/account/consent`). Without a yes the page names the studio alone. It shows the name only: no picture, email address or link.
+They agree to pages that anyone can open, so a PRIVATE item, or one of a studio that is not approved, names nobody, and the
+list of a person's pages in `/account/consent` leaves it out (`isPublicItem`).
 
 | What happened to the person | Instructor of a course | Author of a project |
 |---|---|---|

@@ -6,8 +6,10 @@ import { createCheckout } from "@/actions/checkout";
 import { requestRefund } from "@/actions/refunds";
 import { COUPON_NOT_FOR_THIS_CART } from "@/lib/commerce/coupon-problem";
 import { fulfillFreeOrder } from "@/lib/commerce/fulfillment";
+import { REFUND_REVOKE_REASON } from "@/lib/credentials/revoke";
 import { db } from "@/lib/db";
 import { sendEmail } from "@/lib/email";
+import { runDailyMaintenance } from "@/lib/maintenance";
 
 import { buy, startCheckout } from "./support/checkout";
 import { fakeProvider } from "./support/fake-provider";
@@ -16,11 +18,13 @@ import {
   createProjectRun,
   createTenant,
   createUser,
+  enrol as enrolDirectly,
   fulfilmentFootprint,
   setCartToCourses,
   TEST_SETTINGS,
   type TestUser,
 } from "./support/fixtures";
+import { someoneWaits } from "./support/overlap";
 import { actAs, runAs } from "./support/session";
 
 /** Orders with nothing to pay, and the coupon box. Every amount here is invented. */
@@ -137,6 +141,58 @@ describe("enrolling for free", () => {
       failure,
       expect.objectContaining({ extra: { orderId } }),
     );
+  });
+
+  it("a certificate lost to a refund comes back from the daily job when enrolling again could not issue it", async () => {
+    const course = await freeCourse();
+    /** Finished the course, and has no access and no certificate since. */
+    const finished = async (revokeReason: string) => {
+      const student = await createUser();
+      const { id: enrollmentId } = await enrolDirectly(student, course.id, {
+        completedAt: new Date(),
+        progressBps: 10_000,
+        grant: null,
+      });
+      await db.credential.create({
+        data: {
+          userId: student.id,
+          kind: "COURSE",
+          courseId: course.id,
+          enrollmentId,
+          verificationCode: `CODE-${enrollmentId.slice(-8)}`,
+          holderName: student.name,
+          title: course.title,
+          issuerName: "Studio",
+          revokedAt: new Date(),
+          revokeReason,
+        },
+      });
+      return student;
+    };
+    const valid = (userId: string) => db.credential.count({ where: { userId, revokedAt: null } });
+    const refunded = await finished(REFUND_REVOKE_REASON);
+    const cheated = await finished("Copied from a classmate");
+
+    // Without access there is nothing to give back.
+    expect((await runDailyMaintenance()).results.courseCredentialsRestored).toBe(0);
+
+    for (const student of [refunded, cheated]) {
+      actAs(student);
+      const again = await createCheckout({ freeItem: { courseId: course.id } });
+      expect(again?.data?.status).toBe("enrolled");
+    }
+    // As if issuing had failed after the enrolment was saved.
+    await db.credential.updateMany({
+      where: { userId: refunded.id, revokedAt: null },
+      data: { revokedAt: new Date(), revokeReason: REFUND_REVOKE_REASON },
+    });
+
+    const { results, failedSteps } = await runDailyMaintenance();
+    expect(failedSteps).toEqual([]);
+    expect(results).toMatchObject({ courseCredentialsRestored: 1, courseCredentialsFailing: 0 });
+    expect(await valid(refunded.id)).toBe(1);
+    expect(await valid(cheated.id)).toBe(0);
+    expect((await runDailyMaintenance()).results.courseCredentialsRestored).toBe(0);
   });
 
   it("never completes anything that costs money, whatever the caller sends", async () => {
@@ -278,6 +334,38 @@ describe("a coupon that takes the cart to zero", () => {
     // Already enrolled.
     await setCartToCourses(student.id, [course.id]);
     expect((await createCheckout({}))?.serverError).toContain("already own");
+  });
+
+  it("a line added or removed while it completes is neither lost nor given", async () => {
+    await coupon();
+    const { tenant } = await createTenant();
+    const [first, second] = [await createCourse(tenant.id), await createCourse(tenant.id)];
+    const student = await createUser();
+    actAs(student);
+    const during = async (change: (cartId: string) => Promise<unknown>) => {
+      const cart = await setCartToCourses(student.id, [first.course.id]);
+      return db.$transaction(async (tx) => {
+        // The checkout has priced the cart when it comes to wait for the buyer's row.
+        await tx.$queryRaw`SELECT "id" FROM "users" WHERE "id" = ${student.id}::uuid FOR NO KEY UPDATE`;
+        const checkout = checkoutWith();
+        await someoneWaits();
+        await change(cart.id);
+        return { checkout, cartId: cart.id };
+      });
+    };
+
+    const added = await during(async () => {
+      const result = await addToCart({ itemType: "COURSE", courseId: second.course.id });
+      expect(result?.serverError).toBeUndefined();
+    });
+    expect((await added.checkout)?.serverError).toContain("cart has changed");
+    expect(await db.cartItem.count({ where: { cartId: added.cartId } })).toBe(2);
+
+    const removed = await during((cartId) => db.cartItem.deleteMany({ where: { cartId } }));
+    expect((await removed.checkout)?.serverError).toContain("cart has changed");
+    expect(await db.order.count()).toBe(0);
+    expect(await db.enrollmentGrant.count()).toBe(0);
+    expect(await db.couponRedemption.count()).toBe(0);
   });
 
   it("two people after the last use: one gets it", async () => {

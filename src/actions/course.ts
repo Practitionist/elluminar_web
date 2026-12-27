@@ -8,7 +8,7 @@ import { canSell } from "@/lib/auth/tenant-access";
 import { isPublicItem } from "@/lib/catalog-visibility";
 import { amountInputToMinor } from "@/lib/commerce/amounts";
 import { saveListPrice } from "@/lib/commerce/list-price";
-import { nameableWhere, NAMING_ROLES, notifyNamed } from "@/lib/content-names";
+import { lockNameable, NAMING_ROLES, notifyNamed } from "@/lib/content-names";
 import { db } from "@/lib/db";
 import { lessonBodyForType, videoAssetIdForLessonType } from "@/lib/learning/lesson-fields";
 import { findEmptyQuizLesson } from "@/lib/learning/quiz";
@@ -139,10 +139,7 @@ export const setCourseInstructors = studioActionClient(NAMING_ROLES)
       >`SELECT "title", "status"::text AS "status", "visibility"::text AS "visibility" FROM "courses"
         WHERE "id" = ${courseId}::uuid AND "organization_id" = ${organizationId}::uuid FOR UPDATE`;
       if (!course) throw new ActionError("Course not found.");
-      const allowed = await tx.membership.count({
-        where: { ...nameableWhere(organizationId), userId: { in: userIds } },
-      });
-      if (allowed !== userIds.length) {
+      if (!(await lockNameable(tx, organizationId, userIds))) {
         throw new ActionError("Only people on your team who can teach can be named. Reload the page.");
       }
       const before = await tx.courseInstructor.findMany({

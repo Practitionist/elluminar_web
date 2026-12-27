@@ -99,7 +99,8 @@ are told in the app before it ends (`src/lib/enterprise/trials.ts`). It looks fo
 without a mentor (`src/lib/learning/vacancy-reminders.ts`): staff get one in-app reminder a day, and a
 learner who paid is told once when the refund option opens after 7 days. It looks at due dates
 (`src/lib/learning/due-date-reminders.ts`), see "Due dates" below. It issues the credential of any
-project that passed without one (`src/lib/credentials/retry.ts`), and tells staff when one is still missing
+project that passed without one (`src/lib/credentials/retry.ts`), gives back a course certificate that a refund took
+away once its learner has enrolled again, and tells staff when one is still missing
 after a day. Before that it grades timed quiz attempts that ran out and were never opened again, on the
 answers saved (`src/lib/learning/quiz-attempts.ts`); opening the course or the quiz does the same at once. Last, it retries stuck report
 exports and re-grants subscription credits in batches of 200. Access with an end date needs no

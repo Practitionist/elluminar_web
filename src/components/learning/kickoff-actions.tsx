@@ -22,16 +22,16 @@ import { KICKOFF_OUTCOMES, type KickoffOutcome } from "@/lib/validation/mentor";
 
 /**
  * For a kickoff that has not been held, or was missed. `scheduled`: it has a time that is still ahead.
- * `canCancel`: staff only.
+ * `cancelAt`: that time, for staff, who can also cancel it.
  */
 export function KickoffActions({
   projectRunId,
   scheduled,
-  canCancel = false,
+  cancelAt = null,
 }: {
   projectRunId: string;
   scheduled: boolean;
-  canCancel?: boolean;
+  cancelAt?: Date | null;
 }) {
   const [open, setOpen] = useState(false);
   const reschedule = useAction(rescheduleKickoff, {
@@ -90,14 +90,14 @@ export function KickoffActions({
           </form>
         </DialogContent>
       </Dialog>
-      {scheduled && canCancel ? (
+      {scheduled && cancelAt ? (
         <Button
           size="sm"
           variant="ghost"
           disabled={cancel.isPending}
           onClick={() => {
             if (window.confirm("Cancel this kickoff? Work stays closed until a new time is set.")) {
-              cancel.execute({ projectRunId });
+              cancel.execute({ projectRunId, kickoffAt: cancelAt });
             }
           }}
         >

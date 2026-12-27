@@ -128,7 +128,9 @@ export function SessionActions({
         size="sm"
         disabled={cancel.isPending}
         onClick={() => {
-          if (window.confirm("Cancel this class? Students are told, and this can't be undone.")) {
+          const question =
+            "Cancel this class? Students are told, and this can't be undone. Our join page closes, but anyone who has the meeting's own link can use it until you delete the meeting in Google Meet, Zoom or Teams.";
+          if (window.confirm(question)) {
             cancel.execute({ tenantSlug, liveSessionId });
           }
         }}

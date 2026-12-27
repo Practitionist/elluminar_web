@@ -727,8 +727,9 @@ describe("a kickoff the student missed", () => {
     const ctx = await sold();
     await report(ctx, "mentor", "STUDENT_ABSENT");
     await newTime(ctx, "mentor", 2);
+    const kickoffAt = (await run(ctx)).mentorKickoffAt!;
     actAs(ctx.admin);
-    expect((await cancelKickoff({ projectRunId: ctx.id }))?.serverError).toBeUndefined();
+    expect((await cancelKickoff({ projectRunId: ctx.id, kickoffAt }))?.serverError).toBeUndefined();
     expect(await share(ctx)).toBe("HALF");
     expect((await newTime(ctx, "mentor", 4))?.serverError).toBeUndefined();
   });

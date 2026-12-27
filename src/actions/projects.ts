@@ -11,7 +11,7 @@ import { amountInputToMinor } from "@/lib/commerce/amounts";
 import { saveListPrice } from "@/lib/commerce/list-price";
 import { getGstRateBps } from "@/lib/commerce/pricing";
 import { PRICE_FLOOR_SELLER_MESSAGE, projectNetBlocker } from "@/lib/commerce/project-price-floor";
-import { nameableWhere, NAMING_ROLES, notifyNamed } from "@/lib/content-names";
+import { lockNameable, NAMING_ROLES, notifyNamed } from "@/lib/content-names";
 import { db } from "@/lib/db";
 import { licencesFacingMoreReviews } from "@/lib/enterprise/project-licences";
 import { projectGaps } from "@/lib/learning/project-content";
@@ -153,13 +153,8 @@ export const setProjectAuthor = studioActionClient(NAMING_ROLES)
     // Also keeps an author who has left since.
     if (project.authorId === userId) return { ok: true };
     await db.$transaction(async (tx) => {
-      if (userId) {
-        const allowed = await tx.membership.count({
-          where: { ...nameableWhere(organizationId), userId },
-        });
-        if (allowed !== 1) {
-          throw new ActionError("Only people on your team who can teach can be named. Reload the page.");
-        }
+      if (!(await lockNameable(tx, organizationId, userId ? [userId] : []))) {
+        throw new ActionError("Only people on your team who can teach can be named. Reload the page.");
       }
       const { count } = await tx.project.updateMany({
         where: { id: projectId, organizationId, authorId: project.authorId },

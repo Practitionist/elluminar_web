@@ -1,7 +1,12 @@
 import "server-only";
 
-import { issueProjectCredential } from "@/lib/credentials/issue";
+import {
+  issueProjectCredential,
+  reissueCourseCredentialAfterRepurchase,
+} from "@/lib/credentials/issue";
+import { REFUND_REVOKE_REASON } from "@/lib/credentials/revoke";
 import { db } from "@/lib/db";
+import { liveGrantWhere } from "@/lib/learning/enrollment";
 import { DAY_MS } from "@/lib/learning/project-runs";
 import { createRunReporter } from "@/lib/observability/throttled-capture";
 import { notifyStaffDaily } from "@/lib/observability/staff-notice";
@@ -56,4 +61,42 @@ export async function issueMissingProjectCredentials(now = new Date()) {
     );
   }
   return { projectCredentialsIssued: issued, projectCredentialsFailing: failing };
+}
+
+/**
+ * Course certificates that a refund took away, of learners who have bought the course again or enrolled again for
+ * free. Fulfilment gives them back after its commit, so that can fail, and a repeated enrolment finds the access
+ * already there. `reissueCourseCredentialAfterRepurchase` decides and is safe to repeat.
+ */
+export async function restoreCourseCredentials(now = new Date()) {
+  const enrollments = await db.enrollment.findMany({
+    where: {
+      completedAt: { not: null },
+      course: { certificateEnabled: true },
+      grants: { some: { source: "PURCHASE", ...liveGrantWhere(now) } },
+      credentials: {
+        some: { kind: "COURSE", revokeReason: REFUND_REVOKE_REASON },
+        none: {
+          kind: "COURSE",
+          OR: [{ revokedAt: null }, { revokeReason: null }, { revokeReason: { not: REFUND_REVOKE_REASON } }],
+        },
+      },
+    },
+    orderBy: { id: "asc" },
+    take: BATCH,
+    select: { id: true },
+  });
+  const failures = createRunReporter("maintenance");
+  let restored = 0;
+  let failing = 0;
+  for (const { id } of enrollments) {
+    try {
+      if (await reissueCourseCredentialAfterRepurchase(id)) restored += 1;
+    } catch (err) {
+      failing += 1;
+      failures.add("course-credential-failed", err, { enrollmentId: id }, "error");
+    }
+  }
+  failures.flush();
+  return { courseCredentialsRestored: restored, courseCredentialsFailing: failing };
 }

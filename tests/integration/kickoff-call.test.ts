@@ -164,7 +164,7 @@ describe("arranging a kickoff", () => {
       expect(report?.serverError).toContain("no project in progress");
     }
     actAs(ctx.mentor);
-    expect((await cancelKickoff({ projectRunId }))?.serverError).toContain("Admin access");
+    expect((await cancelKickoff({ projectRunId, kickoffAt: fromNow(DAY) }))?.serverError).toContain("Admin access");
     expect(await linkOf(ctx.id)).toBe(LINK);
   });
 
@@ -193,8 +193,9 @@ describe("arranging a kickoff", () => {
 
   it("closes a cancelled kickoff until it has a new time", async () => {
     const ctx = await kickoff(10);
+    const kickoffAt = ctx.projectRun.mentorKickoffAt!;
     actAs(ctx.admin);
-    expect((await cancelKickoff({ projectRunId: ctx.id }))?.serverError).toBeUndefined();
+    expect((await cancelKickoff({ projectRunId: ctx.id, kickoffAt }))?.serverError).toBeUndefined();
     expect(await resolveKickoffJoin(ctx.id, ctx.learner.id)).toMatchObject({ kind: "unscheduled" });
     const report = await recordKickoffOutcome({ projectRunId: ctx.id, outcome: "HELD" });
     expect(report?.serverError).toContain("time has come");
