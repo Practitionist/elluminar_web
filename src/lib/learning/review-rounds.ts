@@ -8,7 +8,7 @@ import type {
 } from "@/generated/prisma/enums";
 
 /**
- * How a run spends its paid reviews. A run has `includedReviews`, fixed when it was bought or granted,
+ * How a run spends its paid reviews. It has the `includedReviews` of its version, which never changes,
  * plus the `extraReviews` staff allowed. One is always kept for the final marking, so a student can
  * always be marked. The rest are for the steps a mentor reviews, each of which is sure of its first
  * review; what is spare can go to a second look at any of them. A defense is priced and paid apart.
@@ -98,39 +98,13 @@ export const runReviewSelect = {
   stepSubmission: { select: { projectStepId: true } },
 } satisfies Prisma.ProjectReviewSelect;
 
-/** The columns of a project that a new run copies, so later edits do not reach it. */
-export const runTermsSelect = {
-  stepsVersion: true,
-  rubricId: true,
-  includedReviews: true,
-  brief: true,
-} satisfies Prisma.ProjectSelect;
-
-/** What a new run copies. `sold` are the terms of the order item that paid for it, which come first. */
-export function runTerms(
-  project: { stepsVersion: number; rubricId: string; includedReviews: number; brief: string },
-  sold?: {
-    stepsVersion: number | null;
-    rubricId: string | null;
-    includedReviews: number | null;
-    brief: string | null;
-  },
-) {
-  return {
-    stepsVersion: sold?.stepsVersion ?? project.stepsVersion,
-    rubricId: sold?.rubricId ?? project.rubricId,
-    includedReviews: sold?.includedReviews ?? project.includedReviews,
-    brief: sold?.brief ?? project.brief,
-  };
-}
-
-/** The steps a run started with, each with its latest hand-in. Read it under the run's lock to act on it. */
+/** The steps of a run's own version, each with its latest hand-in. Read it under the run's lock to act on it. */
 export async function loadRunSteps(
   tx: Pick<Prisma.TransactionClient, "projectStep">,
-  run: { id: string; projectId: string; stepsVersion: number },
+  run: { id: string; projectVersionId: string },
 ) {
   const steps = await tx.projectStep.findMany({
-    where: { projectId: run.projectId, version: run.stepsVersion },
+    where: { projectVersionId: run.projectVersionId },
     orderBy: { position: "asc" },
     include: {
       submissions: {
@@ -146,18 +120,16 @@ export async function loadRunSteps(
 
 /** `loadRunSteps` with the run's review plan. */
 export async function loadRunProgress(
-  tx: Pick<Prisma.TransactionClient, "projectStep" | "projectReview">,
-  run: {
-    id: string;
-    projectId: string;
-    stepsVersion: number;
-    includedReviews: number;
-    extraReviews: number;
-  },
+  tx: Pick<Prisma.TransactionClient, "projectStep" | "projectReview" | "projectVersion">,
+  run: { id: string; projectVersionId: string; extraReviews: number },
 ) {
-  const [steps, projectReviews] = await Promise.all([
+  const [{ includedReviews }, steps, projectReviews] = await Promise.all([
+    tx.projectVersion.findUniqueOrThrow({
+      where: { id: run.projectVersionId },
+      select: { includedReviews: true },
+    }),
     loadRunSteps(tx, run),
     tx.projectReview.findMany({ where: { projectRunId: run.id }, select: runReviewSelect }),
   ]);
-  return { steps, plan: reviewPlan({ ...run, steps, projectReviews }) };
+  return { steps, plan: reviewPlan({ includedReviews, extraReviews: run.extraReviews, steps, projectReviews }) };
 }

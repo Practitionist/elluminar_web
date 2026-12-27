@@ -77,8 +77,7 @@ export const submitStep = authActionClient
     const projectStep = await db.projectStep.findFirst({
       where: {
         id: parsedInput.projectStepId,
-        projectId: projectRun.projectId,
-        version: projectRun.stepsVersion,
+        projectVersionId: projectRun.projectVersionId,
       },
       select: { id: true, isReviewCheckpoint: true },
     });
@@ -200,7 +199,7 @@ export const submitStep = authActionClient
       const submission = await tx.stepSubmission.create({
         data: {
           projectRunId: projectRun.id,
-          projectId: projectRun.projectId,
+          projectVersionId: projectRun.projectVersionId,
           projectStepId: projectStep.id,
           attemptNo,
           notes: parsedInput.notes || undefined,
@@ -338,7 +337,7 @@ export const reviewStepSubmission = authActionClient
         },
       },
       include: {
-        projectRun: { include: { project: true } },
+        projectRun: { include: { project: true, projectVersion: { select: { rubricId: true } } } },
         stepSubmission: true,
       },
     });
@@ -348,7 +347,7 @@ export const reviewStepSubmission = authActionClient
     // be a criterion of the marking guide this run started with — and the scale is the
     // criterion's (its weight), not whatever maximum the caller sends.
     const guide = await db.rubricCriterion.findMany({
-      where: { rubricId: review.projectRun.rubricId },
+      where: { rubricId: review.projectRun.projectVersion.rubricId },
       select: { id: true, weightBps: true },
     });
     // Scores are entered on the criterion's weight scale (percent points).
@@ -589,18 +588,22 @@ export const finalizeProjectRun = authActionClient
       include: {
         project: true,
         // The guide this run started with; the run never changes it.
-        rubric: {
+        projectVersion: {
           select: {
-            criteria: {
-              orderBy: { position: "asc" },
-              select: { id: true, name: true, weightBps: true },
+            rubric: {
+              select: {
+                criteria: {
+                  orderBy: { position: "asc" },
+                  select: { id: true, name: true, weightBps: true },
+                },
+              },
             },
           },
         },
       },
     });
     if (!projectRun) throw new ActionError("You're not the mentor on this project.");
-    const { criteria } = projectRun.rubric;
+    const { criteria } = projectRun.projectVersion.rubric;
     const gaps = markingGaps(criteria, parsedInput.scores);
     const finalScoreBps = overallScoreBps(criteria, parsedInput.scores);
     if (gaps || finalScoreBps === null) throw new ActionError(gaps ?? "The scores are incomplete.");

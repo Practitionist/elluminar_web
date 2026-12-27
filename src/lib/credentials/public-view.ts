@@ -50,8 +50,7 @@ export async function loadPublicCredential(code: string) {
       revokeReason: true,
       projectRun: {
         select: {
-          brief: true,
-          includedReviews: true,
+          projectVersion: { select: { brief: true, includedReviews: true } },
           project: {
             select: {
               status: true,
@@ -132,9 +131,9 @@ export async function loadPublicCredential(code: string) {
       // Only while the project's own page, which shows the brief, is open to anyone with its link.
       brief:
         run.project.status === "PUBLISHED" && isPublicItem(run.project)
-          ? shortBrief(run.brief)
+          ? shortBrief(run.projectVersion.brief)
           : "",
-      includedReviews: run.includedReviews,
+      includedReviews: run.projectVersion.includedReviews,
       markedAt: verdict?.completedAt ?? null,
       mentorName: mayName ? (verdict?.reviewer?.name ?? null) : null,
       scoresHidden: !showScores,
