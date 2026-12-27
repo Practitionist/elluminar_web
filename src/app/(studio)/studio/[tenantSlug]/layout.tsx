@@ -54,6 +54,7 @@ export default async function StudioTenantLayout({
         ...(messages
           ? forRight("students.teach", { href: `${base}/messages`, label: "Messages", icon: "messages" })
           : []),
+        ...forRight("reviews.answer", { href: `${base}/reviews`, label: "Reviews", icon: "ratings" }),
         ...forRight("coupons.view", { href: `${base}/coupons`, label: "Coupons", icon: "coupons" }),
         ...forRight("earnings.view", { href: `${base}/earnings`, label: "Earnings", icon: "earnings" }),
         ...forRight("team.view", { href: `${base}/members`, label: "Team", icon: "members" }),

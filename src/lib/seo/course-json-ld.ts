@@ -13,6 +13,8 @@ export type CourseForJsonLd = {
   /** Null when the course is not sold self-paced. */
   selfPacedPrice: Price | null;
   cohorts: Array<{ name: string; startsAt: Date; price: Price | null; full: boolean }>;
+  /** As on the page: null while there are too few reviews, and then no stars are stated here either. */
+  rating: { average: number; count: number } | null;
 };
 
 export const decimalPrice = (minor: bigint) =>
@@ -31,7 +33,7 @@ function offer(price: Price, url: string, name?: string, full = false) {
 }
 
 export function courseJsonLd(course: CourseForJsonLd) {
-  const { url, estimatedMinutes, selfPacedPrice } = course;
+  const { url, estimatedMinutes, selfPacedPrice, rating } = course;
   const offers = [
     ...(selfPacedPrice ? [offer(selfPacedPrice, url)] : []),
     ...course.cohorts.flatMap((c) => (c.price ? [offer(c.price, url, c.name, c.full)] : [])),
@@ -60,6 +62,18 @@ export function courseJsonLd(course: CourseForJsonLd) {
     description: course.description,
     url,
     provider: { "@type": "Organization", name: course.studio.name, url: course.studio.url },
+    ...(rating
+      ? {
+          aggregateRating: {
+            "@type": "AggregateRating",
+            ratingValue: rating.average,
+            ratingCount: rating.count,
+            reviewCount: rating.count,
+            bestRating: 5,
+            worstRating: 1,
+          },
+        }
+      : {}),
     ...(offers.length > 0 ? { offers } : {}),
     ...(instances.length > 0 ? { hasCourseInstance: instances } : {}),
   };

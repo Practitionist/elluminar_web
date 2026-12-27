@@ -18,6 +18,7 @@ const course = {
   cohorts: [
     { name: "May", startsAt: new Date("2027-05-01T04:30:00Z"), price: { amountMinor: 0n, currency: "INR" }, full: true },
   ],
+  rating: null,
 };
 
 describe("structured data for a course", () => {
@@ -32,6 +33,14 @@ describe("structured data for a course", () => {
 
   it("has no offer for what is not for sale", () => {
     expect(courseJsonLd({ ...course, selfPacedPrice: null, cohorts: [] })).not.toHaveProperty("offers");
+  });
+
+  it("states stars only when the page does", () => {
+    expect(JSON.stringify(courseJsonLd(course))).not.toMatch(/rating|review/i);
+    expect(courseJsonLd({ ...course, rating: { average: 4.2, count: 5 } }).aggregateRating).toMatchObject({
+      ratingValue: 4.2,
+      reviewCount: 5,
+    });
   });
 
   it("cannot be ended early by a title", () => {

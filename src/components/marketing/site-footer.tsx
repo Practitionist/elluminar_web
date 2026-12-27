@@ -49,6 +49,7 @@ const COLUMNS: { title: string; links: [string, string][]; extra?: ReactNode }[]
       ["Refund policy", "/refund-policy"],
       ["Delivery", "/delivery"],
       ["Content removal", "/content-removal"],
+      ["How reviews work", "/how-reviews-work"],
     ],
     extra: (
       <li>
