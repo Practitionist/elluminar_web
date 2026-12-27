@@ -7,6 +7,7 @@ import { cache } from "react";
 import { AddToCartButton } from "@/components/catalog/add-to-cart-button";
 import { EnrolFreeButton } from "@/components/catalog/enrol-free-button";
 import { NotifyMe } from "@/components/catalog/notify-me";
+import { OwnedProvider, UnlessOwned } from "@/components/catalog/owned";
 import { GradientThumb, Pill } from "@/components/shared";
 import { FormattedText } from "@/components/shared/formatted-text";
 import { JsonLd } from "@/components/shared/json-ld";
@@ -271,6 +272,7 @@ export default async function CourseDetailPage({
         </div>
 
         <aside>
+          <OwnedProvider productId={course.id}>
           {/* Off sale, every button in here is off. */}
           <fieldset disabled={preview} className="sticky top-20 min-w-0 space-y-4">
             <div className="overflow-hidden rounded-2xl border border-border bg-card">
@@ -301,17 +303,19 @@ export default async function CourseDetailPage({
                   </p>
                 ) : null}
                 {canNotify && nothingYet ? <NotifyMe productId={course.id} /> : null}
-                {sellsSelfPaced ? (
-                  price.isFree ? (
-                    <EnrolFreeButton item={{ courseId: course.id }} />
-                  ) : (
-                    <AddToCartButton
-                      itemType="COURSE"
-                      courseId={course.id}
-                      label="Add to cart"
-                    />
-                  )
-                ) : null}
+                <UnlessOwned go="Go to the course">
+                  {sellsSelfPaced ? (
+                    price.isFree ? (
+                      <EnrolFreeButton item={{ courseId: course.id }} />
+                    ) : (
+                      <AddToCartButton
+                        itemType="COURSE"
+                        courseId={course.id}
+                        label="Add to cart"
+                      />
+                    )
+                  ) : null}
+                </UnlessOwned>
                 <p className="text-xs text-muted-foreground">
                   {price.isFree
                     ? "Nothing to pay, and no payment details needed."
@@ -357,19 +361,21 @@ export default async function CourseDetailPage({
                               : "—"}
                           </span>
                         </div>
-                        {canNotify && seatPrice && isFull(cohort) && !isClosed(cohort) ? (
-                          <NotifyMe productId={course.id} cohortId={cohort.id} />
-                        ) : seatPrice && priceDisplay(seatPrice).isFree ? (
-                          <EnrolFreeButton item={{ cohortId: cohort.id }} size="sm" />
-                        ) : (
-                          <AddToCartButton
-                            itemType="COHORT_SEAT"
-                            cohortId={cohort.id}
-                            label="Reserve seat"
-                            variant="outline"
-                            size="sm"
-                          />
-                        )}
+                        <UnlessOwned cohortId={cohort.id} go="Go to the course" size="sm">
+                          {canNotify && seatPrice && isFull(cohort) && !isClosed(cohort) ? (
+                            <NotifyMe productId={course.id} cohortId={cohort.id} />
+                          ) : seatPrice && priceDisplay(seatPrice).isFree ? (
+                            <EnrolFreeButton item={{ cohortId: cohort.id }} size="sm" />
+                          ) : (
+                            <AddToCartButton
+                              itemType="COHORT_SEAT"
+                              cohortId={cohort.id}
+                              label="Reserve seat"
+                              variant="outline"
+                              size="sm"
+                            />
+                          )}
+                        </UnlessOwned>
                       </div>
                     );
                   })}
@@ -377,6 +383,7 @@ export default async function CourseDetailPage({
               </div>
             ) : null}
           </fieldset>
+          </OwnedProvider>
         </aside>
       </div>
     </div>
