@@ -18,6 +18,7 @@ on:
     paths:
       - "src/app/**"
       - "src/components/**"
+      - "src/lib/email/**"
       - "public/**"
       - ".github/workflows/screenshots.yml"
       - ".github/actions/demo-app/**"
