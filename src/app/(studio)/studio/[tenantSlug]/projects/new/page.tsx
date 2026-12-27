@@ -10,7 +10,7 @@ export default async function NewProjectPage({
   params: Promise<{ tenantSlug: string }>;
 }) {
   const { tenantSlug } = await params;
-  await requireStudioTenant(tenantSlug, ["ORG_OWNER", "ORG_ADMIN", "ORG_INSTRUCTOR"]);
+  await requireStudioTenant(tenantSlug, "content.edit");
 
   return (
     <div className="max-w-2xl space-y-6">

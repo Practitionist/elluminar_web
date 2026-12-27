@@ -19,10 +19,10 @@ import {
 
 /**
  * Team management for both surfaces (studio and org portal). Owners only: an admin who could
- * change roles could make themselves an owner. No side is given because both have a team.
+ * change roles could make themselves an owner. Both sides have a team.
  */
-const ownerClient = tenantActionClient(["ORG_OWNER"]);
-const approvedOwnerClient = tenantActionClient(["ORG_OWNER"], undefined, { requireApproved: true });
+const ownerClient = tenantActionClient("team.manage");
+const resendClient = tenantActionClient("team.resend");
 
 type OwnerCtx = {
   tenant: { id: string; slug: string };
@@ -84,7 +84,7 @@ export const cancelInvitation = ownerClient
     return { ok: true };
   });
 
-export const resendInvitation = approvedOwnerClient
+export const resendInvitation = resendClient
   .use(rateLimit("member-invite", { perOrganization: true }))
   .inputSchema(invitationActionSchema)
   .action(async ({ parsedInput, ctx }) => {

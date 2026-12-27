@@ -1,6 +1,7 @@
 import { Pill, type PillTone } from "@/components/shared";
 import type { OrganizationRole } from "@/generated/prisma/enums";
-import { hasOrgRole, ORGANIZATION_ROLE_LABEL } from "@/lib/auth/roles";
+import { roleMay } from "@/lib/auth/permissions";
+import { ORGANIZATION_ROLE_LABEL } from "@/lib/auth/roles";
 import { db } from "@/lib/db";
 import { shownPerson, shownPersonSelect } from "@/lib/enterprise/organization-view";
 
@@ -30,7 +31,7 @@ export async function TeamList({
   /** Null for platform staff, who may act as an owner. */
   viewerRole: OrganizationRole | null;
 }) {
-  const canManage = viewerRole === null || hasOrgRole(viewerRole, ["ORG_OWNER"]);
+  const canManage = viewerRole === null || roleMay(viewerRole, "team.manage");
   const [rows, answers] = await Promise.all([
     db.membership.findMany({
       where: { organizationId, status: "ACTIVE" },

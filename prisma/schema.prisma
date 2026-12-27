@@ -408,7 +408,7 @@ model Membership {
   @@map("memberships")
 }
 
-/// One role per membership. ORG_OWNER and ORG_ADMIN can teach; what each role may do is the permission matrix in src/lib/auth.
+/// One role per membership. ORG_OWNER and ORG_ADMIN can teach; what each role may do is the table in src/lib/auth/permissions.ts.
 enum OrganizationRole {
   ORG_OWNER
   ORG_ADMIN

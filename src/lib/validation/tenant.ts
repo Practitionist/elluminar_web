@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { INVITABLE_ROLES } from "@/lib/auth/permissions";
 import { organizationNameSchema } from "@/lib/names";
 import { optionalHttpUrlSchema } from "@/lib/validation/url";
 
@@ -36,12 +37,6 @@ export const updateTenantSettingsSchema = z.object({
     })
     .optional(),
 });
-
-/**
- * Who a studio may invite. ORG_STUDENT is someone an organization brings in to learn, which the roster of
- * a buying organization does (`src/actions/roster.ts`).
- */
-export const INVITABLE_ROLES = ["ORG_ADMIN", "ORG_INSTRUCTOR"] as const;
 
 export const inviteMemberSchema = z.object({
   tenantSlug: slugSchema,
