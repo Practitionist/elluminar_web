@@ -23,7 +23,9 @@ import { requireUser } from "@/lib/auth/session";
 import { resolveCourseAccess } from "@/lib/commerce/entitlements";
 import { db } from "@/lib/db";
 import { formatIstDate } from "@/lib/ist";
+import { liveGrantWhere } from "@/lib/learning/enrollment";
 import { isLessonUnlocked } from "@/lib/learning/lesson-access";
+import { freeGrantWhere } from "@/lib/learning/access-grants";
 import { getDueDate } from "@/lib/learning/deadline";
 import { listStudentClasses } from "@/lib/learning/live-access";
 import { finalizeExpiredQuizAttempts } from "@/lib/learning/quiz-attempts";
@@ -34,6 +36,7 @@ import { parseUuidParam } from "@/lib/route-params";
 import { lessonPlayback } from "@/lib/video/playback";
 
 import { AssignmentPanel } from "./assignment-panel";
+import { LeaveCourseButton } from "./leave-course-button";
 import { MarkCompleteButton } from "./mark-complete-button";
 import { VideoLessonPlayer } from "./video-lesson-player";
 
@@ -83,6 +86,12 @@ export default async function CoursePlayerPage({
   }
 
   const classes = await listStudentClasses(session.user.id, { courseId });
+  // Only someone who would then be out: access that was paid for or given stays whatever they do here.
+  const [free, live] = await Promise.all([
+    db.enrollmentGrant.count({ where: { enrollmentId: enrollment.id, ...freeGrantWhere } }),
+    db.enrollmentGrant.count({ where: { enrollmentId: enrollment.id, ...liveGrantWhere() } }),
+  ]);
+  const canLeave = free > 0 && free === live;
   const progress = await db.lessonProgress.findMany({
     where: { enrollmentId: enrollment.id },
   });
@@ -171,6 +180,11 @@ export default async function CoursePlayerPage({
               <MessageSquare className="size-3.5" />
               Discussions
             </Link>
+            {canLeave ? (
+              <div className="mt-2 border-t border-border pt-2">
+                <LeaveCourseButton enrollmentId={enrollment.id} inCohort={enrollment.cohortId !== null} />
+              </div>
+            ) : null}
           </div>
 
           {classes.length > 0 ? (

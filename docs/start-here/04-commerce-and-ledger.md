@@ -464,8 +464,10 @@ same code as a paid order. It never waits as an unpaid order.
   studio, not already bought, a free seat. A course whose author switched self-paced access off is joined only
   through a cohort, whatever its own price says; that also holds for paid courses.
 - *Afterwards.* There is nothing to refund, so no refund window is set and no refund is offered. Without a
-  payment there is nothing to dispute. The studio's sales figures leave free items out. A student cannot leave a free
-  course yet.
+  payment there is nothing to dispute. The studio's sales figures leave free items out. 
+- *Leaving.* A student can leave what they joined at a list price of zero (`leaveFreeCourse`). Only that grant ends, with the
+  reason LEFT; progress and every other grant stay, and joining again makes a new order and a new grant on the same
+  enrollment. What a coupon took to zero can't be left, because joining again would need the coupon again.
 
 **Projects that cannot be bought yet.** A project that needs a live defense (`hasDefense`: every
 Capstone and Flagship, and a Sprint that asks for one) is shown as "Coming soon", because nothing records

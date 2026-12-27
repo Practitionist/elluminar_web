@@ -6,7 +6,9 @@ import { z } from "zod";
 import { db } from "@/lib/db";
 import { canGrade } from "@/lib/auth/permissions";
 import { isPlatformAdmin as isAdminRole } from "@/lib/auth/roles";
+import { chatsChanged } from "@/lib/chat/sync";
 import { formatIstDate } from "@/lib/ist";
+import { leaveFreeCourse } from "@/lib/learning/access-grants";
 import { evaluateDeadline } from "@/lib/learning/deadline";
 import { accessGrantingEnrollmentWhere, requireActiveEnrollment } from "@/lib/learning/enrollment";
 import { OWN_HOMEWORK_MESSAGE } from "@/lib/learning/grading-queue";
@@ -21,6 +23,23 @@ import { isUniqueViolationOn } from "@/lib/prisma-error";
 import { STORAGE_BUCKETS } from "@/lib/storage";
 import { ActionError, authActionClient } from "@/lib/safe-action";
 import { quizAttemptAnswersSchema, submitAssignmentSchema } from "@/lib/validation/learning";
+
+/** Ends the student's own free access to a course. What was paid for, licensed or given by a programme can't be left here. */
+export const leaveCourse = authActionClient
+  .inputSchema(z.object({ enrollmentId: z.uuid() }))
+  .action(async ({ parsedInput, ctx }) => {
+    const { enrollmentId } = parsedInput;
+    if ((await leaveFreeCourse(ctx.session.user.id, enrollmentId)) === 0) {
+      throw new ActionError("You can only leave a course that you joined for free.");
+    }
+    const { cohortId } = await db.enrollment.findUniqueOrThrow({
+      where: { id: enrollmentId, userId: ctx.session.user.id },
+      select: { cohortId: true },
+    });
+    if (cohortId) chatsChanged({ cohortId });
+    revalidatePath("/learn");
+    return { ok: true };
+  });
 
 export const markLessonProgress = authActionClient
   .inputSchema(
