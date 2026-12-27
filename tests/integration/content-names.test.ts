@@ -224,6 +224,24 @@ describe("who may be named, and by whom", () => {
     expect((await db.project.findUniqueOrThrow({ where: { id: s.project.id } })).authorId).toBeNull();
   });
 
+  it("refuses someone whose membership is ending at that moment", async () => {
+    const s = await studio();
+    const name = { author: s.wrote, instructor: s.teach };
+    for (const as of ["author", "instructor"] as const) {
+      const person = await s.join();
+      const named = await db.$transaction(async (tx) => {
+        await tx.membership.update({ where: s.membershipOf(person), data: { status: "REMOVED" } });
+        actAs(s.owner);
+        const answer = name[as](person);
+        await someoneWaits();
+        return { answer };
+      });
+      expect((await named.answer)?.serverError).toContain("Only people on your team");
+    }
+    expect(await db.courseInstructor.count()).toBe(0);
+    expect((await db.project.findUniqueOrThrow({ where: { id: s.project.id } })).authorId).toBeNull();
+  });
+
   it("says how many people a course can name", async () => {
     const s = await studio();
     actAs(s.owner);

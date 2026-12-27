@@ -29,6 +29,27 @@ export const nameableWhere = (organizationId: string) =>
     user: { banned: false, erasedAt: null },
   }) satisfies Prisma.MembershipWhereInput;
 
+/**
+ * Whether all of these people may be named, holding their memberships until the transaction ends. Someone who is
+ * being removed from the team at the same moment has either left already, or leaves after they were named.
+ */
+export async function lockNameable(
+  tx: Prisma.TransactionClient,
+  organizationId: string,
+  userIds: string[],
+): Promise<boolean> {
+  if (userIds.length === 0) return true;
+  await tx.$queryRaw`
+    SELECT "id" FROM "memberships"
+     WHERE "organization_id" = ${organizationId}::uuid AND "user_id" = ANY(${userIds}::uuid[])
+     ORDER BY "id" FOR SHARE`;
+  // Its own statement, so it reads what the lock waited for.
+  const allowed = await tx.membership.count({
+    where: { ...nameableWhere(organizationId), userId: { in: userIds } },
+  });
+  return allowed === userIds.length;
+}
+
 /** What the rules below need of a named person's membership. */
 export const NAMED_MEMBER = {
   select: {
