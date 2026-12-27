@@ -126,8 +126,11 @@ Held by `tests/unit/staff-two-factor.test.ts` and `tests/integration/staff-two-f
 
 - **Sentry** (`src/lib/sentry-privacy.ts`). No cookies, bodies, query strings, database values,
   local variables or inferred user details are collected, and only three harmless request
-  headers. The SDK treats an unset option as "collect", so all are stated. Invitation and reset
-  tokens, and the hash prefix sent to the breached-password service, are removed from the URLs in every event, span and log. We attach the user
+  headers. The SDK treats an unset option as "collect", so all are stated. The secret part of
+  every link that acts for its reader (invitations, reminders, "Notify me", stop links, password reset), of the signed addresses of
+  videos and files, and the hash prefix sent to the breached-password service are removed from the URLs in every event, span and
+  log. `tests/unit/sentry-privacy.test.ts` goes through the folders in `src/app`: a new page with a parameter in its address
+  fails it until somebody says whether that is a secret. We attach the user
   id ourselves.
 - **Session replay** starts only once the visitor chooses "Accept all", with text and inputs
   masked and media blocked. Withdrawing the choice stops it and drops the part not yet sent. It
