@@ -175,19 +175,20 @@ model User {
 
   credentials        Credential[]
   portfolioProfile   PortfolioProfile?
+  portfolioAddresses PortfolioHeldAddress[]
   discussionThreads  DiscussionThread[]
   discussionPosts    DiscussionPost[]
   contentDecisions   ContentDecision[]
-  contentChanges     ContentChange[]    @relation("ContentChangedBy")
-  contentChangesSeen ContentChange[]    @relation("ContentChangeSeenBy")
+  contentChanges     ContentChange[]        @relation("ContentChangedBy")
+  contentChangesSeen ContentChange[]        @relation("ContentChangeSeenBy")
   chatMemberships    ChatMember[]
   chatMessages       ChatMessage[]
-  chatReports        ChatReport[]       @relation("ChatReportFrom")
-  chatReportsClosed  ChatReport[]       @relation("ChatReportClosedBy")
-  chatBlocksMade     ChatBlock[]        @relation("ChatBlocksMade")
-  chatBlocks         ChatBlock[]        @relation("ChatBlocksReceived")
+  chatReports        ChatReport[]           @relation("ChatReportFrom")
+  chatReportsClosed  ChatReport[]           @relation("ChatReportClosedBy")
+  chatBlocksMade     ChatBlock[]            @relation("ChatBlocksMade")
+  chatBlocks         ChatBlock[]            @relation("ChatBlocksReceived")
   chatAccount        ChatAccount?
-  paymentsReversed   Payment[]          @relation("PaymentReversedBy")
+  paymentsReversed   Payment[]              @relation("PaymentReversedBy")
 
   productInterests        ProductInterest[]
   productReviews          ProductReview[]       @relation("ProductReviewBy")
@@ -3130,6 +3131,9 @@ model Credential {
   createdAt           DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt           DateTime             @updatedAt @map("updated_at") @db.Timestamptz(3)
 
+  portfolioItems PortfolioItem[]
+
+  @@unique([userId, id])
   @@unique([userId, courseId], map: "credentials_one_per_course_key", where: raw("kind = 'COURSE' AND revoked_at IS NULL"))
   @@unique([projectRunId], map: "credentials_one_per_project_run_key", where: raw("kind = 'PROJECT' AND revoked_at IS NULL"))
   @@unique([programEnrollmentId], map: "credentials_one_per_program_enrollment_key", where: raw("kind = 'PROGRAM' AND revoked_at IS NULL"))
@@ -3147,7 +3151,8 @@ enum CredentialKind {
   PROGRAM
 }
 
-/// Public proof-of-work profile at /p/[slug].
+/// A person's public page at /p/[slug]. Read by others only through src/lib/portfolio/public-view.ts, and only while the
+/// person agrees (consent PORTFOLIO_PUBLIC).
 model PortfolioProfile {
   id         String              @id @default(uuid(7)) @db.Uuid
   userId     String              @unique @map("user_id") @db.Uuid
@@ -3156,8 +3161,15 @@ model PortfolioProfile {
   headline   String?
   about      String?             @db.Text
   visibility PortfolioVisibility @default(PRIVATE)
+  /// Whether search engines may list it. Only for a PUBLIC page (SQL CHECK).
+  inSearch   Boolean             @default(false) @map("in_search")
+  /// When others could first open it at this address. Null: nobody can have the address yet.
+  sharedAt   DateTime?           @map("shared_at") @db.Timestamptz(3)
   createdAt  DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt  DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  links PortfolioLink[]
+  items PortfolioItem[]
 
   @@map("portfolio_profiles")
 }
@@ -3166,6 +3178,52 @@ enum PortfolioVisibility {
   PUBLIC
   UNLISTED
   PRIVATE
+}
+
+/// A link a person put on their page, http or https only (SQL CHECK).
+model PortfolioLink {
+  id        String           @id @default(uuid(7)) @db.Uuid
+  userId    String           @map("user_id") @db.Uuid
+  portfolio PortfolioProfile @relation(fields: [userId], references: [userId], onDelete: Cascade)
+  /// 1 to 5 (SQL CHECK), so there are never more.
+  position  Int
+  label     String
+  url       String
+
+  @@unique([userId, position])
+  @@map("portfolio_links")
+}
+
+/// A certificate a person chose to show. It is their own (composite foreign key). A passed project is shown through its
+/// certificate, so what was revoked is not shown, whatever is stored here.
+model PortfolioItem {
+  id           String           @id @default(uuid(7)) @db.Uuid
+  userId       String           @map("user_id") @db.Uuid
+  portfolio    PortfolioProfile @relation(fields: [userId], references: [userId], onDelete: Cascade)
+  credentialId String           @map("credential_id") @db.Uuid
+  credential   Credential       @relation(fields: [userId, credentialId], references: [userId, id], onDelete: Restrict)
+  /// 1 to 50 (SQL CHECK).
+  position     Int
+  /// The person's own link to the work, for a project.
+  workUrl      String?          @map("work_url")
+
+  @@unique([userId, credentialId])
+  @@unique([userId, position])
+  @@map("portfolio_items")
+}
+
+/// An address somebody gave up after others could open it. Nobody else gets it before `heldUntil`, so an old link never
+/// leads to another person. The daily job deletes it then.
+model PortfolioHeldAddress {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  slug      String   @unique
+  userId    String   @map("user_id") @db.Uuid
+  user      User     @relation(fields: [userId], references: [id], onDelete: Restrict)
+  heldUntil DateTime @map("held_until") @db.Timestamptz(3)
+
+  @@index([userId])
+  @@index([heldUntil])
+  @@map("portfolio_held_addresses")
 }
 
 //////////////////////////////////////////////////////////////// COMMUNITY ////////////////////////////////////////////////////////////////
@@ -4058,6 +4116,8 @@ enum ConsentPurpose {
   CONTENT_NAME_PUBLIC
   /// A person's short name, such as "Asha M.", on the reviews where they ticked it.
   REVIEW_NAME_PUBLIC
+  /// A person's portfolio page, with what they put on it.
+  PORTFOLIO_PUBLIC
 }
 
 /// One person's answer to one notice. Append-only (trigger): withdrawing consent is a new row, and the latest row per

@@ -25,6 +25,7 @@ const PURPOSES: Record<ConsentPurpose, string> = {
   ORGANIZATION_ACCESS: "What a college or company can see",
   CONTENT_NAME_PUBLIC: "Your name on courses and projects",
   REVIEW_NAME_PUBLIC: "Your short name on your reviews",
+  PORTFOLIO_PUBLIC: "Your portfolio page",
 };
 const DECISIONS: Record<ConsentDecision, string> = {
   GRANTED: "Agreed",
@@ -94,6 +95,17 @@ export default async function ConsentPage() {
               the review
             </Link>
             , and your name disappears from it.
+          </p>
+        </AccountSection>
+      ) : null}
+      {isConsentGranted(records.filter((r) => r.purpose === "PORTFOLIO_PUBLIC")) ? (
+        <AccountSection title="Your portfolio page">
+          <p className="text-sm text-muted-foreground">
+            Others can open it. You can hide it at any time on{" "}
+            <Link href="/learn/portfolio" className="font-semibold text-primary hover:underline">
+              your portfolio
+            </Link>
+            .
           </p>
         </AccountSection>
       ) : null}

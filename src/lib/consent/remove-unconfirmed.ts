@@ -70,6 +70,7 @@ export const KEPT_LISTS = {
   programEnrollments: true,
   reportExportsRequested: true,
   credentials: true,
+  portfolioAddresses: true,
   discussionThreads: true,
   discussionPosts: true,
   chatMemberships: true,
