@@ -120,7 +120,7 @@ export async function loadNameChoices(organizationId: string): Promise<NameChoic
  */
 export async function loadOwnNaming(userId: string) {
   const published = { status: "PUBLISHED" } as const;
-  const studio = { select: { displayName: true, status: true } };
+  const studio = { select: { displayName: true, status: true, sellStatus: true } };
   const [shown, onTeam, taught, written] = await Promise.all([
     hasConsent({ userId, purpose: PURPOSE }),
     mayAgreeToNaming(userId),
