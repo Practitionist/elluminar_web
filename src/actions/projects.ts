@@ -199,7 +199,7 @@ export const setProjectAuthor = tenantActionClient("names.choose")
     // Also keeps an author who has left since.
     if (project.authorId === userId) return { ok: true };
     await db.$transaction(async (tx) => {
-      await lockProduct(tx, projectId);
+      if (!(await lockProduct(tx, projectId, organizationId))) throw new ActionError("Project not found.");
       if (!(await lockNameable(tx, organizationId, userId ? [userId] : []))) {
         throw new ActionError("Only people on your team who can teach can be named. Reload the page.");
       }
@@ -376,7 +376,7 @@ export const setProjectPrice = tenantActionClient("prices.set")
     const { taxableMinor } = taxFromInclusive(amountMinor, await getGstRateBps());
     await db.$transaction(async (tx) => {
       // Sending and approving a version read the prices under the same lock.
-      await lockProduct(tx, projectId);
+      if (!(await lockProduct(tx, projectId, organizationId))) throw new ActionError("Project not found.");
       const project = await tx.project.findFirstOrThrow({
         where: { id: projectId, organizationId },
         include: {
@@ -488,7 +488,7 @@ export const reviewProject = adminActionClient
     const approve = decision === "PUBLISHED";
     const gstRateBps = await getGstRateBps();
     await db.$transaction(async (tx) => {
-      await lockProduct(tx, projectId);
+      await lockProduct(tx, projectId, null);
       const project = await tx.project.findUnique({
         where: { id: projectId },
         include: { product: { include: { publishedVersion: { select: { includedReviews: true } } } } },

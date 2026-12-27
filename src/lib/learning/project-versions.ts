@@ -42,7 +42,7 @@ export async function versionToEdit(
   seen: { versionId: string; updatedAt: Date },
 ) {
   // Everything that opens, changes or approves a version, or prices it, takes this lock first.
-  await lockProduct(tx, project.id);
+  if (!(await lockProduct(tx, project.id, project.organizationId))) return null;
   const newest = await tx.projectVersion.findFirst({
     where: { projectId: project.id, organizationId: project.organizationId },
     orderBy: { number: "desc" },

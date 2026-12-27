@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { resolveItemPricing } from "@/lib/commerce/pricing";
 import { db } from "@/lib/db";
+import { lockProduct } from "@/lib/product";
 
 import { databaseMessage } from "./support/database-error";
 import {
@@ -209,4 +210,31 @@ describe("what points at a product", () => {
     expect(await discount({ cohortId: cohort.id })).toBe(10_000n);
     expect(await discount({ courseId: other.id })).toBe(0n);
   });
+});
+
+describe("the lock of a product", () => {
+  it("is taken by its studio and by staff, and another studio neither gets it nor waits for it", async () => {
+    const { tenant } = await createTenant();
+    const { tenant: other } = await createTenant();
+    const { course } = await createCourse(tenant.id);
+    await db.$transaction(async (holder) => {
+      expect(await lockProduct(holder, course.id, tenant.id)).toBe(true);
+      // Answered at once although the row is held: a wait would end with the lock timeout.
+      const asked = await db.$transaction(async (tx) => {
+        await tx.$executeRaw`SET LOCAL lock_timeout = '500ms'`;
+        return lockProduct(tx, course.id, other.id);
+      });
+      expect(asked).toBe(false);
+    });
+    expect(await db.$transaction((tx) => lockProduct(tx, course.id, null))).toBe(true);
+  });
+});
+
+it("what is sold, priced or in a cart for a cohort is found by an index of its own", async () => {
+  // Seats are counted while the cohort is locked, so a scan of all sales would hold up every other buyer.
+  const indexes = await db.$queryRaw<Array<{ tablename: string }>>`
+    SELECT tablename FROM pg_indexes
+     WHERE schemaname = 'public' AND tablename IN ('prices', 'cart_items', 'order_items')
+       AND indexdef LIKE '%(cohort_id)' ORDER BY tablename`;
+  expect(indexes.map((i) => i.tablename)).toEqual(["cart_items", "order_items", "prices"]);
 });

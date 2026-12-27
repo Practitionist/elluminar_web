@@ -158,7 +158,7 @@ export const setCourseInstructors = tenantActionClient("names.choose")
     const organizationId = ctx.tenant.id;
     await db.$transaction(async (tx) => {
       // Two people saving at once take turns.
-      await lockProduct(tx, courseId);
+      if (!(await lockProduct(tx, courseId, organizationId))) throw new ActionError("Course not found.");
       const course = await tx.product.findFirst({
         where: { id: courseId, type: "COURSE", organizationId },
         select: { title: true, status: true, visibility: true },

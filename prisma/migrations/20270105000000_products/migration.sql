@@ -87,7 +87,8 @@ DROP TRIGGER "projects_version_approved" ON "projects";
 DROP TRIGGER "courses_record_price_periods" ON "courses";
 DROP TRIGGER "projects_record_price_periods" ON "projects";
 
--- Dropping a column drops the keys, indexes and checks that name it.
+-- Dropping a column drops the keys, indexes and checks that name it. The index on "cohort_id" stays: the seats of a cohort
+-- are counted by it alone, under the cohort's lock (src/lib/commerce/reservations.ts).
 ALTER TABLE "prices" ALTER COLUMN "product_id" SET NOT NULL,
 ALTER COLUMN "product_type" SET NOT NULL,
 DROP COLUMN "item_type",
@@ -95,7 +96,6 @@ DROP COLUMN "course_id",
 DROP COLUMN "project_id",
 DROP COLUMN "plan_id",
 DROP CONSTRAINT "prices_cohort_id_fkey";
-DROP INDEX "prices_cohort_id_idx";
 ALTER TABLE "cart_items" ALTER COLUMN "product_id" SET NOT NULL,
 ALTER COLUMN "product_type" SET NOT NULL,
 DROP COLUMN "item_type",
@@ -103,7 +103,6 @@ DROP COLUMN "course_id",
 DROP COLUMN "project_id",
 DROP COLUMN "plan_id",
 DROP CONSTRAINT "cart_items_cohort_id_fkey";
-DROP INDEX "cart_items_cohort_id_idx";
 ALTER TABLE "order_items" ALTER COLUMN "product_id" SET NOT NULL,
 ALTER COLUMN "product_type" SET NOT NULL,
 DROP COLUMN "item_type",
@@ -112,7 +111,6 @@ DROP COLUMN "project_id",
 DROP COLUMN "plan_id",
 DROP CONSTRAINT "order_items_price_id_fkey",
 DROP CONSTRAINT "order_items_cohort_id_fkey";
-DROP INDEX "order_items_cohort_id_idx";
 ALTER TABLE "program_items" ALTER COLUMN "product_id" SET NOT NULL,
 ALTER COLUMN "product_type" SET NOT NULL,
 DROP COLUMN "item_type",
@@ -181,7 +179,6 @@ ALTER TABLE "projects" ADD CONSTRAINT "projects_organization_id_id_product_type_
 ALTER TABLE "subscription_plans" ADD CONSTRAINT "subscription_plans_id_product_type_fkey" FOREIGN KEY ("id", "product_type") REFERENCES "products"("id", "type") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- A price names its product and, for a seat, one of that product's cohorts.
-CREATE INDEX "prices_product_id_cohort_id_idx" ON "prices"("product_id", "cohort_id");
 CREATE UNIQUE INDEX "prices_one_active_key"
   ON "prices"("product_id", "cohort_id", "currency", "region", "interval", "mentor_level") NULLS NOT DISTINCT WHERE "active";
 ALTER TABLE "prices" ADD CONSTRAINT "prices_product_id_product_type_fkey" FOREIGN KEY ("product_id", "product_type") REFERENCES "products"("id", "type") ON DELETE RESTRICT ON UPDATE CASCADE;
@@ -189,14 +186,14 @@ ALTER TABLE "prices" ADD CONSTRAINT "prices_product_id_cohort_id_fkey" FOREIGN K
 ALTER TABLE "prices" ADD CONSTRAINT "prices_cohort_only_on_course" CHECK ("cohort_id" IS NULL OR "product_type" = 'COURSE');
 
 -- The same for what is in a cart and what was sold.
-CREATE INDEX "cart_items_product_id_cohort_id_idx" ON "cart_items"("product_id", "cohort_id");
+CREATE INDEX "cart_items_product_id_idx" ON "cart_items"("product_id");
 ALTER TABLE "cart_items" ADD CONSTRAINT "cart_items_product_id_product_type_fkey" FOREIGN KEY ("product_id", "product_type") REFERENCES "products"("id", "type") ON DELETE CASCADE ON UPDATE CASCADE;
 ALTER TABLE "cart_items" ADD CONSTRAINT "cart_items_product_id_cohort_id_fkey" FOREIGN KEY ("product_id", "cohort_id") REFERENCES "cohorts"("course_id", "id") ON DELETE CASCADE ON UPDATE CASCADE;
 ALTER TABLE "cart_items" ADD CONSTRAINT "cart_items_cohort_only_on_course" CHECK ("cohort_id" IS NULL OR "product_type" = 'COURSE');
 
 -- An order line also proves that its seller sells the product, and that its price and its version are the product's.
 CREATE UNIQUE INDEX "prices_product_id_id_key" ON "prices"("product_id", "id");
-CREATE INDEX "order_items_product_id_cohort_id_idx" ON "order_items"("product_id", "cohort_id");
+CREATE INDEX "order_items_product_id_idx" ON "order_items"("product_id");
 ALTER TABLE "order_items" ADD CONSTRAINT "order_items_product_id_product_type_fkey" FOREIGN KEY ("product_id", "product_type") REFERENCES "products"("id", "type") ON DELETE RESTRICT ON UPDATE CASCADE;
 ALTER TABLE "order_items" ADD CONSTRAINT "order_items_product_id_cohort_id_fkey" FOREIGN KEY ("product_id", "cohort_id") REFERENCES "cohorts"("course_id", "id") ON DELETE RESTRICT ON UPDATE CASCADE;
 ALTER TABLE "order_items" ADD CONSTRAINT "order_items_seller_organization_id_product_id_product_type_fkey" FOREIGN KEY ("seller_organization_id", "product_id", "product_type") REFERENCES "products"("organization_id", "id", "type") ON DELETE RESTRICT ON UPDATE CASCADE;

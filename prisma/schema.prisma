@@ -1735,7 +1735,7 @@ model Price {
 
   @@unique([productId, cohortId, currency, region, interval, mentorLevel], map: "prices_one_active_key", where: raw("active"))
   @@unique([productId, id])
-  @@index([productId, cohortId])
+  @@index([cohortId])
   @@map("prices")
 }
 
@@ -1802,7 +1802,8 @@ model CartItem {
   addedAt     DateTime     @default(now()) @map("added_at") @db.Timestamptz(3)
 
   @@index([cartId])
-  @@index([productId, cohortId])
+  @@index([cohortId])
+  @@index([productId])
   @@map("cart_items")
 }
 
@@ -1990,7 +1991,8 @@ model OrderItem {
 
   @@index([orderId])
   @@index([sellerOrganizationId, createdAt])
-  @@index([productId, cohortId])
+  @@index([cohortId])
+  @@index([productId])
   @@index([fulfillmentStatus])
   @@map("order_items")
 }
