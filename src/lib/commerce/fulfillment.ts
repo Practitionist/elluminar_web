@@ -89,6 +89,9 @@ export class PaymentModeMismatchError extends Error {
   }
 }
 
+/** A cohort was cancelled between the check for things off sale and the cohort's lock. Nothing is written. */
+class CohortCancelledError extends Error {}
+
 /** Dozens of round trips per order; Prisma's 5s default is too tight. */
 const FULFILLMENT_TX_OPTIONS = { timeout: 15_000, maxWait: 5_000 };
 
@@ -108,7 +111,12 @@ export async function fulfillCapturedPayment(
   input: CapturedPayment,
   opts: { expectedUserId?: string } = {},
 ): Promise<FulfillmentOutcome> {
-  const result = await fulfillTx((tx) => claimPaidOrder(tx, input, opts));
+  const attempt = () => fulfillTx((tx) => claimPaidOrder(tx, input, opts));
+  // The second look sees the cancelled cohort before it claims anything, and holds the payment for a refund.
+  const result = await attempt().catch((err: unknown) => {
+    if (err instanceof CohortCancelledError) return attempt();
+    throw err;
+  });
 
   if (result.outcome === "orphan") {
     Sentry.captureMessage(
@@ -416,6 +424,7 @@ async function fulfillTx(
       // One person takes one seat however many orders they pay, so the seat is honoured, but it must
       // not pass silently.
       const seats = await lockCohortSeats(tx, cohortId, order.userId);
+      if (seats?.status === "CANCELLED") throw new CohortCancelledError(cohortId);
       if (seats?.capacity != null && seats.taken >= seats.capacity) {
         Sentry.captureMessage("cohort oversold — seat honoured past capacity", {
           level: "warning",
@@ -543,8 +552,8 @@ async function fulfillTx(
  *
  * - The buyer already has something in it, so the checkout would refuse it now (`owningOrderId`): they paid another
  *   order while this payment was on its way. The whole order is returned, also what they did not have yet.
- * - Staff took something in the order off sale while it was being paid: the provider's order cannot be cancelled, so
- *   the money can still arrive. The whole order is returned, also what was still for sale in it.
+ * - Staff took something in the order off sale, or its cohort was cancelled, while it was being paid: the provider's
+ *   order cannot be cancelled, so the money can still arrive. The whole order is returned, also what was still for sale in it.
  * - The order's hold had expired and its buyer has since used the coupon as often as they may. Without this, someone
  *   could open one discounted checkout after another, let each expire, and pay them all.
  *
@@ -569,6 +578,10 @@ async function holdForRefund(
   // An order that is paid already is none of this function's business.
   if (!PAYABLE_ORDER_STATUSES.some((status) => status === order.status)) return null;
   const offSale = (await tx.orderItem.count({ where: { orderId, ...offSaleItemWhere } })) > 0;
+  const cancelled = await tx.orderItem.findFirst({
+    where: { orderId, cohort: { status: "CANCELLED" } },
+    select: { title: true },
+  });
   let owned: string | null = null;
   for (const item of offSale ? [] : order.items) {
     if (await owningOrderId(tx, order.userId, item)) {
@@ -587,9 +600,9 @@ async function holdForRefund(
 
   const reason = offSale
     ? {
-        note: "Paid after something in this order was taken off sale. Nothing was given for it.",
-        body: `Something in order #${order.orderNo} was taken off sale before your payment arrived. We're refunding it in full.`,
-        change: { field: "why", after: "off-sale" },
+        note: `Paid after ${cancelled ? "a cohort" : "something"} in this order was ${cancelled ? "cancelled" : "taken off sale"}. Nothing was given for it.`,
+        body: `${cancelled ? `“${cancelled.title}”` : "Something"} in order #${order.orderNo} was ${cancelled ? "cancelled" : "taken off sale"} before your payment arrived. We're refunding the order in full.`,
+        change: { field: "why", after: cancelled ? "cohort-cancelled" : "off-sale" },
       }
     : owned !== null
       ? {

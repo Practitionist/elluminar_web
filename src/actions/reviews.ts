@@ -40,6 +40,8 @@ type Tx = Prisma.TransactionClient;
 
 const CHANGED = "This review has changed since you opened the page. Reload it.";
 const NO_ITEM = "This course or project can't be reviewed.";
+const TAKEN_DOWN = "review.taken_down";
+const PUBLISHED = "review.published";
 const NOTHING_TAKEN_DOWN = { takenDownReason: null, takenDownById: null, takenDownAt: null };
 const NO_ANSWER = { answer: null, answeredById: null, answeredAt: null };
 
@@ -52,6 +54,19 @@ async function keepNameConsent(tx: Tx, userId: string, notice: { id: string } | 
   // A review that shows the name already was saved with a yes that still stands.
   if (named && !notice) return;
   await answerNamePublic(tx, userId, "REVIEW_NAME_PUBLIC", named ? notice : null);
+}
+
+/**
+ * Whether the last decision of staff about this review was to take it down. Its row stays when the writer deletes it, and
+ * the audit log keeps the decision, so a deletion changes nothing here. Publishing it ends this.
+ */
+async function lastTakenDown(tx: Tx, reviewId: string) {
+  const last = await tx.auditLog.findFirst({
+    where: { entityType: "ProductReview", entityId: reviewId, action: { in: [TAKEN_DOWN, PUBLISHED] } },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    select: { action: true },
+  });
+  return last?.action === TAKEN_DOWN;
 }
 
 /**
@@ -89,9 +104,10 @@ export const saveReview = ownerActionClient
 
       const now = new Date();
       const sameText = !isNew && old.body === body;
-      const status =
-        // Staff read this very text already, or nobody had to.
-        sameText && old.status === "PUBLISHED" ? "PUBLISHED" : needsALook(body) ? "HELD" : "PUBLISHED";
+      // Staff read this very text already, or nobody had to.
+      const stays = sameText && old.status === "PUBLISHED";
+      const afterTakeDown = !stays && old !== null && (await lastTakenDown(tx, old.id));
+      const status = !stays && (afterTakeDown || needsALook(body)) ? "HELD" : "PUBLISHED";
       const words = { stars, body, showName, saysPassed, status } as const;
       if (!old) {
         if (!standing.may) throw new ActionError(NO_ITEM);
@@ -120,7 +136,9 @@ export const saveReview = ownerActionClient
         await notifyStaff(tx, {
           category: "CONTENT",
           title: "A review waits to be read",
-          body: "Its text may hold an insult or a way to reach somebody. Publish it, or say which rule it breaks.",
+          body: `${
+            afterTakeDown ? "You took an earlier text of it down." : "Its text may hold an insult or a way to reach somebody."
+          } Publish it, or say which rule it breaks.`,
           actionUrl: "/admin/reviews",
         });
       }
@@ -269,7 +287,7 @@ export const takeDownReview = adminActionClient
       review,
       ["PUBLISHED", "HELD"],
       { status: "TAKEN_DOWN", takenDownReason: reason, takenDownById: staffId, takenDownAt: new Date() },
-      { action: "review.taken_down", changes: [{ field: "reason", after: reason }] },
+      { action: TAKEN_DOWN, changes: [{ field: "reason", after: reason }] },
       (tx, row) =>
         tellWriter(
           tx,
@@ -290,7 +308,7 @@ export const publishReview = adminActionClient
       parsedInput,
       ["HELD", "TAKEN_DOWN"],
       { status: "PUBLISHED", ...NOTHING_TAKEN_DOWN },
-      { action: "review.published", changes: [{ field: "status", after: "PUBLISHED" }] },
+      { action: PUBLISHED, changes: [{ field: "status", after: "PUBLISHED" }] },
       (tx, row) => tellWriter(tx, row, "Your review is online", "Our staff read it, and everyone can see it now."),
     );
     return { ok: true };

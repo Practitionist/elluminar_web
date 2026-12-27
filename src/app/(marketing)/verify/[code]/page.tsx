@@ -4,9 +4,11 @@ import Link from "next/link";
 
 import { Pill } from "@/components/shared";
 import { Button } from "@/components/ui/button";
+import { getSession } from "@/lib/auth/session";
 import { BRAND } from "@/lib/brand";
 import { credentialMetadata } from "@/lib/seo/credential";
 import { loadPublicCredential, type PublicCredential } from "@/lib/credentials/public-view";
+import { db } from "@/lib/db";
 import { formatIstDate } from "@/lib/ist";
 
 export async function generateMetadata({
@@ -58,6 +60,12 @@ export default async function VerifyCodePage({
   }
 
   const { revoked, project } = credential;
+  // Offered to its holder only: for everyone else this page is as it was.
+  const userId = (await getSession())?.user.id;
+  const own =
+    !revoked &&
+    userId !== undefined &&
+    (await db.credential.count({ where: { verificationCode: credential.code, userId } })) > 0;
 
   const kindLabel =
     credential.kind === "PROJECT"
@@ -138,6 +146,14 @@ export default async function VerifyCodePage({
 
         {project ? <ProjectProof project={project} /> : null}
       </div>
+
+      {own ? (
+        <div className="mt-4 text-center">
+          <Button render={<Link href={`/verify/${credential.code}/certificate`} />} className="rounded-full">
+            Print your certificate
+          </Button>
+        </div>
+      ) : null}
 
       <p className="mt-4 text-center text-xs font-semibold text-muted-foreground">
         This page shows what {BRAND.name} has on record for this code right now.

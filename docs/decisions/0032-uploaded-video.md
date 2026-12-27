@@ -38,7 +38,7 @@ Meet and Zoom record everyone in the room, and we can't leave one person out. A 
 2. When joining, each student reads what is recorded, who sees it and how long, and says yes or no. **Either answer lets them in.** The notice says how to stay out of the recording. The answer is kept for that class with the exact text (`ConsentRecord`).
 3. After the class the teacher sees who did not agree, by name, watches the recording, cuts these people out and confirms it. Then the file can be uploaded.
 4. Only students of that cohort with open access, the studio's team and platform staff can watch it. A self-paced student of the same course can't.
-5. Taking back a yes hides the recording at once, until the studio has checked again or uploaded a cut version.
+5. Taking back a yes hides the recording at once, until the studio has checked again or uploaded a cut version. The check is refused when somebody said no after the page of whoever checks was opened (`markRecordingChecked`).
 6. It is deleted 90 days after the cohort ends.
 
 **Example.** Ravi says no and stays silent with his camera off. The teacher's list shows his name; she sees that he doesn't appear and uploads the file. A month later Asha, who asked a question, takes back her yes. The recording disappears for everyone. The teacher cuts out her question and uploads it again.

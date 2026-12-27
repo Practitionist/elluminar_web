@@ -3,7 +3,7 @@ import "server-only";
 import type { Prisma } from "@/generated/prisma/client";
 import { getSession } from "@/lib/auth/session";
 import { isPublicItem } from "@/lib/catalog-visibility";
-import { cohortSeatBlocker, type CohortSeatBlock } from "@/lib/commerce/cohort-seats";
+import { cohortOnSaleWhere, cohortSeatBlocker, type CohortSeatBlock } from "@/lib/commerce/cohort-seats";
 import { OWN_LIST_PRICE } from "@/lib/commerce/list-price";
 import { isProjectComingSoon } from "@/lib/commerce/project-availability";
 import { countSeatsTaken, hasOpenCohortOrder } from "@/lib/commerce/reservations";
@@ -14,7 +14,7 @@ import { db } from "@/lib/db";
  * full cohort. The page, the action and the job ask the same questions.
  */
 
-const OFFER = {
+const offerSelect = (now: Date) => ({
   id: true,
   type: true,
   title: true,
@@ -27,7 +27,7 @@ const OFFER = {
     select: {
       selfPacedEnabled: true,
       cohorts: {
-        where: { status: "OPEN" },
+        where: cohortOnSaleWhere(now),
         select: {
           id: true,
           name: true,
@@ -37,14 +37,14 @@ const OFFER = {
     },
   },
   project: { select: { tier: true, defenseRequired: true } },
-} satisfies Prisma.ProductSelect;
-export type Offer = Prisma.ProductGetPayload<{ select: typeof OFFER }>;
+}) satisfies Prisma.ProductSelect;
+export type Offer = Prisma.ProductGetPayload<{ select: ReturnType<typeof offerSelect> }>;
 
 /** A course or project whose page anyone can open, or null. */
-export async function findOffer(productId: string): Promise<Offer | null> {
+export async function findOffer(productId: string, now = new Date()): Promise<Offer | null> {
   const offer = await db.product.findFirst({
     where: { id: productId, type: { in: ["COURSE", "PROJECT"] }, status: "PUBLISHED" },
-    select: OFFER,
+    select: offerSelect(now),
   });
   return offer?.organization && isPublicItem({ ...offer, organization: offer.organization }) ? offer : null;
 }
@@ -56,7 +56,7 @@ export const offerPath = ({ type, slug, organization }: Offer) =>
 export async function seatBlocker(cohortId: string, now = new Date()): Promise<CohortSeatBlock> {
   const cohort = await db.cohort.findUnique({
     where: { id: cohortId },
-    select: { status: true, capacity: true, enrollmentClosesAt: true },
+    select: { status: true, capacity: true, startsAt: true, enrollmentClosesAt: true },
   });
   return cohort
     ? cohortSeatBlocker({ ...cohort, taken: await countSeatsTaken(db, cohortId), now })
@@ -94,6 +94,6 @@ export async function isOpen(offer: Offer, now = new Date()): Promise<boolean> {
   return false;
 }
 
-/** The open cohort of this item with this id. Any other id is not there. */
+/** The cohort of this item with this id, while it can be joined. Any other id is not there. */
 export const cohortOf = (offer: Offer, cohortId: string) =>
   offer.course?.cohorts.find((c) => c.id === cohortId && c.prices.length > 0) ?? null;

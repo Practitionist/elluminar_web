@@ -75,6 +75,8 @@ one step failing does not skip the others:
 3. **Disputes** that named a payment we did not have yet are matched to it, and a lost one that waited
    for a refund in flight is settled (`sweepDisputes`), 50 per run. A
    mandate that Razorpay has not confirmed as cancelled is tried again hourly.
+   Then **seats of cancelled cohorts** for which nobody asked the money back yet get their refund request
+   (`requestCohortRefunds`), 100 per run, for staff to approve.
 4. **Orders that expired in the last 24 hours** are checked with the provider and fulfilled if
    they were paid (`reconcileUnpaidOrders`), which covers a webhook that never landed and a
    browser that loaded an older build mid-payment. An order is asked about at most every 10
@@ -151,7 +153,7 @@ can each send one event per window):
 Every notice in the app and every email has a kind from one list, `NOTICE_KINDS` in `src/lib/notices/kinds.ts`. The list
 says for each kind, separately for the app and for email, whether a person can switch it off, and if not, why. Without a kind
 the code does not compile, and `tests/unit/notices.test.ts` fails when a file goes around the module. The same test holds
-what cannot be switched off as a fixed list: codes, payments, results, changes of a project, class or access, complaints, a
+what cannot be switched off as a fixed list: codes, payments, results, changes of a project, class, cohort or access, complaints, a
 first invitation, reviews of steps, and the work of mentors, studios and staff.
 
 - **One question before anything goes out**: `whoGets` (`src/lib/notices/choices.ts`) says which people get a kind one way.
@@ -279,6 +281,12 @@ Resend remembers a key for 24 hours, and a CHECK keeps every attempt inside 24 h
 second email. The exceptions: if the recipient's address, our sender address or the mail template changes
 between an attempt that timed out and its retry, the key differs and both may arrive. A class cancelled in
 the instant between the check and the send is still announced.
+
+**A cohort that was moved or cancelled** is told in the app at once and by email with the next sweep
+(`src/lib/learning/cohort-notices.ts`). At most `COHORT_DAILY_LIMIT` of these go out a day, so that classes still get their
+reminders. Whoever finds no place gets theirs on one of the next days, for 14 days: each day is a new key, and nobody whose
+email was tried before gets another one. A cancelled cohort's email goes to everybody who was in it at that moment, also when
+the refund has ended their access since.
 
 ## Due dates
 

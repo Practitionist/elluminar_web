@@ -308,7 +308,7 @@ describe("a page that staff hide", () => {
     await save(user, { headline: "Buy my course" });
     await share(user);
     const page = await about(user);
-    const hide = () => runAs(staff, () => hidePortfolio({ ...page, reason: "ADVERTISING" }));
+    const hide = () => runAs(staff, () => hidePortfolio({ portfolioId: page.portfolioId, reason: "ADVERTISING" }));
     const allow = async () => {
       const now = await about(user);
       return runAs(staff, () => allowPortfolio(now));
@@ -349,9 +349,7 @@ describe("a page that staff hide", () => {
   it.each([["PUBLIC", true], ["UNLISTED", false]] as const)("comes back as it was, %s, when staff were wrong", async (visibility, inSearch) => {
     const { user, staff, hide, allow } = await hidden();
     await share(user, visibility, inSearch);
-    const page = await about(user);
-    expect(await errorOf(hide()), "not the page they saw").toMatch(/has changed/);
-    expect(await errorOf(runAs(staff, () => hidePortfolio({ ...page, reason: "INSULT" })))).toBeUndefined();
+    expect(await errorOf(hide())).toBeUndefined();
     await isGone();
     expect(await errorOf(allow())).toBeUndefined();
     expect(await read()).toContain("Buy my course");
@@ -374,13 +372,26 @@ describe("a page that staff hide", () => {
     expect(await read()).toContain("Backend developer");
   });
 
-  it("is decided by staff only, about the page they saw", async () => {
-    const { user, hide } = await hidden();
-    const page = await about(user);
-    expect(await errorOf(runAs(user, () => hidePortfolio({ ...page, reason: "INSULT" })))).toMatch(/Admin access/);
+  it("is decided by staff only, hidden whatever its person does meanwhile, and allowed only as they saw it", async () => {
+    const { user, staff, hide } = await hidden();
+    const { portfolioId } = await about(user);
+    expect(await errorOf(runAs(user, () => hidePortfolio({ portfolioId, reason: "INSULT" })))).toMatch(/Admin access/);
     await save(user, { headline: "Changed meanwhile" });
-    expect(await errorOf(hide())).toMatch(/has changed/);
-    expect(await read()).toContain("Changed meanwhile");
+    await share(user, "PRIVATE");
+    expect(await errorOf(hide())).toBeUndefined();
+    expect(await errorOf(share(user))).toMatch(/staff hid this page/);
+    await isGone();
+    const seen = await about(user);
+    await save(user, { headline: "Changed again" });
+    expect(await errorOf(runAs(staff, () => allowPortfolio(seen)))).toMatch(/has changed/);
+    await isGone();
+  });
+
+  it("is hidden while its person changes it over and over", async () => {
+    const { user, hide } = await hidden();
+    await Promise.all([hide(), ...Array.from({ length: 5 }, () => share(user))]);
+    await isGone();
+    expect(await errorOf(share(user))).toMatch(/staff hid this page/);
   });
 
   it("is found by the link of a report, and one that is private is not", async () => {

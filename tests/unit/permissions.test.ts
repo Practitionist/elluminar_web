@@ -13,6 +13,8 @@ import { invitableRoles, type Right, RIGHTS, roleMay, rolesWith } from "@/lib/au
  */
 const EXPECTED: Record<Right, [side: string, roles: string, approval: boolean]> = {
   "content.edit": ["sell", "OAI", false],
+  "cohorts.cancel": ["sell", "OA", false],
+  "pictures.upload": ["sell", "OAI", true],
   "prices.set": ["sell", "OAI", false],
   "names.choose": ["sell", "OA", false],
   "students.teach": ["sell", "OAI", false],

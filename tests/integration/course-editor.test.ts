@@ -110,6 +110,14 @@ describe("the picture of a course and a project", () => {
     expect(await coursePage(s)).not.toContain("<img");
   });
 
+  it("gives no upload address to a studio that waits for approval", async () => {
+    const s = await studio();
+    await db.organization.update({ where: { id: s.tenant.id }, data: { status: "APPLIED", sellStatus: "PENDING" } });
+    expect((await requestPictureUpload({ ...s.item, ...FILE }))?.serverError).toBeDefined();
+    expect(bucket.createSignedUploadUrl).not.toHaveBeenCalled();
+    expect(await db.mediaAsset.count()).toBe(0);
+  });
+
   it("refuses other files, other people and other studios, and leaves nothing behind", async () => {
     const s = await studio();
     for (const file of [

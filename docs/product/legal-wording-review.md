@@ -380,6 +380,26 @@ may see progress, and there is still no analytics cookie.
 | Page behind its "stop" link | End the daily summary? / You then get single emails again, as before. To stop some of them, sign in and choose on the next page. | It ends the summary, not the emails. |
 | Privacy Policy, section 2, after "timezone" (not published yet) | , when you want no messages and which ones you want | New personal data. |
 
+## Waiting for the owner
+
+| Where | Wording | Why |
+|---|---|---|
+| Contact, "Instructors, authors, mentors and organisations" | To teach a course, write a project, or train a company team or a college class, open your studio or organisation. To review students' projects, apply as a mentor. You sign in first. Write to support if you have a question. | One answer to how to teach here; replaces change 28. |
+| The banner of every legal page, once something is on sale | Draft. This page describes how the platform works today. Its wording can still change, and a company detail that is missing is marked as not published yet. | "Nothing is on sale yet" would be false then. |
+
+## Cohorts that end
+
+**Waiting for the owner.** Draft of 27 December 2026 (issue #165). The site already does this, which is more than the policy
+promises. Until the policy says it, a buyer who reads only the policy writes to us for nothing.
+
+| Where | Wording | Why |
+|---|---|---|
+| Refund policy, "Cohort seats (live programs)", in place of "If a cohort is cancelled or moved, no refund is made automatically. Write to us and we will handle it by hand." (not published yet) | If we cancel a cohort, you get back everything you paid for your seat, however much of the course you have done. You don't have to ask: we start the refund, and a person on our team confirms it. | It is built this way. Nobody should have to ask for the money of something that is not held. |
+| The same place, after it (not published yet) | If we move the start of a cohort after you ordered your seat, you can ask for a full refund on your Orders page until the new start, also when your refund window has closed. The 30% rule still applies. | A new date can make the seat useless to a buyer. Before, this was "by hand", without a way to do it on the site. |
+| Notice and email when a cohort is moved | It now starts on [date], not on [date]. If the new date doesn't suit you, you can ask for a full refund on your Orders page until the cohort starts, as long as you have completed no more than 30% of the lessons. | The old and the new date, and what the person can do. |
+| Notice and email when a cohort is cancelled | This cohort won't take place, and its planned classes are called off. The reason: [reason]. You get back everything you paid for your seat. You don't have to ask: the refund is prepared, and a person on our team confirms it. Your access to the lessons ends when the refund is sent. | The reason is typed by the studio or by us. |
+| Cart and receipt, when a seat is in it | A seat in a cohort can be refunded in that window only until the cohort starts. | The policy says so, and the cart did not. |
+
 ## Questions for the lawyer
 
 1. Are we a seller of our own stock ("inventory") while only our own content is sold, and are we an "intermediary" for what
@@ -388,7 +408,7 @@ may see progress, and there is still no analytics cookie.
    against a consumer?
 3. Terms, section 12 promises notice 7 days before a change and takes further use as consent. Is that enough, and must an
    existing student accept again?
-4. The refund policy refunds a cancelled or moved cohort only on request, and has no refund button for membership charges.
+4. The refund policy refunds a moved cohort only on request (a cancelled one without asking, once "Cohorts that end" is published), and has no refund button for membership charges.
    Is that allowed under rule 7(4) of the E-Commerce Rules?
 5. Does the automatic email with the copy count as the officer's acknowledgement, or must a person send one? We do both.
 6. Is 2 years right for keeping an answered complaint, and may its text be deleted then?

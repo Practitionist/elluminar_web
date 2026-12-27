@@ -2,8 +2,9 @@
  * Upload constraints for learner submissions and creator resources.
  * Pure data + mapping helpers so they are unit-testable without storage/db.
  *
- * NOTE: Supabase bucket-level MIME/size caps are a dashboard config step
- * (docs/DEPLOYMENT.md); these constants are the application-side gate.
+ * The storage API can't bind an upload address to a type or a size, so the buckets have limits of their own
+ * (docs/deployment/01-deployment-runbook.md, step 7 of "Supabase"). `tests/unit/upload-validation.test.ts` holds the two
+ * together.
  */
 
 export const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
