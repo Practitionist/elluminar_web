@@ -389,7 +389,7 @@ the keys are set.
 |---|---|---|
 | Account, Notifications, "Messages in the browser" | A short message on this device, also when the site is closed. It never says a mark, an amount or a name. They end when you sign out on the device. / Button: Allow messages on this device | Said before the browser asks. |
 | Same place, on an iPhone | On an iPhone or iPad this works only from the home screen, with iOS 16.4 or later. In Safari press Share, then “Add to Home Screen”. Open the site from there, sign in and come back to this page. | Apple allows it only there. |
-| The messages | There is news about a result. Open the page to see it. / There is a new review or certificate for you. / Something changed in your project or your access. / A class or call was set, moved or cancelled. / You have a class or call coming up. / A due date is coming near. / You have a new message. / Somebody replied to your question. / Your cohort was moved or cancelled. / There is news about your work as a mentor. / There is news from your studio. | Anyone near the screen can read them. |
+| The messages | There is news about a result. Open the page to see it. / There is a new review or certificate for you. / Something changed in your project or your access. / A class or call was set, moved or cancelled. / You have a class or call coming up. / A due date is coming near. / You have a new message. / Somebody replied to your question. / There is an answer to your application. / There is something new in one of your courses. / Your cohort was moved or cancelled. / There is news about your work as a mentor. / There is news from your studio. | Anyone near the screen can read them. |
 | Privacy Policy, section 2 (not published yet) | **Messages in the browser**: if you allow them on a device, the address and keys your browser gives us for it, and which kinds of message we sent there. | New personal data. |
 | Privacy Policy, section 4, Processors (not published yet) | If you allow messages in your browser, they pass the servers of its maker (Google, Mozilla, Microsoft or Apple). They are encrypted, so the maker can't read them, but it can see that we sent you one and when. | A new recipient. |
 | Privacy Policy, section 6 (not published yet) | the address of a browser: when you end messages there, sign out or your sign-in runs out; which messages we sent to it: after 7 days. | Deleted by itself. |
@@ -459,6 +459,59 @@ forms ask them to name nobody else.
 | Notice when a pause or suspension ends | You can take new projects again / Your mentor access is open. New projects come to your mentor desk. | |
 | Checkout, when a coupon was stopped a moment before | That coupon doesn't work any more. Remove it to continue. | Nobody pays the full price by surprise. |
 
+## Blocked accounts
+
+**Waiting for the owner, then the lawyer.** The site already uses these words.
+
+| Where | Wording | Why |
+|---|---|---|
+| Reasons for a block (`block-reasons.ts`), each followed by [note] | Payments, refunds or coupons were used in a way that looks like fraud. / You insulted, threatened or harassed other people. / Your account was used by several people, or our content was passed on. / You published or sent something that the law or our terms don't allow. / The account was used to attack or disturb the service. / It looks as if somebody else got into your account. | The person reads exactly what is stored. |
+| Email "Your account is blocked" | We have blocked your elluminar account. You can't sign in from now on. / The reason: [reason] [note] / What you bought and your certificates are not deleted, and nothing was refunded or ended by this. If a project, a seat or a membership of yours is still running, we look at it one by one. / If you don't agree, write to us on the complaints page. You don't need to sign in there. Somebody reads what you write and answers you. | Why, what stays, and how to object. |
+| Email "Your account is open again" | Your elluminar account is no longer blocked. You can sign in as before. / What ended or was moved to somebody else in the meantime stays so. If something is missing, write to us on the complaints page. | |
+| At sign-in, with the right password | This account is blocked. The email we sent to its address says why. If you don't agree, write to us on the complaints page. | Nobody else learns of the block. |
+
+## A copy, and an erasure
+
+**Waiting for the owner, then the lawyer.** Nobody sees the two forms while `privacy-requests` is off. All words are in
+`src/lib/privacy/words.ts`; the answers to a complaint are in `src/actions/privacy.ts`.
+
+| Where | Wording | Why |
+|---|---|---|
+| Before an erasure, what goes | Your name, email address, phone number and picture. / Your password, your Google link and every signed-in device. You are signed out everywhere. / The work and files you handed in, and what your teachers wrote about your homework. / What you wrote in chats, questions, replies and appeals. / Your reviews, unless you choose below to keep them without your name, and what they said before you changed them. / Your entries under “Notify me”, also those of your address alone. / Your notices, your cart, your portfolio page and what you wrote about yourself as a mentor. / Your membership and your access. What is left of a paid membership or course is lost and not paid back. | Each sentence is held to in `personal-data.ts`. |
+| The same, what stays | Orders and invoices, with the name and address printed on them. Tax and company law makes us keep them for at least 8 years. / What you agreed to and when, with a number instead of your name, so that we can prove it. / Marks and results, without your name. What a mentor wrote in a final marking stays as it is. / Your certificates stay valid and say “Name removed”, unless you ask us to delete them too. / If a college or company paid for you, its own record keeps your name and email address as they were on the day you left it. / A closed complaint keeps its text until 2 years after we answered it, without your name and address. / Some traces run out by themselves: the text of old payment messages after 180 days, the internet address behind an action after 90 days, and our backups. | The grounds need the lawyer. |
+| The choices | Delete my certificates too. Nobody can check them any more, and we can't bring them back. / What should happen to your reviews of courses and projects? / Delete them, with what the studio answered. / Keep them without my name. Everyone can go on reading them, and the text stays exactly as I wrote it. If it says who I am, I should change it first. Afterwards nobody can change or delete it for me. / I understand that this can't be undone once it has happened. | |
+| What must end first | A payment you started can still arrive. This ends by itself within two days. / A refund to you is not finished. We finish it first, so that you get your money. / Your bank is looking into a payment you made to us. We need the details until it has decided. / A complaint of yours, or a report about a chat you wrote in, is not answered yet. / You have a project that is not finished, or an appeal that is not decided. Finish it or ask for your money back, or write to us on the complaints page and we stop it. / You are the mentor of a project that is not finished. Ask us to give it to another mentor. / We still owe you fees for reviews you gave, or a payout to you is being prepared. We pay you first. / You are the only owner of an organisation. Make somebody else an owner first, on its Team page, or write to us on the complaints page to close it. / This is a staff account. Another administrator must take the staff role away first. | |
+| What was done | The person downloaded a copy of their data. / The copy was downloaded with the link we sent to the address of the account. / Erased: name, contact, sign-in, hand-ins, messages and files, also at our suppliers. Reviews were deleted or kept without the name, as the person chose. Certificates stay valid without the name. Kept by law: orders, invoices, the books, consent answers and the log of actions. (Or: certificates were erased too.) | Stays for good, so it names nobody. |
+| Top of the copy | This is everything elluminar holds that you gave us or that is about you. Names of other people, notes of our staff and passwords are left out. Links to files work for one hour. | |
+| Answer to a complaint: a copy (**new**) | You asked for a copy of your data. If you can sign in, download it on the page “Your data” in your account. If you can't, you don't have to do anything: we send a link to your copy to the email address of your account, within one month of this answer. | It names a way for both. |
+| Answer to a complaint: a correction | You asked us to correct your data. We have opened a request for it and tell you when it is done. Your name, phone number and email address you can change yourself in your account. | |
+| Answer to a complaint: an erasure | You asked us to erase your account. We have opened a request for it and sent an email to the address of the account. It says when it happens and how to stop it. | |
+| Email "Your copy of your data" (**new**) | You asked for a copy of your data and can't sign in, so you get it with this link. We have checked that it was you who asked. / The link works once and until [date and time]: [link] / Whoever has the link can get the file, so don't forward this email. The file has everything we hold about you. Keep it in a safe place. / If you didn't ask for this, don't use the link, and write to us on the complaints page. / Button: Download my data | For a blocked person too. |
+| The page behind it (**new**) | Your copy of your data / The button downloads one file with everything we hold about you. It works once, so do it on a device of your own. | |
+| The same, afterwards (**new**) | This link has ended / It was used, its time is over, or it is not whole. If you don't have your copy yet, write to us and say that the link has ended. We send you a new one. | |
+
+## Consent to a recorded class
+
+**Waiting for the owner, then the lawyer.** Nobody sees it while `class-recordings` is off.
+
+| Where | Wording | Why |
+|---|---|---|
+| Before joining a class that is recorded (`src/lib/consent/notices.ts`) | This class is recorded in the meeting app, so that students of your cohort can watch it again. If you speak, turn on your camera or write in the chat, the recording can show your voice, picture, name and messages. Only students of your cohort, the studio's team and elluminar staff can watch it. It is deleted 90 days after your cohort ends. You can say no and still join: keep your camera and microphone off, don't write in the chat, and enter the meeting under a name that isn't yours. If you say yes, you can take it back at any time in your account under Consent. The recording is then hidden until the studio has cut you out or checked that you are not in it. For questions or a complaint, use our Complaints page. | Kept word for word with each answer. |
+
+## Refunds and applications: what we answer
+
+**Waiting for the owner.** The site already sends these.
+
+| Where | Wording | Why |
+|---|---|---|
+| Email "Your refund request was refused" | We looked at your request for a refund of “[title]” and refused it. You keep what you bought. / Your orders: [link] / Why: [reason] / If you don't agree, send us a complaint: [link]. We answer it within one month. | A blocked buyer can read it nowhere else. |
+| The same, for a seat in a cancelled cohort | We looked at the refund for “[title]”, whose cohort was cancelled, and refused it. / [the rest as above] | We had asked for it ourselves. |
+| Below both | You got this email because we decided about a refund of yours. (**new**) | The buyer may not have asked. |
+| Email "Your refund" (**new**) | Your refund of [amount] for “[title]” was sent on [date]. It takes 5 to 7 business days from then. / Your orders and credit notes: [link] | It can arrive some days later, so the date is said. |
+| Studio, college or company: approved | [Name] is approved / You can send courses and projects for approval now. Each goes on sale once we have approved it. / For a buyer: You can ask for a contract now, and then bring in your people. | |
+| The same: refused, or switched off | [Name] was not approved / [Name] was switched off / Why: [reason] / If you want us to look at it again, write to us through the contact page. | |
+| Mentor: approved | You are approved as a mentor on elluminar. Projects to review come to your mentor desk. | Refused: under "What staff decide". |
+
 ## Questions for the lawyer
 
 1. Are we a seller of our own stock ("inventory") while only our own content is sold, and are we an "intermediary" for what
@@ -483,5 +536,7 @@ forms ask them to name nobody else.
 13. Is a statement by ourselves enough as the dark-pattern certificate?
 14. The notice students read before they accept a college's invitation, and the privacy paragraphs that match it (#108).
 15. An author's name stays on a project after they leave the studio, until they take their consent back. Is that fine?
-16. May we count sign-ups, purchases and progress from data we keep for the service, as in the sentence under "Numbers", without
+16. A person who can't sign in gets the copy of their data with a link to the address of the account, after we checked who is asking and
+    noted only how. Is that check enough?
+17. May we count sign-ups, purchases and progress from data we keep for the service, as in the sentence under "Numbers", without
     asking for consent?
