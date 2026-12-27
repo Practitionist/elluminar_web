@@ -15,7 +15,7 @@ import {
   sendInvitationEmail,
 } from "@/lib/auth/organizations";
 import { writeAudit } from "@/lib/audit";
-import { roleMay } from "@/lib/auth/permissions";
+import { invitableRoles, roleMay } from "@/lib/auth/permissions";
 import { isPlatformAdmin } from "@/lib/auth/roles";
 import { accountStatusFor } from "@/lib/auth/tenant-access";
 import { db } from "@/lib/db";
@@ -103,11 +103,16 @@ export const updateTenantSettings = tenantActionClient("studio.edit")
     return { ok: true };
   });
 
-/** Studio team invitation: owners and admins invite, and nobody invites an owner. */
+/** Studio team invitation: owners and admins invite, but only an owner invites an admin, and nobody an owner. */
 export const inviteMember = tenantActionClient("team.invite")
   .use(rateLimit("member-invite", { perOrganization: true }))
   .inputSchema(inviteMemberSchema)
   .action(async ({ parsedInput, ctx }) => {
+    const allowed = invitableRoles({
+      membershipRole: ctx.membership?.role,
+      isPlatformAdmin: isPlatformAdmin(ctx.session.user.role),
+    });
+    if (!allowed.includes(parsedInput.role)) throw new ActionError("Only an owner can invite an admin.");
     const withinQuota = await invitationQuotaAllows({
       organizationId: ctx.tenant.id,
       inviterId: ctx.session.user.id,

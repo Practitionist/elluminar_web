@@ -5,7 +5,7 @@ import ts from "typescript";
 import { describe, expect, it } from "vitest";
 
 import { OrganizationRole } from "@/generated/prisma/enums";
-import { type Right, RIGHTS, roleMay, rolesWith } from "@/lib/auth/permissions";
+import { invitableRoles, type Right, RIGHTS, roleMay, rolesWith } from "@/lib/auth/permissions";
 
 /**
  * The table, written out a second time on purpose: a change of rights has to be made here as well, where a
@@ -25,6 +25,7 @@ const EXPECTED: Record<Right, [side: string, roles: string, approval: boolean]> 
   "team.view": ["whole", "OA", false],
   "team.manage": ["whole", "O", false],
   "team.resend": ["whole", "O", true],
+  "admins.invite": ["whole", "O", true],
   "portal.view": ["buy", "OA", false],
   "people.import": ["buy", "OA", true],
   "contracts.request": ["buy", "OA", true],
@@ -57,6 +58,17 @@ describe("the permission table", () => {
   it("gives a student nothing, and an owner everything", () => {
     expect(ALL.filter((r) => roleMay("ORG_STUDENT", r))).toEqual([]);
     expect(ALL.filter((r) => !roleMay("ORG_OWNER", r))).toEqual([]);
+  });
+});
+
+describe("who may invite an admin", () => {
+  it.each<[OrganizationRole | undefined, boolean, string[]]>([
+    ["ORG_OWNER", false, ["ORG_ADMIN", "ORG_INSTRUCTOR"]],
+    ["ORG_ADMIN", false, ["ORG_INSTRUCTOR"]],
+    // Platform staff, who belong to no organization.
+    [undefined, true, ["ORG_ADMIN", "ORG_INSTRUCTOR"]],
+  ])("%s (platform admin: %s) may invite %j", (membershipRole, isPlatformAdmin, roles) => {
+    expect(invitableRoles({ membershipRole, isPlatformAdmin })).toEqual(roles);
   });
 });
 
@@ -196,7 +208,7 @@ describe("the table is the only place that decides", () => {
 
   it("has no right that nothing asks for", () => {
     const used = new Set(files.filter((f) => f.name !== TABLE).flatMap((f) => strings(parse(f.path))));
-    // Grading is asked for through a helper beside the table.
+    // Grading and inviting an admin are asked for through a helper beside the table.
     const helpers = rightsAskedFor(parse(join(process.cwd(), TABLE)), ["roleMay"]);
     expect(ALL.filter((r) => !used.has(r) && !helpers.includes(r))).toEqual([]);
   });

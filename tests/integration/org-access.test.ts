@@ -494,6 +494,26 @@ describe("team management", () => {
     });
   });
 
+  it("only an owner invites an admin of a studio; an admin invites instructors", async () => {
+    const { tenant, owner } = await createTenant();
+    const admin = await createUser();
+    await db.membership.create({
+      data: { organizationId: tenant.id, userId: admin.id, role: "ORG_ADMIN" },
+    });
+    const invite = (email: string, role: "ORG_ADMIN" | "ORG_INSTRUCTOR") =>
+      inviteMember({ tenantSlug: tenant.slug, email, role });
+    actAs(admin);
+    expect((await invite("one@example.test", "ORG_ADMIN"))?.serverError).toBe(
+      "Only an owner can invite an admin.",
+    );
+    expect(await db.invitation.count()).toBe(0);
+    expect((await invite("two@example.test", "ORG_INSTRUCTOR"))?.data).toEqual({ ok: true });
+    actAs(owner);
+    expect((await invite("three@example.test", "ORG_ADMIN"))?.data).toEqual({ ok: true });
+    actAs(await createUser({ role: "ADMIN" }));
+    expect((await invite("four@example.test", "ORG_ADMIN"))?.data).toEqual({ ok: true });
+  });
+
   it("never loses the last owner, also when two owners remove each other at once", async () => {
     const t = await team();
     actAs(t.owner);

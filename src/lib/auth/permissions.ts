@@ -43,6 +43,7 @@ export const RIGHTS = {
   "team.manage": { side: "whole", roles: OWNER, approval: false },
   /** Send an open or declined invitation again, whatever role it gives. */
   "team.resend": { side: "whole", roles: OWNER, approval: true },
+  "admins.invite": { side: "whole", roles: OWNER, approval: true },
 
   /** The portal of an organization that buys: its contracts, people and programmes. */
   "portal.view": { side: "buy", roles: MANAGERS, approval: false },
@@ -88,3 +89,10 @@ export const canGrade = (viewer: Viewer): boolean =>
  */
 export const INVITABLE_ROLES = ["ORG_ADMIN", "ORG_INSTRUCTOR"] as const;
 export type InvitableRole = (typeof INVITABLE_ROLES)[number];
+
+/** The roles this person may put in a studio's invitation: only an owner makes an admin. */
+export const invitableRoles = (viewer: Viewer): InvitableRole[] =>
+  INVITABLE_ROLES.filter(
+    (role) =>
+      role !== "ORG_ADMIN" || viewer.isPlatformAdmin || roleMay(viewer.membershipRole, "admins.invite"),
+  );
