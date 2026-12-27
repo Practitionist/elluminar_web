@@ -5,6 +5,7 @@ import { setCoursePrice } from "@/actions/course";
 import { getCourseCatalog } from "@/lib/catalog";
 import { db } from "@/lib/db";
 
+import { databaseMessage } from "./support/database-error";
 import {
   createCourse,
   createTenant,
@@ -19,10 +20,14 @@ const DAY = 86_400_000;
 async function onSaleSince60Days() {
   const { tenant, owner } = await createTenant();
   const { course, price } = await createCourse(tenant.id, { priceMinor: 100_000n });
-  await db.pricePeriod.updateMany({
-    where: { priceId: price.id },
-    data: { startedAt: new Date(Date.now() - 60 * DAY) },
-  });
+  // The history is final, so only a superuser that skips the triggers can make it old.
+  await db.$transaction([
+    db.$executeRaw`SET LOCAL session_replication_role = replica`,
+    db.pricePeriod.updateMany({
+      where: { priceId: price.id },
+      data: { startedAt: new Date(Date.now() - 60 * DAY) },
+    }),
+  ]);
   const setPrice = async (amountRupees: number, compareAtRupees: number | null) => {
     actAs(owner);
     const result = await setCoursePrice({
@@ -66,6 +71,20 @@ describe("price history", () => {
     const { price } = await onSaleSince60Days();
     await expect(db.price.delete({ where: { id: price.id } })).rejects.toThrow();
     expect(await db.pricePeriod.count({ where: { priceId: price.id } })).toBe(1);
+  });
+
+  it("is final: a row is never changed or removed, one by one or all at once", async () => {
+    const { price } = await onSaleSince60Days();
+    const history = () => db.pricePeriod.findMany({ where: { priceId: price.id } });
+    const before = await history();
+    const final = (err: unknown) => databaseMessage(err).includes("append-only");
+    const where = { priceId: price.id };
+    await expect(
+      db.pricePeriod.updateMany({ where, data: { amountMinor: 1n } }),
+    ).rejects.toSatisfy(final);
+    await expect(db.pricePeriod.deleteMany({ where })).rejects.toSatisfy(final);
+    await expect(db.$executeRaw`TRUNCATE "price_periods"`).rejects.toSatisfy(final);
+    expect(await history()).toEqual(before);
   });
 
   it("the catalogue strikes through the lowest price before, not the one the seller typed", async () => {
