@@ -3,6 +3,7 @@ import Link from "next/link";
 
 import { ClassList } from "@/components/learning/class-list";
 import { OrganizationNoticePrompt } from "@/components/learning/organization-notice-prompt";
+import { WaitingInvitationsPrompt } from "@/components/learning/waiting-invitations-prompt";
 import { Pill } from "@/components/shared";
 import { requireUser } from "@/lib/auth/session";
 import { db } from "@/lib/db";
@@ -50,6 +51,8 @@ export default async function LearnDashboardPage() {
 
   return (
     <div className="space-y-6">
+      <WaitingInvitationsPrompt userId={userId} />
+
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <h1 className="font-display text-2xl font-medium tracking-tight sm:text-3xl">

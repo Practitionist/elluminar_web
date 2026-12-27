@@ -15,10 +15,11 @@ import {
   ORGANIZATION_NOTICE_BODY,
   ORGANIZATION_NOTICE_KEY,
 } from "@/lib/consent/organization-notice";
-import { isAcceptLinkFor, linkedInvitationId } from "@/lib/enterprise/invitation-links";
+import { acceptLinkToken, isAcceptLinkFor, linkedInvitationId } from "@/lib/enterprise/invitation-links";
 import { closeInvitationsOf } from "@/lib/enterprise/person-invitations";
 import { activateSeatsForUser } from "@/lib/enterprise/roster";
 import { MAX_ORG_NAME, sanitizeName } from "@/lib/names";
+import { isUuid } from "@/lib/route-params";
 
 /** Organizations a non-staff user may own at once. */
 export const OWNED_ORGANIZATION_LIMIT = 3;
@@ -278,6 +279,54 @@ export async function openInvitation(input: { token: string; userId: string; use
     return { ok: false as const, reason: "org-unavailable" as const };
   }
   return { ok: true as const, invitation };
+}
+
+/**
+ * The invitations a person can answer now: open, sent to the address their account has and has
+ * confirmed, from an organization that takes members and that they are not in. One that waits for an
+ * address they gave up is left out: that still takes the emailed link. Null without such an address.
+ */
+async function waitingWhere(userId: string): Promise<Prisma.InvitationWhereInput | null> {
+  // From the row, as in `openInvitation`.
+  const user = await db.user.findUnique({
+    where: { id: userId },
+    select: { email: true, emailVerified: true },
+  });
+  if (!user?.emailVerified) return null;
+  return {
+    email: user.email.toLowerCase(),
+    status: "PENDING",
+    expiresAt: { gt: new Date() },
+    organization: {
+      status: { notIn: CLOSED_ORG_STATUSES },
+      memberships: { none: { userId, status: { not: "REMOVED" } } },
+    },
+  };
+}
+
+/** A person's waiting invitations, the one that lapses first at the top. */
+export async function waitingInvitations(userId: string) {
+  const where = await waitingWhere(userId);
+  if (!where) return [];
+  return db.invitation.findMany({
+    where,
+    orderBy: { expiresAt: "asc" },
+    select: {
+      id: true,
+      role: true,
+      expiresAt: true,
+      organization: { select: { displayName: true } },
+    },
+  });
+}
+
+/** The page of one of a person's waiting invitations, or null when it is not theirs or no longer open. */
+export async function waitingInvitationPath(userId: string, id: string): Promise<string | null> {
+  const where = isUuid(id) ? await waitingWhere(userId) : null;
+  const invitation =
+    where &&
+    (await db.invitation.findFirst({ where: { ...where, id }, select: { id: true, tokenHash: true } }));
+  return invitation && `/accept-invitation/${acceptLinkToken(invitation)}`;
 }
 
 /** The published notice to record an answer against, or null when none is needed or none was shown. */
