@@ -1,3 +1,5 @@
+import Link from "next/link";
+
 import { InvoiceLinks, Pill, type PillTone } from "@/components/shared";
 import { requireUser } from "@/lib/auth/session";
 import {
@@ -103,6 +105,8 @@ export default async function OrdersPage() {
               const owedRefund = item.refunds.find(
                 (r) => r.status === "FAILED" && !r.failureClosedAt,
               );
+              // Only while nothing came after it. One that a dispute closed was decided by nobody here.
+              const refused = item.refunds[0]?.status === "REJECTED" ? item.refunds[0] : null;
               const processedRefund = item.refunds.find((r) => r.status === "PROCESSED");
               const run = item.projectRun;
               const refund = run ? projectRefund(run, now) : null;
@@ -171,6 +175,26 @@ export default async function OrdersPage() {
                       />
                     )}
                   </div>
+                  {refused ? (
+                    <div className="border-border w-full space-y-1 border-t pt-2">
+                      <Pill tone="destructive">{refused.decidedById ? "refund refused" : "refund request closed"}</Pill>
+                      <p className="text-xs">
+                        {refused.decidedAt ? `${formatIstDate(refused.decidedAt)}. ` : ""}
+                        {refused.refusalReason ? (
+                          <span className="break-words whitespace-pre-line">Why: {refused.refusalReason}</span>
+                        ) : (
+                          "We have no reason on record."
+                        )}
+                      </p>
+                      <p className="text-muted-foreground text-xs">
+                        You don&apos;t agree? Send us a complaint on the{" "}
+                        <Link href="/complaints" className="underline underline-offset-4">
+                          complaints page
+                        </Link>
+                        . We answer it within one month.
+                      </p>
+                    </div>
+                  ) : null}
                 </div>
               );
             })}

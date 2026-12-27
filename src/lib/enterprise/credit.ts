@@ -15,6 +15,7 @@ import { canAfford, computeRedemptionEconomics, poolFundsMinor } from "@/lib/ent
 import { settledOnLicenseMinor } from "@/lib/enterprise/license-funding";
 import { grantCourseAccess } from "@/lib/learning/access-grants";
 import { taxFromInclusive } from "@/lib/money";
+import { mentorWanted, notifyStaff } from "@/lib/observability/staff-notice";
 import { Prisma } from "@/generated/prisma/client";
 import { OWN_LIST_PRICE } from "@/lib/commerce/list-price";
 
@@ -167,6 +168,7 @@ export async function redeemFromCreditPool(input: {
         },
       });
       projectRunId = run.id;
+      await notifyStaff(tx, mentorWanted([title]));
     }
     await tx.poolRedemption.update({
       where: { id: redemption.id },

@@ -14,11 +14,14 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { REASON_MAX, REASON_MIN } from "@/lib/validation/moderation";
 
-/** Asks for the reason of a decision that the studio will read. */
+/** Asks for the reason of a decision that somebody outside the staff will read. */
 export function ReasonDialog({
   label,
   title,
   effect,
+  reader = "The studio",
+  about,
+  max = REASON_MAX,
   disabled,
   onConfirm,
 }: {
@@ -26,6 +29,11 @@ export function ReasonDialog({
   title: string;
   /** What happens when staff confirm. */
   effect: string;
+  /** Who reads the reason. */
+  reader?: string;
+  /** Said to screen readers in place of `label`, where a page has several alike. */
+  about?: string;
+  max?: number;
   disabled: boolean;
   /** True when it worked. Otherwise the dialog stays open, with the text. */
   onConfirm: (reason: string) => Promise<boolean>;
@@ -37,7 +45,7 @@ export function ReasonDialog({
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger
         render={
-          <Button size="sm" variant="outline" disabled={disabled}>
+          <Button size="sm" variant="outline" disabled={disabled} aria-label={about}>
             {label}
           </Button>
         }
@@ -48,14 +56,18 @@ export function ReasonDialog({
         </DialogHeader>
         <p className="text-sm">{effect}</p>
         <div className="space-y-2">
-          <Label htmlFor={id}>Why? The studio reads exactly this.</Label>
+          <Label htmlFor={id}>Why? {reader} reads exactly this.</Label>
           <Textarea
             id={id}
             value={reason}
             onChange={(e) => setReason(e.target.value)}
-            maxLength={REASON_MAX}
+            maxLength={max}
+            aria-describedby={`${id}-help`}
             required
           />
+          <p id={`${id}-help`} className="text-xs text-muted-foreground">
+            Write no notes for our team and no names of other people here.
+          </p>
         </div>
         <Button
           disabled={disabled || reason.trim().length < REASON_MIN}
