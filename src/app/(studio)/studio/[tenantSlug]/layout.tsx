@@ -4,6 +4,7 @@ import { Pill } from "@/components/shared";
 import { canGrade , isPlatformAdmin as isAdminRole } from "@/lib/auth/roles";
 import { requireStudioTenant } from "@/lib/auth/session";
 import { canSell, sellingStatus } from "@/lib/auth/tenant-access";
+import { chatProvider } from "@/lib/chat/current";
 import { db } from "@/lib/db";
 import { getAccessibleSurfaces, toShellUser } from "@/lib/nav/surfaces";
 
@@ -17,6 +18,7 @@ export default async function StudioTenantLayout({
   const { tenantSlug } = await params;
   const { session, tenant, membership } = await requireStudioTenant(tenantSlug);
   const surfaces = await getAccessibleSurfaces(session);
+  const messages = (await chatProvider()) !== null;
   const base = `/studio/${tenantSlug}`;
 
   // Grading queue is visible to content-team roles; badge = pending submissions.
@@ -51,6 +53,7 @@ export default async function StudioTenantLayout({
             ]
           : []),
         { href: `${base}/cohorts`, label: "Cohorts", icon: "cohorts" },
+        ...(messages ? [{ href: `${base}/messages`, label: "Messages", icon: "messages" }] : []),
         { href: `${base}/coupons`, label: "Coupons", icon: "coupons" },
         { href: `${base}/earnings`, label: "Earnings", icon: "earnings" },
         { href: `${base}/members`, label: "Team", icon: "members" },

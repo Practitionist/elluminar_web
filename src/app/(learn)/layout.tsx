@@ -2,14 +2,16 @@ import { DashboardShell } from "@/components/dashboard/dashboard-shell";
 import type { NavSection } from "@/components/dashboard/types";
 import { requireUser } from "@/lib/auth/session";
 import { BRAND } from "@/lib/brand";
+import { chatProvider } from "@/lib/chat/current";
 import { getAccessibleSurfaces, toShellUser } from "@/lib/nav/surfaces";
 
-const NAV: NavSection[] = [
+const nav = (messages: boolean): NavSection[] => [
   {
     items: [
       { href: "/learn", label: "Home", icon: "home", exact: true },
       { href: "/learn/classes", label: "Live classes", icon: "cohorts" },
       { href: "/learn/projects", label: "My projects", icon: "projects" },
+      ...(messages ? [{ href: "/learn/messages", label: "Messages", icon: "messages" }] : []),
       { href: "/learn/programs", label: "My programs", icon: "programs" },
       { href: "/learn/community", label: "Community", icon: "community" },
       { href: "/learn/org", label: "Org benefits", icon: "org" },
@@ -38,10 +40,11 @@ export default async function LearnGroupLayout({
 }) {
   const session = await requireUser("/learn");
   const surfaces = await getAccessibleSurfaces(session);
+  const messages = (await chatProvider()) !== null;
   return (
     <DashboardShell
       brand={{ label: BRAND.name, sublabel: "Learning", href: "/learn" }}
-      nav={NAV}
+      nav={nav(messages)}
       surfaces={surfaces}
       user={toShellUser(session.user)}
     >
