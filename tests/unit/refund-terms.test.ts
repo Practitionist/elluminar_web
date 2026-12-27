@@ -17,6 +17,7 @@ describe("the refund rules on a receipt", () => {
 
   it("say for a seat in a cohort that the start ends it", () => {
     expect(refundTermsFor([{ productType: "COURSE", cohortId: "c" }])).toEqual([COURSE_REFUND_TERMS, SEAT_REFUND_TERMS]);
+    expect(SEAT_REFUND_TERMS).toContain("at least 7 days");
   });
 
   it("do not tell a project's buyer that nothing comes back after the kickoff", () => {

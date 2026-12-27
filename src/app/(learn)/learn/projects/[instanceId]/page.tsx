@@ -295,7 +295,7 @@ export default async function ProjectWorkspacePage({
             <p className="text-muted-foreground mt-3 text-sm">
               {owedRefund
                 ? `Your refund of ${formatMoney(owedRefund.amountMinor, owedRefund.currency)} is approved, but the money has not gone out yet. We're working on it, and you don't have to do anything. The project waits until this is settled.`
-                : "You've asked for a refund. We'll decide it before work on this project goes on."}
+                : "A refund of this project is open. It is decided before work on the project goes on."}
             </p>
           ) : paidItem && refund && refundTerms && refund.why !== "OVER" ? (
             <div className="mt-3 flex flex-wrap items-center gap-3">

@@ -14,6 +14,7 @@ import {
   refundMinor,
   refundStateSelect,
 } from "@/lib/commerce/project-refund";
+import { isLeftToBuyerRefund, isStartedByStaff } from "@/lib/commerce/refund-terms";
 import { unpaidOrderBlocker } from "@/lib/commerce/pay-now";
 import { db } from "@/lib/db";
 import { formatIstDate } from "@/lib/ist";
@@ -126,7 +127,14 @@ export default async function OrdersPage() {
                 (r) => r.status === "FAILED" && !r.failureClosedAt,
               );
               // Only while nothing came after it. One that a dispute closed was decided by nobody here.
-              const refused = item.refunds[0]?.status === "REJECTED" ? item.refunds[0] : null;
+              const closed = item.refunds[0]?.status === "REJECTED" ? item.refunds[0] : null;
+              // Left to a buyer who finished the course: nobody refused it, and the terms say what they can do.
+              const refused = closed && !isLeftToBuyerRefund(closed) ? closed : null;
+              const byStaff = item.refunds.find(
+                (r) =>
+                  (r === openRefund || r === owedRefund || r === refused || r.status === "PROCESSED") &&
+                  isStartedByStaff(r, order.userId),
+              );
               const processedRefund = item.refunds.find((r) => r.status === "PROCESSED");
               const run = item.projectRun;
               const refund = run ? projectRefund(run, now) : null;
@@ -196,10 +204,27 @@ export default async function OrdersPage() {
                               }
                             : undefined
                         }
+                        finished={course?.finished}
                       />
                     )}
                   </div>
-                  {refused ? (
+                  {byStaff && byStaff !== refused && byStaff.note ? (
+                    <p className="w-full text-xs break-words whitespace-pre-line">
+                      We started this refund ourselves. The reason: {byStaff.note}
+                    </p>
+                  ) : null}
+                  {openRefund?.status === "REQUESTED" && !openRefund.requestedById && course?.finished ? (
+                    <p className="w-full text-xs">
+                      You have finished the course since. We don&apos;t send this refund by itself, because it would end your
+                      certificate. When our team looks at it, you are told that you can choose.
+                    </p>
+                  ) : null}
+                  {refused && byStaff === refused ? (
+                    <p className="border-border w-full border-t pt-2 text-xs break-words whitespace-pre-line">
+                      We had started a refund of this and stopped it. You keep what you bought. Why:{" "}
+                      {refused.refusalReason}
+                    </p>
+                  ) : refused ? (
                     <div className="border-border w-full space-y-1 border-t pt-2">
                       <Pill tone="destructive">{refused.decidedById ? "refund refused" : "refund request closed"}</Pill>
                       <p className="text-xs">
