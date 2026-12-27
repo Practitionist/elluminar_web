@@ -4,42 +4,9 @@ import { db } from "@/lib/db";
 import { fermionFetch } from "@/lib/fermion/client";
 
 /**
- * Video lifecycle against Fermion:
- *   1. createVideoUpload → VideoAsset(UPLOAD_PENDING) + presigned PUT URL
- *   2. client uploads the file directly to the presigned URL
- *   3. markUploadedAndProcess → Fermion transcodes (status PROCESSING)
- *   4. webhook (or pollVideoStatus fallback) → READY with playbackUrl
- *   5. getVideoPlayback → short-lived signed playback data for the player
+ * No video has Fermion as its provider: the value left the database (issue #113, decision 0011), so nothing is uploaded
+ * and every lesson plays from its own link. The rest of this file goes when the video work replaces it (issue #45).
  */
-
-type PresignResponse = {
-  videoId: string;
-  presignedUploadUrl: string;
-};
-
-export async function createVideoUpload(input: {
-  organizationId: string;
-  uploadedById: string;
-  title: string;
-}) {
-  const presign = await fermionFetch<PresignResponse>(
-    "get-presigned-url-to-upload-video",
-    { title: input.title },
-  );
-
-  const asset = await db.videoAsset.create({
-    data: {
-      organizationId: input.organizationId,
-      uploadedById: input.uploadedById,
-      provider: "FERMION",
-      providerVideoRef: presign.videoId,
-      title: input.title,
-      status: "UPLOADING",
-    },
-  });
-
-  return { videoAssetId: asset.id, uploadUrl: presign.presignedUploadUrl };
-}
 
 export async function markUploadedAndProcess(videoAssetId: string) {
   const asset = await db.videoAsset.findUniqueOrThrow({ where: { id: videoAssetId } });
@@ -79,15 +46,4 @@ export async function getVideoPlayback(videoAssetId: string) {
     { videoId: asset.providerVideoRef },
   );
   return { kind: "fermion" as const, data };
-}
-
-/** Fallback when webhooks are not configured: reconcile processing status. */
-export async function markVideoReady(providerVideoRef: string, playbackUrl?: string) {
-  return db.videoAsset.updateMany({
-    where: { provider: "FERMION", providerVideoRef },
-    data: {
-      status: "READY",
-      playbackUrl: playbackUrl ?? undefined,
-    },
-  });
 }

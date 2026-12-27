@@ -3,11 +3,12 @@ import { describe, expect, it } from "vitest";
 import { decideAppeal, requestAppeal } from "@/actions/appeals";
 import { chooseMentorNamePublic, chooseScoresPublic } from "@/actions/consent";
 import { grantReviewRound, replaceMentor } from "@/actions/mentor";
-import { finalizeProjectRun, submitStep } from "@/actions/project-work";
+import { finalizeProjectRun, reviewStepSubmission, submitStep } from "@/actions/project-work";
 import { issueProjectCredential } from "@/lib/credentials/issue";
 import { loadPublicCredential } from "@/lib/credentials/public-view";
 import { REFUND_REVOKE_REASON } from "@/lib/credentials/revoke";
 import { db } from "@/lib/db";
+import { isForeignKeyViolation } from "@/lib/prisma-error";
 
 import { databaseMessage } from "./support/database-error";
 import { boughtProject, createUser, createVersion, handInForFinal, scoreAll, workShown } from "./support/fixtures";
@@ -120,6 +121,84 @@ describe("the final marking", () => {
     const failed = await ready();
     await mark(failed, "FAIL");
     expect(await issueProjectCredential(failed.projectRun.id)).toBeNull();
+  });
+});
+
+/** The hand-ins on record for each completed review, oldest review first. */
+const onRecord = async (projectRunId: string) =>
+  (
+    await db.projectReview.findMany({
+      where: { projectRunId, status: "COMPLETED" },
+      orderBy: { completedAt: "asc" },
+      include: { reviewedWork: true },
+    })
+  ).map((r) => ({ kind: r.kind, work: r.reviewedWork.map((w) => w.stepSubmissionId).sort() }));
+
+describe("what a finished review was about", () => {
+  it("is on record: the hand-in of a step review, and the latest of each step the mentor marks", async () => {
+    const ctx = await boughtProject({
+      version: { includedReviews: 3, moreSteps: [{ title: "Notes", isReviewCheckpoint: false }] },
+      run: {
+        status: "IN_PROGRESS",
+        startedAt: new Date(Date.now() - 12 * DAY),
+        mentorKickoffAt: new Date(Date.now() - 10 * DAY),
+        dueAt: new Date(Date.now() + 4 * DAY),
+      },
+    });
+    const handIn = async (projectStepId: string) => {
+      actAs(ctx.learner);
+      const done = await submitStep({ projectRunId: ctx.projectRun.id, projectStepId, notes: "My work" });
+      return done!.data!.submissionId;
+    };
+    const first = await handIn(ctx.projectStep.id);
+    const { id: projectReviewId } = await db.projectReview.findFirstOrThrow();
+    actAs(ctx.mentor);
+    const reviewed = await reviewStepSubmission({
+      projectReviewId,
+      decision: "CHANGES_REQUESTED",
+      summary: "The tests are missing.",
+    });
+    expect(reviewed?.serverError).toBeUndefined();
+    await handIn(ctx.version.steps[1]!.id);
+    const second = await handIn(ctx.projectStep.id);
+    const { id: secondReview } = await db.projectReview.findFirstOrThrow({ where: { status: "PENDING" } });
+    actAs(ctx.mentor);
+    await reviewStepSubmission({ projectReviewId: secondReview, decision: "APPROVED", summary: "All there now." });
+    expect((await mark(ctx, "PASS"))?.serverError).toBeUndefined();
+
+    // The self-check was on the mentor's page too, but it is not marked.
+    expect(await onRecord(ctx.projectRun.id)).toEqual([
+      { kind: "MENTOR_CHECKPOINT", work: [first] },
+      { kind: "MENTOR_CHECKPOINT", work: [second] },
+      { kind: "MENTOR_FINAL", work: [second] },
+    ]);
+  });
+
+  it("never changes, and belongs to the same run", async () => {
+    const ctx = await ready();
+    await mark(ctx, "PASS");
+    const row = await db.reviewedSubmission.findFirstOrThrow();
+    const where = { projectReviewId_stepSubmissionId: row };
+    const refused = (pattern: RegExp) => (e: unknown) => pattern.test(databaseMessage(e));
+    const other = await ready();
+    const foreign = await db.stepSubmission.findFirstOrThrow({ where: { projectRunId: other.projectRun.id } });
+    await expect(db.reviewedSubmission.delete({ where })).rejects.toSatisfy(refused(/not allowed/));
+    await expect(
+      db.reviewedSubmission.update({ where, data: { stepSubmissionId: foreign.id } }),
+    ).rejects.toSatisfy(refused(/not allowed/));
+    await expect(
+      db.reviewedSubmission.create({ data: { ...row, stepSubmissionId: foreign.id } }),
+    ).rejects.toSatisfy(refused(/not allowed/));
+
+    const open = await db.projectReview.create({
+      data: { projectRunId: other.projectRun.id, kind: "MENTOR_FINAL" },
+    });
+    const mine = { projectReviewId: open.id, stepSubmissionId: row.stepSubmissionId };
+    for (const projectRunId of [ctx.projectRun.id, other.projectRun.id]) {
+      await expect(db.reviewedSubmission.create({ data: { ...mine, projectRunId } })).rejects.toSatisfy(
+        isForeignKeyViolation,
+      );
+    }
   });
 });
 
@@ -347,11 +426,56 @@ describe("an appeal", () => {
       ["PASS", third.user.id],
     ]);
     expect(finals[1]!.supersedesReviewId).toBe(finals[0]!.id);
+    const [firstWork, secondWork] = await onRecord(ctx.projectRun.id);
+    expect(firstWork!.work).toHaveLength(1);
+    expect(secondWork).toEqual(firstWork);
     expect(await fees()).toBe(2);
     expect(await db.credential.count({ where: { revokedAt: null } })).toBe(1);
     // The public page tells nothing of the first marking.
     const { verificationCode } = await db.credential.findFirstOrThrow();
     expect(JSON.stringify(await loadPublicCredential(verificationCode))).not.toMatch(/fail|appeal/i);
+  });
+
+  it("the database refuses a new marking about other work than the first one", async () => {
+    const ctx = await appealed();
+    const second = await anotherMentor();
+    await accept(ctx, second.profile.id);
+    // Not possible in the application: a hand-in that appears while the work is marked again.
+    const later = await db.stepSubmission.create({
+      data: {
+        projectRunId: ctx.projectRun.id,
+        projectVersionId: ctx.version.id,
+        projectStepId: ctx.projectStep.id,
+        attemptNo: 2,
+      },
+    });
+    const failed = await db.projectReview.findFirstOrThrow({ include: { reviewedWork: true } });
+    const assignment = await db.mentorAssignment.findFirstOrThrow({
+      where: { mentorProfileId: second.profile.id },
+    });
+    const same = failed.reviewedWork.map((w) => w.stepSubmissionId);
+    const markAgain = (work: string[]) =>
+      db.$transaction(async (tx) => {
+        const { id } = await tx.projectReview.create({
+          data: {
+            projectRunId: ctx.projectRun.id,
+            kind: "MENTOR_FINAL",
+            reviewerId: second.user.id,
+            mentorAssignmentId: assignment.id,
+            supersedesReviewId: failed.id,
+            reviewedWork: { create: work.map((stepSubmissionId) => ({ stepSubmissionId })) },
+          },
+        });
+        await tx.projectReview.update({
+          where: { id },
+          data: { status: "COMPLETED", decision: "PASS", completedAt: new Date() },
+        });
+      });
+    const sameWork = (e: unknown) => /same hand-ins/.test(databaseMessage(e));
+    for (const work of [[later.id], [...same, later.id], []]) {
+      await expect(markAgain(work)).rejects.toSatisfy(sameWork);
+    }
+    await expect(markAgain(same)).resolves.toBeUndefined();
   });
 
   it("a second FAIL needs no wait for the due date, and is final", async () => {

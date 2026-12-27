@@ -88,7 +88,6 @@ export const upsertLessonSchema = z.object({
   body: z.string().max(50000).optional(),
   videoAssetId: z.uuid().optional().nullable(),
   externalVideoUrl: optionalHttpUrlSchema,
-  labRef: z.string().max(200).optional().nullable(),
 }).superRefine((lesson, ctx) => {
   if (lesson.type !== "EMBED") return;
   const url = embedUrlSchema.safeParse(lesson.body ?? "");

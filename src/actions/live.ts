@@ -169,7 +169,7 @@ export const cancelLiveSession = studioActionClient(["OWNER", "ADMIN", "INSTRUCT
     return { ok: true };
   });
 
-/** Gives a class a meeting link, or replaces it. This is also how an old Fermion class gets one. */
+/** Gives a class a meeting link, or replaces it. */
 export const setLiveSessionLink = studioActionClient(["OWNER", "ADMIN", "INSTRUCTOR"])
   .inputSchema(
     z.object({ tenantSlug: slugSchema, liveSessionId: z.uuid(), joinUrl: optionalMeetingLinkSchema }),

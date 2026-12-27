@@ -15,7 +15,7 @@ const MIN = 60_000;
 const fromNow = (minutes: number) => new Date(Date.now() + minutes * MIN);
 
 /** A class that starts in `startsIn` minutes and lasts an hour. */
-async function liveClass(startsIn: number, data: { joinUrl?: string | null; provider?: "FERMION" } = {}) {
+async function liveClass(startsIn: number, data: { joinUrl?: string } = {}) {
   const { tenant, owner } = await createTenant();
   const { course } = await createCourse(tenant.id);
   const cohort = await db.cohort.create({
@@ -108,9 +108,9 @@ describe("joining a class", () => {
   });
 });
 
-describe("a class without a link", () => {
+describe("a class without a usable link", () => {
   it("is given one by its own studio only", async () => {
-    const ctx = await liveClass(0, { joinUrl: null, provider: "FERMION" });
+    const ctx = await liveClass(0, { joinUrl: "https://evil.example.test/meet" });
     expect(await resolveJoin(ctx.id, ctx.owner.id)).toMatchObject({
       kind: "no-link",
       studioSlug: ctx.tenant.slug,

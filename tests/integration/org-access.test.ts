@@ -614,7 +614,7 @@ describe("late grading", () => {
         submittedAt: new Date(),
       },
     });
-    return { owner, enrollment, submission };
+    return { organizationId: tenant.id, owner, enrollment, submission };
   }
 
   it.each([
@@ -633,6 +633,23 @@ describe("late grading", () => {
   });
 
   it("still completes a course the learner holds", async () => {
+  it("nobody grades their own work, not even as owner or by a direct write", async () => {
+    const author = await createUser();
+    const { submission, organizationId, owner } = await submitted(author);
+    await db.membership.create({ data: { organizationId, userId: author.id, role: "OWNER" } });
+    actAs(author);
+    const own = await gradeAssignmentSubmission({ submissionId: submission.id, scorePoints: 100 });
+    expect(own?.serverError).toBe("This is your own work, so someone else has to grade it.");
+    const where = { id: submission.id };
+    expect((await db.assignmentSubmission.findUniqueOrThrow({ where })).status).toBe("SUBMITTED");
+    await expect(
+      db.assignmentSubmission.update({ where, data: { gradedById: author.id } }),
+    ).rejects.toThrow(/graded_by_someone_else/);
+    actAs(owner);
+    const theirs = await gradeAssignmentSubmission({ submissionId: submission.id, scorePoints: 90 });
+    expect(theirs?.serverError).toBeUndefined();
+  });
+
     const { owner, enrollment, submission } = await submitted(await createUser());
     actAs(owner);
     await gradeAssignmentSubmission({ submissionId: submission.id, scorePoints: 90 });

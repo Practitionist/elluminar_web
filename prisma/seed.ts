@@ -336,7 +336,6 @@ async function seedDemoContent() {
           type: "CODE_LAB",
           title: "Lab: your first server action",
           position: 2,
-          labRef: "demo-lab-first-action",
         },
         {
           ...base,
