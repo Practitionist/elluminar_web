@@ -82,7 +82,7 @@ async function restateContract(tx: Tx, licenseId: string, now: Date): Promise<Re
 
   const [seats, redeemed, grants, runs] = await Promise.all([
     tx.licenseSeat.count({ where: { licenseId, activatedAt: { not: null } } }),
-    tx.licenseConsumption.count({ where: { licenseId } }),
+    tx.poolRedemption.count({ where: { licenseId } }),
     tx.enrollmentGrant.count({ where: { licenseId: licenseId } }),
     tx.projectRun.count({ where: { licenseId: licenseId } }),
   ]);

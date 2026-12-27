@@ -17,6 +17,7 @@ ALTER TABLE "milestones" RENAME TO "project_steps";
 ALTER TABLE "project_instances" RENAME TO "project_runs";
 ALTER TABLE "milestone_submissions" RENAME TO "step_submissions";
 ALTER TABLE "org_licenses" RENAME TO "licenses";
+ALTER TABLE "license_consumptions" RENAME TO "pool_redemptions";
 
 -- The columns
 ALTER TABLE "enrollment_grants" RENAME COLUMN "org_license_id" TO "license_id";
@@ -33,7 +34,8 @@ ALTER TABLE "payments" RENAME COLUMN "org_license_id" TO "license_id";
 ALTER TABLE "invoices" RENAME COLUMN "org_license_id" TO "license_id";
 ALTER TABLE "proformas" RENAME COLUMN "org_license_id" TO "license_id";
 ALTER TABLE "ledger_transactions" RENAME COLUMN "project_instance_id" TO "project_run_id";
-ALTER TABLE "license_consumptions" RENAME COLUMN "project_instance_id" TO "project_run_id";
+ALTER TABLE "ledger_transactions" RENAME COLUMN "license_consumption_id" TO "pool_redemption_id";
+ALTER TABLE "pool_redemptions" RENAME COLUMN "project_instance_id" TO "project_run_id";
 ALTER TABLE "credentials" RENAME COLUMN "project_instance_id" TO "project_run_id";
 ALTER TABLE "discussion_threads" RENAME COLUMN "project_instance_id" TO "project_run_id";
 
@@ -42,6 +44,7 @@ ALTER TABLE "project_steps" RENAME CONSTRAINT "milestones_pkey" TO "project_step
 ALTER TABLE "project_runs" RENAME CONSTRAINT "project_instances_pkey" TO "project_runs_pkey";
 ALTER TABLE "step_submissions" RENAME CONSTRAINT "milestone_submissions_pkey" TO "step_submissions_pkey";
 ALTER TABLE "licenses" RENAME CONSTRAINT "org_licenses_pkey" TO "licenses_pkey";
+ALTER TABLE "pool_redemptions" RENAME CONSTRAINT "license_consumptions_pkey" TO "pool_redemptions_pkey";
 ALTER TABLE "enrollment_grants" RENAME CONSTRAINT "enrollment_grants_org_license_id_fkey" TO "enrollment_grants_license_id_fkey";
 ALTER TABLE "live_sessions" RENAME CONSTRAINT "live_sessions_organization_id_project_instance_id_fkey" TO "live_sessions_organization_id_project_run_id_fkey";
 ALTER TABLE "submission_files" RENAME CONSTRAINT "submission_files_milestone_submission_id_fkey" TO "submission_files_step_submission_id_fkey";
@@ -68,9 +71,16 @@ ALTER TABLE "payments" RENAME CONSTRAINT "payments_org_license_id_fkey" TO "paym
 ALTER TABLE "invoices" RENAME CONSTRAINT "invoices_org_license_id_fkey" TO "invoices_license_id_fkey";
 ALTER TABLE "proformas" RENAME CONSTRAINT "proformas_organization_id_org_license_id_fkey" TO "proformas_organization_id_license_id_fkey";
 ALTER TABLE "ledger_transactions" RENAME CONSTRAINT "ledger_transactions_project_instance_id_fkey" TO "ledger_transactions_project_run_id_fkey";
+ALTER TABLE "ledger_transactions" RENAME CONSTRAINT "ledger_transactions_license_consumption_id_fkey" TO "ledger_transactions_pool_redemption_id_fkey";
 ALTER TABLE "licenses" RENAME CONSTRAINT "org_licenses_organization_id_fkey" TO "licenses_organization_id_fkey";
 ALTER TABLE "licenses" RENAME CONSTRAINT "org_licenses_organization_id_program_id_fkey" TO "licenses_organization_id_program_id_fkey";
-ALTER TABLE "license_consumptions" RENAME CONSTRAINT "license_consumptions_project_instance_id_fkey" TO "license_consumptions_project_run_id_fkey";
+ALTER TABLE "pool_redemptions" RENAME CONSTRAINT "license_consumptions_organization_id_fkey" TO "pool_redemptions_organization_id_fkey";
+ALTER TABLE "pool_redemptions" RENAME CONSTRAINT "license_consumptions_organization_id_license_id_fkey" TO "pool_redemptions_organization_id_license_id_fkey";
+ALTER TABLE "pool_redemptions" RENAME CONSTRAINT "license_consumptions_user_id_fkey" TO "pool_redemptions_user_id_fkey";
+ALTER TABLE "pool_redemptions" RENAME CONSTRAINT "license_consumptions_course_id_fkey" TO "pool_redemptions_course_id_fkey";
+ALTER TABLE "pool_redemptions" RENAME CONSTRAINT "license_consumptions_project_id_fkey" TO "pool_redemptions_project_id_fkey";
+ALTER TABLE "pool_redemptions" RENAME CONSTRAINT "license_consumptions_enrollment_id_fkey" TO "pool_redemptions_enrollment_id_fkey";
+ALTER TABLE "pool_redemptions" RENAME CONSTRAINT "license_consumptions_project_instance_id_fkey" TO "pool_redemptions_project_run_id_fkey";
 ALTER TABLE "credentials" RENAME CONSTRAINT "credentials_user_id_project_instance_id_fkey" TO "credentials_user_id_project_run_id_fkey";
 ALTER TABLE "discussion_threads" RENAME CONSTRAINT "discussion_threads_project_instance_id_fkey" TO "discussion_threads_project_run_id_fkey";
 
@@ -104,18 +114,26 @@ ALTER INDEX "project_reviews_project_instance_id_kind_id_key" RENAME TO "project
 ALTER INDEX "payments_org_license_id_idx" RENAME TO "payments_license_id_idx";
 ALTER INDEX "invoices_org_license_id_idx" RENAME TO "invoices_license_id_idx";
 ALTER INDEX "proformas_organization_id_org_license_id_idx" RENAME TO "proformas_organization_id_license_id_idx";
+ALTER INDEX "ledger_transactions_license_consumption_id_key" RENAME TO "ledger_transactions_pool_redemption_id_key";
 ALTER INDEX "ledger_transactions_project_instance_id_idx" RENAME TO "ledger_transactions_project_run_id_idx";
 ALTER INDEX "org_licenses_organization_id_status_idx" RENAME TO "licenses_organization_id_status_idx";
 ALTER INDEX "org_licenses_organization_id_program_id_idx" RENAME TO "licenses_organization_id_program_id_idx";
 ALTER INDEX "org_licenses_organization_id_id_key" RENAME TO "licenses_organization_id_id_key";
 ALTER INDEX "org_licenses_one_running_trial_key" RENAME TO "licenses_one_running_trial_key";
-ALTER INDEX "license_consumptions_project_instance_id_idx" RENAME TO "license_consumptions_project_run_id_idx";
+ALTER INDEX "license_consumptions_license_id_created_at_idx" RENAME TO "pool_redemptions_license_id_created_at_idx";
+ALTER INDEX "license_consumptions_user_id_idx" RENAME TO "pool_redemptions_user_id_idx";
+ALTER INDEX "license_consumptions_enrollment_id_idx" RENAME TO "pool_redemptions_enrollment_id_idx";
+ALTER INDEX "license_consumptions_project_instance_id_idx" RENAME TO "pool_redemptions_project_run_id_idx";
+ALTER INDEX "license_consumptions_license_id_user_id_course_id_key" RENAME TO "pool_redemptions_license_id_user_id_course_id_key";
+ALTER INDEX "license_consumptions_license_id_user_id_project_id_key" RENAME TO "pool_redemptions_license_id_user_id_project_id_key";
 ALTER INDEX "credentials_project_instance_id_idx" RENAME TO "credentials_project_run_id_idx";
 ALTER INDEX "credentials_one_per_project_instance_key" RENAME TO "credentials_one_per_project_run_key";
 ALTER INDEX "discussion_threads_project_instance_id_idx" RENAME TO "discussion_threads_project_run_id_idx";
 
 -- Rules written by hand, whose names Prisma does not know
+ALTER TABLE "pool_redemptions" RENAME CONSTRAINT "license_consumptions_target_matches_item_type" TO "pool_redemptions_target_matches_item_type";
 ALTER TABLE "project_runs" RENAME CONSTRAINT "project_instances_reference_matches_source" TO "project_runs_reference_matches_source";
+ALTER TABLE "pool_redemptions" RENAME CONSTRAINT "license_consumptions_amount_positive" TO "pool_redemptions_amount_positive";
 ALTER TABLE "licenses" RENAME CONSTRAINT "org_licenses_values_valid" TO "licenses_values_valid";
 ALTER TABLE "project_runs" RENAME CONSTRAINT "project_instances_score_bps_range" TO "project_runs_score_bps_range";
 ALTER TABLE "project_steps" RENAME CONSTRAINT "milestones_version_positive" TO "project_steps_version_positive";

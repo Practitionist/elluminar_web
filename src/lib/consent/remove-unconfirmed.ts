@@ -59,7 +59,7 @@ export const KEPT_LISTS = {
   disputesDecided: true,
   complaintsClosed: true,
   licenseSeats: true,
-  licenseConsumptions: true,
+  poolRedemptions: true,
   programEnrollments: true,
   reportExportsRequested: true,
   credentials: true,

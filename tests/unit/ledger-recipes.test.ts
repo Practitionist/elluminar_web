@@ -15,7 +15,7 @@ import {
   type LedgerLine,
 } from "@/lib/commerce/ledger-recipes";
 import { halfRefundMinor } from "@/lib/commerce/project-refund";
-import { computeConsumptionEconomics } from "@/lib/enterprise/credit-math";
+import { computeRedemptionEconomics } from "@/lib/enterprise/credit-math";
 import { applyBps, minusBps, taxFromInclusive } from "@/lib/money";
 
 const total = (lines: LedgerLine[], d: "DEBIT" | "CREDIT") =>
@@ -105,7 +105,7 @@ describe("ledger posting recipes", () => {
   it("charges, mentor fees, pool redemptions and payouts balance", () => {
     expectBalanced(platformChargeRecipe({ amountMinor: 49_900n, gstRateBps: 1800 }));
     expectBalanced(mentorFeeRecipe({ amountMinor: 4_400n, mentorProfileId: "m" }));
-    const { sellerEarningsMinor } = computeConsumptionEconomics({
+    const { sellerEarningsMinor } = computeRedemptionEconomics({
       grossMinor: 99_900n,
       gstRateBps: 1800,
       commissionBps: 1111,

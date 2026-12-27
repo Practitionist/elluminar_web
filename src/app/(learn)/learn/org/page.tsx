@@ -33,7 +33,7 @@ export default async function LearnOrgPage() {
             where: { status: "ACTIVE", startsAt: { lte: now }, endsAt: { gte: now } },
             include: {
               seatsAssigned: { where: { userId: session.user.id, status: "ACTIVATED" } },
-              consumptions: { select: { amountMinor: true, userId: true, courseId: true, projectId: true } },
+              redemptions: { select: { amountMinor: true, userId: true, courseId: true, projectId: true } },
               scopeItems: { select: { courseId: true } },
               payments: { where: { status: "CAPTURED" }, select: { amountMinor: true, taxDeductedMinor: true } },
               program: { select: { title: true } },
@@ -135,15 +135,15 @@ export default async function LearnOrgPage() {
           }
 
           if (license.kind === "CREDIT_POOL") {
-            const consumed = license.consumptions.reduce((s, c) => s + c.amountMinor, 0n);
+            const consumed = license.redemptions.reduce((s, c) => s + c.amountMinor, 0n);
             const balance = poolBalanceMinor(licenseFundsMinor(license), consumed);
             const myRedeemedCourseIds = new Set(
-              license.consumptions
+              license.redemptions
                 .filter((c) => c.userId === session.user.id && c.courseId)
                 .map((c) => c.courseId),
             );
             const myRedeemedProjectIds = new Set(
-              license.consumptions
+              license.redemptions
                 .filter((c) => c.userId === session.user.id && c.projectId)
                 .map((c) => c.projectId),
             );

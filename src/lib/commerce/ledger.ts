@@ -102,7 +102,7 @@ export type LedgerPosting = {
   projectReviewId?: string;
   subscriptionId?: string;
   /** The credit-pool redemption a POOL_REDEMPTION pays the seller for. */
-  licenseConsumptionId?: string;
+  poolRedemptionId?: string;
   createdById?: string;
 };
 
@@ -136,7 +136,7 @@ export async function postLedgerTransaction(
         projectRunId: posting.projectRunId,
         projectReviewId: posting.projectReviewId,
         subscriptionId: posting.subscriptionId,
-        licenseConsumptionId: posting.licenseConsumptionId,
+        poolRedemptionId: posting.poolRedemptionId,
         createdById: posting.createdById,
       },
     ],

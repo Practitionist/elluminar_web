@@ -159,7 +159,7 @@ Each row is a recipe in `src/lib/commerce/ledger-recipes.ts`. Keys come from `le
 | Dispute lost on a subscription charge | CHARGEBACK | `dispute-lost:<disputeId>:<paymentId>` | The charge's posted entries with every direction flipped |
 | Subscription charge (`subscription.charged`) | SUBSCRIPTION_SALE | `subscription-sale:<paymentId>` | Dr GATEWAY_CLEARING amount; Cr TAX_PAYABLE tax; Cr PLATFORM_REVENUE taxable (`platformChargeRecipe`) |
 | Licence payment recorded (`recordLicensePayment`) | CONTRACT_PAYMENT | `license-payment:<paymentId>` | Same as a subscription charge; tax the buyer deducted is Dr TAX_DEDUCTED beside the cash |
-| Credit-pool redemption (`redeemFromCreditPool`) | POOL_REDEMPTION | `pool-redemption:<consumptionId>` | Dr PLATFORM_REVENUE seller earnings; Cr seller EARNINGS_PAYABLE seller earnings |
+| Credit-pool redemption (`redeemFromCreditPool`) | POOL_REDEMPTION | `pool-redemption:<redemptionId>` | Dr PLATFORM_REVENUE seller earnings; Cr seller EARNINGS_PAYABLE seller earnings |
 | Review completed, whatever its decision (`postMentorFee`) | MENTOR_FEE | `mentor-fee:<projectReviewId>` | Dr PLATFORM_REVENUE fee; Cr mentor EARNINGS_PAYABLE fee |
 | Payout recorded (`recordPayout`) | PAYOUT | `payout:<payoutId>` | Dr EARNINGS_PAYABLE amount; Cr GATEWAY_CLEARING amount |
 | Licence payment taken back (`reverseLicensePayment`) | CONTRACT_PAYMENT_REVERSAL | `license-payment-reversed:<paymentId>` | The payment's posted entries with every direction flipped |
@@ -171,7 +171,7 @@ key. The CHECK `ledger_transactions_links_match_kind` refuses a missing link and
 |---|---|---|
 | SALE | payment, order item | |
 | CONTRACT_PAYMENT, CONTRACT_PAYMENT_REVERSAL | payment (which names the licence) | |
-| POOL_REDEMPTION | redemption (`licenseConsumptionId`, unique) | project run |
+| POOL_REDEMPTION | redemption (`poolRedemptionId`, unique) | project run |
 | SUBSCRIPTION_SALE | payment, subscription | |
 | REFUND | payment, order item, refund | |
 | CHARGEBACK | payment, dispute, and either an order item or a subscription | |
@@ -627,7 +627,7 @@ cannot be recorded twice.
 
 `redeemFromCreditPool` locks the licence row and compares the current catalogue price with what is left:
 **captured payments for the licence, plus an allowance staff set with a reason, less what was spent**.
-The contract value the buyer typed is never spendable. It then creates the consumption, grants the course
+The contract value the buyer typed is never spendable. It then creates the redemption, grants the course
 or starts the project run, and posts the redemption so the seller earns what a retail sale would pay. An
 item with no price is refused, as at checkout.
 

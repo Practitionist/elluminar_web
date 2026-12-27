@@ -36,7 +36,7 @@ export default async function OrgLicensesPage({
       include: {
         program: { select: { title: true } },
         seatsAssigned: { where: { status: { in: ["INVITED", "ACTIVATED"] } } },
-        consumptions: { select: { amountMinor: true } },
+        redemptions: { select: { amountMinor: true } },
         payments: { where: { status: "CAPTURED" }, select: { amountMinor: true, taxDeductedMinor: true } },
         proformas: { where: { cancelledAt: null }, select: { dueAt: true } },
       },
@@ -93,7 +93,7 @@ export default async function OrgLicensesPage({
                   },
                   now,
                 );
-                const consumed = l.consumptions.reduce((s, c) => s + c.amountMinor, 0n);
+                const consumed = l.redemptions.reduce((s, c) => s + c.amountMinor, 0n);
                 return (
                   <TableRow key={l.id}>
                     <TableCell>

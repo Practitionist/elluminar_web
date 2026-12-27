@@ -157,7 +157,7 @@ async function everyKindOfSale() {
     staff,
     account: account.id,
     oldAccount: oldAccount!,
-    consumptionId: redemption.consumptionId,
+    redemptionId: redemption.redemptionId,
     pooledTitle: pooled.title,
   };
 }
@@ -249,7 +249,7 @@ describe("a contract payment and a redemption are not a plain sale", () => {
       });
       expect(
         await db.ledgerTransaction.findFirstOrThrow({ where: { kind: "POOL_REDEMPTION" } }),
-      ).toMatchObject({ licenseConsumptionId: s.consumptionId, orderItemId: null });
+      ).toMatchObject({ poolRedemptionId: s.redemptionId, orderItemId: null });
       expect(
         await db.ledgerTransaction.findFirstOrThrow({
           where: { kind: "CONTRACT_PAYMENT" },
@@ -336,10 +336,10 @@ describe("a contract payment and a redemption are not a plain sale", () => {
       itemType: "COURSE",
       courseId: course.id,
     });
-    const consumption = await db.licenseConsumption.findFirstOrThrow({
+    const redemption = await db.poolRedemption.findFirstOrThrow({
       include: { ledgerTransaction: true },
     });
-    expect(consumption.ledgerTransaction).toBeNull();
+    expect(redemption.ledgerTransaction).toBeNull();
   });
 });
 
@@ -352,7 +352,7 @@ const LINKS = [
   "subscription_id",
   "project_run_id",
   "project_review_id",
-  "license_consumption_id",
+  "pool_redemption_id",
 ] as const;
 type Link = (typeof LINKS)[number];
 
@@ -361,7 +361,7 @@ const RULES: Record<LedgerTransactionKind, { must: Link[]; may?: Link[] }> = {
   SALE: { must: ["payment_id", "order_item_id"] },
   CONTRACT_PAYMENT: { must: ["payment_id"] },
   CONTRACT_PAYMENT_REVERSAL: { must: ["payment_id"] },
-  POOL_REDEMPTION: { must: ["license_consumption_id"], may: ["project_run_id"] },
+  POOL_REDEMPTION: { must: ["pool_redemption_id"], may: ["project_run_id"] },
   SUBSCRIPTION_SALE: { must: ["payment_id", "subscription_id"] },
   REFUND: { must: ["payment_id", "order_item_id", "refund_id"] },
   // Or a subscription instead of the order item; both cases are checked below.
@@ -426,13 +426,13 @@ describe("the database checks what each kind names", () => {
   });
 
   it("one redemption is posted once, whatever the key", async () => {
-    const { consumptionId } = await everyKindOfSale();
+    const { redemptionId } = await everyKindOfSale();
     await expect(
       db.ledgerTransaction.create({
         data: {
           kind: "POOL_REDEMPTION",
           idempotencyKey: "test:second",
-          licenseConsumptionId: consumptionId,
+          poolRedemptionId: redemptionId,
         },
       }),
     ).rejects.toMatchObject({ code: "P2002" });
@@ -440,7 +440,11 @@ describe("the database checks what each kind names", () => {
 });
 
 /** What the links were called when that migration ran. */
-const LINKS_THEN = LINKS.map((link) => (link === "project_run_id" ? "project_instance_id" : link));
+const THEN: Partial<Record<Link, string>> = {
+  project_run_id: "project_instance_id",
+  pool_redemption_id: "license_consumption_id",
+};
+const LINKS_THEN = LINKS.map((link) => THEN[link] ?? link);
 
 describe("the migration that split the kinds", () => {
   it("gives rows posted before it their kind and link, with the append-only guard on", async () => {

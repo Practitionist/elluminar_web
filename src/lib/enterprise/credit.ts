@@ -10,7 +10,7 @@ import {
   PROJECT_COMING_SOON_MESSAGE,
 } from "@/lib/commerce/project-availability";
 import { projectNetBlocker } from "@/lib/commerce/project-price-floor";
-import { canAfford, computeConsumptionEconomics, poolFundsMinor } from "@/lib/enterprise/credit-math";
+import { canAfford, computeRedemptionEconomics, poolFundsMinor } from "@/lib/enterprise/credit-math";
 import { settledOnLicenseMinor } from "@/lib/enterprise/license-funding";
 import { grantCourseAccess } from "@/lib/learning/access-grants";
 import { runTerms } from "@/lib/learning/review-rounds";
@@ -21,8 +21,8 @@ export class RedemptionError extends Error {}
 
 /**
  * Credit-pool redemption — the flagged concurrency hot spot. One transaction:
- * FOR UPDATE lock on the license row → Σ consumption against the money received for
- * the pool (plus any allowance staff set) → balance check at the current catalog price → consumption insert (uniques absorb double-submit)
+ * FOR UPDATE lock on the license row → Σ redemption against the money received for
+ * the pool (plus any allowance staff set) → balance check at the current catalog price → redemption insert (uniques absorb double-submit)
  * → enrollment/run → ledger postings identical to a retail sale.
  */
 export async function redeemFromCreditPool(input: {
@@ -110,18 +110,18 @@ export async function redeemFromCreditPool(input: {
     }
 
     // A redemption is a purchase from the pool, so, like checkout, it needs something to pay
-    // (`license_consumptions_amount_positive`).
+    // (`pool_redemptions_amount_positive`).
     if (grossMinor <= 0n) {
       throw new RedemptionError(
         "This item has no price, so it can't be taken from the credit pool. Contact your admin.",
       );
     }
 
-    const consumptions = await tx.licenseConsumption.aggregate({
+    const redemptions = await tx.poolRedemption.aggregate({
       where: { licenseId: license.id },
       _sum: { amountMinor: true },
     });
-    const consumed = consumptions._sum.amountMinor ?? 0n;
+    const consumed = redemptions._sum.amountMinor ?? 0n;
     const funds = poolFundsMinor(
       await settledOnLicenseMinor(tx, license.id),
       license.creditAllowanceMinor,
@@ -133,7 +133,7 @@ export async function redeemFromCreditPool(input: {
     }
 
     // Per-user double-redeem guard is also enforced by the unique constraints.
-    const consumption = await tx.licenseConsumption
+    const redemption = await tx.poolRedemption
       .create({
         data: {
           organizationId: license.organizationId,
@@ -183,28 +183,28 @@ export async function redeemFromCreditPool(input: {
       });
       projectRunId = run.id;
     }
-    await tx.licenseConsumption.update({
-      where: { id: consumption.id },
+    await tx.poolRedemption.update({
+      where: { id: redemption.id },
       data: { enrollmentId, projectRunId },
     });
 
     // The seller earns what a retail sale of the same item pays; the pool's cash and GST were
     // posted when the licence was paid, so the share moves out of platform revenue. For the platform's
     // own items there is no share to move, and nothing is posted.
-    const economics = computeConsumptionEconomics({ grossMinor, gstRateBps, commissionBps });
+    const economics = computeRedemptionEconomics({ grossMinor, gstRateBps, commissionBps });
     await postLedgerTransaction(tx, {
       kind: "POOL_REDEMPTION",
-      idempotencyKey: ledgerKeys.poolRedemption(consumption.id),
+      idempotencyKey: ledgerKeys.poolRedemption(redemption.id),
       currency: license.currency,
       lines: poolRedemptionRecipe({
         sellerOrganizationId,
         sellerEarningsMinor: economics.sellerEarningsMinor,
       }),
-      licenseConsumptionId: consumption.id,
+      poolRedemptionId: redemption.id,
       projectRunId: projectRunId ?? undefined,
       memo: `Credit-pool redemption: ${title}`,
     });
 
-    return { consumptionId: consumption.id, enrollmentId, projectRunId, title };
+    return { redemptionId: redemption.id, enrollmentId, projectRunId, title };
   });
 }

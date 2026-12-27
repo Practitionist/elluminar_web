@@ -186,7 +186,7 @@ describe("a project that needs a live defense", () => {
     const redeem = (projectId: string) =>
       redeemFromPool({ licenseId: pool.id, itemType: "PROJECT", projectId });
     expect((await redeem(project.id))?.serverError).toContain(COMING_SOON);
-    expect(await db.licenseConsumption.count()).toBe(0);
+    expect(await db.poolRedemption.count()).toBe(0);
     expect(await db.projectRun.count({ where: { userId: member.id } })).toBe(0);
 
     const sprint = await onSale({ tier: "SPRINT" });

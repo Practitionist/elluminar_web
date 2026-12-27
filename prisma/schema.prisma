@@ -169,7 +169,7 @@ model User {
   disputesDecided    PaymentDispute[]
 
   licenseSeats           LicenseSeat[]
-  licenseConsumptions    LicenseConsumption[]
+  poolRedemptions    PoolRedemption[]
   programEnrollments     ProgramEnrollment[]
   reportExportsRequested ReportExport[]       @relation("ReportRequestedBy")
 
@@ -316,7 +316,7 @@ model Organization {
   proformas            Proforma[]
   licenseScopeItems    LicenseScopeItem[]
   licenseSeats         LicenseSeat[]
-  licenseConsumptions  LicenseConsumption[]
+  poolRedemptions  PoolRedemption[]
   reportExports        ReportExport[]
   certificateTemplates CertificateTemplate[]
   discussionThreads    DiscussionThread[]
@@ -502,7 +502,7 @@ model Course {
   credentials         Credential[]
   discussionThreads   DiscussionThread[]
   liveSessions        LiveSession[]
-  licenseConsumptions LicenseConsumption[]
+  poolRedemptions PoolRedemption[]
   licenseScopeItems   LicenseScopeItem[]
   couponScopeItems    CouponScopeItem[]
 
@@ -665,7 +665,7 @@ model Enrollment {
   lessonProgress        LessonProgress[]
   quizAttempts          QuizAttempt[]
   assignmentSubmissions AssignmentSubmission[]
-  licenseConsumptions   LicenseConsumption[]
+  poolRedemptions   PoolRedemption[]
   credentials           Credential[]
 
   @@unique([userId, courseId, cohortId])
@@ -1111,7 +1111,7 @@ model Project {
   orderItems          OrderItem[]
   programItems        ProgramItem[]
   discussionThreads   DiscussionThread[]
-  licenseConsumptions LicenseConsumption[]
+  poolRedemptions PoolRedemption[]
   couponScopeItems    CouponScopeItem[]
 
   @@unique([organizationId, slug])
@@ -1204,7 +1204,7 @@ model ProjectRun {
   credentials          Credential[]
   discussionThreads    DiscussionThread[]
   ledgerTransactions   LedgerTransaction[]
-  licenseConsumptions  LicenseConsumption[]
+  poolRedemptions  PoolRedemption[]
 
   @@unique([orderItemId], map: "project_runs_one_per_order_item_key", where: raw("order_item_id IS NOT NULL"))
   @@unique([programEnrollmentId, projectId], map: "project_runs_one_per_program_project_key", where: raw("program_enrollment_id IS NOT NULL AND status <> 'WITHDRAWN'"))
@@ -2441,8 +2441,8 @@ model LedgerTransaction {
   subscriptionId       String?               @map("subscription_id") @db.Uuid
   subscription         Subscription?         @relation(fields: [subscriptionId], references: [id], onDelete: Restrict)
   /// The credit-pool redemption a POOL_REDEMPTION pays the seller for, at most once.
-  licenseConsumptionId String?               @unique @map("license_consumption_id") @db.Uuid
-  licenseConsumption   LicenseConsumption?   @relation(fields: [licenseConsumptionId], references: [id], onDelete: Restrict)
+  poolRedemptionId String?               @unique @map("pool_redemption_id") @db.Uuid
+  poolRedemption   PoolRedemption?   @relation(fields: [poolRedemptionId], references: [id], onDelete: Restrict)
   createdById          String?               @map("created_by_id") @db.Uuid
   createdBy            User?                 @relation("LedgerTransactionCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
   postedAt             DateTime              @default(now()) @map("posted_at") @db.Timestamptz(3)
@@ -2623,7 +2623,7 @@ model ProgramCohort {
 }
 
 /// A licence bought by an enterprise or university: catalog seats, one program, or a prepaid credit pool
-/// drawn down at catalog prices through LicenseConsumption. A CATALOG licence covers either the whole
+/// drawn down at catalog prices through PoolRedemption. A CATALOG licence covers either the whole
 /// catalog (scopeAll) or the courses in LicenseScopeItem.
 model License {
   id                       String        @id @default(uuid(7)) @db.Uuid
@@ -2659,7 +2659,7 @@ model License {
   scopeItems       LicenseScopeItem[]
   seatsAssigned    LicenseSeat[]
   payments         Payment[]
-  consumptions     LicenseConsumption[]
+  redemptions     PoolRedemption[]
   enrollmentGrants EnrollmentGrant[]
   projectRuns ProjectRun[]
   invoices         Invoice[]
@@ -2705,7 +2705,7 @@ model LicenseScopeItem {
 
 /// One credit-pool redemption. Pool balance = captured licence payments + creditAllowanceMinor − Σ amountMinor.
 /// Exactly one target matching itemType — SQL CHECK. The per-user uniques absorb double redemption.
-model LicenseConsumption {
+model PoolRedemption {
   id                String           @id @default(uuid(7)) @db.Uuid
   organizationId    String           @map("organization_id") @db.Uuid
   organization      Organization     @relation(fields: [organizationId], references: [id], onDelete: Restrict)
@@ -2734,7 +2734,7 @@ model LicenseConsumption {
   @@index([userId])
   @@index([enrollmentId])
   @@index([projectRunId])
-  @@map("license_consumptions")
+  @@map("pool_redemptions")
 }
 
 /// A seat is held by a user or reserved for an invited email — SQL CHECK. One unclaimed invite per email — SQL.

@@ -2,18 +2,18 @@ import { describe, expect, it } from "vitest";
 
 import {
   canAfford,
-  computeConsumptionEconomics,
+  computeRedemptionEconomics,
   licenseFundsMinor,
   poolBalanceMinor,
 } from "@/lib/enterprise/credit-math";
 
 const GST = 1800;
 
-describe("computeConsumptionEconomics", () => {
+describe("computeRedemptionEconomics", () => {
   it("reconstitutes gross to the paisa (tax + fee + earnings)", () => {
     for (const gross of [100_000n, 1_000_000n, 123457n, 99n, 1n]) {
       const { taxableMinor, taxMinor, platformFeeMinor, sellerEarningsMinor } =
-        computeConsumptionEconomics({ grossMinor: gross, gstRateBps: GST, commissionBps: 1111 });
+        computeRedemptionEconomics({ grossMinor: gross, gstRateBps: GST, commissionBps: 1111 });
       expect(taxableMinor + taxMinor).toBe(gross);
       expect(platformFeeMinor + sellerEarningsMinor).toBe(taxableMinor);
     }
@@ -21,7 +21,7 @@ describe("computeConsumptionEconomics", () => {
 
   it("matches retail checkout economics for the same price", () => {
     // Illustrative amounts and rate, not commercial terms.
-    const e = computeConsumptionEconomics({
+    const e = computeRedemptionEconomics({
       grossMinor: 118_000n,
       gstRateBps: GST,
       commissionBps: 1111,
@@ -33,7 +33,7 @@ describe("computeConsumptionEconomics", () => {
   });
 
   it("handles zero commission (platform-owned content)", () => {
-    const e = computeConsumptionEconomics({
+    const e = computeRedemptionEconomics({
       grossMinor: 100000n,
       gstRateBps: GST,
       commissionBps: 0,

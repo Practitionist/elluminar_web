@@ -40,11 +40,11 @@ describe("the kinds of ledger transaction", () => {
       kind: "POOL_REDEMPTION",
       idempotencyKey: "pool-redemption:c",
       lines: poolRedemptionRecipe({ sellerOrganizationId: "o", sellerEarningsMinor: 5n }),
-      licenseConsumptionId: "c",
+      poolRedemptionId: "c",
     });
     expect(createManyAndReturn).toHaveBeenCalledWith(
       expect.objectContaining({
-        data: [expect.objectContaining({ kind: "POOL_REDEMPTION", licenseConsumptionId: "c" })],
+        data: [expect.objectContaining({ kind: "POOL_REDEMPTION", poolRedemptionId: "c" })],
       }),
     );
   });

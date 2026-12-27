@@ -1088,7 +1088,7 @@ async function seedEnterpriseDemo() {
     where: { projectId: sprint.id, currency: INR, region: null, mentorLevel: null },
   });
   if (
-    !(await db.licenseConsumption.findFirst({
+    !(await db.poolRedemption.findFirst({
       where: { licenseId: acmePool.id, userId: acmeUsers.m1.id, courseId: apiCourse.id },
     }))
   ) {
@@ -1098,7 +1098,7 @@ async function seedEnterpriseDemo() {
       courseId: apiCourse.id,
       grant: { source: "ORG_LICENSE", licenseId: acmePool.id, expiresAt: acmePool.endsAt },
     });
-    await db.licenseConsumption.create({
+    await db.poolRedemption.create({
       data: {
         organizationId: acme.id,
         licenseId: acmePool.id,
@@ -1111,7 +1111,7 @@ async function seedEnterpriseDemo() {
     });
   }
   if (
-    !(await db.licenseConsumption.findFirst({
+    !(await db.poolRedemption.findFirst({
       where: { licenseId: acmePool.id, userId: acmeUsers.m2.id, projectId: sprint.id },
     }))
   ) {
@@ -1125,7 +1125,7 @@ async function seedEnterpriseDemo() {
         licenseId: acmePool.id,
       },
     });
-    await db.licenseConsumption.create({
+    await db.poolRedemption.create({
       data: {
         organizationId: acme.id,
         licenseId: acmePool.id,

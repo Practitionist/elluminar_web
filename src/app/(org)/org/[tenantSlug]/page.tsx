@@ -31,7 +31,7 @@ export default async function OrgOverviewPage({
           seatsAssigned: {
             where: { status: { in: ["INVITED", "ACTIVATED"] } },
           },
-          consumptions: { select: { amountMinor: true } },
+          redemptions: { select: { amountMinor: true } },
           payments: { where: { status: "CAPTURED" }, select: { amountMinor: true, taxDeductedMinor: true } },
         },
       }),
@@ -57,7 +57,7 @@ export default async function OrgOverviewPage({
       s +
       poolBalanceMinor(
         licenseFundsMinor(l),
-        l.consumptions.reduce((c, r) => c + r.amountMinor, 0n),
+        l.redemptions.reduce((c, r) => c + r.amountMinor, 0n),
       ),
     0n,
   );

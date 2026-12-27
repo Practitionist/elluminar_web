@@ -297,7 +297,7 @@ describe("seats, membership and credit pools", () => {
         courseId: course.id,
       }),
     ).rejects.toThrow("has no price");
-    expect(await db.licenseConsumption.count()).toBe(0);
+    expect(await db.poolRedemption.count()).toBe(0);
     expect(await db.enrollment.count({ where: { userId: learner.id } })).toBe(0);
   });
 

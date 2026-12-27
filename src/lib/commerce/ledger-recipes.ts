@@ -40,7 +40,7 @@ export const ledgerKeys = {
   subscriptionSale: (paymentId: string) => `subscription-sale:${paymentId}`,
   licensePayment: (paymentId: string) => `license-payment:${paymentId}`,
   licensePaymentReversed: (paymentId: string) => `license-payment-reversed:${paymentId}`,
-  poolRedemption: (consumptionId: string) => `pool-redemption:${consumptionId}`,
+  poolRedemption: (redemptionId: string) => `pool-redemption:${redemptionId}`,
 };
 
 const platform = (kind: Extract<LedgerAccountRef, { owner: "PLATFORM" }>["kind"]) =>

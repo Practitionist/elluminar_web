@@ -80,7 +80,7 @@ erDiagram
 | Projects and mentorship | Project, ProjectStep, ProjectRun, MentorAssignment, StepSubmission, Rubric, RubricCriterion, RubricLevel, ProjectReview, RubricScore, VerdictAppeal, MentorProfile |
 | Commerce | Price, PricePeriod, Cart, CartItem, Coupon, CouponScopeItem, CouponRedemption, Order, OrderItem, Payment, Refund, ExternalRefund, PaymentDispute, SubscriptionPlan, PlanProviderRef, Subscription, SubscriptionCredit, Invoice, InvoiceLine, InvoiceSeries, Proforma |
 | Ledger | LedgerAccount, LedgerTransaction, LedgerEntry, Payout |
-| Enterprise | Program, ProgramItem, ProgramCohort, License, LicenseScopeItem, LicenseConsumption, LicenseSeat, ProgramEnrollment, ReportExport |
+| Enterprise | Program, ProgramItem, ProgramCohort, License, LicenseScopeItem, PoolRedemption, LicenseSeat, ProgramEnrollment, ReportExport |
 | Credentials and portfolio | CertificateTemplate, Credential, PortfolioProfile |
 | Community | DiscussionThread, DiscussionPost |
 | Platform | MediaAsset, VideoAsset, WebhookEvent, Notification, OutboxEmail, Complaint, AuditLog, AuditLogChange, AuditRequestContext, NoticeVersion, ConsentRecord, FeatureFlag, PlatformSettings, MentorFeeRate |
@@ -114,11 +114,11 @@ For example, `Lesson` references `Course` through `(organizationId, courseId)`, 
 through `(courseId, sectionId)`, so a lesson can belong only to a section of its own course,
 which belongs to its own organization. Quiz, QuizQuestion, Assignment, LessonResource, Cohort,
 ProjectStep, ProjectRun, Enrollment, ProgramItem, ProgramCohort, ProgramEnrollment,
-LicenseScopeItem, LicenseSeat and LicenseConsumption follow the same pattern.
+LicenseScopeItem, LicenseSeat and PoolRedemption follow the same pattern.
 
 Two links deliberately cross tenants and are plain foreign keys: a program may include courses and
 projects from any organization (`ProgramItem.courseId`, `ProgramItem.projectId`), and a credit-pool
-licence may be spent on any organization's catalog (`LicenseConsumption.courseId`, `projectId`).
+licence may be spent on any organization's catalog (`PoolRedemption.courseId`, `projectId`).
 
 The database stops a cross-tenant reference; it does not decide who may act. Every action must
 still prove the caller's scope in its `where` (see
@@ -253,7 +253,7 @@ Unique and partial-unique indexes on plain columns are declared in `prisma/schem
 | One appeal per final marking, only of a FAIL; a decided one never changes and none is deleted | Unique on `projectReviewId` (schema), `verdict_appeals_decision_complete`, triggers `verdict_appeals_*` (SQL) |
 | A review's decision matches its kind and status; a completed one is final | `project_reviews_*` CHECKs, triggers `project_reviews_guard` and `rubric_scores_guard` (SQL) |
 | Every ledger transaction names what its kind is about, and nothing else | `ledger_transactions_links_match_kind` (SQL) |
-| One mentor fee per completed review, and one ledger transaction per credit-pool redemption | Partial unique `ledger_transactions_one_mentor_fee_per_review_key`, unique on `licenseConsumptionId` (schema) |
+| One mentor fee per completed review, and one ledger transaction per credit-pool redemption | Partial unique `ledger_transactions_one_mentor_fee_per_review_key`, unique on `poolRedemptionId` (schema) |
 | One live refund per order item. PROCESSED counts as live, because an item is refunded once, whole or by half. A FAILED one is owed until `failure_closed_at`, which only a FAILED one can have (`refunds_only_failed_closed`) | Partial unique `refunds_open_per_order_item_key` (schema) |
 | The live refunds of a payment never exceed it | Trigger `refunds_within_paid_amount`, under the payment's row lock (SQL) |
 | A dispute has one row, its final status, settlement and payment never change, a staff finding names who, when and why, and it is never deleted | Unique on `(provider, providerDisputeRef)` (schema), `payment_disputes_*` CHECKs and triggers (SQL) |
@@ -278,7 +278,7 @@ Unique and partial-unique indexes on plain columns are declared in `prisma/schem
 | One unclaimed seat invite per licence and email, stored in lower case | `license_seats_invited_email_key`, `license_seats_invite_email_lower_case` (SQL) |
 | An organization keeps both the name and the email of someone who left, or neither | `memberships_left_name_with_email` (SQL) |
 | One ledger account per owner, kind and currency | `ledger_accounts_*_key` (SQL) |
-| The target FK matches the item type on prices, cart items, order items, program items, licence consumptions and coupon scope items | `*_target_matches_*` CHECKs (SQL) |
+| The target FK matches the item type on prices, cart items, order items, program items, licence redemptions and coupon scope items | `*_target_matches_*` CHECKs (SQL) |
 | A credential's source matches its kind | `credentials_source_matches_kind` (SQL) |
 | Exactly one parent or owner: submission files, payments, subscriptions | `*_exactly_one_*` CHECKs (SQL) |
 | A project run names exactly what its source is | `project_runs_reference_matches_source` (SQL) |
