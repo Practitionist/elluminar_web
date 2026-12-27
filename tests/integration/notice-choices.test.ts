@@ -213,7 +213,7 @@ describe("news and offers", () => {
 });
 
 describe("a person who was erased or banned", () => {
-  it.each([{ banned: true }, { erasedAt: new Date() }])("gets nothing: %o", async (state) => {
+  it.each([{ banned: true }, { erasedAt: new Date() }])("gets no reminders and no staff mail: %o", async (state) => {
     const [person] = await upcomingClass(1);
     const admin = await createUser({ role: "admin" });
     mail.mockRejectedValueOnce(new Error("timed out"));
@@ -225,8 +225,13 @@ describe("a person who was erased or banned", () => {
     await emailStaff({ subject: "S", text: "T", key: "k" });
     expect(mail).not.toHaveBeenCalled();
     const kinds = (Object.keys(NOTICE_KINDS) as NoticeKind[]).filter((kind) => ruleOf(kind, "APP"));
-    expect(await notify(db, kinds.map((kind) => notice(person!.id, kind as Notice["kind"])))).toBe(0);
-    expect(await db.notification.count()).toBe(0);
+    await notify(db, kinds.map((kind) => notice(person!.id, kind as Notice["kind"])));
+    // Money and complaints go on for a banned person. An erased one gets nothing.
+    const still = "banned" in state ? ["case", "payment"] : [];
+    expect(await titles(person!.id)).toEqual(still);
+    for (const kind of ["case", "payment", "result"] as const) {
+      expect((await whoGets(kind, "EMAIL", [person!.id])).has(person!.id), kind).toBe(still.includes(kind));
+    }
   });
 });
 

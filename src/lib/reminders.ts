@@ -6,6 +6,7 @@ import type { OutboxEmail } from "@/generated/prisma/client";
 import { unreadChatEmails } from "@/lib/chat/notices";
 import { db } from "@/lib/db";
 import { queueEmails, type ReminderKind, sendDueEmails, type NewReminder } from "@/lib/email/outbox";
+import { EVENT_EMAILS } from "@/lib/event-emails";
 import { formatIstDate, formatIstDateTime, istDay, istDayStart } from "@/lib/ist";
 import { mentorNotice, studentNotice } from "@/lib/learning/due-date-reminders";
 import { dayFromToday, loadOwedReviews, loadRunsWithWorkLeft } from "@/lib/learning/due-dates";
@@ -241,6 +242,7 @@ const invitationWaiting =
   };
 
 const REMINDERS: Record<ReminderKind, FindReminders> = {
+  ...EVENT_EMAILS,
   "live-class": liveClass,
   kickoff,
   "project-due": projectDue("tomorrow"),

@@ -11,6 +11,7 @@ import { sendEmail } from "@/lib/email";
 import type { EmailContent } from "@/lib/email/layout";
 import { formatIstDateTime } from "@/lib/ist";
 import { sanitizeName } from "@/lib/names";
+import { whoGets } from "@/lib/notices/choices";
 
 /**
  * Email about complaints. The form is open to anyone, so an address typed on it may be somebody else's.
@@ -64,10 +65,18 @@ async function deliver(
   lines: string[],
   {
     kind = "case",
+    userId = null,
     why,
     action = seeComplaint(),
-  }: { kind?: "case" | "staff"; why: string; action?: EmailContent["action"] },
+  }: {
+    kind?: "case" | "staff";
+    userId?: string | null;
+    why: string;
+    action?: EmailContent["action"];
+  },
 ): Promise<boolean> {
+  // An erased person gets nothing, and it must not be tried again. A banned one does get this.
+  if (userId && !(await whoGets(kind, "EMAIL", [userId])).has(userId)) return true;
   try {
     await sendEmail(
       { kind, to, subject, text: lines.join("\n\n"), why, action },
@@ -87,6 +96,7 @@ const greeting = (complaint: Complaint) =>
   isProven(complaint) ? `Hi ${sanitizeName(complaint.name, "there")},` : "Hello,";
 const seeComplaint = () => ({ label: "See your complaint", url: complaintsUrl() });
 const why = (complaint: Complaint) => ({
+  userId: complaint.userId,
   why: isProven(complaint)
     ? "You got this email because you sent us a complaint."
     : "You got this email because this address was typed on our complaints form.",

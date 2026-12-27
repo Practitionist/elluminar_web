@@ -6,6 +6,7 @@ import { z } from "zod";
 import { writeAudit } from "@/lib/audit";
 import { chatsChanged } from "@/lib/chat/sync";
 import { db } from "@/lib/db";
+import { queueEventEmail } from "@/lib/event-emails";
 import { formatIstDate } from "@/lib/ist";
 import {
   APPEAL_DECIDED,
@@ -166,6 +167,7 @@ export const decideAppeal = adminActionClient
         },
       });
       if (decided.count !== 1) throw new ActionError(ALREADY_DECIDED);
+      await queueEventEmail(tx, "appeal-decided", appealId);
       const audit = {
         actorId,
         actorKind: "ADMIN" as const,

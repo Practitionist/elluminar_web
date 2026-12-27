@@ -10,6 +10,7 @@ import { Prisma } from "@/generated/prisma/client";
 import type { ProjectRunStatus } from "@/generated/prisma/enums";
 import { postMentorFee } from "@/lib/commerce/mentor-fees";
 import { issueProjectCredential } from "@/lib/credentials/issue";
+import { queueEventEmail } from "@/lib/event-emails";
 import { formatIstDate } from "@/lib/ist";
 import { appealBeingMarked } from "@/lib/learning/appeals";
 import {
@@ -520,7 +521,7 @@ export const reviewStepSubmission = authActionClient
       }
       await notify(tx, {
         userId: review.projectRun.userId,
-        kind: "result",
+        kind: "review",
         category: "PROJECT",
         title:
           parsedInput.decision === "APPROVED"
@@ -752,6 +753,7 @@ export const finalizeProjectRun = authActionClient
           projectTitle: projectRun.project.product.title,
           createdById: ctx.session.user.id,
         });
+        await queueEventEmail(tx, "final-marking", verdict.id);
       }, FINALIZE_TX_OPTIONS);
     } catch (err) {
       if (isUniqueViolation(err)) throw new ActionError(TERMINAL_VERDICT_CONFLICT);

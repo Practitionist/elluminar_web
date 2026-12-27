@@ -1,0 +1,152 @@
+import "server-only";
+
+import { env } from "@/env";
+import type { Prisma } from "@/generated/prisma/client";
+import { db } from "@/lib/db";
+import { type EventEmailKind, type NewReminder, queueEmails } from "@/lib/email/outbox";
+import { formatIstDateTime } from "@/lib/ist";
+import { appealableVerdictSelect, appealBlocker, appealDeadline } from "@/lib/learning/appeals";
+import { currentVerdictWhere } from "@/lib/learning/verdict";
+import { formatMoney } from "@/lib/money";
+import { titleForEmail } from "@/lib/names";
+
+/**
+ * Email about something that has just happened and that a person must hear of. It is queued in the transaction of the event,
+ * so neither exists without the other, and the next sweep sends it. Its key is the row and the moment, so an event is told
+ * once. As in `src/lib/reminders.ts`, each function returns what should be out at `now` and also answers "still wanted?".
+ */
+type FindEvents = (
+  now: Date,
+  only?: { aboutId: string },
+  client?: Prisma.TransactionClient,
+) => Promise<NewReminder[]>;
+
+/** As long as an outbox row may be tried. */
+const USEFUL_MS = 24 * 3_600_000;
+const page = (path: string) => `${env.NEXT_PUBLIC_APP_URL}${path}`;
+const lately = (now: Date) => ({ gt: new Date(now.getTime() - USEFUL_MS), lte: now });
+const about = (aboutId: string, userId: string, at: Date) => ({
+  aboutId,
+  aboutAt: at,
+  userId,
+  dueAt: at,
+  usefulUntil: new Date(at.getTime() + USEFUL_MS),
+});
+
+/** Says that there is a result and until when it can be appealed; never the score or the mentor's words. */
+const finalMarking: FindEvents = async (now, only, client = db) => {
+  const verdicts = await client.projectReview.findMany({
+    where: {
+      id: only?.aboutId,
+      ...currentVerdictWhere("MENTOR_FINAL"),
+      completedAt: lately(now),
+      projectRun: { status: { in: ["PASSED", "FAILED"] } },
+    },
+    select: {
+      ...appealableVerdictSelect,
+      projectRun: {
+        select: {
+          id: true,
+          userId: true,
+          status: true,
+          project: { select: { product: { select: { title: true } } } },
+        },
+      },
+    },
+  });
+  return verdicts.map((verdict) => {
+    const run = verdict.projectRun;
+    const at = verdict.completedAt!;
+    const title = titleForEmail(run.project.product.title);
+    return {
+      ...about(verdict.id, run.userId, at),
+      subject: `The result of your project: ${title}`,
+      text: [
+        `Your mentor has given the final marking of “${title}”.`,
+        `See the result: ${page(`/learn/projects/${run.id}`)}`,
+        ...(appealBlocker(run, verdict, now)
+          ? []
+          : [
+              `If you don't agree with it, the time to appeal ends on ${formatIstDateTime(appealDeadline(at))}. The project page says how.`,
+            ]),
+      ].join("\n\n"),
+    };
+  });
+};
+
+const appealDecided: FindEvents = async (now, only, client = db) => {
+  const appeals = await client.verdictAppeal.findMany({
+    where: { id: only?.aboutId, status: { not: "OPEN" }, decidedAt: lately(now) },
+    select: {
+      id: true,
+      decidedAt: true,
+      projectReview: {
+        select: {
+          projectRun: {
+            select: {
+              id: true,
+              userId: true,
+              project: { select: { product: { select: { title: true } } } },
+            },
+          },
+        },
+      },
+    },
+  });
+  return appeals.map(({ id, decidedAt, projectReview: { projectRun: run } }) => {
+    const title = titleForEmail(run.project.product.title);
+    return {
+      ...about(id, run.userId, decidedAt!),
+      subject: `We decided your appeal: ${title}`,
+      text: [
+        `We have decided your appeal against the final marking of “${title}”.`,
+        `See the decision and what happens now: ${page(`/learn/projects/${run.id}`)}`,
+        "A project can be appealed once, so this decision can't be appealed.",
+      ].join("\n\n"),
+    };
+  });
+};
+
+const refundSent: FindEvents = async (now, only, client = db) => {
+  const refunds = await client.refund.findMany({
+    where: {
+      id: only?.aboutId,
+      status: "PROCESSED",
+      processedAt: lately(now),
+      orderItemId: { not: null },
+    },
+    select: {
+      id: true,
+      amountMinor: true,
+      currency: true,
+      processedAt: true,
+      orderItem: { select: { title: true, order: { select: { userId: true, orderNo: true } } } },
+    },
+  });
+  return refunds.map(({ id, amountMinor, currency, processedAt, orderItem }) => {
+    const { title, order } = orderItem!;
+    return {
+      ...about(id, order.userId, processedAt!),
+      subject: `Your refund: order #${order.orderNo}`,
+      text: [
+        `Your refund of ${formatMoney(amountMinor, currency)} for “${titleForEmail(title)}” is on its way. It takes 5 to 7 business days.`,
+        `Your orders and credit notes: ${page("/learn/orders")}`,
+      ].join("\n\n"),
+    };
+  });
+};
+
+export const EVENT_EMAILS: Record<EventEmailKind, FindEvents> = {
+  "final-marking": finalMarking,
+  "appeal-decided": appealDecided,
+  "refund-sent": refundSent,
+};
+
+/** Queues the email about an event in the event's own transaction. */
+export async function queueEventEmail(
+  tx: Prisma.TransactionClient,
+  kind: EventEmailKind,
+  aboutId: string,
+): Promise<void> {
+  await queueEmails(kind, await EVENT_EMAILS[kind](new Date(), { aboutId }, tx), tx);
+}

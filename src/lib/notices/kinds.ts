@@ -20,6 +20,8 @@ type Kind = {
   why?: string;
   app: Exclude<Rule, "consent">;
   email: Rule;
+  /** Reaches a banned person too: their money and their rights go on. Nothing reaches an erased one. */
+  evenBanned?: true;
   /** Shown only to people who can open this area. */
   area?: "mentor" | "studio" | "admin";
 };
@@ -36,10 +38,17 @@ export const NOTICE_KINDS = {
     why: "They are your record of what you paid and what you got back.",
     app: "always",
     email: "always",
+    evenBanned: true,
   },
   result: {
-    label: "Results of reviews, final markings and appeals, and certificates",
-    why: "You need them to go on, and the time to appeal runs from them.",
+    label: "Results of final markings and appeals",
+    why: "The time to appeal runs from them.",
+    app: "always",
+    email: "always",
+  },
+  review: {
+    label: "Reviews of your steps and assignments, and certificates",
+    why: "You need them to go on.",
     app: "always",
     email: null,
   },
@@ -84,6 +93,7 @@ export const NOTICE_KINDS = {
     why: "You need to know what we decided and what you can do about it.",
     app: "always",
     email: "always",
+    evenBanned: true,
   },
   "mentor-work": {
     label: "Your work as a mentor",
@@ -126,6 +136,8 @@ export const isNoticeKind = (kind: string): kind is NoticeKind => Object.hasOwn(
 
 export const ruleOf = (kind: NoticeKind, channel: NoticeChannel): Rule =>
   NOTICE_KINDS[kind][channel === "APP" ? "app" : "email"];
+
+export const reachesBanned = (kind: NoticeKind): boolean => "evenBanned" in NOTICE_KINDS[kind];
 
 export const isStoppableEmail = (kind: NoticeKind): kind is StoppableEmailKind => {
   const rule = ruleOf(kind, "EMAIL");

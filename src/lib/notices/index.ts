@@ -26,7 +26,7 @@ export type Notice = Pick<
 };
 
 /**
- * Tells these people, except who is erased or banned, switched the kind off, or has a notice with the same key. Returns how
+ * Tells these people, except who is erased, banned (unless the kind reaches them), switched the kind off, or has a notice with the same key. Returns how
  * many were told. Pass the transaction of the event it is about; safe in two runs at once.
  */
 export async function notify(

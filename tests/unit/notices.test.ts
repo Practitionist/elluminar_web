@@ -18,7 +18,7 @@ vi.mock("@/lib/email", () => ({ sendEmail: vi.fn() }));
 import { db } from "@/lib/db";
 import { REMINDER_EMAILS } from "@/lib/email/outbox";
 import { noticeKey, notify, notifyOnce } from "@/lib/notices";
-import { isOn, NOTICE_KINDS, type NoticeKind, ruleOf } from "@/lib/notices/kinds";
+import { isOn, NOTICE_KINDS, type NoticeKind, reachesBanned, ruleOf } from "@/lib/notices/kinds";
 import { unreadLabel } from "@/lib/notices/unread";
 import { notifyStaffDaily } from "@/lib/observability/staff-notice";
 
@@ -61,6 +61,7 @@ describe("the kinds of notice", () => {
     expect(always("EMAIL")).toEqual([
       "sign-in",
       "payment",
+      "result",
       "project-change",
       "invitation",
       "case",
@@ -69,6 +70,7 @@ describe("the kinds of notice", () => {
     expect(always("APP")).toEqual([
       "payment",
       "result",
+      "review",
       "project-change",
       "class-change",
       "due-soon",
@@ -77,6 +79,10 @@ describe("the kinds of notice", () => {
       "studio",
       "staff",
     ]);
+  });
+
+  it("reach a banned person only about their money and their complaints", () => {
+    expect(KINDS.filter(reachesBanned)).toEqual(["payment", "case"]);
   });
 
   it.each(KINDS)("%s says why, wherever it cannot be switched off", (kind) => {

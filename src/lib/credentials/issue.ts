@@ -105,7 +105,7 @@ export async function issueCourseCredentialIfEarned(
 
   await notify(db, {
     userId: enrollment.userId,
-    kind: "result",
+    kind: "review",
     category: "CREDENTIAL",
     title: "Certificate earned 🎉",
     body: `You completed “${enrollment.course.product.title}”. Your verifiable certificate is ready.`,
@@ -179,7 +179,7 @@ export async function issueProgramCredential(
 
   await notify(db, {
     userId: pe.userId,
-    kind: "result",
+    kind: "review",
     category: "CREDENTIAL",
     title: "Program certificate earned 🎓",
     body: `You completed “${program.title}”${partnerName ? ` — co-certified with ${partnerName}` : ""}.`,
@@ -225,7 +225,7 @@ export async function issueProjectCredential(
 
   await notify(db, {
     userId: run.userId,
-    kind: "result",
+    kind: "review",
     category: "CREDENTIAL",
     title: "Project credential earned 🏆",
     body: `Mentor-verified: “${run.project.product.title}”. Share your proof of work.`,

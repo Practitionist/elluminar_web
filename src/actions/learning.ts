@@ -388,7 +388,7 @@ export const gradeAssignmentSubmission = authActionClient
 
     await notify(db, {
       userId: submission.userId,
-      kind: "result",
+      kind: "review",
       category: "GRADING",
       title: parsedInput.requestResubmission
         ? "Changes requested on your assignment"

@@ -20,6 +20,7 @@ import {
   runStateSelect,
 } from "@/lib/learning/project-runs";
 import { formatMoney } from "@/lib/money";
+import { queueEventEmail } from "@/lib/event-emails";
 import { notify } from "@/lib/notices";
 import { notifyStaff } from "@/lib/observability/staff-notice";
 import { createRunReporter } from "@/lib/observability/throttled-capture";
@@ -720,6 +721,7 @@ async function finalizeInTx(
     body: `Your refund of ${formatMoney(refund.amountMinor, refund.currency)} for "${item.title}" is on its way (5–7 business days).`,
     actionUrl: "/learn/orders",
   });
+  await queueEventEmail(tx, "refund-sent", refund.id);
   return { finalized: true, runUntouched: reversed.runAlreadyDecided };
 }
 

@@ -4,15 +4,22 @@ import type { Prisma } from "@/generated/prisma/client";
 import type { NoticeChannel, NoticeChoiceSource } from "@/generated/prisma/enums";
 import { consentedUserIds, withdrawConsent } from "@/lib/consent";
 import { db } from "@/lib/db";
-import { isOn, NOTICE_KINDS, type NoticeKind, ruleOf, type StoppableEmailKind } from "@/lib/notices/kinds";
+import {
+  isOn,
+  NOTICE_KINDS,
+  type NoticeKind,
+  reachesBanned,
+  ruleOf,
+  type StoppableEmailKind,
+} from "@/lib/notices/kinds";
 import { isForeignKeyViolation } from "@/lib/prisma-error";
 
 /** The only reader and writer of what people chose about notices and email. */
 
-/** Nobody else is told anything. */
+/** Nobody else is told anything, except that a few kinds reach a banned person (`evenBanned`). */
 export const REACHABLE = { erasedAt: null, banned: false } as const;
 
-/** Which of these people get this kind this way: not erased, not banned, and not switched off. */
+/** Which of these people get this kind this way: not erased, not banned unless the kind says so, and not switched off. */
 export async function whoGets(
   kind: NoticeKind,
   channel: NoticeChannel,
@@ -21,7 +28,7 @@ export async function whoGets(
 ): Promise<Set<string>> {
   if (userIds.length === 0) return new Set();
   const people = await client.user.findMany({
-    where: { id: { in: userIds }, ...REACHABLE },
+    where: { id: { in: userIds }, ...(reachesBanned(kind) ? { erasedAt: null } : REACHABLE) },
     select: { id: true, noticePreferences: { where: { kind, channel }, select: { enabled: true } } },
   });
   const rule = ruleOf(kind, channel);

@@ -107,8 +107,8 @@ describe("the way to stop an email", () => {
       sendEmail({ ...mail, kind: "due-soon" }),
       // @ts-expect-error a receipt cannot be stopped
       sendEmail({ ...mail, kind: "payment", stop }),
-      // @ts-expect-error results are not sent by email
-      sendEmail({ ...mail, kind: "result" }),
+      // @ts-expect-error a review of a step is not sent by email
+      sendEmail({ ...mail, kind: "review" }),
     ];
     expect(wrong).toBeTypeOf("function");
   });

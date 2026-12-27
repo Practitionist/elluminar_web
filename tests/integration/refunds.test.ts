@@ -1,8 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { decideRefund, requestRefund } from "@/actions/refunds";
 import { executeRefund, sweepStuckRefunds } from "@/lib/commerce/refunds";
 import { db } from "@/lib/db";
+import { sendEmail } from "@/lib/email";
+import { sweepReminders } from "@/lib/reminders";
 
 import { buy, deliverWebhook } from "./support/checkout";
 import { fakeProvider } from "./support/fake-provider";
@@ -87,6 +89,24 @@ describe("refund approval", () => {
       data: { completedAt: minutes(1) },
     });
     expect((await approve(admin, refund.id))?.serverError).toBeUndefined();
+  });
+
+  it("emails the buyer once, also one who was banned since, and never one who was erased", async () => {
+    const mail = vi.mocked(sendEmail);
+    for (const [state, sent] of [
+      [{ banned: true }, 1],
+      [{ erasedAt: new Date() }, 0],
+    ] as const) {
+      const { learner, admin, refund } = await refundRequested();
+      await db.user.update({ where: { id: learner.id }, data: state });
+      mail.mockClear();
+      expect((await approve(admin, refund.id))?.serverError).toBeUndefined();
+      await sweepReminders();
+      await sweepReminders();
+      const mails = mail.mock.calls.filter(([m]) => m.to === learner.email);
+      expect(mails.map(([m]) => m.kind)).toEqual(Array(sent).fill("payment"));
+      expect(await db.notification.count({ where: { userId: learner.id, title: "Refund processed" } })).toBe(sent);
+    }
   });
 
   it("two approvals of one refund reach the provider once", async () => {
