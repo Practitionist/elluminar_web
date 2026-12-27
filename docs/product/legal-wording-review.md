@@ -368,6 +368,13 @@ may see progress, and there is still no analytics cookie.
 |---|---|---|
 | Privacy Policy, section 3, after "legal obligations (invoices, accounting records)." (not published yet) | We also count, from the data we keep anyway, how many people sign up, buy, learn and finish, so that we and the instructors can improve the site and the courses; these counts name nobody, instructors see them only in groups of five or more, and nothing is sent to an analytics service. | A new purpose for data we already have. |
 
+## Waiting for the owner
+
+| Where | Wording | Why |
+|---|---|---|
+| Contact, "Instructors, authors, mentors and organisations" | To teach a course, write a project, or train a company team or a college class, open your studio or organisation. To review students' projects, apply as a mentor. You sign in first. Write to support if you have a question. | One answer to how to teach here; replaces change 28. |
+| The banner of every legal page, once something is on sale | Draft. This page describes how the platform works today. Its wording can still change, and a company detail that is missing is marked as not published yet. | "Nothing is on sale yet" would be false then. |
+
 ## Questions for the lawyer
 
 1. Are we a seller of our own stock ("inventory") while only our own content is sold, and are we an "intermediary" for what
