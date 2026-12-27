@@ -100,6 +100,14 @@ export default async function CourseEditorPage({
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-3">
+          {roleMay(membership?.role, "students.teach") || isPlatformAdmin(session.user.role) ? (
+            <Link
+              href={`/studio/${tenantSlug}/courses/${course.id}/numbers`}
+              className="text-sm font-semibold underline underline-offset-4"
+            >
+              Numbers
+            </Link>
+          ) : null}
           <Link
             href={`/courses/${tenantSlug}/${course.product.slug}`}
             target="_blank"
