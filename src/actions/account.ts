@@ -152,6 +152,8 @@ export const confirmEmailChange = ownerActionClient
           `The email address of your ${BRAND.name} account was changed to ${maskEmail(newEmail)}. This address no longer signs you in with a password.`,
           `If this was not you, tell us now at ${env.NEXT_PUBLIC_APP_URL}/complaints.`,
         ].join("\n\n"),
+        why: `You got this email because this was the email address of your ${BRAND.name} account.`,
+        action: { label: "Tell us", url: `${env.NEXT_PUBLIC_APP_URL}/complaints` },
       });
     } catch (err) {
       console.error("[email change notice]", err);

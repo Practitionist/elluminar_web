@@ -1,5 +1,7 @@
 import "server-only";
 
+import { cache } from "react";
+
 import { isPublicItem } from "@/lib/catalog-visibility";
 import { hasConsent } from "@/lib/consent";
 import { issuerLine } from "@/lib/credentials/issuer-line";
@@ -32,7 +34,8 @@ export function shortBrief(brief: string): string {
 
 export type PublicCredential = NonNullable<Awaited<ReturnType<typeof loadPublicCredential>>>;
 
-export async function loadPublicCredential(code: string) {
+/** Once a request: the page and what it says about itself read the same answer. */
+export const loadPublicCredential = cache(async (code: string) => {
   const credential = await db.credential.findUnique({
     where: { verificationCode: code.trim().toUpperCase() },
     select: {
@@ -148,4 +151,4 @@ export async function loadPublicCredential(code: string) {
       })),
     },
   };
-}
+});

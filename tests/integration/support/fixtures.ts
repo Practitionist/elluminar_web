@@ -239,6 +239,29 @@ export async function createCourse(
   return { course, section, lesson, price };
 }
 
+/** A cohort of a course that is open, with a price for a seat unless it is null. */
+export async function createCohort(
+  course: { id: string; organizationId: string },
+  opts: { priceMinor?: bigint | null; capacity?: number } = {},
+) {
+  const { priceMinor = 250_000n, capacity } = opts;
+  const t = tag();
+  return db.cohort.create({
+    data: {
+      organizationId: course.organizationId,
+      courseId: course.id,
+      name: `Cohort ${t}`,
+      slug: `cohort-${t}`,
+      startsAt: new Date(Date.now() + 30 * 86_400_000),
+      status: "OPEN",
+      capacity,
+      ...(priceMinor === null
+        ? {}
+        : { prices: { create: { itemType: "COHORT_SEAT", amountMinor: priceMinor } } }),
+    },
+  });
+}
+
 type GrantInput = Omit<Prisma.EnrollmentGrantUncheckedCreateInput, "enrollmentId">;
 
 /**

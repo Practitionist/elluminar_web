@@ -2,8 +2,10 @@ import "server-only";
 
 import type { Prisma } from "@/generated/prisma/client";
 import type { NotificationCategory } from "@/generated/prisma/enums";
+import { BRAND } from "@/lib/brand";
 import { db } from "@/lib/db";
 import { sendEmail } from "@/lib/email";
+import type { EmailContent } from "@/lib/email/layout";
 import { isoDay, istDay } from "@/lib/ist";
 import { notifyOnce } from "@/lib/notices";
 
@@ -28,7 +30,12 @@ export async function notifyStaff(
  * Emails every platform admin now, for what cannot wait until somebody opens the app. Call it after the commit.
  * Returns how many were not reached: `sendEmail` has reported why.
  */
-export async function emailStaff(message: { subject: string; text: string; key: string }) {
+export async function emailStaff(message: {
+  subject: string;
+  text: string;
+  key: string;
+  action?: EmailContent["action"];
+}) {
   const { key, ...mail } = message;
   const staff = await db.user.findMany({
     where: { role: "ADMIN", erasedAt: null },
@@ -36,7 +43,10 @@ export async function emailStaff(message: { subject: string; text: string; key: 
   });
   const sent = await Promise.allSettled(
     staff.map(({ id, email }) =>
-      sendEmail({ to: email, ...mail }, { key: `${key}/${id}`, timeoutMs: 10_000 }),
+      sendEmail(
+        { to: email, ...mail, why: `You got this email because you are on the ${BRAND.name} staff.` },
+        { key: `${key}/${id}`, timeoutMs: 10_000 },
+      ),
     ),
   );
   const reached = sent.filter(

@@ -17,6 +17,8 @@ import { effectiveGstRateBps, supplierFrom } from "@/lib/commerce/gst";
 import { nextInvoiceNumber } from "@/lib/commerce/ledger";
 import { db } from "@/lib/db";
 import { sendEmail } from "@/lib/email";
+import type { EmailContent } from "@/lib/email/layout";
+import { titleForEmail } from "@/lib/names";
 import { owedMinor, takesMoney } from "@/lib/enterprise/contract-state";
 import { settledMinor } from "@/lib/enterprise/credit-math";
 import { lockLicenses } from "@/lib/enterprise/fanout";
@@ -282,12 +284,17 @@ export function proformaEmail(
     replacesNumber: string | null;
   },
   about: { kind: ProformaMail; owedMinor: bigint; organizationName: string; now: Date },
-): { subject: string; text: string } {
+): { subject: string } & EmailContent {
+  const organizationName = titleForEmail(about.organizationName);
+  const layout = {
+    why: `You got this email because you are the billing contact of ${organizationName}.`,
+    action: { label: "Open the proforma", url: `${env.NEXT_PUBLIC_APP_URL}/proformas/${p.id}` },
+  };
   const due = formatIstDate(p.dueAt);
   const facts = [
     `Proforma invoice: ${p.number}`,
-    `For: ${p.description}`,
-    ...(p.purchaseOrderRef ? [`Your purchase order: ${p.purchaseOrderRef}`] : []),
+    `For: ${titleForEmail(p.description)}`,
+    ...(p.purchaseOrderRef ? [`Your purchase order: ${titleForEmail(p.purchaseOrderRef)}`] : []),
     `Amount: ${formatMoney(p.totalMinor, p.currency)}`,
     ...(about.owedMinor === p.totalMinor
       ? []
@@ -296,12 +303,13 @@ export function proformaEmail(
   ];
   const open = [
     `Open, print or save it as a PDF: ${env.NEXT_PUBLIC_APP_URL}/proformas/${p.id}`,
-    `An owner or administrator of ${about.organizationName} can open it after signing in. Our bank details are in it.`,
+    `An owner or administrator of ${organizationName} can open it after signing in. Our bank details are in it.`,
     `We never send new bank details by email. If a message does, call us first: ${p.sellerPhone}.`,
   ];
   if (about.kind === "reminder") {
     const late = p.dueAt < about.now;
     return {
+      ...layout,
       subject: `Reminder: proforma invoice ${p.number}, due ${due}`,
       text: [
         "Hello,",
@@ -316,6 +324,7 @@ export function proformaEmail(
     };
   }
   return {
+    ...layout,
     subject: `Proforma invoice ${p.number} from ${p.sellerLegalName}`,
     text: [
       "Hello,",

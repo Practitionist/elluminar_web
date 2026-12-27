@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { nameProblem, organizationNameSchema, sanitizeName } from "@/lib/names";
+import { nameProblem, organizationNameSchema, sanitizeName, titleForEmail } from "@/lib/names";
 import { createCreatorApplicationSchema, updateTenantSettingsSchema } from "@/lib/validation/tenant";
 
 const REAL_NAMES = [
@@ -105,5 +105,17 @@ describe("organisation names", () => {
     expect(
       updateTenantSettingsSchema.safeParse({ displayName: bad, tenantSlug: "abc" }).success,
     ).toBe(false);
+  });
+});
+
+describe("titles in email", () => {
+  it("can't carry a link, markup or a line of their own", () => {
+    const title = titleForEmail("Win big https://evil.example/login\n<a href=x>www.evil.com</a>");
+    expect(title).not.toMatch(/[<>\n]|:\/\/|www\.|evil\.com/);
+  });
+
+  it("are otherwise left as written", () => {
+    const title = "Build a rate limiter in Node.js: part 2 (v1.5)";
+    expect(titleForEmail(title)).toBe(title);
   });
 });
