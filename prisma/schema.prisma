@@ -516,6 +516,7 @@ model Product {
   course  Course?
   project Project?
   plan    SubscriptionPlan?
+  prices  Price[]
 
   @@unique([organizationId, type, slug])
   @@unique([organizationId, id, type])
@@ -574,7 +575,6 @@ model Course {
   lessons           Lesson[]
   cohorts           Cohort[]
   enrollments       Enrollment[]
-  prices            Price[]
   cartItems         CartItem[]
   orderItems        OrderItem[]
   programItems      ProgramItem[]
@@ -1207,7 +1207,6 @@ model Project {
 
   versions          ProjectVersion[]   @relation("ProjectVersions")
   runs              ProjectRun[]
-  prices            Price[]
   cartItems         CartItem[]
   orderItems        OrderItem[]
   programItems      ProgramItem[]
@@ -1706,39 +1705,32 @@ enum MentorStatus {
 
 //////////////////////////////////////////////////////////////// COMMERCE ////////////////////////////////////////////////////////////////
 
-/// The price of one sellable, now; what it was before is in PricePeriod. A price is switched off, not deleted. The
-/// target FK matches itemType — SQL CHECK. At most one active price per (target, currency, region, interval,
-/// mentorLevel), with NULLs counted as values (NULLS NOT DISTINCT) — SQL.
+/// The price of a product, or of one cohort of a course, now; what it was before is in PricePeriod. A price is switched
+/// off, not deleted, and never moves to something else: trigger. At most one active price per (product, cohort, currency,
+/// region, interval, mentorLevel), with NULLs counted as values (NULLS NOT DISTINCT): SQL.
 model Price {
-  id             String            @id @default(uuid(7)) @db.Uuid
-  itemType       CommerceItemType  @map("item_type")
-  courseId       String?           @map("course_id") @db.Uuid
-  course         Course?           @relation(fields: [courseId], references: [id], onDelete: Restrict)
-  cohortId       String?           @map("cohort_id") @db.Uuid
-  cohort         Cohort?           @relation(fields: [cohortId], references: [id], onDelete: Restrict)
-  projectId      String?           @map("project_id") @db.Uuid
-  project        Project?          @relation(fields: [projectId], references: [id], onDelete: Restrict)
-  planId         String?           @map("plan_id") @db.Uuid
-  plan           SubscriptionPlan? @relation(fields: [planId], references: [id], onDelete: Restrict)
-  currency       String            @default("INR")
+  id             String           @id @default(uuid(7)) @db.Uuid
+  productId      String           @map("product_id") @db.Uuid
+  productType    ProductType      @map("product_type")
+  product        Product          @relation(fields: [productId, productType], references: [id, type], onDelete: Restrict)
+  /// Set on the price of a seat in that cohort, which is never the price of the course itself. Proven to be the course's.
+  cohortId       String?          @map("cohort_id") @db.Uuid
+  cohort         Cohort?          @relation(fields: [productId, cohortId], references: [courseId, id], onDelete: Restrict)
+  currency       String           @default("INR")
   region         String?
   interval       BillingInterval?
-  mentorLevel    MentorLevel?      @map("mentor_level")
-  amountMinor    BigInt            @map("amount_minor")
-  compareAtMinor BigInt?           @map("compare_at_minor")
-  active         Boolean           @default(true)
-  createdAt      DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt      DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
+  mentorLevel    MentorLevel?     @map("mentor_level")
+  amountMinor    BigInt           @map("amount_minor")
+  compareAtMinor BigInt?          @map("compare_at_minor")
+  active         Boolean          @default(true)
+  createdAt      DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   orderItems OrderItem[]
   periods    PricePeriod[]
 
-  @@unique([courseId, cohortId, projectId, planId, currency, region, interval, mentorLevel], map: "prices_one_active_key", where: raw("active"))
-  @@index([itemType, currency, region, active])
-  @@index([courseId])
-  @@index([cohortId])
-  @@index([projectId])
-  @@index([planId])
+  @@unique([productId, cohortId, currency, region, interval, mentorLevel], map: "prices_one_active_key", where: raw("active"))
+  @@index([productId, cohortId])
   @@map("prices")
 }
 
@@ -2277,7 +2269,6 @@ model SubscriptionPlan {
 
   providerRefs     PlanProviderRef[]
   subscriptions    Subscription[]
-  prices           Price[]
   cartItems        CartItem[]
   orderItems       OrderItem[]
   couponScopeItems CouponScopeItem[]

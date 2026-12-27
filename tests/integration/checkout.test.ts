@@ -294,7 +294,7 @@ describe("what can be bought", () => {
         startsAt: new Date(Date.now() + 30 * 86400_000),
         status: "OPEN",
         capacity: 10,
-        prices: { create: { itemType: "COHORT_SEAT", currency: "INR", amountMinor: 250_000n } },
+        prices: { create: { productType: "COURSE", currency: "INR", amountMinor: 250_000n } },
       },
     });
     const learner = await createUser();

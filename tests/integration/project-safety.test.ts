@@ -143,7 +143,7 @@ async function onSale(over: { tier: "SPRINT" | "CAPSTONE"; defenseRequired?: boo
   });
   await db.project.update({ where: { id: project.id }, data: { status: "PUBLISHED" } });
   await db.price.create({
-    data: { itemType: "PROJECT", projectId: project.id, amountMinor: 118_000n },
+    data: { productType: "PROJECT", productId: project.id, amountMinor: 118_000n },
   });
   return project;
 }
@@ -304,7 +304,7 @@ describe("a price below what the project's reviews can cost", () => {
 
   async function priced(amountMinor: bigint) {
     const project = await onSale({ tier: "SPRINT" });
-    await db.price.updateMany({ where: { projectId: project.id }, data: { amountMinor } });
+    await db.price.updateMany({ where: { productId: project.id }, data: { amountMinor } });
     return project;
   }
   async function holding(projectId: string) {
@@ -371,7 +371,7 @@ describe("a price below what the project's reviews can cost", () => {
       expect(refused).toContain("too low for this project");
       expect(refused).not.toMatch(/\d/);
     }
-    expect((await db.price.findFirstOrThrow({ where: { projectId: project.id } })).amountMinor).toBe(
+    expect((await db.price.findFirstOrThrow({ where: { productId: project.id } })).amountMinor).toBe(
       118_000n,
     );
     expect((await set(1_000))?.serverError).toBeUndefined();

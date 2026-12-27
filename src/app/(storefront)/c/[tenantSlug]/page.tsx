@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 
 import { CourseCard, GradientThumb, Pill, ProjectCard } from "@/components/shared";
 import { canBuy, canSell } from "@/lib/auth/tenant-access";
+import { OWN_LIST_PRICE } from "@/lib/commerce/list-price";
 import { db } from "@/lib/db";
 import { toCourseCardData, toProjectCardData } from "@/lib/ui/catalog-card";
 
@@ -46,19 +47,14 @@ export default async function StorefrontPage({
       courses: {
         where: { status: "PUBLISHED", visibility: { in: ["MARKETPLACE", "STUDIO_PAGE_ONLY"] } },
         include: {
-          prices: {
-            where: { active: true, currency: "INR", region: null },
-            include: { periods: true },
-          },
+          product: { select: { prices: { where: OWN_LIST_PRICE, include: { periods: true } } } },
         },
         orderBy: { publishedAt: "desc" },
       },
       projects: {
         where: { status: "PUBLISHED", visibility: { in: ["MARKETPLACE", "STUDIO_PAGE_ONLY"] } },
         include: {
-          prices: {
-            where: { active: true, currency: "INR", region: null, mentorLevel: null },
-          },
+          product: { select: { prices: { where: { ...OWN_LIST_PRICE, mentorLevel: null } } } },
         },
         orderBy: { publishedAt: "desc" },
       },

@@ -329,8 +329,8 @@ describe("commercial invariants", () => {
     const { tenant } = await createTenant();
     const { course, price } = await createCourse(tenant.id);
     const data = {
-      itemType: "COURSE" as const,
-      courseId: course.id,
+      productType: "COURSE" as const,
+      productId: course.id,
       currency: "INR",
       amountMinor: 1n,
     };

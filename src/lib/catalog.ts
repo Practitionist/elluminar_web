@@ -8,6 +8,7 @@ import { LISTED_WHERE } from "@/lib/catalog-visibility";
 import { db } from "@/lib/db";
 import { toCourseCardData, toProjectCardData } from "@/lib/ui/catalog-card";
 import type { Prisma } from "@/generated/prisma/client";
+import { OWN_LIST_PRICE } from "@/lib/commerce/list-price";
 
 /** Marketplace course search: Postgres FTS over the GIN index, ILIKE fallback. */
 export async function searchPublishedCourseIds(q: string): Promise<string[]> {
@@ -101,10 +102,7 @@ async function fetchCourseEntries(
     include: {
       organization: { select: { slug: true, displayName: true } },
       category: { select: { slug: true, name: true } },
-      prices: {
-        where: { active: true, currency: "INR", region: null, cohortId: null },
-        include: { periods: true },
-      },
+      product: { select: { prices: { where: OWN_LIST_PRICE, include: { periods: true } } } },
     },
   });
   return rows.map((course) => ({
@@ -183,14 +181,7 @@ async function fetchProjectEntries(
     include: {
       organization: { select: { slug: true, displayName: true } },
       category: { select: { slug: true, name: true } },
-      prices: {
-        where: {
-          active: true,
-          currency: "INR",
-          region: null,
-          mentorLevel: null,
-        },
-      },
+      product: { select: { prices: { where: { ...OWN_LIST_PRICE, mentorLevel: null } } } },
     },
   });
   return rows.map((project) => ({

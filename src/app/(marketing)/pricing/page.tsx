@@ -2,6 +2,7 @@ import { GradientThumb, SectionEyebrow, SectionHeading } from "@/components/shar
 import { Button } from "@/components/ui/button";
 import { getSession } from "@/lib/auth/session";
 import { getActiveSubscriptionWithPlan } from "@/lib/commerce/entitlements";
+import { OWN_LIST_PRICE } from "@/lib/commerce/list-price";
 import { getGstRateBps } from "@/lib/commerce/pricing";
 import { PROJECT_REFUND_TERMS } from "@/lib/commerce/refund-terms";
 import { db } from "@/lib/db";
@@ -78,15 +79,15 @@ export default async function PricingPage() {
       where: { audience: "LEARNER", active: true },
       orderBy: { position: "asc" },
       include: {
-        prices: { where: { currency: "INR", region: null, active: true } },
+        product: { select: { prices: { where: OWN_LIST_PRICE } } },
       },
     }),
     session ? getActiveSubscriptionWithPlan(session.user.id) : null,
   ]);
 
   const planData: PricingPlanData[] = plans.map((plan) => {
-    const monthly = plan.prices.find((p) => p.interval === "MONTHLY");
-    const annual = plan.prices.find((p) => p.interval === "ANNUAL");
+    const monthly = plan.product.prices.find((p) => p.interval === "MONTHLY");
+    const annual = plan.product.prices.find((p) => p.interval === "ANNUAL");
     const ent = learnerEntitlementsFromPlan(plan);
     return {
       code: plan.code,

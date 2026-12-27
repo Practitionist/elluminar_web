@@ -1,7 +1,7 @@
 /**
  * Price resolution for catalog cards.
  *
- * No entity stores price inline — `Course`/`Project`/`SubscriptionPlan` expose
+ * No entity stores price inline — `Product` has
  * `prices Price[]` where money is `amountMinor` (BigInt paise). These helpers run on the SERVER (they touch BigInt) and
  * produce a plain, serializable `PriceDisplay` so client card components never
  * receive a BigInt. Always format via `formatMoney`.

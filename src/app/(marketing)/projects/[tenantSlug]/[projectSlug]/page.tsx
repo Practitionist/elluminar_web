@@ -7,6 +7,7 @@ import { cache } from "react";
 import { AddToCartButton } from "@/components/catalog/add-to-cart-button";
 import { GradientThumb, Pill } from "@/components/shared";
 import { canOpenItem } from "@/lib/catalog-visibility";
+import { OWN_LIST_PRICE } from "@/lib/commerce/list-price";
 import { isProjectComingSoon } from "@/lib/commerce/project-availability";
 import { PROJECT_REFUND_TERMS } from "@/lib/commerce/refund-terms";
 import { NAMED_MEMBER, publicAuthorName } from "@/lib/content-names";
@@ -24,7 +25,7 @@ const loadProject = cache(async (tenantSlug: string, projectSlug: string) => {
       organization: { select: { slug: true, displayName: true, status: true, sellStatus: true } },
       author: NAMED_MEMBER,
       publishedVersion: { include: VERSION_CONTENT },
-      prices: { where: { active: true, currency: "INR", region: null } },
+      product: { select: { prices: { where: OWN_LIST_PRICE } } },
     },
   });
   const version = project?.publishedVersion;
@@ -63,9 +64,9 @@ export default async function ProjectDetailPage({
   const authorName = await publicAuthorName(project);
   const comingSoon = isProjectComingSoon(project);
   const basePrice = priceDisplay(
-    project.prices.find((p) => p.mentorLevel === null) ?? null,
+    project.product.prices.find((p) => p.mentorLevel === null) ?? null,
   );
-  const levelPrices = comingSoon ? [] : project.prices.filter((p) => p.mentorLevel !== null);
+  const levelPrices = comingSoon ? [] : project.product.prices.filter((p) => p.mentorLevel !== null);
   const { brief, steps } = version;
 
   return (

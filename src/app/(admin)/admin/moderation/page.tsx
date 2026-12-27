@@ -11,6 +11,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { requirePlatformAdmin } from "@/lib/auth/session";
+import { OWN_LIST_PRICE } from "@/lib/commerce/list-price";
 import { db } from "@/lib/db";
 import { licencesFacingMoreReviews } from "@/lib/enterprise/project-licences";
 import { formatIstDate } from "@/lib/ist";
@@ -32,7 +33,7 @@ export default async function ModerationPage() {
       include: {
         organization: { select: { displayName: true, slug: true } },
         _count: { select: { lessons: { where: { archivedAt: null } } } },
-        prices: { where: { active: true, currency: "INR", cohortId: null } },
+        product: { select: { prices: { where: OWN_LIST_PRICE } } },
       },
     }),
     db.projectVersion.findMany({
@@ -44,7 +45,9 @@ export default async function ModerationPage() {
           include: {
             organization: { select: { displayName: true, slug: true } },
             publishedVersion: { include: VERSION_CONTENT },
-            prices: { where: { active: true, currency: "INR" }, orderBy: { amountMinor: "asc" } },
+            product: {
+              select: { prices: { where: OWN_LIST_PRICE, orderBy: { amountMinor: "asc" } } },
+            },
           },
         },
       },
@@ -115,8 +118,8 @@ export default async function ModerationPage() {
                     </TableCell>
                     <TableCell>{c._count.lessons}</TableCell>
                     <TableCell>
-                      {c.prices[0]
-                        ? `₹${(Number(c.prices[0].amountMinor) / 100).toLocaleString("en-IN")}`
+                      {c.product.prices[0]
+                        ? `₹${(Number(c.product.prices[0].amountMinor) / 100).toLocaleString("en-IN")}`
                         : "—"}
                     </TableCell>
                     <TableCell className="text-right">
@@ -200,9 +203,9 @@ export default async function ModerationPage() {
                   <p>{p.summary}</p>
                   <p className="text-muted-foreground">
                     Price:{" "}
-                    {p.prices.length === 0
+                    {p.product.prices.length === 0
                       ? "none"
-                      : p.prices
+                      : p.product.prices
                           .map(
                             (price) =>
                               `${formatMoney(price.amountMinor)}${price.mentorLevel ? ` (${price.mentorLevel.toLowerCase()} mentor)` : ""}`,

@@ -60,7 +60,7 @@ async function cohortOf(capacity: number, amountMinor: bigint) {
       startsAt: new Date(Date.now() + 30 * DAY),
       status: "OPEN",
       capacity,
-      prices: { create: { itemType: "COHORT_SEAT", currency: "INR", amountMinor } },
+      prices: { create: { productType: "COURSE", currency: "INR", amountMinor } },
     },
   });
 }
@@ -469,8 +469,10 @@ describe("the coupon preview", () => {
       data: {
         status: "PUBLISHED",
         visibility: "MARKETPLACE",
-        prices: { create: { itemType: "PROJECT", currency: "INR", amountMinor: 10_000_000n } },
       },
+    });
+    await db.price.create({
+      data: { productType: "PROJECT", productId: project.id, amountMinor: 10_000_000n },
     });
     await db.cart.create({
       data: {

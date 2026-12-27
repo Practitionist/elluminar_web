@@ -312,7 +312,7 @@ describe("seats, membership and credit pools", () => {
       learnerId: (await createUser()).id,
     });
     await db.price.create({
-      data: { itemType: "PROJECT", projectId: project.id, amountMinor: 118_000n },
+      data: { productType: "PROJECT", productId: project.id, amountMinor: 118_000n },
     });
     const { tenant: buyer, owner: learner } = await enterprise();
     const poolOf = (organizationId: string) =>

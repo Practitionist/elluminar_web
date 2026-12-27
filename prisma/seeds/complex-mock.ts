@@ -19,6 +19,7 @@ import {
   ensureLedgerAccount,
   ensureMember,
   ensureOrg,
+  ensurePrice,
   ensureUser,
   INR,
   paise,
@@ -178,18 +179,7 @@ export async function seedComplexMockData(db: PrismaClient, commercials: SeedCom
         ],
       });
     }
-    if (
-      !(await db.price.findFirst({ where: { courseId: course.id, currency: INR, region: null } }))
-    ) {
-      await db.price.create({
-        data: {
-          itemType: "COURSE",
-          courseId: course.id,
-          currency: INR,
-          amountMinor: paise(spec.priceRupees),
-        },
-      });
-    }
+    await ensurePrice(db, { id: course.id, type: "COURSE" }, paise(spec.priceRupees));
     courses.push(course);
   }
 
@@ -362,7 +352,7 @@ export async function seedComplexMockData(db: PrismaClient, commercials: SeedCom
   });
   const sprintVersion = sprint.publishedVersion!;
   const sprintPrice = await db.price.findFirstOrThrow({
-    where: { projectId: sprint.id, currency: INR, region: null, mentorLevel: null },
+    where: { productId: sprint.id, currency: INR, region: null, mentorLevel: null },
   });
 
   type Target =
@@ -370,7 +360,7 @@ export async function seedComplexMockData(db: PrismaClient, commercials: SeedCom
     | { kind: "PROJECT"; id: string; title: string; orgId: string; priceId: string; gross: bigint };
   const courseTarget = async (c: (typeof courses)[number]): Promise<Target> => {
     const price = await db.price.findFirstOrThrow({
-      where: { courseId: c.id, currency: INR, region: null },
+      where: { productId: c.id, cohortId: null, currency: INR, region: null },
     });
     return {
       kind: "COURSE",
@@ -779,7 +769,7 @@ export async function seedComplexMockData(db: PrismaClient, commercials: SeedCom
 
   // Sold long enough ago that the demo academy can be paid for it now.
   const fullstackPrice = await db.price.findFirstOrThrow({
-    where: { courseId: demoEnrollmentCourse.id, currency: INR, region: null },
+    where: { productId: demoEnrollmentCourse.id, cohortId: null, currency: INR, region: null },
   });
   await placeOrder(
     "o9",

@@ -16,6 +16,7 @@ import { settledOnLicenseMinor } from "@/lib/enterprise/license-funding";
 import { grantCourseAccess } from "@/lib/learning/access-grants";
 import { taxFromInclusive } from "@/lib/money";
 import { Prisma } from "@/generated/prisma/client";
+import { OWN_LIST_PRICE } from "@/lib/commerce/list-price";
 
 export class RedemptionError extends Error {}
 
@@ -72,7 +73,7 @@ export async function redeemFromCreditPool(input: {
       });
       if (!course) throw new RedemptionError("Course unavailable.");
       const price = await tx.price.findFirst({
-        where: { courseId: course.id, currency: "INR", region: null, active: true },
+        where: { productId: course.id, ...OWN_LIST_PRICE },
       });
       if (!price) throw new RedemptionError("Course has no price.");
       grossMinor = price.amountMinor;
@@ -88,13 +89,7 @@ export async function redeemFromCreditPool(input: {
       if (!project?.publishedVersion) throw new RedemptionError("Project unavailable.");
       if (isProjectComingSoon(project)) throw new RedemptionError(PROJECT_COMING_SOON_MESSAGE);
       const price = await tx.price.findFirst({
-        where: {
-          projectId: project.id,
-          currency: "INR",
-          region: null,
-          active: true,
-          mentorLevel: null,
-        },
+        where: { productId: project.id, ...OWN_LIST_PRICE, mentorLevel: null },
       });
       if (!price) throw new RedemptionError("Project has no price.");
       const { taxableMinor } = taxFromInclusive(price.amountMinor, gstRateBps);

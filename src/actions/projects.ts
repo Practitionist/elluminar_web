@@ -330,8 +330,7 @@ export const setProjectPrice = editorClient
       const blocked = await projectNetBlocker(tx, project, versionToPrice(project), taxableMinor);
       if (blocked) throw new ActionError(PRICE_FLOOR_SELLER_MESSAGE[blocked]);
       await saveListPrice(
-        { projectId, mentorLevel },
-        { itemType: "PROJECT", projectId, mentorLevel },
+        { productId: projectId, productType: "PROJECT", mentorLevel },
         { amountMinor },
         tx,
       );
@@ -348,7 +347,7 @@ async function priceTooLowFor(
   gstRateBps: number,
 ) {
   const prices = await tx.price.findMany({
-    where: { projectId: project.id, active: true },
+    where: { productId: project.id, active: true },
     orderBy: [{ amountMinor: "asc" }, { id: "asc" }],
   });
   for (const price of prices) {
@@ -368,7 +367,7 @@ export const submitProjectForReview = editorClient
       where: { id: parsedInput.projectId, organizationId },
       include: {
         versions: { ...NEWEST_VERSION, include: VERSION_CONTENT },
-        prices: { where: { active: true }, select: { id: true } },
+        product: { select: { prices: { where: { active: true }, select: { id: true } } } },
       },
     });
     const newest = project?.versions[0];
@@ -385,7 +384,7 @@ export const submitProjectForReview = editorClient
       criteria: newest.rubric.criteria,
     });
     if (gaps.length > 0) throw new ActionError(gaps.join(" "));
-    if (project.prices.length === 0) throw new ActionError("Set a price first.");
+    if (project.product.prices.length === 0) throw new ActionError("Set a price first.");
     const gstRateBps = await getGstRateBps();
     await db.$transaction(async (tx) => {
       // Exactly what was checked above. An approved version that was taken off sale is sent as the next one.

@@ -12,6 +12,7 @@ import {
   ensureEnrollment,
   ensureMember,
   ensureOrg,
+  ensurePrice,
   ensurePublishedVersion,
   ensureUser,
   INR,
@@ -178,23 +179,12 @@ async function seedPlans(withDemo: boolean) {
       create: { code: p.code, ...data },
     });
     for (const price of (withDemo && p.demo?.prices) || []) {
-      const existing = await db.price.findFirst({
-        where: { planId: plan.id, currency: INR, interval: price.interval, region: null },
+      const { interval, amount } = price;
+      const { id } = await ensurePrice(db, { id: plan.id, type: "PLAN" }, amount, { interval });
+      await db.price.update({
+        where: { id },
+        data: { amountMinor: amount, compareAtMinor: null, active: true },
       });
-      const row = { amountMinor: price.amount, compareAtMinor: null, active: true };
-      if (existing) {
-        await db.price.update({ where: { id: existing.id }, data: row });
-      } else {
-        await db.price.create({
-          data: {
-            itemType: "PLAN",
-            planId: plan.id,
-            currency: INR,
-            interval: price.interval,
-            ...row,
-          },
-        });
-      }
     }
   }
   console.log(`✓ SubscriptionPlans (${plans.length})${withDemo ? " + demo prices" : ""}`);
@@ -425,18 +415,7 @@ async function seedDemoContent() {
     });
   }
 
-  if (
-    !(await db.price.findFirst({ where: { courseId: course.id, currency: INR, region: null } }))
-  ) {
-    await db.price.create({
-      data: {
-        itemType: "COURSE",
-        courseId: course.id,
-        currency: INR,
-        amountMinor: paise(1000),
-      },
-    });
-  }
+  await ensurePrice(db, { id: course.id, type: "COURSE" }, paise(1000));
 
   const cohort = await db.cohort.upsert({
     where: { courseId_slug: { courseId: course.id, slug: "upcoming" } },
@@ -453,18 +432,7 @@ async function seedDemoContent() {
       status: "OPEN",
     },
   });
-  if (
-    !(await db.price.findFirst({ where: { cohortId: cohort.id, currency: INR, region: null } }))
-  ) {
-    await db.price.create({
-      data: {
-        itemType: "COHORT_SEAT",
-        cohortId: cohort.id,
-        currency: INR,
-        amountMinor: paise(1000),
-      },
-    });
-  }
+  await ensurePrice(db, { id: course.id, type: "COURSE" }, paise(1000), { cohortId: cohort.id });
 
   let rubric = await db.rubric.findFirst({
     where: { organizationId: org.id, name: "Capstone rubric" },
@@ -546,29 +514,10 @@ async function seedDemoContent() {
       },
     ],
   });
-  if (
-    !(await db.price.findFirst({ where: { projectId: project.id, currency: INR, region: null } }))
-  ) {
-    await db.price.createMany({
-      data: [
-        { itemType: "PROJECT", projectId: project.id, currency: INR, amountMinor: paise(100) },
-        {
-          itemType: "PROJECT",
-          projectId: project.id,
-          currency: INR,
-          amountMinor: paise(500),
-          mentorLevel: "SENIOR",
-        },
-        {
-          itemType: "PROJECT",
-          projectId: project.id,
-          currency: INR,
-          amountMinor: paise(1000),
-          mentorLevel: "PRINCIPAL",
-        },
-      ],
-    });
-  }
+  const capstoneProduct = { id: project.id, type: "PROJECT" } as const;
+  await ensurePrice(db, capstoneProduct, paise(100));
+  await ensurePrice(db, capstoneProduct, paise(500), { mentorLevel: "SENIOR" });
+  await ensurePrice(db, capstoneProduct, paise(1000), { mentorLevel: "PRINCIPAL" });
 
   // The one demo project that can be bought: a Sprint needs no live defense. Everything the demo
   // sells or licenses points at it; the capstone above shows as "Coming soon".
@@ -612,22 +561,9 @@ async function seedDemoContent() {
       },
     ],
   });
-  if (
-    !(await db.price.findFirst({ where: { projectId: sprint.id, currency: INR, region: null } }))
-  ) {
-    await db.price.createMany({
-      data: [
-        { itemType: "PROJECT", projectId: sprint.id, currency: INR, amountMinor: paise(100) },
-        {
-          itemType: "PROJECT",
-          projectId: sprint.id,
-          currency: INR,
-          amountMinor: paise(300),
-          mentorLevel: "SENIOR",
-        },
-      ],
-    });
-  }
+  const sprintProduct = { id: sprint.id, type: "PROJECT" } as const;
+  await ensurePrice(db, sprintProduct, paise(100));
+  await ensurePrice(db, sprintProduct, paise(300), { mentorLevel: "SENIOR" });
 
   // A free course, and a coupon to try in the cart.
   const freeCourse = await db.course.upsert({
@@ -663,13 +599,7 @@ async function seedDemoContent() {
       })),
     });
   }
-  if (
-    !(await db.price.findFirst({ where: { courseId: freeCourse.id, currency: INR, region: null } }))
-  ) {
-    await db.price.create({
-      data: { itemType: "COURSE", courseId: freeCourse.id, currency: INR, amountMinor: 0n },
-    });
-  }
+  await ensurePrice(db, { id: freeCourse.id, type: "COURSE" }, 0n);
   if (!(await db.coupon.findFirst({ where: { code: "DEMO10" } }))) {
     await db.coupon.create({
       data: { code: "DEMO10", name: "Demo discount", discountType: "PERCENT", percentBps: 1000 },
@@ -777,13 +707,7 @@ async function seedEnterpriseDemo() {
       ],
     });
   }
-  if (
-    !(await db.price.findFirst({ where: { courseId: apiCourse.id, currency: INR, region: null } }))
-  ) {
-    await db.price.create({
-      data: { itemType: "COURSE", courseId: apiCourse.id, currency: INR, amountMinor: paise(500) },
-    });
-  }
+  const apiPrice = await ensurePrice(db, { id: apiCourse.id, type: "COURSE" }, paise(500));
 
   const fullstack = await db.course.findUniqueOrThrow({
     where: { organizationId_slug: { organizationId: demo.id, slug: "fullstack-nextjs" } },
@@ -1083,11 +1007,8 @@ async function seedEnterpriseDemo() {
   }
 
   // Credit-pool draw-downs (Acme). No ledger rows: a licence is paid by a MANUAL contract payment.
-  const apiPrice = await db.price.findFirstOrThrow({
-    where: { courseId: apiCourse.id, currency: INR, region: null },
-  });
   const sprintPrice = await db.price.findFirstOrThrow({
-    where: { projectId: sprint.id, currency: INR, region: null, mentorLevel: null },
+    where: { productId: sprint.id, currency: INR, region: null, mentorLevel: null },
   });
   if (
     !(await db.poolRedemption.findFirst({

@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/table";
 import { CONTENT_TEAM_ROLES } from "@/lib/auth/roles";
 import { requireStudioTenant } from "@/lib/auth/session";
+import { OWN_LIST_PRICE } from "@/lib/commerce/list-price";
 import { db } from "@/lib/db";
 import { NEWEST_VERSION } from "@/lib/learning/project-versions";
 import { formatMoney } from "@/lib/money";
@@ -36,7 +37,7 @@ export default async function StudioProjectsPage({
     where: { organizationId: tenant.id },
     orderBy: { updatedAt: "desc" },
     include: {
-      prices: { where: { active: true, currency: "INR", mentorLevel: null } },
+      product: { select: { prices: { where: { ...OWN_LIST_PRICE, mentorLevel: null } } } },
       _count: { select: { runs: true } },
       versions: {
         ...NEWEST_VERSION,
@@ -101,7 +102,7 @@ export default async function StudioProjectsPage({
                   </TableCell>
                   <TableCell>{p._count.runs}</TableCell>
                   <TableCell>
-                    {p.prices[0] ? formatMoney(p.prices[0].amountMinor) : "—"}
+                    {p.product.prices[0] ? formatMoney(p.product.prices[0].amountMinor) : "—"}
                   </TableCell>
                 </TableRow>
               ))}

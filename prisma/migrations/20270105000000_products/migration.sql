@@ -32,6 +32,9 @@ ALTER TABLE "courses" ADD COLUMN     "product_type" "ProductType" NOT NULL DEFAU
 ALTER TABLE "projects" ADD COLUMN     "product_type" "ProductType" NOT NULL DEFAULT 'PROJECT';
 ALTER TABLE "subscription_plans" ADD COLUMN     "product_type" "ProductType" NOT NULL DEFAULT 'PLAN';
 
+ALTER TABLE "prices" ADD COLUMN     "product_id" UUID,
+ADD COLUMN     "product_type" "ProductType";
+
 -- ─── Part 2: filling it ──────────────────────────────────────────────────────────────────────────
 
 INSERT INTO "products" ("id", "type", "organization_id", "created_by_id", "title", "slug", "summary", "status",
@@ -52,6 +55,22 @@ INSERT INTO "products" ("id", "type", "title", "slug", "status", "created_at", "
 SELECT "id", 'PLAN', "name", "code", CASE WHEN "active" THEN 'PUBLISHED' ELSE 'ARCHIVED' END::"PublishStatus",
   "created_at", "updated_at"
   FROM "subscription_plans";
+
+-- A price of a cohort becomes a price of its course with that cohort named beside it.
+UPDATE "prices" p SET
+  "product_id" = coalesce(p."course_id", p."project_id", p."plan_id",
+    (SELECT c."course_id" FROM "cohorts" c WHERE c."id" = p."cohort_id")),
+  "product_type" = (CASE WHEN p."item_type" = 'COHORT_SEAT' THEN 'COURSE' ELSE p."item_type"::text END)::"ProductType";
+
+-- Dropping a column drops the keys, indexes and checks that name it.
+ALTER TABLE "prices" ALTER COLUMN "product_id" SET NOT NULL,
+ALTER COLUMN "product_type" SET NOT NULL,
+DROP COLUMN "item_type",
+DROP COLUMN "course_id",
+DROP COLUMN "project_id",
+DROP COLUMN "plan_id",
+DROP CONSTRAINT "prices_cohort_id_fkey";
+DROP INDEX "prices_cohort_id_idx";
 
 -- ─── Part 3: keys and indexes ────────────────────────────────────────────────────────────────────
 
@@ -74,6 +93,14 @@ ALTER TABLE "products" ADD CONSTRAINT "products_id_published_version_id_fkey" FO
 ALTER TABLE "courses" ADD CONSTRAINT "courses_organization_id_id_product_type_fkey" FOREIGN KEY ("organization_id", "id", "product_type") REFERENCES "products"("organization_id", "id", "type") ON DELETE RESTRICT ON UPDATE CASCADE;
 ALTER TABLE "projects" ADD CONSTRAINT "projects_organization_id_id_product_type_fkey" FOREIGN KEY ("organization_id", "id", "product_type") REFERENCES "products"("organization_id", "id", "type") ON DELETE RESTRICT ON UPDATE CASCADE;
 ALTER TABLE "subscription_plans" ADD CONSTRAINT "subscription_plans_id_product_type_fkey" FOREIGN KEY ("id", "product_type") REFERENCES "products"("id", "type") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- A price names its product and, for a seat, one of that product's cohorts.
+CREATE INDEX "prices_product_id_cohort_id_idx" ON "prices"("product_id", "cohort_id");
+CREATE UNIQUE INDEX "prices_one_active_key"
+  ON "prices"("product_id", "cohort_id", "currency", "region", "interval", "mentor_level") NULLS NOT DISTINCT WHERE "active";
+ALTER TABLE "prices" ADD CONSTRAINT "prices_product_id_product_type_fkey" FOREIGN KEY ("product_id", "product_type") REFERENCES "products"("id", "type") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "prices" ADD CONSTRAINT "prices_product_id_cohort_id_fkey" FOREIGN KEY ("product_id", "cohort_id") REFERENCES "cohorts"("course_id", "id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "prices" ADD CONSTRAINT "prices_cohort_only_on_course" CHECK ("cohort_id" IS NULL OR "product_type" = 'COURSE');
 
 -- Each table holds one type, so with the keys above a product can't be two things, or have a row of another type.
 ALTER TABLE "courses" ADD CONSTRAINT "courses_product_type_fixed" CHECK ("product_type" = 'COURSE');
@@ -128,6 +155,91 @@ CREATE CONSTRAINT TRIGGER "projects_leave_no_product" AFTER DELETE ON "projects"
   DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION product_has_its_row();
 CREATE CONSTRAINT TRIGGER "subscription_plans_leave_no_product" AFTER DELETE ON "subscription_plans"
   DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION product_has_its_row();
+
+-- A price stays with what it was made for: orders and the price history point at it.
+CREATE TRIGGER "prices_target_immutable"
+  BEFORE UPDATE OF "product_id", "product_type", "cohort_id" ON "prices" FOR EACH ROW
+  WHEN ((OLD."product_id", OLD."product_type", OLD."cohort_id")
+        IS DISTINCT FROM (NEW."product_id", NEW."product_type", NEW."cohort_id"))
+  EXECUTE FUNCTION reject_mutation();
+
+-- ─── Part 5: price history ───────────────────────────────────────────────────────────────────────
+
+-- "On sale" is `isPurchasable` in src/lib/commerce/pricing.ts, with self-paced access for a course and an open cohort for
+-- a seat, exactly as before; only where the facts are has changed. One save can now write two tables (a course's
+-- visibility and its self-paced switch), so the history is written when the transaction ends: it then sees both, and
+-- there is one row for the save instead of one for a state that nobody could ever see.
+CREATE OR REPLACE FUNCTION record_price_periods(changed uuid[]) RETURNS void
+LANGUAGE plpgsql SET search_path = public, pg_temp AS $$
+BEGIN
+  -- A publication and a new price at the same moment wait for each other here, so the later one sees both.
+  PERFORM 1 FROM "prices" WHERE "id" = ANY (changed) ORDER BY "id" FOR NO KEY UPDATE;
+  INSERT INTO "price_periods" ("id", "price_id", "amount_minor", "on_sale", "reduced", "started_at")
+  SELECT gen_random_uuid(), p."id", p."amount_minor", p."on_sale", p."reduced",
+         -- Two changes within a millisecond keep their order.
+         greatest(date_trunc('milliseconds', clock_timestamp()), last."started_at" + interval '1 millisecond')
+    FROM (
+      SELECT pr."id", pr."amount_minor",
+             coalesce(pr."compare_at_minor" > pr."amount_minor", false) AS "reduced",
+             pr."active" AND (pr."product_type" = 'PLAN' OR (
+               pd."status" = 'PUBLISHED' AND pd."visibility" <> 'PRIVATE'
+               AND o."status" = 'APPROVED' AND o."sell_status" = 'APPROVED'
+               AND CASE WHEN pr."cohort_id" IS NOT NULL THEN ch."status" = 'OPEN'
+                        ELSE coalesce(c."self_paced_enabled", true) END
+             )) AS "on_sale"
+        FROM "prices" pr
+        JOIN "products" pd ON pd."id" = pr."product_id"
+        LEFT JOIN "organizations" o ON o."id" = pd."organization_id"
+        LEFT JOIN "courses" c ON c."id" = pr."product_id"
+        LEFT JOIN "cohorts" ch ON ch."id" = pr."cohort_id"
+       WHERE pr."id" = ANY (changed)
+    ) p
+    LEFT JOIN LATERAL (
+      SELECT * FROM "price_periods" pp WHERE pp."price_id" = p."id" ORDER BY pp."started_at" DESC LIMIT 1
+    ) last ON true
+   WHERE (p."amount_minor", p."on_sale", p."reduced")
+         IS DISTINCT FROM (last."amount_minor", last."on_sale", last."reduced");
+END $$;
+
+-- For the tables that decide whether something is on sale. NEW."id" is the product, course, cohort or organization.
+CREATE OR REPLACE FUNCTION price_periods_on_item() RETURNS trigger
+LANGUAGE plpgsql SET search_path = public, pg_temp AS $$
+BEGIN
+  PERFORM record_price_periods(ARRAY(
+    SELECT pr."id" FROM "prices" pr
+     WHERE CASE TG_TABLE_NAME
+             WHEN 'cohorts' THEN pr."cohort_id" = NEW."id"
+             WHEN 'organizations' THEN pr."product_id" IN
+               (SELECT pd."id" FROM "products" pd WHERE pd."organization_id" = NEW."id")
+             ELSE pr."product_id" = NEW."id"
+           END));
+  RETURN NULL;
+END $$;
+
+DROP TRIGGER "prices_record_period" ON "prices";
+DROP TRIGGER "courses_record_price_periods" ON "courses";
+DROP TRIGGER "projects_record_price_periods" ON "projects";
+DROP TRIGGER "cohorts_record_price_periods" ON "cohorts";
+DROP TRIGGER "organizations_record_price_periods" ON "organizations";
+CREATE CONSTRAINT TRIGGER "prices_record_period"
+  AFTER INSERT OR UPDATE ON "prices" DEFERRABLE INITIALLY DEFERRED FOR EACH ROW
+  EXECUTE FUNCTION price_periods_on_price();
+CREATE CONSTRAINT TRIGGER "products_record_price_periods"
+  AFTER UPDATE OF "status", "visibility" ON "products" DEFERRABLE INITIALLY DEFERRED FOR EACH ROW
+  WHEN ((OLD."status", OLD."visibility") IS DISTINCT FROM (NEW."status", NEW."visibility"))
+  EXECUTE FUNCTION price_periods_on_item();
+CREATE CONSTRAINT TRIGGER "courses_record_price_periods"
+  AFTER UPDATE OF "self_paced_enabled" ON "courses" DEFERRABLE INITIALLY DEFERRED FOR EACH ROW
+  WHEN (OLD."self_paced_enabled" IS DISTINCT FROM NEW."self_paced_enabled")
+  EXECUTE FUNCTION price_periods_on_item();
+CREATE CONSTRAINT TRIGGER "cohorts_record_price_periods"
+  AFTER UPDATE OF "status" ON "cohorts" DEFERRABLE INITIALLY DEFERRED FOR EACH ROW
+  WHEN (OLD."status" IS DISTINCT FROM NEW."status")
+  EXECUTE FUNCTION price_periods_on_item();
+CREATE CONSTRAINT TRIGGER "organizations_record_price_periods"
+  AFTER UPDATE OF "status", "sell_status" ON "organizations" DEFERRABLE INITIALLY DEFERRED FOR EACH ROW
+  WHEN ((OLD."status", OLD."sell_status") IS DISTINCT FROM (NEW."status", NEW."sell_status"))
+  EXECUTE FUNCTION price_periods_on_item();
 
 -- TEMPORARY, until the code writes `products` itself: a course, project or plan written the old way gets its product.
 -- Triggers of one event run in the order of their names, so the capital letters put this before the key check (RI_…).

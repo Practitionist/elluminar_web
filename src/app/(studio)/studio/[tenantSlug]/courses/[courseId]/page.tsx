@@ -5,6 +5,7 @@ import { Pill, type PillTone } from "@/components/shared";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { hasOrgRole, isPlatformAdmin } from "@/lib/auth/roles";
 import { requireStudioTenant } from "@/lib/auth/session";
+import { OWN_LIST_PRICE } from "@/lib/commerce/list-price";
 import { loadNameChoices, NAMING_ROLES } from "@/lib/content-names";
 import { db } from "@/lib/db";
 import { parseUuidParam } from "@/lib/route-params";
@@ -58,7 +59,7 @@ export default async function CourseEditorPage({
           },
         },
       },
-      prices: { where: { currency: "INR", region: null, cohortId: null } },
+      product: { select: { prices: { where: OWN_LIST_PRICE } } },
       cohorts: {
         orderBy: { startsAt: "desc" },
         include: { prices: { where: { currency: "INR", region: null } } },
@@ -69,7 +70,7 @@ export default async function CourseEditorPage({
 
   const categories = await db.category.findMany({ orderBy: { position: "asc" } });
   const nameChoices = await loadNameChoices(tenant.id);
-  const price = course.prices.find((p) => p.active);
+  const price = course.product.prices[0];
 
   return (
     <div className="space-y-6">

@@ -7,7 +7,7 @@ import { writeAudit } from "@/lib/audit";
 import { canSell } from "@/lib/auth/tenant-access";
 import { isPublicItem } from "@/lib/catalog-visibility";
 import { amountInputToMinor } from "@/lib/commerce/amounts";
-import { saveListPrice } from "@/lib/commerce/list-price";
+import { OWN_LIST_PRICE, saveListPrice } from "@/lib/commerce/list-price";
 import { lockNameable, NAMING_ROLES, notifyNamed } from "@/lib/content-names";
 import { db } from "@/lib/db";
 import { lessonBodyForType, videoAssetIdForLessonType } from "@/lib/learning/lesson-fields";
@@ -438,8 +438,7 @@ export const setCoursePrice = editorClient
   .action(async ({ parsedInput, ctx }) => {
     await assertCourseInTenant(parsedInput.courseId, ctx.tenant.id);
     await saveListPrice(
-      { courseId: parsedInput.courseId },
-      { itemType: "COURSE", courseId: parsedInput.courseId },
+      { productId: parsedInput.courseId, productType: "COURSE" },
       {
         amountMinor: amountInputToMinor(parsedInput.amountRupees),
         compareAtMinor:
@@ -482,8 +481,7 @@ export const upsertCohort = editorClient
     }
     if (parsedInput.seatPriceRupees != null) {
       await saveListPrice(
-        { cohortId },
-        { itemType: "COHORT_SEAT", cohortId },
+        { productId: parsedInput.courseId, productType: "COURSE", cohortId },
         { amountMinor: amountInputToMinor(parsedInput.seatPriceRupees) },
       );
     }
@@ -500,7 +498,7 @@ export const submitCourseForReview = editorClient
     }
     const [lessonCount, price] = await Promise.all([
       db.lesson.count({ where: { courseId: course.id, archivedAt: null } }),
-      db.price.findFirst({ where: { courseId: course.id, active: true } }),
+      db.price.findFirst({ where: { productId: course.id, ...OWN_LIST_PRICE } }),
     ]);
     if (lessonCount === 0) throw new ActionError("Add at least one lesson first.");
     if (!price) throw new ActionError("Set a price first (₹0 is allowed for free courses).");

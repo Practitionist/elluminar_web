@@ -29,7 +29,7 @@ describe("a project that needs a live defense", () => {
         title: "Project",
         slug: "project",
         organization: { slug: "org", displayName: "Org" },
-        prices: [{ amountMinor: 100n }],
+        product: { prices: [{ amountMinor: 100n }] },
       });
     expect(card("CAPSTONE").comingSoon).toBe(true);
     expect(card("SPRINT").comingSoon).toBe(false);

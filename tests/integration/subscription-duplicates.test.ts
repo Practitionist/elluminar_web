@@ -152,14 +152,9 @@ describe("a second live subscription", () => {
 
 describe("what a subscription charges and when it opens", () => {
   it("a changed price gets its own Razorpay plan; an unchanged one is reused", async () => {
-    const plan = await db.subscriptionPlan.create({
-      data: {
-        code: "PLUS",
-        name: "Plus",
-        prices: {
-          create: { itemType: "PLAN", interval: "MONTHLY", amountMinor: 50_000n },
-        },
-      },
+    const plan = await db.subscriptionPlan.create({ data: { code: "PLUS", name: "Plus" } });
+    await db.price.create({
+      data: { productType: "PLAN", productId: plan.id, interval: "MONTHLY", amountMinor: 50_000n },
     });
     const subscribe = async () => {
       actAs(await createUser());

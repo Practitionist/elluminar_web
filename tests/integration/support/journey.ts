@@ -254,7 +254,7 @@ export async function openShop() {
       );
     }
     await db.price.create({
-      data: { itemType: "COURSE", courseId: id, currency: "INR", amountMinor },
+      data: { productType: "COURSE", productId: id, currency: "INR", amountMinor },
     });
     return { id, lessonIds: lessons.map((l) => l.id) };
   };
@@ -279,8 +279,10 @@ export async function openShop() {
       durationWeeksMin: 1,
       durationWeeksMax: 2,
       mentorMinutesBudget: 120,
-      prices: { create: { itemType: "PROJECT", currency: "INR", amountMinor: 118_000n } },
     },
+  });
+  await db.price.create({
+    data: { productType: "PROJECT", productId: project.id, amountMinor: 118_000n },
   });
   const { steps } = await createVersion(project, {
     rubricId: rubric.id,

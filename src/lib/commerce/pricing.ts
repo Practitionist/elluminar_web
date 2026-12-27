@@ -7,6 +7,7 @@ import { db } from "@/lib/db";
 import { sellerCommissionBps } from "@/lib/commerce/commission";
 import { COUPON_NOT_FOR_THIS_CART, couponProblem } from "@/lib/commerce/coupon-problem";
 import { effectiveGstRateBps } from "@/lib/commerce/gst";
+import { OWN_LIST_PRICE } from "@/lib/commerce/list-price";
 import {
   isProjectComingSoon,
   PROJECT_COMING_SOON_MESSAGE,
@@ -97,7 +98,7 @@ const COHORT_ONLY = "That course is taught in cohorts only. Choose a cohort on i
 /** The price of a project at exactly the mentor level chosen. A level without one is not for sale. */
 function findProjectPrice(projectId: string, mentorLevel: MentorLevel | null) {
   return db.price.findFirst({
-    where: { projectId, currency: "INR", region: null, active: true, mentorLevel },
+    where: { productId: projectId, ...OWN_LIST_PRICE, mentorLevel },
   });
 }
 
@@ -248,7 +249,7 @@ async function resolvePricing(items: PricedItem[], opts: PricingOptions) {
       }
       const price = isPurchasable(item.course)
         ? await db.price.findFirst({
-            where: { courseId: item.courseId!, currency: "INR", region: null, active: true },
+            where: { productId: item.course.id, ...OWN_LIST_PRICE },
           })
         : null;
       if (!price) {
@@ -271,7 +272,7 @@ async function resolvePricing(items: PricedItem[], opts: PricingOptions) {
     } else if (item.itemType === "COHORT_SEAT" && item.cohort) {
       const price = isPurchasable(item.cohort.course)
         ? await db.price.findFirst({
-            where: { cohortId: item.cohortId!, currency: "INR", region: null, active: true },
+            where: { ...OWN_LIST_PRICE, productId: item.cohort.courseId, cohortId: item.cohort.id },
           })
         : null;
       if (!price) {

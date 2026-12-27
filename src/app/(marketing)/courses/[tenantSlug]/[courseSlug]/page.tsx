@@ -8,6 +8,7 @@ import { AddToCartButton } from "@/components/catalog/add-to-cart-button";
 import { EnrolFreeButton } from "@/components/catalog/enrol-free-button";
 import { GradientThumb, Pill } from "@/components/shared";
 import { canOpenItem } from "@/lib/catalog-visibility";
+import { OWN_LIST_PRICE } from "@/lib/commerce/list-price";
 import { joinNames, NAMED_MEMBER, publicInstructorNames } from "@/lib/content-names";
 import { db } from "@/lib/db";
 import { formatIstDate } from "@/lib/ist";
@@ -37,10 +38,7 @@ const loadCourse = cache(async (tenantSlug: string, courseSlug: string) => {
           _count: { select: { enrollments: { where: accessGrantingEnrollmentWhere() } } },
         },
       },
-      prices: {
-        where: { active: true, currency: "INR", region: null, cohortId: null },
-        include: { periods: true },
-      },
+      product: { select: { prices: { where: OWN_LIST_PRICE, include: { periods: true } } } },
     },
   });
   if (!course || !(await canOpenItem("COURSE", course))) return null;
@@ -72,7 +70,7 @@ export default async function CourseDetailPage({
   const instructorNames = await publicInstructorNames(course);
   // The course's own price buys self-paced access; without that, only the cohorts are for sale.
   const price: PriceDisplay = course.selfPacedEnabled
-    ? priceDisplay(course.prices[0] ?? null)
+    ? priceDisplay(course.product.prices[0] ?? null)
     : { label: "Taught in cohorts", isFree: false };
   const description = course.description;
   const lessonCount = course.sections.reduce((n, s) => n + s.lessons.length, 0);
@@ -214,7 +212,7 @@ export default async function CourseDetailPage({
                     {PRIOR_PRICE_NOTE} this one: {price.compareLabel}
                   </p>
                 ) : null}
-                {course.selfPacedEnabled && course.prices.length > 0 ? (
+                {course.selfPacedEnabled && course.product.prices.length > 0 ? (
                   price.isFree ? (
                     <EnrolFreeButton item={{ courseId: course.id }} />
                   ) : (

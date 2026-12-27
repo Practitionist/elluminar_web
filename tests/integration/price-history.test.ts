@@ -124,7 +124,7 @@ describe("price history", () => {
         slug: "january",
         startsAt: new Date(Date.now() + 30 * DAY),
         status: "OPEN",
-        prices: { create: { itemType: "COHORT_SEAT", amountMinor: 200_000n } },
+        prices: { create: { productType: "COURSE", amountMinor: 200_000n } },
       },
       include: { prices: true },
     });

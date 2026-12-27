@@ -519,7 +519,7 @@ describe("editing a project", () => {
     const learner = await createUser();
     const ctx = await createProjectRun({ organizationId: tenant.id, learnerId: learner.id });
     await db.price.create({
-      data: { itemType: "PROJECT", projectId: ctx.project.id, amountMinor: 118_000n },
+      data: { productType: "PROJECT", productId: ctx.project.id, amountMinor: 118_000n },
     });
     return { ...ctx, tenant, owner, learner };
   }
@@ -933,7 +933,7 @@ describe("a project of the platform's own organization", () => {
       learnerId: (await createUser()).id,
     });
     await db.price.create({
-      data: { itemType: "PROJECT", projectId: project.id, amountMinor: PRICE },
+      data: { productType: "PROJECT", productId: project.id, amountMinor: PRICE },
     });
     const buyer = await createUser();
     await db.cart.create({
@@ -1108,7 +1108,7 @@ describe("an unpaid order of an older version", () => {
       learnerId: (await createUser()).id,
     });
     await db.price.create({
-      data: { itemType: "PROJECT", projectId: project.id, amountMinor: 118_000n },
+      data: { productType: "PROJECT", productId: project.id, amountMinor: 118_000n },
     });
     await db.coupon.create({
       data: { code: "TEN", name: "Ten", discountType: "PERCENT", percentBps: 1_000, maxPerUser: 1 },

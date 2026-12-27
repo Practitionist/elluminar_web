@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { Pill, type PillTone } from "@/components/shared";
 import { hasOrgRole, isPlatformAdmin } from "@/lib/auth/roles";
 import { requireStudioTenant } from "@/lib/auth/session";
+import { OWN_LIST_PRICE } from "@/lib/commerce/list-price";
 import { getGstRateBps } from "@/lib/commerce/pricing";
 import { projectNetBlocker } from "@/lib/commerce/project-price-floor";
 import { loadNameChoices, NAMING_ROLES } from "@/lib/content-names";
@@ -41,7 +42,7 @@ export default async function ProjectEditorPage({
       author: { select: { user: { select: { id: true, name: true } } } },
       publishedVersion: { select: { number: true, includedReviews: true } },
       versions: { ...NEWEST_VERSION, include: VERSION_CONTENT },
-      prices: { where: { currency: "INR", region: null, active: true } },
+      product: { select: { prices: { where: OWN_LIST_PRICE } } },
     },
   });
   const version = project?.versions[0];
@@ -56,9 +57,9 @@ export default async function ProjectEditorPage({
   const seen = { versionId: version.id, updatedAt: version.updatedAt };
   const editing = { tenantSlug, projectId: project.id, state, seen } as const;
 
-  const basePrice = project.prices.find((p) => p.mentorLevel === null);
-  const seniorPrice = project.prices.find((p) => p.mentorLevel === "SENIOR");
-  const principalPrice = project.prices.find((p) => p.mentorLevel === "PRINCIPAL");
+  const basePrice = project.product.prices.find((p) => p.mentorLevel === null);
+  const seniorPrice = project.product.prices.find((p) => p.mentorLevel === "SENIOR");
+  const principalPrice = project.product.prices.find((p) => p.mentorLevel === "PRINCIPAL");
 
   // A price saved earlier can fall below the floor when a mentor fee or GST changes.
   const priced = onSale ?? version;

@@ -82,7 +82,7 @@ export const subscribeToPlan = authActionClient
 
     const price = await db.price.findFirst({
       where: {
-        planId: plan.id,
+        productId: plan.id,
         currency: "INR",
         region: null,
         interval: parsedInput.interval,

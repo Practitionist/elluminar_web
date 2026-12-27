@@ -215,8 +215,8 @@ export async function createCourse(
   });
   const price = await db.price.create({
     data: {
-      itemType: "COURSE",
-      courseId: course.id,
+      productType: "COURSE",
+      productId: course.id,
       currency: "INR",
       amountMinor: opts.priceMinor ?? 99_900n,
     },
@@ -242,7 +242,7 @@ export async function createCohort(
       capacity,
       ...(priceMinor === null
         ? {}
-        : { prices: { create: { itemType: "COHORT_SEAT", amountMinor: priceMinor } } }),
+        : { prices: { create: { productType: "COURSE", amountMinor: priceMinor } } }),
     },
   });
 }

@@ -249,7 +249,7 @@ describe("submitProjectForReview", () => {
       steps: [{ title: "M1", isReviewCheckpoint: true }],
     });
     await db.price.create({
-      data: { itemType: "PROJECT", projectId: project.id, currency: "INR", amountMinor: 100_000n },
+      data: { productType: "PROJECT", productId: project.id, currency: "INR", amountMinor: 100_000n },
     });
     actAs(owner);
 

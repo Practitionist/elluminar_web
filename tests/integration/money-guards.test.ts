@@ -47,7 +47,7 @@ describe("cohort seats", () => {
         startsAt: new Date(Date.now() + 30 * DAY),
         status: "OPEN",
         capacity,
-        prices: { create: { itemType: "COHORT_SEAT", currency: "INR", amountMinor: 250_000n } },
+        prices: { create: { productType: "COURSE", currency: "INR", amountMinor: 250_000n } },
       },
     });
   }

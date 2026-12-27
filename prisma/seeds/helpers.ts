@@ -2,14 +2,17 @@
 // (slug, email, idempotency key) before they are created, so re-running never duplicates.
 
 import type {
+  BillingInterval,
   LedgerAccountKind,
   LedgerOwnerKind,
   MemberRole,
+  MentorLevel,
   OrgStatus,
   OrgType,
   PlatformRole,
   Prisma,
   PrismaClient,
+  ProductType,
 } from "../../src/generated/prisma/client";
 
 /** Either the client or an interactive-transaction client. */
@@ -81,6 +84,30 @@ export async function ensureMember(
     update: { role, status: "ACTIVE" },
     create: { organizationId, userId, role },
   });
+}
+
+/**
+ * The list price of a product, or of one cohort, mentor level or billing interval of it. One that exists keeps its
+ * amount. The three are always named: the price of a cohort is not the price of its course.
+ */
+export async function ensurePrice(
+  db: Db,
+  product: { id: string; type: ProductType },
+  amountMinor: bigint,
+  variant: { cohortId?: string; mentorLevel?: MentorLevel; interval?: BillingInterval } = {},
+) {
+  const where = {
+    productId: product.id,
+    cohortId: variant.cohortId ?? null,
+    mentorLevel: variant.mentorLevel ?? null,
+    interval: variant.interval ?? null,
+    currency: INR,
+    region: null,
+  };
+  return (
+    (await db.price.findFirst({ where })) ??
+    db.price.create({ data: { ...where, productType: product.type, amountMinor } })
+  );
 }
 
 /**

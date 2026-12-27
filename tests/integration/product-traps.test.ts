@@ -200,7 +200,7 @@ describe("staff approve what they read", () => {
     const { tenant, owner } = await createTenant();
     const ctx = await createProjectRun({ organizationId: tenant.id, learnerId: (await createUser()).id });
     await db.price.create({
-      data: { itemType: "PROJECT", projectId: ctx.project.id, amountMinor: 118_000_00n },
+      data: { productType: "PROJECT", productId: ctx.project.id, amountMinor: 118_000_00n },
     });
     const version = await createVersion(
       ctx.project,

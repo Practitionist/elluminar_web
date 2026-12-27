@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { requireUser } from "@/lib/auth/session";
 import { BUYER } from "@/lib/auth/tenant-access";
 import { LISTED_WHERE } from "@/lib/catalog-visibility";
+import { OWN_LIST_PRICE } from "@/lib/commerce/list-price";
 import { isProjectComingSoon } from "@/lib/commerce/project-availability";
 import { db } from "@/lib/db";
 import { takeUpWaitingSeats } from "@/lib/enterprise/roster";
@@ -69,14 +70,14 @@ export default async function LearnOrgPage() {
   const [courses, projects] = await Promise.all([
     db.course.findMany({
       where: LISTED_WHERE,
-      include: { prices: { where: { active: true, currency: "INR", region: null } } },
+      include: { product: { select: { prices: { where: OWN_LIST_PRICE } } } },
       orderBy: { enrollments: { _count: "desc" } },
       take: 100,
     }),
     db.project.findMany({
       where: LISTED_WHERE,
       include: {
-        prices: { where: { active: true, currency: "INR", region: null, mentorLevel: null } },
+        product: { select: { prices: { where: { ...OWN_LIST_PRICE, mentorLevel: null } } } },
       },
       orderBy: { runs: { _count: "desc" } },
       take: 50,
@@ -162,7 +163,7 @@ export default async function LearnOrgPage() {
                 </p>
                 <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                   {courses.slice(0, 12).map((course) => {
-                    const price = course.prices[0];
+                    const price = course.product.prices[0];
                     if (!price) return null;
                     const redeemed = myRedeemedCourseIds.has(course.id);
                     const affordable = balance >= price.amountMinor;
@@ -197,7 +198,7 @@ export default async function LearnOrgPage() {
                     );
                   })}
                   {projects.slice(0, 6).map((project) => {
-                    const price = project.prices[0];
+                    const price = project.product.prices[0];
                     if (!price) return null;
                     const redeemed = myRedeemedProjectIds.has(project.id);
                     const affordable = balance >= price.amountMinor;

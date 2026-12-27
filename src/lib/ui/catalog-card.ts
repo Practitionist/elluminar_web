@@ -1,6 +1,6 @@
 /**
  * Server-side mappers: real Prisma Course/Project rows (with `organization` + active
- * `prices` included) → serializable card DTOs. Keep these on the server — they
+ * list `prices` of its product included) → serializable card DTOs. Keep these on the server — they
  * touch BigInt via `displayFromPrices`.
  */
 
@@ -19,7 +19,7 @@ type CourseInput = {
   level?: string | null;
   liveEnabled?: boolean | null;
   organization: OrgRef;
-  prices: PriceLike[];
+  product: { prices: PriceLike[] };
 };
 
 type ProjectInput = {
@@ -31,7 +31,7 @@ type ProjectInput = {
   durationWeeksMax?: number | null;
   partnerCompanyName?: string | null;
   organization: OrgRef;
-  prices: PriceLike[];
+  product: { prices: PriceLike[] };
 };
 
 const LEVEL_LABEL: Record<string, string> = {
@@ -60,7 +60,7 @@ export function toCourseCardData(course: CourseInput): CourseCardData {
     creatorLabel: course.organization.displayName,
     rating: null,
     ratingCount: null,
-    price: displayFromPrices(course.prices),
+    price: displayFromPrices(course.product.prices),
     gradientKey: course.slug,
   };
 }
@@ -81,7 +81,7 @@ export function toProjectCardData(project: ProjectInput): ProjectCardData {
     partnerLabel: project.partnerCompanyName ?? project.organization.displayName,
     rating: null,
     ratingCount: null,
-    price: displayFromPrices(project.prices),
+    price: displayFromPrices(project.product.prices),
     comingSoon: isProjectComingSoon(project),
     gradientKey: project.slug,
     variant: "dark",
