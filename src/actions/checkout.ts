@@ -28,6 +28,7 @@ import {
   type CartPricing,
 } from "@/lib/commerce/pricing";
 import { alreadyBought, owningOrderId } from "@/lib/commerce/ownership";
+import { paymentsOff } from "@/lib/commerce/payments-off";
 import { ORDER_OUT_OF_DATE, REUSE_MIN_LEFT_MS, unpaidOrderBlocker } from "@/lib/commerce/pay-now";
 import { REFUND_RULE_VERSION } from "@/lib/commerce/refund-rule";
 import {
@@ -142,7 +143,7 @@ export const createCheckout = authActionClient
       throw new ActionError("That isn't free any more. Reload the page to see its price.");
     }
     if (!free && (!provider.isConfigured() || !mode)) {
-      throw new ActionError("Payments aren't configured yet (set Razorpay test keys in .env).");
+      throw new ActionError(paymentsOff("the Razorpay key id or secret is unset or unrecognised"));
     }
     const notReady = free ? null : await livePaymentProblem(mode);
     if (notReady) throw new ActionError(notReady);
