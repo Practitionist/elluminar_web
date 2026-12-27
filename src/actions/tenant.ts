@@ -15,18 +15,21 @@ import {
   sendInvitationEmail,
 } from "@/lib/auth/organizations";
 import { writeAudit } from "@/lib/audit";
+import { invitableRoles, roleMay } from "@/lib/auth/permissions";
 import { isPlatformAdmin } from "@/lib/auth/roles";
 import { accountStatusFor } from "@/lib/auth/tenant-access";
+import { chatsChanged } from "@/lib/chat/sync";
 import { db } from "@/lib/db";
 import { lockLicenses } from "@/lib/enterprise/fanout";
 import { activateLicenseIfPaid } from "@/lib/enterprise/license-funding";
 import { activateSeatsOnLicense } from "@/lib/enterprise/roster";
+import { differs, noteChange } from "@/lib/moderation";
 import {
   ActionError,
   adminActionClient,
   authActionClient,
-  studioActionClient,
   rateLimit,
+  tenantActionClient,
 } from "@/lib/safe-action";
 import {
   acceptInvitationSchema,
@@ -72,7 +75,7 @@ const SOCIAL_KINDS = {
   linkedin: "LINKEDIN",
 } as const satisfies Record<string, SocialLinkKind>;
 
-export const updateTenantSettings = studioActionClient(["OWNER", "ADMIN"])
+export const updateTenantSettings = tenantActionClient("studio.edit")
   .inputSchema(updateTenantSettingsSchema)
   .action(async ({ parsedInput, ctx }) => {
     const organizationId = ctx.tenant.id;
@@ -85,6 +88,12 @@ export const updateTenantSettings = studioActionClient(["OWNER", "ADMIN"])
           about: parsedInput.about || undefined,
           supportEmail: parsedInput.supportEmail || null,
         },
+      });
+      await noteChange(tx, {
+        organizationId,
+        actorId: ctx.session.user.id,
+        item: null,
+        kinds: differs(ctx.tenant.displayName, parsedInput.displayName) ? ["ORGANIZATION_NAME"] : [],
       });
       if (socials) {
         // The form owns these four kinds: a blank value removes the link.
@@ -102,11 +111,16 @@ export const updateTenantSettings = studioActionClient(["OWNER", "ADMIN"])
     return { ok: true };
   });
 
-/** Studio team invitation; owners and admins invite, nobody invites an owner. */
-export const inviteMember = studioActionClient(["OWNER", "ADMIN"], { requireApproved: true })
+/** Studio team invitation: owners and admins invite, but only an owner invites an admin, and nobody an owner. */
+export const inviteMember = tenantActionClient("team.invite")
   .use(rateLimit("member-invite", { perOrganization: true }))
   .inputSchema(inviteMemberSchema)
   .action(async ({ parsedInput, ctx }) => {
+    const allowed = invitableRoles({
+      membershipRole: ctx.membership?.role,
+      isPlatformAdmin: isPlatformAdmin(ctx.session.user.role),
+    });
+    if (!allowed.includes(parsedInput.role)) throw new ActionError("Only an owner can invite an admin.");
     const withinQuota = await invitationQuotaAllows({
       organizationId: ctx.tenant.id,
       inviterId: ctx.session.user.id,
@@ -172,7 +186,7 @@ export const acceptInvitation = authActionClient
     const destination =
       result.organizationSells
         ? "/studio"
-        : result.role === "OWNER" || result.role === "ADMIN"
+        : roleMay(result.role, "portal.view")
           ? `/org/${result.organizationSlug}`
           : "/learn/org";
     return { ok: true, destination };
@@ -267,6 +281,7 @@ export const reviewTenant = adminActionClient
       });
       return approved && side === "buy" ? await startPaidContracts(tx, tenant.id, ctx.session.user.id) : [];
     });
+    chatsChanged({ all: true });
     for (const licenseId of started) {
       await activateSeatsOnLicense(licenseId).catch((err: unknown) =>
         console.error("[tenant] seat activation", err),

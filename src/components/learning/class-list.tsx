@@ -64,6 +64,11 @@ export function ClassList({ classes }: { classes: StudentClass[] }) {
                   : "This class has no meeting link yet, so it can't be joined. Ask your instructor to add one."}
               </p>
             ) : null}
+            {live && c.isRecorded ? (
+              <p className="mt-2 text-xs font-semibold">
+                This class is recorded. You choose whether you agree when you join.
+              </p>
+            ) : null}
             {live && c.purpose === "COHORT_CLASS" ? (
               <CalendarLinks
                 event={liveClassEvent(c, classJoinUrl(c.id))}

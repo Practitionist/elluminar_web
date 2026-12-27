@@ -6,6 +6,8 @@ allowBuilds:
   "@prisma/engines": true
   esbuild: true
   "@sentry/cli": true
+  # Its script only installs the vendor's own git hooks.
+  stream-chat: false
 
 # Security floors for indirect dependencies whose parents still ask for a vulnerable version.
 # Remove an entry once `pnpm why <package>` shows the parent has moved past it.

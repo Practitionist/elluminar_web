@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
 import { writeAudit } from "@/lib/audit";
+import { chatsChanged } from "@/lib/chat/sync";
 import { db } from "@/lib/db";
 import { formatIstDate } from "@/lib/ist";
 import {
@@ -277,6 +278,7 @@ export const decideAppeal = adminActionClient
         ],
       });
     }, APPEAL_TX_OPTIONS);
+    chatsChanged({ projectRunId });
     revalidatePath("/admin/projects");
     revalidatePath(`/learn/projects/${projectRunId}`);
     return { ok: true };

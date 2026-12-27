@@ -18,6 +18,7 @@ findings that were closed, with the test that holds each one. To report a vulner
 | Browser → page or server action | ids, slugs, amounts, roles in the request | Session from better-auth; membership and role from the database; ownership predicate on every id ([Tenancy and authorisation](03-tenancy-and-authorisation.md)) |
 | Browser → payment confirmation | the order id, the claim "I paid" | Signature over provider references, then the provider's own record of the amount ([Commerce and ledger](04-commerce-and-ledger.md)) |
 | Vendor → webhook | the body, including `notes` we set ourselves | Body capped at 256 KB; HMAC of the raw body with the webhook secret (Razorpay: current or previous); payload validated against a schema; ids resolved from our rows |
+| Browser → chat service | which chats exist, who is in them | An hour-long token from `connectChat`, made only after `desiredChats` has the person in the chat; every right not needed is taken away at the service ([Chat](08-chat.md)) |
 | Scheduler → cron route | the caller | Bearer `CRON_SECRET`, compared in constant time |
 | Internet → database | everything | No path except through the application |
 
@@ -138,9 +139,18 @@ Held by `tests/unit/staff-two-factor.test.ts` and `tests/integration/staff-two-f
   the sender.
 - **Breached-password check.** Five characters of a hash, sent from the server without the person's
   address or IP (above).
+- **Chat.** Once it is switched on, the names of the people in a chat and what they write go to the chat service. No email address, phone number
+  or picture does. What happens to it later: [Chat](08-chat.md).
 - **Files.** An upload becomes usable only after storage reports the announced size and type
   (`completeMediaUpload` in `src/lib/storage.ts`); a mismatch is deleted. PDFs and common images
   open in the browser, and every other type is sent as a download.
+- **Uploaded video** (`src/lib/video/`). The browser sends the file straight to the host. The host gets our own id
+  and no name of a person or file. A video is private from its first second and is not shown when the host says
+  otherwise. Playback addresses are signed, end after the length of the video plus an hour (six at most) and are made
+  only by `lessonPlayback` and `recordingPlayback`, right after their access check; the player asks again when they end.
+  There is no copy protection: someone with access can record their screen or pass an address on until it ends.
+- **Embedded pages.** A lesson can show only the sites in `src/lib/learning/embed-hosts.ts`. The action, the page
+  and the browser's content security policy read the same list.
 - **Database.** Every connection that is not to this machine uses TLS. Set
   `DATABASE_CA_CERT` on every deployment, so that the server's certificate is verified as well.
 
@@ -186,9 +196,9 @@ The seed creates its demo tenants and users on reserved `.test` addresses, witho
 | Suspended tenants kept access | `tenantDenial`; unit and integration tests |
 | Preview and `dev` deployments unlocked every dashboard for any signed-in user | Bypass deleted; a unit test fails if `src/lib/deploy-context.ts` exports anything that could widen access |
 | Double refunds; refunds stranded mid-way | Compare-and-swap, idempotent provider call, sweeper; `tests/integration/refunds.test.ts` |
-| Fermion webhook unauthenticated when its secret was unset | Route refuses every request without a secret |
+| The webhook of the former video supplier was unauthenticated when its secret was unset | Route deleted; the video webhook refuses every request without a secret |
 | Sentry example page and API route deployed without authentication | Deleted |
-| Webhook signature comparison could throw on a multibyte input | Byte lengths compared before `timingSafeEqual` (Razorpay and Fermion) |
+| Webhook signature comparison could throw on a multibyte input | Byte lengths compared before `timingSafeEqual` (every webhook) |
 | Helpers exported from a `"use server"` file were callable endpoints | Moved to `src/lib/commerce/cart.ts`; `tests/unit/actions-are-actions.test.ts` |
 
 ## Claims on public pages

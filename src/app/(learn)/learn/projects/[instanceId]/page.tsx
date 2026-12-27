@@ -2,6 +2,7 @@ import { Award, ChevronLeft } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
+import { ProjectChatCard } from "@/components/chat/chat-page";
 import { KickoffCall } from "@/components/learning/kickoff-call";
 import { Pill, type PillTone } from "@/components/shared";
 import { requireUser } from "@/lib/auth/session";
@@ -47,7 +48,9 @@ import {
   isStepDone,
   loadRunProgress,
   readyForFinalMarking,
+  reviewedWorkSelect,
 } from "@/lib/learning/review-rounds";
+import { reviewedWorkText } from "@/lib/learning/marking";
 import { formatMoney } from "@/lib/money";
 import { isStorageConfigured } from "@/lib/storage";
 import { parseUuidParam } from "@/lib/route-params";
@@ -142,6 +145,7 @@ export default async function ProjectWorkspacePage({
             orderBy: { rubricCriterion: { position: "asc" } },
             include: { rubricCriterion: true },
           },
+          reviewedWork: { select: reviewedWorkSelect },
         },
       },
       credentials: { orderBy: { issuedAt: "desc" } },
@@ -389,6 +393,8 @@ export default async function ProjectWorkspacePage({
           </div>
         ) : null}
 
+        <ProjectChatCard projectRunId={run.id} userId={session.user.id} />
+
         <div className="border-border bg-card rounded-2xl border p-5 text-sm">
           <p className="font-extrabold">
             Mentor reviews used: {plan.used} of {plan.allowed}
@@ -525,6 +531,9 @@ export default async function ProjectWorkspacePage({
                     )}
                   </span>
                 </div>
+                {r.reviewedWork.length > 0 && (
+                  <p className="text-muted-foreground mt-1 text-xs">{reviewedWorkText(r.reviewedWork)}</p>
+                )}
                 <p className="mt-2 text-sm whitespace-pre-line">{r.summary ?? ""}</p>
                 {r.rubricScores.length > 0 && (
                   <div className="text-muted-foreground mt-3 grid gap-1 text-xs sm:grid-cols-3">

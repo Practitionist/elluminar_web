@@ -3,6 +3,7 @@ import "server-only";
 import * as Sentry from "@sentry/nextjs";
 
 import { purgeAuditRequestContext } from "@/lib/audit";
+import { maintainChats } from "@/lib/chat/sync";
 import { remindAboutDisputes } from "@/lib/commerce/disputes";
 import { grantPeriodCredits } from "@/lib/commerce/subscriptions";
 import { remindAboutGstLimit } from "@/lib/commerce/turnover";
@@ -15,10 +16,13 @@ import { endLicensedAccess } from "@/lib/enterprise/licensed-access";
 import { remindAboutTrialEnds } from "@/lib/enterprise/trials";
 import { revokeLapsedSubscriptionAccess } from "@/lib/learning/access-grants";
 import { remindAboutDueDates } from "@/lib/learning/due-date-reminders";
+import { clearOldRecordings } from "@/lib/learning/class-recording";
 import { finalizeExpiredQuizAttempts } from "@/lib/learning/quiz-attempts";
 import { remindAboutKickoffLinks } from "@/lib/learning/kickoff-call";
 import { remindAboutVacancies } from "@/lib/learning/vacancy-reminders";
 import { createRunReporter } from "@/lib/observability/throttled-capture";
+import { clearUnfinishedUploads } from "@/lib/storage";
+import { clearUnusedVideos, remindAboutVideoMinutes } from "@/lib/video/jobs";
 
 /** Audit rows about a count rather than one row. */
 const AGGREGATE_ENTITY_ID = "daily-maintenance";
@@ -87,6 +91,16 @@ const STEPS: Record<string, Step> = {
   /** Closed complaints past their time, which hold personal data. */
   async closedComplaints(now) {
     return { complaintsPurged: await purgeComplaints(now) };
+  },
+
+  /** Files whose upload was started and never finished. */
+  async unfinishedUploads(now) {
+    return clearUnfinishedUploads(now);
+  },
+
+  /** Chats past their time, people who were erased, and the chat service's limit of people per month. */
+  async chats(now) {
+    return maintainChats(now);
   },
 
   /** Webhooks the sweeper could not recover: surfaced, not retried. */
@@ -230,6 +244,21 @@ const STEPS: Record<string, Step> = {
     }
     failures.flush();
     return { reportsRetried: stuck.length };
+  },
+
+  /** Recordings of classes that were kept long enough. */
+  async oldRecordings(now) {
+    return clearOldRecordings(now);
+  },
+
+  /** Uploads of videos that were never finished, and videos that nothing uses. */
+  async unusedVideos(now) {
+    return clearUnusedVideos(now);
+  },
+
+  /** Minutes of video watched this month against the number in the settings. */
+  async videoMinutes(now) {
+    return remindAboutVideoMinutes(now);
   },
 
   // Backstop for the grant made when a charge arrives. Last, because it is the only

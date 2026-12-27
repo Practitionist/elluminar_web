@@ -15,7 +15,7 @@ import { remindAboutTrialEnds } from "@/lib/enterprise/trials";
 import { runDailyMaintenance } from "@/lib/maintenance";
 
 import { renderPage, textOf } from "../support/render";
-import { createCourse, createProjectRun, createTenant, createUser } from "./support/fixtures";
+import { createCourse, createProjectRun, createTenant, createUser, platformShop } from "./support/fixtures";
 import { actAs } from "./support/session";
 
 /** A free trial from the day staff give it to its end, or to the contract that follows it. */
@@ -27,10 +27,10 @@ const inDays = (days: number) => new Date(Date.now() + days * DAY);
 async function college() {
   const { tenant, owner } = await createTenant({ type: "COLLEGE" });
   const staff = await createUser({ role: "admin" });
-  const studio = await createTenant();
-  const { course } = await createCourse(studio.tenant.id);
+  const shop = await platformShop();
+  const { course } = await createCourse(shop.id);
   const { project } = await createProjectRun({
-    organizationId: studio.tenant.id,
+    organizationId: shop.id,
     learnerId: (await createUser()).id,
   });
   const program = await db.program.create({
@@ -68,7 +68,7 @@ async function onTrial() {
   const trialId = (await c.give())!.data!.licenseId;
   const student = await createUser();
   await db.membership.create({
-    data: { organizationId: c.tenant.id, userId: student.id, role: "MEMBER" },
+    data: { organizationId: c.tenant.id, userId: student.id, role: "ORG_STUDENT" },
   });
   actAs(c.owner);
   const imported = await importRoster({
@@ -307,7 +307,7 @@ describe("when they buy", () => {
     const contract = await contractFor(c);
     const other = await createUser();
     await db.membership.create({
-      data: { organizationId: c.tenant.id, userId: other.id, role: "MEMBER" },
+      data: { organizationId: c.tenant.id, userId: other.id, role: "ORG_STUDENT" },
     });
     const seat = (licenseId: string) =>
       db.licenseSeat.create({

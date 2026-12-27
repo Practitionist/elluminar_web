@@ -45,7 +45,7 @@ export async function closeInvitationsOf(
   await tx.invitation.updateMany({
     where: {
       organizationId,
-      role: "MEMBER",
+      role: "ORG_STUDENT",
       status: { in: from },
       OR: [{ movedToUserId: userId }, { email: { in: emails } }],
     },
@@ -76,7 +76,7 @@ export async function closeInvitationsOfSeat(
   // Nobody took this one up, so the invitation that came with it ends whoever has the address.
   if (seat.status === "INVITED" && seat.inviteEmail) {
     await tx.invitation.updateMany({
-      where: { organizationId, role: "MEMBER", status: "PENDING", email: seat.inviteEmail },
+      where: { organizationId, role: "ORG_STUDENT", status: "PENDING", email: seat.inviteEmail },
       data: { status: "CANCELLED" },
     });
   }
@@ -100,7 +100,7 @@ export async function addressesNotToInvite(
   const answers = await tx.invitation.findMany({
     where: {
       organizationId,
-      role: "MEMBER",
+      role: "ORG_STUDENT",
       email: { in: emails },
       OR: [{ status: "DECLINED" }, { status: "PENDING", expiresAt: { gt: new Date() } }],
     },

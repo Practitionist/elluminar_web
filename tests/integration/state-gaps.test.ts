@@ -440,7 +440,7 @@ describe("course authoring state", () => {
     } as Parameters<typeof upsertAssignment>[0]);
     expect(assignment?.serverError).toBe("Lesson not found.");
     expect(await db.quiz.count({ where: { lessonId: lesson.id } })).toBe(0);
-    expect(await db.assignment.count({ where: { lessonId: lesson.id } })).toBe(0);
+    expect(await db.courseAssignment.count({ where: { lessonId: lesson.id } })).toBe(0);
 
     await db.lesson.update({ where: { id: lesson.id }, data: { type: "QUIZ" } });
     expect((await upsertQuiz({ ...base, title: "Quiz" }))?.serverError).toBeUndefined();

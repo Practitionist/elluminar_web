@@ -77,8 +77,8 @@ export async function seedComplexMockData(db: PrismaClient, commercials: SeedCom
     status: "APPROVED",
     about: "Data and backend courses taught by working engineers.",
   });
-  await ensureMember(db, org.id, owner.id, "OWNER");
-  await ensureMember(db, org.id, instructor.id, "INSTRUCTOR");
+  await ensureMember(db, org.id, owner.id, "ORG_OWNER");
+  await ensureMember(db, org.id, instructor.id, "ORG_INSTRUCTOR");
 
   const mentor = await db.mentorProfile.upsert({
     where: { userId: mentorUser.id },
@@ -208,7 +208,7 @@ export async function seedComplexMockData(db: PrismaClient, commercials: SeedCom
   // ── Live session on the demo cohort ─────────────────────────────────
   const demo = await db.organization.findUniqueOrThrow({ where: { slug: "demo-academy" } });
   const demoOwner = await db.membership.findFirstOrThrow({
-    where: { organizationId: demo.id, role: "OWNER" },
+    where: { organizationId: demo.id, role: "ORG_OWNER" },
   });
   const demoCohort = await db.cohort.findFirstOrThrow({
     where: { organizationId: demo.id, slug: "upcoming" },
@@ -318,7 +318,7 @@ export async function seedComplexMockData(db: PrismaClient, commercials: SeedCom
     }
   }
 
-  const assignment = await db.assignment.findFirst({
+  const assignment = await db.courseAssignment.findFirst({
     where: { organizationId: demo.id, lesson: { courseId: demoEnrollmentCourse.id } },
   });
   if (

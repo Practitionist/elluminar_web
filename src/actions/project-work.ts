@@ -4,6 +4,7 @@ import * as Sentry from "@sentry/nextjs";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
+import { chatsChanged } from "@/lib/chat/sync";
 import { db } from "@/lib/db";
 import { Prisma } from "@/generated/prisma/client";
 import type { ProjectRunStatus } from "@/generated/prisma/enums";
@@ -403,8 +404,8 @@ export const reviewStepSubmission = authActionClient
       const now = new Date();
       const late = await lateNow(tx, review.projectRunId, now);
       // Compare-and-swap on kind and status, so a second submit (or a review
-      // completed since the read) can't apply its side effects twice. The scores
-      // go in before the review completes: a completed review is final.
+      // completed since the read) can't apply its side effects twice. The scores and
+      // the hand-in go in before the review completes: a completed review is final.
       const { count } = await tx.projectReview.updateMany({
         where: {
           id: review.id,
@@ -428,6 +429,15 @@ export const reviewStepSubmission = authActionClient
             rubricCriterionId,
             scoreBps,
             comment,
+          },
+        });
+      }
+      if (review.stepSubmissionId) {
+        await tx.reviewedSubmission.create({
+          data: {
+            projectReviewId: review.id,
+            projectRunId: review.projectRunId,
+            stepSubmissionId: review.stepSubmissionId,
           },
         });
       }
@@ -670,7 +680,8 @@ export const finalizeProjectRun = authActionClient
         // Work handed in again for the final marking opens no review, so nothing else would show it. A
         // self-check ticked off meanwhile holds nothing up.
         const seen = new Set(parsedInput.stepSubmissionIds);
-        const unseen = stepsToMark(steps)
+        const marked = stepsToMark(steps);
+        const unseen = marked
           .filter((s) => s.latest && !seen.has(s.latest.id))
           .map((s) => s.title);
         if (unseen.length > 0) throw new ActionError(workNotSeen(unseen));
@@ -678,7 +689,7 @@ export const finalizeProjectRun = authActionClient
           const blocked = await passBlocker(tx, projectRun, steps);
           if (blocked) throw new ActionError(blocked);
         } else {
-          const stepsLeft = stepsToMark(steps)
+          const stepsLeft = marked
             .filter((s) => !isStepDone(s))
             .map((s) => s.title);
           // An appeal is about work that was already failed, and the student cannot change it meanwhile.
@@ -714,7 +725,8 @@ export const finalizeProjectRun = authActionClient
           where: { projectRunId: projectRun.id, ...currentVerdictWhere("MENTOR_FINAL") },
           select: { id: true },
         });
-        // The scores go in before the review completes: a completed review is final.
+        // The scores and the hand-ins go in before the review completes: a completed review is final. After an
+        // appeal the database checks that these are the hand-ins of the marking it replaces.
         const verdict = await tx.projectReview.create({
           data: {
             projectRunId: projectRun.id,
@@ -724,6 +736,9 @@ export const finalizeProjectRun = authActionClient
             status: "IN_PROGRESS",
             supersedesReviewId: failed?.id,
             rubricScores: { create: parsedInput.scores },
+            reviewedWork: {
+              create: marked.flatMap((s) => (s.latest ? [{ stepSubmissionId: s.latest.id }] : [])),
+            },
           },
           select: { id: true },
         });
@@ -751,6 +766,7 @@ export const finalizeProjectRun = authActionClient
       throw err;
     }
 
+    chatsChanged({ projectRunId: projectRun.id });
     if (parsedInput.decision === "PASS") {
       // The verdict is committed, so a failure here must not read as one to the mentor. The daily job
       // issues what is missing (`issueMissingProjectCredentials`).

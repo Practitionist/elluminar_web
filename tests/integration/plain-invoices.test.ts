@@ -292,7 +292,7 @@ describe("who can open an invoice", () => {
   it("a licence's: the buying organization's owners and admins, while they are active", async () => {
     const { tenant, owner } = await createTenant({ type: "COLLEGE" });
     const other = await createTenant({ type: "COLLEGE" });
-    const join = async (role: "ADMIN" | "INSTRUCTOR" | "MEMBER", status?: "SUSPENDED") => {
+    const join = async (role: "ORG_ADMIN" | "ORG_INSTRUCTOR" | "ORG_STUDENT", status?: "SUSPENDED") => {
       const user = await createUser();
       await db.membership.create({
         data: { organizationId: tenant.id, userId: user.id, role, status },
@@ -311,11 +311,11 @@ describe("who can open an invoice", () => {
     const { id } = await db.invoice.findFirstOrThrow();
 
     expect(await canRead(id, owner)).toBe(true);
-    expect(await canRead(id, await join("ADMIN"))).toBe(true);
+    expect(await canRead(id, await join("ORG_ADMIN"))).toBe(true);
     for (const user of [
-      await join("MEMBER"),
-      await join("INSTRUCTOR"),
-      await join("ADMIN", "SUSPENDED"),
+      await join("ORG_STUDENT"),
+      await join("ORG_INSTRUCTOR"),
+      await join("ORG_ADMIN", "SUSPENDED"),
       other.owner,
     ]) {
       expect(await canRead(id, user)).toBe(false);

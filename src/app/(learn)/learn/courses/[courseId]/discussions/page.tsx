@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 
 import { Pill } from "@/components/shared";
+import { isPlatformAdmin } from "@/lib/auth/roles";
 import { requireUser } from "@/lib/auth/session";
 import { resolveCourseAccess } from "@/lib/commerce/entitlements";
 import { db } from "@/lib/db";
@@ -28,8 +29,10 @@ export default async function DiscussionsPage({
     select: { product: { select: { slug: true } }, organization: { select: { slug: true } } },
   });
   if (!course) notFound();
+  // Staff read it to decide what has to be removed, without joining the course.
+  const staff = isPlatformAdmin(session.user.role);
   const { access } = await resolveCourseAccess(session.user.id, courseId);
-  if (!access) redirect(`/courses/${course.organization.slug}/${course.product.slug}`);
+  if (!access && !staff) redirect(`/courses/${course.organization.slug}/${course.product.slug}`);
 
   const threads = await db.discussionThread.findMany({
     where: { courseId, status: { not: "REMOVED" } },
@@ -54,7 +57,7 @@ export default async function DiscussionsPage({
           </h1>
         </div>
 
-        <NewThreadForm courseId={courseId} />
+        {access ? <NewThreadForm courseId={courseId} /> : null}
 
         <div className="space-y-2">
           {threads.length === 0 ? (

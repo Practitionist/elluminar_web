@@ -8,10 +8,10 @@ import { db } from "@/lib/db";
 import { formatIstDateTime } from "@/lib/ist";
 import { accessGrantingEnrollmentWhere } from "@/lib/learning/enrollment";
 import { optionalMeetingLinkSchema } from "@/lib/meeting-link";
-import { ActionError, studioActionClient } from "@/lib/safe-action";
+import { ActionError, tenantActionClient } from "@/lib/safe-action";
 import { slugSchema } from "@/lib/validation/tenant";
 
-export const scheduleLiveSession = studioActionClient(["OWNER", "ADMIN", "INSTRUCTOR"])
+export const scheduleLiveSession = tenantActionClient("students.teach")
   .inputSchema(
     z.object({
       tenantSlug: slugSchema,
@@ -107,7 +107,7 @@ async function notifyCohort(
 }
 
 /** Moves a class, keeping its length and link. */
-export const rescheduleLiveSession = studioActionClient(["OWNER", "ADMIN", "INSTRUCTOR"])
+export const rescheduleLiveSession = tenantActionClient("students.teach")
   .inputSchema(
     z.object({ tenantSlug: slugSchema, liveSessionId: z.uuid(), scheduledStartAt: z.coerce.date() }),
   )
@@ -147,7 +147,7 @@ export const rescheduleLiveSession = studioActionClient(["OWNER", "ADMIN", "INST
     return { ok: true };
   });
 
-export const cancelLiveSession = studioActionClient(["OWNER", "ADMIN", "INSTRUCTOR"])
+export const cancelLiveSession = tenantActionClient("students.teach")
   .inputSchema(z.object({ tenantSlug: slugSchema, liveSessionId: z.uuid() }))
   .action(async ({ parsedInput, ctx }) => {
     await db.$transaction(async (tx) => {
@@ -169,8 +169,8 @@ export const cancelLiveSession = studioActionClient(["OWNER", "ADMIN", "INSTRUCT
     return { ok: true };
   });
 
-/** Gives a class a meeting link, or replaces it. This is also how an old Fermion class gets one. */
-export const setLiveSessionLink = studioActionClient(["OWNER", "ADMIN", "INSTRUCTOR"])
+/** Gives a class a meeting link, or replaces it. */
+export const setLiveSessionLink = tenantActionClient("students.teach")
   .inputSchema(
     z.object({ tenantSlug: slugSchema, liveSessionId: z.uuid(), joinUrl: optionalMeetingLinkSchema }),
   )

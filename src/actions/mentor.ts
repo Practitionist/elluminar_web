@@ -6,6 +6,7 @@ import { z } from "zod";
 import type { Prisma } from "@/generated/prisma/client";
 import { writeAudit } from "@/lib/audit";
 import { isPlatformAdmin } from "@/lib/auth/roles";
+import { chatsChanged } from "@/lib/chat/sync";
 import { db } from "@/lib/db";
 import { formatIstDate, formatIstDateTime } from "@/lib/ist";
 import { appealBeingMarked, loadVerdict } from "@/lib/learning/appeals";
@@ -197,6 +198,7 @@ export const vetMentor = adminActionClient
         });
       }
     }, MENTOR_TX_OPTIONS);
+    chatsChanged({ all: true });
     revalidatePath("/admin/mentors");
     revalidatePath("/admin/projects");
     return { ok: true };
@@ -290,6 +292,7 @@ export const assignMentorToRun = adminActionClient
         ],
       });
     }, MENTOR_TX_OPTIONS);
+    chatsChanged({ projectRunId: parsedInput.projectRunId });
 
     revalidatePath("/admin/projects");
     return { ok: true };
@@ -317,6 +320,7 @@ export const markMentorUnavailable = adminActionClient
       });
       if (!started) throw new ActionError("This project has no mentor to take off.");
     }, MENTOR_TX_OPTIONS);
+    chatsChanged({ projectRunId: parsedInput.projectRunId });
     revalidatePath("/admin/projects");
     return { ok: true };
   });
@@ -531,6 +535,7 @@ export const replaceMentor = adminActionClient
         ],
       });
     }, MENTOR_TX_OPTIONS);
+    chatsChanged({ projectRunId: parsedInput.projectRunId });
 
     revalidatePath("/admin/projects");
     return { ok: true };
@@ -846,6 +851,7 @@ export const withdrawRun = adminActionClient
         ],
       });
     }, MENTOR_TX_OPTIONS);
+    chatsChanged({ projectRunId: parsedInput.projectRunId });
     revalidatePath("/admin/projects");
     return { ok: true };
   });
@@ -1006,6 +1012,7 @@ export const grantReviewRound = adminActionClient
         },
       });
     }, MENTOR_TX_OPTIONS);
+    chatsChanged({ projectRunId: parsedInput.projectRunId });
     revalidatePath("/admin/projects");
     revalidatePath(`/learn/projects/${projectRunId}`);
     return { ok: true };

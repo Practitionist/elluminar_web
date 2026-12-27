@@ -17,6 +17,7 @@ import {
   createTenant,
   createUser,
   createVersion,
+  platformShop,
   scoreAll,
   workShown,
   TEST_FEES,
@@ -235,9 +236,8 @@ export const PROJECT_TITLE = "Rate Limited Service";
  * Set-up: a studio whose courses and project are on sale. How an author makes and publishes them is
  * covered by `tenancy.test.ts` and `project-steps.test.ts`.
  */
-export async function openShop() {
-  const { tenant } = await createTenant();
-  const organizationId = tenant.id;
+export async function openShop({ ofThePlatform = false } = {}) {
+  const organizationId = ofThePlatform ? (await platformShop()).id : (await createTenant()).tenant.id;
   const course = async (title: string, slug: string, amountMinor: bigint) => {
     const { id } = await db.product.create({
       data: {

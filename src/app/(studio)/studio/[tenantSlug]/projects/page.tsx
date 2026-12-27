@@ -10,7 +10,6 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { CONTENT_TEAM_ROLES } from "@/lib/auth/roles";
 import { requireStudioTenant } from "@/lib/auth/session";
 import { OWN_LIST_PRICE } from "@/lib/commerce/list-price";
 import { db } from "@/lib/db";
@@ -31,7 +30,7 @@ export default async function StudioProjectsPage({
   params: Promise<{ tenantSlug: string }>;
 }) {
   const { tenantSlug } = await params;
-  const { tenant } = await requireStudioTenant(tenantSlug, CONTENT_TEAM_ROLES);
+  const { tenant } = await requireStudioTenant(tenantSlug, "content.edit");
 
   const projects = await db.project.findMany({
     where: { organizationId: tenant.id },

@@ -2,7 +2,7 @@
 title: Async and reliability
 type: explanation
 status: partial
-last-reviewed: 2026-12-26
+last-reviewed: 2026-12-27
 ---
 
 # Async and reliability
@@ -17,7 +17,9 @@ after it. Decision:
 | Work | Trigger | File |
 |---|---|---|
 | Payment, refund and subscription events | Razorpay webhook | `src/app/api/webhooks/razorpay/route.ts`, `src/lib/commerce/razorpay-events.ts` |
-| Video and live-session events | Fermion webhook | `src/app/api/webhooks/fermion/route.ts` |
+| Uploaded videos that are ready or failed | Webhook of the video host | `src/app/api/webhooks/video/route.ts` |
+| Chat events | Stream webhook, then the sweeper for a failed one | `src/app/api/webhooks/stream/route.ts`, `src/lib/chat/events.ts` |
+| Who is in each chat | `after()` in the action that changes access, then the sweeper for all chats | `src/lib/chat/sync.ts`; see [Chat](08-chat.md) |
 | Daily maintenance | Vercel Schedule calling `/api/cron/maintenance` with a bearer secret | `vercel.ts`, `src/app/api/cron/maintenance/route.ts` |
 | Money-path sweeper, every 15 minutes on Hobby, 10 on Pro | Vercel Schedule calling `/api/cron/sweep` with the same secret | `vercel.ts`, `src/app/api/cron/sweep/route.ts` |
 | Report export | `after()` in the action, with the daily job as backstop | `src/actions/reports.ts` |
@@ -28,7 +30,7 @@ There is no queue, worker or retry service. Postgres is the only durable store.
 
 ## Webhook inbox
 
-Both webhook routes refuse a body over 256 KB with 413 before buffering it
+All webhook routes refuse a body over 256 KB with 413 before buffering it
 (`readBodyCapped` in `src/lib/http-guards.ts`). Every incoming event is written to
 `WebhookEvent`, unique on `(provider, eventRef)`, before it is processed. The Razorpay handler
 verifies the signature (failing closed, against the current or the previous secret), skips
@@ -37,8 +39,12 @@ inline, and returns 500 on failure so Razorpay retries. A signed payload of a sh
 recognise, or a body that is not JSON, is stored as `SKIPPED` with the reason in `error` and
 answered 2xx; so is a well-formed event we do not act on. A failure no retry can fix (the provider's amount contradicts ours) is answered with
 2xx and kept as `FAILED` with an error starting `PERMANENT:`, because Razorpay disables a webhook
-whose deliveries fail for 24 hours. The Fermion handler refuses every request when its secret is
-unset, and returns 5xx when processing fails.
+whose deliveries fail for 24 hours.
+
+The webhook of the video host is refused when its secret is unset, the signature is wrong or it is older than five
+minutes. The host sends no event id, so the hash of the body is the key. What the event says is not believed: it only
+names the video that `syncVideo` (`src/lib/video/assets.ts`) then asks the host about. An event about a video this
+database doesn't know is `SKIPPED`, because an account has one webhook address and may serve several deployments.
 
 Processing stays inline on purpose. Razorpay's retries are the first line of recovery;
 acknowledging before processing would throw them away. Razorpay treats a response slower than five
@@ -76,7 +82,11 @@ one step failing does not skip the others:
    about longest ago first. `Payment.updatedAt` records the last check, so a late or missed run
    delays a check but does not lose it. An order paid later than that needs a manual check.
 5. **Reminder email** that is due is queued and sent (`sweepReminders`), see "Reminder email" below. It
-   comes last and stops after a minute, so a slow email provider never holds up the money steps.
+   comes after the money steps and stops after a minute, so a slow email provider never holds up the money steps.
+
+6. **Uploaded videos** that should be ready by now are asked about at the host (`sweepVideos` in
+   `src/lib/video/jobs.ts`), 20 per run for at most 30 seconds, the one asked about longest ago first. It is the net
+   under the video webhook, and works without it.
 
 The sweep reports to the Sentry cron monitor `money-sweep`; a step that fails makes the check-in
 an error.
@@ -87,7 +97,8 @@ One endpoint, wrapped in the Sentry cron monitor `daily-maintenance`, runs the s
 `src/lib/maintenance.ts`, cheapest first. The single statements abandon stale carts, expire
 pending orders, end the access of subscriptions that lapsed past their paid period, and delete the
 addresses behind audit rows older than 90 days and outbox email whose time passed 30 days ago, and
-complaints closed 2 years ago (spam: 90 days). Then it counts unrecovered webhook events and
+complaints closed 2 years ago (spam: 90 days). It removes uploads that never became usable within a day, first
+the stored file and then the row (`clearUnfinishedUploads` in `src/lib/storage.ts`); finished files stay. Then it counts unrecovered webhook events and
 licence renewals into the audit log and expires each licence past its end in its own transaction,
 together with the access and unfinished project runs it paid for. It reminds staff, daily, of each dispute
 whose reply is due within three days (`remindAboutDisputes`). It tells them once a day how many complaints
@@ -102,7 +113,10 @@ learner who paid is told once when the refund option opens after 7 days. It look
 project that passed without one (`src/lib/credentials/retry.ts`), gives back a course certificate that a refund took
 away once its learner has enrolled again, and tells staff when one is still missing
 after a day. Before that it grades timed quiz attempts that ran out and were never opened again, on the
-answers saved (`src/lib/learning/quiz-attempts.ts`); opening the course or the quiz does the same at once. Last, it retries stuck report
+answers saved (`src/lib/learning/quiz-attempts.ts`); opening the course or the quiz does the same at once. It deletes recordings of
+classes whose time is over, gives up video uploads that are not finished after a day, and deletes videos that nothing uses, at the
+host first; what the host refuses is tried again the next day (`src/lib/video/jobs.ts`). Staff are told weekly
+when the minutes watched this month reach four fifths of the number in the settings. Last, it retries stuck report
 exports and re-grants subscription credits in batches of 200. Access with an end date needs no
 step, because readers compare the date. A failing step, licence or subscription is reported and the rest still run;
 the response is then 500 and names the steps. Expiring an order is bookkeeping only: a capture

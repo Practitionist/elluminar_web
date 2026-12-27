@@ -15,22 +15,23 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 
 import { ClassList } from "@/components/learning/class-list";
+import { LessonArticle, LessonEmbed, LessonFiles } from "@/components/learning/lesson-body";
 import { Pill } from "@/components/shared";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { requireUser } from "@/lib/auth/session";
 import { resolveCourseAccess } from "@/lib/commerce/entitlements";
 import { db } from "@/lib/db";
-import { getVideoPlayback } from "@/lib/fermion/video";
 import { formatIstDate } from "@/lib/ist";
 import { isLessonUnlocked } from "@/lib/learning/lesson-access";
 import { getDueDate } from "@/lib/learning/deadline";
 import { listStudentClasses } from "@/lib/learning/live-access";
 import { finalizeExpiredQuizAttempts } from "@/lib/learning/quiz-attempts";
-import { getSignedReadUrl, isStorageConfigured } from "@/lib/storage";
+import { lessonFileLinks } from "@/lib/learning/lesson-files";
+import { isStorageConfigured } from "@/lib/storage";
 import { cn } from "@/lib/utils";
 import { parseUuidParam } from "@/lib/route-params";
-import { embedUrlSchema } from "@/lib/validation/course";
+import { lessonPlayback } from "@/lib/video/playback";
 
 import { AssignmentPanel } from "./assignment-panel";
 import { MarkCompleteButton } from "./mark-complete-button";
@@ -67,7 +68,7 @@ export default async function CoursePlayerPage({
   const course = await db.course.findUnique({
     where: { id: courseId },
     include: {
-      product: { select: { title: true, slug: true } },
+      product: { select: { title: true, slug: true, status: true } },
       organization: { select: { slug: true, displayName: true } },
       sections: {
         where: { archivedAt: null },
@@ -105,13 +106,13 @@ export default async function CoursePlayerPage({
   const isCompleted = activeProgress?.status === "COMPLETED";
 
   // Type-specific data
-  let playback: Awaited<ReturnType<typeof getVideoPlayback>> | null = null;
-  if (unlocked && activeLesson.type === "VIDEO" && activeLesson.videoAssetId) {
-    playback = await getVideoPlayback(activeLesson.videoAssetId).catch(() => null);
-  }
+  const playback =
+    unlocked && activeLesson.type === "VIDEO"
+      ? await lessonPlayback(session.user, activeLesson.id)
+      : null;
   const assignment =
     unlocked && activeLesson.type === "ASSIGNMENT"
-      ? await db.assignment.findUnique({
+      ? await db.courseAssignment.findUnique({
           where: { lessonId: activeLesson.id },
           include: {
             submissions: {
@@ -134,34 +135,19 @@ export default async function CoursePlayerPage({
           },
         })
       : null;
-  const resources =
-    unlocked && activeLesson.type === "RESOURCE"
-      ? await db.lessonResource.findMany({
-          where: { lessonId: activeLesson.id },
-          include: { mediaAsset: true },
-        })
-      : [];
-  const resourceLinks = isStorageConfigured()
-    ? await Promise.all(
-        resources.map(async (r) => ({
-          id: r.id,
-          title: r.title ?? r.mediaAsset.filename,
-          url: await getSignedReadUrl(r.mediaAssetId).catch(() => null),
-        })),
-      )
-    : resources.map((r) => ({ id: r.id, title: r.title ?? r.mediaAsset.filename, url: null }));
-
-  // Re-checked on render: rows written before the https rule may hold anything.
-  const embedUrl =
-    activeLesson.type === "EMBED" && embedUrlSchema.safeParse(activeLesson.body).success
-      ? activeLesson.body
-      : null;
+  const files =
+    unlocked && activeLesson.type === "RESOURCE" ? await lessonFileLinks(activeLesson.id) : [];
   const TypeIcon = LESSON_TYPE_ICON[activeLesson.type] ?? FileText;
 
   return (
     <div className="space-y-5">
       <Link
-        href={`/courses/${course.organization.slug}/${course.product.slug}`}
+        // Off sale, the course has no public page to go back to.
+        href={
+          course.product.status === "PUBLISHED"
+            ? `/courses/${course.organization.slug}/${course.product.slug}`
+            : "/learn"
+        }
         className="inline-flex items-center gap-1 text-sm font-semibold text-muted-foreground transition-colors hover:text-foreground"
       >
         <ChevronLeft className="size-4" />
@@ -279,23 +265,15 @@ export default async function CoursePlayerPage({
             </div>
           ) : activeLesson.type === "VIDEO" ? (
             <VideoLessonPlayer
+              // Another video starts anew; new addresses for the same one don't.
+              key={`${activeLesson.id}:${activeLesson.videoAssetId}`}
               courseId={courseId}
               lessonId={activeLesson.id}
-              playback={
-                playback?.kind === "external"
-                  ? { kind: "external", url: playback.url }
-                  : playback?.kind === "fermion"
-                    ? { kind: "fermion", data: playback.data as Record<string, unknown> }
-                    : { kind: "pending" }
-              }
+              playback={playback ?? { kind: "none" }}
               resumeAt={activeProgress?.lastPositionSec ?? 0}
             />
           ) : activeLesson.type === "ARTICLE" ? (
-            <div className="rounded-2xl border border-border bg-card p-6">
-              <div className="prose prose-sm max-w-none whitespace-pre-line dark:prose-invert">
-                {activeLesson.body || "No content yet."}
-              </div>
-            </div>
+            <LessonArticle body={activeLesson.body} />
           ) : activeLesson.type === "QUIZ" && quiz ? (
             <div className="rounded-2xl border border-border bg-card p-5">
               <h2 className="text-base font-extrabold">{quiz.title}</h2>
@@ -363,44 +341,9 @@ export default async function CoursePlayerPage({
               </p>
             </div>
           ) : activeLesson.type === "RESOURCE" ? (
-            <div className="space-y-2 rounded-2xl border border-border bg-card p-5">
-              {resourceLinks.length === 0 ? (
-                <p className="text-sm text-muted-foreground">No files attached.</p>
-              ) : (
-                resourceLinks.map((r) => (
-                  <div
-                    key={r.id}
-                    className="flex items-center justify-between rounded-lg border border-border px-3 py-2.5 text-sm"
-                  >
-                    <span className="font-semibold">{r.title}</span>
-                    {r.url ? (
-                      <Button
-                        render={<a href={r.url} target="_blank" rel="noreferrer" />}
-                        variant="outline"
-                        size="sm"
-                      >
-                        Download
-                      </Button>
-                    ) : (
-                      <Pill tone="neutral">storage not configured</Pill>
-                    )}
-                  </div>
-                ))
-              )}
-            </div>
-          ) : activeLesson.type === "EMBED" && embedUrl ? (
-            <div className="aspect-video w-full overflow-hidden rounded-2xl border border-border">
-              {/* Instructor-supplied third-party page: sandboxed, and no referrer
-                  so the course URL never leaks to it. */}
-              <iframe
-                src={embedUrl}
-                title={activeLesson.title}
-                className="h-full w-full"
-                sandbox="allow-scripts allow-same-origin allow-presentation allow-popups"
-                referrerPolicy="no-referrer"
-                allowFullScreen
-              />
-            </div>
+            <LessonFiles files={files} />
+          ) : activeLesson.type === "EMBED" ? (
+            <LessonEmbed title={activeLesson.title} body={activeLesson.body} />
           ) : (
             <div className="rounded-2xl border border-border bg-card px-6 py-16 text-center text-sm text-muted-foreground">
               Nothing to show for this lesson yet.

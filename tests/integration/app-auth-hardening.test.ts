@@ -202,7 +202,7 @@ describe("quiz authoring", () => {
 });
 
 describe("EMBED lessons", () => {
-  it("require an https URL and clear the body when retyped", async () => {
+  it("require an allowed site and clear the body when retyped", async () => {
     const { tenant, owner } = await createTenant();
     const { course, section, lesson } = await createCourse(tenant.id);
     actAs(owner);
@@ -216,10 +216,13 @@ describe("EMBED lessons", () => {
     const bad = await upsertLesson({ ...base, type: "EMBED", body: "http://example.com" });
     expect(bad?.validationErrors).toBeTruthy();
 
-    const ok = await upsertLesson({ ...base, type: "EMBED", body: "https://example.com/x" });
+    const unknown = await upsertLesson({ ...base, type: "EMBED", body: "https://example.com/x" });
+    expect(unknown?.validationErrors).toBeTruthy();
+
+    const ok = await upsertLesson({ ...base, type: "EMBED", body: "https://player.vimeo.com/video/1" });
     expect(ok?.serverError).toBeUndefined();
     expect((await db.lesson.findUniqueOrThrow({ where: { id: lesson.id } })).body).toBe(
-      "https://example.com/x",
+      "https://player.vimeo.com/video/1",
     );
 
     await upsertLesson({ ...base, type: "VIDEO" });
@@ -267,7 +270,7 @@ describe("invitations", () => {
         createOrgInvitation({
           organizationId: tenant.id,
           email: "same@example.test",
-          role: "INSTRUCTOR",
+          role: "ORG_INSTRUCTOR",
           inviterId: owner.id,
         }),
       ),
@@ -280,14 +283,14 @@ describe("invitations", () => {
   async function invite(
     type: "STUDIO" | "COMPANY",
     status: "APPROVED" | "SUSPENDED" = "APPROVED",
-    role?: "ADMIN",
+    role?: "ORG_ADMIN" | "ORG_STUDENT",
   ) {
     const { tenant, owner } = await createTenant({ type, status });
     const invitee = await createUser();
     const created = await createOrgInvitation({
       organizationId: tenant.id,
       email: invitee.email,
-      role: role ?? (type === "STUDIO" ? "INSTRUCTOR" : "MEMBER"),
+      role: role ?? (type === "STUDIO" ? "ORG_INSTRUCTOR" : "ORG_STUDENT"),
       inviterId: owner.id,
     });
     if (!created.ok) throw new Error(created.reason);
@@ -307,12 +310,22 @@ describe("invitations", () => {
     });
     expect(toOrg?.data).toEqual({ ok: true, destination: "/learn/org" });
 
-    const admin = await invite("COMPANY", "APPROVED", "ADMIN");
+    const admin = await invite("COMPANY", "APPROVED", "ORG_ADMIN");
     const toPortal = await acceptInvitation({
       token: admin.token,
       notice: ORGANIZATION_NOTICE_KEY,
     });
     expect(toPortal?.data).toEqual({ ok: true, destination: `/org/${admin.tenant.slug}` });
+  });
+
+  it("still accepts a studio's older invitation without a task", async () => {
+    const { tenant, invitee, token } = await invite("STUDIO", "APPROVED", "ORG_STUDENT");
+    expect((await acceptInvitation({ token }))?.data).toEqual({ ok: true, destination: "/studio" });
+    expect(
+      await db.membership.count({
+        where: { organizationId: tenant.id, userId: invitee.id, role: "ORG_STUDENT", status: "ACTIVE" },
+      }),
+    ).toBe(1);
   });
 
   it("refuses a suspended organization and leaves the invitation pending", async () => {

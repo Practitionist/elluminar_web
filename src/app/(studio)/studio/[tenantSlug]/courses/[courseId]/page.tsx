@@ -2,13 +2,17 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { Pill, type PillTone } from "@/components/shared";
+import { DecisionNote } from "@/components/studio/decision-note";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { hasOrgRole, isPlatformAdmin } from "@/lib/auth/roles";
+import { roleMay } from "@/lib/auth/permissions";
+import { isPlatformAdmin } from "@/lib/auth/roles";
 import { requireStudioTenant } from "@/lib/auth/session";
 import { OWN_LIST_PRICE } from "@/lib/commerce/list-price";
-import { loadNameChoices, NAMING_ROLES } from "@/lib/content-names";
+import { loadNameChoices } from "@/lib/content-names";
 import { db } from "@/lib/db";
+import { lastDecision } from "@/lib/moderation";
 import { parseUuidParam } from "@/lib/route-params";
+import { isVideoUploadAvailable } from "@/lib/video";
 
 import { CohortsPanel } from "./cohorts-panel";
 import { CoursePricingForm } from "./course-pricing-form";
@@ -32,11 +36,7 @@ export default async function CourseEditorPage({
 }) {
   const { tenantSlug, courseId: rawCourseId } = await params;
   const courseId = parseUuidParam(rawCourseId);
-  const { tenant, session, membership } = await requireStudioTenant(tenantSlug, [
-    "OWNER",
-    "ADMIN",
-    "INSTRUCTOR",
-  ]);
+  const { tenant, session, membership } = await requireStudioTenant(tenantSlug, "content.edit");
 
   const course = await db.course.findFirst({
     where: { id: courseId, organizationId: tenant.id },
@@ -53,7 +53,8 @@ export default async function CourseEditorPage({
             where: { archivedAt: null },
             orderBy: { position: "asc" },
             include: {
-              videoAsset: { select: { status: true, provider: true } },
+              videoAsset: { select: { provider: true } },
+              videoUploads: { select: { id: true, status: true, failure: true } },
               resources: { select: { id: true, title: true } },
             },
           },
@@ -70,6 +71,7 @@ export default async function CourseEditorPage({
 
   const categories = await db.category.findMany({ orderBy: { position: "asc" } });
   const nameChoices = await loadNameChoices(tenant.id);
+  const decision = await lastDecision({ courseId: course.id }, course.product.publishedAt);
   const price = course.product.prices[0];
 
   return (
@@ -91,12 +93,23 @@ export default async function CourseEditorPage({
             /{course.product.slug}
           </p>
         </div>
-        <PublishControls
-          tenantSlug={tenantSlug}
-          courseId={course.id}
-          status={course.product.status}
-        />
+        <div className="flex flex-wrap items-center gap-3">
+          <Link
+            href={`/courses/${tenantSlug}/${course.product.slug}`}
+            target="_blank"
+            className="text-sm font-semibold underline underline-offset-4"
+          >
+            See the page as a buyer
+          </Link>
+          <PublishControls
+            tenantSlug={tenantSlug}
+            courseId={course.id}
+            status={course.product.status}
+          />
+        </div>
       </div>
+
+      <DecisionNote decision={decision} />
 
       <Tabs defaultValue="curriculum">
         <TabsList>
@@ -109,6 +122,7 @@ export default async function CourseEditorPage({
           <CurriculumBuilder
             tenantSlug={tenantSlug}
             courseId={course.id}
+            canUploadVideo={isVideoUploadAvailable()}
             sections={course.sections.map((s) => ({
               id: s.id,
               title: s.title,
@@ -119,8 +133,12 @@ export default async function CourseEditorPage({
                 isFreePreview: l.isFreePreview,
                 releaseAfterDays: l.releaseAfterDays,
                 durationSec: l.durationSec,
-                videoStatus: l.videoAsset?.status ?? null,
-                labRef: l.labRef,
+                video: l.videoAsset
+                  ? l.videoAsset.provider === "EXTERNAL"
+                    ? "link"
+                    : "uploaded"
+                  : null,
+                upload: l.videoUploads[0] ?? null,
                 body: l.body,
                 resources: l.resources.map((r) => ({
                   id: r.id,
@@ -154,7 +172,7 @@ export default async function CourseEditorPage({
             tenantSlug={tenantSlug}
             courseId={course.id}
             canEdit={
-              hasOrgRole(membership?.role, NAMING_ROLES) || isPlatformAdmin(session.user.role)
+              roleMay(membership?.role, "names.choose") || isPlatformAdmin(session.user.role)
             }
             choices={nameChoices}
             current={course.instructors.map(({ membership: { user } }) => ({

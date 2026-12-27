@@ -30,7 +30,14 @@ export const ACTION_RATE_LIMITS = {
   "coupon-preview": { requests: 15, window: "10 m" },
   "coupon-create": { requests: 30, window: "1 h" },
   "upload-presign": { requests: 60, window: "10 m" },
+  "video-upload": { requests: 30, window: "1 h" },
+  // An open editor asks every 10 seconds while a video is being prepared.
+  "video-status": { requests: 120, window: "10 m" },
+  "video-playback": { requests: 60, window: "10 m" },
   "discussion-post": { requests: 20, window: "10 m" },
+  // One for each page opened and each hour on it.
+  "chat-connect": { requests: 60, window: "10 m" },
+  "chat-report": { requests: 10, window: "1 h" },
   // Sends mail to an address the caller typed; `COPIES_PER_ADDRESS` is the cap that holds without Redis.
   complaint: { requests: 5, window: "1 h" },
   "complaint-status": { requests: 20, window: "10 m" },

@@ -7,7 +7,7 @@ import { cache } from "react";
 import { AddToCartButton } from "@/components/catalog/add-to-cart-button";
 import { EnrolFreeButton } from "@/components/catalog/enrol-free-button";
 import { GradientThumb, Pill } from "@/components/shared";
-import { canOpenItem } from "@/lib/catalog-visibility";
+import { canOpenItem, canPreviewItem } from "@/lib/catalog-visibility";
 import { OWN_LIST_PRICE } from "@/lib/commerce/list-price";
 import { joinNames, NAMED_MEMBER, publicInstructorNames } from "@/lib/content-names";
 import { db } from "@/lib/db";
@@ -16,10 +16,13 @@ import { accessGrantingEnrollmentWhere } from "@/lib/learning/enrollment";
 import { PRIOR_PRICE_NOTE, priceDisplay, type PriceDisplay } from "@/lib/ui/price";
 import { cn } from "@/lib/utils";
 
-/** The course, or null unless this visitor may open it. Shared by the page and its metadata. */
+/**
+ * The course, or null unless this visitor may open it. Shared by the page and its metadata. One that is not published
+ * opens for its studio and for staff only, as a preview of what a buyer will see.
+ */
 const loadCourse = cache(async (tenantSlug: string, courseSlug: string) => {
   const course = await db.course.findFirst({
-    where: { organization: { slug: tenantSlug }, product: { slug: courseSlug, status: "PUBLISHED" } },
+    where: { organization: { slug: tenantSlug }, product: { slug: courseSlug } },
     include: {
       organization: { select: { slug: true, displayName: true, status: true, sellStatus: true } },
       instructors: { orderBy: { position: "asc" }, select: { membership: NAMED_MEMBER } },
@@ -47,7 +50,11 @@ const loadCourse = cache(async (tenantSlug: string, courseSlug: string) => {
   });
   if (!course) return null;
   const item = { ...course, visibility: course.product.visibility };
-  return (await canOpenItem("COURSE", item)) ? item : null;
+  const mayOpen =
+    course.product.status === "PUBLISHED"
+      ? await canOpenItem("COURSE", item)
+      : await canPreviewItem(course.organizationId);
+  return mayOpen ? item : null;
 });
 
 export async function generateMetadata({
@@ -72,6 +79,7 @@ export default async function CourseDetailPage({
   const course = await loadCourse(tenantSlug, courseSlug);
   if (!course) notFound();
 
+  const preview = course.product.status !== "PUBLISHED";
   const instructorNames = await publicInstructorNames(course);
   // The course's own price buys self-paced access; without that, only the cohorts are for sale.
   const price: PriceDisplay = course.selfPacedEnabled
@@ -82,6 +90,12 @@ export default async function CourseDetailPage({
 
   return (
     <div className="mx-auto w-full max-w-6xl px-4 py-12">
+      {preview ? (
+        <div role="note" className="mb-8 rounded-2xl border border-border bg-muted px-5 py-4 text-sm">
+          <strong>Preview.</strong> This is the page as a buyer will see it. The course is not on sale, so
+          nothing can be bought here, and only the studio and our team can open this page.
+        </div>
+      ) : null}
       <div className="grid gap-10 lg:grid-cols-[1fr_340px]">
         <div>
           <div className="flex flex-wrap items-center gap-2">
@@ -193,7 +207,8 @@ export default async function CourseDetailPage({
         </div>
 
         <aside>
-          <div className="sticky top-20 space-y-4">
+          {/* Off sale, every button in here is off. */}
+          <fieldset disabled={preview} className="sticky top-20 min-w-0 space-y-4">
             <div className="overflow-hidden rounded-2xl border border-border bg-card">
               <GradientThumb keyer={course.product.slug} className="h-24" />
               <div className="space-y-4 p-5">
@@ -293,7 +308,7 @@ export default async function CourseDetailPage({
                 </div>
               </div>
             ) : null}
-          </div>
+          </fieldset>
         </aside>
       </div>
     </div>

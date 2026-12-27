@@ -297,6 +297,15 @@ describe("links stay inside one organization", () => {
         hostId: mine.owner.id,
       },
     });
+    // Students were told that it is recorded, and somebody checked who is in the recording.
+    const unannounced = await db.videoAsset.create({ data: { organizationId: mine.tenant.id } });
+    await expect(
+      db.liveSession.update({ where: { id }, data: { recordingVideoAssetId: unannounced.id } }),
+    ).rejects.toThrow();
+    await db.liveSession.update({
+      where: { id },
+      data: { isRecorded: true, recordingCheckedAt: now(), recordingCheckedById: mine.owner.id },
+    });
     const video = (organizationId: string) => db.videoAsset.create({ data: { organizationId } });
     const set = (data: Prisma.LiveSessionUncheckedUpdateInput) => db.liveSession.update({ where: { id }, data });
     await expect(set({ recordingLessonId: foreign.lesson.id })).rejects.toSatisfy(otherOrganization);
@@ -385,6 +394,38 @@ describe("one-to-one links", () => {
       include: { projectRun: true },
     });
     expect(line.projectRun?.id).toBe(projectRun.id);
+  });
+
+  it("what an order line opens belongs to the buyer, and that never moves to someone else", async () => {
+    const { item, project, version, learner, tenant } = await boughtProject();
+    const stranger = await createUser();
+    const foreign = refused("bought by someone else");
+    const { course } = await createCourse(tenant.id);
+    const line = { source: "PURCHASE", orderItemId: item.id } as const;
+    await expect(
+      db.projectRun.create({
+        data: {
+          ...line,
+          sellerOrganizationId: tenant.id,
+          projectId: project.id,
+          projectVersionId: version.id,
+          userId: stranger.id,
+        },
+      }),
+    ).rejects.toSatisfy(foreign);
+    await expect(enrol(stranger, course.id, { grant: line })).rejects.toSatisfy(foreign);
+    const { id: enrollmentId } = await enrol(learner, course.id, { grant: line });
+
+    const fixed = refused("not allowed");
+    await expect(
+      db.projectRun.updateMany({ where: { orderItemId: item.id }, data: { userId: stranger.id } }),
+    ).rejects.toSatisfy(foreign);
+    await expect(
+      db.order.update({ where: { id: item.orderId }, data: { userId: stranger.id } }),
+    ).rejects.toSatisfy(fixed);
+    await expect(
+      db.enrollment.update({ where: { id: enrollmentId }, data: { userId: stranger.id } }),
+    ).rejects.toSatisfy(fixed);
   });
 
   it("a refund has one credit note, and invoices have none", async () => {

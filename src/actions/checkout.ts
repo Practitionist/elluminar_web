@@ -156,7 +156,7 @@ export const createCheckout = authActionClient
       };
     }
 
-    // An open order of an older project version would keep the coupon or the seat for up to 30 minutes. It is
+    // An open order of an older project version, or of something taken off sale, would keep the coupon or the seat for up to 30 minutes. It is
     // released with the new order, unless the buyer has started to pay it or the provider does not say.
     const toRelease: string[] = [];
     if (holdsSomething && !free) {
@@ -490,7 +490,7 @@ export const confirmCheckout = authActionClient
     if (result.outcome === "unknown-order") throw new ActionError("Order not found.");
     if (result.outcome === "held-for-refund") {
       throw new ActionError(
-        "Your payment arrived after this checkout had expired, and by then you had used its coupon on another order. We're returning the money; you don't need to do anything.",
+        "We couldn't complete this order: something in it was taken off sale, or the checkout had expired and you had used its coupon on another order. We're returning the money; you don't need to do anything.",
       );
     }
     if (result.outcome === "orphan") {

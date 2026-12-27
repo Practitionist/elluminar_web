@@ -126,6 +126,7 @@ model User {
   organizationsApproved Organization[]  @relation("OrganizationApprovedBy")
   mediaUploaded         MediaAsset[]    @relation("MediaUploadedBy")
   videosUploaded        VideoAsset[]    @relation("VideoUploadedBy")
+  recordingsChecked     LiveSession[]   @relation("RecordingCheckedBy")
   notifications         Notification[]
   outboxEmails          OutboxEmail[]
   complaints            Complaint[]     @relation("ComplaintFrom")
@@ -170,19 +171,30 @@ model User {
   programEnrollments     ProgramEnrollment[]
   reportExportsRequested ReportExport[]      @relation("ReportRequestedBy")
 
-  credentials       Credential[]
-  portfolioProfile  PortfolioProfile?
-  discussionThreads DiscussionThread[]
-  discussionPosts   DiscussionPost[]
-  paymentsReversed  Payment[]          @relation("PaymentReversedBy")
+  credentials        Credential[]
+  portfolioProfile   PortfolioProfile?
+  discussionThreads  DiscussionThread[]
+  discussionPosts    DiscussionPost[]
+  contentDecisions   ContentDecision[]
+  contentChanges     ContentChange[]    @relation("ContentChangedBy")
+  contentChangesSeen ContentChange[]    @relation("ContentChangeSeenBy")
+  chatMemberships    ChatMember[]
+  chatMessages       ChatMessage[]
+  chatReports        ChatReport[]       @relation("ChatReportFrom")
+  chatReportsClosed  ChatReport[]       @relation("ChatReportClosedBy")
+  chatBlocksMade     ChatBlock[]        @relation("ChatBlocksMade")
+  chatBlocks         ChatBlock[]        @relation("ChatBlocksReceived")
+  chatAccount        ChatAccount?
+  paymentsReversed   Payment[]          @relation("PaymentReversedBy")
 
   @@index([role])
   @@map("users")
 }
 
+/// The platform's own people. What someone may do in an organization is OrganizationRole. STAFF has no powers yet.
 enum PlatformRole {
   USER
-  SUPPORT
+  STAFF
   ADMIN
 }
 
@@ -302,7 +314,7 @@ model Organization {
   cohorts              Cohort[]
   quizzes              Quiz[]
   quizQuestions        QuizQuestion[]
-  assignments          Assignment[]
+  assignments          CourseAssignment[]
   enrollments          Enrollment[]
   liveSessions         LiveSession[]
   projects             Project[]
@@ -325,11 +337,14 @@ model Organization {
   reportExports        ReportExport[]
   certificateTemplates CertificateTemplate[]
   discussionThreads    DiscussionThread[]
+  chats                Chat[]
   ledgerAccounts       LedgerAccount[]
   mediaAssets          MediaAsset[]
   videoAssets          VideoAsset[]
   auditLogs            AuditLog[]
   consentRecords       ConsentRecord[]
+  contentDecisions     ContentDecision[]
+  contentChanges       ContentChange[]
 
   @@unique([isPlatform], map: "organizations_one_platform_key", where: raw("is_platform"))
   @@index([type, status])
@@ -381,18 +396,18 @@ enum SocialLinkKind {
 }
 
 model Membership {
-  id             String       @id @default(uuid(7)) @db.Uuid
-  organizationId String       @map("organization_id") @db.Uuid
-  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  userId         String       @map("user_id") @db.Uuid
-  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
-  role           MemberRole
-  status         MemberStatus @default(ACTIVE)
+  id             String           @id @default(uuid(7)) @db.Uuid
+  organizationId String           @map("organization_id") @db.Uuid
+  organization   Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  userId         String           @map("user_id") @db.Uuid
+  user           User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role           OrganizationRole
+  status         MemberStatus     @default(ACTIVE)
   /// Name and email on the day the person left, which is what the organization keeps seeing. Both or neither (SQL CHECK).
-  leftName       String?      @map("left_name")
-  leftEmail      String?      @map("left_email")
-  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt      DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+  leftName       String?          @map("left_name")
+  leftEmail      String?          @map("left_email")
+  createdAt      DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   coursesTaught   CourseInstructor[]
   projectsWritten Project[]
@@ -403,12 +418,13 @@ model Membership {
   @@map("memberships")
 }
 
-/// One role per membership. OWNER and ADMIN can teach; what each role may do is the permission matrix in src/lib/auth.
-enum MemberRole {
-  OWNER
-  ADMIN
-  INSTRUCTOR
-  MEMBER
+/// One role per membership. ORG_OWNER and ORG_ADMIN can teach; what each role may do is the table in src/lib/auth/permissions.ts.
+enum OrganizationRole {
+  ORG_OWNER
+  ORG_ADMIN
+  ORG_INSTRUCTOR
+  /// Someone the organization brings in to learn. A studio no longer invites one; older rows there stay valid.
+  ORG_STUDENT
 }
 
 enum MemberStatus {
@@ -424,7 +440,7 @@ model Invitation {
   organization       Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   /// Always lower case (SQL CHECK).
   email              String
-  role               MemberRole       @default(MEMBER)
+  role               OrganizationRole @default(ORG_STUDENT)
   tokenHash          String           @unique @map("token_hash")
   status             InvitationStatus @default(PENDING)
   expiresAt          DateTime         @map("expires_at") @db.Timestamptz(3)
@@ -565,6 +581,8 @@ model Course {
   discussionThreads DiscussionThread[]
   liveSessions      LiveSession[]
   licenseScopeItems LicenseScopeItem[]
+  decisions         ContentDecision[]
+  changes           ContentChange[]
 
   @@unique([organizationId, id, productType])
   @@unique([organizationId, id])
@@ -636,8 +654,6 @@ model Lesson {
   body             String?       @db.Text
   videoAssetId     String?       @map("video_asset_id") @db.Uuid
   videoAsset       VideoAsset?   @relation(fields: [organizationId, videoAssetId], references: [organizationId, id], onDelete: Restrict)
-  /// External lab reference for CODE_LAB lessons.
-  labRef           String?       @map("lab_ref")
   /// Set instead of deleting a lesson that has learner history; archived lessons are hidden and do not count.
   archivedAt       DateTime?     @map("archived_at") @db.Timestamptz(3)
   createdAt        DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
@@ -646,9 +662,10 @@ model Lesson {
   resources         LessonResource[]
   progress          LessonProgress[]
   quiz              Quiz?
-  assignment        Assignment?
+  assignment        CourseAssignment?
   discussionThreads DiscussionThread[]
   recordingSources  LiveSession[]      @relation("RecordingLesson")
+  videoUploads      VideoAsset[]       @relation("LessonVideoUpload")
 
   @@unique([organizationId, id])
   @@index([courseId, position])
@@ -707,9 +724,11 @@ model Cohort {
   cartItems         CartItem[]
   orderItems        OrderItem[]
   discussionThreads DiscussionThread[]
+  chat              Chat?
 
   @@unique([courseId, slug])
   @@unique([courseId, id])
+  @@unique([organizationId, id])
   @@index([courseId, status])
   @@index([organizationId, startsAt])
   @@map("cohorts")
@@ -757,7 +776,8 @@ model Enrollment {
 /// One reason a learner may open a course: a purchase, a subscription, a licence, a programme, a free enrolment or
 /// a staff decision. An enrollment grants access while any of its grants is live: not revoked, started, not expired.
 /// Ending one source revokes only its own grant. A revoked grant is final; the same source granting again adds a row.
-/// The reference that is set matches source — SQL CHECK. Only src/lib/learning/access-grants.ts writes this table.
+/// The reference that is set matches source — SQL CHECK. An order line belongs to the learner's own order — trigger.
+/// Only src/lib/learning/access-grants.ts writes this table.
 model EnrollmentGrant {
   id                  String                    @id @default(uuid(7)) @db.Uuid
   enrollmentId        String                    @map("enrollment_id") @db.Uuid
@@ -867,6 +887,14 @@ model LiveSession {
   endedAt               DateTime?          @map("ended_at") @db.Timestamptz(3)
   recordingVideoAssetId String?            @map("recording_video_asset_id") @db.Uuid
   recordingVideoAsset   VideoAsset?        @relation("LiveSessionRecording", fields: [organizationId, recordingVideoAssetId], references: [organizationId, id], onDelete: Restrict)
+  /// Students were told before the class that it is recorded. Only such a class can get a recording, and only a class of a
+  /// cohort: mentor calls, kickoffs and defenses are never recorded (SQL CHECK).
+  isRecorded            Boolean            @default(false) @map("is_recorded")
+  /// When someone of the studio confirmed that nobody who did not agree can be seen or heard. An answer after it hides
+  /// the recording until it is confirmed again.
+  recordingCheckedAt    DateTime?          @map("recording_checked_at") @db.Timestamptz(3)
+  recordingCheckedById  String?            @map("recording_checked_by_id") @db.Uuid
+  recordingCheckedBy    User?              @relation("RecordingCheckedBy", fields: [recordingCheckedById], references: [id], onDelete: Restrict)
   recordingLessonId     String?            @map("recording_lesson_id") @db.Uuid
   recordingLesson       Lesson?            @relation("RecordingLesson", fields: [organizationId, recordingLessonId], references: [organizationId, id], onDelete: Restrict)
   createdAt             DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
@@ -874,8 +902,10 @@ model LiveSession {
 
   projectReviews ProjectReview[]
   consentRecords ConsentRecord[]
+  uploads        VideoAsset[]    @relation("RecordingUpload")
 
   @@unique([projectRunId, id])
+  @@unique([organizationId, id])
   @@index([cohortId, scheduledStartAt])
   @@index([organizationId, status, scheduledStartAt])
   @@index([courseId])
@@ -893,7 +923,6 @@ enum LiveSessionPurpose {
 
 enum LiveProvider {
   EXTERNAL_LINK
-  FERMION
 }
 
 enum LiveSessionStatus {
@@ -1041,7 +1070,7 @@ model QuizAnswerSelection {
   @@map("quiz_answer_selections")
 }
 
-model Assignment {
+model CourseAssignment {
   id                String           @id @default(uuid(7)) @db.Uuid
   organizationId    String           @map("organization_id") @db.Uuid
   organization      Organization     @relation(fields: [organizationId], references: [id], onDelete: Restrict)
@@ -1063,7 +1092,7 @@ model Assignment {
   submissions AssignmentSubmission[]
 
   @@unique([organizationId, lessonId])
-  @@map("assignments")
+  @@map("course_assignments")
 }
 
 enum GradingType {
@@ -1078,10 +1107,11 @@ enum SubmissionKind {
   URL
 }
 
+/// Never graded by the student who handed it in — SQL CHECK.
 model AssignmentSubmission {
   id           String           @id @default(uuid(7)) @db.Uuid
   assignmentId String           @map("assignment_id") @db.Uuid
-  assignment   Assignment       @relation(fields: [assignmentId], references: [id], onDelete: Restrict)
+  assignment   CourseAssignment @relation(fields: [assignmentId], references: [id], onDelete: Restrict)
   userId       String           @map("user_id") @db.Uuid
   user         User             @relation(fields: [userId], references: [id], onDelete: Restrict)
   enrollmentId String           @map("enrollment_id") @db.Uuid
@@ -1170,6 +1200,8 @@ model Project {
   versions          ProjectVersion[]   @relation("ProjectVersions")
   runs              ProjectRun[]
   discussionThreads DiscussionThread[]
+  decisions         ContentDecision[]
+  changes           ContentChange[]
 
   @@unique([organizationId, id, productType])
   @@unique([organizationId, id])
@@ -1237,6 +1269,7 @@ model ProjectStep {
 }
 
 /// A learner's run of a project. mentorKickoffAt is the refund cutoff. source says which FK granted it — SQL CHECK.
+/// An order line belongs to the learner's own order — trigger.
 /// An unfinished run paid for by a licence is withdrawn when the seat or licence ends; a finished one stays.
 model ProjectRun {
   id                     String              @id @default(uuid(7)) @db.Uuid
@@ -1288,6 +1321,7 @@ model ProjectRun {
   liveSessions       LiveSession[]
   credentials        Credential[]
   discussionThreads  DiscussionThread[]
+  chat               Chat?
   ledgerTransactions LedgerTransaction[]
   poolRedemptions    PoolRedemption[]
   dayCredits         ProjectDayCredit[]
@@ -1432,8 +1466,9 @@ model StepSubmission {
   createdAt        DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt        DateTime             @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  files   SubmissionFile[]
-  reviews ProjectReview[]
+  files      SubmissionFile[]
+  reviews    ProjectReview[]
+  reviewedIn ReviewedSubmission[]
 
   @@unique([projectRunId, projectStepId, attemptNo])
   @@unique([projectRunId, id])
@@ -1463,7 +1498,7 @@ model Rubric {
 
   criteria    RubricCriterion[]
   versions    ProjectVersion[]
-  assignments Assignment[]
+  assignments CourseAssignment[]
 
   @@map("rubrics")
 }
@@ -1506,7 +1541,7 @@ model RubricLevel {
 /// The verdict of a MENTOR_FINAL or DEFENSE is one original review; an appeal is a new review that supersedes it
 /// (each review superseded at most once), so the current verdict is the one nothing supersedes. A second mark is an
 /// independent opinion on a review and is never the verdict itself. The reviewer is the mentor of the assignment, and
-/// after an accepted appeal someone else than before — trigger.
+/// after an accepted appeal someone else than before, who marks exactly the same hand-ins — trigger.
 model ProjectReview {
   id                 String              @id @default(uuid(7)) @db.Uuid
   projectRunId       String              @map("project_run_id") @db.Uuid
@@ -1541,6 +1576,7 @@ model ProjectReview {
   updatedAt          DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   rubricScores       RubricScore[]
+  reviewedWork       ReviewedSubmission[]
   ledgerTransactions LedgerTransaction[]
   appeal             VerdictAppeal?
   dayCredits         ProjectDayCredit[]
@@ -1578,6 +1614,22 @@ enum ReviewDecision {
   CHANGES_REQUESTED
   PASS
   FAIL
+}
+
+/// A hand-in that a completed review looked at: the one of a step review, or the latest of each step the final marking
+/// is about. Written before the review completes and final from then on (trigger). A marking from before this table has
+/// no row where it is not certain which hand-ins it was about.
+model ReviewedSubmission {
+  projectReviewId  String         @map("project_review_id") @db.Uuid
+  projectReview    ProjectReview  @relation(fields: [projectRunId, projectReviewId], references: [projectRunId, id], onDelete: Restrict)
+  stepSubmissionId String         @map("step_submission_id") @db.Uuid
+  stepSubmission   StepSubmission @relation(fields: [projectRunId, stepSubmissionId], references: [projectRunId, id], onDelete: Restrict)
+  /// The run of both.
+  projectRunId     String         @map("project_run_id") @db.Uuid
+
+  @@id([projectReviewId, stepSubmissionId])
+  @@index([stepSubmissionId])
+  @@map("reviewed_submissions")
 }
 
 /// A student's request to have a FAIL marked once more by a different mentor: at most one per final marking.
@@ -3153,6 +3205,148 @@ enum PostStatus {
   FLAGGED
 }
 
+/// A chat that belongs to one project run or one cohort (exactly one — SQL CHECK). The words travel through the chat
+/// provider; who may join is worked out by src/lib/chat/members.ts and applied by src/lib/chat/sync.ts (ADR 0031).
+model Chat {
+  id             String       @id @default(uuid(7)) @db.Uuid
+  /// The studio that sells the project or course, never the student's college.
+  organizationId String       @map("organization_id") @db.Uuid
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  projectRunId   String?      @map("project_run_id") @db.Uuid
+  projectRun     ProjectRun?  @relation(fields: [organizationId, projectRunId], references: [sellerOrganizationId, id], onDelete: Restrict)
+  cohortId       String?      @map("cohort_id") @db.Uuid
+  cohort         Cohort?      @relation(fields: [organizationId, cohortId], references: [organizationId, id], onDelete: Restrict)
+  /// When the provider first had the chat. Null: it has not been made there yet, and nobody can open it.
+  readyAt        DateTime?    @map("ready_at") @db.Timestamptz(3)
+  /// Read only since. Null while people can write. The retention time counts from here.
+  closedAt       DateTime?    @map("closed_at") @db.Timestamptz(3)
+  /// The last time the provider's own list was compared with ours.
+  checkedAt      DateTime?    @map("checked_at") @db.Timestamptz(3)
+  /// One run at a time changes the chat at the provider, until this moment at the latest.
+  leaseUntil     DateTime?    @map("lease_until") @db.Timestamptz(3)
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  members  ChatMember[]
+  messages ChatMessage[]
+  reports  ChatReport[]
+
+  /// One chat for each: a run or cohort belongs to one organization.
+  @@unique([organizationId, projectRunId])
+  @@unique([organizationId, cohortId])
+  @@index([closedAt])
+  @@map("chats")
+}
+
+/// Who the provider has in a chat, as we last told it, and each person's own settings. Not the rule for who may join.
+model ChatMember {
+  id         String    @id @default(uuid(7)) @db.Uuid
+  chatId     String    @map("chat_id") @db.Uuid
+  chat       Chat      @relation(fields: [chatId], references: [id], onDelete: Cascade)
+  userId     String    @map("user_id") @db.Uuid
+  user       User      @relation(fields: [userId], references: [id], onDelete: Restrict)
+  side       ChatSide
+  /// Null while the person is in the chat.
+  leftAt     DateTime? @map("left_at") @db.Timestamptz(3)
+  /// The person wants no notices or email about this chat.
+  mutedAt    DateTime? @map("muted_at") @db.Timestamptz(3)
+  /// Only ever moves forward.
+  lastReadAt DateTime? @map("last_read_at") @db.Timestamptz(3)
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@unique([chatId, userId])
+  @@index([userId])
+  @@map("chat_members")
+}
+
+enum ChatSide {
+  STUDENT
+  /// The mentor of a project, or the teaching team of a cohort.
+  TEAM
+}
+
+/// Our own copy of what was said, for reports and complaints. A deleted message keeps its text here. Holds personal
+/// data: it goes with the chat, a fixed time after the chat closed (CHAT_RETENTION_DAYS in src/lib/chat/sync.ts).
+model ChatMessage {
+  id           String    @id @default(uuid(7)) @db.Uuid
+  chatId       String    @map("chat_id") @db.Uuid
+  chat         Chat      @relation(fields: [chatId], references: [id], onDelete: Cascade)
+  /// The provider's id of the message. Makes storing it twice harmless.
+  providerRef  String    @unique @map("provider_ref")
+  authorId     String    @map("author_id") @db.Uuid
+  author       User      @relation(fields: [authorId], references: [id], onDelete: Restrict)
+  body         String    @db.Text
+  /// Marked as an announcement by its author. It counts as one only from the TEAM side of a cohort.
+  announcement Boolean   @default(false)
+  sentAt       DateTime  @map("sent_at") @db.Timestamptz(3)
+  deletedAt    DateTime? @map("deleted_at") @db.Timestamptz(3)
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([chatId, sentAt])
+  @@index([authorId])
+  @@map("chat_messages")
+}
+
+/// Someone in a chat asked staff to look at it. While one is open, staff may read the chat, each time recorded.
+model ChatReport {
+  id         String           @id @default(uuid(7)) @db.Uuid
+  chatId     String           @map("chat_id") @db.Uuid
+  chat       Chat             @relation(fields: [chatId], references: [id], onDelete: Restrict)
+  reporterId String           @map("reporter_id") @db.Uuid
+  reporter   User             @relation("ChatReportFrom", fields: [reporterId], references: [id], onDelete: Restrict)
+  /// The provider's id of the message it is about, as sent by the browser. Null: the whole chat.
+  messageRef String?          @map("message_ref")
+  reason     ChatReportReason
+  details    String?          @db.Text
+  closedAt   DateTime?        @map("closed_at") @db.Timestamptz(3)
+  closedById String?          @map("closed_by_id") @db.Uuid
+  closedBy   User?            @relation("ChatReportClosedBy", fields: [closedById], references: [id], onDelete: Restrict)
+  createdAt  DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([chatId])
+  @@index([closedAt, createdAt])
+  @@index([reporterId])
+  @@index([closedById])
+  @@map("chat_reports")
+}
+
+enum ChatReportReason {
+  HARASSMENT
+  /// Asks to move the talk, or a payment, away from the platform.
+  OFF_PLATFORM
+  SPAM
+  OTHER
+}
+
+/// The first person sees no messages from the second and gets no notices about them. The second is not told.
+model ChatBlock {
+  blockerId String   @map("blocker_id") @db.Uuid
+  blocker   User     @relation("ChatBlocksMade", fields: [blockerId], references: [id], onDelete: Cascade)
+  blockedId String   @map("blocked_id") @db.Uuid
+  blocked   User     @relation("ChatBlocksReceived", fields: [blockedId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@id([blockerId, blockedId])
+  @@index([blockedId])
+  @@map("chat_blocks")
+}
+
+/// A person who has an account at the chat provider.
+model ChatAccount {
+  userId          String    @id @map("user_id") @db.Uuid
+  user            User      @relation(fields: [userId], references: [id], onDelete: Restrict)
+  /// The last time the person opened a chat. Counted per month against the provider's limit.
+  lastConnectedAt DateTime? @map("last_connected_at") @db.Timestamptz(3)
+  /// When the account and its messages were deleted at the provider, after the person was erased here.
+  deletedAt       DateTime? @map("deleted_at") @db.Timestamptz(3)
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@index([lastConnectedAt])
+  @@map("chat_accounts")
+}
+
 //////////////////////////////////////////////////////////////// PLATFORM ////////////////////////////////////////////////////////////////
 
 /// An uploaded file. Supabase files have bucket and path; external files have url — SQL CHECK.
@@ -3208,19 +3402,33 @@ enum MediaStatus {
 
 /// Hosted or linked video. EXTERNAL videos play from playbackUrl.
 model VideoAsset {
-  id               String        @id @default(uuid(7)) @db.Uuid
-  organizationId   String        @map("organization_id") @db.Uuid
-  organization     Organization  @relation(fields: [organizationId], references: [id], onDelete: Restrict)
-  provider         VideoProvider @default(EXTERNAL)
-  providerVideoRef String?       @map("provider_video_ref")
-  playbackUrl      String?       @map("playback_url")
-  title            String?
-  durationSec      Int?          @map("duration_sec")
-  status           VideoStatus   @default(UPLOAD_PENDING)
-  uploadedById     String?       @map("uploaded_by_id") @db.Uuid
-  uploadedBy       User?         @relation("VideoUploadedBy", fields: [uploadedById], references: [id], onDelete: Restrict)
-  createdAt        DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt        DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
+  id                  String        @id @default(uuid(7)) @db.Uuid
+  organizationId      String        @map("organization_id") @db.Uuid
+  organization        Organization  @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  provider            VideoProvider @default(EXTERNAL)
+  providerVideoRef    String?       @map("provider_video_ref")
+  playbackUrl         String?       @map("playback_url")
+  title               String?
+  /// The real length, once the host has measured it.
+  durationSec         Int?          @map("duration_sec")
+  /// The longest an uploaded video may be. It counts towards the studio's limit until the real length is known.
+  reservedSec         Int?          @map("reserved_sec")
+  sizeBytes           BigInt?       @map("size_bytes")
+  status              VideoStatus   @default(UPLOAD_PENDING)
+  /// Why an upload FAILED.
+  failure             VideoFailure?
+  /// Where an upload goes once the host says it is ready; until then the lesson or class keeps what it has. At most one
+  /// of the two (SQL CHECK), and one upload at a time for each.
+  targetLessonId      String?       @unique @map("target_lesson_id") @db.Uuid
+  targetLesson        Lesson?       @relation("LessonVideoUpload", fields: [organizationId, targetLessonId], references: [organizationId, id], onDelete: Restrict)
+  targetLiveSessionId String?       @unique @map("target_live_session_id") @db.Uuid
+  targetLiveSession   LiveSession?  @relation("RecordingUpload", fields: [organizationId, targetLiveSessionId], references: [organizationId, id], onDelete: Restrict)
+  /// Nothing uses it any more: it is being deleted at the host, and the row goes when that has worked.
+  removeRequestedAt   DateTime?     @map("remove_requested_at") @db.Timestamptz(3)
+  uploadedById        String?       @map("uploaded_by_id") @db.Uuid
+  uploadedBy          User?         @relation("VideoUploadedBy", fields: [uploadedById], references: [id], onDelete: Restrict)
+  createdAt           DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt           DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   lessons        Lesson[]
   liveRecordings LiveSession[] @relation("LiveSessionRecording")
@@ -3233,7 +3441,16 @@ model VideoAsset {
 
 enum VideoProvider {
   EXTERNAL
-  FERMION
+  CLOUDFLARE_STREAM
+}
+
+enum VideoFailure {
+  NOT_A_VIDEO
+  TOO_LONG
+  DAMAGED
+  /// The host no longer has it.
+  MISSING
+  UNKNOWN
 }
 
 enum VideoStatus {
@@ -3268,7 +3485,9 @@ model WebhookEvent {
 
 enum WebhookProvider {
   RAZORPAY
-  FERMION
+  /// Chat. Its body is emptied once handled: the messages have their own table and retention time.
+  STREAM
+  CLOUDFLARE_STREAM
 }
 
 enum WebhookStatus {
@@ -3361,8 +3580,80 @@ enum NotificationCategory {
   LIVE
   DISCUSSION
   COMPLAINT
-  /// A person is named on a course or project.
+  /// A person is named on a course or project, or staff took one off sale or sent it back.
   CONTENT
+}
+
+/// Why staff sent a course or project back or took it off sale (one of the two, SQL CHECK). The studio reads the reason. Written
+/// by src/lib/moderation.ts.
+model ContentDecision {
+  id             String              @id @default(uuid(7)) @db.Uuid
+  organizationId String              @map("organization_id") @db.Uuid
+  organization   Organization        @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  courseId       String?             @map("course_id") @db.Uuid
+  course         Course?             @relation(fields: [organizationId, courseId], references: [organizationId, id], onDelete: Restrict)
+  projectId      String?             @map("project_id") @db.Uuid
+  project        Project?            @relation(fields: [organizationId, projectId], references: [organizationId, id], onDelete: Restrict)
+  kind           ContentDecisionKind
+  reason         String              @db.Text
+  decidedById    String              @map("decided_by_id") @db.Uuid
+  decidedBy      User                @relation(fields: [decidedById], references: [id], onDelete: Restrict)
+  createdAt      DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([courseId, createdAt])
+  @@index([projectId, createdAt])
+  @@index([organizationId])
+  @@index([decidedById])
+  @@map("content_decisions")
+}
+
+enum ContentDecisionKind {
+  SENT_BACK
+  TAKEN_DOWN
+}
+
+/// What went online without an approval, for staff to look at: one open row per course, project or organization until staff
+/// mark it as seen. No copy of the content. Without a course and a project it is the organization itself.
+/// A course that waits for approval has one too, so staff never approve a lesson they did not see.
+model ContentChange {
+  id              String              @id @default(uuid(7)) @db.Uuid
+  organizationId  String              @map("organization_id") @db.Uuid
+  organization    Organization        @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  courseId        String?             @map("course_id") @db.Uuid
+  course          Course?             @relation(fields: [organizationId, courseId], references: [organizationId, id], onDelete: Cascade)
+  projectId       String?             @map("project_id") @db.Uuid
+  project         Project?            @relation(fields: [organizationId, projectId], references: [organizationId, id], onDelete: Cascade)
+  kinds           ContentChangeKind[]
+  firstChangedAt  DateTime            @map("first_changed_at") @db.Timestamptz(3)
+  /// Always later than before, so "seen" counts only for what staff had in front of them.
+  lastChangedAt   DateTime            @map("last_changed_at") @db.Timestamptz(3)
+  lastChangedById String              @map("last_changed_by_id") @db.Uuid
+  lastChangedBy   User                @relation("ContentChangedBy", fields: [lastChangedById], references: [id], onDelete: Restrict)
+  seenAt          DateTime?           @map("seen_at") @db.Timestamptz(3)
+  seenById        String?             @map("seen_by_id") @db.Uuid
+  seenBy          User?               @relation("ContentChangeSeenBy", fields: [seenById], references: [id], onDelete: Restrict)
+
+  @@unique([courseId], map: "content_changes_one_open_per_course_key", where: raw("seen_at IS NULL"))
+  @@unique([projectId], map: "content_changes_one_open_per_project_key", where: raw("seen_at IS NULL"))
+  @@unique([organizationId], map: "content_changes_one_open_per_organization_key", where: raw("course_id IS NULL AND project_id IS NULL AND seen_at IS NULL"))
+  @@index([organizationId])
+  @@index([courseId])
+  @@index([projectId])
+  @@index([lastChangedById])
+  @@index([seenById])
+  @@map("content_changes")
+}
+
+enum ContentChangeKind {
+  TITLE
+  /// The other words on its page: subtitle, summary, description, lists.
+  PAGE_TEXT
+  /// The instructors or the author.
+  NAMES
+  LESSONS
+  ORGANIZATION_NAME
+  /// The partner printed on the certificates of an organization's programmes.
+  PARTNER_NAME
 }
 
 /// A complaint from anyone, with or without an account, and what became of it. Holds personal data: the daily job
@@ -3456,6 +3747,7 @@ model AuditLog {
 
 enum ActorKind {
   USER
+  /// Platform staff acting as staff, whichever PlatformRole they have. An organization's own admin is USER.
   ADMIN
   SYSTEM
   AI
@@ -3605,6 +3897,9 @@ model PlatformSettings {
   trialMaxDays          Int       @default(60) @map("trial_max_days")
   /// Yearly turnover at which GST registration becomes due. The default is the public legal figure, Rs 20 lakh.
   gstTurnoverLimitMinor BigInt    @default(200000000) @map("gst_turnover_limit_minor")
+  /// Minutes of uploaded video one studio may keep, and minutes watched in a month before which staff are warned.
+  videoStudioMinutes    Int       @default(3000) @map("video_studio_minutes")
+  videoMonthlyMinutes   Int       @default(20000) @map("video_monthly_minutes")
   updatedAt             DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   @@map("platform_settings")

@@ -31,7 +31,7 @@ import {
 import { freeCallLeft, kickoffMoveBlocker, refundHeldKickoff } from "@/lib/learning/kickoff";
 import { kickoffState } from "@/lib/learning/kickoff-call";
 import { ACTIVE_ASSIGNMENT_WHERE, mentorBlocker } from "@/lib/learning/mentor-assignments";
-import { formatScore } from "@/lib/learning/marking";
+import { formatScore, reviewedWorkText } from "@/lib/learning/marking";
 import {
   DAY_MS,
   isBeforeCall,
@@ -40,7 +40,12 @@ import {
   vacancyIsOverdue,
   vacantSince,
 } from "@/lib/learning/project-runs";
-import { reviewPlan, runReviewSelect, stepsOutOfReviews } from "@/lib/learning/review-rounds";
+import {
+  reviewedWorkSelect,
+  reviewPlan,
+  runReviewSelect,
+  stepsOutOfReviews,
+} from "@/lib/learning/review-rounds";
 import { currentVerdictWhere } from "@/lib/learning/verdict";
 import { KICKOFF_OUTCOMES } from "@/lib/validation/mentor";
 
@@ -168,6 +173,7 @@ export default async function AdminProjectsPage({
             overallScoreBps: true,
             summary: true,
             reviewerId: true,
+            reviewedWork: { select: reviewedWorkSelect },
             projectRunId: true,
             reviewer: { select: { name: true } },
             projectRun: {
@@ -287,6 +293,11 @@ export default async function AdminProjectsPage({
                     {review.overallScoreBps != null ? `, ${formatScore(review.overallScoreBps)}` : ""}
                   </p>
                   <p className="text-muted-foreground whitespace-pre-line">{review.summary}</p>
+                  {review.reviewedWork.length > 0 ? (
+                    <p className="text-muted-foreground mt-1 text-xs">
+                      {reviewedWorkText(review.reviewedWork)}
+                    </p>
+                  ) : null}
                 </div>
                 {/* The same rule `decideAppeal` applies. */}
                 {review.projectRun.userId === staff.id ? (

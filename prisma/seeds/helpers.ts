@@ -5,8 +5,8 @@ import type {
   BillingInterval,
   LedgerAccountKind,
   LedgerOwnerKind,
-  MemberRole,
   MentorLevel,
+  OrganizationRole,
   OrgStatus,
   OrgType,
   PlatformRole,
@@ -77,7 +77,7 @@ export async function ensureMember(
   db: PrismaClient,
   organizationId: string,
   userId: string,
-  role: MemberRole,
+  role: OrganizationRole,
 ) {
   return db.membership.upsert({
     where: { organizationId_userId: { organizationId, userId } },

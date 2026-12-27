@@ -623,6 +623,10 @@ So a late payment whose buyer has already used the coupon as often as they may g
 (`holdForRefund`): the learner is told, staff are alerted, and a refund of the whole payment waits on the
 admin refunds page. It can be approved but not rejected, and reverses no sale, because there was none.
 
+The same happens to a payment for an order in which staff took something off sale before the money arrived
+(`offSaleItemWhere` in `src/lib/commerce/reservations.ts`), because an order at the provider cannot be cancelled. The
+whole order is returned, also what was still for sale in it. An order that was paid before the take-down keeps what it bought.
+
 **Payouts, credit pools and licences.** `recordPayout` (`src/actions/ops.ts`) pays only an
 EARNINGS_PAYABLE account of an organisation or mentor. It locks the account row, sums its
 entries, refuses an amount above what can be paid now, then creates the `Payout` (PAID, MANUAL) and posts the
@@ -646,6 +650,14 @@ owes nothing, and an amount above what is left to pay, need staff to confirm tha
 When a payment is near its date or late, staff are told by the daily job; nothing stops by itself. Seats enrol into a programme cohort only when they sit on an active PROGRAM licence
 for that programme, and within the cohort's capacity, counted under its row lock (`bulkEnrollSeats`). The
 programme's items cannot change from the moment staff confirm the licence's value.
+
+**Whose items a contract includes.** For now only the platform's own and the buyer's own. A contract is paid as one sum and
+booked as the platform's revenue, so an outside studio would earn nothing from it; the rule for its share is issue #127.
+`src/lib/enterprise/contract-items.ts` holds the one switch. It refuses such an item when it is added to a programme, when
+a contract or free trial is made, when staff confirm its value and when it becomes active, also by a payment, which is
+then not booked. A contract from before the rule opens nothing new of an outside studio, and one for the whole catalogue
+opens only what it may include. A free trial follows the same rule: it would give a studio's work away unpaid and
+unasked, and the contract after it could not go on with it. A credit pool pays the seller for each item, so it takes any.
 
 **What one seat pays for.** One enrolment in the programme. A seat already in another cohort is refused;
 `moveSeatToGroup` moves the enrolment, and its project runs and progress go with it. A licence of N seats

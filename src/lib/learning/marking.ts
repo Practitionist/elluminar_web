@@ -52,3 +52,15 @@ export function levelReached<L extends { scoreBps: number }>(
 }
 
 export const formatScore = (scoreBps: number) => `${Math.round(scoreBps / 100)}%`;
+
+/** Which hand-ins a finished review was about, in one line, or null when none are on record. */
+export function reviewedWorkText(
+  work: Array<{ stepSubmission: { attemptNo: number; projectStep: { title: string; position: number } } }>,
+): string | null {
+  if (work.length === 0) return null;
+  const handIns = work
+    .map((w) => w.stepSubmission)
+    .sort((a, b) => a.projectStep.position - b.projectStep.position)
+    .map((s) => `${s.projectStep.title} (attempt ${s.attemptNo})`);
+  return `Work reviewed: ${handIns.join(", ")}.`;
+}

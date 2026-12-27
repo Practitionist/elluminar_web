@@ -8,6 +8,7 @@ import { LISTED_WHERE } from "@/lib/catalog-visibility";
 import { OWN_LIST_PRICE } from "@/lib/commerce/list-price";
 import { isProjectComingSoon } from "@/lib/commerce/project-availability";
 import { db } from "@/lib/db";
+import { canBeInContract, contractItemWhere } from "@/lib/enterprise/contract-items";
 import { takeUpWaitingSeats } from "@/lib/enterprise/roster";
 import { licenseFundsMinor, poolBalanceMinor } from "@/lib/enterprise/credit-math";
 import { formatMoney } from "@/lib/money";
@@ -67,7 +68,7 @@ export default async function LearnOrgPage() {
   }
 
   // Catalog data for redemption listings.
-  const [courses, projects] = await Promise.all([
+  const [courses, projects, contractCourses] = await Promise.all([
     db.course.findMany({
       where: { product: LISTED_WHERE },
       include: { product: { select: { title: true, prices: { where: OWN_LIST_PRICE } } } },
@@ -84,6 +85,13 @@ export default async function LearnOrgPage() {
       orderBy: { runs: { _count: "desc" } },
       take: 50,
     }),
+    // Asked for apart, so that the ones a contract may include are not lost among the most popular ones of all.
+    db.course.findMany({
+      where: { ...LISTED_WHERE, AND: [{ OR: orgs.map((o) => contractItemWhere(o.id)) }] },
+      select: { id: true, product: { select: { title: true } }, organizationId: true, organization: { select: { isPlatform: true } } },
+      orderBy: { enrollments: { _count: "desc" } },
+      take: 100,
+    }),
   ]);
 
   return (
@@ -98,9 +106,9 @@ export default async function LearnOrgPage() {
             const hasSeat = license.seatsAssigned.length > 0;
             // An explicit scope list with scopeAll unset covers only the listed courses.
             const scopedIds = new Set(license.scopeItems.map((i) => i.courseId));
-            const covered = license.scopeAll
-              ? courses
-              : courses.filter((c) => scopedIds.has(c.id));
+            const covered = contractCourses.filter(
+              (c) => canBeInContract(c, tenant.id) && (license.scopeAll || scopedIds.has(c.id)),
+            );
             return (
               <section key={license.id} className="space-y-3">
                 <div className="flex flex-wrap items-center gap-2">

@@ -19,13 +19,19 @@ import { includedReviewsText, versionChanges } from "@/lib/learning/project-cont
 import { VERSION_CONTENT } from "@/lib/learning/project-versions";
 import { formatMoney } from "@/lib/money";
 
-import { CourseReviewButtons } from "./course-review-buttons";
+import { ChangesList } from "./changes-list";
+import { OnSaleSearch } from "./on-sale-search";
 import { ProjectReviewButtons } from "./project-review-buttons";
 
 export const metadata = { title: "Catalog moderation" };
 
-export default async function ModerationPage() {
+export default async function ModerationPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ q?: string | string[] }>;
+}) {
   await requirePlatformAdmin();
+  const { q } = await searchParams;
   const [courses, versions] = await Promise.all([
     db.course.findMany({
       where: { product: { status: "IN_REVIEW" } },
@@ -125,7 +131,12 @@ export default async function ModerationPage() {
                         : "—"}
                     </TableCell>
                     <TableCell className="text-right">
-                      <CourseReviewButtons courseId={c.id} />
+                      <Link
+                        href={`/admin/moderation/courses/${c.id}`}
+                        className="font-semibold underline underline-offset-4"
+                      >
+                        Read it and decide
+                      </Link>
                     </TableCell>
                   </TableRow>
                 ))}
@@ -251,6 +262,9 @@ export default async function ModerationPage() {
           </div>
         )}
       </section>
+
+      <ChangesList />
+      <OnSaleSearch q={typeof q === "string" ? q : ""} />
     </div>
   );
 }
