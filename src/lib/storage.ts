@@ -62,6 +62,7 @@ export async function createMediaUpload(input: {
   const path = `${input.organizationId ?? "user"}/${id}/${objectNameFor(input.filename)}`;
   const { data, error } = await storageClient()
     .storage.from(input.bucket)
+    // The API takes no type and no size here: the bucket's own limits hold for what arrives, `completeMediaUpload` for the rest.
     .createSignedUploadUrl(path);
   if (error) {
     Sentry.captureException(error, { tags: { vendor: "supabase-storage" } });

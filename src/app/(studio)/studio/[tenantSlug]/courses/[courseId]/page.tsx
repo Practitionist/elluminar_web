@@ -9,6 +9,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { roleMay } from "@/lib/auth/permissions";
 import { isPlatformAdmin } from "@/lib/auth/roles";
 import { requireStudioTenant } from "@/lib/auth/session";
+import { canSell } from "@/lib/auth/tenant-access";
 import { OWN_LIST_PRICE } from "@/lib/commerce/list-price";
 import { loadNameChoices } from "@/lib/content-names";
 import { db } from "@/lib/db";
@@ -170,7 +171,7 @@ export default async function CourseEditorPage({
             itemId={course.id}
             slug={course.product.slug}
             picture={pictureOf(course.product)}
-            canUpload={isStorageConfigured()}
+            canUpload={!isStorageConfigured() ? "off" : canSell(tenant) ? "yes" : "not-approved"}
           />
           <CourseSettingsForm
             tenantSlug={tenantSlug}
