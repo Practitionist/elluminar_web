@@ -485,17 +485,16 @@ describe("a class or call that changes in the next hours", () => {
   it("keeps the quiet hours when the morning is early enough", async () => {
     const { student, ref } = await classIn(48 * HOUR);
     await setQuietHours(student.id, { from: 1_320, until: 480 });
-    vi.useFakeTimers({ toFake: ["Date"], now: at(1, 23) });
-    await db.liveSession.update({
-      where: { id: ref.liveSessionId },
-      data: { scheduledStartAt: at(2, 16), scheduledEndAt: at(2, 17) },
-    });
+    // Before the clock moves, because `at` counts from today.
+    const [night, morning, scheduledStartAt, scheduledEndAt] = [at(1, 23), at(2, 8), at(2, 16), at(2, 17)];
+    await db.liveSession.update({ where: { id: ref.liveSessionId }, data: { scheduledStartAt, scheduledEndAt } });
+    vi.useFakeTimers({ toFake: ["Date"], now: night });
     await cancelLiveSession(ref);
     await vi.waitFor(async () =>
       expect(await db.outboxEmail.count({ where: { nextAttemptAt: { gt: new Date() } } })).toBe(1),
     );
     expect(mail).not.toHaveBeenCalled();
-    vi.setSystemTime(at(2, 8));
+    vi.setSystemTime(morning);
     await sweepReminders();
     expect(mailsTo(student)).toHaveLength(1);
   });

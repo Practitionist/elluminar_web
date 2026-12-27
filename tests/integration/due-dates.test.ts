@@ -22,7 +22,7 @@ import { istDay, istDayStart } from "@/lib/ist";
 import { remindAboutDueDates } from "@/lib/learning/due-date-reminders";
 import { countDays, daysGivenBack, loadOwedReviews, reviewDueAt } from "@/lib/learning/due-dates";
 import { sweepReminders } from "@/lib/reminders";
-import { tellStaffWhatWaits } from "@/lib/staff-work";
+import { loadStaffWork, tellStaffWhatWaits } from "@/lib/staff-work";
 
 import {
   boughtProject,
@@ -551,7 +551,7 @@ describe("a refund request that ends with the project going on", () => {
     });
     expect((await extend(ctx))?.serverError).toContain("refund open");
     expect(await loadOwedReviews(new Date(), { mentorUserId: ctx.mentor.id })).toEqual([]);
-    expect(await remindAboutDueDates()).toMatchObject({ reviewsLate: 0 });
+    expect((await loadStaffWork()).filter((w) => w.count > 0).map((w) => w.key)).toEqual(["failed-refunds"]);
     actAs(ctx.admin);
     const closed = await settleFailedRefund({ refundId, step: "CLOSE" });
     expect(closed?.serverError).toBeUndefined();
@@ -713,12 +713,16 @@ describe("reminders", () => {
     const student = await running({ dueAt: on(1) });
     const late = await running({ dueAt: on(20) });
     await waitingFor(late, 8);
-    await Promise.all([remindAboutDueDates(morning()), remindAboutDueDates(morning())]);
+    const jobs = () => Promise.all([remindAboutDueDates(morning()), tellStaffWhatWaits(morning())]);
+    await Promise.all([jobs(), jobs()]);
     const all = () => db.notification.count({ where: { dedupeKey: { not: null } } });
     // The student, and one summary for each of the two admins.
     expect(await all()).toBe(3);
+    for (const { admin } of [student, late]) {
+      expect(await db.notification.count({ where: { userId: admin.id, title: { startsWith: "Waiting for our team" } } })).toBe(1);
+    }
     await db.notification.updateMany({ data: { title: "Older words", body: "Older words" } });
-    expect((await remindAboutDueDates(morning())).dueDateNotices).toBe(0);
+    expect((await jobs())[0].dueDateNotices).toBe(0);
     expect(await all()).toBe(3);
     // A date that moved is news.
     await db.projectRun.update({ where: { id: student.id }, data: { dueAt: on(5) } });

@@ -253,7 +253,7 @@ describe("staff decide about each side", () => {
     const rows = tableRows(await renderPage(AdminTenantsPage()));
     // Waiting comes first, also when it applied last.
     expect(rows.map((cells) => cells.slice(3))).toEqual([
-      ["pending Approve Suspend", "No"],
+      ["pending Approve Refuse", "No"],
       ["No", "approved Suspend"],
     ]);
     expect(rows[0]![0]).toContain(studio.displayName);
