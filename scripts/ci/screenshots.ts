@@ -237,12 +237,15 @@ async function prepareInterests() {
 
 const REFUSED = REVIEWER(3);
 
-/** A refund that staff refused, one that waits for them, and a studio that was refused. All invented. */
+const REFUNDED_BY_US = REVIEWER(4);
+
+/** A refund that staff refused, one that waits for them, one that they started, and a studio that was refused. All invented. */
 async function prepareAnswers() {
   const course = await one("refunded course", PUBLIC_COURSE);
   if (!course) return;
   const PAID = 100_000; // Invented.
-  for (const [email, refused] of [[REFUSED, true], [REVIEWER(5), false]] as const) {
+  for (const [email, refused] of [[REFUSED, true], [REVIEWER(5), false], [REFUNDED_BY_US, false]] as const) {
+    const byUs = email === REFUNDED_BY_US;
     const [orderId, itemId, paymentId] = [randomUUID(), randomUUID(), randomUUID()];
     await db.query(
       `insert into orders (id, user_id, status, subtotal_minor, total_minor, billing_name, billing_email, created_at, paid_at, updated_at)
@@ -264,11 +267,13 @@ async function prepareAnswers() {
     await db.query(
       `insert into refunds (id, payment_id, order_item_id, amount_minor, reason, note, status, refusal_reason, requested_by_id,
          decided_by_id, decided_at, created_at, updated_at)
-       select $1, $2, $3, $4, 'WITHIN_WINDOW', 'I have no time for it.', $5::"RefundStatus", $6, b.id,
+       select $1, $2, $3, $4, $9::"RefundReason", $10, $5::"RefundStatus", $6, case when $9 = 'GOODWILL' then s.id else b.id end,
          case when $6::text is not null then s.id end, case when $6::text is not null then now() end, now() - interval '2 days', now()
        from users b, users s where b.email = $7 and s.email = $8`,
       [randomUUID(), paymentId, itemId, PAID, refused ? "REJECTED" : "REQUESTED",
-        refused ? "You had finished more than 30% of the course when you asked, and the refund rules end there." : null, email, ADMIN],
+        refused ? "You had finished more than 30% of the course when you asked, and the refund rules end there." : null, email, ADMIN,
+        byUs ? "GOODWILL" : "WITHIN_WINDOW",
+        byUs ? "The videos of this course did not play for you for a week, and you told us so. An invented example." : "I have no time for it."],
     );
   }
   const studioId = randomUUID();
@@ -291,8 +296,8 @@ async function prepareAnswers() {
 }
 
 /**
- * Cohorts of the academy's course in every state, and a buyer with a seat in one that was moved, one that was cancelled and
- * one that has started. All invented.
+ * Cohorts of the academy's course in every state, and a buyer with a seat in one that was moved, two that were cancelled, of
+ * which they had finished one, and one that has started. All invented.
  */
 const SEAT_BUYER = "seat-buyer@demo.test";
 async function prepareCohortEnds() {
@@ -310,6 +315,7 @@ async function prepareCohortEnds() {
       ["Invented cohort, joining closed", 12, -1, null, false],
       ["Invented cancelled cohort", 25, 24, "Invented reason. The instructor is ill for some weeks, and nobody can take the classes.", true],
       ["Invented running cohort", -3, -4, null, true],
+      ["Invented cancelled cohort, finished", -20, -21, "Invented reason. The last classes can't be held.", true],
     ] as const
   ).entries()) {
     const [cohortId, priceId, orderId, itemId, enrollmentId] = Array.from({ length: 5 }, () => randomUUID());
@@ -345,6 +351,14 @@ async function prepareCohortEnds() {
       `insert into enrollment_grants (id, enrollment_id, source, order_item_id, updated_at) values ($1, $2, 'PURCHASE', $3, now())`,
       [randomUUID(), enrollmentId, itemId],
     );
+    if (i === 4) {
+      await db.query(`update enrollments set progress_bps = 10000, completed_at = now() - interval '1 day' where id = $1`, [enrollmentId]);
+      await db.query(
+        `insert into credentials (id, verification_code, user_id, kind, course_id, enrollment_id, holder_name, title, issuer_name, updated_at)
+         values ($1, 'DEMA-CHRT-FAKE', $2, 'COURSE', $3, $4, 'Asha Example', 'Example course', 'Demo Academy', now())`,
+        [randomUUID(), buyerId, course.id, enrollmentId],
+      );
+    }
     if (i === 0) {
       await db.query(
         `insert into cohort_moves (id, organization_id, cohort_id, from_starts_at, to_starts_at)
@@ -1041,6 +1055,7 @@ async function buildTargets() {
   learn("orders", "/learn/orders");
   learn("orders-refund-refused", "/learn/orders", REFUSED, true);
   learn("orders-cohort-ends", "/learn/orders", SEAT_BUYER, true);
+  learn("orders-refund-by-us", "/learn/orders", REFUNDED_BY_US, true);
   learn("notifications", "/learn/notifications");
   learn("community", "/learn/community");
   learn("org", "/learn/org", "arjun@acme.test");
@@ -1426,6 +1441,7 @@ async function buildTargets() {
     });
   }
   add({ area: "admin", name: "person", route: "/admin/accounts", path: `/admin/accounts?q=${encodeURIComponent(LOOKED_UP)}`, email: ADMIN, mobile: true });
+  add({ area: "admin", name: "person-with-orders", route: "/admin/accounts", path: `/admin/accounts?q=${encodeURIComponent(SEAT_BUYER)}`, email: ADMIN, mobile: true });
   add({ area: "admin", name: "mentors-refused", route: "/admin/mentors", path: "/admin/mentors?state=refused", email: ADMIN, mobile: true });
   add({ area: "mentor", name: "paused", route: "/mentor", path: "/mentor", email: PAUSED_MENTOR });
   add({ area: "mentor", name: "refused", route: "/mentor", path: "/mentor", email: REFUSED_MENTOR });
@@ -1777,7 +1793,7 @@ const EMAILS: Array<[string, EmailContent]> = [
   [
     "cohort-moved",
     {
-      text: `The start of “Example course, May cohort” was moved.\n\nIt now starts on 12 May 2027, not on 3 May 2027. The times of the classes are under Live classes; you are told when one of them changes.\n\nIf the new date doesn't suit you, you can ask for a full refund on your Orders page until the cohort starts, as long as you have completed no more than 30% of the lessons.\n\nYour orders: ${link("/learn/orders")}`,
+      text: `The start of “Example course, May cohort” was moved.\n\nThe start is now 12 May 2027, not 3 May 2027. The times of the classes are under Live classes; you are told when one of them changes.\n\nIf the new date doesn't suit you, you can ask for a full refund on your Orders page until 11 May 2027, 11:59 pm IST, as long as you have completed no more than 30% of the lessons.\n\nYour orders: ${link("/learn/orders")}`,
       why: "You got this email because you have a seat in this cohort.",
       action: { label: "Open your dashboard", url: link("/learn/orders") },
     },
@@ -1785,9 +1801,25 @@ const EMAILS: Array<[string, EmailContent]> = [
   [
     "cohort-cancelled",
     {
-      text: `“Example course, May cohort” was cancelled.\n\nThis cohort won't take place, and its planned classes are called off.\n\nThe reason: Invented reason. The instructor is ill for some weeks.\n\nYou get back everything you paid for your seat. You don't have to ask: the refund is prepared, and a person on our team confirms it. Your access to the lessons ends when the refund is sent.\n\nYour orders: ${link("/learn/orders")}`,
+      text: `“Example course, May cohort” was cancelled.\n\nThis cohort won't take place, and its planned classes are called off.\n\nThe reason: Invented reason. The instructor is ill for some weeks.\n\nYou get back everything you paid for your seat. You don't have to ask: the refund is prepared, and a person on our team confirms it. Your access to the lessons ends when the refund is sent. If you finish the course before that, we send nothing by itself, because a refund also ends your certificate. You can then choose.\n\nYour orders: ${link("/learn/orders")}`,
       why: "You got this email because you had a seat in this cohort.",
       action: { label: "Open your dashboard", url: link("/learn/orders") },
+    },
+  ],
+  [
+    "cohort-cancelled-finished",
+    {
+      text: `“Example course, May cohort” was cancelled.\n\nThis cohort won't take place, and its planned classes are called off.\n\nThe reason: Invented reason. The last classes can't be held.\n\nYou have finished the course, so you keep it and your certificate and don't have to do anything. If you would rather have your money back, ask for a refund on your Orders page: you get back everything you paid. Your access and your certificate then end, and the public page of the certificate says that the purchase was refunded.\n\nYour orders: ${link("/learn/orders")}`,
+      why: "You got this email because you had a seat in this cohort.",
+      action: { label: "Open your dashboard", url: link("/learn/orders") },
+    },
+  ],
+  [
+    "refund-by-us",
+    {
+      text: `Your refund of ₹1,000.00 for “Example course” is on its way. It takes 5 to 7 business days.\n\nWe started this refund ourselves. The reason: The videos of this course did not play for you for a week, and you told us so. An invented example.\n\nYour orders and credit notes: ${link("/learn/orders")}`,
+      why: "You got this email because we refunded a payment of yours.",
+      action: { label: "See your orders", url: link("/learn/orders") },
     },
   ],
   [

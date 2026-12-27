@@ -43,7 +43,7 @@ rules; a change here needs one that fails without it.
     and only `decideDispute` records what they found.
 13. A payout is the sum of the entries it lists (`PayoutItem`), and only `nextPayout` over `unpaidEntries` chooses them. Nobody
     types an amount. `PAYABLE` (`payout-lines.ts`) says for each kind when its earnings can be paid. Mentor fees have no
-    wait, and no dispute or refund takes them back.
+    wait, and no dispute or refund takes them back. A seat in a cohort also waits as `seatWaits` (`payout-eligibility.ts`) says.
 14. Read an organisation's commission only through `sellerCommissionBps` (`commission.ts`): the platform's own
     organisation keeps the whole sale, and nothing is booked as owed to it.
 15. What a project can be refunded for is decided only by `projectRefund` (`project-refund.ts`), as of the moment
@@ -69,7 +69,10 @@ rules; a change here needs one that fails without it.
     whether it has started or is over is read from its dates and never written. `Cohort.status` is set only by
     `src/lib/learning/cohort-changes.ts`, under the cohort's lock.
 23. Until when a course or a seat can be refunded comes only from `courseRefundTerms` (`course-refund.ts`), also for what a page
-    says. The money of a cancelled cohort is asked for only by `requestCohortRefunds`, and staff approve it like any other.
+    says or a notice of a move. The money of a cancelled cohort is asked for only by `requestCohortRefunds`, and staff approve it
+    like any other. Never send a refund that its buyer did not ask for once they have completed the course: it ends their certificate (`leaveToFinished`).
+24. A request of a person, the buyer or staff for them, is made only by `askForRefund` (`refund-request.ts`). One that staff started
+    goes beyond the rules, so approval does not judge it by them, and its note is read by the buyer (`isStartedByStaff`).
 
 ## Lock order
 
