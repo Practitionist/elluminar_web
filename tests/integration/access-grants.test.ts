@@ -128,6 +128,21 @@ describe("lazy course access over an existing enrollment", () => {
     expect(await db.enrollment.count({ where: { userId: learner.id } })).toBe(1);
   });
 
+  it("a course taken off sale opens for nobody new, and stays open for a member who was in it", async () => {
+    const { tenant } = await createTenant();
+    const { course } = await createCourse(tenant.id);
+    const [member, newcomer] = [await createUser(), await createUser()];
+    const sub = await liveSubscription(member);
+    await liveSubscription(newcomer);
+    // The last period ended, and the subscription has been renewed since.
+    await enrol(member, course.id, {
+      grant: { ...lapsedGrant, source: "SUBSCRIPTION", subscriptionId: sub.id },
+    });
+    await db.course.update({ where: { id: course.id }, data: { status: "DRAFT" } });
+    expect(await canOpen(member, course.id)).toBe(true);
+    expect(await canOpen(newcomer, course.id)).toBe(false);
+  });
+
   it("a renewed subscription moves its grant's end instead of adding another", async () => {
     const { tenant } = await createTenant();
     const { course } = await createCourse(tenant.id);

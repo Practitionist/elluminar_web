@@ -7,7 +7,8 @@ rules; a change here needs one that fails without it.
 1. Fulfil only through `fulfillCapturedPayment`, or `fulfillFreeOrder` for an order whose stored total
    is zero and holds no project: it has no payment, ledger entry or invoice. A paid order comes from
    the `Payment` row matched by provider order reference, never from a caller's id, and the paid
-   amount must equal `Payment.amountMinor` and `Order.totalMinor`.
+   amount must equal `Payment.amountMinor` and `Order.totalMinor`. A capture for an order with something that staff took
+   off sale (`offSaleItemWhere`) is held for a refund instead (`holdForRefund`).
 2. Every status change is `updateMany({ where: { id, status: EXPECTED } })` and requires
    `count === 1`: orders, order items, refunds, subscriptions.
 3. Webhook, browser and sweeper reach the same functions, so each must be safe to run twice.
