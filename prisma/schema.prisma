@@ -3859,6 +3859,9 @@ model OutboxEmail {
   summaryId     String?           @map("summary_id") @db.Uuid
   summary       OutboxEmail?      @relation("SummaryLines", fields: [summaryId], references: [id], onDelete: SetNull)
   lines         OutboxEmail[]     @relation("SummaryLines")
+  /// Set with each attempt, and taken back only when the provider certainly refused the first. A summary in doubt is never replaced
+  /// by its lines, because they have other keys and could come twice.
+  inDoubt       Boolean           @default(false) @map("in_doubt")
   /// The `dedupeKey` of the notice in the app about the same thing. Once that is read, the summary leaves this out.
   noticeKey     String?           @map("notice_key")
   createdAt     DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)

@@ -7,6 +7,7 @@ import { db } from "@/lib/db";
 import { sendEmail } from "@/lib/email";
 import { summaryContent } from "@/lib/email/daily-summary";
 import { firstOwnLink } from "@/lib/email/layout";
+import { EmailRefusedError } from "@/lib/email/refused";
 import { invitationStopLinks, withInvitationLinks } from "@/lib/enterprise/invitation-links";
 import { interestStopLinks, withConfirmLink } from "@/lib/interests/links";
 import { REACHABLE, whoGets } from "@/lib/notices/choices";
@@ -279,12 +280,12 @@ export async function sendDueEmails(
     if (!email) break;
     const layout = layoutOf(email.kind);
     const reader = layout ? await readerOf(email) : null;
-    // A summary that was tried is finished, whatever changed since: it may have arrived, and other words would be a second one.
     const wanted =
       layout &&
       (email.kind === SUMMARY_KIND
-        ? await isReachable(reader)
+        ? await summaryStands(email, reader!, at, stillWanted)
         : (await stillWanted(email, at)) && (await readerWants(layout.notice, reader)));
+    if (wanted === "taken apart") continue;
     if (!wanted) {
       await db.outboxEmail.updateMany({
         where: unchanged(email),
@@ -301,10 +302,12 @@ export async function sendDueEmails(
       continue;
     }
     let claim: Claim;
+    let doubtBefore = email.inDoubt;
     if (time === "summary") {
       const started = await startSummary(reader!, email.summaryAt!, at, stillWanted);
       if (typeof started === "object" && "summary" in started) {
         email = started.summary;
+        doubtBefore = false;
         claim = "claimed";
       } else claim = started;
     } else claim = await claimForSending(email, at);
@@ -349,8 +352,9 @@ export async function sendDueEmails(
         },
         { key: `outbox/${email.id}`, timeoutMs: SEND_TIMEOUT_MS },
       ));
-    } catch {
+    } catch (err) {
       // `sendEmail` has reported the cause. The claim has already set the time of the next attempt.
+      if (email.kind === SUMMARY_KIND) await noteFailure(email, doubtBefore || !(err instanceof EmailRefusedError));
       failuresInARow += 1;
       continue;
     }
@@ -389,6 +393,7 @@ const unchanged = (email: OutboxEmail) =>
     status: "PENDING",
     attempts: email.attempts,
     nextAttemptAt: email.nextAttemptAt,
+    summaryId: email.summaryId,
   }) satisfies Prisma.OutboxEmailWhereInput;
 
 type Claim = "claimed" | "taken" | { usedUp: readonly string[]; tellStaff: boolean };
@@ -409,13 +414,63 @@ async function usedUpShare(tx: Prisma.TransactionClient, email: { id?: string; k
   return null;
 }
 
-const isReachable = async (userId: string | null) =>
-  userId !== null && (await db.user.count({ where: { id: userId, ...REACHABLE } })) === 1;
+/**
+ * Whether a summary that was tried is tried again, with the same words and so the same key.
+ *
+ * When the provider refused it, it certainly did not arrive. Then any change since, such as a choice to stop, takes it apart, and
+ * the lines that are still wanted go by themselves. When it may have arrived, they can't: they would come twice. Then a choice to
+ * stop means that nothing more is sent, and otherwise it goes on as long as one line is of use. A ban is no choice, so a line that
+ * reaches a banned person, a refund, still keeps it going.
+ */
+async function summaryStands(
+  summary: OutboxEmail,
+  userId: string,
+  at: Date,
+  stillWanted: StillWanted,
+): Promise<boolean | "taken apart"> {
+  const lines = await db.outboxEmail.findMany({ where: { summaryId: summary.id, status: "PENDING" } });
+  const wanted: OutboxEmail[] = [];
+  for (const line of lines) {
+    if (await readerWants(layoutOf(line.kind)!.notice, userId)) wanted.push(line);
+  }
+  const wantsAll = wanted.length === lines.length && (await readerWants(SUMMARY_KIND, userId));
+  if (summary.inDoubt) {
+    const isBanned = (await db.user.count({ where: { id: userId, ...REACHABLE } })) === 0;
+    return (wantsAll || isBanned) && wanted.some((line) => line.usefulUntil > at);
+  }
+  if (wantsAll && (await Promise.all(lines.map((line) => stillWanted(line, at)))).every(Boolean)) return true;
+  await db.$transaction(async (tx) => {
+    const { count } = await tx.outboxEmail.updateMany({ where: unchanged(summary), data: { status: "EXPIRED" } });
+    if (count === 1) await freeLines(tx, { id: summary.id }, at);
+  });
+  return "taken apart";
+}
+
+/** The lines of these summaries go by themselves from now on. */
+const freeLines = (client: Prisma.TransactionClient, summary: Prisma.OutboxEmailWhereInput, nextAttemptAt: Date) =>
+  client.outboxEmail.updateMany({
+    where: { status: "PENDING", summary: { is: summary } },
+    data: { summaryId: null, summaryAt: null, nextAttemptAt },
+  });
+
+/**
+ * After a failed try. In doubt, a summary is tried for as long as any line is of use, because nothing can take its place. A
+ * refused one ends with its first line, and the others then go by themselves.
+ */
+async function noteFailure(summary: OutboxEmail, inDoubt: boolean) {
+  const lines = await db.outboxEmail.findMany({ where: { summaryId: summary.id }, select: { usefulUntil: true } });
+  if (lines.length === 0) return;
+  const ends = lines.map((line) => line.usefulUntil.getTime());
+  await db.outboxEmail.updateMany({
+    where: { id: summary.id, status: "PENDING" },
+    data: { inDoubt, usefulUntil: new Date(inDoubt ? Math.max(...ends) : Math.min(...ends)) },
+  });
+}
 
 /** Takes emails out of a summary, so that each is looked at by itself again. */
 const letGo = (lines: OutboxEmail[], nextAttemptAt: Date) =>
   db.outboxEmail.updateMany({
-    where: { OR: lines.map(unchanged), summaryId: null },
+    where: { OR: lines.map(unchanged) },
     data: { summaryAt: null, nextAttemptAt },
   });
 
@@ -454,13 +509,16 @@ async function startSummary(
   }
   const seen = await db.notification.findMany({
     where: { userId, readAt: { not: null }, dedupeKey: { in: wanted.flatMap((email) => email.noticeKey ?? []) } },
-    select: { dedupeKey: true },
+    select: { dedupeKey: true, readAt: true },
   });
-  const [read, lines] = partition(wanted, (email) => seen.some((n) => n.dedupeKey === email.noticeKey));
+  // Messages of one hour share a notice, which may have been read before this one came. A date ahead has one notice only.
+  const wasRead = ({ noticeKey, aboutAt }: Waiting) =>
+    seen.some((n) => n.dedupeKey === noticeKey && (n.readAt! >= aboutAt || aboutAt > at));
+  const [read, lines] = partition(wanted, wasRead);
   if (unwanted.length > 0) await letGo(unwanted, new Date(at.getTime() + RECHECK_MS));
   if (read.length > 0) {
     await db.outboxEmail.updateMany({
-      where: { OR: read.map(unchanged), summaryId: null },
+      where: { OR: read.map(unchanged) },
       data: { status: "EXPIRED" },
     });
   }
@@ -473,9 +531,6 @@ async function startSummary(
     if (await tx.outboxEmail.count({ where: { kind: SUMMARY_KIND, userId, aboutAt: day } })) return "made";
     const full = await usedUpShare(tx, { kind: SUMMARY_KIND }, at);
     if (full) return full;
-    const mine = { OR: lines.map(unchanged), summaryId: null } satisfies Prisma.OutboxEmailWhereInput;
-    // Somebody changed a choice, or another run has them.
-    if ((await tx.outboxEmail.count({ where: mine })) !== lines.length) return "taken";
     const summary = await tx.outboxEmail.create({
       data: {
         kind: SUMMARY_KIND,
@@ -484,20 +539,30 @@ async function startSummary(
         userId,
         ...summaryContent(lines, env.NEXT_PUBLIC_APP_URL),
         dueAt: summaryAt,
-        // No longer than its first line is of use. The others then go by themselves.
+        // Until its last line is of no use. `noteFailure` shortens it when it was refused.
         usefulUntil: new Date(
-          Math.min(summaryAt.getTime() + 1_440 * MINUTE, ...lines.map((l) => l.usefulUntil.getTime())),
+          Math.min(summaryAt.getTime() + 1_440 * MINUTE, Math.max(...lines.map((l) => l.usefulUntil.getTime()))),
         ),
         ...firstAttempt(at),
       },
       include: RECIPIENT,
     });
-    await tx.outboxEmail.updateMany({ where: mine, data: { summaryId: summary.id } });
+    const attached = await tx.outboxEmail.updateMany({
+      where: { OR: lines.map(unchanged) },
+      data: { summaryId: summary.id },
+    });
+    // Somebody changed a choice, or another run has one of them: no summary, and the next look starts from what is true then.
+    if (attached.count !== lines.length) throw new LinesChanged();
     return { summary };
+  }).catch((err: unknown) => {
+    if (err instanceof LinesChanged) return "taken" as const;
+    throw err;
   });
   if (outcome === "made" || (typeof outcome === "object" && "usedUp" in outcome)) await letGo(lines, at);
   return outcome === "made" ? "taken" : outcome;
 }
+
+class LinesChanged extends Error {}
 
 function partition<T>(all: T[], test: (item: T) => boolean): [T[], T[]] {
   return [all.filter(test), all.filter((item) => !test(item))];
@@ -506,6 +571,7 @@ function partition<T>(all: T[], test: (item: T) => boolean): [T[], T[]] {
 /** The attempt counts, and the time of the next one is set, before anything is sent. */
 const firstAttempt = (at: Date) => ({
   attempts: 1,
+  inDoubt: true,
   lastAttemptAt: at,
   nextAttemptAt: new Date(at.getTime() + RETRY_AFTER_MINUTES[0] * MINUTE),
 });
@@ -526,6 +592,7 @@ async function claimForSending(
       where: unchanged(email),
       data: {
         attempts: { increment: 1 },
+        inDoubt: true,
         lastAttemptAt: at,
         nextAttemptAt: new Date(at.getTime() + RETRY_AFTER_MINUTES[email.attempts]! * MINUTE),
       },
@@ -547,10 +614,12 @@ async function closeOverdue(now: Date): Promise<number> {
     data: { status: "FAILED" },
     select: { id: true, kind: true, attempts: true },
   });
-  // A summary that never went out gives back its lines, so a result in it still has the rest of its own time.
+  // A summary that certainly never went out gives back its lines, so a result in it still has the rest of its own time. One that
+  // may have arrived takes them along.
+  await freeLines(db, { status: "FAILED", inDoubt: false }, now);
   await db.outboxEmail.updateMany({
     where: { status: "PENDING", summary: { is: { status: "FAILED" } } },
-    data: { summaryId: null, summaryAt: null, nextAttemptAt: now },
+    data: { status: "FAILED", attempts: 1, lastAttemptAt: now },
   });
   await db.outboxEmail.updateMany({
     where: { status: "PENDING", attempts: 0, summaryId: null, usefulUntil: { lte: now } },

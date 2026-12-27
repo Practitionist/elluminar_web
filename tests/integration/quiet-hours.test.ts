@@ -20,6 +20,7 @@ import {
   sendDueEmails,
   SUMMARY_KIND,
 } from "@/lib/email/outbox";
+import { EmailRefusedError } from "@/lib/email/refused";
 import { istDay, istDayStart } from "@/lib/ist";
 import { setQuietHours } from "@/lib/notices/settings";
 import { askNow, sweepReminders } from "@/lib/reminders";
@@ -319,14 +320,13 @@ describe("the daily summary", () => {
     expect(mail).toHaveBeenCalledTimes(1);
   });
 
-  it("is tried again with the same words after a failure, whatever came in between", async () => {
+  it("is tried again with the same words after a failure", async () => {
     const person = await daily();
     await queue("chat-unread", person.id);
     await send();
     clockAt("08:00", 1);
     mail.mockRejectedValueOnce(new Error("timed out"));
     await send();
-    await chooseNotice({ kind: "chat-message", channel: "EMAIL", on: false });
     clockAt(`08:${RETRY_AFTER_MINUTES[0] + 1}`, 1);
     await send();
     expect(mail).toHaveBeenCalledTimes(2);
@@ -341,17 +341,144 @@ describe("the daily summary", () => {
     expect(mail.mock.calls[2]![0].text).toContain("Later");
   });
 
-  it("gives a result back when it could not go out, so that the result still arrives", async () => {
+  /** The first try of a summary fails: the provider said no, or nobody knows. */
+  async function failedSummary(outcome: "refused" | "unknown") {
+    const person = await daily();
+    await queue("chat-unread", person.id, { subject: "Chat" });
+    await queue("refund-sent", person.id, { subject: "Refund" });
+    await send();
+    clockAt("08:00", 1);
+    mail.mockRejectedValueOnce(outcome === "refused" ? new EmailRefusedError("no") : new Error("timed out"));
+    await send();
+    expect(subjects()).toEqual(["Your daily summary: 2 messages"]);
+    return person;
+  }
+  const nextTry = () => clockAt(`08:${RETRY_AFTER_MINUTES[0] + 1}`, 1);
+  const stopChat = (person: Awaited<ReturnType<typeof daily>>) => {
+    actAs(person);
+    return chooseNotice({ kind: "chat-message", channel: "EMAIL", on: false });
+  };
+
+  it("refused for good gives a result back when its first line is of no use, and the result still arrives", async () => {
     const person = await daily();
     await queue("project-due", person.id, { usefulUntil: new Date(Date.now() + 19 * 60 * MINUTE) });
     await queue("final-marking", person.id, { subject: "Result" });
     await send();
     clockAt("08:00", 1);
-    mail.mockRejectedValueOnce(new Error("timed out"));
+    mail.mockRejectedValueOnce(new EmailRefusedError("no"));
     await send();
     clockAt("09:30", 1);
     await send();
     expect(subjects().slice(1)).toEqual(["Result"]);
+  });
+
+  it("that may have arrived is only tried as it is, and its lines never go by themselves", async () => {
+    await failedSummary("unknown");
+    mail.mockRejectedValue(new Error("timed out"));
+    for (const time of ["08:11", "08:42", "10:43", "13:00", "16:44", "17:00", "20:00"]) {
+      clockAt(time, 1);
+      await send();
+    }
+    // Its last line is of use until two.
+    expect(mail).toHaveBeenCalledTimes(4);
+    expect(new Set(mail.mock.calls.map((call) => JSON.stringify(call))).size).toBe(1);
+    expect(await db.outboxEmail.count({ where: { status: "FAILED" } })).toBe(3);
+  });
+
+  it("goes out no more after a choice to stop: the rest goes alone if it certainly did not arrive", async () => {
+    const person = await failedSummary("refused");
+    await stopChat(person);
+    nextTry();
+    await send();
+    expect(subjects().slice(1)).toEqual(["Refund"]);
+  });
+
+  it("goes out no more after a choice to stop, and nothing alone, if it may have arrived", async () => {
+    const person = await failedSummary("unknown");
+    await stopChat(person);
+    for (const time of ["08:11", "10:43", "20:00"]) {
+      clockAt(time, 1);
+      await send();
+    }
+    expect(mail).toHaveBeenCalledTimes(1);
+  });
+
+  it("that is ended between two tries is not sent, and its lines come alone when that is safe", async () => {
+    const person = await failedSummary("refused");
+    actAs(person);
+    await chooseNotice({ kind: "daily-summary", channel: "EMAIL", on: false });
+    nextTry();
+    await send();
+    expect(subjects().slice(1).sort()).toEqual(["Chat", "Refund"]);
+  });
+
+  it.each([
+    ["refused", "Refund"],
+    ["unknown", "Your daily summary: 2 messages"],
+  ] as const)("%s still brings a refund to a person who is banned meanwhile", async (outcome, subject) => {
+    const person = await failedSummary(outcome);
+    await db.user.update({ where: { id: person.id }, data: { banned: true } });
+    nextTry();
+    await send();
+    expect(subjects().slice(1)).toEqual([subject]);
+  });
+
+  it("is not made when a line changes while it is put together", async () => {
+    const person = await daily();
+    await queue("refund-sent", person.id, { subject: "Refund" });
+    await send();
+    clockAt("08:00", 1);
+    // Once, right after the summary was written: what a change of the settings at that moment does.
+    await db.$executeRaw`CREATE SEQUENCE once_only`;
+    await db.$executeRaw`
+      CREATE FUNCTION change_lines() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN
+        IF NEW.kind = 'daily-summary' AND nextval('once_only') = 1 THEN
+          UPDATE outbox_emails SET next_attempt_at = next_attempt_at - interval '1 minute' WHERE kind = 'refund-sent';
+        END IF;
+        RETURN NULL;
+      END $$`;
+    await db.$executeRaw`CREATE TRIGGER change_lines AFTER INSERT ON outbox_emails FOR EACH ROW EXECUTE FUNCTION change_lines()`;
+    try {
+      await send();
+      expect(mail).toHaveBeenCalledTimes(1);
+      const summary = await db.outboxEmail.findFirstOrThrow({ where: { kind: SUMMARY_KIND } });
+      expect(await db.outboxEmail.count({ where: { summaryId: summary.id, status: "SENT" } })).toBe(1);
+    } finally {
+      await db.$executeRaw`DROP TRIGGER change_lines ON outbox_emails`;
+      await db.$executeRaw`DROP FUNCTION change_lines()`;
+      await db.$executeRaw`DROP SEQUENCE once_only`;
+    }
+  });
+
+  it("owns its lines: a run that read one before cannot send it alone", async () => {
+    const [person, other] = [await createUser(), await createUser()];
+    clockAt("14:00");
+    await queue("final-marking", person.id);
+    await queue("chat-unread", other.id);
+    const summary = await db.outboxEmail.findFirstOrThrow({ where: { userId: other.id } });
+    await sendDueEmails(async (line) => {
+      // Between the look and the claim, another run takes the line.
+      if (line.userId === person.id) {
+        await db.outboxEmail.update({ where: { id: line.id }, data: { summaryId: summary.id } });
+      }
+      return line.userId === person.id;
+    });
+    expect(mail).not.toHaveBeenCalled();
+  });
+
+  it("holds a message that came after the notice of its hour was read", async () => {
+    const person = await daily();
+    const readAt = new Date();
+    await db.notification.create({
+      data: { userId: person.id, category: "DISCUSSION", title: "New message", dedupeKey: "this-hour", readAt },
+    });
+    clockAt("14:20");
+    await queue("chat-unread", person.id, { subject: "Newer", noticeKey: "this-hour" });
+    await send();
+    clockAt("08:00", 1);
+    await send();
+    expect(mail.mock.calls[0]?.[0].text).toContain("Newer");
   });
 
   it("lets a result go by itself when the day has no place for a summary", async () => {

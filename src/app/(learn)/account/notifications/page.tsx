@@ -7,6 +7,7 @@ import { formatIstDate } from "@/lib/ist";
 import { getAccessibleSurfaces } from "@/lib/nav/surfaces";
 import { loadChoices } from "@/lib/notices/choices";
 import { NOTICE_KINDS } from "@/lib/notices/kinds";
+import { zoneName } from "@/lib/notices/quiet-hours";
 import { personFor } from "@/lib/notices/settings";
 
 import { AccountSection } from "../section";
@@ -36,14 +37,14 @@ export default async function NoticeChoicesPage() {
     <div className="space-y-6">
       <AccountSection
         title="When we write"
-        description={`Times are those of ${person.zone === "Asia/Kolkata" ? "India" : person.zone.replaceAll("_", " ")}.`}
+        description={`Times are those of ${zoneName(person.zone)}.`}
       >
         <QuietHoursForm initial={person.quiet} />
         <div className="flex items-start justify-between gap-4 border-t border-border pt-4">
           <div>
             <div className="text-sm font-bold">One email a day</div>
             <p className="text-xs text-muted-foreground">
-              At 08:00 you get one email with everything that could wait, instead of single emails. On a day without news you get
+              At 08:00, or when your quiet hours end, if that is later, you get one email with everything that could wait, instead of single emails. On a day without news you get
               none. Codes, receipts, and a class that starts soon still come at once. What you have read on this site is left out.
             </p>
           </div>
