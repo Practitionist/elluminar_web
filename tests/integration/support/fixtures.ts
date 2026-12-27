@@ -571,7 +571,7 @@ export async function fulfilmentFootprint(orderId: string) {
 
 /** A paid project order item with its run (before kickoff unless told otherwise) and an assigned mentor. */
 export async function boughtProject(
-  opts: Pick<Parameters<typeof createProjectRun>[0], "run" | "version"> & {
+  opts: Pick<Parameters<typeof createProjectRun>[0], "run" | "version" | "tier" | "defenseRequired"> & {
     item?: Partial<Prisma.OrderItemUncheckedCreateInput>;
   } = {},
 ) {
@@ -594,6 +594,8 @@ export async function boughtProject(
   const ctx = await createProjectRun({
     organizationId: tenant.id,
     learnerId: learner.id,
+    tier: opts.tier,
+    defenseRequired: opts.defenseRequired,
     version: opts.version,
     run: { status: "PENDING_KICKOFF", ...opts.run },
   });

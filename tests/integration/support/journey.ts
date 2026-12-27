@@ -237,7 +237,10 @@ export const PROJECT_TITLE = "Rate Limited Service";
  * Set-up: a studio whose courses and project are on sale. How an author makes and publishes them is
  * covered by `tenancy.test.ts` and `project-steps.test.ts`.
  */
-export async function openShop({ ofThePlatform = false } = {}) {
+export async function openShop({
+  ofThePlatform = false,
+  tier = "SPRINT",
+}: { ofThePlatform?: boolean; tier?: "SPRINT" | "CAPSTONE" } = {}) {
   const organizationId = ofThePlatform ? (await platformShop()).id : (await createTenant()).tenant.id;
   const course = async (title: string, slug: string, amountMinor: bigint) => {
     const { id } = await db.product.create({
@@ -285,7 +288,13 @@ export async function openShop({ ofThePlatform = false } = {}) {
       slug: "rate-limited-service",
       summary: "A small service that stays up under load",
       project: {
-        create: { tier: "SPRINT", durationWeeksMin: 1, durationWeeksMax: 2, mentorMinutesBudget: 120 },
+        create: {
+          tier,
+          defenseRequired: tier !== "SPRINT",
+          durationWeeksMin: 1,
+          durationWeeksMax: 2,
+          mentorMinutesBudget: 120,
+        },
       },
     }),
   });
@@ -397,7 +406,7 @@ export async function checkBooks(when: string) {
     db.refund.findMany({ where: { status: "PROCESSED" } }),
     db.invoice.findMany({ where: { voidedAt: null } }),
     db.projectReview.findMany({
-      where: { status: "COMPLETED", kind: { in: ["MENTOR_CHECKPOINT", "MENTOR_FINAL"] } },
+      where: { status: "COMPLETED", kind: { not: "AI_FIRST_PASS" } },
       select: { id: true, kind: true },
     }),
   ]);
@@ -447,7 +456,11 @@ export async function checkBooks(when: string) {
     pairs(
       reviews.map((r) => [
         r.id,
-        r.kind === "MENTOR_FINAL" ? TEST_FEES.finalFeeMinor : TEST_FEES.checkpointFeeMinor,
+        r.kind === "DEFENSE"
+          ? TEST_FEES.defenseFeeMinor
+          : r.kind === "MENTOR_FINAL"
+            ? TEST_FEES.finalFeeMinor
+            : TEST_FEES.checkpointFeeMinor,
       ]),
     ),
   );

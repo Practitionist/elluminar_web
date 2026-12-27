@@ -35,10 +35,10 @@ beforeEach(() => {
 });
 
 describe("the lowest price of a project", () => {
-  it("covers every included review, the last at the final fee, and the defense if there is one", () => {
+  it("covers every included review, the last at the final fee, and the defense twice if there is one", () => {
     const fees = { checkpointFeeMinor: 100n, finalFeeMinor: 200n };
     expect(mentorFeeBudgetMinor({ ...fees, defenseFeeMinor: null }, 2)).toBe(300n);
-    expect(mentorFeeBudgetMinor({ ...fees, defenseFeeMinor: 300n }, 4)).toBe(800n);
+    expect(mentorFeeBudgetMinor({ ...fees, defenseFeeMinor: 300n }, 4)).toBe(1_100n);
   });
 
   it("is allowed exactly at the budget and refused one paisa below", async () => {
@@ -46,6 +46,9 @@ describe("the lowest price of a project", () => {
     expect(await projectNetBlocker(tx(), sprint, version, budget)).toBeNull();
     expect(await projectNetBlocker(tx(), sprint, version, budget - 1n)).toBe("too-low");
     expect(await projectNetBlocker(tx(), capstone, version, budget)).toBe("too-low");
+    // Its defense can be repeated once.
+    expect(await projectNetBlocker(tx(), capstone, version, budget + 599n)).toBe("too-low");
+    expect(await projectNetBlocker(tx(), capstone, version, budget + 600n)).toBeNull();
     // One more review costs one more step fee.
     const bigger = { includedReviews: 3 };
     expect(await projectNetBlocker(tx(), sprint, bigger, budget + 99n)).toBe("too-low");

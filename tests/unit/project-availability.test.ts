@@ -9,8 +9,8 @@ const project = (tier: "SPRINT" | "CAPSTONE" | "FLAGSHIP", defenseRequired = fal
 });
 
 describe("a project that needs a live defense", () => {
-  it("is coming soon until defenses exist", () => {
-    // Turning the flag on needs the defense feature itself; delete this line in that change.
+  it("is coming soon until the owner puts it on sale", () => {
+    // Delete this line in the change that does.
     expect(LIVE_DEFENSE_AVAILABLE).toBe(false);
     expect(isProjectComingSoon(project("CAPSTONE"))).toBe(true);
     expect(isProjectComingSoon(project("FLAGSHIP"))).toBe(true);
