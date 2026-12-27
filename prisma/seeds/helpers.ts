@@ -2,15 +2,19 @@
 // (slug, email, idempotency key) before they are created, so re-running never duplicates.
 
 import type {
+  BillingInterval,
   LedgerAccountKind,
   LedgerOwnerKind,
+  MentorLevel,
   OrganizationRole,
   OrgStatus,
   OrgType,
   PlatformRole,
   Prisma,
   PrismaClient,
+  ProductType,
 } from "../../src/generated/prisma/client";
+import { newProduct, type NewProduct } from "../../src/lib/new-product";
 
 /** Either the client or an interactive-transaction client. */
 export type Db = PrismaClient | Prisma.TransactionClient;
@@ -81,6 +85,42 @@ export async function ensureMember(
     update: { role, status: "ACTIVE" },
     create: { organizationId, userId, role },
   });
+}
+
+/** A course or a project of a studio, found by its address or made with its own row in one go. One that exists stays as it is. */
+export async function ensureProduct(
+  db: PrismaClient,
+  data: NewProduct & { type: "COURSE" | "PROJECT"; organizationId: string },
+) {
+  const { type, organizationId, slug } = data;
+  const product =
+    (await db.product.findFirst({ where: { type, organizationId, slug } })) ??
+    (await db.product.create({ data: newProduct(data) }));
+  return { ...product, organizationId };
+}
+
+/**
+ * The list price of a product, or of one cohort, mentor level or billing interval of it. One that exists keeps its
+ * amount. The three are always named: the price of a cohort is not the price of its course.
+ */
+export async function ensurePrice(
+  db: Db,
+  product: { id: string; type: ProductType },
+  amountMinor: bigint,
+  variant: { cohortId?: string; mentorLevel?: MentorLevel; interval?: BillingInterval } = {},
+) {
+  const where = {
+    productId: product.id,
+    cohortId: variant.cohortId ?? null,
+    mentorLevel: variant.mentorLevel ?? null,
+    interval: variant.interval ?? null,
+    currency: INR,
+    region: null,
+  };
+  return (
+    (await db.price.findFirst({ where })) ??
+    db.price.create({ data: { ...where, productType: product.type, amountMinor } })
+  );
 }
 
 /**
@@ -165,7 +205,7 @@ export async function ensurePublishedVersion(
       where: { id },
       data: { submittedAt: now, approvedAt: now },
     });
-    await tx.project.update({
+    await tx.product.update({
       where: { id: projectId },
       data: { status: "PUBLISHED", publishedVersionId: id, publishedAt: now },
     });

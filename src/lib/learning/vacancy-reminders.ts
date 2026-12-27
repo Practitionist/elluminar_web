@@ -82,7 +82,7 @@ async function announceRefundOption(
       sellerOrganizationId: true,
       orderItemId: true,
       orderItem: { select: { totalMinor: true } },
-      project: { select: { title: true } },
+      project: { select: { product: { select: { title: true } } } },
     },
   });
   const since = vacantSince(run);
@@ -97,7 +97,7 @@ async function announceRefundOption(
         userId: run.userId,
         category: "PROJECT",
         title: "You can ask for a refund",
-        body: `“${run.project.title}” has had no mentor for ${MENTOR_VACANCY_REFUND_DAYS} days. ${vacancyOptionText({ paid: true, beforeKickoff: isBeforeKickoff(run, now), since, now })}`,
+        body: `“${run.project.product.title}” has had no mentor for ${MENTOR_VACANCY_REFUND_DAYS} days. ${vacancyOptionText({ paid: true, beforeKickoff: isBeforeKickoff(run, now), since, now })}`,
         actionUrl: `/learn/projects/${projectRunId}`,
         dedupeKey: `refund-offer:${projectRunId}:${since.toISOString()}`,
       },

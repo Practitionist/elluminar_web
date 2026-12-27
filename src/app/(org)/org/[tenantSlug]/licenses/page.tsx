@@ -46,10 +46,10 @@ export default async function OrgLicensesPage({
       where: { organizationId: tenant.id },
       select: { id: true, title: true },
     }),
-    db.course.findMany({
-      where: { ...LISTED_WHERE, AND: [contractItemWhere(tenant.id)] },
+    db.product.findMany({
+      where: { type: "COURSE", ...LISTED_WHERE, AND: [contractItemWhere(tenant.id)] },
       select: { id: true, title: true },
-      orderBy: { enrollments: { _count: "desc" } },
+      orderBy: { course: { enrollments: { _count: "desc" } } },
       take: 200,
     }),
   ]);

@@ -28,13 +28,13 @@ export default async function ThreadPage({
   // Threads are course content: same access resolution as the course player.
   const course = await db.course.findUnique({
     where: { id: courseId },
-    select: { slug: true, organization: { select: { slug: true } } },
+    select: { product: { select: { slug: true } }, organization: { select: { slug: true } } },
   });
   if (!course) notFound();
   // Staff read it to decide what has to be removed, without joining the course.
   const staff = isPlatformAdmin(session.user.role);
   const { access } = await resolveCourseAccess(session.user.id, courseId);
-  if (!access && !staff) redirect(`/courses/${course.organization.slug}/${course.slug}`);
+  if (!access && !staff) redirect(`/courses/${course.organization.slug}/${course.product.slug}`);
 
   // A removed thread is gone for readers too, not only from the list.
   const thread = await db.discussionThread.findFirst({

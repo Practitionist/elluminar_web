@@ -121,9 +121,9 @@ export const requestRefund = authActionClient
         const run = item.projectRun;
         // Under the run's lock, so a mentor assigned, a review given or a kickoff reported at the same
         // moment sees this request or is seen by it.
-        if (item.itemType === "PROJECT" && run) await lockRun(tx, run.id);
+        if (item.productType === "PROJECT" && run) await lockRun(tx, run.id);
         const askedAt = new Date();
-        if (item.itemType === "PROJECT") {
+        if (item.productType === "PROJECT") {
           // One that failed is still owed for the amount and moment it was asked for: staff send it again.
           if (await hasOpenRefund(tx, item.id)) {
             throw new ActionError("A refund request is already open for this item.");
@@ -260,7 +260,7 @@ export const decideRefund = adminActionClient
           createdAt: true,
           paymentId: true,
           amountMinor: true,
-          orderItem: { select: { id: true, itemType: true, totalMinor: true } },
+          orderItem: { select: { id: true, productType: true, totalMinor: true } },
           payment: { select: { provider: true, mode: true } },
         },
       });
@@ -274,7 +274,7 @@ export const decideRefund = adminActionClient
       }
       await lockPayment(tx, { id: refund.paymentId });
       if (await refundHold(tx, refund.paymentId)) return "disputed" as const;
-      if (refund.orderItem?.itemType === "PROJECT") {
+      if (refund.orderItem?.productType === "PROJECT") {
         const run = await tx.projectRun.findFirst({
           where: { orderItemId: refund.orderItem.id },
           select: { id: true },

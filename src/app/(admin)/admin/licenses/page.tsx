@@ -45,8 +45,8 @@ export default async function AdminLicensesPage() {
       orderBy: { displayName: "asc" },
       select: { id: true, displayName: true, programs: { select: { id: true, title: true } } },
     }),
-    db.course.findMany({
-      where: { ...LISTED_WHERE, AND: [contractItemWhere(null)] },
+    db.product.findMany({
+      where: { type: "COURSE", ...LISTED_WHERE, AND: [contractItemWhere(null)] },
       select: { id: true, title: true },
       orderBy: { title: "asc" },
       take: 200,

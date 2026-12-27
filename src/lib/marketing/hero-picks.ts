@@ -19,19 +19,18 @@ const REVALIDATE_SECONDS = 300;
 /**
  * The three published catalog items the landing-page hero links to.
  *
- * One indexed query pair against `@@index([status, visibility])`, ordered
+ * One indexed query pair against `@@index([type, status, visibility])` of products, ordered
  * deterministically so the hero does not shuffle between renders.
  */
 async function queryHeroShowcase(): Promise<HeroCard[]> {
   const [courses, projects] = await Promise.all([
     db.course.findMany({
-      where: { ...LISTED_WHERE, kind: "COURSE" },
+      where: { product: LISTED_WHERE, kind: "COURSE" },
       orderBy: [{ enrollments: { _count: "desc" } }, { id: "asc" }],
       take: 3,
       select: {
         id: true,
-        title: true,
-        slug: true,
+        product: { select: { title: true, slug: true } },
         level: true,
         liveEnabled: true,
         selfPacedEnabled: true,
@@ -44,13 +43,12 @@ async function queryHeroShowcase(): Promise<HeroCard[]> {
       },
     }),
     db.project.findMany({
-      where: LISTED_WHERE,
+      where: { product: LISTED_WHERE },
       orderBy: [{ runs: { _count: "desc" } }, { id: "asc" }],
       take: 2,
       select: {
         id: true,
-        title: true,
-        slug: true,
+        product: { select: { title: true, slug: true } },
         tier: true,
         durationWeeksMin: true,
         durationWeeksMax: true,
@@ -64,8 +62,8 @@ async function queryHeroShowcase(): Promise<HeroCard[]> {
     courses.map((course) =>
       courseHeroCard({
         id: course.id,
-        title: course.title,
-        slug: course.slug,
+        title: course.product.title,
+        slug: course.product.slug,
         tenantSlug: course.organization.slug,
         level: course.level,
         liveEnabled: course.liveEnabled,
@@ -76,8 +74,8 @@ async function queryHeroShowcase(): Promise<HeroCard[]> {
     projects.map((project) =>
       projectHeroCard({
         id: project.id,
-        title: project.title,
-        slug: project.slug,
+        title: project.product.title,
+        slug: project.product.slug,
         tenantSlug: project.organization.slug,
         tier: project.tier,
         durationWeeksMin: project.durationWeeksMin,

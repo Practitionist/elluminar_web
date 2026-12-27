@@ -13,7 +13,7 @@ export default async function AdminDashboardPage() {
       db.mentorProfile.count({
         where: { status: { in: ["APPLIED", "IN_REVIEW"] } },
       }),
-      db.course.count({ where: { status: "IN_REVIEW" } }),
+      db.course.count({ where: { product: { status: "IN_REVIEW" } } }),
       db.user.count(),
     ]);
 

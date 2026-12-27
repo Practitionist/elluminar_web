@@ -175,7 +175,7 @@ describe("an empty quiz", () => {
   it("cannot be submitted for review or published", async () => {
     const q = await timedQuiz();
     await db.quizQuestion.delete({ where: { id: q.question.id } });
-    await db.course.update({ where: { id: q.course.id }, data: { status: "DRAFT" } });
+    await db.product.update({ where: { id: q.course.id }, data: { status: "DRAFT" } });
     actAs(q.owner);
     const submitted = await submitCourseForReview({
       tenantSlug: q.tenant.slug,
@@ -184,7 +184,7 @@ describe("an empty quiz", () => {
     expect(submitted?.serverError).toMatch(/at least one question/);
 
     actAs(await createUser({ role: "admin" }));
-    const { updatedAt } = await db.course.update({
+    const { updatedAt } = await db.product.update({
       where: { id: q.course.id },
       data: { status: "IN_REVIEW" },
     });

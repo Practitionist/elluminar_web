@@ -47,14 +47,17 @@ describe("cohort seats", () => {
         startsAt: new Date(Date.now() + 30 * DAY),
         status: "OPEN",
         capacity,
-        prices: { create: { itemType: "COHORT_SEAT", currency: "INR", amountMinor: 250_000n } },
+        prices: { create: { productType: "COURSE", currency: "INR", amountMinor: 250_000n } },
       },
     });
   }
-  const fillCart = (user: TestUser, cohortId: string) =>
-    db.cart.create({
-      data: { userId: user.id, items: { create: { itemType: "COHORT_SEAT", cohortId } } },
-    });
+  const seat = (cohort: { id: string; courseId: string }) => ({
+    productType: "COURSE" as const,
+    productId: cohort.courseId,
+    cohortId: cohort.id,
+  });
+  const fillCart = (user: TestUser, cohort: { id: string; courseId: string }) =>
+    db.cart.create({ data: { userId: user.id, items: { create: seat(cohort) } } });
   async function checkout(user: TestUser) {
     actAs(user);
     return createCheckout({ billingStateCode: "29" });
@@ -68,8 +71,8 @@ describe("cohort seats", () => {
   it("an unpaid order holds the last seat until it expires", async () => {
     const cohort = await cohortOf(1);
     const [first, second] = [await createUser(), await createUser()];
-    await fillCart(first, cohort.id);
-    await fillCart(second, cohort.id);
+    await fillCart(first, cohort);
+    await fillCart(second, cohort);
     const held = await checkout(first);
     expect(held?.serverError).toBeUndefined();
     expect((await checkout(second))?.serverError).toContain("is full");
@@ -83,14 +86,14 @@ describe("cohort seats", () => {
   it("one person has one unpaid order per cohort, and paying again returns to it", async () => {
     const cohort = await cohortOf(5);
     const learner = await createUser();
-    await fillCart(learner, cohort.id);
+    await fillCart(learner, cohort);
     const first = await checkout(learner);
     expect((await checkout(learner))?.data?.orderId).toBe(first!.data!.orderId);
 
     const { course } = await createCourse((await createTenant()).tenant.id);
     const cart = await db.cart.findFirstOrThrow({ where: { userId: learner.id } });
     await db.cartItem.create({
-      data: { cartId: cart.id, itemType: "COURSE", courseId: course.id },
+      data: { cartId: cart.id, productType: "COURSE", productId: course.id },
     });
     expect((await checkout(learner))?.serverError).toContain("another unpaid checkout");
     expect(await db.order.count()).toBe(1);
@@ -102,8 +105,8 @@ describe("cohort seats", () => {
   it("a seat paid for after its hold expired is honoured, even past capacity", async () => {
     const cohort = await cohortOf(1);
     const [late, second] = [await createUser(), await createUser()];
-    await fillCart(late, cohort.id);
-    await fillCart(second, cohort.id);
+    await fillCart(late, cohort);
+    await fillCart(second, cohort);
     const { orderId } = (await checkout(late))!.data!;
     await db.order.update({
       where: { id: orderId },
@@ -120,15 +123,14 @@ describe("cohort seats", () => {
   it("two orders holding the same two cohorts in opposite order are both fulfilled", async () => {
     const cohorts = [await cohortOf(5), await cohortOf(5)];
     const orders = [];
-    for (const ids of [cohorts.map((c) => c.id), cohorts.map((c) => c.id).reverse()]) {
+    for (const held of [cohorts, [...cohorts].reverse()]) {
       const user = await createUser();
       await db.cart.create({
         data: {
           userId: user.id,
           items: {
-            create: ids.map((cohortId, i) => ({
-              itemType: "COHORT_SEAT" as const,
-              cohortId,
+            create: held.map((cohort, i) => ({
+              ...seat(cohort),
               addedAt: new Date(Date.now() + i * 1000),
             })),
           },
@@ -165,8 +167,8 @@ describe("cohort seats", () => {
             expiresAt: new Date(Date.now() + 60_000),
             items: {
               create: {
-                itemType: "COHORT_SEAT",
-                cohortId: cohort.id,
+                ...seat(cohort),
+                sellerOrganizationId: cohort.organizationId,
                 title: "Seat",
                 unitAmountMinor: 0n,
                 totalMinor: 0n,
@@ -182,7 +184,7 @@ describe("cohort seats", () => {
   it("a refunded seat is on sale again, and its former holder can buy again", async () => {
     const cohort = await cohortOf(1);
     const learner = await createUser();
-    await fillCart(learner, cohort.id);
+    await fillCart(learner, cohort);
     const { orderId } = (await checkout(learner))!.data!;
     expect((await pay(learner, orderId))?.data?.status).toBe("confirmed");
     const item = await db.orderItem.findFirstOrThrow({ where: { orderId } });
@@ -198,7 +200,7 @@ describe("cohort seats", () => {
     });
     await finalizeRefund(refund.id, { providerRefundRef: "rfnd_seat" });
 
-    await fillCart(learner, cohort.id);
+    await fillCart(learner, cohort);
     const again = await checkout(learner);
     expect(again?.serverError).toBeUndefined();
     expect((await pay(learner, again!.data!.orderId))?.data?.status).toBe("confirmed");

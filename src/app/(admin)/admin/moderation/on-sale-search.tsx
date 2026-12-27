@@ -18,7 +18,6 @@ export async function OnSaleSearch({ q }: { q: string }) {
     OR: [{ title: { contains: term, mode: "insensitive" as const } }, { slug: term.toLowerCase() }],
   };
   const query = {
-    where,
     orderBy: { title: "asc" as const },
     take: LIMIT,
     select: {
@@ -29,14 +28,17 @@ export async function OnSaleSearch({ q }: { q: string }) {
     },
   };
   const [courses, projects] = term
-    ? await Promise.all([db.course.findMany(query), db.project.findMany(query)])
+    ? await Promise.all([
+        db.product.findMany({ ...query, where: { ...where, type: "COURSE" } }),
+        db.product.findMany({ ...query, where: { ...where, type: "PROJECT" } }),
+      ])
     : [[], []];
   const found = [
     ...courses.map((c) => ({ ...c, itemType: "COURSE" as const, href: `/admin/moderation/courses/${c.id}` })),
     ...projects.map((p) => ({
       ...p,
       itemType: "PROJECT" as const,
-      href: `/projects/${p.organization.slug}/${p.slug}`,
+      href: `/projects/${p.organization?.slug}/${p.slug}`,
     })),
   ];
 
@@ -67,7 +69,7 @@ export async function OnSaleSearch({ q }: { q: string }) {
                   {item.title}
                 </Link>{" "}
                 <span className="text-muted-foreground">
-                  {item.itemType.toLowerCase()} of {item.organization.displayName}
+                  {item.itemType.toLowerCase()} of {item.organization?.displayName}
                 </span>
               </span>
               <TakeOfflineDialog itemType={item.itemType} itemId={item.id} title={item.title} />

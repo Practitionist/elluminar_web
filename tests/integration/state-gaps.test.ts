@@ -10,7 +10,15 @@ import { bulkEnrollSeats } from "@/actions/program";
 import { reviewStepSubmission } from "@/actions/project-work";
 import { db } from "@/lib/db";
 
-import { createCourse, createTenant, createUser, createVersion, enrol, TEST_FEES } from "./support/fixtures";
+import {
+  createCourse,
+  createDraftProject,
+  createTenant,
+  createUser,
+  createVersion,
+  enrol,
+  TEST_FEES,
+} from "./support/fixtures";
 import { actAs } from "./support/session";
 
 /**
@@ -143,18 +151,7 @@ describe("step reviews", () => {
     const criterion = await db.rubricCriterion.create({
       data: { rubricId: rubric.id, name: "Correctness", weightBps: 4000 },
     });
-    const project = await db.project.create({
-      data: {
-        organizationId: tenant.id,
-        title: "Project",
-        slug: `project-${Math.random().toString(36).slice(2, 8)}`,
-        tier: "SPRINT",
-        summary: "A project",
-        durationWeeksMin: 1,
-        durationWeeksMax: 2,
-        mentorMinutesBudget: 240,
-      },
-    });
+    const project = await createDraftProject(tenant.id);
     const version = await createVersion(project, {
       rubricId: rubric.id,
       steps: [{ title: "M1", isReviewCheckpoint: false }],
@@ -419,7 +416,7 @@ describe("course authoring state", () => {
     actAs(owner);
     const result = await submitCourseForReview({ tenantSlug: tenant.slug, courseId: course.id });
     expect(result?.serverError).toBe("This course is already live or awaiting review.");
-    expect((await db.course.findUniqueOrThrow({ where: { id: course.id } })).status).toBe(
+    expect((await db.product.findUniqueOrThrow({ where: { id: course.id } })).status).toBe(
       "PUBLISHED",
     );
   });

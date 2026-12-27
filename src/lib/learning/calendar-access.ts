@@ -46,7 +46,7 @@ export async function findCalendarEvent(
           },
         ],
       },
-      include: { project: { select: { title: true } } },
+      include: { project: { select: { product: { select: { title: true } } } } },
     });
     return run?.mentorKickoffAt
       ? kickoffEvent({ ...run, mentorKickoffAt: run.mentorKickoffAt }, kickoffJoinUrl(run.id))

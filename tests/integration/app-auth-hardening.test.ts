@@ -10,6 +10,7 @@ import { db } from "@/lib/db";
 
 import {
   createCourse,
+  createDraftProject,
   createTenant,
   createUser,
   createVersion,
@@ -235,34 +236,23 @@ describe("submitProjectForReview", () => {
     const rubric = await db.rubric.create({
       data: { name: "Rubric", criteria: { create: { name: "Works", weightBps: 10_000 } } },
     });
-    const project = await db.project.create({
-      data: {
-        organizationId: tenant.id,
-        title: "Project",
-        slug: `project-${Math.random().toString(36).slice(2, 8)}`,
-        tier: "SPRINT",
-        summary: "A project",
-        durationWeeksMin: 1,
-        durationWeeksMax: 2,
-        mentorMinutesBudget: 240,
-      },
-    });
+    const project = await createDraftProject(tenant.id);
     await createVersion(project, {
       rubricId: rubric.id,
       steps: [{ title: "M1", isReviewCheckpoint: true }],
     });
     await db.price.create({
-      data: { itemType: "PROJECT", projectId: project.id, currency: "INR", amountMinor: 100_000n },
+      data: { productType: "PROJECT", productId: project.id, currency: "INR", amountMinor: 100_000n },
     });
     actAs(owner);
 
     const res = await submitProjectForReview({ tenantSlug: tenant.slug, projectId: project.id });
     expect(res?.serverError).toBe("This project is already live or awaiting review.");
-    expect((await db.project.findUniqueOrThrow({ where: { id: project.id } })).status).toBe(
+    expect((await db.product.findUniqueOrThrow({ where: { id: project.id } })).status).toBe(
       "PUBLISHED",
     );
 
-    await db.project.update({ where: { id: project.id }, data: { status: "DRAFT" } });
+    await db.product.update({ where: { id: project.id }, data: { status: "DRAFT" } });
     const ok = await submitProjectForReview({ tenantSlug: tenant.slug, projectId: project.id });
     expect(ok?.serverError).toBeUndefined();
     // Off sale, it is sent again as the next version: the approved one is final.

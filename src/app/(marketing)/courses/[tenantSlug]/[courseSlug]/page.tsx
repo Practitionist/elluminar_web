@@ -10,6 +10,7 @@ import { GradientThumb, Pill } from "@/components/shared";
 import { JsonLd } from "@/components/shared/json-ld";
 import { env } from "@/env";
 import { canOpenItem, canPreviewItem, isPublicItem } from "@/lib/catalog-visibility";
+import { OWN_LIST_PRICE } from "@/lib/commerce/list-price";
 import { joinNames, NAMED_MEMBER, publicInstructorNames } from "@/lib/content-names";
 import { db } from "@/lib/db";
 import { formatIstDate } from "@/lib/ist";
@@ -25,10 +26,9 @@ import { cn } from "@/lib/utils";
  */
 const loadCourse = cache(async (tenantSlug: string, courseSlug: string) => {
   const course = await db.course.findFirst({
-    where: { organization: { slug: tenantSlug }, slug: courseSlug },
+    where: { organization: { slug: tenantSlug }, product: { slug: courseSlug } },
     include: {
       organization: { select: { slug: true, displayName: true, status: true, sellStatus: true } },
-      category: true,
       instructors: { orderBy: { position: "asc" }, select: { membership: NAMED_MEMBER } },
       sections: {
         where: { archivedAt: null },
@@ -44,18 +44,21 @@ const loadCourse = cache(async (tenantSlug: string, courseSlug: string) => {
           _count: { select: { enrollments: { where: accessGrantingEnrollmentWhere() } } },
         },
       },
-      prices: {
-        where: { active: true, currency: "INR", region: null, cohortId: null },
-        include: { periods: true },
+      product: {
+        include: {
+          category: true,
+          prices: { where: OWN_LIST_PRICE, include: { periods: true } },
+        },
       },
     },
   });
   if (!course) return null;
+  const item = { ...course, visibility: course.product.visibility };
   const mayOpen =
-    course.status === "PUBLISHED"
-      ? await canOpenItem("COURSE", course)
+    course.product.status === "PUBLISHED"
+      ? await canOpenItem("COURSE", item)
       : await canPreviewItem(course.organizationId);
-  return mayOpen ? course : null;
+  return mayOpen ? item : null;
 });
 
 export async function generateMetadata({
@@ -66,11 +69,12 @@ export async function generateMetadata({
   const { tenantSlug, courseSlug } = await params;
   const course = await loadCourse(tenantSlug, courseSlug);
   if (!course) return {};
+  const { title, summary, status } = course.product;
   // A preview is for the studio and staff only, so its link has nothing to show to others.
-  if (course.status !== "PUBLISHED" || !isPublicItem(course)) return unsharedMetadata(course.title);
+  if (status !== "PUBLISHED" || !isPublicItem(course)) return unsharedMetadata(title);
   return shareMetadata({
-    title: course.title,
-    description: course.subtitle || course.description,
+    title,
+    description: summary || course.description,
     path: `/courses/${tenantSlug}/${courseSlug}`,
   });
 }
@@ -86,11 +90,11 @@ export default async function CourseDetailPage({
   const course = await loadCourse(tenantSlug, courseSlug);
   if (!course) notFound();
 
-  const preview = course.status !== "PUBLISHED";
+  const preview = course.product.status !== "PUBLISHED";
   const instructorNames = await publicInstructorNames(course);
   // The course's own price buys self-paced access; without that, only the cohorts are for sale.
   const price: PriceDisplay = course.selfPacedEnabled
-    ? priceDisplay(course.prices[0] ?? null)
+    ? priceDisplay(course.product.prices[0] ?? null)
     : { label: "Taught in cohorts", isFree: false };
   const description = course.description;
   const lessonCount = course.sections.reduce((n, s) => n + s.lessons.length, 0);
@@ -108,12 +112,12 @@ export default async function CourseDetailPage({
       {!preview && isPublicItem(course) ? (
         <JsonLd
           data={courseJsonLd({
-            title: course.title,
-            description: shortText(course.subtitle || course.description || course.title, 500),
+            title: course.product.title,
+            description: shortText(course.product.summary || course.description || course.product.title, 500),
             url: `${env.NEXT_PUBLIC_APP_URL}/courses/${tenantSlug}/${courseSlug}`,
             studio: { name: course.organization.displayName, url: studioUrl },
             estimatedMinutes: course.estimatedMinutes,
-            selfPacedPrice: course.selfPacedEnabled ? (course.prices[0] ?? null) : null,
+            selfPacedPrice: course.selfPacedEnabled ? (course.product.prices[0] ?? null) : null,
             cohorts: course.cohorts.map((c) => ({
               name: c.name,
               startsAt: c.startsAt,
@@ -127,17 +131,17 @@ export default async function CourseDetailPage({
         <div>
           <div className="flex flex-wrap items-center gap-2">
             <Pill tone="primary">{course.level.toLowerCase()}</Pill>
-            {course.category ? (
-              <Pill tone="neutral">{course.category.name}</Pill>
+            {course.product.category ? (
+              <Pill tone="neutral">{course.product.category.name}</Pill>
             ) : null}
             {course.liveEnabled ? <Pill tone="info">Live cohorts</Pill> : null}
           </div>
           <h1 className="mt-4 font-display text-3xl font-medium tracking-tight sm:text-4xl">
-            {course.title}
+            {course.product.title}
           </h1>
-          {course.subtitle ? (
+          {course.product.summary ? (
             <p className="mt-2 text-lg text-muted-foreground">
-              {course.subtitle}
+              {course.product.summary}
             </p>
           ) : null}
           <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
@@ -237,7 +241,7 @@ export default async function CourseDetailPage({
           {/* Off sale, every button in here is off. */}
           <fieldset disabled={preview} className="sticky top-20 min-w-0 space-y-4">
             <div className="overflow-hidden rounded-2xl border border-border bg-card">
-              <GradientThumb keyer={course.slug} className="h-24" />
+              <GradientThumb keyer={course.product.slug} className="h-24" />
               <div className="space-y-4 p-5">
                 <div className="flex items-baseline gap-2">
                   <span
@@ -259,7 +263,7 @@ export default async function CourseDetailPage({
                     {PRIOR_PRICE_NOTE} this one: {price.compareLabel}
                   </p>
                 ) : null}
-                {course.selfPacedEnabled && course.prices.length > 0 ? (
+                {course.selfPacedEnabled && course.product.prices.length > 0 ? (
                   price.isFree ? (
                     <EnrolFreeButton item={{ courseId: course.id }} />
                   ) : (

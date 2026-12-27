@@ -249,7 +249,7 @@ export async function announceFailedRefund(tx: Tx, refundId: string) {
   const refund = await tx.refund.findUniqueOrThrow({
     where: { id: refundId },
     include: {
-      orderItem: { select: { title: true, itemType: true } },
+      orderItem: { select: { title: true, productType: true } },
       payment: { select: { order: { select: { userId: true, orderNo: true } } } },
     },
   });
@@ -261,7 +261,7 @@ export async function announceFailedRefund(tx: Tx, refundId: string) {
         userId: order.userId,
         category: "REFUND",
         title: "Your refund has not gone out yet",
-        body: `We approved your refund of ${amount}${refund.orderItem ? ` for “${refund.orderItem.title}”` : ""}, but the payment company could not send it. We're working on it, and you don't have to do anything.${refund.orderItem?.itemType === "PROJECT" ? " The amount stays as it was when you asked. Your project waits until this is settled." : ""}`,
+        body: `We approved your refund of ${amount}${refund.orderItem ? ` for “${refund.orderItem.title}”` : ""}, but the payment company could not send it. We're working on it, and you don't have to do anything.${refund.orderItem?.productType === "PROJECT" ? " The amount stays as it was when you asked. Your project waits until this is settled." : ""}`,
         actionUrl: "/learn/orders",
       },
     });
@@ -677,7 +677,7 @@ async function finalizeInTx(
   // A refund is a whole item or half of a project. Anything else is a mistake, and is never posted.
   const isHalf =
     refund.kind === "PARTIAL" &&
-    item.itemType === "PROJECT" &&
+    item.productType === "PROJECT" &&
     refund.amountMinor === halfRefundMinor(item.totalMinor);
   if (refund.amountMinor !== item.totalMinor && !isHalf) {
     throw new Error(`refund ${refund.id} is neither the whole order item nor half of a project`);

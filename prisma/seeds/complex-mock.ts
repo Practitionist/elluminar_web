@@ -19,6 +19,8 @@ import {
   ensureLedgerAccount,
   ensureMember,
   ensureOrg,
+  ensurePrice,
+  ensureProduct,
   ensureUser,
   INR,
   paise,
@@ -133,22 +135,20 @@ export async function seedComplexMockData(db: PrismaClient, commercials: SeedCom
       level: "INTERMEDIATE" as const,
     },
   ];
-  const courses: Array<Awaited<ReturnType<PrismaClient["course"]["upsert"]>>> = [];
+  const courses: Array<Awaited<ReturnType<typeof ensureProduct>>> = [];
   for (const spec of courseSpecs) {
-    const course = await db.course.upsert({
-      where: { organizationId_slug: { organizationId: org.id, slug: spec.slug } },
-      update: {},
-      create: {
-        organizationId: org.id,
-        createdById: owner.id,
-        title: spec.title,
-        slug: spec.slug,
-        subtitle: `${spec.title}, taught through real cases`,
-        description: `A practical course: ${spec.title}.`,
-        level: spec.level,
-        categoryId: category.id,
-        status: "PUBLISHED",
-        publishedAt: daysAgo(40),
+    const course = await ensureProduct(db, {
+      type: "COURSE",
+      organizationId: org.id,
+      createdById: owner.id,
+      title: spec.title,
+      slug: spec.slug,
+      summary: `${spec.title}, taught through real cases`,
+      categoryId: category.id,
+      status: "PUBLISHED",
+      publishedAt: daysAgo(40),
+      course: {
+        create: { description: `A practical course: ${spec.title}.`, level: spec.level },
       },
     });
     if ((await db.courseSection.count({ where: { courseId: course.id } })) === 0) {
@@ -178,18 +178,7 @@ export async function seedComplexMockData(db: PrismaClient, commercials: SeedCom
         ],
       });
     }
-    if (
-      !(await db.price.findFirst({ where: { courseId: course.id, currency: INR, region: null } }))
-    ) {
-      await db.price.create({
-        data: {
-          itemType: "COURSE",
-          courseId: course.id,
-          currency: INR,
-          amountMinor: paise(spec.priceRupees),
-        },
-      });
-    }
+    await ensurePrice(db, { id: course.id, type: "COURSE" }, paise(spec.priceRupees));
     courses.push(course);
   }
 
@@ -280,8 +269,8 @@ export async function seedComplexMockData(db: PrismaClient, commercials: SeedCom
   }
 
   // ── Assessment activity on the demo course ──────────────────────────
-  const demoEnrollmentCourse = await db.course.findUniqueOrThrow({
-    where: { organizationId_slug: { organizationId: demo.id, slug: "fullstack-nextjs" } },
+  const demoEnrollmentCourse = await db.product.findFirstOrThrow({
+    where: { type: "COURSE", organizationId: demo.id, slug: "fullstack-nextjs" },
   });
   const learner = learners[1];
   const demoEnrollment = await ensureEnrollment(db, {
@@ -356,13 +345,13 @@ export async function seedComplexMockData(db: PrismaClient, commercials: SeedCom
   }
 
   // ── Orders: payment, invoice and ledger together ────────────────────
-  const sprint = await db.project.findUniqueOrThrow({
-    where: { organizationId_slug: { organizationId: demo.id, slug: "rate-limited-api" } },
-    include: { publishedVersion: true },
+  const sprint = await db.product.findFirstOrThrow({
+    where: { type: "PROJECT", organizationId: demo.id, slug: "rate-limited-api" },
+    include: { publishedVersion: true, project: { select: { tier: true } } },
   });
   const sprintVersion = sprint.publishedVersion!;
   const sprintPrice = await db.price.findFirstOrThrow({
-    where: { projectId: sprint.id, currency: INR, region: null, mentorLevel: null },
+    where: { productId: sprint.id, currency: INR, region: null, mentorLevel: null },
   });
 
   type Target =
@@ -370,7 +359,7 @@ export async function seedComplexMockData(db: PrismaClient, commercials: SeedCom
     | { kind: "PROJECT"; id: string; title: string; orgId: string; priceId: string; gross: bigint };
   const courseTarget = async (c: (typeof courses)[number]): Promise<Target> => {
     const price = await db.price.findFirstOrThrow({
-      where: { courseId: c.id, currency: INR, region: null },
+      where: { productId: c.id, cohortId: null, currency: INR, region: null },
     });
     return {
       kind: "COURSE",
@@ -433,10 +422,9 @@ export async function seedComplexMockData(db: PrismaClient, commercials: SeedCom
     const item = await db.orderItem.create({
       data: {
         orderId: order.id,
-        itemType: target.kind,
-        ...(target.kind === "COURSE"
-          ? { courseId: target.id }
-          : { projectId: target.id, projectVersionId: sprintVersion.id }),
+        productType: target.kind,
+        productId: target.id,
+        projectVersionId: target.kind === "PROJECT" ? sprintVersion.id : null,
         sellerOrganizationId: target.orgId,
         title: target.title,
         priceId: target.priceId,
@@ -624,7 +612,7 @@ export async function seedComplexMockData(db: PrismaClient, commercials: SeedCom
     !(await db.mentorAssignment.findFirst({ where: { projectRunId: projectRun.id } }))
   ) {
     const feeOf = (reviewKind: "MENTOR_CHECKPOINT" | "MENTOR_FINAL") =>
-      commercials.mentorFees.find((f) => f.tier === sprint.tier && f.reviewKind === reviewKind)!
+      commercials.mentorFees.find((f) => f.tier === sprint.project!.tier &&f.reviewKind === reviewKind)!
         .amountMinor;
     const assignment = await db.mentorAssignment.create({
       data: {
@@ -779,7 +767,7 @@ export async function seedComplexMockData(db: PrismaClient, commercials: SeedCom
 
   // Sold long enough ago that the demo academy can be paid for it now.
   const fullstackPrice = await db.price.findFirstOrThrow({
-    where: { courseId: demoEnrollmentCourse.id, currency: INR, region: null },
+    where: { productId: demoEnrollmentCourse.id, cohortId: null, currency: INR, region: null },
   });
   await placeOrder(
     "o9",
@@ -801,7 +789,7 @@ export async function seedComplexMockData(db: PrismaClient, commercials: SeedCom
     await db.cart.create({
       data: {
         userId: learners[0].id,
-        items: { create: [{ itemType: "COURSE", courseId: pipes.id }] },
+        items: { create: [{ productType: "COURSE", productId: pipes.id }] },
       },
     });
   }

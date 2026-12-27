@@ -4,7 +4,13 @@ import { db } from "@/lib/db";
 import { isUniqueViolationOn } from "@/lib/prisma-error";
 
 import { databaseMessage } from "./support/database-error";
-import { createCourse, createLedgerAccount, createTenant, createUser } from "./support/fixtures";
+import {
+  createCourse,
+  createLedgerAccount,
+  createPlan,
+  createTenant,
+  createUser,
+} from "./support/fixtures";
 
 describe("database posture", () => {
   it("every table in the public schema has row-level security enabled", async () => {
@@ -329,8 +335,8 @@ describe("commercial invariants", () => {
     const { tenant } = await createTenant();
     const { course, price } = await createCourse(tenant.id);
     const data = {
-      itemType: "COURSE" as const,
-      courseId: course.id,
+      productType: "COURSE" as const,
+      productId: course.id,
       currency: "INR",
       amountMinor: 1n,
     };
@@ -347,7 +353,7 @@ describe("commercial invariants", () => {
 
   it("a user has at most one live subscription", async () => {
     const user = await createUser();
-    const plan = await db.subscriptionPlan.create({ data: { code: "test-plan", name: "Test" } });
+    const plan = await createPlan("test-plan", "Test");
     const base = { userId: user.id, planId: plan.id, mode: "TEST" as const };
 
     await db.subscription.create({ data: { ...base, status: "ACTIVE" } });
@@ -368,10 +374,10 @@ describe("commercial invariants", () => {
     const statements = [
       `UPDATE "platform_settings" SET "gst_rate_bps" = 10001`,
       `UPDATE "platform_settings" SET "default_commission_bps" = -1`,
-      `INSERT INTO "subscription_plans" ("id", "code", "name", "ala_carte_discount_bps", "updated_at")
-         VALUES (gen_random_uuid(), 'bad-bps', 'Bad', 10001, now())`,
-      `INSERT INTO "subscription_plans" ("id", "code", "name", "capstone_discount_bps", "updated_at")
-         VALUES (gen_random_uuid(), 'bad-bps', 'Bad', -1, now())`,
+      `INSERT INTO "subscription_plans" ("id", "ala_carte_discount_bps", "updated_at")
+         VALUES (gen_random_uuid(), 10001, now())`,
+      `INSERT INTO "subscription_plans" ("id", "capstone_discount_bps", "updated_at")
+         VALUES (gen_random_uuid(), -1, now())`,
     ];
     for (const sql of statements) {
       await expect(db.$executeRawUnsafe(sql), sql).rejects.toThrow(/check constraint/);
@@ -383,7 +389,7 @@ describe("commercial invariants", () => {
     const cart = await db.cart.create({ data: { userId: user.id } });
     await expect(
       db.cartItem.create({
-        data: { cartId: cart.id, itemType: "COURSE", courseId: course.id, quantity: 0 },
+        data: { cartId: cart.id, productType: "COURSE", productId: course.id, quantity: 0 },
       }),
     ).rejects.toThrow(/cart_items_quantity_positive/);
     await expect(

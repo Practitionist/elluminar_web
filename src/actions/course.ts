@@ -2,20 +2,21 @@
 
 import { revalidatePath } from "next/cache";
 
-import type { CatalogVisibility, PublishStatus } from "@/generated/prisma/enums";
 import { writeAudit } from "@/lib/audit";
 import { canSell } from "@/lib/auth/tenant-access";
 import { isPublicItem } from "@/lib/catalog-visibility";
 import { amountInputToMinor } from "@/lib/commerce/amounts";
-import { saveListPrice } from "@/lib/commerce/list-price";
 import { chatsChanged } from "@/lib/chat/sync";
+import { OWN_LIST_PRICE, saveListPrice } from "@/lib/commerce/list-price";
 import { lockNameable, notifyNamed } from "@/lib/content-names";
 import { db } from "@/lib/db";
 import { lessonBodyForType, videoAssetIdForLessonType } from "@/lib/learning/lesson-fields";
 import { findEmptyQuizLesson } from "@/lib/learning/quiz";
 import { answerKeyChanged, correctIndexesProblem } from "@/lib/learning/quiz-authoring";
 import { closeChanges, differs, editLessons, noteChange, recordDecision } from "@/lib/moderation";
+import { newProduct } from "@/lib/new-product";
 import { isForeignKeyViolation } from "@/lib/prisma-error";
+import { lockProduct } from "@/lib/product";
 import { ActionError, adminActionClient, tenantActionClient } from "@/lib/safe-action";
 import {
   clearVideos,
@@ -45,7 +46,10 @@ import {
 const editorClient = tenantActionClient("content.edit");
 
 async function assertCourseInTenant(courseId: string, organizationId: string) {
-  const course = await db.course.findFirst({ where: { id: courseId, organizationId } });
+  const course = await db.course.findFirst({
+    where: { id: courseId, organizationId },
+    include: { product: { select: { title: true, summary: true } } },
+  });
   if (!course) throw new ActionError("Course not found.");
   return course;
 }
@@ -67,22 +71,27 @@ async function assertNoEmptyQuiz(courseId: string) {
 export const createCourse = editorClient
   .inputSchema(createCourseSchema)
   .action(async ({ parsedInput, ctx }) => {
-    const dup = await db.course.findFirst({
-      where: { organizationId: ctx.tenant.id, slug: parsedInput.slug },
+    const dup = await db.product.findFirst({
+      where: { organizationId: ctx.tenant.id, type: "COURSE", slug: parsedInput.slug },
       select: { id: true },
     });
     if (dup) throw new ActionError("A course with that slug already exists.");
-    const course = await db.course.create({
-      data: {
+    const course = await db.product.create({
+      data: newProduct({
+        type: "COURSE",
         organizationId: ctx.tenant.id,
         createdById: ctx.session.user.id,
         title: parsedInput.title,
         slug: parsedInput.slug,
-        subtitle: parsedInput.subtitle,
-        level: parsedInput.level,
+        summary: parsedInput.subtitle,
         categoryId: parsedInput.categoryId || null,
-        sections: { create: [{ title: "Getting started", position: 0 }] },
-      },
+        course: {
+          create: {
+            level: parsedInput.level,
+            sections: { create: [{ title: "Getting started", position: 0 }] },
+          },
+        },
+      }),
     });
     revalidatePath(`/studio/${ctx.tenant.slug}/courses`);
     return { courseId: course.id };
@@ -91,38 +100,46 @@ export const createCourse = editorClient
 export const updateCourseSettings = editorClient
   .inputSchema(updateCourseSettingsSchema)
   .action(async ({ parsedInput, ctx }) => {
-    const before = await assertCourseInTenant(parsedInput.courseId, ctx.tenant.id);
-    const pageText = ["subtitle", "description", "outcomes", "prerequisites"] as const;
+    const { courseId } = parsedInput;
+    const before = await assertCourseInTenant(courseId, ctx.tenant.id);
+    const changedText =
+      differs(before.product.summary, parsedInput.subtitle) ||
+      (["description", "outcomes", "prerequisites"] as const).some((field) =>
+        differs(before[field], parsedInput[field]),
+      );
     await db.$transaction(async (tx) => {
-      await tx.course.update({
-        where: { id: parsedInput.courseId, organizationId: ctx.tenant.id },
+      // One transaction for both rows, so the price history sees one save.
+      await tx.product.update({
+        where: { id: courseId, type: "COURSE", organizationId: ctx.tenant.id },
         data: {
           title: parsedInput.title,
-          subtitle: parsedInput.subtitle,
-          description: parsedInput.description ?? undefined,
-          level: parsedInput.level,
+          summary: parsedInput.subtitle,
           categoryId: parsedInput.categoryId || null,
           tags: parsedInput.tags,
-          outcomes: parsedInput.outcomes,
-          prerequisites: parsedInput.prerequisites,
-          language: parsedInput.language,
           visibility: parsedInput.visibility,
-          selfPacedEnabled: parsedInput.selfPacedEnabled,
-          liveEnabled: parsedInput.liveEnabled,
-          estimatedMinutes:
-            parsedInput.estimatedHours != null ? Math.round(parsedInput.estimatedHours * 60) : null,
-          certificateEnabled: parsedInput.certificateEnabled,
+          course: {
+            update: {
+              description: parsedInput.description ?? undefined,
+              level: parsedInput.level,
+              outcomes: parsedInput.outcomes,
+              prerequisites: parsedInput.prerequisites,
+              language: parsedInput.language,
+              selfPacedEnabled: parsedInput.selfPacedEnabled,
+              liveEnabled: parsedInput.liveEnabled,
+              estimatedMinutes:
+                parsedInput.estimatedHours != null ? Math.round(parsedInput.estimatedHours * 60) : null,
+              certificateEnabled: parsedInput.certificateEnabled,
+            },
+          },
         },
       });
       await noteChange(tx, {
         organizationId: ctx.tenant.id,
         actorId: ctx.session.user.id,
-        item: { courseId: parsedInput.courseId },
+        item: { courseId },
         kinds: [
-          ...(differs(before.title, parsedInput.title) ? (["TITLE"] as const) : []),
-          ...(pageText.some((field) => differs(before[field], parsedInput[field]))
-            ? (["PAGE_TEXT"] as const)
-            : []),
+          ...(differs(before.product.title, parsedInput.title) ? (["TITLE"] as const) : []),
+          ...(changedText ? (["PAGE_TEXT"] as const) : []),
         ],
       });
     });
@@ -142,10 +159,11 @@ export const setCourseInstructors = tenantActionClient("names.choose")
     const organizationId = ctx.tenant.id;
     await db.$transaction(async (tx) => {
       // Two people saving at once take turns.
-      const [course] = await tx.$queryRaw<
-        Array<{ title: string; status: PublishStatus; visibility: CatalogVisibility }>
-      >`SELECT "title", "status"::text AS "status", "visibility"::text AS "visibility" FROM "courses"
-        WHERE "id" = ${courseId}::uuid AND "organization_id" = ${organizationId}::uuid FOR UPDATE`;
+      if (!(await lockProduct(tx, courseId, organizationId))) throw new ActionError("Course not found.");
+      const course = await tx.product.findFirst({
+        where: { id: courseId, type: "COURSE", organizationId },
+        select: { title: true, status: true, visibility: true },
+      });
       if (!course) throw new ActionError("Course not found.");
       if (!(await lockNameable(tx, organizationId, userIds))) {
         throw new ActionError("Only people on your team who can teach can be named. Reload the page.");
@@ -489,8 +507,7 @@ export const setCoursePrice = tenantActionClient("prices.set")
   .action(async ({ parsedInput, ctx }) => {
     await assertCourseInTenant(parsedInput.courseId, ctx.tenant.id);
     await saveListPrice(
-      { courseId: parsedInput.courseId },
-      { itemType: "COURSE", courseId: parsedInput.courseId },
+      { productId: parsedInput.courseId, productType: "COURSE" },
       {
         amountMinor: amountInputToMinor(parsedInput.amountRupees),
         compareAtMinor:
@@ -534,8 +551,7 @@ export const upsertCohort = editorClient
     chatsChanged({ cohortId });
     if (parsedInput.seatPriceRupees != null) {
       await saveListPrice(
-        { cohortId },
-        { itemType: "COHORT_SEAT", cohortId },
+        { productId: parsedInput.courseId, productType: "COURSE", cohortId },
         { amountMinor: amountInputToMinor(parsedInput.seatPriceRupees) },
       );
     }
@@ -552,7 +568,7 @@ export const submitCourseForReview = editorClient
     }
     const [lessonCount, price] = await Promise.all([
       db.lesson.count({ where: { courseId: course.id, archivedAt: null } }),
-      db.price.findFirst({ where: { courseId: course.id, active: true } }),
+      db.price.findFirst({ where: { productId: course.id, ...OWN_LIST_PRICE } }),
     ]);
     if (lessonCount === 0) throw new ActionError("Add at least one lesson first.");
     if (!price) throw new ActionError("Set a price first (₹0 is allowed for free courses).");
@@ -561,9 +577,10 @@ export const submitCourseForReview = editorClient
     // Compare-and-swap: a course already live or awaiting review stays where it
     // is. Unconditionally, a stale submit would pull a PUBLISHED course out of
     // the catalogue and back into the moderation queue.
-    const { count } = await db.course.updateMany({
+    const { count } = await db.product.updateMany({
       where: {
         id: course.id,
+        type: "COURSE",
         organizationId: ctx.tenant.id,
         status: { in: ["DRAFT", "ARCHIVED"] },
       },
@@ -583,13 +600,15 @@ export const reviewCourse = adminActionClient
   .action(async ({ parsedInput, ctx }) => {
     const { decision, seen } = parsedInput;
     const staffId = ctx.session.user.id;
-    const course = await db.course.findUnique({ where: { id: parsedInput.courseId } });
+    const course = await db.product.findUnique({
+      where: { id: parsedInput.courseId, type: "COURSE" },
+    });
     if (!course) throw new ActionError("Course not found.");
     // Checked again: the last question can be deleted while the course waits for review.
     if (decision === "PUBLISHED") await assertNoEmptyQuiz(course.id);
     await db.$transaction(async (tx) => {
-      const { count } = await tx.course.updateMany({
-        where: { id: course.id, status: "IN_REVIEW", updatedAt: seen.updatedAt },
+      const { count } = await tx.product.updateMany({
+        where: { id: course.id, type: "COURSE", status: "IN_REVIEW", updatedAt: seen.updatedAt },
         data: {
           status: decision,
           ...(decision === "PUBLISHED" ? { publishedAt: new Date() } : {}),

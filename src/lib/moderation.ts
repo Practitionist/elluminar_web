@@ -23,7 +23,7 @@ export type ModeratedItem = { courseId: string } | { projectId: string };
 const EDIT_TX_OPTIONS = { timeout: 15_000, maxWait: 5_000 };
 
 /**
- * Locks the item and says whether its changes are for staff to see: it is online, or it is a course that waits for
+ * Locks the item by its product, as `lockProduct` does, and says whether its changes are for staff to see: it is online, or it is a course that waits for
  * approval. Edits, approvals and take-downs of one item therefore take turns.
  */
 async function lockIfWatched(
@@ -35,15 +35,11 @@ async function lockIfWatched(
     ? await tx.$queryRaw<unknown[]>`
         SELECT 1 FROM "organizations"
          WHERE "id" = ${organizationId}::uuid AND "status" = 'APPROVED' FOR NO KEY UPDATE`
-    : "courseId" in item
-      ? await tx.$queryRaw<unknown[]>`
-          SELECT 1 FROM "courses"
-           WHERE "id" = ${item.courseId}::uuid AND "organization_id" = ${organizationId}::uuid
-             AND "status" IN ('PUBLISHED', 'IN_REVIEW') FOR NO KEY UPDATE`
-      : await tx.$queryRaw<unknown[]>`
-          SELECT 1 FROM "projects"
-           WHERE "id" = ${item.projectId}::uuid AND "organization_id" = ${organizationId}::uuid
-             AND "status" = 'PUBLISHED' FOR NO KEY UPDATE`;
+    : await tx.$queryRaw<unknown[]>`
+        SELECT 1 FROM "products"
+         WHERE "id" = ${"courseId" in item ? item.courseId : item.projectId}::uuid
+           AND "organization_id" = ${organizationId}::uuid
+           AND ("status" = 'PUBLISHED' OR ("type" = 'COURSE' AND "status" = 'IN_REVIEW')) FOR NO KEY UPDATE`;
   return rows.length > 0;
 }
 
@@ -143,10 +139,11 @@ export async function recordDecision(
     createdById: true,
     organization: { select: { id: true, slug: true } },
   } as const;
-  const { title, createdById, organization } =
-    "courseId" in item
-      ? await tx.course.findUniqueOrThrow({ where: { id: item.courseId }, select })
-      : await tx.project.findUniqueOrThrow({ where: { id: item.projectId }, select });
+  const { title, createdById, organization } = await tx.product.findUniqueOrThrow({
+    where: { id: "courseId" in item ? item.courseId : item.projectId },
+    select,
+  });
+  if (!organization) throw new Error("staff decide about courses and projects only");
   await tx.contentDecision.create({
     data: { organizationId: organization.id, ...item, kind, reason, decidedById: staffId },
   });

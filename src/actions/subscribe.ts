@@ -46,15 +46,17 @@ export const subscribeToPlan = authActionClient
     if (!razorpayProvider.isConfigured()) {
       throw new ActionError("Payments aren't configured yet (set Razorpay test keys).");
     }
-    const plan = await db.subscriptionPlan.findUnique({
-      where: { code: parsedInput.planCode },
+    // The code of a plan is the slug of its product, unique among plans.
+    const plan = await db.subscriptionPlan.findFirst({
+      where: { product: { type: "PLAN", slug: parsedInput.planCode, status: "PUBLISHED" } },
+      include: { product: { select: { title: true, slug: true } } },
     });
-    if (!plan || !plan.active || plan.audience !== "LEARNER") {
+    if (plan?.audience !== "LEARNER") {
       throw new ActionError("Plan not found.");
     }
-    if (plan.code === "FREE") throw new ActionError("The Free tier needs no subscription.");
+    if (plan.product.slug === "FREE") throw new ActionError("The Free tier needs no subscription.");
 
-    if (plan.code === "CAREER") {
+    if (plan.product.slug === "CAREER") {
       const flag = await db.featureFlag.findUnique({ where: { key: "career-tier" } });
       if (flag && !flag.enabled) {
         throw new ActionError("The Career tier isn't open yet — join the waitlist.");
@@ -82,7 +84,7 @@ export const subscribeToPlan = authActionClient
 
     const price = await db.price.findFirst({
       where: {
-        planId: plan.id,
+        productId: plan.id,
         currency: "INR",
         region: null,
         interval: parsedInput.interval,
@@ -97,7 +99,7 @@ export const subscribeToPlan = authActionClient
     if (notReady) throw new ActionError(notReady);
     const razorpayPlanId = await razorpayPlanFor({
       planId: plan.id,
-      planName: planDisplayName(plan.name),
+      planName: planDisplayName(plan.product.title),
       mode,
       interval: parsedInput.interval,
       amountMinor: price.amountMinor,
@@ -106,7 +108,7 @@ export const subscribeToPlan = authActionClient
     const created = await createRazorpaySubscription({
       razorpayPlanId,
       interval: parsedInput.interval,
-      notes: { userId: ctx.session.user.id, planCode: plan.code },
+      notes: { userId: ctx.session.user.id, planCode: plan.product.slug },
     });
 
     const subscription = await db.subscription.create({

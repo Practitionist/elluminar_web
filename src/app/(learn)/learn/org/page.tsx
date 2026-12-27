@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { requireUser } from "@/lib/auth/session";
 import { BUYER } from "@/lib/auth/tenant-access";
 import { LISTED_WHERE } from "@/lib/catalog-visibility";
+import { OWN_LIST_PRICE } from "@/lib/commerce/list-price";
 import { isProjectComingSoon } from "@/lib/commerce/project-availability";
 import { db } from "@/lib/db";
 import { canBeInContract, contractItemWhere } from "@/lib/enterprise/contract-items";
@@ -35,7 +36,7 @@ export default async function LearnOrgPage() {
             where: { status: "ACTIVE", startsAt: { lte: now }, endsAt: { gte: now } },
             include: {
               seatsAssigned: { where: { userId: session.user.id, status: "ACTIVATED" } },
-              redemptions: { select: { amountMinor: true, userId: true, courseId: true, projectId: true } },
+              redemptions: { select: { amountMinor: true, userId: true, productId: true } },
               scopeItems: { select: { courseId: true } },
               payments: { where: { status: "CAPTURED" }, select: { amountMinor: true, taxDeductedMinor: true } },
               program: { select: { title: true } },
@@ -69,28 +70,25 @@ export default async function LearnOrgPage() {
   // Catalog data for redemption listings.
   const [courses, projects, contractCourses] = await Promise.all([
     db.course.findMany({
-      where: LISTED_WHERE,
-      include: { prices: { where: { active: true, currency: "INR", region: null } } },
+      where: { product: LISTED_WHERE },
+      include: { product: { select: { title: true, prices: { where: OWN_LIST_PRICE } } } },
       orderBy: { enrollments: { _count: "desc" } },
       take: 100,
     }),
     db.project.findMany({
-      where: LISTED_WHERE,
+      where: { product: LISTED_WHERE },
       include: {
-        prices: { where: { active: true, currency: "INR", region: null, mentorLevel: null } },
+        product: {
+          select: { title: true, prices: { where: { ...OWN_LIST_PRICE, mentorLevel: null } } },
+        },
       },
       orderBy: { runs: { _count: "desc" } },
       take: 50,
     }),
     // Asked for apart, so that the ones a contract may include are not lost among the most popular ones of all.
     db.course.findMany({
-      where: { ...LISTED_WHERE, AND: [{ OR: orgs.map((o) => contractItemWhere(o.id)) }] },
-      select: {
-        id: true,
-        title: true,
-        organizationId: true,
-        organization: { select: { isPlatform: true } },
-      },
+      where: { product: LISTED_WHERE, OR: orgs.map((o) => contractItemWhere(o.id)) },
+      select: { id: true, product: { select: { title: true } }, organizationId: true, organization: { select: { isPlatform: true } } },
       orderBy: { enrollments: { _count: "desc" } },
       take: 100,
     }),
@@ -125,7 +123,7 @@ export default async function LearnOrgPage() {
                   <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                     {covered.map((course) => (
                       <div key={course.id} className="rounded-2xl border border-border bg-card p-4">
-                        <p className="line-clamp-2 text-sm font-extrabold">{course.title}</p>
+                        <p className="line-clamp-2 text-sm font-extrabold">{course.product.title}</p>
                         <p className="mt-0.5 text-xs font-semibold text-muted-foreground">
                           Included with your seat
                         </p>
@@ -151,15 +149,8 @@ export default async function LearnOrgPage() {
           if (license.kind === "CREDIT_POOL") {
             const consumed = license.redemptions.reduce((s, c) => s + c.amountMinor, 0n);
             const balance = poolBalanceMinor(licenseFundsMinor(license), consumed);
-            const myRedeemedCourseIds = new Set(
-              license.redemptions
-                .filter((c) => c.userId === session.user.id && c.courseId)
-                .map((c) => c.courseId),
-            );
-            const myRedeemedProjectIds = new Set(
-              license.redemptions
-                .filter((c) => c.userId === session.user.id && c.projectId)
-                .map((c) => c.projectId),
+            const redeemedIds = new Set(
+              license.redemptions.filter((c) => c.userId === session.user.id).map((c) => c.productId),
             );
             return (
               <section key={license.id} className="space-y-3">
@@ -175,13 +166,13 @@ export default async function LearnOrgPage() {
                 </p>
                 <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                   {courses.slice(0, 12).map((course) => {
-                    const price = course.prices[0];
+                    const price = course.product.prices[0];
                     if (!price) return null;
-                    const redeemed = myRedeemedCourseIds.has(course.id);
+                    const redeemed = redeemedIds.has(course.id);
                     const affordable = balance >= price.amountMinor;
                     return (
                       <div key={course.id} className="rounded-2xl border border-border bg-card p-4">
-                        <p className="line-clamp-2 text-sm font-extrabold">{course.title}</p>
+                        <p className="line-clamp-2 text-sm font-extrabold">{course.product.title}</p>
                         <p className="mt-0.5 text-xs font-semibold text-muted-foreground">
                           {formatMoney(price.amountMinor)}
                         </p>
@@ -200,7 +191,7 @@ export default async function LearnOrgPage() {
                               licenseId={license.id}
                               itemType="COURSE"
                               courseId={course.id}
-                              title={course.title}
+                              title={course.product.title}
                               priceLabel={formatMoney(price.amountMinor)}
                               disabled={!affordable}
                             />
@@ -210,9 +201,9 @@ export default async function LearnOrgPage() {
                     );
                   })}
                   {projects.slice(0, 6).map((project) => {
-                    const price = project.prices[0];
+                    const price = project.product.prices[0];
                     if (!price) return null;
-                    const redeemed = myRedeemedProjectIds.has(project.id);
+                    const redeemed = redeemedIds.has(project.id);
                     const affordable = balance >= price.amountMinor;
                     return (
                       <div key={project.id} className="rounded-2xl border border-border bg-card p-4">
@@ -220,7 +211,7 @@ export default async function LearnOrgPage() {
                           <Pill tone="distinction">{project.tier.toLowerCase()}</Pill>
                           <Pill tone="info">mentor-reviewed</Pill>
                         </div>
-                        <p className="mt-2 line-clamp-2 text-sm font-extrabold">{project.title}</p>
+                        <p className="mt-2 line-clamp-2 text-sm font-extrabold">{project.product.title}</p>
                         <p className="mt-0.5 text-xs font-semibold text-muted-foreground">
                           {formatMoney(price.amountMinor)}
                         </p>
@@ -241,7 +232,7 @@ export default async function LearnOrgPage() {
                               licenseId={license.id}
                               itemType="PROJECT"
                               projectId={project.id}
-                              title={project.title}
+                              title={project.product.title}
                               priceLabel={formatMoney(price.amountMinor)}
                               disabled={!affordable}
                             />

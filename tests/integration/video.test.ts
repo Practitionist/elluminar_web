@@ -486,7 +486,7 @@ describe("what staff see of it", () => {
       (await submitCourseForReview({ tenantSlug: s.tenant.slug, courseId: s.course.id }))?.serverError,
     ).toBeUndefined();
     const seen = async () => ({
-      updatedAt: (await db.course.findUniqueOrThrow({ where: { id: s.course.id } })).updatedAt,
+      updatedAt: (await db.product.findUniqueOrThrow({ where: { id: s.course.id } })).updatedAt,
       changedAt: (await changes())[0]?.lastChangedAt ?? null,
     });
     const before = await seen();

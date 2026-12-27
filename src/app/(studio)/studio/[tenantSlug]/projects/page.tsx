@@ -11,6 +11,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { requireStudioTenant } from "@/lib/auth/session";
+import { OWN_LIST_PRICE } from "@/lib/commerce/list-price";
 import { db } from "@/lib/db";
 import { NEWEST_VERSION } from "@/lib/learning/project-versions";
 import { formatMoney } from "@/lib/money";
@@ -33,9 +34,9 @@ export default async function StudioProjectsPage({
 
   const projects = await db.project.findMany({
     where: { organizationId: tenant.id },
-    orderBy: { updatedAt: "desc" },
+    orderBy: { product: { updatedAt: "desc" } },
     include: {
-      prices: { where: { active: true, currency: "INR", mentorLevel: null } },
+      product: { include: { prices: { where: { ...OWN_LIST_PRICE, mentorLevel: null } } } },
       _count: { select: { runs: true } },
       versions: {
         ...NEWEST_VERSION,
@@ -81,7 +82,7 @@ export default async function StudioProjectsPage({
                       href={`/studio/${tenantSlug}/projects/${p.id}`}
                       className="font-bold hover:underline"
                     >
-                      {p.title}
+                      {p.product.title}
                     </Link>
                     <div className="text-xs text-muted-foreground">
                       {p.versions[0]?._count.steps ?? 0} steps
@@ -91,8 +92,8 @@ export default async function StudioProjectsPage({
                     <Pill tone="distinction">{p.tier.toLowerCase()}</Pill>
                   </TableCell>
                   <TableCell>
-                    <Pill tone={STATUS_TONE[p.status] ?? "neutral"}>
-                      {p.status.toLowerCase()}
+                    <Pill tone={STATUS_TONE[p.product.status] ?? "neutral"}>
+                      {p.product.status.toLowerCase()}
                     </Pill>
                     {p.versions[0]?.submittedAt && !p.versions[0].approvedAt ? (
                       <Pill tone="distinction">in review</Pill>
@@ -100,7 +101,7 @@ export default async function StudioProjectsPage({
                   </TableCell>
                   <TableCell>{p._count.runs}</TableCell>
                   <TableCell>
-                    {p.prices[0] ? formatMoney(p.prices[0].amountMinor) : "—"}
+                    {p.product.prices[0] ? formatMoney(p.product.prices[0].amountMinor) : "—"}
                   </TableCell>
                 </TableRow>
               ))}

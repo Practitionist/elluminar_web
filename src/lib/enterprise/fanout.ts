@@ -330,14 +330,12 @@ async function syncInTx(
               items: {
                 orderBy: { position: "asc" },
                 include: {
-                  course: { select: contractItemSelect },
-                  project: {
+                  product: {
                     select: {
                       ...contractItemSelect,
-                      tier: true,
-                      defenseRequired: true,
                       status: true,
                       publishedVersionId: true,
+                      project: { select: { tier: true, defenseRequired: true } },
                     },
                   },
                 },
@@ -369,36 +367,36 @@ async function syncInTx(
   const comingSoon: LeftOutItem[] = [];
   const runsUsedUp: LeftOutItem[] = [];
   for (const item of pe.programGroup.program.items) {
+    const { product } = item;
     // Only for a programme from before the rule. Access that was given stays; nothing new is opened.
-    const target = item.course ?? item.project;
-    if (target && !canBeInContract(target, pe.organizationId)) {
-      comingSoon.push({ id: (item.courseId ?? item.projectId)!, title: target.title });
+    if (!canBeInContract(product, pe.organizationId)) {
+      comingSoon.push({ id: item.productId, title: product.title });
       continue;
     }
-    if (item.itemType === "COURSE" && item.courseId) {
+    if (item.productType === "COURSE") {
       const open = await tx.enrollmentGrant.count({
         where: {
           programEnrollmentId: pe.id,
-          enrollment: { courseId: item.courseId },
+          enrollment: { courseId: item.productId },
           revokedAt: null,
         },
       });
       await grantCourseAccess(tx, {
         userId: pe.userId,
-        courseId: item.courseId,
+        courseId: item.productId,
         grant: { source: "PROGRAM", programEnrollmentId: pe.id, licenseId },
         expiresAt,
       });
       if (open === 0) created += 1;
     }
 
-    if (item.itemType === "PROJECT" && item.projectId && item.project) {
+    if (product.project && product.organizationId) {
       // A personal purchase of the same project stays separate — program capstones are reviewed
       // within the program. A withdrawn run is not picked up again: a new one starts.
       const existing = await tx.projectRun.findFirst({
         where: {
           programEnrollmentId: pe.id,
-          projectId: item.projectId,
+          projectId: item.productId,
           status: { not: "WITHDRAWN" },
         },
         select: { id: true, status: true, licenseId: true },
@@ -409,7 +407,7 @@ async function syncInTx(
         if (
           existing.licenseId !== licenseId &&
           isUnfinishedRun(existing.status) &&
-          (await runAvailable(item.projectId))
+          (await runAvailable(item.productId))
         ) {
           await tx.projectRun.updateMany({
             where: { id: existing.id, status: { in: UNFINISHED_RUN_STATUSES } },
@@ -417,25 +415,25 @@ async function syncInTx(
           });
         }
       } else if (
-        isProjectComingSoon(item.project) ||
-        item.project.status !== "PUBLISHED" ||
-        !item.project.publishedVersionId
+        isProjectComingSoon(product.project) ||
+        product.status !== "PUBLISHED" ||
+        !product.publishedVersionId
       ) {
         // Staff have not approved a version yet, or it was taken off the catalogue.
-        comingSoon.push({ id: item.projectId, title: item.project.title });
-      } else if (!(await runAvailable(item.projectId))) {
-        runsUsedUp.push({ id: item.projectId, title: item.project.title });
+        comingSoon.push({ id: item.productId, title: product.title });
+      } else if (!(await runAvailable(item.productId))) {
+        runsUsedUp.push({ id: item.productId, title: product.title });
       } else {
         await tx.projectRun.create({
           data: {
-            sellerOrganizationId: item.project.organizationId,
-            projectId: item.projectId,
+            sellerOrganizationId: product.organizationId,
+            projectId: item.productId,
             userId: pe.userId,
             source: "PROGRAM",
             programEnrollmentId: pe.id,
             licenseId,
             requestedMentorLevel: null,
-            projectVersionId: item.project.publishedVersionId,
+            projectVersionId: product.publishedVersionId,
           },
         });
         created += 1;

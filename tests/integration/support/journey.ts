@@ -12,6 +12,7 @@ import { GET as sweepJob } from "@/app/api/cron/sweep/route";
 import { db } from "@/lib/db";
 import { sendEmail } from "@/lib/email";
 import { istDay, istDayStart } from "@/lib/ist";
+import { newProduct } from "@/lib/new-product";
 
 import {
   createTenant,
@@ -239,8 +240,15 @@ export const PROJECT_TITLE = "Rate Limited Service";
 export async function openShop({ ofThePlatform = false } = {}) {
   const organizationId = ofThePlatform ? (await platformShop()).id : (await createTenant()).tenant.id;
   const course = async (title: string, slug: string, amountMinor: bigint) => {
-    const { id } = await db.course.create({
-      data: { organizationId, title, slug, status: "PUBLISHED" },
+    const { id } = await db.product.create({
+      data: newProduct({
+        type: "COURSE",
+        organizationId,
+        title,
+        slug,
+        status: "PUBLISHED",
+        course: { create: {} },
+      }),
     });
     const section = await db.courseSection.create({
       data: { organizationId, courseId: id, title: "Start here", position: 0 },
@@ -254,7 +262,7 @@ export async function openShop({ ofThePlatform = false } = {}) {
       );
     }
     await db.price.create({
-      data: { itemType: "COURSE", courseId: id, currency: "INR", amountMinor },
+      data: { productType: "COURSE", productId: id, currency: "INR", amountMinor },
     });
     return { id, lessonIds: lessons.map((l) => l.id) };
   };
@@ -269,20 +277,22 @@ export async function openShop({ ofThePlatform = false } = {}) {
       },
     },
   });
-  const project = await db.project.create({
-    data: {
+  const project = await db.product.create({
+    data: newProduct({
+      type: "PROJECT",
       organizationId,
       title: PROJECT_TITLE,
       slug: "rate-limited-service",
-      tier: "SPRINT",
       summary: "A small service that stays up under load",
-      durationWeeksMin: 1,
-      durationWeeksMax: 2,
-      mentorMinutesBudget: 120,
-      prices: { create: { itemType: "PROJECT", currency: "INR", amountMinor: 118_000n } },
-    },
+      project: {
+        create: { tier: "SPRINT", durationWeeksMin: 1, durationWeeksMax: 2, mentorMinutesBudget: 120 },
+      },
+    }),
   });
-  const { steps } = await createVersion(project, {
+  await db.price.create({
+    data: { productType: "PROJECT", productId: project.id, amountMinor: 118_000n },
+  });
+  const { steps } = await createVersion({ id: project.id, organizationId }, {
     rubricId: rubric.id,
     brief: "Build a small service that one noisy client cannot slow down for the others.",
     steps: [

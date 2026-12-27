@@ -50,10 +50,8 @@ const INDEX_COLUMNS: Record<string, string[]> = {
   licenses_one_running_trial_key: ["organization_id"],
   organizations_one_platform_key: ["is_platform"],
   prices_one_active_key: [
-    "course_id",
+    "product_id",
     "cohort_id",
-    "project_id",
-    "plan_id",
     "currency",
     "region",
     "interval",

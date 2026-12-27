@@ -61,7 +61,7 @@ async function studio(status: "DRAFT" | "PUBLISHED" = "PUBLISHED") {
       CoursePage({ params: Promise.resolve({ tenantSlug: tenant.slug, courseSlug: course.slug }) }),
     );
   };
-  const now = () => db.course.findUniqueOrThrow({ where: { id: course.id } });
+  const now = () => db.product.findUniqueOrThrow({ where: { id: course.id } });
   /** What staff have in front of them on the course's page. */
   const seen = async () => ({
     updatedAt: (await now()).updatedAt,

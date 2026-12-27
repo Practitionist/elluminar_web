@@ -70,11 +70,19 @@ async function mayWatchLesson(
     isFreePreview: boolean;
     releaseAt: Date | null;
     releaseAfterDays: number | null;
-    course: { status: string } & Parameters<typeof isPublicItem>[0];
+    course: {
+      product: { status: string } & Pick<Parameters<typeof isPublicItem>[0], "visibility">;
+      organization: Parameters<typeof isPublicItem>[0]["organization"];
+    };
   },
 ): Promise<boolean> {
   if (isPlatformAdmin(viewer.role)) return true;
-  if (lesson.isFreePreview && lesson.course.status === "PUBLISHED" && isPublicItem(lesson.course)) {
+  const { product, organization } = lesson.course;
+  if (
+    lesson.isFreePreview &&
+    product.status === "PUBLISHED" &&
+    isPublicItem({ visibility: product.visibility, organization })
+  ) {
     return true;
   }
   const { access, enrollment } = await resolveCourseAccess(viewer.id, lesson.courseId);
@@ -97,11 +105,7 @@ export async function lessonPlayback(viewer: Viewer, lessonId: string): Promise<
       releaseAfterDays: true,
       videoAsset: true,
       course: {
-        select: {
-          status: true,
-          visibility: true,
-          organization: { select: { status: true, sellStatus: true } },
-        },
+        select: { product: { select: { status: true, visibility: true } }, organization: { select: { status: true, sellStatus: true } } },
       },
     },
   });

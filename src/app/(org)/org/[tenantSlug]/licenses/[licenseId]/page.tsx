@@ -51,8 +51,7 @@ export default async function LicenseDetailPage({
         orderBy: { createdAt: "desc" },
         include: {
           user: { select: shownPersonSelect(tenant.id) },
-          course: { select: { title: true } },
-          project: { select: { title: true } },
+          product: { select: { title: true } },
         },
       },
     },
@@ -162,9 +161,7 @@ export default async function LicenseDetailPage({
                   className="flex items-center justify-between rounded-xl border border-border px-3 py-2"
                 >
                   <div>
-                    <span className="font-bold">
-                      {c.course?.title ?? c.project?.title}
-                    </span>
+                    <span className="font-bold">{c.product.title}</span>
                     <span className="text-muted-foreground">
                       {" "}
                       · {shownPerson(c.user).name} ·{" "}

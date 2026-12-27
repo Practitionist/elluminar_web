@@ -223,8 +223,7 @@ export async function clearUnfinishedUploads(now = new Date()) {
     // Only a READY file is ever attached; a row that something names is kept whatever its status says.
     lessonResources: { none: {} },
     submissionFiles: { none: {} },
-    courseThumbnails: { none: {} },
-    projectThumbnails: { none: {} },
+    productThumbnails: { none: {} },
     reportExports: { none: {} },
   } satisfies Prisma.MediaAssetWhereInput;
 

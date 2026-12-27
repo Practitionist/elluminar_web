@@ -116,21 +116,32 @@ export async function loadNameChoices(organizationId: string): Promise<NameChoic
  * longer read its title. Null when it does not concern them.
  */
 export async function loadOwnNaming(userId: string) {
-  const published = { status: "PUBLISHED" } as const;
+  const published = { status: "PUBLISHED" } satisfies Prisma.ProductWhereInput;
   const studio = { select: { displayName: true, status: true, sellStatus: true } };
   const [shown, onTeam, taught, written] = await Promise.all([
     hasConsent({ userId, purpose: PURPOSE }),
     mayAgreeToNaming(userId),
     db.courseInstructor.findMany({
-      where: { userId, course: published },
+      where: { userId, course: { product: published } },
       select: {
         membership: NAMED_MEMBER,
-        course: { select: { id: true, title: true, visibility: true, organization: studio } },
+        course: {
+          select: {
+            id: true,
+            product: { select: { title: true, visibility: true } },
+            organization: studio,
+          },
+        },
       },
     }),
     db.project.findMany({
-      where: { authorId: userId, ...published },
-      select: { id: true, title: true, visibility: true, author: NAMED_MEMBER, organization: studio },
+      where: { authorId: userId, product: published },
+      select: {
+        id: true,
+        product: { select: { title: true, visibility: true } },
+        author: NAMED_MEMBER,
+        organization: studio,
+      },
     }),
   ]);
   if (!shown && !onTeam) return null;
@@ -140,8 +151,8 @@ export async function loadOwnNaming(userId: string) {
       ...taught.filter((t) => mayShowInstructor(t.membership)).map((t) => t.course),
       ...written.filter((p) => p.author && mayShowAuthor(p.author)),
     ]
-      .filter(isPublicItem)
-      .map((p) => ({ id: p.id, title: p.title, studio: p.organization.displayName })),
+      .filter((p) => isPublicItem({ ...p, visibility: p.product.visibility }))
+      .map((p) => ({ id: p.id, title: p.product.title, studio: p.organization.displayName })),
   };
 }
 

@@ -265,8 +265,8 @@ describe("the public page", () => {
   it("shows the brief only while the project's own page is open to the public", async () => {
     const ctx = await passed();
     const brief = async () => (await ctx.view()).project!.brief;
-    const set = (data: Parameters<typeof db.project.update>[0]["data"]) =>
-      db.project.update({ where: { id: ctx.project.id }, data });
+    const set = (data: Parameters<typeof db.product.update>[0]["data"]) =>
+      db.product.update({ where: { id: ctx.project.id }, data });
     await set({ visibility: "STUDIO_PAGE_ONLY" });
     expect(await brief()).toBe("The brief");
     await set({ visibility: "PRIVATE" });

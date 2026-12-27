@@ -60,7 +60,7 @@ async function cohortOf(capacity: number, amountMinor: bigint) {
       startsAt: new Date(Date.now() + 30 * DAY),
       status: "OPEN",
       capacity,
-      prices: { create: { itemType: "COHORT_SEAT", currency: "INR", amountMinor } },
+      prices: { create: { productType: "COURSE", currency: "INR", amountMinor } },
     },
   });
 }
@@ -105,7 +105,7 @@ describe("enrolling for free", () => {
       where: { userId: student.id, status: "ACTIVE" },
       include: { items: true },
     });
-    expect(cart.items.map((i) => i.courseId)).toEqual([paid.id]);
+    expect(cart.items.map((i) => i.productId)).toEqual([paid.id]);
   });
 
   it("repeat clicks and two tabs enrol once, and each is told so", async () => {
@@ -226,8 +226,9 @@ describe("enrolling for free", () => {
         billingEmail: other.email,
         items: {
           create: {
-            itemType: "COURSE",
-            courseId: free.id,
+            productType: "COURSE",
+            productId: free.id,
+            sellerOrganizationId: free.organizationId,
             title: "Free",
             unitAmountMinor: 0n,
             totalMinor: 0n,
@@ -254,13 +255,13 @@ describe("enrolling for free", () => {
     const { tenant } = await createTenant({ status: "SUSPENDED" });
     const suspended = await createCourse(tenant.id, { priceMinor: 0n });
     expect((await enrol(suspended.course.id))?.serverError).toContain("isn't available");
-    await db.course.update({ where: { id: course.id }, data: { status: "DRAFT" } });
+    await db.product.update({ where: { id: course.id }, data: { status: "DRAFT" } });
     expect((await enrol())?.serverError).toContain("isn't available");
 
     // An author who teaches in cohorts only may have left the course's own price at zero.
-    await db.course.update({
+    await db.product.update({
       where: { id: course.id },
-      data: { status: "PUBLISHED", selfPacedEnabled: false },
+      data: { status: "PUBLISHED", course: { update: { selfPacedEnabled: false } } },
     });
     expect((await enrol())?.serverError).toContain("cohorts only");
     expect((await addToCart({ itemType: "COURSE", courseId: course.id }))?.serverError).toContain(
@@ -295,7 +296,7 @@ describe("enrolling for free", () => {
       enrollments: 2,
       ledgerTransactions: 1,
     });
-    const item = await db.orderItem.findFirstOrThrow({ where: { courseId: course.id } });
+    const item = await db.orderItem.findFirstOrThrow({ where: { productId: course.id } });
     expect(item.refundableUntil).toBeNull();
     actAs(student);
     expect((await requestRefund({ orderItemId: item.id }))?.serverError).toContain(
@@ -464,18 +465,20 @@ describe("the coupon preview", () => {
       organizationId: tenant.id,
       learnerId: (await createUser()).id,
     });
-    await db.project.update({
+    await db.product.update({
       where: { id: project.id },
       data: {
         status: "PUBLISHED",
         visibility: "MARKETPLACE",
-        prices: { create: { itemType: "PROJECT", currency: "INR", amountMinor: 10_000_000n } },
       },
+    });
+    await db.price.create({
+      data: { productType: "PROJECT", productId: project.id, amountMinor: 10_000_000n },
     });
     await db.cart.create({
       data: {
         userId: student.id,
-        items: { create: { itemType: "PROJECT", projectId: project.id } },
+        items: { create: { productType: "PROJECT", productId: project.id } },
       },
     });
     actAs(student);

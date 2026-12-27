@@ -8,7 +8,7 @@ import {
 
 describe("the refund rules on a receipt", () => {
   it("are those of what was bought, in the words of the cart page", () => {
-    const [course, cohort, project] = ["COURSE", "COHORT_SEAT", "PROJECT"].map((itemType) => ({ itemType }));
+    const [course, cohort, project] = ["COURSE", "COURSE", "PROJECT"].map((productType) => ({ productType }));
     expect(refundTermsFor([course!])).toEqual([COURSE_REFUND_TERMS]);
     expect(refundTermsFor([project!])).toEqual([PROJECT_REFUND_TERMS]);
     expect(refundTermsFor([cohort!, project!])).toEqual([COURSE_REFUND_TERMS, PROJECT_REFUND_TERMS]);

@@ -12,7 +12,7 @@ last-reviewed: 2026-12-27
 from the first real customer data; until then the baseline may still be corrected in place
 ([ADR 0014](../decisions/0014-single-file-schema-rewrite.md)).
 
-The schema has 105 models and 101 enums in one file. It is applied to a new, empty Supabase project;
+The schema has 106 models and 102 enums in one file. It is applied to a new, empty Supabase project;
 no data is carried over from the old database, which held seed data only.
 
 ## Conventions
@@ -39,8 +39,12 @@ erDiagram
   User ||--o{ Membership : "belongs via"
   Organization ||--o{ Membership : has
   Organization ||--o{ Invitation : sends
-  Organization ||--o{ Course : sells
-  Organization ||--o{ Project : sells
+  Organization ||--o{ Product : sells
+  Product ||--o| Course : "is"
+  Product ||--o| Project : "is"
+  Product ||--o| SubscriptionPlan : "is"
+  Product ||--o{ Price : "costs"
+  Product ||--o{ OrderItem : "sold as"
   Organization ||--o{ Program : runs
   Organization ||--o{ License : buys
   Course ||--o{ CourseSection : has
@@ -77,7 +81,7 @@ erDiagram
 |---|---|
 | Identity (Better Auth) | User, Session, Account, Verification, TwoFactor |
 | Organizations | Organization, OrgSocialLink, Membership, Invitation |
-| Catalog | Category, Course, CourseInstructor, CourseSection, Lesson, LessonResource, Cohort |
+| Catalog | Category, Product, Course, CourseInstructor, CourseSection, Lesson, LessonResource, Cohort |
 | Learning and assessment | Enrollment, EnrollmentGrant, LessonProgress, LiveSession, Quiz, QuizQuestion, QuizOption, QuizAttempt, QuizAnswer, QuizAnswerSelection, CourseAssignment, AssignmentSubmission, SubmissionFile |
 | Projects and mentorship | Project, ProjectVersion, ProjectStep, ProjectRun, ProjectDayCredit, MentorAssignment, StepSubmission, Rubric, RubricCriterion, RubricLevel, ProjectReview, ReviewedSubmission, RubricScore, VerdictAppeal, MentorProfile |
 | Commerce | Price, PricePeriod, Cart, CartItem, Coupon, CouponScopeItem, CouponRedemption, Order, OrderItem, Payment, Refund, ExternalRefund, PaymentDispute, SubscriptionPlan, PlanProviderRef, Subscription, SubscriptionCredit, Invoice, InvoiceLine, InvoiceSeries, Proforma |
@@ -127,9 +131,9 @@ On an `Enrollment` and a `ProjectRun` the column is called `sellerOrganizationId
 project, never the student's college. A licence, a seat and a program enrollment carry the buyer's `organizationId`.
 
 Two links deliberately cross tenants and are plain foreign keys: a program may include courses and
-projects of another organization (`ProgramItem.courseId`, `ProgramItem.projectId`; for now only the platform's,
+projects of another organization (`ProgramItem.productId`; for now only the platform's,
 `src/lib/enterprise/contract-items.ts`), and a credit-pool
-licence may be spent on any organization's catalog (`PoolRedemption.courseId`, `projectId`).
+licence may be spent on any organization's catalog (`PoolRedemption.productId`).
 
 The database stops a cross-tenant reference; it does not decide who may act. Every action must
 still prove the caller's scope in its `where` (see
@@ -141,9 +145,35 @@ review's assignment and session, a thread's accepted answer, and a credential's 
 use a platform rubric (no organization) or its own organization's, and a course, project or program a
 certificate template likewise. A foreign key cannot say that, so a trigger checks it.
 
+## Products
+
+A `Product` is what is sold and what the catalogue lists: a course, a project or a plan
+([ADR 0030](../decisions/0030-one-product-table.md)). It has the same id as its `Course`, `Project` or
+`SubscriptionPlan`, so an id never has to be translated.
+
+| On the product | On the course, project or plan |
+|---|---|
+| Type, seller, title, slug, summary (the line under the title), status, visibility, category, tags, picture, date of publication, who made it, and for a project the version on sale | Everything about teaching, reviewing and access: level, tier, tech stack, self-paced switch, instructors, author, certificate, refund settings, what a plan includes |
+
+- **A cohort is a variant of its course.** A price, a cart line and an order line have a `productId` and, for a seat, a
+  `cohortId`. The price of a seat is therefore one of the course's prices: read the course's own through `OWN_LIST_PRICE`
+  (`src/lib/commerce/list-price.ts`), which leaves the cohorts out.
+- **A programme is not a product.** It is a list of products.
+- **Commerce points at the product; learning points at the course or project.** Prices, carts, orders, coupon scopes,
+  programme items and credit redemptions have a `productId`. Enrolments, lessons, cohorts, runs, credentials,
+  discussions and licence scopes keep their `courseId` or `projectId`.
+- **One save writes both rows in one transaction.** Whoever reads one and then changes or decides takes the product's lock
+  first (`lockProduct` in `src/lib/product.ts`). Every change of a project's own fields also moves `Product.updatedAt`, because staff
+  approve what they read by that moment.
+- **A plan** has no seller. Its code is its slug, and it can be bought while its status is PUBLISHED.
+
+For example, "Databases" is a course at one price, with a January cohort at another. Meera's cart line has the course's
+`productId` and January's `cohortId`. She pays the price of the seat and gets January, not the self-paced course. A
+coupon for "Databases" covers both.
+
 ## Who teaches a course and who wrote a project
 
-`createdById` only says who typed a course or project in. `CourseInstructor` (course, person, position) says who teaches
+`Product.createdById` only says who typed a course or project in. `CourseInstructor` (course, person, position) says who teaches
 the course, and `Project.authorId` who wrote the project. A course can have several instructors. A project has one
 author, because one person writes a brief; a table like the course's can be added if that changes. A cohort has no list
 of its own: it shows its course's, and the host of a class is on `LiveSession.hostId`.
@@ -195,11 +225,11 @@ of reviews together are a `ProjectVersion`. Once `approvedAt` is set, the databa
 
 - A project has at most one open version, its newest. Its author writes it (`versionToEdit` starts the next one from
   the approved one), `submittedAt` says that it waits for staff, and an edit clears that again.
-- Staff approve exactly the version they read. That puts it on sale: `Project.publishedVersionId`. The version
+- Staff approve exactly the version they read. That puts it on sale: `Product.publishedVersionId`. The version
   before it stays on sale until then. The project itself is never IN_REVIEW.
 - An order item and a run point at their version, and a run keeps it. A hand-in names the version of both its run
   and its step, so it cannot be for a step of another version.
-- Title, summary, tier, tech stack and duration stay on the project
+- Title and summary are on the product, tier, tech stack and duration on the project
   ([ADR 0027](../decisions/0027-project-versions.md) says why).
 
 A `StepSubmission` is IN_REVIEW, APPROVED or CHANGES_REQUESTED when it has a review of its own.
@@ -289,7 +319,7 @@ Unique and partial-unique indexes on plain columns are declared in `prisma/schem
 | A finished project run has a completion date and a result, and one opened again has neither | `project_runs_result_matches_status` (SQL) |
 | Completed lesson progress, taken and revoked seats, paid orders, received payments, paid payouts, processed refunds and answered invitations have their dates | `lesson_progress_completed_has_date`, `license_seats_status_matches_dates`, `orders_paid_has_date`, `payments_captured_has_date`, `payouts_paid_has_date`, `refunds_processed_has_date`, `invitations_answer_matches_status` (SQL) |
 | An approved project version, its steps and its guide never change, and neither does the version of a run | Triggers `project_versions_frozen`, `project_steps_guard`, `rubrics_guard`, `rubric_criteria_guard`, `rubric_levels_guard`, `project_runs_version_immutable` (SQL) |
-| Only an approved version is on sale, sold or started, and only one of the same project; a published project has one | Triggers `*_version_approved`, `projects_on_sale_has_version`, `order_items_version_matches_item_type` (SQL), composite foreign keys (schema) |
+| Only an approved version is on sale, sold or started, and only one of the same project; a published project has one | Triggers `*_version_approved`, `projects_on_sale_has_version`, `order_items_version_matches_type` (SQL), composite foreign keys (schema) |
 | One open row of changes per course, project or organisation; a decision of staff is about one item and has a reason | Partial uniques `content_changes_one_open_per_*_key` (schema), `content_changes_at_most_one_item`, `content_changes_has_kinds`, `content_changes_seen_by_someone`, `content_decisions_exactly_one_item`, `content_decisions_has_reason` (SQL) |
 | One open version per project, with 2 to 10 reviews | Partial unique `project_versions_one_open_key` (schema), `project_versions_values_valid` (SQL) |
 | Work is handed in to a step of the run's own version | Two composite foreign keys on `StepSubmission` (schema) |
@@ -321,15 +351,20 @@ Unique and partial-unique indexes on plain columns are declared in `prisma/schem
 | GST is on only when the supplier's registration is complete | `platform_settings_registered_is_complete` (SQL) |
 | One active cart per signed-in user | Partial unique `carts_one_active_per_user_key` (schema) |
 | One live (trialing, active, past-due or paused) subscription per user | Partial unique `subscriptions_one_live_per_user_key` (schema) |
-| One active price per target, currency, region, interval and mentor level, NULLs counted as values | `prices_one_active_key` (schema, recreated `NULLS NOT DISTINCT` in SQL) |
-| Every change of a price, and of whether its item is on sale, is kept, whoever makes it, and a price with a history cannot be deleted | Triggers `prices_record_period` and `*_record_price_periods` write `price_periods` (SQL); the foreign key is `RESTRICT` (schema) |
+| A product is exactly one course, project or plan with the same id and seller, and neither its type nor its seller changes | Composite foreign keys (schema), `*_product_type_fixed`, `products_seller_matches_type`, deferred triggers `products_have_their_row` and `*_leave_no_product`, trigger `products_identity_immutable` (SQL) |
+| No two products of one kind and studio share an address, and no two plans a code | Unique on `(organizationId, type, slug)` (schema, `NULLS NOT DISTINCT` in SQL) |
+| A cohort on a price, cart line or order line is one of that course's | Composite foreign keys to `cohorts` (schema), `*_cohort_only_on_course` (SQL) |
+| An order line's seller sells its product, and its price is that product's, for the same cohort | Composite foreign keys (schema), `order_items_seller_matches_type`, trigger `order_items_price_matches_cohort` (SQL) |
+| One active price per product, cohort, currency, region, interval and mentor level, NULLs counted as values; a price never moves to something else | `prices_one_active_key` (schema, recreated `NULLS NOT DISTINCT` in SQL), trigger `prices_target_immutable` (SQL) |
+| One credit-pool redemption per licence, person and product | Unique on `(licenseId, userId, productId)` (schema) |
+| Every change of a price, and of whether its item is on sale, is kept, whoever makes it, with one row per transaction, and a price with a history cannot be deleted | Deferred triggers `prices_record_period` and `*_record_price_periods` write `price_periods` (SQL); the foreign key is `RESTRICT` (schema) |
 | A complaint's status agrees with its dates, its answer and who closed it | `complaints_status_matches_facts`, `complaints_email_lower_case` (SQL) |
 | One account per email, stored in lower case; coupon codes are unique ignoring capitals | Unique on `email` (schema), `users_email_lower_case`, `coupons_code_ci_key` (SQL) |
 | One pending invitation per organization and email, stored in lower case | Partial unique `invitations_pending_per_org_email_key` (schema), `invitations_email_lower_case` (SQL) |
 | One unclaimed seat invite per licence and email, stored in lower case | Partial unique `license_seats_invited_email_key` (schema), `license_seats_invite_email_lower_case` (SQL) |
 | An organization keeps both the name and the email of someone who left, or neither | `memberships_left_name_with_email` (SQL) |
 | One ledger account per owner, kind and currency | `ledger_accounts_*_key` (SQL) |
-| The target FK matches the item type on prices, cart items, order items, program items, licence redemptions and coupon scope items | `*_target_matches_*` CHECKs (SQL) |
+| A programme item and a redemption are never a plan, and a coupon scope row names what its kind says | `program_items_no_plan`, `pool_redemptions_no_plan`, `coupon_scope_items_target_matches_kind` (SQL) |
 | A credential's source matches its kind | `credentials_source_matches_kind` (SQL) |
 | Exactly one parent or owner: submission files, payments, subscriptions | `*_exactly_one_*` CHECKs (SQL) |
 | A project run names exactly what its source is | `project_runs_reference_matches_source` (SQL) |

@@ -5,7 +5,7 @@ import { confirmSubscription, subscribeToPlan } from "@/actions/subscribe";
 import { handleRazorpaySubscriptionEvent } from "@/lib/commerce/subscriptions";
 import { db } from "@/lib/db";
 
-import { createUser, type TestUser } from "./support/fixtures";
+import { createPlan, createUser, type TestUser } from "./support/fixtures";
 import { actAs } from "./support/session";
 
 /**
@@ -43,9 +43,7 @@ vi.mock("@/lib/payments/razorpay", () => ({
 beforeEach(() => vi.clearAllMocks());
 
 async function twoMandates(user: TestUser) {
-  const plan = await db.subscriptionPlan.create({
-    data: { code: `PLUS-${Math.random().toString(36).slice(2, 8)}`, name: "Plus" },
-  });
+  const plan = await createPlan(`PLUS-${Math.random().toString(36).slice(2, 8)}`, "Plus");
   const sub = (providerSubRef: string, status: "ACTIVE" | "INCOMPLETE") =>
     db.subscription.create({
       data: { userId: user.id, planId: plan.id, mode: "TEST", providerSubRef, status },
@@ -131,9 +129,7 @@ describe("a second live subscription", () => {
 
   it("a checkout started minutes ago blocks starting another", async () => {
     const user = await createUser();
-    const plan = await db.subscriptionPlan.create({
-      data: { code: `PRO-${Math.random().toString(36).slice(2, 8)}`, name: "Pro" },
-    });
+    const plan = await createPlan(`PRO-${Math.random().toString(36).slice(2, 8)}`, "Pro");
     await db.subscription.create({
       data: {
         userId: user.id,
@@ -152,14 +148,9 @@ describe("a second live subscription", () => {
 
 describe("what a subscription charges and when it opens", () => {
   it("a changed price gets its own Razorpay plan; an unchanged one is reused", async () => {
-    const plan = await db.subscriptionPlan.create({
-      data: {
-        code: "PLUS",
-        name: "Plus",
-        prices: {
-          create: { itemType: "PLAN", interval: "MONTHLY", amountMinor: 50_000n },
-        },
-      },
+    const plan = await createPlan("PLUS", "Plus");
+    await db.price.create({
+      data: { productType: "PLAN", productId: plan.id, interval: "MONTHLY", amountMinor: 50_000n },
     });
     const subscribe = async () => {
       actAs(await createUser());

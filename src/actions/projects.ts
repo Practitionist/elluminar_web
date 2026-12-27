@@ -16,7 +16,6 @@ import { db } from "@/lib/db";
 import { licencesFacingMoreReviews } from "@/lib/enterprise/project-licences";
 import { projectGaps } from "@/lib/learning/project-content";
 import {
-  lockProject,
   NEWEST_VERSION,
   VERSION_CONTENT,
   versionToEdit,
@@ -24,6 +23,8 @@ import {
 } from "@/lib/learning/project-versions";
 import { closeChanges, differs, noteChange, recordDecision } from "@/lib/moderation";
 import { formatMoney, taxFromInclusive } from "@/lib/money";
+import { newProduct } from "@/lib/new-product";
+import { lockProduct } from "@/lib/product";
 import { ActionError, adminActionClient, tenantActionClient } from "@/lib/safe-action";
 import {
   saveMarkingGuideSchema,
@@ -36,7 +37,10 @@ import { personIdSchema, slugSchema } from "@/lib/validation/tenant";
 const editorClient = tenantActionClient("content.edit");
 
 async function assertProjectInTenant(projectId: string, organizationId: string) {
-  const project = await db.project.findFirst({ where: { id: projectId, organizationId } });
+  const project = await db.project.findFirst({
+    where: { id: projectId, organizationId },
+    include: { product: { select: { title: true, summary: true } } },
+  });
   if (!project) throw new ActionError("Project not found.");
   return project;
 }
@@ -59,8 +63,9 @@ export const createProject = editorClient
     if (parsedInput.durationWeeksMax < parsedInput.durationWeeksMin) {
       throw new ActionError("Max duration must be ≥ min duration.");
     }
-    const dup = await db.project.findUnique({
-      where: { organizationId_slug: { organizationId: ctx.tenant.id, slug: parsedInput.slug } },
+    const dup = await db.product.findFirst({
+      where: { organizationId: ctx.tenant.id, type: "PROJECT", slug: parsedInput.slug },
+      select: { id: true },
     });
     if (dup) throw new ActionError("A project with that slug already exists.");
 
@@ -78,35 +83,60 @@ export const createProject = editorClient
       },
     });
 
-    const project = await db.project.create({
-      data: {
+    const project = await db.product.create({
+      data: newProduct({
+        type: "PROJECT",
         organizationId: ctx.tenant.id,
         createdById: ctx.session.user.id,
         title: parsedInput.title,
         slug: parsedInput.slug,
-        tier: parsedInput.tier,
         summary: parsedInput.summary,
-        techStack: parsedInput.techStack,
-        durationWeeksMin: parsedInput.durationWeeksMin,
-        durationWeeksMax: parsedInput.durationWeeksMax,
-        mentorMinutesBudget: parsedInput.tier === "FLAGSHIP" ? 900 : parsedInput.tier === "CAPSTONE" ? 240 : 60,
-        defenseRequired: parsedInput.tier !== "SPRINT",
-        versions: {
+        project: {
           create: {
-            number: 1,
-            brief: parsedInput.brief,
-            rubricId: rubric.id,
-            // One step for the first of the two reviews included by default; the last is the final marking.
-            steps: {
-              create: [
-                { title: "Design & plan", description: "Architecture doc + scoped plan", position: 0, expectedWeek: 1, deliverables: ["design doc"] },
-                { title: "Working core", description: "Core functionality demonstrably working", position: 1, expectedWeek: 3, deliverables: ["repo", "demo"], isReviewCheckpoint: true },
-                { title: "Hardening & final", description: "Edge cases, tests, final delivery", position: 2, expectedWeek: 5, deliverables: ["final repo", "writeup"] },
-              ],
+            tier: parsedInput.tier,
+            techStack: parsedInput.techStack,
+            durationWeeksMin: parsedInput.durationWeeksMin,
+            durationWeeksMax: parsedInput.durationWeeksMax,
+            mentorMinutesBudget:
+              parsedInput.tier === "FLAGSHIP" ? 900 : parsedInput.tier === "CAPSTONE" ? 240 : 60,
+            defenseRequired: parsedInput.tier !== "SPRINT",
+            versions: {
+              create: {
+                number: 1,
+                brief: parsedInput.brief,
+                rubricId: rubric.id,
+                // One step for the first of the two reviews included by default; the last is the final marking.
+                steps: {
+                  create: [
+                    {
+                      title: "Design & plan",
+                      description: "Architecture doc + scoped plan",
+                      position: 0,
+                      expectedWeek: 1,
+                      deliverables: ["design doc"],
+                    },
+                    {
+                      title: "Working core",
+                      description: "Core functionality demonstrably working",
+                      position: 1,
+                      expectedWeek: 3,
+                      deliverables: ["repo", "demo"],
+                      isReviewCheckpoint: true,
+                    },
+                    {
+                      title: "Hardening & final",
+                      description: "Edge cases, tests, final delivery",
+                      position: 2,
+                      expectedWeek: 5,
+                      deliverables: ["final repo", "writeup"],
+                    },
+                  ],
+                },
+              },
             },
           },
         },
-      },
+      }),
     });
 
     revalidatePath(`/studio/${ctx.tenant.slug}/projects`);
@@ -126,20 +156,26 @@ export const updateProjectBasics = editorClient
     }),
   )
   .action(async ({ parsedInput, ctx }) => {
-    const before = await assertProjectInTenant(parsedInput.projectId, ctx.tenant.id);
-    const { title, summary, techStack } = parsedInput;
+    const { projectId, title, summary, techStack } = parsedInput;
+    const before = await assertProjectInTenant(projectId, ctx.tenant.id);
     await db.$transaction(async (tx) => {
-      await tx.project.update({
-        where: { id: parsedInput.projectId, organizationId: ctx.tenant.id },
-        data: { title, summary, techStack, visibility: parsedInput.visibility },
+      // Always the product too, whose `updatedAt` tells staff that something changed.
+      await tx.product.update({
+        where: { id: projectId, type: "PROJECT", organizationId: ctx.tenant.id },
+        data: {
+          title,
+          summary,
+          visibility: parsedInput.visibility,
+          project: { update: { techStack } },
+        },
       });
       await noteChange(tx, {
         organizationId: ctx.tenant.id,
         actorId: ctx.session.user.id,
-        item: { projectId: parsedInput.projectId },
+        item: { projectId },
         kinds: [
-          ...(differs(before.title, title) ? (["TITLE"] as const) : []),
-          ...(differs(before.summary, summary) || differs(before.techStack, techStack)
+          ...(differs(before.product.title, title) ? (["TITLE"] as const) : []),
+          ...(differs(before.product.summary, summary) || differs(before.techStack, techStack)
             ? (["PAGE_TEXT"] as const)
             : []),
         ],
@@ -164,6 +200,7 @@ export const setProjectAuthor = tenantActionClient("names.choose")
     // Also keeps an author who has left since.
     if (project.authorId === userId) return { ok: true };
     await db.$transaction(async (tx) => {
+      if (!(await lockProduct(tx, projectId, organizationId))) throw new ActionError("Project not found.");
       if (!(await lockNameable(tx, organizationId, userId ? [userId] : []))) {
         throw new ActionError("Only people on your team who can teach can be named. Reload the page.");
       }
@@ -172,9 +209,10 @@ export const setProjectAuthor = tenantActionClient("names.choose")
         data: { authorId: userId },
       });
       if (count !== 1) throw new ActionError(EDITED_MEANWHILE);
-      // The update holds the row, so this is what the project is when the notice goes out.
-      const now = await tx.project.findFirstOrThrow({
+      // Staff decide on the page they read, which names the author: this tells them that it changed.
+      const now = await tx.product.update({
         where: { id: projectId, organizationId },
+        data: { updatedAt: new Date() },
         select: { title: true, status: true, visibility: true },
       });
       await writeAudit(tx, {
@@ -339,16 +377,19 @@ export const setProjectPrice = tenantActionClient("prices.set")
     const { taxableMinor } = taxFromInclusive(amountMinor, await getGstRateBps());
     await db.$transaction(async (tx) => {
       // Sending and approving a version read the prices under the same lock.
-      await lockProject(tx, projectId);
+      if (!(await lockProduct(tx, projectId, organizationId))) throw new ActionError("Project not found.");
       const project = await tx.project.findFirstOrThrow({
         where: { id: projectId, organizationId },
-        include: { publishedVersion: true, versions: NEWEST_VERSION },
+        include: {
+          product: { select: { status: true, publishedVersion: true } },
+          versions: NEWEST_VERSION,
+        },
       });
-      const blocked = await projectNetBlocker(tx, project, versionToPrice(project), taxableMinor);
+      const toCover = versionToPrice({ ...project.product, versions: project.versions });
+      const blocked = await projectNetBlocker(tx, project, toCover, taxableMinor);
       if (blocked) throw new ActionError(PRICE_FLOOR_SELLER_MESSAGE[blocked]);
       await saveListPrice(
-        { projectId, mentorLevel },
-        { itemType: "PROJECT", projectId, mentorLevel },
+        { productId: projectId, productType: "PROJECT", mentorLevel },
         { amountMinor },
         tx,
       );
@@ -365,7 +406,7 @@ async function priceTooLowFor(
   gstRateBps: number,
 ) {
   const prices = await tx.price.findMany({
-    where: { projectId: project.id, active: true },
+    where: { productId: project.id, active: true },
     orderBy: [{ amountMinor: "asc" }, { id: "asc" }],
   });
   for (const price of prices) {
@@ -385,7 +426,9 @@ export const submitProjectForReview = editorClient
       where: { id: parsedInput.projectId, organizationId },
       include: {
         versions: { ...NEWEST_VERSION, include: VERSION_CONTENT },
-        prices: { where: { active: true }, select: { id: true } },
+        product: {
+          select: { status: true, prices: { where: { active: true }, select: { id: true } } },
+        },
       },
     });
     const newest = project?.versions[0];
@@ -394,7 +437,7 @@ export const submitProjectForReview = editorClient
       throw new ActionError("Your studio must be approved before publishing.");
     }
     const nothingToSend = "This project is already live or awaiting review.";
-    const onSale = project.status === "PUBLISHED";
+    const onSale = project.product.status === "PUBLISHED";
     if (newest.approvedAt ? onSale : newest.submittedAt) throw new ActionError(nothingToSend);
     const gaps = projectGaps({
       includedReviews: newest.includedReviews,
@@ -402,7 +445,7 @@ export const submitProjectForReview = editorClient
       criteria: newest.rubric.criteria,
     });
     if (gaps.length > 0) throw new ActionError(gaps.join(" "));
-    if (project.prices.length === 0) throw new ActionError("Set a price first.");
+    if (project.product.prices.length === 0) throw new ActionError("Set a price first.");
     const gstRateBps = await getGstRateBps();
     await db.$transaction(async (tx) => {
       // Exactly what was checked above. An approved version that was taken off sale is sent as the next one.
@@ -434,7 +477,7 @@ export const reviewProject = adminActionClient
       seen: z.object({
         versionId: z.uuid(),
         versionUpdatedAt: z.coerce.date(),
-        /** Covers the project's own fields, the title and the summary among them. */
+        /** Of the product, which every change of the project's own fields moves too. */
         updatedAt: z.coerce.date(),
         /** The licences the page named as costing more (`licencesFacingMoreReviews`). */
         licenceIds: z.array(z.uuid()),
@@ -446,15 +489,16 @@ export const reviewProject = adminActionClient
     const approve = decision === "PUBLISHED";
     const gstRateBps = await getGstRateBps();
     await db.$transaction(async (tx) => {
-      await lockProject(tx, projectId);
+      await lockProduct(tx, projectId, null);
       const project = await tx.project.findUnique({
         where: { id: projectId },
-        include: { publishedVersion: { select: { includedReviews: true } } },
+        include: { product: { include: { publishedVersion: { select: { includedReviews: true } } } } },
       });
       const version = await tx.projectVersion.findFirst({
         where: { id: seen.versionId, projectId },
       });
       if (!project || !version) throw new ActionError("Project not found.");
+      const { product } = project;
       if (version.submittedAt === null || version.approvedAt !== null) {
         throw new ActionError("This project isn't waiting for approval. Reload the page.");
       }
@@ -462,7 +506,7 @@ export const reviewProject = adminActionClient
         "The author changed this project after you opened the page. Reload it and read it again.";
       if (
         version.updatedAt.getTime() !== seen.versionUpdatedAt.getTime() ||
-        project.updatedAt.getTime() !== seen.updatedAt.getTime()
+        product.updatedAt.getTime() !== seen.updatedAt.getTime()
       ) {
         throw new ActionError(changed);
       }
@@ -496,8 +540,8 @@ export const reviewProject = adminActionClient
         const { reason } = parsedInput;
         await recordDecision(tx, { item, kind: "SENT_BACK", reason, staffId: ctx.session.user.id });
       } else {
-        const { count } = await tx.project.updateMany({
-          where: { id: projectId, status: project.status, updatedAt: seen.updatedAt },
+        const { count } = await tx.product.updateMany({
+          where: { id: projectId, type: "PROJECT", status: product.status, updatedAt: seen.updatedAt },
           data: { status: "PUBLISHED", publishedVersionId: version.id, publishedAt: now },
         });
         if (count !== 1) throw new ActionError(changed);
@@ -506,7 +550,7 @@ export const reviewProject = adminActionClient
           {
             id: projectId,
             includedReviews: version.includedReviews,
-            approvedReviews: project.publishedVersion?.includedReviews ?? null,
+            approvedReviews: product.publishedVersion?.includedReviews ?? null,
           },
           tx,
         );
@@ -527,8 +571,8 @@ export const reviewProject = adminActionClient
           { field: "version", before: null, after: String(version.number) },
           {
             field: "status",
-            before: project.status,
-            after: approve ? "PUBLISHED" : project.status,
+            before: product.status,
+            after: approve ? "PUBLISHED" : product.status,
           },
         ],
       });

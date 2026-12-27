@@ -62,7 +62,7 @@ export async function handleRazorpaySubscriptionEvent(
     include: {
       user: { select: { name: true } },
       organization: { select: { displayName: true } },
-      plan: { select: { name: true } },
+      plan: { select: { product: { select: { title: true } } } },
     },
   });
   if (!sub) return;
@@ -136,7 +136,7 @@ export async function handleRazorpaySubscriptionEvent(
               gstin: sub.billingGstin,
               stateCode: sub.billingStateCode,
             },
-            lines: [chargeLine(`${planDisplayName(sub.plan.name)} membership`, amountMinor, gstRateBps)],
+            lines: [chargeLine(`${planDisplayName(sub.plan.product.title)} membership`, amountMinor, gstRateBps)],
           });
         })
         .catch((err) => {
@@ -294,7 +294,7 @@ export function creditPeriodStart(at: Date, period: "MONTH" | "YEAR"): Date {
 export async function grantPeriodCredits(subscriptionId: string) {
   const sub = await db.subscription.findUnique({
     where: { id: subscriptionId },
-    include: { plan: true },
+    include: { plan: { include: { product: true } } },
   });
   if (!sub || !sub.currentPeriodStart) return;
 

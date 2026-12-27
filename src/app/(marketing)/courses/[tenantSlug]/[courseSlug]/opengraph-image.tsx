@@ -14,13 +14,12 @@ export const dynamic = "force-dynamic";
 export default async function Image({ params }: { params: Promise<{ tenantSlug: string; courseSlug: string }> }) {
   const { tenantSlug, courseSlug } = await params;
   const course = await db.course.findFirst({
-    where: { organization: { slug: tenantSlug }, slug: courseSlug, status: "PUBLISHED" },
+    where: { organization: { slug: tenantSlug }, product: { slug: courseSlug, status: "PUBLISHED" } },
     select: {
-      title: true,
-      visibility: true,
+      product: { select: { title: true, visibility: true } },
       organization: { select: { displayName: true, status: true, sellStatus: true } },
     },
   });
-  if (!course || !isPublicItem(course)) notFound();
-  return shareImage({ kind: "Course", title: course.title, by: course.organization.displayName });
+  if (!course || !isPublicItem({ ...course, visibility: course.product.visibility })) notFound();
+  return shareImage({ kind: "Course", title: course.product.title, by: course.organization.displayName });
 }

@@ -16,13 +16,13 @@ const REASONS = {
 } as const;
 
 const subject = {
-  projectRun: { select: { project: { select: { title: true } } } },
-  cohort: { select: { name: true, course: { select: { title: true } } } },
+  projectRun: { select: { project: { select: { product: { select: { title: true } } } } } },
+  cohort: { select: { name: true, course: { select: { product: { select: { title: true } } } } } },
 } as const;
 const titleOf = (chat: {
-  projectRun: { project: { title: string } } | null;
-  cohort: { name: string; course: { title: string } } | null;
-}) => chat.projectRun?.project.title ?? `${chat.cohort?.course.title} · ${chat.cohort?.name}`;
+  projectRun: { project: { product: { title: string } } } | null;
+  cohort: { name: string; course: { product: { title: string } } } | null;
+}) => chat.projectRun?.project.product.title ?? `${chat.cohort?.course.product.title} · ${chat.cohort?.name}`;
 
 export default async function AdminChatsPage() {
   await requirePlatformAdmin();

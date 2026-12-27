@@ -44,7 +44,7 @@ const select = {
   orderItemId: true,
   dueAt: true,
   ...extensionSelect,
-  project: { select: { title: true } },
+  project: { select: { product: { select: { title: true } } } },
   mentorAssignments: {
     select: {
       role: true,
@@ -114,7 +114,7 @@ export const extendDueDate = ownerActionClient
             userId: mentor.mentorProfile.userId,
             category: "MENTOR",
             title: "A student took more time",
-            body: `“${run.project.title}” is now due on ${formatIstDate(dueAt)}. The student used their one extension.`,
+            body: `“${run.project.product.title}” is now due on ${formatIstDate(dueAt)}. The student used their one extension.`,
             actionUrl: `/mentor/instances/${run.id}`,
           },
         });
@@ -191,7 +191,7 @@ export const addProjectTime = adminActionClient
           userId: run.userId,
           category: "PROJECT",
           title: "You have more time",
-          body: `Our team gave you more time for “${run.project.title}”. It is now due on ${formatIstDate(dueAt)}.`,
+          body: `Our team gave you more time for “${run.project.product.title}”. It is now due on ${formatIstDate(dueAt)}.`,
           actionUrl: `/learn/projects/${run.id}`,
         },
       });

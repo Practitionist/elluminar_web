@@ -26,13 +26,10 @@ export const takeOffline = adminActionClient
     const item = course ? { courseId: itemId } : { projectId: itemId };
     const staffId = ctx.session.user.id;
     const organization = await db.$transaction(async (tx) => {
-      const change = {
-        where: { id: itemId, status: "PUBLISHED" as const },
-        data: { status: "DRAFT" as const },
-      };
-      const { count } = course
-        ? await tx.course.updateMany(change)
-        : await tx.project.updateMany(change);
+      const { count } = await tx.product.updateMany({
+        where: { id: itemId, type: itemType, status: "PUBLISHED" },
+        data: { status: "DRAFT" },
+      });
       if (count !== 1) throw new ActionError("This is not on sale any more. Reload the page.");
       const organization = await recordDecision(tx, { item, kind: "TAKEN_DOWN", reason, staffId });
       await closeChanges(tx, item, staffId);

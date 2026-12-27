@@ -259,7 +259,7 @@ describe("selling", () => {
 
     const pricing = await resolveCartPricing(cart.id, { userId: learner.id, couponCode: "AONLY" });
 
-    const line = (courseId: string) => pricing.lines.find((l) => l.courseId === courseId)!;
+    const line = (courseId: string) => pricing.lines.find((l) => l.productId === courseId)!;
     expect(line(fromA.course.id).couponDiscountMinor).toBe(50_000n);
     expect(line(fromB.course.id).couponDiscountMinor).toBe(0n);
   });

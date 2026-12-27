@@ -131,7 +131,7 @@ export async function listStudentClasses(
     orderBy: { scheduledStartAt: opts.past ? "desc" : "asc" },
     take: opts.past ? 50 : undefined,
     include: {
-      course: { select: { title: true } },
+      course: { select: { product: { select: { title: true } } } },
       cohort: { select: { endsAt: true } },
       consentRecords: {
         where: { purpose: "SESSION_RECORDING", decision: { not: "GRANTED" } },

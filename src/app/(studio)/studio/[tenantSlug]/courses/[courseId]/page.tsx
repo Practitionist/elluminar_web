@@ -7,6 +7,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { roleMay } from "@/lib/auth/permissions";
 import { isPlatformAdmin } from "@/lib/auth/roles";
 import { requireStudioTenant } from "@/lib/auth/session";
+import { OWN_LIST_PRICE } from "@/lib/commerce/list-price";
 import { loadNameChoices } from "@/lib/content-names";
 import { db } from "@/lib/db";
 import { lastDecision } from "@/lib/moderation";
@@ -59,7 +60,7 @@ export default async function CourseEditorPage({
           },
         },
       },
-      prices: { where: { currency: "INR", region: null, cohortId: null } },
+      product: { include: { prices: { where: OWN_LIST_PRICE } } },
       cohorts: {
         orderBy: { startsAt: "desc" },
         include: { prices: { where: { currency: "INR", region: null } } },
@@ -70,8 +71,8 @@ export default async function CourseEditorPage({
 
   const categories = await db.category.findMany({ orderBy: { position: "asc" } });
   const nameChoices = await loadNameChoices(tenant.id);
-  const decision = await lastDecision({ courseId: course.id }, course.publishedAt);
-  const price = course.prices.find((p) => p.active);
+  const decision = await lastDecision({ courseId: course.id }, course.product.publishedAt);
+  const price = course.product.prices[0];
 
   return (
     <div className="space-y-6">
@@ -79,22 +80,22 @@ export default async function CourseEditorPage({
         <div>
           <div className="flex items-center gap-2.5">
             <h1 className="font-display text-2xl font-medium tracking-tight sm:text-3xl">
-              {course.title}
+              {course.product.title}
             </h1>
-            <Pill tone={STATUS_TONE[course.status] ?? "neutral"}>
-              {course.status.toLowerCase().replace("_", " ")}
+            <Pill tone={STATUS_TONE[course.product.status] ?? "neutral"}>
+              {course.product.status.toLowerCase().replace("_", " ")}
             </Pill>
           </div>
           <p className="mt-1 text-sm text-muted-foreground">
             <Link href={`/c/${tenantSlug}`} className="hover:underline">
               /c/{tenantSlug}
             </Link>
-            /{course.slug}
+            /{course.product.slug}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-3">
           <Link
-            href={`/courses/${tenantSlug}/${course.slug}`}
+            href={`/courses/${tenantSlug}/${course.product.slug}`}
             target="_blank"
             className="text-sm font-semibold underline underline-offset-4"
           >
@@ -103,7 +104,7 @@ export default async function CourseEditorPage({
           <PublishControls
             tenantSlug={tenantSlug}
             courseId={course.id}
-            status={course.status}
+            status={course.product.status}
           />
         </div>
       </div>
@@ -153,14 +154,14 @@ export default async function CourseEditorPage({
             courseId={course.id}
             categories={categories.map((c) => ({ id: c.id, name: c.name }))}
             defaults={{
-              title: course.title,
-              subtitle: course.subtitle ?? "",
+              title: course.product.title,
+              subtitle: course.product.summary ?? "",
               level: course.level,
-              categoryId: course.categoryId ?? "",
-              tags: course.tags.join(", "),
+              categoryId: course.product.categoryId ?? "",
+              tags: course.product.tags.join(", "),
               outcomes: course.outcomes.join("\n"),
               prerequisites: course.prerequisites.join("\n"),
-              visibility: course.visibility,
+              visibility: course.product.visibility,
               selfPacedEnabled: course.selfPacedEnabled,
               liveEnabled: course.liveEnabled,
               estimatedHours: course.estimatedMinutes != null ? course.estimatedMinutes / 60 : null,

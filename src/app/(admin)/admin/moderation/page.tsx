@@ -11,6 +11,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { requirePlatformAdmin } from "@/lib/auth/session";
+import { OWN_LIST_PRICE } from "@/lib/commerce/list-price";
 import { db } from "@/lib/db";
 import { licencesFacingMoreReviews } from "@/lib/enterprise/project-licences";
 import { formatIstDate } from "@/lib/ist";
@@ -33,12 +34,12 @@ export default async function ModerationPage({
   const { q } = await searchParams;
   const [courses, versions] = await Promise.all([
     db.course.findMany({
-      where: { status: "IN_REVIEW" },
-      orderBy: { updatedAt: "asc" },
+      where: { product: { status: "IN_REVIEW" } },
+      orderBy: { product: { updatedAt: "asc" } },
       include: {
         organization: { select: { displayName: true, slug: true } },
         _count: { select: { lessons: { where: { archivedAt: null } } } },
-        prices: { where: { active: true, currency: "INR", cohortId: null } },
+        product: { include: { prices: { where: OWN_LIST_PRICE } } },
       },
     }),
     db.projectVersion.findMany({
@@ -49,8 +50,12 @@ export default async function ModerationPage({
         project: {
           include: {
             organization: { select: { displayName: true, slug: true } },
-            publishedVersion: { include: VERSION_CONTENT },
-            prices: { where: { active: true, currency: "INR" }, orderBy: { amountMinor: "asc" } },
+            product: {
+              include: {
+                publishedVersion: { include: VERSION_CONTENT },
+                prices: { where: OWN_LIST_PRICE, orderBy: { amountMinor: "asc" } },
+              },
+            },
           },
         },
       },
@@ -62,7 +67,7 @@ export default async function ModerationPage({
         const licences = await licencesFacingMoreReviews({
           id: project.id,
           includedReviews: v.includedReviews,
-          approvedReviews: project.publishedVersion?.includedReviews ?? null,
+          approvedReviews: project.product.publishedVersion?.includedReviews ?? null,
         });
         return [v.id, licences] as const;
       }),
@@ -112,7 +117,7 @@ export default async function ModerationPage({
                 {courses.map((c) => (
                   <TableRow key={c.id} className="border-t border-border">
                     <TableCell>
-                      <div className="font-medium">{c.title}</div>
+                      <div className="font-medium">{c.product.title}</div>
                       <Pill tone="primary">{c.level.toLowerCase()}</Pill>
                     </TableCell>
                     <TableCell>
@@ -121,8 +126,8 @@ export default async function ModerationPage({
                     </TableCell>
                     <TableCell>{c._count.lessons}</TableCell>
                     <TableCell>
-                      {c.prices[0]
-                        ? `₹${(Number(c.prices[0].amountMinor) / 100).toLocaleString("en-IN")}`
+                      {c.product.prices[0]
+                        ? `₹${(Number(c.product.prices[0].amountMinor) / 100).toLocaleString("en-IN")}`
                         : "—"}
                     </TableCell>
                     <TableCell className="text-right">
@@ -148,14 +153,14 @@ export default async function ModerationPage({
         ) : (
           <div className="space-y-4">
             {versions.map(({ project: p, ...v }) => {
-              const before = p.publishedVersion;
+              const before = p.product.publishedVersion;
               const changes = before ? versionChanges(before, v) : [];
               const licences = raisedFor.get(v.id) ?? [];
               return (
                 <article key={v.id} className="space-y-4 rounded-2xl border border-border p-5 text-sm">
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div>
-                      <h3 className="text-base font-extrabold">{p.title}</h3>
+                      <h3 className="text-base font-extrabold">{p.product.title}</h3>
                       <p className="text-muted-foreground">
                         {p.organization.displayName} · /c/{p.organization.slug}
                       </p>
@@ -166,7 +171,7 @@ export default async function ModerationPage({
                       seen={{
                         versionId: v.id,
                         versionUpdatedAt: v.updatedAt,
-                        updatedAt: p.updatedAt,
+                        updatedAt: p.product.updatedAt,
                         licenceIds: licences.map((l) => l.id),
                       }}
                     />
@@ -175,7 +180,7 @@ export default async function ModerationPage({
                     <div>
                       <p>
                         Version {v.number}.{" "}
-                        {p.status === "PUBLISHED"
+                        {p.product.status === "PUBLISHED"
                           ? `Version ${before.number} stays on sale until you publish this one.`
                           : "The project is off sale now."}{" "}
                         {changes.length > 0
@@ -208,12 +213,12 @@ export default async function ModerationPage({
                       </ul>
                     </div>
                   ) : null}
-                  <p>{p.summary}</p>
+                  <p>{p.product.summary}</p>
                   <p className="text-muted-foreground">
                     Price:{" "}
-                    {p.prices.length === 0
+                    {p.product.prices.length === 0
                       ? "none"
-                      : p.prices
+                      : p.product.prices
                           .map(
                             (price) =>
                               `${formatMoney(price.amountMinor)}${price.mentorLevel ? ` (${price.mentorLevel.toLowerCase()} mentor)` : ""}`,

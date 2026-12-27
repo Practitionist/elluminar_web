@@ -2,7 +2,8 @@ import "dotenv/config";
 
 import { PrismaPg } from "@prisma/adapter-pg";
 
-import { PrismaClient } from "../src/generated/prisma/client";
+import { type Prisma, PrismaClient } from "../src/generated/prisma/client";
+import { newProduct } from "../src/lib/new-product";
 import { readSeedCommercials, type SeedCommercials } from "./seeds/commercial";
 import { seedComplexMockData } from "./seeds/complex-mock";
 import { planSeed } from "./seeds/guard";
@@ -12,6 +13,8 @@ import {
   ensureEnrollment,
   ensureMember,
   ensureOrg,
+  ensurePrice,
+  ensureProduct,
   ensurePublishedVersion,
   ensureUser,
   INR,
@@ -83,10 +86,10 @@ type PlanSeed = {
   name: string;
   tagline: string;
   position: number;
-  features: Partial<Parameters<typeof db.subscriptionPlan.create>[0]["data"]>;
+  features: Prisma.SubscriptionPlanCreateWithoutProductInput;
   /** Placeholder packaging and round prices, written only with demo data. */
   demo?: {
-    features?: Partial<Parameters<typeof db.subscriptionPlan.create>[0]["data"]>;
+    features?: Prisma.SubscriptionPlanCreateWithoutProductInput;
     prices: Array<{ interval: "MONTHLY" | "ANNUAL"; amount: bigint }>;
   };
 };
@@ -163,38 +166,31 @@ async function seedPlans(withDemo: boolean) {
   ];
 
   for (const p of plans) {
-    const data = {
+    const own = {
       audience: p.audience,
-      name: p.name,
       tagline: p.tagline,
       position: p.position,
-      active: true,
       ...p.features,
       ...(withDemo ? p.demo?.features : {}),
     };
-    const plan = await db.subscriptionPlan.upsert({
-      where: { code: p.code },
-      update: data,
-      create: { code: p.code, ...data },
-    });
-    for (const price of (withDemo && p.demo?.prices) || []) {
-      const existing = await db.price.findFirst({
-        where: { planId: plan.id, currency: INR, interval: price.interval, region: null },
-      });
-      const row = { amountMinor: price.amount, compareAtMinor: null, active: true };
-      if (existing) {
-        await db.price.update({ where: { id: existing.id }, data: row });
-      } else {
-        await db.price.create({
-          data: {
-            itemType: "PLAN",
-            planId: plan.id,
-            currency: INR,
-            interval: price.interval,
-            ...row,
-          },
+    // A plan's code is the slug of its product.
+    const shared = { title: p.name, status: "PUBLISHED" } as const;
+    const existing = await db.product.findFirst({ where: { type: "PLAN", slug: p.code } });
+    const plan = existing
+      ? await db.product.update({
+          where: { id: existing.id },
+          data: { ...shared, plan: { update: own } },
+        })
+      : await db.product.create({
+          data: newProduct({ type: "PLAN", slug: p.code, ...shared, plan: { create: own } }),
         });
-      }
+    for (const price of (withDemo && p.demo?.prices) || []) {
+      const { interval, amount } = price;
+      const { id } = await ensurePrice(db, { id: plan.id, type: "PLAN" }, amount, { interval });
+      await db.price.update({
+        where: { id },
+        data: { amountMinor: amount, compareAtMinor: null, active: true },
+      });
     }
   }
   console.log(`✓ SubscriptionPlans (${plans.length})${withDemo ? " + demo prices" : ""}`);
@@ -270,29 +266,30 @@ async function seedDemoContent() {
 
   const category = await db.category.findUniqueOrThrow({ where: { slug: "web-development" } });
 
-  const course = await db.course.upsert({
-    where: { organizationId_slug: { organizationId: org.id, slug: "fullstack-nextjs" } },
-    update: {},
-    create: {
-      organizationId: org.id,
-      createdById: ownerUser.id,
-      title: "Full-Stack Next.js in Production",
-      slug: "fullstack-nextjs",
-      subtitle: "Ship a real SaaS with App Router, Postgres, and payments",
-      description: "Build and deploy a production SaaS from scratch.",
-      outcomes: [
-        "Design an App Router architecture",
-        "Model data with Prisma",
-        "Integrate payments end-to-end",
-      ],
-      prerequisites: ["JavaScript fundamentals", "Basic React"],
-      level: "INTERMEDIATE",
-      categoryId: category.id,
-      tags: ["nextjs", "react", "prisma", "payments"],
-      status: "PUBLISHED",
-      liveEnabled: true,
-      estimatedMinutes: 24 * 60,
-      publishedAt: new Date(),
+  const course = await ensureProduct(db, {
+    type: "COURSE",
+    organizationId: org.id,
+    createdById: ownerUser.id,
+    title: "Full-Stack Next.js in Production",
+    slug: "fullstack-nextjs",
+    summary: "Ship a real SaaS with App Router, Postgres, and payments",
+    categoryId: category.id,
+    tags: ["nextjs", "react", "prisma", "payments"],
+    status: "PUBLISHED",
+    publishedAt: new Date(),
+    course: {
+      create: {
+        description: "Build and deploy a production SaaS from scratch.",
+        outcomes: [
+          "Design an App Router architecture",
+          "Model data with Prisma",
+          "Integrate payments end-to-end",
+        ],
+        prerequisites: ["JavaScript fundamentals", "Basic React"],
+        level: "INTERMEDIATE",
+        liveEnabled: true,
+        estimatedMinutes: 24 * 60,
+      },
     },
   });
   // Their name stays off the public page until they agree to it, under Account, Consent.
@@ -424,18 +421,7 @@ async function seedDemoContent() {
     });
   }
 
-  if (
-    !(await db.price.findFirst({ where: { courseId: course.id, currency: INR, region: null } }))
-  ) {
-    await db.price.create({
-      data: {
-        itemType: "COURSE",
-        courseId: course.id,
-        currency: INR,
-        amountMinor: paise(1000),
-      },
-    });
-  }
+  await ensurePrice(db, { id: course.id, type: "COURSE" }, paise(1000));
 
   const cohort = await db.cohort.upsert({
     where: { courseId_slug: { courseId: course.id, slug: "upcoming" } },
@@ -452,18 +438,7 @@ async function seedDemoContent() {
       status: "OPEN",
     },
   });
-  if (
-    !(await db.price.findFirst({ where: { cohortId: cohort.id, currency: INR, region: null } }))
-  ) {
-    await db.price.create({
-      data: {
-        itemType: "COHORT_SEAT",
-        cohortId: cohort.id,
-        currency: INR,
-        amountMinor: paise(1000),
-      },
-    });
-  }
+  await ensurePrice(db, { id: course.id, type: "COURSE" }, paise(1000), { cohortId: cohort.id });
 
   let rubric = await db.rubric.findFirst({
     where: { organizationId: org.id, name: "Capstone rubric" },
@@ -496,24 +471,25 @@ async function seedDemoContent() {
     });
   }
 
-  const project = await db.project.upsert({
-    where: { organizationId_slug: { organizationId: org.id, slug: "realtime-collab-editor" } },
-    update: {},
-    create: {
-      organizationId: org.id,
-      createdById: ownerUser.id,
-      authorId: ownerUser.id,
-      title: "Real-Time Collaborative Editor",
-      slug: "realtime-collab-editor",
-      tier: "CAPSTONE",
-      summary:
-        "Build a Google-Docs-style collaborative editor with CRDT sync, presence, and offline support.",
-      techStack: ["typescript", "websockets", "crdt", "postgres"],
-      categoryId: category.id,
-      durationWeeksMin: 4,
-      durationWeeksMax: 8,
-      mentorMinutesBudget: 240,
-      defenseRequired: true,
+  const project = await ensureProduct(db, {
+    type: "PROJECT",
+    organizationId: org.id,
+    createdById: ownerUser.id,
+    title: "Real-Time Collaborative Editor",
+    slug: "realtime-collab-editor",
+    summary:
+      "Build a Google-Docs-style collaborative editor with CRDT sync, presence, and offline support.",
+    categoryId: category.id,
+    project: {
+      create: {
+        authorId: ownerUser.id,
+        tier: "CAPSTONE",
+        techStack: ["typescript", "websockets", "crdt", "postgres"],
+        durationWeeksMin: 4,
+        durationWeeksMax: 8,
+        mentorMinutesBudget: 240,
+        defenseRequired: true,
+      },
     },
   });
   await ensurePublishedVersion(db, project, {
@@ -545,48 +521,30 @@ async function seedDemoContent() {
       },
     ],
   });
-  if (
-    !(await db.price.findFirst({ where: { projectId: project.id, currency: INR, region: null } }))
-  ) {
-    await db.price.createMany({
-      data: [
-        { itemType: "PROJECT", projectId: project.id, currency: INR, amountMinor: paise(100) },
-        {
-          itemType: "PROJECT",
-          projectId: project.id,
-          currency: INR,
-          amountMinor: paise(500),
-          mentorLevel: "SENIOR",
-        },
-        {
-          itemType: "PROJECT",
-          projectId: project.id,
-          currency: INR,
-          amountMinor: paise(1000),
-          mentorLevel: "PRINCIPAL",
-        },
-      ],
-    });
-  }
+  const capstoneProduct = { id: project.id, type: "PROJECT" } as const;
+  await ensurePrice(db, capstoneProduct, paise(100));
+  await ensurePrice(db, capstoneProduct, paise(500), { mentorLevel: "SENIOR" });
+  await ensurePrice(db, capstoneProduct, paise(1000), { mentorLevel: "PRINCIPAL" });
 
   // The one demo project that can be bought: a Sprint needs no live defense. Everything the demo
   // sells or licenses points at it; the capstone above shows as "Coming soon".
-  const sprint = await db.project.upsert({
-    where: { organizationId_slug: { organizationId: org.id, slug: "rate-limited-api" } },
-    update: {},
-    create: {
-      organizationId: org.id,
-      createdById: ownerUser.id,
-      title: "Rate-Limited Public API",
-      slug: "rate-limited-api",
-      tier: "SPRINT",
-      summary: "Build a small public API that stays up when one client sends far too many requests.",
-      techStack: ["typescript", "postgres", "redis"],
-      categoryId: category.id,
-      durationWeeksMin: 1,
-      durationWeeksMax: 2,
-      mentorMinutesBudget: 60,
-      defenseRequired: false,
+  const sprint = await ensureProduct(db, {
+    type: "PROJECT",
+    organizationId: org.id,
+    createdById: ownerUser.id,
+    title: "Rate-Limited Public API",
+    slug: "rate-limited-api",
+    summary: "Build a small public API that stays up when one client sends far too many requests.",
+    categoryId: category.id,
+    project: {
+      create: {
+        tier: "SPRINT",
+        techStack: ["typescript", "postgres", "redis"],
+        durationWeeksMin: 1,
+        durationWeeksMax: 2,
+        mentorMinutesBudget: 60,
+        defenseRequired: false,
+      },
     },
   });
   await ensurePublishedVersion(db, sprint, {
@@ -611,39 +569,27 @@ async function seedDemoContent() {
       },
     ],
   });
-  if (
-    !(await db.price.findFirst({ where: { projectId: sprint.id, currency: INR, region: null } }))
-  ) {
-    await db.price.createMany({
-      data: [
-        { itemType: "PROJECT", projectId: sprint.id, currency: INR, amountMinor: paise(100) },
-        {
-          itemType: "PROJECT",
-          projectId: sprint.id,
-          currency: INR,
-          amountMinor: paise(300),
-          mentorLevel: "SENIOR",
-        },
-      ],
-    });
-  }
+  const sprintProduct = { id: sprint.id, type: "PROJECT" } as const;
+  await ensurePrice(db, sprintProduct, paise(100));
+  await ensurePrice(db, sprintProduct, paise(300), { mentorLevel: "SENIOR" });
 
   // A free course, and a coupon to try in the cart.
-  const freeCourse = await db.course.upsert({
-    where: { organizationId_slug: { organizationId: org.id, slug: "git-in-an-afternoon" } },
-    update: {},
-    create: {
-      organizationId: org.id,
-      createdById: ownerUser.id,
-      title: "Git in an Afternoon",
-      slug: "git-in-an-afternoon",
-      subtitle: "Commits, branches and pull requests, without fear",
-      description: "A short free course for people who have never worked in a shared repository.",
-      level: "BEGINNER",
-      categoryId: category.id,
-      status: "PUBLISHED",
-      estimatedMinutes: 90,
-      publishedAt: new Date(),
+  const freeCourse = await ensureProduct(db, {
+    type: "COURSE",
+    organizationId: org.id,
+    createdById: ownerUser.id,
+    title: "Git in an Afternoon",
+    slug: "git-in-an-afternoon",
+    summary: "Commits, branches and pull requests, without fear",
+    categoryId: category.id,
+    status: "PUBLISHED",
+    publishedAt: new Date(),
+    course: {
+      create: {
+        description: "A short free course for people who have never worked in a shared repository.",
+        level: "BEGINNER",
+        estimatedMinutes: 90,
+      },
     },
   });
   if ((await db.courseSection.count({ where: { courseId: freeCourse.id } })) === 0) {
@@ -662,13 +608,7 @@ async function seedDemoContent() {
       })),
     });
   }
-  if (
-    !(await db.price.findFirst({ where: { courseId: freeCourse.id, currency: INR, region: null } }))
-  ) {
-    await db.price.create({
-      data: { itemType: "COURSE", courseId: freeCourse.id, currency: INR, amountMinor: 0n },
-    });
-  }
+  await ensurePrice(db, { id: freeCourse.id, type: "COURSE" }, 0n);
   if (!(await db.coupon.findFirst({ where: { code: "DEMO10" } }))) {
     await db.coupon.create({
       data: { code: "DEMO10", name: "Demo discount", discountType: "PERCENT", percentBps: 1000 },
@@ -744,13 +684,16 @@ async function seedEnterpriseDemo() {
   // is taken from the credit pool.
   const platform = await db.organization.findUniqueOrThrow({ where: { slug: "platform" } });
   const mkPlatformCourse = async (
-    data: { slug: string; title: string; subtitle: string },
+    data: { slug: string; title: string; summary: string },
     lessons: [string, string],
   ) => {
-    const course = await db.course.upsert({
-      where: { organizationId_slug: { organizationId: platform.id, slug: data.slug } },
-      update: {},
-      create: { ...data, organizationId: platform.id, status: "PUBLISHED", publishedAt: new Date() },
+    const course = await ensureProduct(db, {
+      ...data,
+      type: "COURSE",
+      organizationId: platform.id,
+      status: "PUBLISHED",
+      publishedAt: new Date(),
+      course: { create: {} },
     });
     if ((await db.courseSection.count({ where: { courseId: course.id } })) === 0) {
       const base = { organizationId: platform.id, courseId: course.id };
@@ -767,20 +710,14 @@ async function seedEnterpriseDemo() {
         })),
       });
     }
-    if (
-      !(await db.price.findFirst({ where: { courseId: course.id, currency: INR, region: null } }))
-    ) {
-      await db.price.create({
-        data: { itemType: "COURSE", courseId: course.id, currency: INR, amountMinor: paise(500) },
-      });
-    }
+    await ensurePrice(db, { id: course.id, type: "COURSE" }, paise(500));
     return course;
   };
   const apiCourse = await mkPlatformCourse(
     {
       slug: "api-design-essentials",
       title: "API Design Essentials",
-      subtitle: "Pragmatic REST and versioning for real teams",
+      summary: "Pragmatic REST and versioning for real teams",
     },
     ["Resources & verbs", "Versioning without tears"],
   );
@@ -788,7 +725,7 @@ async function seedEnterpriseDemo() {
     {
       slug: "testing-backend-services",
       title: "Testing Backend Services",
-      subtitle: "Tests that fail for the right reason",
+      summary: "Tests that fail for the right reason",
     },
     ["What to test first", "Tests with a real database"],
   );
@@ -807,19 +744,20 @@ async function seedEnterpriseDemo() {
         },
       },
     }));
-  const queueProject = await db.project.upsert({
-    where: { organizationId_slug: { organizationId: platform.id, slug: "job-queue-with-retries" } },
-    update: {},
-    create: {
-      organizationId: platform.id,
-      title: "Job Queue with Retries",
-      slug: "job-queue-with-retries",
-      tier: "SPRINT",
-      summary: "Build a small job queue that loses nothing when a worker stops halfway.",
-      techStack: ["typescript", "postgres"],
-      durationWeeksMin: 1,
-      durationWeeksMax: 2,
-      mentorMinutesBudget: 60,
+  const queueProject = await ensureProduct(db, {
+    type: "PROJECT",
+    organizationId: platform.id,
+    title: "Job Queue with Retries",
+    slug: "job-queue-with-retries",
+    summary: "Build a small job queue that loses nothing when a worker stops halfway.",
+    project: {
+      create: {
+        tier: "SPRINT",
+        techStack: ["typescript", "postgres"],
+        durationWeeksMin: 1,
+        durationWeeksMax: 2,
+        mentorMinutesBudget: 60,
+      },
     },
   });
   await ensurePublishedVersion(db, queueProject, {
@@ -843,32 +781,18 @@ async function seedEnterpriseDemo() {
       },
     ],
   });
-  if (
-    !(await db.price.findFirst({
-      where: { projectId: queueProject.id, currency: INR, region: null },
-    }))
-  ) {
-    await db.price.create({
-      data: {
-        itemType: "PROJECT",
-        projectId: queueProject.id,
-        currency: INR,
-        amountMinor: paise(100),
-      },
-    });
-  }
+  await ensurePrice(db, { id: queueProject.id, type: "PROJECT" }, paise(100));
 
-  const fullstack = await db.course.findUniqueOrThrow({
-    where: { organizationId_slug: { organizationId: demo.id, slug: "fullstack-nextjs" } },
+  const fullstack = await db.product.findFirstOrThrow({
+    where: { type: "COURSE", organizationId: demo.id, slug: "fullstack-nextjs" },
   });
-  const sprint = await db.project.findUniqueOrThrow({
-    where: { organizationId_slug: { organizationId: demo.id, slug: "rate-limited-api" } },
+  const sprint = await db.product.findFirstOrThrow({
+    where: { type: "PROJECT", organizationId: demo.id, slug: "rate-limited-api" },
   });
 
   type Item = {
-    itemType: "COURSE" | "PROJECT";
-    courseId?: string;
-    projectId?: string;
+    productType: "COURSE" | "PROJECT";
+    productId: string;
     required: boolean;
     unlockPrev?: boolean;
   };
@@ -893,9 +817,8 @@ async function seedEnterpriseDemo() {
             organizationId,
             programId: program.id,
             position: i,
-            itemType: item.itemType,
-            courseId: item.courseId ?? null,
-            projectId: item.projectId ?? null,
+            productType: item.productType,
+            productId: item.productId,
             required: item.required,
             unlockAfterItemId: item.unlockPrev ? prevId : null,
           },
@@ -933,9 +856,9 @@ async function seedEnterpriseDemo() {
   };
 
   await mkProgram(acme.id, "backend-accelerator", "Backend Engineering Accelerator", null, [
-    { itemType: "COURSE", courseId: apiCourse.id, required: true },
-    { itemType: "COURSE", courseId: testingCourse.id, required: true, unlockPrev: true },
-    { itemType: "PROJECT", projectId: queueProject.id, required: false, unlockPrev: true },
+    { productType: "COURSE", productId: apiCourse.id, required: true },
+    { productType: "COURSE", productId: testingCourse.id, required: true, unlockPrev: true },
+    { productType: "PROJECT", productId: queueProject.id, required: false, unlockPrev: true },
   ]);
   const nalandaProgram = await mkProgram(
     nalanda.id,
@@ -943,8 +866,8 @@ async function seedEnterpriseDemo() {
     "Applied Software Engineering Certificate",
     nalandaTemplate.id,
     [
-      { itemType: "COURSE", courseId: apiCourse.id, required: true },
-      { itemType: "PROJECT", projectId: queueProject.id, required: true, unlockPrev: true },
+      { productType: "COURSE", productId: apiCourse.id, required: true },
+      { productType: "PROJECT", productId: queueProject.id, required: true, unlockPrev: true },
     ],
   );
 
@@ -1075,11 +998,11 @@ async function seedEnterpriseDemo() {
       },
     });
     for (const item of items) {
-      if (item.itemType === "COURSE" && item.courseId) {
+      if (item.productType === "COURSE") {
         await ensureEnrollment(db, {
           organizationId: platform.id,
           userId: student.id,
-          courseId: item.courseId,
+          courseId: item.productId,
           grant: {
             source: "PROGRAM",
             programEnrollmentId: pe.id,
@@ -1088,19 +1011,19 @@ async function seedEnterpriseDemo() {
           },
         });
       }
-      if (item.itemType === "PROJECT" && item.projectId) {
+      if (item.productType === "PROJECT") {
         if (
           !(await db.projectRun.findFirst({
-            where: { userId: student.id, projectId: item.projectId, programEnrollmentId: pe.id },
+            where: { userId: student.id, projectId: item.productId, programEnrollmentId: pe.id },
           }))
         ) {
-          const project = await db.project.findUniqueOrThrow({ where: { id: item.projectId } });
+          const product = await db.product.findUniqueOrThrow({ where: { id: item.productId } });
           await db.projectRun.create({
             data: {
               // The program's project was put on sale above.
-              projectVersionId: project.publishedVersionId!,
+              projectVersionId: product.publishedVersionId!,
               sellerOrganizationId: platform.id,
-              projectId: item.projectId,
+              projectId: item.productId,
               userId: student.id,
               source: "PROGRAM",
               programEnrollmentId: pe.id,
@@ -1157,14 +1080,14 @@ async function seedEnterpriseDemo() {
 
   // Credit-pool draw-downs (Acme). No ledger rows: a licence is paid by a MANUAL contract payment.
   const fullstackPrice = await db.price.findFirstOrThrow({
-    where: { courseId: fullstack.id, currency: INR, region: null },
+    where: { productId: fullstack.id, cohortId: null, currency: INR, region: null },
   });
   const sprintPrice = await db.price.findFirstOrThrow({
-    where: { projectId: sprint.id, currency: INR, region: null, mentorLevel: null },
+    where: { productId: sprint.id, currency: INR, region: null, mentorLevel: null },
   });
   if (
     !(await db.poolRedemption.findFirst({
-      where: { licenseId: acmePool.id, userId: acmeUsers.m1.id, courseId: fullstack.id },
+      where: { licenseId: acmePool.id, userId: acmeUsers.m1.id, productId: fullstack.id },
     }))
   ) {
     const enrollment = await ensureEnrollment(db, {
@@ -1178,8 +1101,8 @@ async function seedEnterpriseDemo() {
         organizationId: acme.id,
         licenseId: acmePool.id,
         userId: acmeUsers.m1.id,
-        itemType: "COURSE",
-        courseId: fullstack.id,
+        productType: "COURSE",
+        productId: fullstack.id,
         amountMinor: fullstackPrice.amountMinor,
         enrollmentId: enrollment.id,
       },
@@ -1187,7 +1110,7 @@ async function seedEnterpriseDemo() {
   }
   if (
     !(await db.poolRedemption.findFirst({
-      where: { licenseId: acmePool.id, userId: acmeUsers.m2.id, projectId: sprint.id },
+      where: { licenseId: acmePool.id, userId: acmeUsers.m2.id, productId: sprint.id },
     }))
   ) {
     const projectRun = await db.projectRun.create({
@@ -1205,8 +1128,8 @@ async function seedEnterpriseDemo() {
         organizationId: acme.id,
         licenseId: acmePool.id,
         userId: acmeUsers.m2.id,
-        itemType: "PROJECT",
-        projectId: sprint.id,
+        productType: "PROJECT",
+        productId: sprint.id,
         amountMinor: sprintPrice.amountMinor,
         projectRunId: projectRun.id,
       },

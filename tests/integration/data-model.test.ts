@@ -301,7 +301,7 @@ describe("credentials", () => {
   it("keep the name, title and issuer they were issued with", async () => {
     const { tenant, course, learner, credential, current } = await certified();
     await db.user.update({ where: { id: learner.id }, data: { name: "Renamed" } });
-    await db.course.update({ where: { id: course.id }, data: { title: "Renamed" } });
+    await db.product.update({ where: { id: course.id }, data: { title: "Renamed" } });
     await db.organization.update({ where: { id: tenant.id }, data: { displayName: "Renamed" } });
     expect(await current()).toMatchObject({
       holderName: learner.name,

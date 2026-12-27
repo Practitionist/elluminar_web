@@ -594,9 +594,9 @@ plan at Razorpay cannot be changed, so earlier subscribers keep the price they a
 id is never sent to the live API.
 
 **Coupons.** A coupon's scope is its `CouponScopeItem` rows, each of one kind (ITEM_TYPE,
-COURSE, PROJECT, PLAN, ORGANIZATION; a CHECK makes exactly the matching column non-null).
+PRODUCT, ORGANIZATION; a CHECK makes exactly the matching column non-null).
 `resolveCartPricing` turns them into three filters and `computeCartTotals` (`totals.ts`) applies
-a coupon only to lines that pass all of them: item types, target ids, and seller organisations.
+a coupon only to lines that pass all of them: item types, products (a course includes the seats of its cohorts), and seller organisations.
 `Coupon.organizationId` is the authority for an organisation's own coupon: it fixes the seller
 filter, and its scope rows can only narrow, never widen it.
 

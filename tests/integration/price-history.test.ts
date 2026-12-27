@@ -37,7 +37,7 @@ async function onSaleSince60Days() {
 }
 
 const shownPrice = async (courseId: string) => {
-  const { slug } = await db.course.findUniqueOrThrow({ where: { id: courseId } });
+  const { slug } = await db.product.findUniqueOrThrow({ where: { id: courseId } });
   return (await getCourseCatalog({})).find((e) => e.card.href.endsWith(`/${slug}`))!.card.price;
 };
 
@@ -90,7 +90,7 @@ describe("price history", () => {
       amountRupees: 800,
       compareAtRupees: 5000,
     });
-    await db.course.update({ where: { id: course.id }, data: { status: "PUBLISHED" } });
+    await db.product.update({ where: { id: course.id }, data: { status: "PUBLISHED" } });
     expect((await shownPrice(course.id)).compareLabel).toBeUndefined();
     const rows = await db.pricePeriod.findMany({
       where: { priceId: price.id },
@@ -106,7 +106,7 @@ describe("price history", () => {
   it("a price set while the course was unpublished never counts, and the one sold before does", async () => {
     const { course, setPrice } = await onSaleSince60Days();
     const publish = (status: "DRAFT" | "PUBLISHED") =>
-      db.course.update({ where: { id: course.id }, data: { status } });
+      db.product.update({ where: { id: course.id }, data: { status } });
     await publish("DRAFT");
     await setPrice(5000, null);
     await setPrice(800, 5000);
@@ -124,7 +124,7 @@ describe("price history", () => {
         slug: "january",
         startsAt: new Date(Date.now() + 30 * DAY),
         status: "OPEN",
-        prices: { create: { itemType: "COHORT_SEAT", amountMinor: 200_000n } },
+        prices: { create: { productType: "COURSE", amountMinor: 200_000n } },
       },
       include: { prices: true },
     });
@@ -146,7 +146,7 @@ describe("price history", () => {
       const { tenant } = await createTenant();
       const { course, price } = await createCourse(tenant.id, { status: "DRAFT" });
       await Promise.all([
-        db.course.update({ where: { id: course.id }, data: { status: "PUBLISHED" } }),
+        db.product.update({ where: { id: course.id }, data: { status: "PUBLISHED" } }),
         db.price.update({ where: { id: price.id }, data: { amountMinor: 80_000n } }),
       ]);
       const last = await db.pricePeriod.findFirst({

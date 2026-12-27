@@ -56,7 +56,7 @@ const liveClass: FindReminders = async (now, only) => {
       id: true,
       title: true,
       scheduledStartAt: true,
-      course: { select: { title: true } },
+      course: { select: { product: { select: { title: true } } } },
       cohort: {
         select: {
           enrollments: {
@@ -77,7 +77,7 @@ const liveClass: FindReminders = async (now, only) => {
       usefulUntil: scheduledStartAt,
       subject: `Live class at ${starts}: ${titleForEmail(title)}`,
       text: [
-        `Your live class “${titleForEmail(title)}”${course ? ` (${titleForEmail(course.title)})` : ""} starts at ${starts}.`,
+        `Your live class “${titleForEmail(title)}”${course ? ` (${titleForEmail(course.product.title)})` : ""} starts at ${starts}.`,
         "",
         `Join from your dashboard: ${env.NEXT_PUBLIC_APP_URL}/learn`,
       ].join("\n"),
@@ -105,7 +105,7 @@ const kickoff: FindReminders = async (now, only) => {
     select: {
       id: true,
       mentorKickoffAt: true,
-      project: { select: { title: true } },
+      project: { select: { product: { select: { title: true } } } },
       user: { select: { id: true, erasedAt: true, banned: true } },
       mentorAssignments: {
         where: mentorOnDuty,
@@ -137,9 +137,9 @@ const kickoff: FindReminders = async (now, only) => {
         userId: user.id,
         dueAt: before(kickoffAt, KICKOFF_LEAD_MS),
         usefulUntil: kickoffAt,
-        subject: `Project kickoff at ${starts}: ${titleForEmail(run.project.title)}`,
+        subject: `Project kickoff at ${starts}: ${titleForEmail(run.project.product.title)}`,
         text: [
-          `The kickoff for “${titleForEmail(run.project.title)}” is at ${starts}.`,
+          `The kickoff for “${titleForEmail(run.project.product.title)}” is at ${starts}.`,
           "",
           ...todo,
           `Open the project and join from there: ${env.NEXT_PUBLIC_APP_URL}${page}`,
@@ -178,8 +178,8 @@ const projectDue =
     return runs
       .filter(({ user }) => !user.erasedAt && !user.banned && (!only || user.id === only.userId))
       .map((run) => {
-        const title = titleForEmail(run.project.title);
-        const { body } = studentNotice({ ...run, project: { ...run.project, title } }, when);
+        const title = titleForEmail(run.project.product.title);
+        const { body } = studentNotice({ ...run, project: { product: { title } } }, when);
         const day = formatIstDate(run.dueAt);
         return {
           aboutId: run.id,

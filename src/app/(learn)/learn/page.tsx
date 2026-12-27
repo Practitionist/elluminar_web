@@ -28,7 +28,7 @@ export default async function LearnDashboardPage() {
       orderBy: { lastActivityAt: { sort: "desc", nulls: "last" } },
       take: 6,
       include: {
-        course: { include: { organization: { select: { displayName: true } } } },
+        course: { include: { product: true, organization: { select: { displayName: true } } } },
         cohort: true,
       },
     }),
@@ -36,7 +36,7 @@ export default async function LearnDashboardPage() {
       where: { userId, status: { notIn: ["REFUNDED", "WITHDRAWN"] } },
       orderBy: { updatedAt: "desc" },
       take: 4,
-      include: { project: true },
+      include: { project: { include: { product: true } } },
     }),
     listStudentClasses(userId),
     db.credential.findMany({
@@ -101,7 +101,7 @@ export default async function LearnDashboardPage() {
                       ) : null}
                     </div>
                     <div className="mt-2 line-clamp-2 text-sm font-extrabold transition-colors group-hover:text-primary">
-                      {e.course.title}
+                      {e.course.product.title}
                     </div>
                     <div className="text-xs font-semibold text-muted-foreground">
                       {e.course.organization.displayName}
@@ -143,7 +143,7 @@ export default async function LearnDashboardPage() {
                       </Pill>
                     </div>
                     <div className="mt-2 line-clamp-2 text-sm font-extrabold transition-colors group-hover:text-primary">
-                      {pi.project.title}
+                      {pi.project.product.title}
                     </div>
                   </Link>
                 ))}

@@ -19,16 +19,16 @@ type ChatFacts = {
   id: string;
   cohortId: string | null;
   organization: { slug: string };
-  projectRun: { project: { title: string } } | null;
-  cohort: { name: string; course: { title: string } } | null;
+  projectRun: { project: { product: { title: string } } } | null;
+  cohort: { name: string; course: { product: { title: string } } } | null;
 };
 
 export const chatFactsSelect = {
   id: true,
   cohortId: true,
   organization: { select: { slug: true } },
-  projectRun: { select: { project: { select: { title: true } } } },
-  cohort: { select: { name: true, course: { select: { title: true } } } },
+  projectRun: { select: { project: { select: { product: { select: { title: true } } } } } },
+  cohort: { select: { name: true, course: { select: { product: { select: { title: true } } } } } },
 } as const;
 
 /** Where this side opens the chat. */
@@ -43,7 +43,7 @@ const pathFor = (chat: ChatFacts, side: ChatSide) =>
   chatPath({ id: chat.id, kind: chat.cohortId ? "COHORT" : "PROJECT", slug: chat.organization.slug }, side);
 
 const titleOf = (chat: ChatFacts) =>
-  chat.projectRun?.project.title ?? `${chat.cohort!.course.title} · ${chat.cohort!.name}`;
+  chat.projectRun?.project.product.title ?? `${chat.cohort!.course.product.title} · ${chat.cohort!.name}`;
 
 export const noticeFor = (chat: ChatFacts, side: ChatSide) => ({
   title: "New message",

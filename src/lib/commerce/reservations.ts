@@ -84,11 +84,8 @@ export async function hasOpenCouponOrder(tx: Tx, couponId: string, userId: strin
  * something published can be ordered.
  */
 export const offSaleItemWhere = {
-  OR: [
-    { course: { status: { not: "PUBLISHED" } } },
-    { cohort: { course: { status: { not: "PUBLISHED" } } } },
-    { project: { status: { not: "PUBLISHED" } } },
-  ],
+  // A seat is a line of its course. A plan is no part of an order.
+  product: { type: { not: "PLAN" }, status: { not: "PUBLISHED" } },
 } satisfies Prisma.OrderItemWhereInput;
 
 /**
@@ -114,7 +111,10 @@ export async function outdatedOpenOrders(
       id: true,
       payments: { select: { status: true, mode: true, providerOrderRef: true } },
       items: {
-        select: { projectVersionId: true, project: { select: { publishedVersionId: true } } },
+        select: {
+          projectVersionId: true,
+          product: { select: { type: true, publishedVersionId: true } },
+        },
       },
       _count: { select: { items: { where: offSaleItemWhere } } },
     },
@@ -122,7 +122,9 @@ export async function outdatedOpenOrders(
   return orders.filter(
     (o) =>
       o._count.items > 0 ||
-      o.items.some((i) => i.project && i.project.publishedVersionId !== i.projectVersionId),
+      o.items.some(
+        (i) => i.product.type === "PROJECT" && i.product.publishedVersionId !== i.projectVersionId,
+      ),
   );
 }
 

@@ -28,15 +28,15 @@ const PAGE_SIZE = 50;
 
 /** What changed online without an approval, the longest wait first. One row per item, whatever the number of edits. */
 export async function ChangesList() {
-  const page = { select: { id: true, title: true, slug: true } } as const;
+  const page = { select: { id: true, product: { select: { title: true, slug: true } } } } as const;
   const changes = await db.contentChange.findMany({
     where: {
       seenAt: null,
       // Off sale there is nothing to look at: the next approval covers it.
       OR: [
         { courseId: null, projectId: null },
-        { course: { status: "PUBLISHED" } },
-        { project: { status: "PUBLISHED" } },
+        { course: { product: { status: "PUBLISHED" } } },
+        { project: { product: { status: "PUBLISHED" } } },
       ],
     },
     orderBy: { firstChangedAt: "asc" },
@@ -75,13 +75,13 @@ export async function ChangesList() {
                 const href = c.course
                   ? `/admin/moderation/courses/${c.course.id}`
                   : c.project
-                    ? `/projects/${c.organization.slug}/${c.project.slug}`
+                    ? `/projects/${c.organization.slug}/${c.project.product.slug}`
                     : "/admin/tenants";
                 return (
                   <TableRow key={c.id} className="border-t border-border">
                     <TableCell>
                       <Link href={href} className="font-medium underline underline-offset-4">
-                        {item?.title ?? c.organization.displayName}
+                        {item?.product.title ?? c.organization.displayName}
                       </Link>
                       <div className="text-xs text-muted-foreground">
                         {item
@@ -101,7 +101,7 @@ export async function ChangesList() {
                           <TakeOfflineDialog
                             itemType={c.course ? "COURSE" : "PROJECT"}
                             itemId={item.id}
-                            title={item.title}
+                            title={item.product.title}
                           />
                         ) : null}
                       </div>

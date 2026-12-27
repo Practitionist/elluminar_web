@@ -40,8 +40,9 @@ export default async function ProgramBuilderPage({
       items: {
         orderBy: { position: "asc" },
         include: {
-          course: { select: { title: true } },
-          project: { select: { title: true, tier: true, defenseRequired: true } },
+          product: {
+            select: { title: true, project: { select: { tier: true, defenseRequired: true } } },
+          },
         },
       },
       groups: {
@@ -82,16 +83,16 @@ export default async function ProgramBuilderPage({
     AND: [contractItemWhere(tenant.id)],
   };
   const [courses, projects] = await Promise.all([
-    db.course.findMany({
-      where: attachable,
+    db.product.findMany({
+      where: { type: "COURSE", ...attachable },
       select: { id: true, title: true },
       orderBy: { title: "asc" },
       take: 200,
     }),
     db.project.findMany({
-      where: attachable,
-      select: { id: true, title: true, tier: true, defenseRequired: true },
-      orderBy: { title: "asc" },
+      where: { product: attachable },
+      select: { id: true, product: { select: { title: true } }, tier: true, defenseRequired: true },
+      orderBy: { product: { title: "asc" } },
       take: 200,
     }),
   ]);
@@ -160,19 +161,18 @@ export default async function ProgramBuilderPage({
             programId={program.id}
             items={program.items.map((i) => ({
               id: i.id,
-              itemType: i.itemType,
-              title:
-                i.itemType === "COURSE"
-                  ? (i.course?.title ?? "—")
-                  : `${i.project?.title ?? "—"} (${i.project?.tier.toLowerCase()})`,
+              itemType: i.productType,
+              title: i.product.project
+                ? `${i.product.title} (${i.product.project.tier.toLowerCase()})`
+                : i.product.title,
               required: i.required,
-              comingSoon: i.project ? isProjectComingSoon(i.project) : false,
+              comingSoon: i.product.project ? isProjectComingSoon(i.product.project) : false,
               unlockAfterItemId: i.unlockAfterItemId,
             }))}
             courses={courses}
             projects={projects.map((p) => ({
               id: p.id,
-              title: `${p.title} (${p.tier.toLowerCase()})`,
+              title: `${p.product.title} (${p.tier.toLowerCase()})`,
               comingSoon: isProjectComingSoon(p),
             }))}
           />

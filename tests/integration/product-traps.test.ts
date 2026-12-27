@@ -201,7 +201,7 @@ describe("staff approve what they read", () => {
     const { tenant, owner } = await createTenant();
     const ctx = await createProjectRun({ organizationId: tenant.id, learnerId: (await createUser()).id });
     await db.price.create({
-      data: { itemType: "PROJECT", projectId: ctx.project.id, amountMinor: 118_000_00n },
+      data: { productType: "PROJECT", productId: ctx.project.id, amountMinor: 118_000_00n },
     });
     const version = await createVersion(
       ctx.project,
@@ -245,7 +245,7 @@ describe("staff approve what they read", () => {
 
 /** The moment the moderation page sends back for the project's own fields. */
 async function staffSees(projectId: string) {
-  const { updatedAt } = await db.project.findUniqueOrThrow({ where: { id: projectId } });
+  const { updatedAt } = await db.product.findUniqueOrThrow({ where: { id: projectId } });
   return { updatedAt };
 }
 
@@ -296,7 +296,7 @@ describe("people who act on one thing at the same moment", () => {
       });
       // Another course of the studio waits for staff.
       const { course: waiting } = await createCourse(tenant.id);
-      const { updatedAt } = await db.course.update({
+      const { updatedAt } = await db.product.update({
         where: { id: waiting.id },
         data: { status: "IN_REVIEW" },
       });
@@ -320,8 +320,7 @@ describe("people who act on one thing at the same moment", () => {
         runAs(owner, () =>
           setProjectPrice({ tenantSlug: tenant.slug, projectId: project.id, amountRupees: 100_000 }),
         ),
-        runAs(admin, () =>
-          reviewCourse({ courseId: waiting.id, decision: "PUBLISHED", seen: { updatedAt, changedAt: null } }),
+        runAs(admin, () => reviewCourse({ courseId: waiting.id, decision: "PUBLISHED", seen: { updatedAt, changedAt: null } }),
         ),
         runAs(buyer, () => createCheckout({ billingStateCode: "29" })),
       ]);
@@ -335,7 +334,7 @@ describe("search", () => {
     const { tenant } = await createTenant();
     const organizationId = tenant.id;
     const name = (id: string, title: string, line: string) =>
-      db.course.update({ where: { id }, data: { title, subtitle: line } });
+      db.product.update({ where: { id }, data: { title, summary: line } });
     const { course } = await createCourse(organizationId);
     await name(course.id, "Distributed Systems", "Consensus, queues and clocks");
     const { course: hidden } = await createCourse(organizationId, { visibility: "PRIVATE" });
@@ -343,7 +342,7 @@ describe("search", () => {
     const { course: draft } = await createCourse(organizationId, { status: "DRAFT" });
     await name(draft.id, "Distributed Systems, draft", "Consensus");
     const { project } = await createProjectRun({ organizationId, learnerId: (await createUser()).id });
-    await db.project.update({
+    await db.product.update({
       where: { id: project.id },
       data: { title: "Distributed Cache", summary: "Builds a cache that survives a failing node" },
     });

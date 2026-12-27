@@ -142,9 +142,9 @@ async function onSale(over: { tier: "SPRINT" | "CAPSTONE"; defenseRequired?: boo
     learnerId: (await createUser()).id,
     ...over,
   });
-  await db.project.update({ where: { id: project.id }, data: { status: "PUBLISHED" } });
+  await db.product.update({ where: { id: project.id }, data: { status: "PUBLISHED" } });
   await db.price.create({
-    data: { itemType: "PROJECT", projectId: project.id, amountMinor: 118_000n },
+    data: { productType: "PROJECT", productId: project.id, amountMinor: 118_000n },
   });
   return project;
 }
@@ -165,7 +165,7 @@ describe("a project that needs a live defense", () => {
     await db.cart.create({
       data: {
         userId: buyer.id,
-        items: { create: { itemType: "PROJECT", projectId: project.id } },
+        items: { create: { productType: "PROJECT", productId: project.id } },
       },
     });
     const checkout = await createCheckout({ billingStateCode: TEST_SETTINGS.sellerStateCode });
@@ -230,8 +230,8 @@ describe("a project that needs a live defense", () => {
 
     await db.programItem.createMany({
       data: [
-        { itemType: "COURSE" as const, courseId: course.id },
-        { itemType: "PROJECT" as const, projectId: project.id },
+        { productType: "COURSE" as const, productId: course.id },
+        { productType: "PROJECT" as const, productId: project.id },
       ].map((item, position) => ({
         ...item,
         position,
@@ -287,7 +287,7 @@ describe("a mentor level without a price", () => {
     const line = { itemType: "PROJECT", projectId: project.id, mentorLevel: "PRINCIPAL" } as const;
     expect((await addToCart(line))?.serverError).toContain("no price at that mentor level");
 
-    await db.cart.create({ data: { userId: buyer.id, items: { create: line } } });
+    await db.cart.create({ data: { userId: buyer.id, items: { create: { productType: "PROJECT", productId: project.id, mentorLevel: "PRINCIPAL" } } } });
     const refused = await createCheckout({ billingStateCode: TEST_SETTINGS.sellerStateCode });
     expect(refused?.serverError).toContain("no price at that mentor level");
     expect(await db.order.count()).toBe(0);
@@ -306,13 +306,13 @@ describe("a price below what the project's reviews can cost", () => {
 
   async function priced(amountMinor: bigint) {
     const project = await onSale({ tier: "SPRINT" });
-    await db.price.updateMany({ where: { projectId: project.id }, data: { amountMinor } });
+    await db.price.updateMany({ where: { productId: project.id }, data: { amountMinor } });
     return project;
   }
   async function holding(projectId: string) {
     const buyer = await createUser();
     await db.cart.create({
-      data: { userId: buyer.id, items: { create: { itemType: "PROJECT", projectId } } },
+      data: { userId: buyer.id, items: { create: { productType: "PROJECT", productId: projectId } } },
     });
     actAs(buyer);
     return buyer;
@@ -373,7 +373,7 @@ describe("a price below what the project's reviews can cost", () => {
       expect(refused).toContain("too low for this project");
       expect(refused).not.toMatch(/\d/);
     }
-    expect((await db.price.findFirstOrThrow({ where: { projectId: project.id } })).amountMinor).toBe(
+    expect((await db.price.findFirstOrThrow({ where: { productId: project.id } })).amountMinor).toBe(
       118_000n,
     );
     expect((await set(1_000))?.serverError).toBeUndefined();

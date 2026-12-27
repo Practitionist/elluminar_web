@@ -244,7 +244,7 @@ describe("checkout confirmation", () => {
       const done = await confirmCheckout(fakeProvider.pay(providerOrderRef));
       expect(done?.data?.status).toBe("confirmed");
       const left = await activeCart(buyer.id);
-      return { orderId, cart, left: left?.items.map((i) => i.courseId) };
+      return { orderId, cart, left: left?.items.map((i) => i.productId) };
     };
 
     // A new cart, started before the payment of the older order arrived.
@@ -294,7 +294,7 @@ describe("what can be bought", () => {
         startsAt: new Date(Date.now() + 30 * 86400_000),
         status: "OPEN",
         capacity: 10,
-        prices: { create: { itemType: "COHORT_SEAT", currency: "INR", amountMinor: 250_000n } },
+        prices: { create: { productType: "COURSE", currency: "INR", amountMinor: 250_000n } },
       },
     });
     const learner = await createUser();
@@ -302,14 +302,12 @@ describe("what can be bought", () => {
       data: {
         userId: learner.id,
         status: "ACTIVE",
-        items: { create: { itemType: "COHORT_SEAT", cohortId: cohort.id } },
+        items: { create: { productType: "COURSE", productId: course.id, cohortId: cohort.id } },
       },
     });
 
     actAs(learner);
     const created = await createCheckout({});
-    // Regression: the order item used to carry both courseId and cohortId,
-    // which `order_item_exactly_one_target` rejects.
     expect(created?.serverError).toBeUndefined();
     const payment = await db.payment.findFirstOrThrow({
       where: { orderId: created!.data!.orderId },
@@ -335,9 +333,9 @@ describe("what can be bought", () => {
         status: "ACTIVE",
         items: {
           create: [
-            { itemType: "COURSE", courseId: draft.course.id },
-            { itemType: "COURSE", courseId: orphaned.course.id },
-            { itemType: "COURSE", courseId: sellable.course.id },
+            { productType: "COURSE", productId: draft.course.id },
+            { productType: "COURSE", productId: orphaned.course.id },
+            { productType: "COURSE", productId: sellable.course.id },
           ],
         },
       },
@@ -352,7 +350,7 @@ describe("what can be bought", () => {
     expect(refused?.serverError).toMatch(/isn't for sale at the moment.*Remove it from your cart/);
     expect(await db.order.count()).toBe(0);
 
-    await db.cartItem.deleteMany({ where: { courseId: { not: sellable.course.id } } });
+    await db.cartItem.deleteMany({ where: { productId: { not: sellable.course.id } } });
     const accepted = await createCheckout({ billingStateCode: TEST_SETTINGS.sellerStateCode });
     expect(accepted?.serverError).toBeUndefined();
   });

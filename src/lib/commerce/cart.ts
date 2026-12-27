@@ -31,11 +31,7 @@ async function mergeAnonCart(anonId: string, userCartId: string) {
     const mine = items.filter((i) => i.cartId === userCartId);
     for (const item of items.filter((i) => i.cartId === anonCart.id)) {
       const dup = mine.some(
-        (i) =>
-          i.courseId === item.courseId &&
-          i.cohortId === item.cohortId &&
-          i.projectId === item.projectId &&
-          i.planId === item.planId,
+        (i) => i.productId === item.productId && i.cohortId === item.cohortId,
       );
       if (!dup) {
         await tx.cartItem.update({ where: { id: item.id }, data: { cartId: userCartId } });

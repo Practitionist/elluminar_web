@@ -218,7 +218,7 @@ describe("a due date", () => {
 });
 
 describe("what people are told", () => {
-  const run = { dueAt: jan(10), extensionUsed: false, project: { title: "Search" } };
+  const run = { dueAt: jan(10), extensionUsed: false, project: { product: { title: "Search" } } };
 
   it("names the date, and the extension only while it can still be taken", () => {
     for (const when of ["soon", "tomorrow", "past"] as const) {

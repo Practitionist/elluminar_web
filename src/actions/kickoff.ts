@@ -62,7 +62,7 @@ export const setKickoffLink = authActionClient
           sellerOrganizationId: true,
           status: true,
           mentorKickoffAt: true,
-          project: { select: { title: true } },
+          project: { select: { product: { select: { title: true } } } },
           mentorAssignments: {
             where: kickoffMentorWhere(),
             select: { id: true, kickoffUrl: true },
@@ -137,7 +137,7 @@ export const recordKickoffOutcome = authActionClient
           dueAt: true,
           orderItemId: true,
           ...heldKickoffSelect,
-          project: { select: { title: true } },
+          project: { select: { product: { select: { title: true } } } },
         },
       });
       if (!run || !isStartedRun(run.status)) throw new ActionError(NOT_YOURS);
@@ -268,7 +268,7 @@ export const recordKickoffOutcome = authActionClient
           userId: run.userId,
           category: "PROJECT",
           title: outcome === "HELD" ? "Your kickoff is on record" : "Your kickoff did not take place",
-          body: `On record for “${run.project.title}”: ${KICKOFF_OUTCOMES[outcome].toLowerCase()}.${news} If that isn't right, contact support.`,
+          body: `On record for “${run.project.product.title}”: ${KICKOFF_OUTCOMES[outcome].toLowerCase()}.${news} If that isn't right, contact support.`,
           actionUrl: `/learn/projects/${run.id}`,
         },
       });
@@ -276,7 +276,7 @@ export const recordKickoffOutcome = authActionClient
         await notifyStaff(tx, {
           category: "MENTOR",
           title: "A kickoff did not take place",
-          body: `“${run.project.title}”: ${KICKOFF_OUTCOMES[outcome].toLowerCase()}. Check that a new time is set.`,
+          body: `“${run.project.product.title}”: ${KICKOFF_OUTCOMES[outcome].toLowerCase()}. Check that a new time is set.`,
           actionUrl: "/admin/projects",
         });
       }

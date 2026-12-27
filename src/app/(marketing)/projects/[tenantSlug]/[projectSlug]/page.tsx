@@ -7,6 +7,7 @@ import { cache } from "react";
 import { AddToCartButton } from "@/components/catalog/add-to-cart-button";
 import { GradientThumb, Pill } from "@/components/shared";
 import { canOpenItem, isPublicItem } from "@/lib/catalog-visibility";
+import { OWN_LIST_PRICE } from "@/lib/commerce/list-price";
 import { isProjectComingSoon } from "@/lib/commerce/project-availability";
 import { PROJECT_REFUND_TERMS } from "@/lib/commerce/refund-terms";
 import { NAMED_MEMBER, publicAuthorName } from "@/lib/content-names";
@@ -20,17 +21,22 @@ import { cn } from "@/lib/utils";
 /** The project, or null unless this visitor may open it. Shared by the page and its metadata. */
 const loadProject = cache(async (tenantSlug: string, projectSlug: string) => {
   const project = await db.project.findFirst({
-    where: { organization: { slug: tenantSlug }, slug: projectSlug, status: "PUBLISHED" },
+    where: { organization: { slug: tenantSlug }, product: { slug: projectSlug, status: "PUBLISHED" } },
     include: {
       organization: { select: { slug: true, displayName: true, status: true, sellStatus: true } },
       author: NAMED_MEMBER,
-      publishedVersion: { include: VERSION_CONTENT },
-      prices: { where: { active: true, currency: "INR", region: null } },
+      product: {
+        include: {
+          publishedVersion: { include: VERSION_CONTENT },
+          prices: { where: OWN_LIST_PRICE },
+        },
+      },
     },
   });
-  const version = project?.publishedVersion;
-  if (!version || !(await canOpenItem("PROJECT", project))) return null;
-  return { project, version };
+  const version = project?.product.publishedVersion;
+  if (!version) return null;
+  const item = { ...project, visibility: project.product.visibility };
+  return (await canOpenItem("PROJECT", item)) ? { project: item, version } : null;
 });
 
 export async function generateMetadata({
@@ -42,10 +48,11 @@ export async function generateMetadata({
   const loaded = await loadProject(tenantSlug, projectSlug);
   if (!loaded) return {};
   const { project } = loaded;
-  if (!isPublicItem(project)) return unsharedMetadata(project.title);
+  const { title, summary } = project.product;
+  if (!isPublicItem(project)) return unsharedMetadata(title);
   return shareMetadata({
-    title: project.title,
-    description: project.summary,
+    title,
+    description: summary,
     path: `/projects/${tenantSlug}/${projectSlug}`,
   });
 }
@@ -69,9 +76,9 @@ export default async function ProjectDetailPage({
   const authorName = await publicAuthorName(project);
   const comingSoon = isProjectComingSoon(project);
   const basePrice = priceDisplay(
-    project.prices.find((p) => p.mentorLevel === null) ?? null,
+    project.product.prices.find((p) => p.mentorLevel === null) ?? null,
   );
-  const levelPrices = comingSoon ? [] : project.prices.filter((p) => p.mentorLevel !== null);
+  const levelPrices = comingSoon ? [] : project.product.prices.filter((p) => p.mentorLevel !== null);
   const { brief, steps } = version;
 
   return (
@@ -94,9 +101,9 @@ export default async function ProjectDetailPage({
             ) : null}
           </div>
           <h1 className="mt-4 font-display text-3xl font-medium tracking-tight sm:text-4xl">
-            {project.title}
+            {project.product.title}
           </h1>
-          <p className="mt-2 text-lg text-muted-foreground">{project.summary}</p>
+          <p className="mt-2 text-lg text-muted-foreground">{project.product.summary}</p>
           <p className="mt-2 text-sm text-muted-foreground">
             By{" "}
             <Link
@@ -192,7 +199,7 @@ export default async function ProjectDetailPage({
 
         <aside>
           <div className="sticky top-20 overflow-hidden rounded-2xl border border-border bg-card">
-            <GradientThumb keyer={project.slug} variant="dark" className="h-24" />
+            <GradientThumb keyer={project.product.slug} variant="dark" className="h-24" />
             <div className="space-y-4 p-5">
               <div>
                 <div

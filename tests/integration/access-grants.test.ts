@@ -15,6 +15,7 @@ import { fakeProvider } from "./support/fake-provider";
 import {
   boughtProject,
   createCourse,
+  createPlan,
   createProjectRun,
   createTenant,
   createUser,
@@ -86,12 +87,8 @@ const licence = (organizationId: string, data: Record<string, unknown> = {}) =>
   });
 
 async function liveSubscription(user: TestUser) {
-  const plan = await db.subscriptionPlan.create({
-    data: {
-      code: `PLUS-${Math.random().toString(36).slice(2, 8)}`,
-      name: "Plus",
-      libraryAccess: true,
-    },
+  const plan = await createPlan(`PLUS-${Math.random().toString(36).slice(2, 8)}`, "Plus", {
+    libraryAccess: true,
   });
   return db.subscription.create({
     data: {
@@ -139,7 +136,7 @@ describe("lazy course access over an existing enrollment", () => {
     await enrol(member, course.id, {
       grant: { ...lapsedGrant, source: "SUBSCRIPTION", subscriptionId: sub.id },
     });
-    await db.course.update({ where: { id: course.id }, data: { status: "DRAFT" } });
+    await db.product.update({ where: { id: course.id }, data: { status: "DRAFT" } });
     expect(await canOpen(member, course.id)).toBe(true);
     expect(await canOpen(newcomer, course.id)).toBe(false);
   });
@@ -167,7 +164,7 @@ describe("lazy course access over an existing enrollment", () => {
         grant: { ...lapsedGrant, source: "ORG_LICENSE", licenseId: old.id },
       });
     }
-    await db.course.updateMany({ data: { status: "DRAFT" } });
+    await db.product.updateMany({ where: { type: "COURSE" }, data: { status: "DRAFT" } });
     expect(await canOpen(student, ours.id)).toBe(true);
     expect(await canOpen(newcomer, ours.id)).toBe(false);
     expect(await canOpen(student, outside.id)).toBe(false);
@@ -357,7 +354,7 @@ describe("seats, membership and credit pools", () => {
       learnerId: (await createUser()).id,
     });
     await db.price.create({
-      data: { itemType: "PROJECT", projectId: project.id, amountMinor: 118_000n },
+      data: { productType: "PROJECT", productId: project.id, amountMinor: 118_000n },
     });
     const { tenant: buyer, owner: learner } = await enterprise();
     const poolOf = (organizationId: string) =>

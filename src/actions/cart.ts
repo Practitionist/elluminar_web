@@ -25,41 +25,47 @@ export const addToCart = actionClient
   .use(rateLimit("cart-add"))
   .inputSchema(addToCartSchema)
   .action(async ({ parsedInput }) => {
-    const targetId =
-      parsedInput.courseId ??
-      parsedInput.cohortId ??
-      parsedInput.projectId ??
-      parsedInput.planId;
-    if (!targetId) throw new ActionError("Nothing to add.");
+    // Only the id that goes with the type counts, so the checks below are about the thing that is added.
+    const { itemType, courseId, cohortId, projectId, planId, mentorLevel } = parsedInput;
+    const target = {
+      COURSE: { courseId },
+      COHORT_SEAT: { cohortId },
+      PROJECT: { projectId, mentorLevel },
+      PLAN: { planId },
+    }[itemType];
+    if (!(courseId ?? cohortId ?? projectId ?? planId)) throw new ActionError("Nothing to add.");
 
     // Only what the catalogue actually sells: an id for a draft, a private
     // programme item or a suspended seller's course must not reach checkout.
-    const blocked = await assertPurchasable(parsedInput);
+    const blocked = await assertPurchasable(target);
     if (blocked) throw new ActionError(blocked);
+
+    const cohort =
+      itemType === "COHORT_SEAT" && cohortId
+        ? await db.cohort.findUnique({ where: { id: cohortId }, select: { id: true, courseId: true } })
+        : null;
+    const productId = {
+      COURSE: courseId,
+      COHORT_SEAT: cohort?.courseId,
+      PROJECT: projectId,
+      PLAN: planId,
+    }[itemType];
+    if (!productId) throw new ActionError("Nothing to add.");
+    const line = { productId, cohortId: cohort?.id ?? null };
 
     const cart = await getOrCreateActiveCart();
     await db.$transaction(async (tx) => {
       // A checkout in another tab may be closing this cart.
       if (!(await lockActiveCart(tx, cart.id))) throw new ActionError(CART_CHANGED);
-      const items = await tx.cartItem.findMany({ where: { cartId: cart.id } });
-      const dup = items.some(
-        (i) =>
-          (parsedInput.courseId && i.courseId === parsedInput.courseId) ||
-          (parsedInput.cohortId && i.cohortId === parsedInput.cohortId) ||
-          (parsedInput.projectId && i.projectId === parsedInput.projectId) ||
-          (parsedInput.planId && i.planId === parsedInput.planId),
-      );
-      if (dup) throw new ActionError("Already in your cart.");
+      const dup = await tx.cartItem.count({ where: { cartId: cart.id, ...line } });
+      if (dup > 0) throw new ActionError("Already in your cart.");
 
       await tx.cartItem.create({
         data: {
           cartId: cart.id,
-          itemType: parsedInput.itemType,
-          courseId: parsedInput.courseId,
-          cohortId: parsedInput.cohortId,
-          projectId: parsedInput.projectId,
-          planId: parsedInput.planId,
-          mentorLevel: parsedInput.mentorLevel ?? null,
+          productType: itemType === "COHORT_SEAT" ? "COURSE" : itemType,
+          ...line,
+          mentorLevel: mentorLevel ?? null,
         },
       });
     });

@@ -56,8 +56,7 @@ export const loadPublicCredential = cache(async (code: string) => {
           projectVersion: { select: { brief: true, includedReviews: true } },
           project: {
             select: {
-              status: true,
-              visibility: true,
+              product: { select: { status: true, visibility: true } },
               organization: { select: { status: true, sellStatus: true } },
             },
           },
@@ -133,7 +132,8 @@ export const loadPublicCredential = cache(async (code: string) => {
     project: {
       // Only while the project's own page, which shows the brief, is open to anyone with its link.
       brief:
-        run.project.status === "PUBLISHED" && isPublicItem(run.project)
+        run.project.product.status === "PUBLISHED" &&
+        isPublicItem({ ...run.project, visibility: run.project.product.visibility })
           ? shortBrief(run.projectVersion.brief)
           : "",
       includedReviews: run.projectVersion.includedReviews,
@@ -146,7 +146,10 @@ export const loadPublicCredential = cache(async (code: string) => {
         name: c.name,
         weightBps: c.weightBps,
         score: showScores
-          ? { percent: formatScore(scoreBps), level: levelReached(c.levels, scoreBps)?.label ?? null }
+          ? {
+              percent: formatScore(scoreBps),
+              level: levelReached(c.levels, scoreBps)?.label ?? null,
+            }
           : null,
       })),
     },

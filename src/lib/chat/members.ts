@@ -101,7 +101,7 @@ async function projectChats(scope: ChatScope): Promise<DesiredChat[]> {
       status: true,
       sellerOrganizationId: true,
       sellerOrganization: organization,
-      project: { select: { title: true } },
+      project: { select: { product: { select: { title: true } } } },
       user: person,
       mentorAssignments: {
         where: {
@@ -130,7 +130,7 @@ async function projectChats(scope: ChatScope): Promise<DesiredChat[]> {
       organizationId: run.sellerOrganizationId,
       organizationSlug: run.sellerOrganization.slug,
       subjectId: run.id,
-      title: run.project.title,
+      title: run.project.product.title,
       open: started && !markedAgain && isWorking(run.sellerOrganization),
       people: [
         ...student.map((u) => ({ userId: u.id, name: u.name, side: "STUDENT" as const })),
@@ -181,9 +181,7 @@ async function cohortChats(scope: ChatScope, now: Date): Promise<DesiredChat[]> 
       organizationId: true,
       organization,
       course: {
-        select: {
-          title: true,
-          instructors: {
+        select: { product: { select: { title: true } }, instructors: {
             where: {
               membership: {
                 status: "ACTIVE",
@@ -192,8 +190,7 @@ async function cohortChats(scope: ChatScope, now: Date): Promise<DesiredChat[]> 
               },
             },
             select: { membership: { select: { user: person } } },
-          },
-        },
+          } },
       },
       enrollments: {
         where: { user: reachable, ...accessGrantingEnrollmentWhere(now) },
@@ -219,7 +216,7 @@ async function cohortChats(scope: ChatScope, now: Date): Promise<DesiredChat[]> 
       organizationId: cohort.organizationId,
       organizationSlug: cohort.organization.slug,
       subjectId: cohort.id,
-      title: `${cohort.course.title} · ${cohort.name}`,
+      title: `${cohort.course.product.title} · ${cohort.name}`,
       open: running && isWorking(cohort.organization),
       people: [...people.values()],
       row: cohort.chat,

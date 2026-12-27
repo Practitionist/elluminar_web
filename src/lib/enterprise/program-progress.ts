@@ -39,9 +39,7 @@ export async function recomputeProgramProgress(programEnrollmentId: string) {
   );
 
   const allDone = required.every((item) =>
-    item.itemType === "COURSE"
-      ? item.courseId != null && completedCourseIds.has(item.courseId)
-      : item.projectId != null && passedProjectIds.has(item.projectId),
+    (item.productType === "COURSE" ? completedCourseIds : passedProjectIds).has(item.productId),
   );
 
   if (allDone && !pe.completedAt) {

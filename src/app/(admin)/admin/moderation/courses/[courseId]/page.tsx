@@ -48,6 +48,7 @@ export default async function CourseForStaffPage({
   const course = await db.course.findUnique({
     where: { id: courseId },
     include: {
+      product: true,
       organization: { select: { displayName: true, slug: true } },
       sections: {
         where: { archivedAt: null },
@@ -63,7 +64,7 @@ export default async function CourseForStaffPage({
     },
   });
   if (!course) notFound();
-  const decision = await lastDecision({ courseId }, course.publishedAt);
+  const decision = await lastDecision({ courseId }, course.product.publishedAt);
   const lessons = course.sections.flatMap((s) => s.lessons);
   const at = Math.max(0, lessons.findIndex((l) => l.id === wanted));
   const next = lessons[at + 1];
@@ -80,11 +81,11 @@ export default async function CourseForStaffPage({
       </Link>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="font-display text-2xl font-medium tracking-tight sm:text-3xl">{course.title}</h1>
+          <h1 className="font-display text-2xl font-medium tracking-tight sm:text-3xl">{course.product.title}</h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            {course.organization.displayName} · {course.status.toLowerCase().replace("_", " ")} ·{" "}
+            {course.organization.displayName} · {course.product.status.toLowerCase().replace("_", " ")} ·{" "}
             <Link
-              href={`/courses/${course.organization.slug}/${course.slug}`}
+              href={`/courses/${course.organization.slug}/${course.product.slug}`}
               target="_blank"
               className="underline underline-offset-4"
             >
@@ -92,13 +93,13 @@ export default async function CourseForStaffPage({
             </Link>
           </p>
         </div>
-        {course.status === "IN_REVIEW" ? (
+        {course.product.status === "IN_REVIEW" ? (
           <CourseReviewButtons
             courseId={courseId}
-            seen={{ updatedAt: course.updatedAt, changedAt: change?.lastChangedAt ?? null }}
+            seen={{ updatedAt: course.product.updatedAt, changedAt: change?.lastChangedAt ?? null }}
           />
-        ) : course.status === "PUBLISHED" ? (
-          <TakeOfflineDialog itemType="COURSE" itemId={courseId} title={course.title} />
+        ) : course.product.status === "PUBLISHED" ? (
+          <TakeOfflineDialog itemType="COURSE" itemId={courseId} title={course.product.title} />
         ) : null}
       </div>
 

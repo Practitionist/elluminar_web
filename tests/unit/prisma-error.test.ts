@@ -170,14 +170,16 @@ function uniqueIndexes() {
   for (const [, from, to] of sql.matchAll(/^ALTER INDEX "(\w+)" RENAME TO "(\w+)";/gm)) {
     for (const index of found) if (index.name === from) index.name = to!;
   }
-  return { found, declared: sql.match(/CREATE UNIQUE INDEX/g)?.length ?? 0 };
+  // An index made again under its name covers what the last one says.
+  const latest = [...new Map(found.map((index) => [index.name, index])).values()];
+  return { read: found.length, declared: sql.match(/CREATE UNIQUE INDEX/g)?.length ?? 0, found: latest };
 }
 
 describe("index names from the migrations", () => {
-  const { found, declared } = uniqueIndexes();
+  const { read, found, declared } = uniqueIndexes();
 
   it("reads every unique index, so none is skipped silently", () => {
-    expect(found.length).toBe(declared);
+    expect(read).toBe(declared);
     expect(found.length).toBeGreaterThan(0);
     expect(found.filter((index) => index.columns.length === 0)).toEqual([]);
   });

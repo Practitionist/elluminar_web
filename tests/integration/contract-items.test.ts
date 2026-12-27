@@ -69,9 +69,9 @@ type College = Awaited<ReturnType<typeof college>>;
 const mixedProgramme = (c: College) =>
   db.programItem.createMany({
     data: [
-      { itemType: "COURSE" as const, courseId: c.ours.id },
-      { itemType: "COURSE" as const, courseId: c.outside.id },
-      { itemType: "PROJECT" as const, projectId: c.project.id },
+      { productType: "COURSE" as const, productId: c.ours.id },
+      { productType: "COURSE" as const, productId: c.outside.id },
+      { productType: "PROJECT" as const, productId: c.project.id },
     ].map((item, position) => ({
       ...item,
       position,
@@ -133,7 +133,7 @@ it("staff can neither confirm nor start a contract that names one, by payment or
   expect((await db.license.findUniqueOrThrow({ where: { id: licenseId } })).status).toBe("DRAFT");
 
   // Once the items are put right, the same payment starts it.
-  await db.programItem.deleteMany({ where: { OR: [{ courseId: c.outside.id }, { projectId: c.project.id }] } });
+  await db.programItem.deleteMany({ where: { productId: { in: [c.outside.id, c.project.id] } } });
   expect((await pay())?.data?.activated).toBe(true);
 });
 

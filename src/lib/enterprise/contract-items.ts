@@ -32,18 +32,19 @@ export const contractItemSelect = {
   organization: { select: { isPlatform: true } },
 } as const;
 
-type Item = { organizationId: string; organization: { isPlatform: boolean } };
+/** A course, a project or their product. Only a plan has no seller, and none is ever in a contract. */
+type Item = { organizationId: string | null; organization: { isPlatform: boolean } | null };
 
 /** `contractItemWhere` for an item already in memory. */
 export const canBeInContract = (item: Item, buyerOrganizationId: string) =>
   OUTSIDE_STUDIOS_IN_CONTRACTS ||
   item.organizationId === buyerOrganizationId ||
-  item.organization.isPlatform;
+  item.organization?.isPlatform === true;
 
 export const outsideItemMessage = (titles: string[]) =>
   `These belong to another studio: ${titles.join(", ")}. For now, contracts and free trials include only Elluminar's own courses and projects and the organisation's own. Items of other studios can be taken from a credit pool.`;
 
-type Tx = Pick<Prisma.TransactionClient, "license" | "programItem" | "course">;
+type Tx = Pick<Prisma.TransactionClient, "license" | "programItem" | "product">;
 
 /** Refuses a contract that names an item it may not include. The whole catalogue names none: it opens only what it may. */
 export async function requireContractItems(
@@ -56,17 +57,17 @@ export async function requireContractItems(
       ? tx.programItem.findMany({
           where: { programId, organizationId },
           orderBy: { position: "asc" },
-          select: {
-            course: { select: contractItemSelect },
-            project: { select: contractItemSelect },
-          },
+          select: { product: { select: contractItemSelect } },
         })
       : [],
     courseIds.length > 0
-      ? tx.course.findMany({ where: { id: { in: courseIds } }, select: contractItemSelect })
+      ? tx.product.findMany({
+          where: { id: { in: courseIds }, type: "COURSE" },
+          select: contractItemSelect,
+        })
       : [],
   ]);
-  const outside = [...items.flatMap((i) => i.course ?? i.project ?? []), ...courses].filter(
+  const outside = [...items.map((i) => i.product), ...courses].filter(
     (item) => !canBeInContract(item, organizationId),
   );
   if (outside.length > 0) throw new ActionError(outsideItemMessage(outside.map((i) => i.title)));

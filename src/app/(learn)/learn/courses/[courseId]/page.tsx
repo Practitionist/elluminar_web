@@ -68,6 +68,7 @@ export default async function CoursePlayerPage({
   const course = await db.course.findUnique({
     where: { id: courseId },
     include: {
+      product: { select: { title: true, slug: true, status: true } },
       organization: { select: { slug: true, displayName: true } },
       sections: {
         where: { archivedAt: null },
@@ -78,7 +79,7 @@ export default async function CoursePlayerPage({
   });
   if (!course) notFound();
   if (!access || !enrollment) {
-    redirect(`/courses/${course.organization.slug}/${course.slug}`);
+    redirect(`/courses/${course.organization.slug}/${course.product.slug}`);
   }
 
   const classes = await listStudentClasses(session.user.id, { courseId });
@@ -143,14 +144,14 @@ export default async function CoursePlayerPage({
       <Link
         // Off sale, the course has no public page to go back to.
         href={
-          course.status === "PUBLISHED"
-            ? `/courses/${course.organization.slug}/${course.slug}`
+          course.product.status === "PUBLISHED"
+            ? `/courses/${course.organization.slug}/${course.product.slug}`
             : "/learn"
         }
         className="inline-flex items-center gap-1 text-sm font-semibold text-muted-foreground transition-colors hover:text-foreground"
       >
         <ChevronLeft className="size-4" />
-        {course.title}
+        {course.product.title}
       </Link>
 
       <div className="grid gap-6 lg:grid-cols-[300px_1fr] lg:items-start">

@@ -25,7 +25,7 @@ export const scheduleLiveSession = tenantActionClient("students.teach")
   .action(async ({ parsedInput, ctx }) => {
     const cohort = await db.cohort.findFirst({
       where: { id: parsedInput.cohortId, organizationId: ctx.tenant.id },
-      include: { course: true },
+      include: { course: { include: { product: true } } },
     });
     if (!cohort) {
       throw new ActionError("Cohort not found.");
@@ -62,7 +62,7 @@ export const scheduleLiveSession = tenantActionClient("students.teach")
           userId: e.userId,
           category: "LIVE",
           title: `Live class scheduled: ${parsedInput.title}`,
-          body: `${cohort.course.title} · ${formatIstDateTime(parsedInput.scheduledStartAt)}`,
+          body: `${cohort.course.product.title} · ${formatIstDateTime(parsedInput.scheduledStartAt)}`,
           actionUrl: "/learn",
         })),
       });
