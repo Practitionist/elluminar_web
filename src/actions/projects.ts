@@ -31,7 +31,7 @@ import {
 } from "@/lib/validation/project";
 import { personIdSchema, slugSchema } from "@/lib/validation/tenant";
 
-const editorClient = studioActionClient(["OWNER", "ADMIN", "INSTRUCTOR"]);
+const editorClient = studioActionClient(["ORG_OWNER", "ORG_ADMIN", "ORG_INSTRUCTOR"]);
 
 async function assertProjectInTenant(projectId: string, organizationId: string) {
   const project = await db.project.findFirst({ where: { id: projectId, organizationId } });

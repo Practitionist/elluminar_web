@@ -1,29 +1,29 @@
 import { describe, expect, it } from "vitest";
 
-import type { MemberRole } from "@/generated/prisma/enums";
+import type { OrganizationRole } from "@/generated/prisma/enums";
 import { canGrade, hasOrgRole, isPlatformAdmin, ORG_ROLE_GRANTS } from "@/lib/auth/roles";
 
 /**
- * Grading authority: an enterprise learner holds a plain MEMBER row in the
+ * Grading authority: an enterprise learner holds an ORG_STUDENT row in the
  * buying org and must never be able to grade a peer's work.
  */
 
 describe("role permission matrix", () => {
   it("pins which roles each membership role may act as", () => {
     expect(ORG_ROLE_GRANTS).toEqual({
-      OWNER: ["OWNER", "ADMIN", "INSTRUCTOR", "MEMBER"],
-      ADMIN: ["ADMIN", "INSTRUCTOR", "MEMBER"],
-      INSTRUCTOR: ["INSTRUCTOR", "MEMBER"],
-      MEMBER: ["MEMBER"],
+      ORG_OWNER: ["ORG_OWNER", "ORG_ADMIN", "ORG_INSTRUCTOR", "ORG_STUDENT"],
+      ORG_ADMIN: ["ORG_ADMIN", "ORG_INSTRUCTOR", "ORG_STUDENT"],
+      ORG_INSTRUCTOR: ["ORG_INSTRUCTOR", "ORG_STUDENT"],
+      ORG_STUDENT: ["ORG_STUDENT"],
     });
   });
 
-  const cases: Array<[MemberRole, readonly MemberRole[], boolean]> = [
-    ["OWNER", ["INSTRUCTOR"], true],
-    ["ADMIN", ["INSTRUCTOR"], true],
-    ["ADMIN", ["OWNER"], false],
-    ["INSTRUCTOR", ["OWNER", "ADMIN"], false],
-    ["MEMBER", ["OWNER", "ADMIN", "INSTRUCTOR"], false],
+  const cases: Array<[OrganizationRole, readonly OrganizationRole[], boolean]> = [
+    ["ORG_OWNER", ["ORG_INSTRUCTOR"], true],
+    ["ORG_ADMIN", ["ORG_INSTRUCTOR"], true],
+    ["ORG_ADMIN", ["ORG_OWNER"], false],
+    ["ORG_INSTRUCTOR", ["ORG_OWNER", "ORG_ADMIN"], false],
+    ["ORG_STUDENT", ["ORG_OWNER", "ORG_ADMIN", "ORG_INSTRUCTOR"], false],
   ];
 
   it.each(cases)("%s against %j → %s", (role, allowed, expected) => {
@@ -31,18 +31,18 @@ describe("role permission matrix", () => {
   });
 
   it("denies a missing membership", () => {
-    expect(hasOrgRole(null, ["MEMBER"])).toBe(false);
-    expect(hasOrgRole(undefined, ["MEMBER"])).toBe(false);
+    expect(hasOrgRole(null, ["ORG_STUDENT"])).toBe(false);
+    expect(hasOrgRole(undefined, ["ORG_STUDENT"])).toBe(false);
   });
 });
 
 describe("canGrade", () => {
-  const cases: Array<[MemberRole | null | undefined, boolean]> = [
-    ["OWNER", true],
-    ["ADMIN", true],
-    ["INSTRUCTOR", true],
+  const cases: Array<[OrganizationRole | null | undefined, boolean]> = [
+    ["ORG_OWNER", true],
+    ["ORG_ADMIN", true],
+    ["ORG_INSTRUCTOR", true],
     // A seat-provisioned learner must never grade.
-    ["MEMBER", false],
+    ["ORG_STUDENT", false],
     [null, false],
     [undefined, false],
   ];
@@ -59,7 +59,7 @@ describe("canGrade", () => {
 describe("isPlatformAdmin", () => {
   it("is true only for ADMIN", () => {
     expect(isPlatformAdmin("ADMIN")).toBe(true);
-    expect(isPlatformAdmin("SUPPORT")).toBe(false);
+    expect(isPlatformAdmin("STAFF")).toBe(false);
     expect(isPlatformAdmin("USER")).toBe(false);
   });
 

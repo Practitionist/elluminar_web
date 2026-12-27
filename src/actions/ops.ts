@@ -174,7 +174,7 @@ export const createPlatformCoupon = adminActionClient
   });
 
 // A coupon discounts real sales, so only an approved seller may mint one.
-export const createTenantCoupon = studioActionClient(["OWNER", "ADMIN"], { requireApproved: true })
+export const createTenantCoupon = studioActionClient(["ORG_OWNER", "ORG_ADMIN"], { requireApproved: true })
   .use(rateLimit("coupon-create"))
   .inputSchema(z.object({ tenantSlug: slugSchema, ...couponBase }))
   .action(async ({ parsedInput, ctx }) => {

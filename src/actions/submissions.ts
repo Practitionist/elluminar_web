@@ -25,7 +25,7 @@ export const requestSubmissionUpload = authActionClient
   .inputSchema(requestSubmissionUploadSchema)
   .action(async ({ parsedInput, ctx }) => {
     await requireActiveEnrollment(ctx.session.user.id, parsedInput.courseId);
-    const assignment = await db.assignment.findUnique({
+    const assignment = await db.courseAssignment.findUnique({
       where: { lessonId: parsedInput.lessonId },
       include: { lesson: { select: { courseId: true } } },
     });

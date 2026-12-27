@@ -29,7 +29,7 @@ import {
 } from "@/lib/validation/enterprise";
 
 // Seats and invitations reach people outside the organization, so it must be approved.
-const orgAdminClient = orgActionClient(["OWNER", "ADMIN"], { requireApproved: true });
+const orgAdminClient = orgActionClient(["ORG_OWNER", "ORG_ADMIN"], { requireApproved: true });
 
 async function assertLicenseInTenant(licenseId: string, organizationId: string) {
   const license = await db.license.findFirst({ where: { id: licenseId, organizationId } });
@@ -44,7 +44,7 @@ async function assertSeatInTenant(seatId: string, organizationId: string) {
 }
 
 /**
- * Records MEMBER invitations and queues their mail. Existing members and addresses that already
+ * Records ORG_STUDENT invitations and queues their mail. Existing members and addresses that already
  * hold a pending invitation are skipped. Returns how many invitations were created.
  */
 async function inviteToOrganization(
@@ -57,7 +57,7 @@ async function inviteToOrganization(
     const invited = await createOrgInvitation({
       organizationId: org.id,
       email,
-      role: "MEMBER",
+      role: "ORG_STUDENT",
       inviterId: inviter.id,
     });
     if (!invited.ok) continue;

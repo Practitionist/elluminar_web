@@ -63,7 +63,7 @@ async function seatedLearner() {
   });
   const learner = await createUser();
   await db.membership.create({
-    data: { organizationId: tenant.id, userId: learner.id, role: "MEMBER" },
+    data: { organizationId: tenant.id, userId: learner.id, role: "ORG_STUDENT" },
   });
   const seat = await db.licenseSeat.create({
     data: {

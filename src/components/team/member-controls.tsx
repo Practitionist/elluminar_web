@@ -11,9 +11,14 @@ import {
   resendInvitation,
 } from "@/actions/members";
 import { Button } from "@/components/ui/button";
-import type { MemberRole } from "@/generated/prisma/enums";
+import { ORGANIZATION_ROLE_LABEL, type OrganizationRole } from "@/lib/auth/roles";
 
-const ROLES = ["OWNER", "ADMIN", "INSTRUCTOR", "MEMBER"] as const satisfies readonly MemberRole[];
+const ROLES = [
+  "ORG_OWNER",
+  "ORG_ADMIN",
+  "ORG_INSTRUCTOR",
+  "ORG_STUDENT",
+] as const satisfies readonly OrganizationRole[];
 
 const failed = ({ error }: { error: { serverError?: string } }) =>
   toast.error(error.serverError ?? "That didn't work. Please try again.");
@@ -28,7 +33,7 @@ export function MemberControls({
   tenantSlug: string;
   membershipId: string;
   name: string;
-  role: MemberRole;
+  role: OrganizationRole;
 }) {
   const router = useRouter();
   const change = useAction(changeMemberRole, {
@@ -58,14 +63,14 @@ export function MemberControls({
         disabled={change.isPending}
         onChange={(e) => {
           const next = ROLES.find((r) => r === e.target.value);
-          if (next && window.confirm(`Change ${name} to ${next.toLowerCase()}?`)) {
+          if (next && window.confirm(`Change ${name} to ${ORGANIZATION_ROLE_LABEL[next]}?`)) {
             change.execute({ tenantSlug, membershipId, role: next });
           }
         }}
       >
         {ROLES.map((r) => (
           <option key={r} value={r}>
-            {r.toLowerCase()}
+            {ORGANIZATION_ROLE_LABEL[r]}
           </option>
         ))}
       </select>

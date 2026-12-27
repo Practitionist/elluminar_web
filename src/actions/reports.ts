@@ -10,7 +10,7 @@ import { generateReport } from "@/lib/enterprise/reports";
 import { ActionError, orgActionClient } from "@/lib/safe-action";
 import { requestReportSchema } from "@/lib/validation/enterprise";
 
-export const requestReport = orgActionClient(["OWNER", "ADMIN"])
+export const requestReport = orgActionClient(["ORG_OWNER", "ORG_ADMIN"])
   .inputSchema(requestReportSchema)
   .action(async ({ parsedInput, ctx }) => {
     let programGroupId: string | null = null;

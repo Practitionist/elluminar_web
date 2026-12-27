@@ -82,7 +82,7 @@ describe("joining a class", () => {
       const ctx = await liveClass(startsIn);
       const instructor = await createUser();
       await db.membership.create({
-        data: { organizationId: ctx.tenant.id, userId: instructor.id, role: "INSTRUCTOR" },
+        data: { organizationId: ctx.tenant.id, userId: instructor.id, role: "ORG_INSTRUCTOR" },
       });
       expect(await resolveJoin(ctx.id, instructor.id)).toEqual({ kind: "go", url: LINK });
     }

@@ -20,7 +20,7 @@ export default async function OrgOverviewPage({
   const { tenant, membership } = await requireOrgTenant(tenantSlug);
   // Seat, spend and headcount totals are the administrators' business. A learner's own page is
   // /learn/org. (No membership here means platform staff.)
-  if (membership && !hasOrgRole(membership.role, ["OWNER", "ADMIN"])) redirect("/learn/org");
+  if (membership && !hasOrgRole(membership.role, ["ORG_OWNER", "ORG_ADMIN"])) redirect("/learn/org");
   const labels = tenantLabels(tenant.type);
 
   const [licenses, memberCount, programCount, activeCohorts] =

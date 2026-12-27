@@ -30,7 +30,7 @@ export default async function ProgramBuilderPage({
 }) {
   const { tenantSlug, programId: rawProgramId } = await params;
   const programId = parseUuidParam(rawProgramId);
-  const { session, tenant } = await requireOrgTenant(tenantSlug, ["OWNER", "ADMIN"]);
+  const { session, tenant } = await requireOrgTenant(tenantSlug, ["ORG_OWNER", "ORG_ADMIN"]);
 
   const program = await db.program.findFirst({
     where: { id: programId, organizationId: tenant.id },

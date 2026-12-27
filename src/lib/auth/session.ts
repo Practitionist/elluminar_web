@@ -7,7 +7,7 @@ import { cache } from "react";
 import type { PlatformRole } from "@/generated/prisma/enums";
 import { auth } from "@/lib/auth";
 import { isStaffRole } from "@/lib/auth/admin-access";
-import { hasOrgRole, type OrgRole, isPlatformAdmin as isAdminRole } from "@/lib/auth/roles";
+import { hasOrgRole, type OrganizationRole, isPlatformAdmin as isAdminRole } from "@/lib/auth/roles";
 import { type OrgSide, tenantDenial, tenantHomePath } from "@/lib/auth/tenant-access";
 import { TWO_FACTOR_PATH, TWO_FACTOR_SETUP_PATH, twoFactorStep } from "@/lib/auth/two-factor";
 import { confirmAgeHref, hasConfirmedAdulthood, NEXT_PATH_HEADER } from "@/lib/consent/gate";
@@ -105,7 +105,7 @@ export const requirePlatformAdmin = () => requirePlatformRole("ADMIN");
 type Session = NonNullable<Awaited<ReturnType<typeof getSession>>>;
 
 export type TenantAccessOptions = {
-  allowedRoles?: readonly OrgRole[];
+  allowedRoles?: readonly OrganizationRole[];
   /** The side of the organization this surface works for (`lib/auth/tenant-access`). */
   side?: OrgSide;
   /** The capability needs a platform-approved tenant (selling, publishing, payouts). */
@@ -178,7 +178,7 @@ export async function resolveTenantAccess(
  */
 export async function requireTenantMember(
   tenantSlug: string,
-  allowedRoles?: readonly OrgRole[],
+  allowedRoles?: readonly OrganizationRole[],
   side?: OrgSide,
   opts: Pick<TenantAccessOptions, "requireApproved"> = {},
 ) {
@@ -206,11 +206,11 @@ export async function requireTenantMember(
 }
 
 /** Creator-studio gate (`/studio/**`) — organizations that sell. */
-export function requireStudioTenant(tenantSlug: string, allowedRoles?: readonly OrgRole[]) {
+export function requireStudioTenant(tenantSlug: string, allowedRoles?: readonly OrganizationRole[]) {
   return requireTenantMember(tenantSlug, allowedRoles, "sell");
 }
 
 /** Org-portal gate (`/org/**`) — organizations that buy. */
-export function requireOrgTenant(tenantSlug: string, allowedRoles?: readonly OrgRole[]) {
+export function requireOrgTenant(tenantSlug: string, allowedRoles?: readonly OrganizationRole[]) {
   return requireTenantMember(tenantSlug, allowedRoles, "buy");
 }

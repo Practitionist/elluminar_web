@@ -72,7 +72,7 @@ const SOCIAL_KINDS = {
   linkedin: "LINKEDIN",
 } as const satisfies Record<string, SocialLinkKind>;
 
-export const updateTenantSettings = studioActionClient(["OWNER", "ADMIN"])
+export const updateTenantSettings = studioActionClient(["ORG_OWNER", "ORG_ADMIN"])
   .inputSchema(updateTenantSettingsSchema)
   .action(async ({ parsedInput, ctx }) => {
     const organizationId = ctx.tenant.id;
@@ -103,7 +103,7 @@ export const updateTenantSettings = studioActionClient(["OWNER", "ADMIN"])
   });
 
 /** Studio team invitation; owners and admins invite, nobody invites an owner. */
-export const inviteMember = studioActionClient(["OWNER", "ADMIN"], { requireApproved: true })
+export const inviteMember = studioActionClient(["ORG_OWNER", "ORG_ADMIN"], { requireApproved: true })
   .use(rateLimit("member-invite", { perOrganization: true }))
   .inputSchema(inviteMemberSchema)
   .action(async ({ parsedInput, ctx }) => {
@@ -172,7 +172,7 @@ export const acceptInvitation = authActionClient
     const destination =
       result.organizationSells
         ? "/studio"
-        : result.role === "OWNER" || result.role === "ADMIN"
+        : result.role === "ORG_OWNER" || result.role === "ORG_ADMIN"
           ? `/org/${result.organizationSlug}`
           : "/learn/org";
     return { ok: true, destination };

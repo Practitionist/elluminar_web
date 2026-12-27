@@ -46,7 +46,7 @@ erDiagram
   Course ||--o{ CourseSection : has
   CourseSection ||--o{ Lesson : has
   Lesson ||--o| Quiz : "may have"
-  Lesson ||--o| Assignment : "may have"
+  Lesson ||--o| CourseAssignment : "may have"
   Course ||--o{ Cohort : "runs as"
   User ||--o{ Enrollment : holds
   Course ||--o{ Enrollment : "studied as"
@@ -78,7 +78,7 @@ erDiagram
 | Identity (Better Auth) | User, Session, Account, Verification, TwoFactor |
 | Organizations | Organization, OrgSocialLink, Membership, Invitation |
 | Catalog | Category, Course, CourseInstructor, CourseSection, Lesson, LessonResource, Cohort |
-| Learning and assessment | Enrollment, EnrollmentGrant, LessonProgress, LiveSession, Quiz, QuizQuestion, QuizOption, QuizAttempt, QuizAnswer, QuizAnswerSelection, Assignment, AssignmentSubmission, SubmissionFile |
+| Learning and assessment | Enrollment, EnrollmentGrant, LessonProgress, LiveSession, Quiz, QuizQuestion, QuizOption, QuizAttempt, QuizAnswer, QuizAnswerSelection, CourseAssignment, AssignmentSubmission, SubmissionFile |
 | Projects and mentorship | Project, ProjectVersion, ProjectStep, ProjectRun, ProjectDayCredit, MentorAssignment, StepSubmission, Rubric, RubricCriterion, RubricLevel, ProjectReview, RubricScore, VerdictAppeal, MentorProfile |
 | Commerce | Price, PricePeriod, Cart, CartItem, Coupon, CouponScopeItem, CouponRedemption, Order, OrderItem, Payment, Refund, ExternalRefund, PaymentDispute, SubscriptionPlan, PlanProviderRef, Subscription, SubscriptionCredit, Invoice, InvoiceLine, InvoiceSeries, Proforma |
 | Ledger | LedgerAccount, LedgerTransaction, LedgerEntry, Payout |
@@ -91,11 +91,13 @@ erDiagram
 
 There are two role systems, and only two:
 
-- **Platform role**: `User.role` is the enum `PlatformRole` (`USER`, `SUPPORT`, `ADMIN`). Better
+- **Platform role**: `User.role` is the enum `PlatformRole` (`USER`, `STAFF`, `ADMIN`). Better
   Auth's admin plugin reads and writes it.
-- **Organization role**: `Membership.role` is the enum `MemberRole` (`OWNER`, `ADMIN`,
-  `INSTRUCTOR`, `MEMBER`), one role per membership, with a `status` (`ACTIVE`, `SUSPENDED`,
+- **Organization role**: `Membership.role` is the enum `OrganizationRole` (`ORG_OWNER`, `ORG_ADMIN`,
+  `ORG_INSTRUCTOR`, `ORG_STUDENT`), one role per membership, with a `status` (`ACTIVE`, `SUSPENDED`,
   `REMOVED`). What each role may do is a permission matrix in `src/lib/auth`, not a rank order.
+  An `ORG_STUDENT` is someone the organization brings in to learn. Screens never show these names: the
+  words are in `ORGANIZATION_ROLE_LABEL` (`src/lib/auth/roles.ts`).
 
 `Organization` is the tenant. `type` says what it calls itself (a studio, a company or a college) and
 decides nothing but wording. What it may do is `sellStatus` and `buyStatus` (`NONE`, `PENDING`,
@@ -117,7 +119,7 @@ The platform itself is not an organization. It appears in the ledger as the `PLA
 Every tenant-owned child carries `organizationId` and references its parent through the pair.
 For example, `Lesson` references `Course` through `(organizationId, courseId)`, and its section
 through `(courseId, sectionId)`, so a lesson can belong only to a section of its own course,
-which belongs to its own organization. Quiz, QuizQuestion, Assignment, LessonResource, Cohort,
+which belongs to its own organization. Quiz, QuizQuestion, CourseAssignment, LessonResource, Cohort,
 ProjectVersion, ProjectStep, ProjectRun, Enrollment, ProgramItem, ProgramGroup, ProgramEnrollment,
 LicenseScopeItem, LicenseSeat and PoolRedemption follow the same pattern.
 

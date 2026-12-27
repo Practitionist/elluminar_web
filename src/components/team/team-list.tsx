@@ -1,16 +1,16 @@
 import { Pill, type PillTone } from "@/components/shared";
-import type { MemberRole } from "@/generated/prisma/enums";
-import { hasOrgRole } from "@/lib/auth/roles";
+import type { OrganizationRole } from "@/generated/prisma/enums";
+import { hasOrgRole, ORGANIZATION_ROLE_LABEL } from "@/lib/auth/roles";
 import { db } from "@/lib/db";
 import { shownPerson, shownPersonSelect } from "@/lib/enterprise/organization-view";
 
 import { InvitationControls, MemberControls } from "./member-controls";
 
-const ROLE_TONE: Record<MemberRole, PillTone> = {
-  OWNER: "primary",
-  ADMIN: "distinction",
-  INSTRUCTOR: "info",
-  MEMBER: "neutral",
+const ROLE_TONE: Record<OrganizationRole, PillTone> = {
+  ORG_OWNER: "primary",
+  ORG_ADMIN: "distinction",
+  ORG_INSTRUCTOR: "info",
+  ORG_STUDENT: "neutral",
 };
 
 /**
@@ -28,9 +28,9 @@ export async function TeamList({
   organizationId: string;
   tenantSlug: string;
   /** Null for platform staff, who may act as an owner. */
-  viewerRole: MemberRole | null;
+  viewerRole: OrganizationRole | null;
 }) {
-  const canManage = viewerRole === null || hasOrgRole(viewerRole, ["OWNER"]);
+  const canManage = viewerRole === null || hasOrgRole(viewerRole, ["ORG_OWNER"]);
   const [rows, answers] = await Promise.all([
     db.membership.findMany({
       where: { organizationId, status: "ACTIVE" },
@@ -67,7 +67,7 @@ export async function TeamList({
               role={m.role}
             />
           ) : (
-            <Pill tone={ROLE_TONE[m.role]}>{m.role.toLowerCase()}</Pill>
+            <Pill tone={ROLE_TONE[m.role]}>{ORGANIZATION_ROLE_LABEL[m.role]}</Pill>
           )}
         </div>
       ))}
@@ -84,7 +84,7 @@ export async function TeamList({
                 : i.expiresAt > now
                   ? "invited"
                   : "invitation expired"}{" "}
-              · {i.role.toLowerCase()}
+              · {ORGANIZATION_ROLE_LABEL[i.role]}
             </Pill>
             {canManage ? (
               <InvitationControls

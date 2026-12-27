@@ -2,7 +2,7 @@ import "server-only";
 
 import type { Prisma } from "@/generated/prisma/client";
 import { isPublicItem } from "@/lib/catalog-visibility";
-import { CONTENT_TEAM_ROLES, hasOrgRole, type OrgRole } from "@/lib/auth/roles";
+import { CONTENT_TEAM_ROLES, hasOrgRole, type OrganizationRole } from "@/lib/auth/roles";
 import { SELLER } from "@/lib/auth/tenant-access";
 import { consentedUserIds, hasConsent } from "@/lib/consent";
 import { db } from "@/lib/db";
@@ -94,7 +94,7 @@ const LIST = new Intl.ListFormat("en-GB", { type: "conjunction" });
 export const joinNames = (names: string[]) => LIST.format(names);
 
 /** Only an owner or an admin of the studio, or platform staff, chooses who is named. */
-export const NAMING_ROLES = ["OWNER", "ADMIN"] as const satisfies readonly OrgRole[];
+export const NAMING_ROLES = ["ORG_OWNER", "ORG_ADMIN"] as const satisfies readonly OrganizationRole[];
 
 export type NameChoice = { userId: string; name: string; agreed: boolean };
 

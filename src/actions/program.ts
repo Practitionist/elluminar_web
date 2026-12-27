@@ -32,7 +32,7 @@ import {
 } from "@/lib/validation/enterprise";
 import { slugSchema } from "@/lib/validation/tenant";
 
-const orgAdminClient = orgActionClient(["OWNER", "ADMIN"], { requireApproved: true });
+const orgAdminClient = orgActionClient(["ORG_OWNER", "ORG_ADMIN"], { requireApproved: true });
 
 async function assertProgramInTenant(programId: string, organizationId: string) {
   const program = await db.program.findFirst({ where: { id: programId, organizationId } });

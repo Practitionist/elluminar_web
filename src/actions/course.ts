@@ -33,7 +33,7 @@ import {
   upsertSectionSchema,
 } from "@/lib/validation/course";
 
-const editorClient = studioActionClient(["OWNER", "ADMIN", "INSTRUCTOR"]);
+const editorClient = studioActionClient(["ORG_OWNER", "ORG_ADMIN", "ORG_INSTRUCTOR"]);
 
 async function assertCourseInTenant(courseId: string, organizationId: string) {
   const course = await db.course.findFirst({ where: { id: courseId, organizationId } });
@@ -291,7 +291,7 @@ export const upsertLesson = editorClient
         });
       }
       if (parsedInput.type === "ASSIGNMENT") {
-        await db.assignment.create({
+        await db.courseAssignment.create({
           data: {
             organizationId: ctx.tenant.id,
             lessonId,
@@ -755,7 +755,7 @@ export const upsertAssignment = editorClient
       select: { id: true },
     });
     if (!lesson) throw new ActionError("Lesson not found.");
-    await db.assignment.upsert({
+    await db.courseAssignment.upsert({
       where: { lessonId: lesson.id },
       update: {
         title: parsedInput.title,

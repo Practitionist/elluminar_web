@@ -277,7 +277,7 @@ describe("invitations", () => {
         createOrgInvitation({
           organizationId: tenant.id,
           email: "same@example.test",
-          role: "INSTRUCTOR",
+          role: "ORG_INSTRUCTOR",
           inviterId: owner.id,
         }),
       ),
@@ -290,14 +290,14 @@ describe("invitations", () => {
   async function invite(
     type: "STUDIO" | "COMPANY",
     status: "APPROVED" | "SUSPENDED" = "APPROVED",
-    role?: "ADMIN",
+    role?: "ORG_ADMIN",
   ) {
     const { tenant, owner } = await createTenant({ type, status });
     const invitee = await createUser();
     const created = await createOrgInvitation({
       organizationId: tenant.id,
       email: invitee.email,
-      role: role ?? (type === "STUDIO" ? "INSTRUCTOR" : "MEMBER"),
+      role: role ?? (type === "STUDIO" ? "ORG_INSTRUCTOR" : "ORG_STUDENT"),
       inviterId: owner.id,
     });
     if (!created.ok) throw new Error(created.reason);
@@ -317,7 +317,7 @@ describe("invitations", () => {
     });
     expect(toOrg?.data).toEqual({ ok: true, destination: "/learn/org" });
 
-    const admin = await invite("COMPANY", "APPROVED", "ADMIN");
+    const admin = await invite("COMPANY", "APPROVED", "ORG_ADMIN");
     const toPortal = await acceptInvitation({
       token: admin.token,
       notice: ORGANIZATION_NOTICE_KEY,

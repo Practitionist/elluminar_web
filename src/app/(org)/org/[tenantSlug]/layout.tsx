@@ -20,7 +20,7 @@ export default async function OrgPortalLayout({
   const { session, tenant, membership } = await requireOrgTenant(tenantSlug);
 
   const labels = tenantLabels(tenant.type);
-  const isOrgAdmin = !membership || hasOrgRole(membership.role, ["OWNER", "ADMIN"]);
+  const isOrgAdmin = !membership || hasOrgRole(membership.role, ["ORG_OWNER", "ORG_ADMIN"]);
   const base = `/org/${tenantSlug}`;
   const surfaces = await getAccessibleSurfaces(session);
 

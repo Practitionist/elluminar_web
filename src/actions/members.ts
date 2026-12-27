@@ -21,8 +21,8 @@ import {
  * Team management for both surfaces (studio and org portal). Owners only: an admin who could
  * change roles could make themselves an owner. No side is given because both have a team.
  */
-const ownerClient = tenantActionClient(["OWNER"]);
-const approvedOwnerClient = tenantActionClient(["OWNER"], undefined, { requireApproved: true });
+const ownerClient = tenantActionClient(["ORG_OWNER"]);
+const approvedOwnerClient = tenantActionClient(["ORG_OWNER"], undefined, { requireApproved: true });
 
 type OwnerCtx = {
   tenant: { id: string; slug: string };

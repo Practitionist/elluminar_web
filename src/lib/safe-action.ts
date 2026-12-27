@@ -2,7 +2,7 @@ import * as Sentry from "@sentry/nextjs";
 import { headers } from "next/headers";
 import { createMiddleware, createSafeActionClient } from "next-safe-action";
 
-import { CONTENT_TEAM_ROLES, isPlatformAdmin, type OrgRole } from "@/lib/auth/roles";
+import { CONTENT_TEAM_ROLES, isPlatformAdmin, type OrganizationRole } from "@/lib/auth/roles";
 import { getSession, resolveTenantAccess, type TenantDenial } from "@/lib/auth/session";
 import type { OrgSide } from "@/lib/auth/tenant-access";
 import { hasConfirmedAdulthood } from "@/lib/consent/gate";
@@ -140,7 +140,7 @@ type TenantActionOptions = {
  * so the surface is checked here as well. Prefer `studioActionClient` / `orgActionClient`.
  */
 export function tenantActionClient(
-  allowedRoles: readonly OrgRole[] = CONTENT_TEAM_ROLES,
+  allowedRoles: readonly OrganizationRole[] = CONTENT_TEAM_ROLES,
   side?: OrgSide,
   opts: TenantActionOptions = {},
 ) {
@@ -161,7 +161,7 @@ export function tenantActionClient(
 
 /** Creator-studio actions — organizations that sell. */
 export function studioActionClient(
-  allowedRoles: readonly OrgRole[] = CONTENT_TEAM_ROLES,
+  allowedRoles: readonly OrganizationRole[] = CONTENT_TEAM_ROLES,
   opts: TenantActionOptions = {},
 ) {
   return tenantActionClient(allowedRoles, "sell", opts);
@@ -172,8 +172,8 @@ export function studioActionClient(
  *
  * `allowedRoles` is required rather than defaulted: org-portal work is licenses
  * and rosters, so the content-team default that suits the studio would quietly
- * hand INSTRUCTOR the keys. Every caller states its own roles.
+ * hand ORG_INSTRUCTOR the keys. Every caller states its own roles.
  */
-export function orgActionClient(allowedRoles: readonly OrgRole[], opts: TenantActionOptions = {}) {
+export function orgActionClient(allowedRoles: readonly OrganizationRole[], opts: TenantActionOptions = {}) {
   return tenantActionClient(allowedRoles, "buy", opts);
 }

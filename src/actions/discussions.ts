@@ -68,7 +68,7 @@ export const replyToThread = authActionClient
       throw new ActionError("Thread is not open.");
     }
     // Course staff answer without enrolling. Membership alone is not staff:
-    // enterprise and university learners hold a plain `MEMBER` row, so the role
+    // enterprise and university learners hold an `ORG_STUDENT` row, so the role
     // is what counts (same reasoning as `canGrade`).
     const membership = await db.membership.findFirst({
       where: {

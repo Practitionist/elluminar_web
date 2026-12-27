@@ -16,7 +16,7 @@ import {
 } from "@/lib/validation/enterprise";
 
 /** The owner answers for what the organization is called on paper. Platform staff pass every role check. */
-const ownerClient = orgActionClient(["OWNER"]);
+const ownerClient = orgActionClient(["ORG_OWNER"]);
 
 const actorOf = (ctx: { membership: unknown; session: { user: { id: string } } }) => ({
   actorId: ctx.session.user.id,

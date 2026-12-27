@@ -33,7 +33,7 @@ export default async function ProjectEditorPage({
 }) {
   const { tenantSlug, projectId: rawProjectId } = await params;
   const projectId = parseUuidParam(rawProjectId);
-  const { tenant, session, membership } = await requireStudioTenant(tenantSlug, ["OWNER", "ADMIN", "INSTRUCTOR"]);
+  const { tenant, session, membership } = await requireStudioTenant(tenantSlug, ["ORG_OWNER", "ORG_ADMIN", "ORG_INSTRUCTOR"]);
 
   const project = await db.project.findFirst({
     where: { id: projectId, organizationId: tenant.id },
