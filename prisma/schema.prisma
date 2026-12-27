@@ -3321,7 +3321,7 @@ enum ChatSide {
 }
 
 /// Our own copy of what was said, for reports and complaints. A deleted message keeps its text here. Holds personal
-/// data: it goes with the chat, a fixed time after the chat closed (CHAT_RETENTION_DAYS in src/lib/chat/sync.ts).
+/// data: it goes with the chat, a fixed time after the chat closed (RETENTION.chats in src/lib/retention.ts).
 model ChatMessage {
   id           String    @id @default(uuid(7)) @db.Uuid
   chatId       String    @map("chat_id") @db.Uuid

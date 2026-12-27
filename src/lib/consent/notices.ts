@@ -1,4 +1,5 @@
 import { BRAND } from "@/lib/brand";
+import { RETENTION } from "@/lib/retention";
 
 /**
  * The words people are shown when they confirm their age and accept the legal pages. Each acceptance
@@ -43,7 +44,7 @@ export const REVIEW_NAME_NOTICE =
   "Show my first name and the first letter of my last name, for example \u201cAsha M.\u201d, with this review and with every other review where I tick this. Anyone can open these pages, and search engines can list them. Nothing else about me is shown. Without a tick the review says \u201cA student\u201d. I can take the tick away at any time, and my name then disappears from the review.";
 
 /** How long a recording of a class stays after its cohort has ended. Part of what students agree to. */
-export const RECORDING_KEEP_DAYS = 90;
+export const RECORDING_KEEP_DAYS = RETENTION.classRecordings.days;
 
 /**
  * DRAFT, waiting for the owner. Shown before joining a class that is recorded, and kept word for word with each answer.

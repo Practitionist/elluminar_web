@@ -13,6 +13,7 @@ import {
   sameMediaType,
 } from "@/lib/learning/uploads";
 import { isForeignKeyViolation } from "@/lib/prisma-error";
+import { keptSince } from "@/lib/retention";
 import { uuidv7 } from "@/lib/uuid";
 
 /**
@@ -204,7 +205,6 @@ export async function deleteMediaAssetIfUnreferenced(assetId: string): Promise<b
   return true;
 }
 
-const UNFINISHED_AFTER_MS = 86_400_000;
 const UNFINISHED_BATCH = 100;
 const UNFINISHED_BATCHES = 10;
 
@@ -220,7 +220,7 @@ export async function clearUnfinishedUploads(now = new Date()) {
   const where = {
     storage: "SUPABASE",
     status: { in: ["UPLOADING", "FAILED", "DELETED"] },
-    createdAt: { lt: new Date(now.getTime() - UNFINISHED_AFTER_MS) },
+    createdAt: { lt: keptSince("unfinishedUploads", now) },
     // Only a READY file is ever attached; a row that something names is kept whatever its status says.
     lessonResources: { none: {} },
     submissionFiles: { none: {} },

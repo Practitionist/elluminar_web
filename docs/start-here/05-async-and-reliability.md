@@ -96,9 +96,10 @@ an error.
 
 One endpoint, wrapped in the Sentry cron monitor `daily-maintenance`, runs the steps in
 `src/lib/maintenance.ts`, cheapest first. The single statements abandon stale carts, expire
-pending orders, end the access of subscriptions that lapsed past their paid period, and delete the
-addresses behind audit rows older than 90 days and outbox email whose time passed 30 days ago, and
-complaints closed 2 years ago (spam: 90 days), and what a review said before it was changed or deleted 90 days ago. It removes uploads that never became usable within a day, first
+pending orders, end the access of subscriptions that lapsed past their paid period, and delete what has had its time:
+addresses behind audit rows, outbox email, closed complaints, old notices, and what a review said before it was changed or deleted. It empties the text of old payment
+messages and takes the files off old reports. All times: [Security](06-security.md), "How long data is kept". It removes
+uploads that never became usable within a day and files marked for deletion, first
 the stored file and then the row (`clearUnfinishedUploads` in `src/lib/storage.ts`); finished files stay. Then it counts unrecovered webhook events and
 licence renewals into the audit log and expires each licence past its end in its own transaction,
 together with the access and unfinished project runs it paid for. It reminds staff, daily, of each dispute
