@@ -3,12 +3,14 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
-import type { Prisma } from "@/generated/prisma/client";
+import type { LiveSession, Prisma } from "@/generated/prisma/client";
+import { type NearChange, tellClassChange } from "@/lib/class-changes";
 import { db } from "@/lib/db";
 import { formatIstDateTime } from "@/lib/ist";
 import { accessGrantingEnrollmentWhere } from "@/lib/learning/enrollment";
 import { optionalMeetingLinkSchema } from "@/lib/meeting-link";
 import { notify } from "@/lib/notices";
+import { sendChangeNow } from "@/lib/reminders";
 import { ActionError, tenantActionClient } from "@/lib/safe-action";
 import { slugSchema } from "@/lib/validation/tenant";
 
@@ -85,22 +87,24 @@ const upcomingClassWhere = (id: string, organizationId: string, now: Date) =>
 
 const CLASS_GONE = "Only a class that is scheduled and hasn't ended can be changed.";
 
+/** When a class begins, or ends if it is going on: until then its students need to hear of a change. */
+const nextMoment = (session: LiveSession) =>
+  session.scheduledStartAt > new Date() ? session.scheduledStartAt : session.scheduledEndAt;
+
 async function notifyCohort(
   tx: Prisma.TransactionClient,
-  cohortId: string | null,
+  { id, cohortId }: LiveSession,
   startsAt: Date,
   title: string,
   body: string,
-) {
-  if (!cohortId) return;
+): Promise<NearChange | null> {
+  if (!cohortId) return null;
   const enrollments = await tx.enrollment.findMany({
     where: { cohortId, ...accessGrantingEnrollmentWhere() },
     select: { userId: true },
   });
-  await notify(tx, enrollments.map((e) => ({
+  return tellClassChange(tx, { id, startsAt }, enrollments.map((e) => ({
     userId: e.userId,
-    kind: "class-change" as const,
-    startsAt,
     category: "LIVE" as const,
     title,
     body,
@@ -118,7 +122,7 @@ export const rescheduleLiveSession = tenantActionClient("students.teach")
     const now = new Date();
     if (scheduledStartAt <= now) throw new ActionError("Choose a time in the future.");
 
-    await db.$transaction(async (tx) => {
+    const change = await db.$transaction(async (tx) => {
       const where = upcomingClassWhere(liveSessionId, ctx.tenant.id, now);
       const session = await tx.liveSession.findFirst({ where });
       if (!session) throw new ActionError(CLASS_GONE);
@@ -137,9 +141,9 @@ export const rescheduleLiveSession = tenantActionClient("students.teach")
         },
       });
       if (moved.count !== 1) throw new ActionError("The class changed meanwhile. Reload and retry.");
-      await notifyCohort(
+      return notifyCohort(
         tx,
-        session.cohortId,
+        session,
         // Whoever would come at the old time must hear of it before that.
         scheduledStartAt < session.scheduledStartAt || session.scheduledStartAt <= now
           ? scheduledStartAt
@@ -148,6 +152,7 @@ export const rescheduleLiveSession = tenantActionClient("students.teach")
         `Now ${formatIstDateTime(scheduledStartAt)}, not ${formatIstDateTime(session.scheduledStartAt)}. If you added it to your calendar, add it again.`,
       );
     });
+    sendChangeNow(change);
 
     revalidatePath(`/studio/${ctx.tenant.slug}/cohorts`);
     return { ok: true };
@@ -156,21 +161,22 @@ export const rescheduleLiveSession = tenantActionClient("students.teach")
 export const cancelLiveSession = tenantActionClient("students.teach")
   .inputSchema(z.object({ tenantSlug: slugSchema, liveSessionId: z.uuid() }))
   .action(async ({ parsedInput, ctx }) => {
-    await db.$transaction(async (tx) => {
+    const change = await db.$transaction(async (tx) => {
       const where = upcomingClassWhere(parsedInput.liveSessionId, ctx.tenant.id, new Date());
       const cancelled = await tx.liveSession.updateMany({ where, data: { status: "CANCELLED" } });
       if (cancelled.count !== 1) throw new ActionError(CLASS_GONE);
       const session = await tx.liveSession.findUniqueOrThrow({
         where: { id: parsedInput.liveSessionId },
       });
-      await notifyCohort(
+      return notifyCohort(
         tx,
-        session.cohortId,
-        session.scheduledStartAt,
+        session,
+        nextMoment(session),
         `Live class cancelled: ${session.title}`,
         `The class on ${formatIstDateTime(session.scheduledStartAt)} won't happen. If you added it to your calendar, remove it there.`,
       );
     });
+    sendChangeNow(change);
 
     revalidatePath(`/studio/${ctx.tenant.slug}/cohorts`);
     return { ok: true };
@@ -185,7 +191,7 @@ export const setLiveSessionLink = tenantActionClient("students.teach")
     const { liveSessionId, joinUrl } = parsedInput;
     if (!joinUrl) throw new ActionError("Add the meeting link students will join with.");
 
-    await db.$transaction(async (tx) => {
+    const change = await db.$transaction(async (tx) => {
       const where = upcomingClassWhere(liveSessionId, ctx.tenant.id, new Date());
       const changed = await tx.liveSession.updateMany({
         where,
@@ -193,14 +199,15 @@ export const setLiveSessionLink = tenantActionClient("students.teach")
       });
       if (changed.count !== 1) throw new ActionError(CLASS_GONE);
       const session = await tx.liveSession.findUniqueOrThrow({ where: { id: liveSessionId } });
-      await notifyCohort(
+      return notifyCohort(
         tx,
-        session.cohortId,
-        session.scheduledStartAt,
+        session,
+        nextMoment(session),
         `Meeting link updated: ${session.title}`,
         `Join from your Elluminar classes on ${formatIstDateTime(session.scheduledStartAt)}.`,
       );
     });
+    sendChangeNow(change);
 
     revalidatePath(`/studio/${ctx.tenant.slug}/cohorts`);
     return { ok: true };
