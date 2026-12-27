@@ -57,10 +57,12 @@ export async function recordConsent(
     noticeVersionId: string;
     decision: ConsentDecision;
     liveSessionId?: string | null;
+    organizationId?: string | null;
   },
 ) {
   const liveSessionId = input.liveSessionId ?? null;
-  assertConsentScope(input.purpose, liveSessionId);
+  const organizationId = input.organizationId ?? null;
+  assertConsentScope(input.purpose, liveSessionId, organizationId);
   const notice = await client.noticeVersion.findFirst({
     where: { id: input.noticeVersionId, purpose: input.purpose },
     select: { id: true },
@@ -73,6 +75,7 @@ export async function recordConsent(
       noticeVersionId: notice.id,
       decision: input.decision,
       liveSessionId,
+      organizationId,
     },
   });
 }
@@ -114,7 +117,7 @@ export async function setMentorNamePublic(userId: string, show: boolean): Promis
     return;
   }
   if (await hasConsent({ userId, purpose })) return;
-  const notice = await noticeFor(purpose, MENTOR_NAME_NOTICE);
+  const notice = await publishedNotice(purpose, MENTOR_NAME_NOTICE);
   await recordConsent(db, { userId, purpose, noticeVersionId: notice.id, decision: "GRANTED" });
 }
 
@@ -142,7 +145,7 @@ export async function confirmAdulthood(
 }
 
 /** The published version with exactly this text, publishing it first if there is none. */
-async function noticeFor(purpose: ConsentPurpose, body: string) {
+export async function publishedNotice(purpose: ConsentPurpose, body: string) {
   const find = () => db.noticeVersion.findFirst({ where: { purpose, language: "en", body } });
   const existing = await find();
   if (existing) return existing;
@@ -163,8 +166,8 @@ async function noticeFor(purpose: ConsentPurpose, body: string) {
  */
 export async function recordAdultAcceptance(userId: string): Promise<boolean> {
   const [terms, privacy] = [
-    await noticeFor("TERMS_OF_USE", TERMS_NOTICE),
-    await noticeFor("PRIVACY_NOTICE", PRIVACY_NOTICE),
+    await publishedNotice("TERMS_OF_USE", TERMS_NOTICE),
+    await publishedNotice("PRIVACY_NOTICE", PRIVACY_NOTICE),
   ];
   return db.$transaction(async (tx) => {
     if (!(await confirmAdulthood(userId, new Date(), tx))) return false;

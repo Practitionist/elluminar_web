@@ -6,6 +6,7 @@ import { InvoiceLinks, Pill, type PillTone } from "@/components/shared";
 import { requireOrgTenant } from "@/lib/auth/session";
 import { db } from "@/lib/db";
 import { licenseFundsMinor, poolBalanceMinor } from "@/lib/enterprise/credit-math";
+import { shownPerson, shownPersonSelect } from "@/lib/enterprise/organization-view";
 import { formatIstDate } from "@/lib/ist";
 import { formatMoney } from "@/lib/money";
 import { parseUuidParam } from "@/lib/route-params";
@@ -43,13 +44,12 @@ export default async function LicenseDetailPage({
         },
       },
       seatsAssigned: {
-        include: { user: { select: { name: true, email: true } } },
-        orderBy: { assignedAt: "desc" },
+        select: { status: true },
       },
       consumptions: {
         orderBy: { createdAt: "desc" },
         include: {
-          user: { select: { name: true, email: true } },
+          user: { select: shownPersonSelect(tenant.id) },
           course: { select: { title: true } },
           project: { select: { title: true } },
         },
@@ -158,7 +158,7 @@ export default async function LicenseDetailPage({
                     </span>
                     <span className="text-muted-foreground">
                       {" "}
-                      · {c.user.name} ·{" "}
+                      · {shownPerson(c.user).name} ·{" "}
                       {formatIstDate(c.createdAt)}
                     </span>
                   </div>

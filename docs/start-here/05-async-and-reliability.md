@@ -144,7 +144,8 @@ is logged and swallowed: it never undoes the purchase.
 ## Reminder email
 
 These reminders exist: a live class, 45 to 75 minutes before it starts, to every learner with live access
-to the cohort; a project kickoff, a day before, to the learner and the mentor; and due dates, listed under "Due dates". They link to our own
+to the cohort; a project kickoff, a day before, to the learner and the mentor; due dates, listed under "Due dates";
+and invitations nobody has answered, under "Invitations that wait". They link to our own
 page, which checks access, never to the meeting. The mentor's says when the kickoff has no meeting link, and
 the daily maintenance run tells staff about such kickoffs in the next 2 days.
 
@@ -193,6 +194,25 @@ A notice is sent once: it names the date, so only a date that moved makes a new 
 waits for a review, during a refund request, without a mentor or while a kickoff is owed. The day-after notice is caught up
 for a week, the first one until two days before the date.
 
+## Invitations that wait
+
+An invitation of a learner to a college or company gets two reminders, about day 3 and day 10 after it was
+sent (`src/lib/enterprise/waiting-invitations.ts`). It goes to the address the organisation typed, which may have no account, so its outbox row
+names the invitation instead of a user. None is sent once the invitation is answered, cancelled or
+lapsed, its seat or licence has ended, the person is already in the organisation, or somebody used the
+link that stops them. Sending an invitation again starts its days again.
+
+- **Share.** At most `INVITATION_DAILY_LIMIT` a day, inside the share of mail that can wait. What finds no room is
+  tried on later days: until day 9 for the first and day 13 for the last. A roster larger than that
+  leaves some people without a reminder while we are on the free email plan. An invitation made while
+  they lasted 72 hours gets none.
+- **Links** (`src/lib/enterprise/invitation-links.ts`) are signed and added at the moment of sending, never stored. The one that
+  opens the invitation also stops working when the invitation is sent again.
+- **Stopping** needs no sign-in: the link opens a page, and only its button, a POST to
+  `/api/invitation-reminders`, acts, because link scanners open links. It covers this address and this
+  organisation for good, later invitations included: those are sent once, when the organisation makes them, without reminders. The answer never depends on whether an account exists.
+- **Bounces are not known here.** No Resend webhook is handled, so a bounced address can get the second reminder.
+
 ## Limits of reminder email
 
 **Daily limit.** Resend's free plan sends 100 emails a UTC day. The outbox uses at most
@@ -204,7 +224,8 @@ notice a day.
 there says what it returns. No migration is needed.
 
 **Personal data.** Rows are deleted 30 days after their time and with the account. Erasing a person by hand
-must delete their `outbox_emails` rows too.
+must delete their `outbox_emails` rows too, also those of invitations to their address,
+and overwrite `left_name` and `left_email` in their `memberships`.
 
 ## Why Postgres is the queue
 

@@ -109,7 +109,10 @@ function SignInForm() {
         </Button>
         <p className="text-center text-sm text-muted-foreground">
           New here?{" "}
-          <Link href="/sign-up" className="font-semibold text-primary hover:underline">
+          <Link
+            href={`/sign-up?next=${encodeURIComponent(next)}`}
+            className="font-semibold text-primary hover:underline"
+          >
             Create an account
           </Link>
         </p>

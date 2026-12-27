@@ -75,7 +75,8 @@ person typed has a second, daily cap counted in the database, resends included
   reset links stop working. A taken address gets the same answer as a free one. Staff with
   two-factor set up need a session that has passed it. Access already held (enrolments, taken-up
   seats, memberships) belongs to the account and stays; a seat or invitation still waiting for the
-  old address does not follow.
+  old address can be taken up with the link in that mailbox
+  ([Tenancy and authorisation](03-tenancy-and-authorisation.md), "Seats need consent").
 - **Devices.** The list holds a session's id, a coarse device name and its last activity, never its
   token. Signing one out names the owner in the same delete. Better-auth's session endpoints answer
   with tokens, so they are switched off (`UNUSED_SESSION_ENDPOINTS` in `src/lib/auth/account.ts`).

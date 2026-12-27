@@ -9,6 +9,7 @@ const ITEMS = [
   { href: "/account/email", label: "Email" },
   { href: "/account/devices", label: "Devices" },
   { href: "/account/consent", label: "Consent" },
+  { href: "/account/organisations", label: "College or company" },
 ];
 
 export default async function AccountLayout({ children }: { children: React.ReactNode }) {

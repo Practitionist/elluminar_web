@@ -18,6 +18,7 @@ import { adminCreateEnterpriseTenant } from "@/actions/enterprise-tenant";
 import { importRoster, revokeSeat, transferSeat } from "@/actions/roster";
 import { acceptInvitation, inviteMember, reviewTenant } from "@/actions/tenant";
 import { getCourseCatalog } from "@/lib/catalog";
+import { ORGANIZATION_NOTICE_KEY } from "@/lib/consent/organization-notice";
 import { INVITATIONS_PER_DAY } from "@/lib/auth/organizations";
 import { db } from "@/lib/db";
 import { sendEmail } from "@/lib/email";
@@ -175,7 +176,10 @@ describe("a seat needs the person's consent", () => {
 
     await vi.waitFor(() => mailedToken(person.email));
     actAs(person);
-    const accepted = await acceptInvitation({ token: mailedToken(person.email) });
+    const accepted = await acceptInvitation({
+      token: mailedToken(person.email),
+      notice: ORGANIZATION_NOTICE_KEY,
+    });
     expect(accepted?.data).toEqual({ ok: true, destination: "/learn/org" });
     expect(await seatOf(l.id, person.email)).toMatchObject({
       status: "ACTIVATED",
@@ -221,7 +225,10 @@ describe("a seat needs the person's consent", () => {
     expect(await seatOf(l.id, person.email)).toMatchObject({ id: seat!.id, status: "INVITED" });
 
     actAs(person);
-    await acceptInvitation({ token: mailedToken(person.email) });
+    await acceptInvitation({
+      token: mailedToken(person.email),
+      notice: ORGANIZATION_NOTICE_KEY,
+    });
     expect(await seatOf(l.id, person.email)).toMatchObject({ id: seat!.id, status: "ACTIVATED" });
   });
 

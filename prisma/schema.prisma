@@ -128,6 +128,7 @@ model User {
   memberships           Membership[]
   invitationsSent       Invitation[]    @relation("InvitationInviter")
   invitationsAccepted   Invitation[]    @relation("InvitationAcceptedBy")
+  invitationsMoved      Invitation[]    @relation("InvitationMovedTo")
   organizationsApproved Organization[]  @relation("OrganizationApprovedBy")
   mediaUploaded         MediaAsset[]    @relation("MediaUploadedBy")
   videosUploaded        VideoAsset[]    @relation("VideoUploadedBy")
@@ -324,6 +325,7 @@ model Organization {
   mediaAssets          MediaAsset[]
   videoAssets          VideoAsset[]
   auditLogs            AuditLog[]
+  consentRecords       ConsentRecord[]
 
   @@unique([isPlatform], map: "organizations_one_platform_key", where: raw("is_platform"))
   @@index([type, status])
@@ -381,6 +383,9 @@ model Membership {
   user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
   role           MemberRole
   status         MemberStatus @default(ACTIVE)
+  /// Name and email on the day the person left, which is what the organization keeps seeing. Both or neither (SQL CHECK).
+  leftName       String?      @map("left_name")
+  leftEmail      String?      @map("left_email")
   createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt      DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
 
@@ -406,25 +411,33 @@ enum MemberStatus {
 
 /// The token is never stored; tokenHash is SHA-256 of it. One PENDING invitation per (organization, lower(email)) — SQL.
 model Invitation {
-  id             String           @id @default(uuid(7)) @db.Uuid
-  organizationId String           @map("organization_id") @db.Uuid
-  organization   Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  kind           InvitationKind   @default(ORG_MEMBER)
-  email          String
-  role           MemberRole       @default(MEMBER)
-  tokenHash      String           @unique @map("token_hash")
-  status         InvitationStatus @default(PENDING)
-  expiresAt      DateTime         @map("expires_at") @db.Timestamptz(3)
-  inviterId      String           @map("inviter_id") @db.Uuid
-  inviter        User             @relation("InvitationInviter", fields: [inviterId], references: [id], onDelete: Restrict)
-  acceptedById   String?          @map("accepted_by_id") @db.Uuid
-  acceptedBy     User?            @relation("InvitationAcceptedBy", fields: [acceptedById], references: [id], onDelete: Restrict)
-  respondedAt    DateTime?        @map("responded_at") @db.Timestamptz(3)
-  createdAt      DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt      DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+  id                 String           @id @default(uuid(7)) @db.Uuid
+  organizationId     String           @map("organization_id") @db.Uuid
+  organization       Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  kind               InvitationKind   @default(ORG_MEMBER)
+  email              String
+  role               MemberRole       @default(MEMBER)
+  tokenHash          String           @unique @map("token_hash")
+  status             InvitationStatus @default(PENDING)
+  expiresAt          DateTime         @map("expires_at") @db.Timestamptz(3)
+  inviterId          String           @map("inviter_id") @db.Uuid
+  inviter            User             @relation("InvitationInviter", fields: [inviterId], references: [id], onDelete: Restrict)
+  acceptedById       String?          @map("accepted_by_id") @db.Uuid
+  acceptedBy         User?            @relation("InvitationAcceptedBy", fields: [acceptedById], references: [id], onDelete: Restrict)
+  respondedAt        DateTime?        @map("responded_at") @db.Timestamptz(3)
+  /// The account that had `email`, confirmed, and then changed its own address. With the emailed link it may accept too.
+  movedToUserId      String?          @map("moved_to_user_id") @db.Uuid
+  movedToUser        User?            @relation("InvitationMovedTo", fields: [movedToUserId], references: [id], onDelete: Restrict)
+  /// Set from the link in a reminder: no more reminders to this address from this organization.
+  remindersStoppedAt DateTime?        @map("reminders_stopped_at") @db.Timestamptz(3)
+  createdAt          DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  outboxEmails OutboxEmail[]
 
   @@index([organizationId, status])
   @@index([email])
+  @@index([movedToUserId])
   @@map("invitations")
 }
 
@@ -2697,6 +2710,7 @@ model LicenseSeat {
   license        OrgLicense   @relation(fields: [organizationId, licenseId], references: [organizationId, id], onDelete: Restrict)
   userId         String?      @map("user_id") @db.Uuid
   user           User?        @relation(fields: [userId], references: [id], onDelete: Restrict)
+  /// Always lower case (SQL CHECK).
   inviteEmail    String?      @map("invite_email")
   status         SeatStatus   @default(INVITED)
   assignedAt     DateTime     @default(now()) @map("assigned_at") @db.Timestamptz(3)
@@ -3179,11 +3193,14 @@ enum WebhookStatus {
 /// by src/lib/email/outbox.ts.
 model OutboxEmail {
   id            String            @id @default(uuid(7)) @db.Uuid
-  userId        String            @map("user_id") @db.Uuid
-  user          User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// The recipient: an account, or the address of an invitation, which may have no account. Exactly one (SQL CHECK).
+  userId        String?           @map("user_id") @db.Uuid
+  user          User?             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  invitationId  String?           @map("invitation_id") @db.Uuid
+  invitation    Invitation?       @relation(fields: [invitationId], references: [id], onDelete: Cascade)
   /// A key of REMINDERS in src/lib/reminders.ts.
   kind          String
-  /// What it is about (a class, a project run) and the time it announces. With kind and user they are the message's key.
+  /// What it is about (a class, a project run) and the time it announces. With kind and recipient they are the message's key.
   aboutId       String            @map("about_id") @db.Uuid
   aboutAt       DateTime          @map("about_at") @db.Timestamptz(3)
   subject       String
@@ -3202,9 +3219,11 @@ model OutboxEmail {
   updatedAt     DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   @@unique([kind, aboutId, aboutAt, userId])
+  @@unique([kind, aboutAt, invitationId])
   @@index([status, nextAttemptAt])
   @@index([lastAttemptAt])
   @@index([userId])
+  @@index([invitationId])
   @@map("outbox_emails")
 }
 
@@ -3333,6 +3352,8 @@ enum ConsentPurpose {
   MARKETING_EMAIL
   /// A mentor's name on the credentials of students they passed.
   MENTOR_NAME_PUBLIC
+  /// What a college or company can see. Per organization: organizationId is set (SQL CHECK).
+  ORGANIZATION_ACCESS
 }
 
 /// One person's answer to one notice. Append-only (trigger): withdrawing consent is a new row, and the latest row per
@@ -3347,9 +3368,12 @@ model ConsentRecord {
   decision        ConsentDecision
   liveSessionId   String?         @map("live_session_id") @db.Uuid
   liveSession     LiveSession?    @relation(fields: [liveSessionId], references: [id], onDelete: Restrict)
+  organizationId  String?         @map("organization_id") @db.Uuid
+  organization    Organization?   @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   recordedAt      DateTime        @default(now()) @map("recorded_at") @db.Timestamptz(3)
 
   @@index([userId, purpose, liveSessionId, recordedAt])
+  @@index([organizationId])
   @@index([noticeVersionId])
   @@index([liveSessionId])
   @@map("consent_records")

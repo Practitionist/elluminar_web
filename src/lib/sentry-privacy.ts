@@ -32,7 +32,7 @@ export const SENTRY_DATA_COLLECTION = {
 // link carries the invitation path in its `next` parameter.
 const URL_QUERY = /((?:https?:\/\/|\/)[^\s"'<>?#]{0,2048})\?[^\s"'<>#]*/gi;
 const TOKEN_PATH =
-  /((?:accept-invitation|reset-password)(?:\/|%(?:25)*2F))[A-Za-z0-9_.~-]{16,}/gi;
+  /((?:accept-invitation|invitation-reminders|reset-password)(?:\/|%(?:25)*2F))[A-Za-z0-9_.~-]{16,}/gi;
 const TOKEN_PARAM = /((?:^|[?&\s]|%(?:25)*3F|%(?:25)*26)[\w-]*token(?:=|%(?:25)*3D))[^&#\s"'<>%]+/gi;
 
 // The breached-password check sends five characters of a password's hash in the path.

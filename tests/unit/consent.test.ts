@@ -32,4 +32,10 @@ describe("assertConsentScope", () => {
     expect(() => assertConsentScope("SESSION_RECORDING", "s")).not.toThrow();
     expect(() => assertConsentScope("PRIVACY_NOTICE", null)).not.toThrow();
   });
+
+  it("what an organization can see names the organization, and nothing else may", () => {
+    expect(() => assertConsentScope("ORGANIZATION_ACCESS", null)).toThrow();
+    expect(() => assertConsentScope("ORGANIZATION_ACCESS", null, "o")).not.toThrow();
+    expect(() => assertConsentScope("PRIVACY_NOTICE", null, "o")).toThrow();
+  });
 });

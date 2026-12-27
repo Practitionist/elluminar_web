@@ -1,67 +1,84 @@
-"use client";
+import Link from "next/link";
+import { redirect } from "next/navigation";
 
-import { useAction } from "next-safe-action/hooks";
-import { useParams, useRouter } from "next/navigation";
-import { toast } from "sonner";
-
-import { acceptInvitation } from "@/actions/tenant";
+import { OrganizationNotice } from "@/components/learning/organization-notice";
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
-import { useSession } from "@/lib/auth/client";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { openInvitation } from "@/lib/auth/organizations";
+import { getSession } from "@/lib/auth/session";
+import { hasOrganizationNotice, ORGANIZATION_NOTICE_KEY } from "@/lib/consent/organization-notice";
 
-export default function AcceptInvitationPage() {
-  const { id } = useParams<{ id: string }>();
-  const router = useRouter();
-  const { data: session, isPending } = useSession();
-  const { execute, isPending: loading } = useAction(acceptInvitation, {
-    onSuccess: ({ data }) => {
-      toast.success("Welcome aboard!");
-      router.push(data?.destination ?? "/studio");
-    },
-    onError: ({ error }) => toast.error(error.serverError ?? "Could not accept invitation"),
+import { AnswerButtons } from "./answer-buttons";
+
+export const metadata = { title: "Invitation" };
+
+type Refusal = Extract<Awaited<ReturnType<typeof openInvitation>>, { ok: false }>["reason"];
+
+const REFUSED: Record<Refusal, string> = {
+  invalid:
+    "This invitation was already answered, was replaced by a newer email, or has expired. Ask whoever invited you to send it again.",
+  "wrong-recipient":
+    "This invitation was sent to a different email address. Sign in with the account that has that address.",
+  unverified: "Confirm your email address first, then open the invitation again.",
+  "org-unavailable": "This organisation isn't accepting new members right now.",
+};
+
+/** Opening the page changes nothing: mail programs and link scanners open it too. */
+export default async function AcceptInvitationPage({ params }: { params: Promise<{ id: string }> }) {
+  const { id: token } = await params;
+  const session = await getSession();
+  if (!session) {
+    redirect(`/sign-in?next=${encodeURIComponent(`/accept-invitation/${token}`)}`);
+  }
+  const opened = await openInvitation({
+    token,
+    userId: session.user.id,
+    userEmail: session.user.email,
   });
 
-  function onAccept() {
-    execute({ token: id });
+  if (!opened.ok) {
+    return (
+      <InvitationCard title="This invitation can't be opened" description={REFUSED[opened.reason]}>
+        <Button render={<Link href="/learn" />} variant="outline" className="rounded-full">
+          Go to your dashboard
+        </Button>
+      </InvitationCard>
+    );
   }
 
-  if (!isPending && !session) {
-    router.push(`/sign-in?next=${encodeURIComponent(`/accept-invitation/${id}`)}`);
-    return null;
-  }
-
+  const { organization } = opened.invitation;
+  const withNotice = hasOrganizationNotice(organization.type);
   return (
-    <Card className="rounded-3xl border border-border ring-0 [--card-spacing:--spacing(6)]">
+    <InvitationCard
+      title={`Join ${organization.displayName}`}
+      description={
+        withNotice
+          ? `${organization.displayName} invited you to learn here. Read what it will be able to see, then decide.`
+          : "You've been invited to collaborate. Accept to join the team."
+      }
+    >
+      {withNotice ? <OrganizationNotice /> : null}
+      <AnswerButtons token={token} notice={withNotice ? ORGANIZATION_NOTICE_KEY : undefined} />
+    </InvitationCard>
+  );
+}
+
+function InvitationCard({
+  title,
+  description,
+  children,
+}: {
+  title: string;
+  description: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <Card className="border-border rounded-3xl border ring-0 [--card-spacing:--spacing(6)]">
       <CardHeader>
-        <CardTitle className="font-display text-2xl font-medium tracking-tight">
-          Join organisation
-        </CardTitle>
-        <CardDescription>
-          You&apos;ve been invited to collaborate. Accept to join the team.
-        </CardDescription>
+        <CardTitle className="font-display text-2xl font-medium tracking-tight">{title}</CardTitle>
+        <CardDescription>{description}</CardDescription>
       </CardHeader>
-      <CardContent className="flex gap-3">
-        <Button
-          onClick={onAccept}
-          disabled={loading || isPending}
-          className="flex-1 rounded-full"
-        >
-          {loading ? "Joining…" : "Accept invitation"}
-        </Button>
-        <Button
-          variant="outline"
-          onClick={() => router.push("/")}
-          className="flex-1 rounded-full"
-        >
-          Decline
-        </Button>
-      </CardContent>
+      <CardContent className="space-y-5">{children}</CardContent>
     </Card>
   );
 }

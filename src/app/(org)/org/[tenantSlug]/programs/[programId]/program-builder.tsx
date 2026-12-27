@@ -111,7 +111,13 @@ export function ProgramBuilder({
                   }
                 >
                   <SelectTrigger className="w-48">
-                    <SelectValue />
+                    <SelectValue>
+                      {(id: string) =>
+                        id === "none"
+                          ? "— nothing (open)"
+                          : (titleById.get(id) ?? "an item no longer in this program")
+                      }
+                    </SelectValue>
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="none">— nothing (open)</SelectItem>
@@ -155,7 +161,9 @@ export function ProgramBuilder({
               }}
             >
               <SelectTrigger className="w-32">
-                <SelectValue />
+                <SelectValue>
+                  {(type: string) => (type === "COURSE" ? "Course" : "Project")}
+                </SelectValue>
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="COURSE">Course</SelectItem>
@@ -167,7 +175,12 @@ export function ProgramBuilder({
             <Label className="text-xs">From the published catalog</Label>
             <Select value={addId} onValueChange={(v) => setAddId(v ?? "")}>
               <SelectTrigger>
-                <SelectValue placeholder="Pick an item" />
+                <SelectValue>
+                  {(id: string) =>
+                    (addType === "COURSE" ? courses : projects).find((c) => c.id === id)?.title ??
+                    "Pick an item"
+                  }
+                </SelectValue>
               </SelectTrigger>
               <SelectContent>
                 {(addType === "COURSE" ? courses : projects).map((c) => (

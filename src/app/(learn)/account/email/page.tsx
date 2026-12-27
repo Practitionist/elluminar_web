@@ -17,9 +17,10 @@ export default async function EmailPage() {
     <AccountSection title="Email" description={<>Your email address is {user.email}.</>}>
       <p className="text-sm text-muted-foreground">
         Access you already have, from a purchase, a college or a company, stays with your account.
-        Invitations that are still waiting at your old address will no longer reach you: accept
-        them first, or ask for them to be sent again. If you use Google to sign in, that keeps
-        working.
+        If a college or company has invited your old address and is waiting for your answer, the link in that email keeps working
+        for this account until it expires. If you can&apos;t open that mailbox any more, accept it first, or
+        ask the college or company to invite your new address. If you use Google to sign in, that
+        keeps working.
       </p>
       {hasPassword || isRecentSignIn(session) ? (
         <ChangeEmailForm needsPassword={hasPassword !== null} />

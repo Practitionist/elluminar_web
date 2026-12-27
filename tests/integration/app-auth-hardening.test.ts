@@ -5,6 +5,7 @@ import { startQuizAttempt, submitQuizAttempt } from "@/actions/learning";
 import { submitProjectForReview } from "@/actions/projects";
 import { acceptInvitation } from "@/actions/tenant";
 import { createOrgInvitation } from "@/lib/auth/organizations";
+import { ORGANIZATION_NOTICE_KEY } from "@/lib/consent/organization-notice";
 import { db } from "@/lib/db";
 
 import { createCourse, createTenant, createUser, enrol, type TestUser } from "./support/fixtures";
@@ -311,11 +312,17 @@ describe("invitations", () => {
     expect(toStudio?.data).toEqual({ ok: true, destination: "/studio" });
 
     const enterprise = await invite("ENTERPRISE");
-    const toOrg = await acceptInvitation({ token: enterprise.token });
+    const toOrg = await acceptInvitation({
+      token: enterprise.token,
+      notice: ORGANIZATION_NOTICE_KEY,
+    });
     expect(toOrg?.data).toEqual({ ok: true, destination: "/learn/org" });
 
     const admin = await invite("ENTERPRISE", "APPROVED", "ADMIN");
-    const toPortal = await acceptInvitation({ token: admin.token });
+    const toPortal = await acceptInvitation({
+      token: admin.token,
+      notice: ORGANIZATION_NOTICE_KEY,
+    });
     expect(toPortal?.data).toEqual({ ok: true, destination: `/org/${admin.tenant.slug}` });
   });
 

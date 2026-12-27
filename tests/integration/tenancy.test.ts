@@ -263,4 +263,20 @@ describe("selling", () => {
     expect(line(fromA.course.id).couponDiscountMinor).toBe(50_000n);
     expect(line(fromB.course.id).couponDiscountMinor).toBe(0n);
   });
+
+  it("is taken only by the same code in any case, not by one an underscore could stand for", async () => {
+    const { tenant, owner } = await createTenant();
+    actAs(owner);
+    const make = (code: string) =>
+      createTenantCoupon({
+        tenantSlug: tenant.slug,
+        code,
+        name: "Offer",
+        discountType: "PERCENT",
+        percentOff: 10,
+      });
+    expect((await make("SAVE-10"))?.serverError).toBeUndefined();
+    expect((await make("SAVE_10"))?.serverError).toBeUndefined();
+    expect((await make("save_10"))?.serverError).toBe("That code is taken.");
+  });
 });

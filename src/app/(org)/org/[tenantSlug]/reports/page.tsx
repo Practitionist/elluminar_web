@@ -2,7 +2,15 @@ import { Pill, type PillTone } from "@/components/shared";
 import { Button } from "@/components/ui/button";
 import { requireOrgTenant } from "@/lib/auth/session";
 import { db } from "@/lib/db";
-import { personalGrantWhere } from "@/lib/enterprise/reports";
+import {
+  courseView,
+  projectResult,
+  projectResultSelect,
+  type ProjectResult,
+  shownPerson,
+  shownPersonSelect,
+} from "@/lib/enterprise/organization-view";
+import { isPersonalGrant } from "@/lib/enterprise/reports";
 import { formatIstDateTime } from "@/lib/ist";
 import { getSignedReadUrl, isStorageConfigured } from "@/lib/storage";
 
@@ -17,12 +25,61 @@ const ENROLLMENT_STATUS_TONE: Record<string, PillTone> = {
   DROPPED: "destructive",
 };
 
+/** What one cell of the table says: a mark, with the words for it. */
+const ITEM_MARK: Record<ProjectResult | "done", { mark: string; className: string }> = {
+  done: { mark: "●", className: "text-success" },
+  passed: { mark: "●", className: "text-success" },
+  "in progress": { mark: "◐", className: "text-distinction" },
+  "not completed": { mark: "–", className: "text-muted-foreground" },
+  "not started": { mark: "○", className: "text-muted-foreground/40" },
+};
+
+const EXPORT_STATUS_LABEL: Record<string, string> = {
+  QUEUED: "queued",
+  RUNNING: "running",
+  READY: "ready",
+  FAILED: "not available, request it again",
+};
+
 const EXPORT_STATUS_TONE: Record<string, PillTone> = {
   QUEUED: "neutral",
   RUNNING: "info",
   READY: "success",
   FAILED: "destructive",
 };
+
+type Item = { itemType: string; courseId: string | null; projectId: string | null };
+type Course = Parameters<typeof courseView>[0] & {
+  courseId: string;
+  grants: Array<
+    Parameters<typeof courseView>[1][number] &
+      Parameters<typeof isPersonalGrant>[0] & { orgLicense: { organizationId: string } | null }
+  >;
+};
+type Run = Parameters<typeof projectResult>[0] & { projectId: string };
+
+function itemState(
+  item: Item,
+  learner: { enrollmentGrants: Array<{ enrollment: Course }>; projectInstances: Run[] },
+  organizationId: string,
+): ProjectResult | "done" {
+  if (item.itemType !== "COURSE") {
+    // Newest first: an earlier run of the same project was stopped.
+    const run = learner.projectInstances.find((x) => x.projectId === item.projectId);
+    return run ? projectResult(run) : "not started";
+  }
+  const course = learner.enrollmentGrants.find((g) => g.enrollment.courseId === item.courseId);
+  if (!course) return "not started";
+  const { enrollment } = course;
+  const view = courseView(
+    enrollment,
+    enrollment.grants.filter((g) => g.orgLicense?.organizationId === organizationId),
+  );
+  if (view?.completed) return "done";
+  // A course they also hold themselves shows only once complete.
+  const theirs = enrollment.grants.some(isPersonalGrant);
+  return view && enrollment.progressBps > 0 && !theirs ? "in progress" : "not started";
+}
 
 export default async function OrgReportsPage({
   params,
@@ -54,7 +111,7 @@ export default async function OrgReportsPage({
         enrollments: {
           where: { licenseSeat: { organizationId: tenant.id, status: "ACTIVATED" } },
           include: {
-            user: { select: { name: true } },
+            user: { select: shownPersonSelect(tenant.id) },
             enrollmentGrants: {
               distinct: ["enrollmentId"],
               select: {
@@ -63,12 +120,21 @@ export default async function OrgReportsPage({
                     courseId: true,
                     completedAt: true,
                     progressBps: true,
-                    grants: { where: personalGrantWhere, select: { id: true }, take: 1 },
+                    lastActivityAt: true,
+                    grants: {
+                      select: {
+                        source: true,
+                        startsAt: true,
+                        expiresAt: true,
+                        revokedAt: true,
+                        orgLicense: { select: { organizationId: true } },
+                      },
+                    },
                   },
                 },
               },
             },
-            projectInstances: { select: { projectId: true, status: true } },
+            projectInstances: { orderBy: { createdAt: "desc" }, select: projectResultSelect },
           },
         },
       },
@@ -107,7 +173,7 @@ export default async function OrgReportsPage({
             {cohort.program.title} — {cohort.name}
           </div>
           <div className="mt-0.5 text-xs font-semibold text-muted-foreground">
-            {cohort.enrollments.length} students · per-item completion
+            {cohort.enrollments.length} students · ● done, ◐ in progress, ○ not started, – not completed
           </div>
           <div className="mt-4">
             {cohort.enrollments.length === 0 ? (
@@ -133,41 +199,15 @@ export default async function OrgReportsPage({
                   <tbody>
                     {cohort.enrollments.map((pe) => (
                       <tr key={pe.id} className="border-t">
-                        <td className="py-1.5 pr-4 font-medium">{pe.user.name}</td>
+                        <td className="py-1.5 pr-4 font-medium">{shownPerson(pe.user).name}</td>
                         {cohort.program.items.map((item) => {
-                          const done =
-                            item.itemType === "COURSE"
-                              ? pe.enrollmentGrants.some(
-                                  ({ enrollment: e }) => e.courseId === item.courseId && e.completedAt,
-                                )
-                              : pe.projectInstances.some(
-                                  (x) => x.projectId === item.projectId && x.status === "PASSED",
-                                );
-                          const inProgress =
-                            !done &&
-                            (item.itemType === "COURSE"
-                              ? pe.enrollmentGrants.some(
-                                  ({ enrollment: e }) =>
-                                    e.courseId === item.courseId &&
-                                    e.progressBps > 0 &&
-                                    // A course they also hold themselves shows only once complete.
-                                    e.grants.length === 0,
-                                )
-                              : pe.projectInstances.some(
-                                  (x) => x.projectId === item.projectId,
-                                ));
+                          const state = itemState(item, pe, tenant.id);
+                          const { mark, className } = ITEM_MARK[state];
                           return (
                             <td key={item.id} className="px-2 py-1.5 text-center">
-                              <span
-                                className={
-                                  done
-                                    ? "text-success"
-                                    : inProgress
-                                      ? "text-distinction"
-                                      : "text-muted-foreground/40"
-                                }
-                              >
-                                {done ? "●" : inProgress ? "◐" : "○"}
+                              <span className={className} title={state}>
+                                <span aria-hidden>{mark}</span>
+                                <span className="sr-only">{state}</span>
                               </span>
                             </td>
                           );
@@ -207,7 +247,7 @@ export default async function OrgReportsPage({
                 </span>
                 <span className="flex items-center gap-2">
                   <Pill tone={EXPORT_STATUS_TONE[r.status] ?? "neutral"}>
-                    {r.status.toLowerCase()}
+                    {EXPORT_STATUS_LABEL[r.status] ?? r.status.toLowerCase()}
                   </Pill>
                   {r.downloadUrl && (
                     <Button

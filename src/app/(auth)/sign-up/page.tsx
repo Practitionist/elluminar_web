@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { Suspense, useState } from "react";
 import { toast } from "sonner";
 import { z } from "zod";
 
@@ -19,6 +20,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { authClient } from "@/lib/auth/client";
 import { MIN_PASSWORD_LENGTH, PASSWORD_TOO_SHORT_MESSAGE } from "@/lib/auth/password-rules";
+import { safeNextPath } from "@/lib/auth/safe-redirect";
 import { ACCEPT_REQUIRED_MESSAGE, UNDER_AGE_MESSAGE } from "@/lib/consent/notices";
 
 const signUpSchema = z.object({
@@ -30,7 +32,9 @@ const signUpSchema = z.object({
 /** Sent with the sign-up and again with the code (src/lib/auth/index.ts). */
 const ANSWERS = { isAdult: true, acceptTerms: true } as const;
 
-export default function SignUpPage() {
+function SignUpForm() {
+  // Someone invited to a college or company comes from its invitation and goes back to it.
+  const next = safeNextPath(useSearchParams().get("next"));
   const [loading, setLoading] = useState(false);
   const [underAge, setUnderAge] = useState(false);
   const [created, setCreated] = useState<{ email: string; password: string } | null>(null);
@@ -62,7 +66,7 @@ export default function SignUpPage() {
     setCreated(parsed.data);
   }
 
-  if (created) return <EmailCodeForm {...created} answers={ANSWERS} next="/learn" />;
+  if (created) return <EmailCodeForm {...created} answers={ANSWERS} next={next} />;
 
   return (
     <Card className="rounded-3xl border border-border ring-0 [--card-spacing:--spacing(6)]">
@@ -112,11 +116,22 @@ export default function SignUpPage() {
         </form>
         <p className="text-center text-sm text-muted-foreground">
           Already have an account?{" "}
-          <Link href="/sign-in" className="font-semibold text-primary hover:underline">
+          <Link
+            href={`/sign-in?next=${encodeURIComponent(next)}`}
+            className="font-semibold text-primary hover:underline"
+          >
             Sign in
           </Link>
         </p>
       </CardContent>
     </Card>
+  );
+}
+
+export default function SignUpPage() {
+  return (
+    <Suspense>
+      <SignUpForm />
+    </Suspense>
   );
 }

@@ -206,10 +206,10 @@ async function createCouponRow(input: {
   if (input.discountType === "FIXED_AMOUNT" && !input.amountOffRupees) {
     throw new ActionError("Set an amount off.");
   }
-  const existing = await db.coupon.findFirst({
-    where: { code: { equals: input.code, mode: "insensitive" } },
-  });
-  if (existing) throw new ActionError("That code is taken.");
+  // Not Prisma's insensitive `equals`, which is an ILIKE: `_` in a code would match other codes.
+  const existing = await db.$queryRaw<unknown[]>`
+    SELECT 1 FROM "coupons" WHERE lower("code") = lower(${input.code})`;
+  if (existing.length > 0) throw new ActionError("That code is taken.");
 
   await db.$transaction(async (tx) => {
     const coupon = await tx.coupon.create({

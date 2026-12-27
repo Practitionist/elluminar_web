@@ -7,6 +7,7 @@ import { createOrgInvitation } from "@/lib/auth/organizations";
 import { requireUser } from "@/lib/auth/session";
 import { recordAdultAcceptance } from "@/lib/consent";
 import { PRIVACY_NOTICE, TERMS_NOTICE } from "@/lib/consent/notices";
+import { ORGANIZATION_NOTICE_KEY } from "@/lib/consent/organization-notice";
 import { db } from "@/lib/db";
 import { sendEmail } from "@/lib/email";
 
@@ -123,11 +124,14 @@ describe("an account without a record", () => {
     expect(await records(user.id)).toHaveLength(2);
 
     actAs(row);
-    expect((await acceptInvitation({ token: invited.token }))?.data?.destination).toBe(
-      "/learn/org",
-    );
+    const accepted = await acceptInvitation({
+      token: invited.token,
+      notice: ORGANIZATION_NOTICE_KEY,
+    });
+    expect(accepted?.data?.destination).toBe("/learn/org");
     expect(await recordAdultAcceptance(user.id)).toBe(false);
-    expect(await records(user.id)).toHaveLength(2);
+    // The third is what the organisation can see.
+    expect(await records(user.id)).toHaveLength(3);
   });
 
   it("records nothing for a no", async () => {
