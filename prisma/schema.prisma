@@ -186,6 +186,7 @@ model User {
   discussionThreads  DiscussionThread[]
   discussionPosts    DiscussionPost[]
   contentDecisions   ContentDecision[]
+  orgDecisions       OrganizationDecision[]
   contentChanges     ContentChange[]        @relation("ContentChangedBy")
   contentChangesSeen ContentChange[]        @relation("ContentChangeSeenBy")
   chatMemberships    ChatMember[]
@@ -363,6 +364,7 @@ model Organization {
   auditLogs            AuditLog[]
   consentRecords       ConsentRecord[]
   contentDecisions     ContentDecision[]
+  decisions            OrganizationDecision[]
   contentChanges       ContentChange[]
 
   @@unique([isPlatform], map: "organizations_one_platform_key", where: raw("is_platform"))
@@ -2163,7 +2165,10 @@ model Refund {
   amountMinor       BigInt       @map("amount_minor")
   currency          String       @default("INR")
   reason            RefundReason
+  /// What was written with the request. Never what staff answered.
   note              String?      @db.Text
+  /// Why it was refused, in words for the buyer, who reads it on the orders page.
+  refusalReason     String?      @map("refusal_reason") @db.Text
   status            RefundStatus @default(REQUESTED)
   requestedById     String?      @map("requested_by_id") @db.Uuid
   requestedBy       User?        @relation("RefundRequestedBy", fields: [requestedById], references: [id], onDelete: Restrict)
@@ -4067,6 +4072,37 @@ model ContentDecision {
 enum ContentDecisionKind {
   SENT_BACK
   TAKEN_DOWN
+}
+
+/// What staff decided about an organization's application or its side, for its owners. The newest one counts.
+model OrganizationDecision {
+  id             String                   @id @default(uuid(7)) @db.Uuid
+  organizationId String                   @map("organization_id") @db.Uuid
+  organization   Organization             @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  side           OrganizationSide
+  kind           OrganizationDecisionKind
+  /// In words for the owners, who read it. Every decision but an approval has one (SQL CHECK).
+  reason         String?                  @db.Text
+  decidedById    String                   @map("decided_by_id") @db.Uuid
+  decidedBy      User                     @relation(fields: [decidedById], references: [id], onDelete: Restrict)
+  createdAt      DateTime                 @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([organizationId, createdAt])
+  @@index([decidedById])
+  @@map("organization_decisions")
+}
+
+enum OrganizationSide {
+  SELL
+  BUY
+}
+
+enum OrganizationDecisionKind {
+  APPROVED
+  /// It had applied and was not approved.
+  REFUSED
+  /// It was open before.
+  SWITCHED_OFF
 }
 
 /// What went online without an approval, for staff to look at: one open row per course, project or organization until staff

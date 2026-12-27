@@ -289,7 +289,10 @@ async function clearRecords(tx: Tx, user: { id: string }, addresses: string[], n
   await tx.notification.deleteMany({ where: { userId } });
   await forgetChoices(tx, userId);
   await forgetBrowsers(tx, userId);
-  await tx.refund.updateMany({ where: { requestedById: userId, note: { not: null } }, data: { note: null } });
+  await tx.refund.updateMany({
+    where: { requestedById: userId, OR: [{ note: { not: null } }, { refusalReason: { not: null } }] },
+    data: { note: null, refusalReason: null },
+  });
   await tx.complaint.updateMany({
     where: { OR: [{ userId }, { email: { in: addresses } }] },
     data: { name: GONE.name, email: erasedAddress(userId) },

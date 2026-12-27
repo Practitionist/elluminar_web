@@ -236,9 +236,9 @@ export const PERSONAL_DATA = {
   },
   Refund: {
     rows: "EMPTIED",
-    why: `${LAW} What the person wrote with the request goes.`,
+    why: `${LAW} What the person wrote with the request goes, and what we answered.`,
     people: ["decidedById", "requestedById"],
-    emptied: ["note"],
+    emptied: ["note", "refusalReason"],
     other: ["currency", "providerRefundRef", "failureReason"],
     copy: "orders",
   },
@@ -458,6 +458,7 @@ export const PERSONAL_DATA = {
     copy: "notices",
   },
   ContentDecision: { rows: "STAYS", why: STAFF_WORK, people: ["decidedById"], mayHold: ["reason"], notCopied: STAFF_WORK },
+  OrganizationDecision: { rows: "STAYS", why: STAFF_WORK, people: ["decidedById"], mayHold: ["reason"], notCopied: STAFF_WORK },
   ContentChange: { rows: "STAYS", why: STAFF_WORK, people: ["lastChangedById", "seenById"], notCopied: STAFF_WORK },
   Complaint: {
     rows: "EMPTIED",
