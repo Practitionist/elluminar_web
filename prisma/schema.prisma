@@ -3403,8 +3403,8 @@ model ChatAccount {
 
 /// Someone waits for a course, a full cohort or a project that can't be got yet, and hears of it once by email. An account, or
 /// an address that somebody typed, which gets nothing but one question whether it wants this until it says yes. Personal data:
-/// the daily job deletes an entry after its message, an unconfirmed one after 3 days and any after 12 months. Written by
-/// src/lib/interests.
+/// the daily job deletes an entry after its message, an unconfirmed one after 3 days and any after 12 months, but never while
+/// its email counts towards a limit of the last 24 hours. Written by src/lib/interests.
 model ProductInterest {
   id          String    @id @default(uuid(7)) @db.Uuid
   productId   String    @map("product_id") @db.Uuid
@@ -3417,12 +3417,14 @@ model ProductInterest {
   user        User?     @relation(fields: [userId], references: [id], onDelete: Cascade)
   /// Lower case (SQL CHECK).
   email       String?
-  /// An account's entry is confirmed from the start (SQL CHECK). Also the place in the line for a seat.
+  /// Who waits: the account's id (SQL CHECK), or one random key for all entries of an address. The links in the emails name it
+  /// and not an entry, so each of them reaches everything this person waits for, for as long as anything is left.
+  waiterKey   String    @map("waiter_key") @db.Uuid
+  /// An account's entry is confirmed from the start (SQL CHECK).
   confirmedAt DateTime? @map("confirmed_at") @db.Timestamptz(3)
-  /// When the question went to the address. It counts towards one a day, so the row outlives a "no".
-  mailedAt    DateTime? @map("mailed_at") @db.Timestamptz(3)
-  /// The owner of the address said no, or takes it back.
+  /// The person said no, or took it back. The row stays a while, so that the address is left alone.
   stoppedAt   DateTime? @map("stopped_at") @db.Timestamptz(3)
+  /// When they asked: the place in the line for a seat.
   createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
 
   outboxEmails OutboxEmail[]
@@ -3432,7 +3434,7 @@ model ProductInterest {
   @@unique([email, productId, cohortId], map: "product_interests_one_per_email_key", where: raw("email IS NOT NULL"))
   @@index([productId, confirmedAt])
   @@index([cohortId])
-  @@index([mailedAt])
+  @@index([waiterKey])
   @@index([createdAt])
   @@map("product_interests")
 }
@@ -3740,7 +3742,8 @@ model OutboxEmail {
 
   @@unique([kind, aboutId, aboutAt, userId])
   @@unique([kind, aboutAt, invitationId])
-  @@unique([kind, aboutAt, interestId])
+  /// One message per entry and one question per address a day, whichever of its entries the question names.
+  @@unique([kind, aboutId, aboutAt], map: "outbox_emails_one_per_interest_key", where: raw("interest_id IS NOT NULL"))
   @@index([status, nextAttemptAt])
   @@index([lastAttemptAt])
   @@index([userId])

@@ -394,7 +394,7 @@ Unique and partial-unique indexes on plain columns are declared in `prisma/schem
 | A lesson belongs to a section of its own course, in its own organization | Composite foreign keys (schema) |
 | An outbox email is unique per kind, subject, time and recipient, and is only tried within 24 hours | Uniques on `outbox_emails` (schema), `outbox_emails_useful_within_a_day` (SQL) |
 | An outbox email goes to an account, to an invitation's address or to somebody who waits for an item, and only to one of them | `outbox_emails_exactly_one_recipient` (SQL) |
-| One entry per account or address and item that somebody waits for, with "no cohort" counted as a value; an address is lower case, and only an address is asked to confirm | `product_interests_one_per_user_key`, `product_interests_one_per_email_key` (schema, recreated `NULLS NOT DISTINCT` in SQL), `product_interests_*` CHECKs (SQL) |
+| One entry per account or address and item that somebody waits for, with "no cohort" counted as a value; an address is lower case, only an address is asked to confirm, and one question or message is stored per address or entry and day | `product_interests_one_per_user_key`, `product_interests_one_per_email_key` (schema, recreated `NULLS NOT DISTINCT` in SQL), `outbox_emails_one_per_interest_key` (schema), `product_interests_*` CHECKs (SQL) |
 | The Supabase Data API can read and write nothing | Row-level security on every table with no policies; `REVOKE` from `anon`, `authenticated` and `service_role`, including default privileges; function execution revoked from `PUBLIC`; every function pins `search_path` (SQL) |
 
 ## Dropped in the rewrite

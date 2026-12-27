@@ -39,6 +39,7 @@ export function ReviewForm({
           ? "Saved. Our staff read it before it goes online."
           : "Saved. Everyone can read it now.",
       );
+      if (data?.nameStaysAway) toast.info("Your name stays away, as you chose in another window. Tick the box again to show it.");
       router.refresh();
     },
     onError: ({ error }) =>
@@ -60,6 +61,7 @@ export function ReviewForm({
           stars,
           body,
           showName: form.get("showName") === "on",
+          nameWasShown: review?.showName ?? false,
           saysPassed: form.get("saysPassed") === "on",
         });
       }}
@@ -109,6 +111,8 @@ export function ReviewForm({
         <input
           type="checkbox"
           name="showName"
+          // Follows what is stored after each save.
+          key={String(review?.showName)}
           defaultChecked={review?.showName ?? false}
           className="mt-0.5 size-4 shrink-0 accent-primary"
         />

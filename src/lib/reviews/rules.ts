@@ -65,6 +65,8 @@ export const saveReviewSchema = z.object({
   stars: z.number().int().min(1, "Choose 1 to 5 stars.").max(5),
   body: plainText(REVIEW_MIN, REVIEW_MAX, `Write at least ${REVIEW_MIN} characters.`),
   showName: z.boolean(),
+  /** Whether the name was shown when the form was opened: a tick that only came along is no new yes. */
+  nameWasShown: z.boolean(),
   saysPassed: z.boolean(),
 });
 export const answerSchema = plainText(2, ANSWER_MAX, "Write your answer.");
