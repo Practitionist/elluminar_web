@@ -16,10 +16,8 @@ import {
 } from "@/components/ui/dialog";
 import { HIDING_REASONS, hidingReason } from "@/lib/portfolio/rules";
 
-/** The page as staff have it on theirs. One that changed since is not touched. */
-type About = { portfolioId: string; seen: string };
-
-export function AllowPortfolioButton({ portfolioId, seen }: About) {
+/** `seen`: the page as staff have it on theirs. One that changed since is not allowed. */
+export function AllowPortfolioButton({ portfolioId, seen }: { portfolioId: string; seen: string }) {
   const router = useRouter();
   const allow = useAction(allowPortfolio, {
     onSuccess: () => {
@@ -35,7 +33,7 @@ export function AllowPortfolioButton({ portfolioId, seen }: About) {
   );
 }
 
-export function HidePortfolioDialog({ portfolioId, seen }: About) {
+export function HidePortfolioDialog({ portfolioId }: { portfolioId: string }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const hide = useAction(hidePortfolio, {
@@ -70,7 +68,7 @@ export function HidePortfolioDialog({ portfolioId, seen }: About) {
               variant="outline"
               className="h-auto w-full whitespace-normal py-2"
               disabled={hide.isPending}
-              onClick={() => hide.execute({ portfolioId, seen: new Date(seen), reason })}
+              onClick={() => hide.execute({ portfolioId, reason })}
             >
               {hidingReason(reason)}
             </Button>

@@ -100,9 +100,10 @@ export const savePortfolioSchema = z.object({
 export const HIDING_REASONS = ["INSULT", "PERSONAL_DATA", "ADVERTISING", "UNLAWFUL"] as const satisfies readonly ReviewRemovalReason[];
 export const hidingReason = (reason: ReviewRemovalReason) => REVIEW_REMOVAL_REASONS[reason];
 
-/** What staff decide about: the page as it was on theirs. */
-export const seenPortfolioSchema = z.object({ portfolioId: z.uuid(), seen: z.coerce.date() });
-export const hidePortfolioSchema = seenPortfolioSchema.extend({ reason: z.enum(HIDING_REASONS) });
+/** Staff allow the page as it was on theirs. */
+export const allowPortfolioSchema = z.object({ portfolioId: z.uuid(), seen: z.coerce.date() });
+/** Hiding does not ask what they saw: a page that keeps changing must be stopped too, and hiding can be undone. */
+export const hidePortfolioSchema = z.object({ portfolioId: z.uuid(), reason: z.enum(HIDING_REASONS) });
 
 export const sharePortfolioSchema = z.object({
   visibility: z.enum(["PUBLIC", "UNLISTED", "PRIVATE"]),

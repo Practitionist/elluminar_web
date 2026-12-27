@@ -26,6 +26,8 @@ export const RIGHTS = {
   "content.edit": { side: "sell", roles: TEACHERS, approval: false },
   /** Cancel a cohort: its students are told and every buyer's money is asked back. */
   "cohorts.cancel": { side: "sell", roles: MANAGERS, approval: false },
+  /** Put a file into the bucket that anyone can read, where it is online before anything of ours has seen it. */
+  "pictures.upload": { side: "sell", roles: TEACHERS, approval: true },
   "prices.set": { side: "sell", roles: TEACHERS, approval: false },
   /** Choose who is named as a course's instructor or a project's author. */
   "names.choose": { side: "sell", roles: MANAGERS, approval: false },

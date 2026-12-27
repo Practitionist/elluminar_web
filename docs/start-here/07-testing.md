@@ -184,9 +184,11 @@ session or a user to the local database; nothing else is written by hand.
 - **The end of a cohort** (`cohort-end.test.ts`): no seat is sold after the last day to join or the start, also when that comes
   while a checkout runs; a move and a cancelling tell everybody once; each buyer's money is asked for once, however often it
   runs; a payment that arrives after the cancelling goes back.
+- **Blocking an account** (`block-account.test.ts`): the reason, the sessions, the chats, the email and the audit row; only an
+  admin, never about themselves or the team; what still runs is listed and left alone.
 - **Uploaded video** (`video.test.ts`, `class-recordings.test.ts`): a lesson gets a video only once the host says it is
   ready, and staff see each change; forged, repeated and unknown events; the studio's limit under two uploads at once; who can watch; what is
-  deleted and what stays; recordings: the question before joining, only the cohort, hidden after a withdrawal, deleted
+  deleted and what stays; recordings: the question before joining, only the cohort, hidden after a withdrawal, no check by somebody who did not see the newest no, deleted
   in time. The host is a stand-in (`tests/integration/support/fake-video-host.ts`); the real adapter is held to the answers in
   the host's documentation by `tests/unit/cloudflare-stream.test.ts`. No account has been tried yet.
 - **Plain invoices** (`plain-invoices.test.ts`): while the supplier is not registered for GST, an order, a

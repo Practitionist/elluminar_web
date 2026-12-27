@@ -13,6 +13,7 @@ import {
   UNUSED_SESSION_ENDPOINTS,
 } from "@/lib/auth/account";
 import { platformRoles } from "@/lib/auth/admin-access";
+import { isBlocked, withoutClosedAccounts } from "@/lib/auth/closed-account";
 import {
   carriesAccountPassword,
   EMAIL_CODE,
@@ -48,7 +49,7 @@ const FALLBACK_NAME = "Member";
 /**
  * Every endpoint of the admin plugin. Nothing in the app calls them, and a role change, a new
  * password or an impersonation made there would leave no audit row, so they answer 404. The plugin
- * stays for `User.role` and for refusing banned users at sign-in. A staff screen that needs one of
+ * stays for `User.role` and for refusing blocked people at sign-in. A staff screen that needs one of
  * these goes through our own action, which writes the audit row. A unit test fails when an upgrade
  * adds an endpoint that is not listed.
  */
@@ -145,7 +146,7 @@ export const auth = betterAuth({
     ...UNUSED_TWO_FACTOR_ENDPOINTS,
     ...UNUSED_SESSION_ENDPOINTS,
   ],
-  database: prismaAdapter(db, { provider: "postgresql" }),
+  database: withoutClosedAccounts(prismaAdapter(db, { provider: "postgresql" })),
 
   // Ids are uuid columns. Better Auth sends none, so the Prisma client fills them
   // from `@default(uuid(7))` in the schema; the database itself has no default.
@@ -159,6 +160,8 @@ export const auth = betterAuth({
       onboardedAt: { type: "date", required: false, input: false },
       // Read by the guards (src/lib/auth/session.ts); written only by src/lib/consent.
       adultConfirmedAt: { type: "date", required: false, input: false },
+      // Read by `withoutClosedAccounts` only.
+      erasedAt: { type: "date", required: false, input: false, returned: false },
     },
   },
 
@@ -170,8 +173,8 @@ export const auth = betterAuth({
     revokeSessionsOnPasswordReset: true,
     onPasswordReset: ({ user }) => recordPasswordReset(user),
     sendResetPassword: async ({ user, url }) => {
-      // A banned person gets nothing. An erased one has no address left.
-      if ((user as { banned?: boolean | null }).banned) return;
+      // A blocked person gets nothing. An erased one has no address left.
+      if (isBlocked(user as Parameters<typeof isBlocked>[0])) return;
       await sendEmail({
         kind: "sign-in",
         to: user.email,
@@ -202,7 +205,7 @@ export const auth = betterAuth({
 
   // Sessions and verification tokens live in Postgres only. There is no `secondaryStorage`:
   // better-auth would read sessions from it first, and a copy held there or in a cookie
-  // cache keeps working after a ban, a role change or a revoked session. The price is two
+  // cache keeps working after a block, a role change or a revoked session. The price is two
   // indexed lookups (session, then user) per session read.
   session: { cookieCache: { enabled: false } },
 
@@ -315,6 +318,9 @@ export const auth = betterAuth({
       adminRoles: ["ADMIN"],
       // Role names are the PlatformRole enum values, so the permission table must be too.
       roles: platformRoles,
+      // DRAFT, waiting for the owner. Shown at sign-in, to whoever has the right password.
+      bannedUserMessage:
+        "This account is blocked. The email we sent to its address says why. If you don't agree, write to us on the complaints page.",
     }),
     twoFactor({
       issuer: "elluminar",

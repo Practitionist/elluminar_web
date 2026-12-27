@@ -89,7 +89,17 @@ data. At launch, repeat these steps for a separate production project.
    `NODE_ENV=production` forces reference data whatever `SEED_SCOPE` says. The rules are in
    `prisma/seeds/guard.ts`.
 7. Create Storage buckets: `public-assets` (public), `uploads`, `submissions`, `certificates`
-   (private).
+   (private). Then give them their limits, in the SQL editor or in the settings of each bucket. An upload address of the
+   storage API says nothing about type and size, so for a file that is never saved these are the only limits:
+
+   ```sql
+   update storage.buckets set file_size_limit = 2097152, allowed_mime_types = array['image/jpeg', 'image/png']
+     where id = 'public-assets';
+   update storage.buckets set file_size_limit = 26214400 where id in ('uploads', 'submissions');
+   select id, public, file_size_limit, allowed_mime_types from storage.buckets;
+   ```
+
+   The last line has to show four buckets, of which only `public-assets` is public.
 
 ## 2. Razorpay
 
@@ -375,6 +385,16 @@ other way in, on purpose.
 
 3. They sign in and set two-factor up again at once. Until they do, the password or the Google account
    alone is enough to set it up, so stay with them until it is done.
+
+### Block an account
+
+`/admin/accounts`: find the account by its email address or id, read what still runs in it, choose the reason, and block it.
+The person is signed out everywhere, leaves all chats and gets an email with the reason. Nothing ends or is refunded by
+itself, so go through the list on the page afterwards. The same page opens the account again.
+
+A page or a file that was opened before can stay open until its own address ends: a video six hours at most, a file ten
+minutes. An account of our own team can't be blocked there: first take the role away with SQL (`update users set role = 'USER' where
+email = '<them>'`), then block it.
 
 ## 11. Verification
 

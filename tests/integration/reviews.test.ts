@@ -467,6 +467,31 @@ describe("staff", () => {
     expect(await db.auditLog.count({ where: { entityType: "ProductReview" } })).toBe(2);
   });
 
+  it("read what comes after a review they took down, also when its writer deleted it, until they publish one", async () => {
+    const { course, student } = await studio();
+    const user = await student();
+    const staff = await createUser({ role: "admin" });
+    const waiting = async () => (await loadStaffReviews()).held.length;
+    await save(user, course.id);
+    actAs(staff);
+    await takeDownReview({ ...(await seenOf(user, course.id)), reason: "PERSONAL_DATA" });
+
+    expect((await save(user, course.id, { body: `${GOOD}!` }))?.data?.status).toBe("HELD");
+    expect(await waiting()).toBe(1);
+    expect(await errorOf(runAs(user, () => deleteReview({ productId: course.id })))).toBeUndefined();
+    expect((await save(user, course.id))?.data?.status).toBe("HELD");
+    // Another text of one that waits, and the stars alone, wait as well.
+    expect((await save(user, course.id, { body: `${GOOD} Really.`, stars: 5 }))?.data?.status).toBe("HELD");
+    expect((await loadProductReviews(course)).reviews).toEqual([]);
+
+    actAs(staff);
+    expect(await errorOf(publishReview(await seenOf(user, course.id)))).toBeUndefined();
+    expect((await save(user, course.id, { body: `${GOOD} It still holds.` }))?.data?.status).toBe("PUBLISHED");
+    await runAs(user, () => deleteReview({ productId: course.id }));
+    expect((await save(user, course.id))?.data?.status).toBe("PUBLISHED");
+    expect(await waiting()).toBe(0);
+  });
+
   it("leave a reported review alone, and publish one that waited", async () => {
     const { course, student } = await studio();
     const [user, rude, reader] = [await student(), await student(), await createUser()];
