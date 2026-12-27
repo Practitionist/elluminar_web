@@ -202,6 +202,9 @@ session or a user to the local database; nothing else is written by hand.
   refuses a wrong sum, an entry in two payouts and a changed line.
 - **One order per click** (`one-order.test.ts`): the same key, two tabs, and a first call to Razorpay that failed; a sold
   line that refuses a change; an old sale keeps its refund rule.
+- **Nothing sold twice** (`late-capture.test.ts`): a payment that arrives after a second paid order for the same course, seat or
+  project gives nothing and is returned once, also when two arrive at the same moment; any other late payment is honoured;
+  a project can be bought again once its run is over.
 - **Project steps and reviews** (`project-steps.test.ts`): parallel hand-ins, a new mentor and extra reviews
   never spend more than a run has, and one is always left for the final marking; a self-check opens no review
   and pays no fee; a failed marking needs staff and new work before it is marked again; an approved version

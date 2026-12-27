@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  hasSaleInDoubt,
   nextPayout,
   payoutPosition,
   SELLER_PAYOUT_WAIT_DAYS,
@@ -14,6 +15,7 @@ const entry = (amountMinor: bigint, over: Partial<UnpaidEntry> = {}): UnpaidEntr
   amountMinor,
   waiting: false,
   payoutId: null,
+  saleId: `s${id}`,
   ...over,
 });
 const waiting = { waiting: true };
@@ -56,6 +58,20 @@ describe("what can be paid out", () => {
       eligibleMinor: 30n,
       waitingMinor: 0n,
     });
+  });
+});
+
+describe("the warning on a prepared payout", () => {
+  const listed = entry(100n, { payoutId: "p", saleId: "sale" });
+  const back = { saleId: "sale" };
+
+  it("stays while a listed sale is on hold or its return is in no paid payout", () => {
+    expect(hasSaleInDoubt([listed, entry(50n, waiting), entry(-20n)], "p")).toBe(false);
+    expect(hasSaleInDoubt([{ ...listed, waiting: true }], "p")).toBe(true);
+    expect(hasSaleInDoubt([listed, entry(-100n, back)], "p")).toBe(true);
+    expect(hasSaleInDoubt([listed, entry(-50n, back)], "p")).toBe(true);
+    // Both are lines of this payout, so it pays for nothing that came back.
+    expect(hasSaleInDoubt([listed, entry(-100n, { ...back, payoutId: "p" })], "p")).toBe(false);
   });
 });
 

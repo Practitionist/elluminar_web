@@ -379,7 +379,8 @@ Nobody types an amount. A payout lists the ledger entries it pays (`PayoutItem`)
 
 A refund or a lost dispute between preparing and paying changes nothing in the prepared payout and is a minus line of the
 next one. If a sale in a prepared payout goes on hold, the admin page says so: staff cancel it if the money has not left
-yet, and record it if it has. A sale that was paid out and is disputed later holds back nothing else; a loss is taken from the
+yet, and record it if it has. The warning stays after the refund or the loss, until the entry that took the sale back is in a
+paid payout. A sale that was paid out and is disputed later holds back nothing else; a loss is taken from the
 next payout, so the balance can go below zero.
 
 The studio's earnings page and the mentor's page show each payout with its lines. A payout from before December 2026 has none;
@@ -429,8 +430,9 @@ row:
 1. Load Payment and Order. The paid amount must equal `Payment.amountMinor` and
    `Order.totalMinor`, same currency. A mismatch writes nothing and alerts
    (`PaymentMismatchError`).
-2. Lock the order. If it had expired and its buyer has since used the coupon as often as they may, hold
-   the payment for a refund instead (below) and stop.
+2. Lock the buyer, then the order. If the buyer already has something in it, if something was taken off sale, or if it had
+   expired and its buyer has since used the coupon as often as they may, hold the payment for a refund instead (below)
+   and stop.
 3. `UPDATE Order SET status = 'PAID' WHERE id = ? AND status IN ('PENDING_PAYMENT', 'FAILED',
    'EXPIRED')`. FAILED and EXPIRED are allowed because Razorpay can still capture on an order we
    gave up on, and the customer has paid.
@@ -651,6 +653,12 @@ The same happens to a payment for an order in which staff took something off sal
 whole order is returned, also what was still for sale in it. An order that was already
 fulfilled before the take-down keeps what it bought. A payment that the buyer made before the take-down, but that the
 provider reports to us only after it, is held for a refund too: we cannot tell the two moments apart.
+
+And to a payment for something that the buyer already has. A UPI payment can arrive late, after its buyer changed the cart
+and paid a second order for the same course. `owningOrderId` (`src/lib/commerce/ownership.ts`) is the one rule, read under
+the buyer's lock by the checkout, which refuses, and by fulfilment, which returns the whole order. A course or seat is had
+while a purchase of it is open, a project while a bought run of it is not over. So a new run after a pass, a fail or a refund
+is sold as usual, and what a licence, a programme or a membership gives stops nothing. Every other late payment is honoured.
 
 **Payouts, credit pools and licences.** Only an EARNINGS_PAYABLE account of an organisation or mentor is paid out ("What a
 seller can be paid", above). The bank reference is required and unique per account, so one transfer cannot be recorded twice.

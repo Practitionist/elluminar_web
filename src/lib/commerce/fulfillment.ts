@@ -7,6 +7,7 @@ import { issueInvoice } from "@/lib/commerce/invoices";
 import { postLedgerTransaction } from "@/lib/commerce/ledger";
 import { ledgerKeys, saleRecipe } from "@/lib/commerce/ledger-recipes";
 import { BRAND } from "@/lib/brand";
+import { owningOrderId } from "@/lib/commerce/ownership";
 import { refundTermsFor } from "@/lib/commerce/refund-terms";
 import {
   couponCapReached,
@@ -56,8 +57,8 @@ export type FulfillmentOutcome =
   /** Money arrived that cannot be applied to the order. Nothing was granted. */
   | { outcome: "orphan"; orderId: string }
   /**
-   * A late payment that would have used a coupon again, or one for something taken off sale meanwhile. Nothing was
-   * granted; staff have the refund to approve.
+   * A payment for something the buyer already has or that was taken off sale meanwhile, or a late one that would have used
+   * a coupon again. Nothing was granted; staff have the refund to approve.
    */
   | { outcome: "held-for-refund"; orderId: string; heldNow: boolean };
 
@@ -289,8 +290,9 @@ async function claimPaidOrder(
     });
   }
 
-  // The order's lock comes first (the lock order is in this directory's AGENTS.md), so a capture that
-  // is held for a refund is held once, whichever of the webhook and the browser arrives first.
+  // The buyer's lock comes first, as in the checkout (the lock order is in this directory's AGENTS.md): of two orders
+  // paid at once, the second sees what the first gave. Then the order's, so a capture that is held for a refund is held once, whichever of the webhook and the browser arrives first.
+  await lockBuyer(tx, order.userId);
   await tx.$queryRaw`SELECT "id" FROM "orders" WHERE "id" = ${order.id}::uuid FOR UPDATE`;
   const held = await holdForRefund(tx, order.id, payment.id, input);
   if (held) return { settled: { outcome: "held-for-refund", orderId: order.id, heldNow: held === "now" } };
@@ -537,8 +539,10 @@ async function fulfillTx(
 }
 
 /**
- * Holds a capture for staff to refund instead of fulfilling it, in two cases. Every other late payment is honoured.
+ * Holds a capture for staff to refund instead of fulfilling it, in three cases. Every other late payment is honoured.
  *
+ * - The buyer already has something in it, so the checkout would refuse it now (`owningOrderId`): they paid another
+ *   order while this payment was on its way. The whole order is returned, also what they did not have yet.
  * - Staff took something in the order off sale while it was being paid: the provider's order cannot be cancelled, so
  *   the money can still arrive. The whole order is returned, also what was still for sale in it.
  * - The order's hold had expired and its buyer has since used the coupon as often as they may. Without this, someone
@@ -547,7 +551,7 @@ async function fulfillTx(
  * Returns null, or whether this call held the payment ("now") or an earlier one did.
  *
  * The request is a refund of the whole payment that names no order item: there was no sale to reverse,
- * so approving it returns the money and touches nothing else. The caller holds the order's lock.
+ * so approving it returns the money and touches nothing else. The caller holds the buyer's and the order's lock.
  */
 async function holdForRefund(
   tx: Prisma.TransactionClient,
@@ -560,12 +564,19 @@ async function holdForRefund(
 
   const order = await tx.order.findUniqueOrThrow({
     where: { id: orderId },
-    select: { orderNo: true, userId: true, status: true, expiresAt: true, couponId: true },
+    select: { orderNo: true, userId: true, status: true, expiresAt: true, couponId: true, items: true },
   });
   // An order that is paid already is none of this function's business.
   if (!PAYABLE_ORDER_STATUSES.some((status) => status === order.status)) return null;
   const offSale = (await tx.orderItem.count({ where: { orderId, ...offSaleItemWhere } })) > 0;
-  if (!offSale) {
+  let owned: string | null = null;
+  for (const item of offSale ? [] : order.items) {
+    if (await owningOrderId(tx, order.userId, item)) {
+      owned = item.title;
+      break;
+    }
+  }
+  if (!offSale && owned === null) {
     const expired =
       order.status === "EXPIRED" ||
       (order.status === "PENDING_PAYMENT" && order.expiresAt !== null && order.expiresAt <= new Date());
@@ -574,6 +585,25 @@ async function holdForRefund(
     if (couponCapReached(usage) !== "user") return null;
   }
 
+  const reason = offSale
+    ? {
+        note: "Paid after something in this order was taken off sale. Nothing was given for it.",
+        body: `Something in order #${order.orderNo} was taken off sale before your payment arrived. We're refunding it in full.`,
+        change: { field: "why", after: "off-sale" },
+      }
+    : owned !== null
+      ? {
+          note: "Paid when the buyer already had something in this order from another one. Nothing was given for it.",
+          body: `When your payment for order #${order.orderNo} arrived, you already had “${owned}” from another order. So you don't pay twice, we gave nothing for order #${order.orderNo} and are refunding it in full.${
+            order.items.length > 1 ? " If you still want something else that was in it, you can buy that again." : ""
+          }`,
+          change: { field: "why", after: "already-bought" },
+        }
+      : {
+          note: "Paid after the checkout expired, when the buyer had already used its coupon as often as allowed. Nothing was given for it.",
+          body: `Your payment for order #${order.orderNo} arrived after the checkout had expired, and you had already used its coupon. We're refunding it in full.`,
+          change: { field: "couponId", after: order.couponId },
+        };
   await tx.payment.update({
     where: { id: paymentId },
     data: {
@@ -594,9 +624,7 @@ async function holdForRefund(
       amountMinor: input.paidAmountMinor,
       currency: input.currency,
       reason: "OTHER",
-      note: offSale
-        ? "Paid after something in this order was taken off sale. Nothing was given for it."
-        : "Paid after the checkout expired, when the buyer had already used its coupon as often as allowed. Nothing was given for it.",
+      note: reason.note,
     },
   });
   await tx.auditLog.create({
@@ -609,9 +637,7 @@ async function holdForRefund(
         create: [
           { field: "providerPaymentRef", after: input.providerPaymentRef },
           { field: "paidAmountMinor", after: input.paidAmountMinor.toString() },
-          offSale
-            ? { field: "why", after: "off-sale" }
-            : { field: "couponId", after: order.couponId },
+          reason.change,
         ],
       },
     },
@@ -621,9 +647,7 @@ async function holdForRefund(
     kind: "payment",
     category: "REFUND",
     title: "We're returning a payment",
-    body: offSale
-      ? `Something in order #${order.orderNo} was taken off sale before your payment arrived. We're refunding it in full.`
-      : `Your payment for order #${order.orderNo} arrived after the checkout had expired, and you had already used its coupon. We're refunding it in full.`,
+    body: reason.body,
     actionUrl: "/learn/orders",
   });
   return "now";

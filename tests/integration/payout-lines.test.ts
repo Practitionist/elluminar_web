@@ -96,8 +96,15 @@ describe("preparing a payout", () => {
     expect((await requestRefund({ orderItemId: returned.item.id }))?.serverError).toBeUndefined();
     const { id: refundId } = await db.refund.findFirstOrThrow();
     actAs(staff);
-    expect(textOf(await renderPage(AdminPayoutsPage()))).toContain("disputed or being refunded now");
+    const warned = async () =>
+      textOf(await renderPage(AdminPayoutsPage())).includes("is being refunded or was given back");
+    expect(await warned()).toBe(true);
     expect((await decideRefund({ refundId, decision: "APPROVED" }))?.serverError).toBeUndefined();
+    // Given back by now, and still in the payout. On this day its other sale waits for nothing.
+    await staffOn(inDays(46), staff);
+    expect(await warned()).toBe(true);
+    vi.useRealTimers();
+    actAs(staff);
 
     const paid = await recordPayoutPaid({ payoutId: first.id, reference: "utr-first" });
     expect(paid?.serverError).toBeUndefined();
@@ -116,6 +123,7 @@ describe("preparing a payout", () => {
     const second = await prepared(accountId);
     expect(second.amountMinor).toBe(earned);
     expect(amounts(second)).toEqual([-earned, earned, earned]);
+    expect(await warned()).toBe(false);
     vi.useRealTimers();
 
     actAs(owner);

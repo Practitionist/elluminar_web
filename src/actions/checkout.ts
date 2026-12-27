@@ -26,6 +26,7 @@ import {
   resolveItemPricing,
   type CartPricing,
 } from "@/lib/commerce/pricing";
+import { alreadyBought, owningOrderId } from "@/lib/commerce/ownership";
 import { REFUND_RULE_VERSION } from "@/lib/commerce/refund-rule";
 import {
   couponCapReached,
@@ -38,7 +39,6 @@ import {
   outdatedOpenOrders,
   releaseUnpaidOrder,
 } from "@/lib/commerce/reservations";
-import { liveGrantWhere } from "@/lib/learning/enrollment";
 import { minusBps, applyBps } from "@/lib/money";
 import { getPaymentProvider } from "@/lib/payments";
 import { ActionError, authActionClient, rateLimit } from "@/lib/safe-action";
@@ -130,15 +130,6 @@ export const createCheckout = authActionClient
     }
     const notReady = free ? null : await livePaymentProblem(mode);
     if (notReady) throw new ActionError(notReady);
-
-    // Buying what they already own would take money for nothing — refuse before taking it. A
-    // refunded purchase no longer opens the course, so it can be bought again. A free order asks this
-    // under the buyer's lock instead, below.
-    for (const line of free ? [] : pricing.lines) {
-      if (await owningOrderId(db, ctx.session.user.id, line)) {
-        throw new ActionError(`You already own ${line.title}. Remove it from your cart.`);
-      }
-    }
 
     const user = await db.user.findUniqueOrThrow({ where: { id: ctx.session.user.id } });
 
@@ -319,9 +310,7 @@ export const createCheckout = authActionClient
         for (const line of pricing.lines) {
           const owning = await owningOrderId(tx, user.id, line);
           if (owning && freeItem) return { doneOrderId: owning };
-          if (owning) {
-            throw new ActionError(`You already own ${line.title}. Remove it from your cart.`);
-          }
+          if (owning) throw new ActionError(alreadyBought(line));
         }
         const order = await placeOrder(tx);
         if (cartId) {
@@ -358,6 +347,11 @@ export const createCheckout = authActionClient
     const { order, payment } = await db.$transaction(async (tx) => {
       // The buyer's lock comes first, then orders, coupons and cohorts.
       await lockBuyer(tx, user.id);
+      // Buying what they already have would take money for nothing. Asked here, because an earlier order can be paid
+      // while this one is made.
+      for (const line of pricing.lines) {
+        if (await owningOrderId(tx, user.id, line)) throw new ActionError(alreadyBought(line));
+      }
       // Staff can have taken something off sale since the cart was priced.
       const onSale = await tx.product.count({
         where: { id: { in: pricing.lines.map((l) => l.productId) }, status: "PUBLISHED" },
@@ -433,28 +427,6 @@ async function completedFreeOrderId(
   });
   const order = cart?.convertedOrder;
   return order && sameCartLines(order.items, lines) ? order.id : null;
-}
-
-/** The order through which this person already holds a line's course or cohort seat, or null. */
-async function owningOrderId(
-  client: Pick<Prisma.TransactionClient, "enrollmentGrant">,
-  userId: string,
-  line: { productType: string; productId: string; cohortId: string | null },
-): Promise<string | null> {
-  if (line.productType !== "COURSE") return null;
-  const grant = await client.enrollmentGrant.findFirst({
-    where: {
-      source: "PURCHASE",
-      ...liveGrantWhere(),
-      enrollment: {
-        userId,
-        courseId: line.productId,
-        cohortId: line.cohortId,
-      },
-    },
-    select: { orderItem: { select: { orderId: true } } },
-  });
-  return grant?.orderItem?.orderId ?? null;
 }
 
 type LineKey = Parameters<typeof cartLineKey>[0] & { projectVersionId?: string | null };
@@ -539,7 +511,7 @@ export const confirmCheckout = authActionClient
     if (result.outcome === "unknown-order") throw new ActionError("Order not found.");
     if (result.outcome === "held-for-refund") {
       throw new ActionError(
-        "We couldn't complete this order: something in it was taken off sale, or the checkout had expired and you had used its coupon on another order. We're returning the money; you don't need to do anything.",
+        "We couldn't complete this order: you already had something in it, something was taken off sale, or the checkout had expired and you had used its coupon on another order. We're returning the money for the whole order; you don't need to do anything.",
       );
     }
     if (result.outcome === "orphan") {

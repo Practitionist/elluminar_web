@@ -9,6 +9,7 @@ import {
 } from "@/components/ui/table";
 import { requirePlatformAdmin } from "@/lib/auth/session";
 import {
+  hasSaleInDoubt,
   payoutPosition,
   SELLER_PAYOUT_WAIT_DAYS,
   unpaidEntries,
@@ -60,9 +61,6 @@ export default async function AdminPayoutsPage() {
     const account = earningsAccounts.find((a) => a.id === accountId);
     return account?.organization?.displayName ?? account?.mentorProfile?.user.name ?? "—";
   };
-  // Prepared, and its sale was disputed or asked back since.
-  const onHold = (payoutId: string, accountId: string) =>
-    entries.get(accountId)?.some((e) => e.payoutId === payoutId && e.waiting);
 
   return (
     <div className="space-y-8">
@@ -152,10 +150,11 @@ export default async function AdminPayoutsPage() {
                     {formatMoney(p.amountMinor, p.currency)}
                   </span>
                 </div>
-                {onHold(p.id, p.accountId) ? (
+                {hasSaleInDoubt(entries.get(p.accountId) ?? [], p.id) ? (
                   <p role="alert" className="text-sm font-semibold text-destructive">
-                    A sale in this payout is disputed or being refunded now. If you have not sent
-                    the money yet, cancel this payout and prepare it again.
+                    A sale in this payout is disputed, is being refunded or was given back. If you
+                    have not sent the money yet, cancel this payout and prepare it again. If you
+                    have, enter its reference: the next payout takes it back.
                   </p>
                 ) : null}
                 <PayoutLines payout={p} />
