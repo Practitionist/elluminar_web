@@ -2,7 +2,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const db = vi.hoisted(() => {
   const client = {
-    mediaAsset: { findUnique: vi.fn(), delete: vi.fn() },
+    mediaAsset: {
+      findUnique: vi.fn(),
+      delete: vi.fn(),
+      findMany: vi.fn(),
+      updateMany: vi.fn(),
+      deleteMany: vi.fn(),
+    },
     $transaction: vi.fn(),
   };
   // Interactive transactions run against the same mock client, so tx.* calls
@@ -28,7 +34,7 @@ vi.mock("@supabase/supabase-js", () => ({
 }));
 
 import { Prisma } from "@/generated/prisma/client";
-import { deleteMediaAssetIfUnreferenced } from "@/lib/storage";
+import { clearUnfinishedUploads, deleteMediaAssetIfUnreferenced } from "@/lib/storage";
 
 const noRefs = { lessonResources: 0, submissionFiles: 0 };
 
@@ -110,5 +116,46 @@ describe("deleteMediaAssetIfUnreferenced", () => {
 
     await expect(deleteMediaAssetIfUnreferenced("asset1")).resolves.toBe(true);
     expect(sentry.captureException).toHaveBeenCalled();
+  });
+});
+
+describe("clearUnfinishedUploads", () => {
+  const now = new Date("2027-01-10T00:00:00Z");
+  beforeEach(() => {
+    vi.clearAllMocks();
+    remove.mockResolvedValue({ error: null });
+    db.mediaAsset.deleteMany.mockResolvedValue({ count: 1 });
+  });
+
+  it("asks only for uploads that are a day old and never became ready", async () => {
+    db.mediaAsset.findMany.mockResolvedValueOnce([]);
+    expect(await clearUnfinishedUploads(now)).toEqual({ unfinishedUploadsCleared: 0 });
+    const { where } = db.mediaAsset.findMany.mock.calls[0]![0];
+    expect(where.status.in).not.toContain("READY");
+    expect(where.createdAt).toEqual({ lt: new Date("2027-01-09T00:00:00Z") });
+    expect(remove).not.toHaveBeenCalled();
+  });
+
+  it("removes only what it could claim, the stored file first", async () => {
+    db.mediaAsset.findMany
+      .mockResolvedValueOnce([{ id: "a" }, { id: "finished-meanwhile" }])
+      .mockResolvedValueOnce([{ id: "a", bucket: "uploads", path: "t/a.pdf" }]);
+    expect(await clearUnfinishedUploads(now)).toEqual({ unfinishedUploadsCleared: 1 });
+    expect(remove).toHaveBeenCalledWith(["t/a.pdf"]);
+    expect(db.mediaAsset.deleteMany).toHaveBeenCalledWith({
+      where: { id: { in: ["a"] }, status: "DELETED" },
+    });
+    expect(remove.mock.invocationCallOrder[0]!).toBeLessThan(
+      db.mediaAsset.deleteMany.mock.invocationCallOrder[0]!,
+    );
+  });
+
+  it("keeps the row when the stored file could not be removed", async () => {
+    db.mediaAsset.findMany
+      .mockResolvedValueOnce([{ id: "a" }])
+      .mockResolvedValueOnce([{ id: "a", bucket: "uploads", path: "t/a.pdf" }]);
+    remove.mockResolvedValueOnce({ error: { message: "down" } });
+    await expect(clearUnfinishedUploads(now)).rejects.toThrow("down");
+    expect(db.mediaAsset.deleteMany).not.toHaveBeenCalled();
   });
 });

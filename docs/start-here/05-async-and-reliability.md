@@ -2,7 +2,7 @@
 title: Async and reliability
 type: explanation
 status: partial
-last-reviewed: 2026-12-26
+last-reviewed: 2026-12-27
 ---
 
 # Async and reliability
@@ -87,7 +87,8 @@ One endpoint, wrapped in the Sentry cron monitor `daily-maintenance`, runs the s
 `src/lib/maintenance.ts`, cheapest first. The single statements abandon stale carts, expire
 pending orders, end the access of subscriptions that lapsed past their paid period, and delete the
 addresses behind audit rows older than 90 days and outbox email whose time passed 30 days ago, and
-complaints closed 2 years ago (spam: 90 days). Then it counts unrecovered webhook events and
+complaints closed 2 years ago (spam: 90 days). It removes uploads that never became usable within a day, first
+the stored file and then the row (`clearUnfinishedUploads` in `src/lib/storage.ts`); finished files stay. Then it counts unrecovered webhook events and
 licence renewals into the audit log and expires each licence past its end in its own transaction,
 together with the access and unfinished project runs it paid for. It reminds staff, daily, of each dispute
 whose reply is due within three days (`remindAboutDisputes`). It tells them once a day how many complaints

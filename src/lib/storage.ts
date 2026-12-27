@@ -4,6 +4,7 @@ import * as Sentry from "@sentry/nextjs";
 import { createClient } from "@supabase/supabase-js";
 
 import { env } from "@/env";
+import type { Prisma } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
 import {
   displayFilename,
@@ -200,6 +201,64 @@ export async function deleteMediaAssetIfUnreferenced(assetId: string): Promise<b
     if (error) Sentry.captureException(error, { tags: { vendor: "supabase-storage" } });
   }
   return true;
+}
+
+const UNFINISHED_AFTER_MS = 86_400_000;
+const UNFINISHED_BATCH = 100;
+const UNFINISHED_BATCHES = 10;
+
+/**
+ * Removes uploads that never became usable within a day: the stored object, then the row. Each batch is
+ * claimed as DELETED first, so an upload that is being confirmed at this moment is either kept whole or removed
+ * whole. When storage fails, the rows stay DELETED and the next run tries again. An upload address works for two hours,
+ * so nothing can arrive afterwards.
+ */
+export async function clearUnfinishedUploads(now = new Date()) {
+  let unfinishedUploadsCleared = 0;
+  if (!isStorageConfigured()) return { unfinishedUploadsCleared };
+  const where = {
+    storage: "SUPABASE",
+    status: { in: ["UPLOADING", "FAILED", "DELETED"] },
+    createdAt: { lt: new Date(now.getTime() - UNFINISHED_AFTER_MS) },
+    // Only a READY file is ever attached; a row that something names is kept whatever its status says.
+    lessonResources: { none: {} },
+    submissionFiles: { none: {} },
+    courseThumbnails: { none: {} },
+    projectThumbnails: { none: {} },
+    reportExports: { none: {} },
+  } satisfies Prisma.MediaAssetWhereInput;
+
+  for (let i = 0; i < UNFINISHED_BATCHES; i += 1) {
+    const found = await db.mediaAsset.findMany({
+      where,
+      orderBy: { createdAt: "asc" },
+      take: UNFINISHED_BATCH,
+      select: { id: true },
+    });
+    if (found.length === 0) break;
+    const ids = found.map((a) => a.id);
+    await db.mediaAsset.updateMany({
+      where: { ...where, id: { in: ids } },
+      data: { status: "DELETED" },
+    });
+    const claimed = await db.mediaAsset.findMany({
+      where: { id: { in: ids }, status: "DELETED" },
+      select: { id: true, bucket: true, path: true },
+    });
+    for (const [bucket, assets] of Map.groupBy(claimed, (a) => a.bucket)) {
+      const paths = assets.flatMap((a) => a.path ?? []);
+      if (bucket && paths.length > 0) {
+        const { error } = await storageClient().storage.from(bucket).remove(paths);
+        if (error) throw new Error(`Storage remove failed: ${error.message}`);
+      }
+      const { count } = await db.mediaAsset.deleteMany({
+        where: { id: { in: assets.map((a) => a.id) }, status: "DELETED" },
+      });
+      unfinishedUploadsCleared += count;
+    }
+    if (found.length < UNFINISHED_BATCH) break;
+  }
+  return { unfinishedUploadsCleared };
 }
 
 /**

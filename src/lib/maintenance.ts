@@ -19,6 +19,7 @@ import { finalizeExpiredQuizAttempts } from "@/lib/learning/quiz-attempts";
 import { remindAboutKickoffLinks } from "@/lib/learning/kickoff-call";
 import { remindAboutVacancies } from "@/lib/learning/vacancy-reminders";
 import { createRunReporter } from "@/lib/observability/throttled-capture";
+import { clearUnfinishedUploads } from "@/lib/storage";
 
 /** Audit rows about a count rather than one row. */
 const AGGREGATE_ENTITY_ID = "daily-maintenance";
@@ -87,6 +88,11 @@ const STEPS: Record<string, Step> = {
   /** Closed complaints past their time, which hold personal data. */
   async closedComplaints(now) {
     return { complaintsPurged: await purgeComplaints(now) };
+  },
+
+  /** Files whose upload was started and never finished. */
+  async unfinishedUploads(now) {
+    return clearUnfinishedUploads(now);
   },
 
   /** Webhooks the sweeper could not recover: surfaced, not retried. */
