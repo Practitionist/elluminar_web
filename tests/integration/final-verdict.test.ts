@@ -178,7 +178,8 @@ describe("what a finished review was about", () => {
     const ctx = await ready();
     await mark(ctx, "PASS");
     const row = await db.reviewedSubmission.findFirstOrThrow();
-    const where = { projectReviewId_stepSubmissionId: row };
+    const { projectReviewId, stepSubmissionId } = row;
+    const where = { projectReviewId_stepSubmissionId: { projectReviewId, stepSubmissionId } };
     const refused = (pattern: RegExp) => (e: unknown) => pattern.test(databaseMessage(e));
     const other = await ready();
     const foreign = await db.stepSubmission.findFirstOrThrow({ where: { projectRunId: other.projectRun.id } });
