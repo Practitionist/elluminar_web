@@ -12,6 +12,7 @@ import { GET as sweepJob } from "@/app/api/cron/sweep/route";
 import { db } from "@/lib/db";
 import { sendEmail } from "@/lib/email";
 import { istDay, istDayStart } from "@/lib/ist";
+import { newProduct } from "@/lib/new-product";
 
 import {
   createTenant,
@@ -240,14 +241,14 @@ export async function openShop({ ofThePlatform = false } = {}) {
   const organizationId = ofThePlatform ? (await platformShop()).id : (await createTenant()).tenant.id;
   const course = async (title: string, slug: string, amountMinor: bigint) => {
     const { id } = await db.product.create({
-      data: {
+      data: newProduct({
         type: "COURSE",
         organizationId,
         title,
         slug,
         status: "PUBLISHED",
         course: { create: {} },
-      },
+      }),
     });
     const section = await db.courseSection.create({
       data: { organizationId, courseId: id, title: "Start here", position: 0 },
@@ -277,7 +278,7 @@ export async function openShop({ ofThePlatform = false } = {}) {
     },
   });
   const project = await db.product.create({
-    data: {
+    data: newProduct({
       type: "PROJECT",
       organizationId,
       title: PROJECT_TITLE,
@@ -286,7 +287,7 @@ export async function openShop({ ofThePlatform = false } = {}) {
       project: {
         create: { tier: "SPRINT", durationWeeksMin: 1, durationWeeksMax: 2, mentorMinutesBudget: 120 },
       },
-    },
+    }),
   });
   await db.price.create({
     data: { productType: "PROJECT", productId: project.id, amountMinor: 118_000n },

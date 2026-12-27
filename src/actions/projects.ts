@@ -23,6 +23,7 @@ import {
 } from "@/lib/learning/project-versions";
 import { closeChanges, differs, noteChange, recordDecision } from "@/lib/moderation";
 import { formatMoney, taxFromInclusive } from "@/lib/money";
+import { newProduct } from "@/lib/new-product";
 import { lockProduct } from "@/lib/product";
 import { ActionError, adminActionClient, tenantActionClient } from "@/lib/safe-action";
 import {
@@ -83,7 +84,7 @@ export const createProject = editorClient
     });
 
     const project = await db.product.create({
-      data: {
+      data: newProduct({
         type: "PROJECT",
         organizationId: ctx.tenant.id,
         createdById: ctx.session.user.id,
@@ -135,7 +136,7 @@ export const createProject = editorClient
             },
           },
         },
-      },
+      }),
     });
 
     revalidatePath(`/studio/${ctx.tenant.slug}/projects`);

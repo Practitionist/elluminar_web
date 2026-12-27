@@ -14,6 +14,7 @@ import type {
   PrismaClient,
   ProductType,
 } from "../../src/generated/prisma/client";
+import { newProduct, type NewProduct } from "../../src/lib/new-product";
 
 /** Either the client or an interactive-transaction client. */
 export type Db = PrismaClient | Prisma.TransactionClient;
@@ -89,12 +90,12 @@ export async function ensureMember(
 /** A course or a project of a studio, found by its address or made with its own row in one go. One that exists stays as it is. */
 export async function ensureProduct(
   db: PrismaClient,
-  data: Prisma.ProductUncheckedCreateInput & { type: "COURSE" | "PROJECT"; organizationId: string },
+  data: NewProduct & { type: "COURSE" | "PROJECT"; organizationId: string },
 ) {
   const { type, organizationId, slug } = data;
   const product =
     (await db.product.findFirst({ where: { type, organizationId, slug } })) ??
-    (await db.product.create({ data }));
+    (await db.product.create({ data: newProduct(data) }));
   return { ...product, organizationId };
 }
 

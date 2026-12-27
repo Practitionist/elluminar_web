@@ -9,6 +9,7 @@ import type {
   OrgType,
   PlatformRole,
 } from "@/generated/prisma/enums";
+import { newProduct } from "@/lib/new-product";
 
 let seq = 0;
 /** Unique, slug-safe suffix. Tables are truncated per test; this keeps one test's rows apart. */
@@ -207,7 +208,7 @@ export async function createCourse(
 ) {
   const t = tag();
   const { course: own, ...product } = await db.product.create({
-    data: {
+    data: newProduct({
       type: "COURSE",
       organizationId,
       title: `Course ${t}`,
@@ -215,7 +216,7 @@ export async function createCourse(
       status: opts.status ?? "PUBLISHED",
       visibility: opts.visibility ?? "MARKETPLACE",
       course: { create: {} },
-    },
+    }),
     include: { course: true },
   });
   // Both rows in one, as a test thinks of it: the name and the status are the product's.
@@ -251,7 +252,7 @@ export async function createPlan(
   features: Prisma.SubscriptionPlanCreateWithoutProductInput = {},
 ) {
   const { plan } = await db.product.create({
-    data: { type: "PLAN", slug: code, title: name, status: "PUBLISHED", plan: { create: features } },
+    data: newProduct({ type: "PLAN", slug: code, title: name, status: "PUBLISHED", plan: { create: features } }),
     include: { plan: true },
   });
   return { ...plan!, code, name };
@@ -320,7 +321,7 @@ export async function createDraftProject(
 ) {
   const t = tag();
   const { id } = await db.product.create({
-    data: {
+    data: newProduct({
       type: "PROJECT",
       organizationId,
       title: `Project ${t}`,
@@ -335,7 +336,7 @@ export async function createDraftProject(
           defenseRequired: opts.defenseRequired ?? false,
         },
       },
-    },
+    }),
   });
   return { id, organizationId };
 }

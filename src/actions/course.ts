@@ -14,6 +14,7 @@ import { lessonBodyForType, videoAssetIdForLessonType } from "@/lib/learning/les
 import { findEmptyQuizLesson } from "@/lib/learning/quiz";
 import { answerKeyChanged, correctIndexesProblem } from "@/lib/learning/quiz-authoring";
 import { closeChanges, differs, editLessons, noteChange, recordDecision } from "@/lib/moderation";
+import { newProduct } from "@/lib/new-product";
 import { isForeignKeyViolation } from "@/lib/prisma-error";
 import { lockProduct } from "@/lib/product";
 import { ActionError, adminActionClient, tenantActionClient } from "@/lib/safe-action";
@@ -76,7 +77,7 @@ export const createCourse = editorClient
     });
     if (dup) throw new ActionError("A course with that slug already exists.");
     const course = await db.product.create({
-      data: {
+      data: newProduct({
         type: "COURSE",
         organizationId: ctx.tenant.id,
         createdById: ctx.session.user.id,
@@ -90,7 +91,7 @@ export const createCourse = editorClient
             sections: { create: [{ title: "Getting started", position: 0 }] },
           },
         },
-      },
+      }),
     });
     revalidatePath(`/studio/${ctx.tenant.slug}/courses`);
     return { courseId: course.id };
