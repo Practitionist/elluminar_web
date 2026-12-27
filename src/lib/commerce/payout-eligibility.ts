@@ -2,6 +2,7 @@ import "server-only";
 
 import type { Prisma } from "@/generated/prisma/client";
 import { HOLDING_DISPUTE_SQL } from "@/lib/commerce/dispute-hold";
+import { PAYABLE } from "@/lib/commerce/payout-lines";
 
 /**
  * A seller is paid for a sale once it is this many days old, the time UPI customers have to dispute it.
@@ -11,12 +12,17 @@ export const SELLER_PAYOUT_WAIT_DAYS = 45;
 
 const DAY_MS = 86_400_000;
 
+const kindsPayable = (when: "AFTER_WAIT" | "AT_ONCE") =>
+  Object.entries(PAYABLE).flatMap(([kind, payable]) => (payable === when ? [kind] : []));
+const SALE_KINDS = kindsPayable("AFTER_WAIT");
+const PAYABLE_KINDS = [...SALE_KINDS, ...kindsPayable("AT_ONCE")];
+
 /** A ledger entry of an earnings account that no paid payout covers. */
 export type UnpaidEntry = {
   id: string;
   /** Minus for what is taken back. */
   amountMinor: bigint;
-  /** A sale that is too new, disputed or being refunded. What is taken back never waits. */
+  /** A sale that is too new, disputed or being refunded, or a kind that `PAYABLE` does not let out. What is taken back never waits. */
   waiting: boolean;
   /** The prepared payout that lists it, if any. */
   payoutId: string | null;
@@ -73,15 +79,14 @@ export async function unpaidEntries(
   const soldBy = new Date(now.getTime() - SELLER_PAYOUT_WAIT_DAYS * DAY_MS);
   const rows = await tx.$queryRaw<Array<UnpaidEntry & { accountId: string }>>`
     WITH sales AS (
-      SELECT e."account_id", t."order_item_id", t."pool_redemption_id", min(t."posted_at") AS sold_at,
+      -- An order item's entries are one sale. Any other sale, such as a credit-pool redemption, waits on its own.
+      SELECT e."account_id", t."order_item_id", coalesce(t."order_item_id", t."id") AS sale_id, min(t."posted_at") AS sold_at,
              sum(CASE e."direction" WHEN 'CREDIT' THEN e."amount_minor" ELSE -e."amount_minor" END) AS owed
       FROM "ledger_entries" e
       JOIN "ledger_transactions" t ON t."id" = e."transaction_id"
-      JOIN "ledger_accounts" a ON a."id" = e."account_id"
-      WHERE e."account_id" = ANY(${accountIds}::uuid[]) AND a."owner_kind" = 'ORGANIZATION'
-        AND (t."order_item_id" IS NOT NULL OR t."kind" = 'POOL_REDEMPTION')
-      -- A credit-pool redemption waits like a sale, each on its own: it names no order item.
-      GROUP BY e."account_id", t."order_item_id", t."pool_redemption_id"
+      WHERE e."account_id" = ANY(${accountIds}::uuid[])
+        AND (t."order_item_id" IS NOT NULL OR t."kind"::text = ANY(${SALE_KINDS}::text[]))
+      GROUP BY 1, 2, 3
     ), held AS (
       SELECT s.* FROM sales s
       WHERE s.owed > 0 AND (
@@ -102,9 +107,12 @@ export async function unpaidEntries(
     )
     SELECT e."id"::text AS "id", e."account_id"::text AS "accountId", line."payout_id"::text AS "payoutId",
            CASE e."direction" WHEN 'CREDIT' THEN e."amount_minor" ELSE -e."amount_minor" END AS "amountMinor",
-           e."direction" = 'CREDIT' AND EXISTS (
-             SELECT 1 FROM held h WHERE h."account_id" = e."account_id"
-                AND (h."order_item_id" = t."order_item_id" OR h."pool_redemption_id" = t."pool_redemption_id")
+           e."direction" = 'CREDIT' AND (
+             t."kind"::text <> ALL(${PAYABLE_KINDS}::text[])
+             OR EXISTS (
+               SELECT 1 FROM held h
+               WHERE h."account_id" = e."account_id" AND h.sale_id = coalesce(t."order_item_id", t."id")
+             )
            ) AS "waiting"
     FROM "ledger_entries" e
     JOIN "ledger_transactions" t ON t."id" = e."transaction_id"

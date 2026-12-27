@@ -216,6 +216,56 @@ describe("preparing a payout", () => {
   });
 });
 
+describe("money of a kind that is not named as payable", () => {
+  it("waits, however old it is, and is in no payout", async () => {
+    const { accountId } = await seller();
+    const { tenant: buyer } = await createTenant({ type: "COMPANY" });
+    const license = await db.license.create({
+      data: {
+        organizationId: buyer.id,
+        kind: "CATALOG",
+        scopeAll: true,
+        seats: 1,
+        startsAt: inDays(-1),
+        endsAt: inDays(30),
+      },
+    });
+    const payment = await db.payment.create({
+      data: {
+        licenseId: license.id,
+        provider: "RAZORPAY",
+        mode: "TEST",
+        providerPaymentRef: "pay_unnamed",
+        amountMinor: 900n,
+        status: "CAPTURED",
+        capturedAt: new Date(),
+      },
+    });
+    await earn(accountId, 100n, "named");
+    const revenue = await db.ledgerAccount.findFirstOrThrow({ where: { ownerKind: "PLATFORM" } });
+    await db.ledgerTransaction.create({
+      data: {
+        kind: "CONTRACT_PAYMENT",
+        idempotencyKey: "test:unnamed",
+        paymentId: payment.id,
+        postedAt: inDays(-400),
+        entries: {
+          create: [
+            { accountId: revenue.id, direction: "DEBIT", amountMinor: 900n },
+            { accountId, direction: "CREDIT", amountMinor: 900n },
+          ],
+        },
+      },
+    });
+    expect(await positionOf(accountId)).toMatchObject({
+      balanceMinor: 1_000n,
+      eligibleMinor: 100n,
+      waitingMinor: 900n,
+    });
+    expect(amounts(await prepared(accountId))).toEqual([100n]);
+  });
+});
+
 describe("a payout from before payouts had lines", () => {
   it("is taken off the next one as a line of its own", async () => {
     const { accountId, ref } = await seller();

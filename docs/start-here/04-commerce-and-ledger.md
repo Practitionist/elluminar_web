@@ -386,8 +386,9 @@ The studio's earnings page and the mentor's page show each payout with its lines
 its own ledger entry is a minus line of the account's next payout. A paid transfer that the bank returns later has no way
 back yet: a developer has to correct the books.
 
-A new kind of sale has to be added to `unpaidEntries`, which knows a sale by its order item or its redemption. Until then its
-earnings would count as ready at once.
+`PAYABLE` in `src/lib/commerce/payout-lines.ts` says for every kind of ledger transaction whether its earnings wait like a
+sale, are ready at once or are not payable. Leaving out a new kind is a type error, and money of a kind that is not payable
+stays waiting.
 
 ## The price before a discount
 

@@ -16,6 +16,25 @@ const WORDS: Record<LedgerTransactionKind, string> = {
   CONTRACT_PAYMENT_REVERSAL: "Contract",
 };
 
+/**
+ * When money that such an entry adds to an earnings account can be paid out. `unpaidEntries` reads it.
+ * - AFTER_WAIT: a sale. It waits 45 days, and longer while it is disputed or being refunded.
+ * - AT_ONCE: nothing to wait for. One that names an order item still waits with its sale.
+ * - NOT_PAYABLE: it never adds to an earnings account. If one does, it stays unpaid until somebody decides here.
+ */
+export const PAYABLE: Record<LedgerTransactionKind, "AFTER_WAIT" | "AT_ONCE" | "NOT_PAYABLE"> = {
+  SALE: "AFTER_WAIT",
+  POOL_REDEMPTION: "AFTER_WAIT",
+  MENTOR_FEE: "AT_ONCE",
+  ADJUSTMENT: "AT_ONCE",
+  REFUND: "NOT_PAYABLE",
+  CHARGEBACK: "NOT_PAYABLE",
+  PAYOUT: "NOT_PAYABLE",
+  SUBSCRIPTION_SALE: "NOT_PAYABLE",
+  CONTRACT_PAYMENT: "NOT_PAYABLE",
+  CONTRACT_PAYMENT_REVERSAL: "NOT_PAYABLE",
+};
+
 export const entryWordsSelect = {
   kind: true,
   memo: true,

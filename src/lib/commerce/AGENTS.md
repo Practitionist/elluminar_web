@@ -40,7 +40,7 @@ rules; a change here needs one that fails without it.
     exactly what was left of the payment; everything else goes to staff, never guessed,
     and only `decideDispute` records what they found.
 13. A payout is the sum of the entries it lists (`PayoutItem`), and only `nextPayout` over `unpaidEntries` chooses them. Nobody
-    types an amount. A new kind of sale is added to `unpaidEntries`, or its earnings skip the 45 days. Mentor fees have no
+    types an amount. `PAYABLE` (`payout-lines.ts`) says for each kind when its earnings can be paid. Mentor fees have no
     wait, and no dispute or refund takes them back.
 14. Read an organisation's commission only through `sellerCommissionBps` (`commission.ts`): the platform's own
     organisation keeps the whole sale, and nothing is booked as owed to it.
