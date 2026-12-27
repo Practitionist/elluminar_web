@@ -5,7 +5,7 @@ import { OrganizationNotice } from "@/components/learning/organization-notice";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { openInvitation } from "@/lib/auth/organizations";
-import { invitationsNextPath } from "@/lib/auth/safe-redirect";
+import { invitationsNextPath, withNext } from "@/lib/auth/safe-redirect";
 import { getSession } from "@/lib/auth/session";
 import { hasOrganizationNotice, ORGANIZATION_NOTICE_KEY } from "@/lib/consent/organization-notice";
 
@@ -33,10 +33,12 @@ export default async function AcceptInvitationPage({
   searchParams: Promise<{ next?: string | string[] }>;
 }) {
   const { id: token } = await params;
-  const { next } = await searchParams;
+  const query = await searchParams;
+  const next = typeof query.next === "string" ? invitationsNextPath(query.next) : undefined;
   const session = await getSession();
   if (!session) {
-    redirect(`/sign-in?next=${encodeURIComponent(`/accept-invitation/${token}`)}`);
+    const here = `/accept-invitation/${token}`;
+    redirect(withNext("/sign-in", next ? withNext(here, next) : here));
   }
   const opened = await openInvitation({
     token,
@@ -69,7 +71,7 @@ export default async function AcceptInvitationPage({
       <AnswerButtons
         token={token}
         notice={withNotice ? ORGANIZATION_NOTICE_KEY : undefined}
-        next={typeof next === "string" ? invitationsNextPath(next) : undefined}
+        next={next}
       />
     </InvitationCard>
   );
