@@ -368,6 +368,18 @@ may see progress, and there is still no analytics cookie.
 |---|---|---|
 | Privacy Policy, section 3, after "legal obligations (invoices, accounting records)." (not published yet) | We also count, from the data we keep anyway, how many people sign up, buy, learn and finish, so that we and the instructors can improve the site and the courses; these counts name nobody, instructors see them only in groups of five or more, and nothing is sent to an analytics service. | A new purpose for data we already have. |
 
+## Quiet hours and the daily summary
+
+**Waiting for the owner.** Drafts of 27 December 2026 (issue #54, part 2).
+
+| Where | Wording | Why |
+|---|---|---|
+| Account, Notifications, "Quiet hours" | What can wait comes when they end. Codes, receipts, and a class that starts soon or has moved don't wait. | On for everybody at first, so the page says what it does. |
+| Same page, "One email a day" | At 08:00 you get one email with everything that could wait, instead of single emails. On a day without news you get none. Codes, receipts, and a class that starts soon still come at once. What you have read on this site is left out. | Nobody should miss a class because of it. |
+| The email | Your daily summary: 3 messages / This is what waited for you: / [each with its link] / You got this email because you chose one email a day for everything that can wait. | |
+| Page behind its "stop" link | End the daily summary? / You then get single emails again, as before. To stop some of them, sign in and choose on the next page. | It ends the summary, not the emails. |
+| Privacy Policy, section 2, after "timezone" (not published yet) | , when you want no messages and which ones you want | New personal data. |
+
 ## Questions for the lawyer
 
 1. Are we a seller of our own stock ("inventory") while only our own content is sold, and are we an "intermediary" for what

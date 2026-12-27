@@ -231,6 +231,9 @@ session or a user to the local database; nothing else is written by hand.
 - **Due dates** (`due-dates.test.ts`): the extension and time from staff are added once by two clicks; a late review
   moves the due date once, and never for a day that a vacancy or a missed kickoff gave back; no FAIL is given
   while a review waits; days on hold for a refund are given back; each reminder is sent once and stops when its reason is gone.
+- **Quiet hours and the daily summary** (`quiet-hours.test.ts`): what waits and what does not, the wave at 08:00 inside the day's
+  share, one summary by two jobs at once, none when it would be empty, and what happens when it fails. All other tests run
+  without quiet hours, because CI runs at any time of day (`setup.ts`).
 - **Notices and choices** (`notice-choices.test.ts`): a switched-off reminder is not sent, also when it already waits; a
   receipt and a result arrive whatever the switches say; the link in an email changes one kind of one person, and a changed
   signature does nothing; an erased person gets nothing, and a banned one only news of payments and complaints; the number of unread notices.
