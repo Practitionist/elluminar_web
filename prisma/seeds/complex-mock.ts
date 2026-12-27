@@ -21,6 +21,7 @@ import {
   ensureMember,
   ensureOrg,
   ensurePrice,
+  ensureProduct,
   ensureUser,
   INR,
   paise,
@@ -77,8 +78,8 @@ export async function seedComplexMockData(db: PrismaClient, commercials: SeedCom
     status: "APPROVED",
     about: "Data and backend courses taught by working engineers.",
   });
-  await ensureMember(db, org.id, owner.id, "OWNER");
-  await ensureMember(db, org.id, instructor.id, "INSTRUCTOR");
+  await ensureMember(db, org.id, owner.id, "ORG_OWNER");
+  await ensureMember(db, org.id, instructor.id, "ORG_INSTRUCTOR");
 
   const mentor = await db.mentorProfile.upsert({
     where: { userId: mentorUser.id },
@@ -135,22 +136,20 @@ export async function seedComplexMockData(db: PrismaClient, commercials: SeedCom
       level: "INTERMEDIATE" as const,
     },
   ];
-  const courses: Array<Awaited<ReturnType<PrismaClient["course"]["upsert"]>>> = [];
+  const courses: Array<Awaited<ReturnType<typeof ensureProduct>>> = [];
   for (const spec of courseSpecs) {
-    const course = await db.course.upsert({
-      where: { organizationId_slug: { organizationId: org.id, slug: spec.slug } },
-      update: {},
-      create: {
-        organizationId: org.id,
-        createdById: owner.id,
-        title: spec.title,
-        slug: spec.slug,
-        subtitle: `${spec.title}, taught through real cases`,
-        description: `A practical course: ${spec.title}.`,
-        level: spec.level,
-        categoryId: category.id,
-        status: "PUBLISHED",
-        publishedAt: daysAgo(40),
+    const course = await ensureProduct(db, {
+      type: "COURSE",
+      organizationId: org.id,
+      createdById: owner.id,
+      title: spec.title,
+      slug: spec.slug,
+      summary: `${spec.title}, taught through real cases`,
+      categoryId: category.id,
+      status: "PUBLISHED",
+      publishedAt: daysAgo(40),
+      course: {
+        create: { description: `A practical course: ${spec.title}.`, level: spec.level },
       },
     });
     if ((await db.courseSection.count({ where: { courseId: course.id } })) === 0) {
@@ -210,7 +209,7 @@ export async function seedComplexMockData(db: PrismaClient, commercials: SeedCom
   // ── Live session on the demo cohort ─────────────────────────────────
   const demo = await db.organization.findUniqueOrThrow({ where: { slug: "demo-academy" } });
   const demoOwner = await db.membership.findFirstOrThrow({
-    where: { organizationId: demo.id, role: "OWNER" },
+    where: { organizationId: demo.id, role: "ORG_OWNER" },
   });
   const demoCohort = await db.cohort.findFirstOrThrow({
     where: { organizationId: demo.id, slug: "upcoming" },
@@ -271,8 +270,8 @@ export async function seedComplexMockData(db: PrismaClient, commercials: SeedCom
   }
 
   // ── Assessment activity on the demo course ──────────────────────────
-  const demoEnrollmentCourse = await db.course.findUniqueOrThrow({
-    where: { organizationId_slug: { organizationId: demo.id, slug: "fullstack-nextjs" } },
+  const demoEnrollmentCourse = await db.product.findFirstOrThrow({
+    where: { type: "COURSE", organizationId: demo.id, slug: "fullstack-nextjs" },
   });
   const learner = learners[1];
   const demoEnrollment = await ensureEnrollment(db, {
@@ -320,7 +319,7 @@ export async function seedComplexMockData(db: PrismaClient, commercials: SeedCom
     }
   }
 
-  const assignment = await db.assignment.findFirst({
+  const assignment = await db.courseAssignment.findFirst({
     where: { organizationId: demo.id, lesson: { courseId: demoEnrollmentCourse.id } },
   });
   if (
@@ -347,9 +346,9 @@ export async function seedComplexMockData(db: PrismaClient, commercials: SeedCom
   }
 
   // ── Orders: payment, invoice and ledger together ────────────────────
-  const sprint = await db.project.findUniqueOrThrow({
-    where: { organizationId_slug: { organizationId: demo.id, slug: "rate-limited-api" } },
-    include: { publishedVersion: true },
+  const sprint = await db.product.findFirstOrThrow({
+    where: { type: "PROJECT", organizationId: demo.id, slug: "rate-limited-api" },
+    include: { publishedVersion: true, project: { select: { tier: true } } },
   });
   const sprintVersion = sprint.publishedVersion!;
   const sprintPrice = await db.price.findFirstOrThrow({
@@ -615,7 +614,7 @@ export async function seedComplexMockData(db: PrismaClient, commercials: SeedCom
     !(await db.mentorAssignment.findFirst({ where: { projectRunId: projectRun.id } }))
   ) {
     const feeOf = (reviewKind: "MENTOR_CHECKPOINT" | "MENTOR_FINAL") =>
-      commercials.mentorFees.find((f) => f.tier === sprint.tier && f.reviewKind === reviewKind)!
+      commercials.mentorFees.find((f) => f.tier === sprint.project!.tier &&f.reviewKind === reviewKind)!
         .amountMinor;
     const assignment = await db.mentorAssignment.create({
       data: {

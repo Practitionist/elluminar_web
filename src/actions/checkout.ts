@@ -34,6 +34,7 @@ import {
   lockBuyer,
   lockCohortSeats,
   lockCouponUsage,
+  offSaleItemWhere,
   outdatedOpenOrders,
   releaseUnpaidOrder,
 } from "@/lib/commerce/reservations";
@@ -160,6 +161,8 @@ export const createCheckout = authActionClient
           // Tax is inside the total, so the total alone would hide a change of the GST setting.
           taxMinor: pricing.taxMinor,
           payments: { some: { status: "CREATED", mode } },
+          // Its money would only be sent back (`holdForRefund`).
+          items: { none: offSaleItemWhere },
         },
         orderBy: { createdAt: "desc" },
         include: { items: true, payments: { where: { status: "CREATED", mode } } },
@@ -171,8 +174,8 @@ export const createCheckout = authActionClient
     const keyIsUsed = async (tx: Prisma.TransactionClient) =>
       requestKey !== undefined && (await tx.order.count({ where: { userId: user.id, requestKey } })) > 0;
 
-    // An open order of an older project version would keep the coupon or the seat for up to 30 minutes. It is
-    // released with the new order, unless the buyer has started to pay it or the provider does not say.
+    // An open order of an older project version, or of something taken off sale, would keep the coupon or the seat for up
+    // to 30 minutes. It is released with the new order, unless the buyer has started to pay it or the provider does not say.
     const toRelease: string[] = [];
     if (holdsSomething && !free) {
       const outdated = await outdatedOpenOrders(db, user.id, {
@@ -355,6 +358,13 @@ export const createCheckout = authActionClient
     const { order, payment } = await db.$transaction(async (tx) => {
       // The buyer's lock comes first, then orders, coupons and cohorts.
       await lockBuyer(tx, user.id);
+      // Staff can have taken something off sale since the cart was priced.
+      const onSale = await tx.product.count({
+        where: { id: { in: pricing.lines.map((l) => l.productId) }, status: "PUBLISHED" },
+      });
+      if (onSale !== new Set(pricing.lines.map((l) => l.productId)).size) {
+        throw new ActionError(CART_CHANGED);
+      }
       const open = await openOrder(tx);
       if (open) return { order: open, payment: open.payments[0]! };
       for (const orderId of toRelease) await releaseUnpaidOrder(tx, orderId, user.id);
@@ -529,7 +539,7 @@ export const confirmCheckout = authActionClient
     if (result.outcome === "unknown-order") throw new ActionError("Order not found.");
     if (result.outcome === "held-for-refund") {
       throw new ActionError(
-        "Your payment arrived after this checkout had expired, and by then you had used its coupon on another order. We're returning the money; you don't need to do anything.",
+        "We couldn't complete this order: something in it was taken off sale, or the checkout had expired and you had used its coupon on another order. We're returning the money; you don't need to do anything.",
       );
     }
     if (result.outcome === "orphan") {

@@ -14,6 +14,7 @@ import { join } from "node:path";
 import { chromium, type Browser, type BrowserContext } from "@playwright/test";
 import { Client } from "pg";
 
+import { renderEmail, type EmailContent } from "../../src/lib/email/layout";
 import { totpFor } from "./totp";
 
 const BASE = "http://localhost:3000";
@@ -52,6 +53,8 @@ type Target = {
   mobile?: boolean;
   /** Name of a button to press before the shot. */
   click?: string;
+  /** For a picture of the page that is meant to be missing. */
+  notFound?: boolean;
 };
 
 type Result = Target & {
@@ -110,7 +113,7 @@ async function prepareData() {
   ]) {
     await db.query(
       `insert into invitations (id, organization_id, email, role, token_hash, expires_at, inviter_id, updated_at)
-       select $1, o.id, $2, 'MEMBER', $3, now() + interval '3 days', u.id, now()
+       select $1, o.id, $2, 'ORG_STUDENT', $3, now() + interval '3 days', u.id, now()
        from organizations o, users u where o.slug = $4 and u.email = $5
        on conflict do nothing`,
       [randomUUID(), NEWCOMER, createHash("sha256").update(token).digest("hex"), slug, inviter],
@@ -139,6 +142,12 @@ async function prepareData() {
 async function buildTargets() {
   const LEARNER = SEEDED("learner1");
 
+  // ── Pages that are not there ───────────────────────────────────────
+  const missing = (area: Target["area"], name: string, path: string, email?: string) =>
+    add({ area, name, route: path, path, email, mobile: true, notFound: true });
+  missing("marketing", "not-found", "/no-such-page");
+  missing("marketing", "not-found-course", "/courses/demo-academy/no-such-course");
+
   // ── Public ─────────────────────────────────────────────────────────
   const pub = (name: string, route: string, path = route, mobile = false) =>
     add({ area: "marketing", name, route, path, mobile });
@@ -165,8 +174,8 @@ async function buildTargets() {
   addDynamic(
     await one(
       "public course",
-      `select o.slug as tenant, c.slug from courses c join organizations o on o.id = c.organization_id
-       where c.status = 'PUBLISHED'
+      `select o.slug as tenant, c.slug from products c join organizations o on o.id = c.organization_id
+       where c.type = 'COURSE' and c.status = 'PUBLISHED'
        order by (select count(*) from enrollments e where e.course_id = c.id) desc limit 1`,
     ),
     { area: "marketing", name: "course-detail", route: "/courses/[tenantSlug]/[courseSlug]", mobile: true },
@@ -175,8 +184,8 @@ async function buildTargets() {
   addDynamic(
     await one(
       "public project",
-      `select o.slug as tenant, p.slug from projects p join organizations o on o.id = p.organization_id
-       where p.status = 'PUBLISHED'
+      `select o.slug as tenant, p.slug from products p join organizations o on o.id = p.organization_id
+       where p.type = 'PROJECT' and p.status = 'PUBLISHED'
        order by (select count(*) from project_runs i where i.project_id = p.id) desc limit 1`,
     ),
     { area: "marketing", name: "project-detail", route: "/projects/[tenantSlug]/[projectSlug]" },
@@ -368,6 +377,7 @@ async function buildTargets() {
       mobile,
     });
   add({ area: "studio", name: "index", route: "/studio", path: "/studio", email: CREATOR });
+  missing("studio", "not-found", "/studio/northwind-studio/courses/00000000-0000-7000-8000-000000000000", CREATOR);
   studio("home", "", true);
   studio("courses", "/courses", true);
   studio("course-new", "/courses/new");
@@ -385,8 +395,8 @@ async function buildTargets() {
   const OWNER = "owner@demo-academy.test";
   const studioCourse = await one(
     "studio course",
-    `select c.id from courses c join organizations o on o.id = c.organization_id
-     where o.slug = 'demo-academy' and c.status = 'PUBLISHED'
+    `select c.id from products c join organizations o on o.id = c.organization_id
+     where o.slug = 'demo-academy' and c.type = 'COURSE' and c.status = 'PUBLISHED'
      order by (select count(*) from lessons l where l.course_id = c.id and l.type in ('QUIZ','ASSIGNMENT')) desc limit 1`,
   );
   addDynamic(
@@ -394,7 +404,7 @@ async function buildTargets() {
     { area: "studio", name: "course-editor", route: "/studio/[tenantSlug]/courses/[courseId]", email: OWNER },
     (r) => `/studio/demo-academy/courses/${r.id}`,
   );
-  for (const [kind, table] of [["quiz", "quizzes"], ["assignment", "assignments"]]) {
+  for (const [kind, table] of [["quiz", "quizzes"], ["assignment", "course_assignments"]]) {
     addDynamic(
       await one(
         `studio ${kind}`,
@@ -656,7 +666,8 @@ async function capture(browser: Browser, t: Target, mobile: boolean): Promise<Re
     result.h1 = info.h1;
     result.overflowX = info.overflowX;
     result.overflowing = info.overflowing;
-    for (const needle of [
+    for (const needle of t.notFound ? [] : [
+      "Page not found",
       "This page could not be found",
       "Application error",
       "Something went wrong",
@@ -672,7 +683,11 @@ async function capture(browser: Browser, t: Target, mobile: boolean): Promise<Re
       await page.waitForTimeout(300);
     }
     await page.screenshot({ path: join(OUT, result.file), fullPage: true, animations: "disabled", timeout: 30_000 });
-    const failed = (result.status ?? 500) >= 400 || result.problems.length > 0 || result.pageErrors.length > 0;
+    // Below a `loading.tsx` a missing page has been answered already, so it comes with 200.
+    const failed =
+      (t.notFound ? !info.text.includes("Page not found") : (result.status ?? 500) >= 400) ||
+      result.problems.length > 0 ||
+      result.pageErrors.length > 0;
     const moved = url.pathname !== new URL(t.path, BASE).pathname;
     result.outcome = failed ? "errored" : moved ? "redirected" : "ok";
   } catch (error) {
@@ -683,6 +698,97 @@ async function capture(browser: Browser, t: Target, mobile: boolean): Promise<Re
   }
   console.log(`${result.outcome.padEnd(10)} ${result.status} ${viewport} ${t.path} -> ${result.finalUrl}`);
   return result;
+}
+
+/** One of each kind of email, in words like the real ones, drawn by the layout that sends them. */
+const link = (path: string) => `${BASE}${path}`;
+const EMAILS: Array<[string, EmailContent]> = [
+  [
+    "code",
+    {
+      text: "Hi Asha,\n\nSomeone used this email address to create an elluminar account.\n\nIf it was you, type this code on the page where you signed up: 123456\n\nIf it was not you, ignore this email and do not share the code.",
+      why: "You got this email because this address was used to create an elluminar account.",
+    },
+  ],
+  [
+    "password",
+    {
+      text: `Hi Asha,\n\nReset your password: ${link("/reset-password?token=example-token-that-is-long-enough-to-wrap")}\n\nIf you didn't request this, ignore this email.`,
+      why: "You got this email because someone asked to reset the password of the account with this address.",
+      action: { label: "Reset your password", url: link("/reset-password") },
+    },
+  ],
+  [
+    "invitation",
+    {
+      text: `Ravi Kumar invited you to join Demo College.\n\nAccept: ${link("/accept-invitation/example")}`,
+      why: "You got this email because Ravi Kumar entered this address in an invitation.",
+      action: { label: "Accept the invitation", url: link("/accept-invitation/example") },
+    },
+  ],
+  [
+    "receipt",
+    {
+      text: `Hi Asha,\n\nThanks for your purchase! You're in.\n\n• Example course — ₹1,000\n\nTotal: ₹1,000\n\nStart here: ${link("/learn")}`,
+      why: "You got this email because you placed an order on elluminar.",
+      action: { label: "Start learning", url: link("/learn") },
+    },
+  ],
+  [
+    "reminder",
+    {
+      text: `Your live class “Indexes” (Databases) starts at 12 May 2027, 6:00 pm IST.\n\nJoin from your dashboard: ${link("/learn")}`,
+      why: "You got this email because you are enrolled in this class.",
+      action: { label: "Open your dashboard", url: link("/learn") },
+    },
+  ],
+  [
+    "proforma",
+    {
+      text: `Hello,\n\nThis is our request for payment for your contract with us.\n\nProforma invoice: PRO-2627-999999\nFor: Access to courses for 40 students\nAmount: ₹10,000\nPlease pay by: 12 May 2027\n\nOpen, print or save it as a PDF: ${link("/proformas/example")}`,
+      why: "You got this email because you are the billing contact of Demo College.",
+      action: { label: "Open the proforma", url: link("/proformas/example") },
+    },
+  ],
+];
+
+async function captureEmails(browser: Browser): Promise<Result[]> {
+  const results: Result[] = [];
+  for (const [viewport, scheme] of [["desktop", "light"], ["desktop", "dark"], ["mobile", "light"]] as const) {
+    const context = await browser.newContext({
+      viewport: viewport === "mobile" ? { width: 390, height: 844 } : { width: 800, height: 700 },
+      colorScheme: scheme,
+    });
+    const page = await context.newPage();
+    for (const [name, content] of EMAILS) {
+      const shot = `email-${name}${scheme === "dark" ? "-dark" : ""}`;
+      const file = `${viewport}--marketing--${shot}.png`;
+      await page.setContent(renderEmail(name, content, BASE).html);
+      const width = page.viewportSize()!.width;
+      const overflowX = await page.evaluate((w) => document.documentElement.scrollWidth - w, width);
+      await page.screenshot({ path: join(OUT, file), fullPage: true });
+      results.push({
+        area: "marketing",
+        name: shot,
+        route: "email",
+        path: "email",
+        viewport,
+        file,
+        status: 200,
+        finalUrl: "",
+        outcome: "ok",
+        h1: "",
+        problems: [],
+        consoleErrors: [],
+        pageErrors: [],
+        failedRequests: [],
+        overflowX,
+        overflowing: [],
+      });
+    }
+    await context.close();
+  }
+  return results;
 }
 
 function pageRoutes(dir = "src/app", prefix = ""): string[] {
@@ -712,6 +818,7 @@ async function main() {
       }
     }
   }
+  results.push(...(await captureEmails(browser)));
   await browser.close();
   await db.end();
 

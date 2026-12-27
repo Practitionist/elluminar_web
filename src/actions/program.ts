@@ -13,6 +13,11 @@ import {
 } from "@/lib/commerce/project-availability";
 import { db } from "@/lib/db";
 import {
+  canBeInContract,
+  contractItemSelect,
+  outsideItemMessage,
+} from "@/lib/enterprise/contract-items";
+import {
   GroupMoveError,
   enrollSeatsInProgramGroup,
   moveSeatToProgramGroup,
@@ -21,7 +26,8 @@ import {
 } from "@/lib/enterprise/fanout";
 import { lockAndCheckProgramFrozen, PROGRAM_FROZEN_MESSAGE } from "@/lib/enterprise/program-freeze";
 import { validateUnlockEdge } from "@/lib/enterprise/unlock";
-import { ActionError, orgActionClient } from "@/lib/safe-action";
+import { differs, noteChange } from "@/lib/moderation";
+import { ActionError, tenantActionClient } from "@/lib/safe-action";
 import {
   bulkEnrollSchema,
   moveSeatSchema,
@@ -32,7 +38,7 @@ import {
 } from "@/lib/validation/enterprise";
 import { slugSchema } from "@/lib/validation/tenant";
 
-const orgAdminClient = orgActionClient(["OWNER", "ADMIN"], { requireApproved: true });
+const orgAdminClient = tenantActionClient("programs.edit");
 
 async function assertProgramInTenant(programId: string, organizationId: string) {
   const program = await db.program.findFirst({ where: { id: programId, organizationId } });
@@ -105,21 +111,31 @@ export const upsertProgram = orgAdminClient
             ? { id: templateId, organizationId: ctx.tenant.id }
             : { organizationId: ctx.tenant.id, kind: "PROGRAM" },
       });
-      const template = existing
-        ? await db.certificateTemplate.update({
-            where: { id: existing.id, organizationId: ctx.tenant.id },
-            data: { coBrandPartnerName: parsedInput.coBrandPartnerName },
-          })
-        : await db.certificateTemplate.create({
-            data: {
-              organizationId: ctx.tenant.id,
-              kind: "PROGRAM",
-              name: `${ctx.tenant.displayName} co-branded`,
-              layout: "LANDSCAPE_A4",
-              heading: "Program Certificate",
-              coBrandPartnerName: parsedInput.coBrandPartnerName,
-            },
-          });
+      const { coBrandPartnerName } = parsedInput;
+      const template = await db.$transaction(async (tx) => {
+        const saved = existing
+          ? await tx.certificateTemplate.update({
+              where: { id: existing.id, organizationId: ctx.tenant.id },
+              data: { coBrandPartnerName },
+            })
+          : await tx.certificateTemplate.create({
+              data: {
+                organizationId: ctx.tenant.id,
+                kind: "PROGRAM",
+                name: `${ctx.tenant.displayName} co-branded`,
+                layout: "LANDSCAPE_A4",
+                heading: "Program Certificate",
+                coBrandPartnerName,
+              },
+            });
+        await noteChange(tx, {
+          organizationId: ctx.tenant.id,
+          actorId: ctx.session.user.id,
+          item: null,
+          kinds: differs(existing?.coBrandPartnerName, coBrandPartnerName) ? ["PARTNER_NAME"] : [],
+        });
+        return saved;
+      });
       templateId = template.id;
     }
 
@@ -201,10 +217,18 @@ export const addProgramItem = orgAdminClient
     const product = id
       ? await db.product.findFirst({
           where: { id, type: productType, ...attachable },
-          select: { id: true, project: { select: { tier: true, defenseRequired: true } } },
+          select: {
+            id: true,
+            ...contractItemSelect,
+            project: { select: { tier: true, defenseRequired: true } },
+          },
         })
       : null;
     if (!product) throw new ActionError(`Pick a published ${productType.toLowerCase()}.`);
+    // A programme is only ever used through a contract or a free trial.
+    if (!canBeInContract(product, ctx.tenant.id)) {
+      throw new ActionError(outsideItemMessage([product.title]));
+    }
     if (product.project && isProjectComingSoon(product.project)) {
       throw new ActionError(PROJECT_COMING_SOON_MESSAGE);
     }
@@ -294,7 +318,7 @@ export const setUnlockRule = orgAdminClient
 
 /**
  * Bulk-enrolls activated seats into a program group (idempotent fan-out). `comingSoon` names the
- * program's projects that are not available yet, and `runsUsedUp` those the licence has no mentored
+ * program's items that are not available yet, and `runsUsedUp` those the licence has no mentored
  * run left for: the learners did not get either.
  */
 export const bulkEnrollSeats = orgAdminClient
@@ -347,7 +371,7 @@ export const bulkEnrollSeats = orgAdminClient
           create: [
             { field: "enrolled", after: String(enrolled) },
             // Ids: the log is permanent, and a title is free text.
-            ...comingSoon.map(({ id }) => ({ field: "projectNotAvailableYet", after: id })),
+            ...comingSoon.map(({ id }) => ({ field: "itemNotAvailableYet", after: id })),
             ...runsUsedUp.map(({ id }) => ({ field: "projectRunsUsedUp", after: id })),
           ],
         },

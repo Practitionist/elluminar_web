@@ -10,7 +10,6 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { CONTENT_TEAM_ROLES } from "@/lib/auth/roles";
 import { requireStudioTenant } from "@/lib/auth/session";
 import { OWN_LIST_PRICE } from "@/lib/commerce/list-price";
 import { db } from "@/lib/db";
@@ -31,13 +30,13 @@ export default async function StudioProjectsPage({
   params: Promise<{ tenantSlug: string }>;
 }) {
   const { tenantSlug } = await params;
-  const { tenant } = await requireStudioTenant(tenantSlug, CONTENT_TEAM_ROLES);
+  const { tenant } = await requireStudioTenant(tenantSlug, "content.edit");
 
   const projects = await db.project.findMany({
     where: { organizationId: tenant.id },
-    orderBy: { updatedAt: "desc" },
+    orderBy: { product: { updatedAt: "desc" } },
     include: {
-      product: { select: { prices: { where: { ...OWN_LIST_PRICE, mentorLevel: null } } } },
+      product: { include: { prices: { where: { ...OWN_LIST_PRICE, mentorLevel: null } } } },
       _count: { select: { runs: true } },
       versions: {
         ...NEWEST_VERSION,
@@ -83,7 +82,7 @@ export default async function StudioProjectsPage({
                       href={`/studio/${tenantSlug}/projects/${p.id}`}
                       className="font-bold hover:underline"
                     >
-                      {p.title}
+                      {p.product.title}
                     </Link>
                     <div className="text-xs text-muted-foreground">
                       {p.versions[0]?._count.steps ?? 0} steps
@@ -93,8 +92,8 @@ export default async function StudioProjectsPage({
                     <Pill tone="distinction">{p.tier.toLowerCase()}</Pill>
                   </TableCell>
                   <TableCell>
-                    <Pill tone={STATUS_TONE[p.status] ?? "neutral"}>
-                      {p.status.toLowerCase()}
+                    <Pill tone={STATUS_TONE[p.product.status] ?? "neutral"}>
+                      {p.product.status.toLowerCase()}
                     </Pill>
                     {p.versions[0]?.submittedAt && !p.versions[0].approvedAt ? (
                       <Pill tone="distinction">in review</Pill>

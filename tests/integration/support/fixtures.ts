@@ -3,7 +3,7 @@ import { db } from "@/lib/db";
 
 import type { Prisma } from "@/generated/prisma/client";
 import type {
-  MemberRole,
+  OrganizationRole,
   OrgSideStatus,
   OrgStatus,
   OrgType,
@@ -161,7 +161,7 @@ export async function createTenant(
     type?: OrgType;
     status?: OrgStatus;
     sides?: { sellStatus?: OrgSideStatus; buyStatus?: OrgSideStatus };
-    ownerRole?: MemberRole;
+    ownerRole?: OrganizationRole;
   } = {},
 ) {
   const t = tag();
@@ -176,10 +176,25 @@ export async function createTenant(
     },
   });
   await db.membership.create({
-    data: { organizationId: tenant.id, userId: owner.id, role: opts.ownerRole ?? "OWNER" },
+    data: { organizationId: tenant.id, userId: owner.id, role: opts.ownerRole ?? "ORG_OWNER" },
   });
   return { tenant, owner };
 }
+
+/**
+ * The platform's own organization, made on first use: there is only one. A contract with a college names only its items,
+ * or the college's own (`src/lib/enterprise/contract-items.ts`).
+ */
+export async function platformShop() {
+  const existing = await db.organization.findFirst({ where: { isPlatform: true } });
+  if (existing) return existing;
+  const { tenant } = await createTenant();
+  return makePlatform(tenant.id);
+}
+
+/** Turns the organization that sells something already into the platform's own. */
+export const makePlatform = (organizationId: string) =>
+  db.organization.update({ where: { id: organizationId }, data: { isPlatform: true } });
 
 /** A published course with one section, one lesson and an INR price. */
 export async function createCourse(
@@ -191,15 +206,20 @@ export async function createCourse(
   } = {},
 ) {
   const t = tag();
-  const course = await db.course.create({
+  const { course: own, ...product } = await db.product.create({
     data: {
+      type: "COURSE",
       organizationId,
       title: `Course ${t}`,
       slug: `course-${t}`,
       status: opts.status ?? "PUBLISHED",
       visibility: opts.visibility ?? "MARKETPLACE",
+      course: { create: {} },
     },
+    include: { course: true },
   });
+  // Both rows in one, as a test thinks of it: the name and the status are the product's.
+  const course = { ...product, ...own! };
   const section = await db.courseSection.create({
     data: { organizationId, courseId: course.id, title: `Section ${t}`, position: 0 },
   });
@@ -222,6 +242,19 @@ export async function createCourse(
     },
   });
   return { course, section, lesson, price };
+}
+
+/** A plan on sale, with its product's code and name beside its own fields. */
+export async function createPlan(
+  code: string,
+  name: string,
+  features: Prisma.SubscriptionPlanCreateWithoutProductInput = {},
+) {
+  const { plan } = await db.product.create({
+    data: { type: "PLAN", slug: code, title: name, status: "PUBLISHED", plan: { create: features } },
+    include: { plan: true },
+  });
+  return { ...plan!, code, name };
 }
 
 /** A cohort of a course that is open, with a price for a seat unless it is null. */
@@ -280,6 +313,33 @@ export async function enrol(
   });
 }
 
+/** A project that is not on sale and has no version yet. */
+export async function createDraftProject(
+  organizationId: string,
+  opts: { tier?: "SPRINT" | "CAPSTONE" | "FLAGSHIP"; defenseRequired?: boolean } = {},
+) {
+  const t = tag();
+  const { id } = await db.product.create({
+    data: {
+      type: "PROJECT",
+      organizationId,
+      title: `Project ${t}`,
+      slug: `project-${t}`,
+      summary: "A project",
+      project: {
+        create: {
+          tier: opts.tier ?? "SPRINT",
+          durationWeeksMin: 1,
+          durationWeeksMax: 2,
+          mentorMinutesBudget: 240,
+          defenseRequired: opts.defenseRequired ?? false,
+        },
+      },
+    },
+  });
+  return { id, organizationId };
+}
+
 type StepInput = { title: string; isReviewCheckpoint: boolean };
 
 /** The next version of a project, with these steps. Approved and on sale, unless it is only a draft. */
@@ -303,7 +363,7 @@ export async function createVersion(
   if (approve) {
     const now = new Date();
     await db.projectVersion.update({ where: { id }, data: { submittedAt: now, approvedAt: now } });
-    await db.project.update({
+    await db.product.update({
       where: { id: projectId },
       data: { status: "PUBLISHED", publishedVersionId: id },
     });
@@ -356,18 +416,9 @@ export async function createProjectRun(opts: {
       },
     },
   });
-  const { id: projectId } = await db.project.create({
-    data: {
-      organizationId: opts.organizationId,
-      title: `Project ${t}`,
-      slug: `project-${t}`,
-      tier: opts.tier ?? "SPRINT",
-      summary: "A project",
-      durationWeeksMin: 1,
-      durationWeeksMax: 2,
-      mentorMinutesBudget: 240,
-      defenseRequired: opts.defenseRequired ?? false,
-    },
+  const { id: projectId } = await createDraftProject(opts.organizationId, {
+    tier: opts.tier,
+    defenseRequired: opts.defenseRequired,
   });
   const version = await createVersion(
     { id: projectId, organizationId: opts.organizationId },
@@ -377,7 +428,11 @@ export async function createProjectRun(opts: {
       steps: [{ title: "M1", isReviewCheckpoint: true }, ...(opts.version?.moreSteps ?? [])],
     },
   );
-  const project = await db.project.findUniqueOrThrow({ where: { id: projectId } });
+  const { product, ...own } = await db.project.findUniqueOrThrow({
+    where: { id: projectId },
+    include: { product: true },
+  });
+  const project = { ...product, ...own };
   const projectStep = version.steps[0]!;
   const mentor = await createUser();
   const profile = await db.mentorProfile.create({

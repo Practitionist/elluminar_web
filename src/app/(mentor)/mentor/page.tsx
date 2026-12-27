@@ -29,7 +29,7 @@ export default async function MentorDashboardPage() {
         include: {
           projectRun: {
             include: {
-              project: { select: { title: true, tier: true } },
+              project: { select: { product: { select: { title: true } }, tier: true } },
               user: { select: { name: true } },
             },
           },
@@ -176,7 +176,7 @@ export default async function MentorDashboardPage() {
                   ) : null}
                 </div>
                 <div className="mt-2 text-sm font-extrabold">
-                  {a.projectRun.project.title}
+                  {a.projectRun.project.product.title}
                 </div>
                 <p className="mt-0.5 text-xs text-muted-foreground">
                   Student: {a.projectRun.user.name}

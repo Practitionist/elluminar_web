@@ -47,7 +47,7 @@ test("a student opens the project that the college gave them", async ({ browser 
   );
   const page = await (await signedIn(browser, student)).newPage();
   await open(page, `/learn/projects/${run!.id}`);
-  await expect(page.getByRole("heading", { name: "Rate-Limited Public API" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Job Queue with Retries" })).toBeVisible();
   await expect(page.getByText("pending kickoff")).toBeVisible();
 });
 
@@ -56,7 +56,8 @@ test("anyone checks a certificate by its code", async ({ page }) => {
   await page.getByPlaceholder("XXXX-XXXX-XXXX").fill("nx7k-4mpq-w2tr");
   await page.getByRole("button", { name: "Verify", exact: true }).click();
   await expect(page.getByText("Valid credential")).toBeVisible();
-  await expect(page.getByText("Rahul Nair")).toBeVisible();
+  // Exact: the page's title, which is read out to screen readers, holds the name too.
+  await expect(page.getByText("Rahul Nair", { exact: true })).toBeVisible();
   await open(page, "/verify/NX7K-4MPQ-W2TR/certificate");
   await expect(page.getByText("This certifies that")).toBeVisible();
   await expect(page.getByRole("heading", { name: "Rahul Nair" })).toBeVisible();

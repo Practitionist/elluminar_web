@@ -25,7 +25,9 @@ export default async function MyProjectsPage() {
   const runs = await db.projectRun.findMany({
     where: { userId: session.user.id },
     orderBy: { updatedAt: "desc" },
-    include: { project: { include: { organization: { select: { displayName: true } } } } },
+    include: {
+      project: { include: { product: true, organization: { select: { displayName: true } } } },
+    },
   });
 
   return (
@@ -57,7 +59,7 @@ export default async function MyProjectsPage() {
                 </Pill>
               </div>
               <div className="mt-2 line-clamp-2 text-base font-extrabold">
-                {pi.project.title}
+                {pi.project.product.title}
               </div>
               <p className="mt-1 text-xs font-semibold text-muted-foreground">
                 {pi.project.organization.displayName}

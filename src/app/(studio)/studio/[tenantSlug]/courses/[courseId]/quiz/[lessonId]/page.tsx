@@ -15,7 +15,7 @@ export default async function QuizEditorPage({
   params: Promise<{ tenantSlug: string; courseId: string; lessonId: string }>;
 }) {
   const { tenantSlug, courseId: rawCourseId, lessonId: rawLessonId } = await params;
-  const { tenant } = await requireStudioTenant(tenantSlug, ["OWNER", "ADMIN", "INSTRUCTOR"]);
+  const { tenant } = await requireStudioTenant(tenantSlug, "content.edit");
   const courseId = parseUuidParam(rawCourseId);
   const lessonId = parseUuidParam(rawLessonId);
 

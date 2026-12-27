@@ -34,7 +34,7 @@ export const paymentSelect = {
 type PaidRun = Prisma.ProjectRunGetPayload<{ select: typeof paymentSelect }>;
 
 const include = {
-  project: { select: { title: true, tier: true, defenseRequired: true } },
+  project: { select: { product: { select: { title: true } }, tier: true, defenseRequired: true } },
   orderItem: paymentSelect.orderItem,
   license: paymentSelect.license,
   programEnrollment: paymentSelect.programEnrollment,

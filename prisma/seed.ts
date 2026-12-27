@@ -13,6 +13,7 @@ import {
   ensureMember,
   ensureOrg,
   ensurePrice,
+  ensureProduct,
   ensurePublishedVersion,
   ensureUser,
   INR,
@@ -84,10 +85,10 @@ type PlanSeed = {
   name: string;
   tagline: string;
   position: number;
-  features: Partial<Prisma.SubscriptionPlanUncheckedCreateInput>;
+  features: Prisma.SubscriptionPlanCreateWithoutProductInput;
   /** Placeholder packaging and round prices, written only with demo data. */
   demo?: {
-    features?: Partial<Prisma.SubscriptionPlanUncheckedCreateInput>;
+    features?: Prisma.SubscriptionPlanCreateWithoutProductInput;
     prices: Array<{ interval: "MONTHLY" | "ANNUAL"; amount: bigint }>;
   };
 };
@@ -164,20 +165,24 @@ async function seedPlans(withDemo: boolean) {
   ];
 
   for (const p of plans) {
-    const data = {
+    const own = {
       audience: p.audience,
-      name: p.name,
       tagline: p.tagline,
       position: p.position,
-      active: true,
       ...p.features,
       ...(withDemo ? p.demo?.features : {}),
     };
-    const plan = await db.subscriptionPlan.upsert({
-      where: { code: p.code },
-      update: data,
-      create: { code: p.code, ...data },
-    });
+    // A plan's code is the slug of its product.
+    const shared = { title: p.name, status: "PUBLISHED" } as const;
+    const existing = await db.product.findFirst({ where: { type: "PLAN", slug: p.code } });
+    const plan = existing
+      ? await db.product.update({
+          where: { id: existing.id },
+          data: { ...shared, plan: { update: own } },
+        })
+      : await db.product.create({
+          data: { type: "PLAN", slug: p.code, ...shared, plan: { create: own } },
+        });
     for (const price of (withDemo && p.demo?.prices) || []) {
       const { interval, amount } = price;
       const { id } = await ensurePrice(db, { id: plan.id, type: "PLAN" }, amount, { interval });
@@ -243,7 +248,7 @@ async function seedPlatformOrg() {
 /** Staff sign in with seed-domain addresses; the dev-only 2FA bypass keys off this domain. */
 async function seedStaff() {
   await ensureUser(db, `admin@${SEED_EMAIL_DOMAIN}`, "Seed Admin", "ADMIN");
-  await ensureUser(db, `support@${SEED_EMAIL_DOMAIN}`, "Seed Support", "SUPPORT");
+  await ensureUser(db, `support@${SEED_EMAIL_DOMAIN}`, "Seed Support", "STAFF");
   console.log("✓ Staff accounts (admin, support)");
 }
 
@@ -256,33 +261,34 @@ async function seedDemoContent() {
     status: "APPROVED",
     about: "Hands-on engineering courses by industry practitioners.",
   });
-  await ensureMember(db, org.id, ownerUser.id, "OWNER");
+  await ensureMember(db, org.id, ownerUser.id, "ORG_OWNER");
 
   const category = await db.category.findUniqueOrThrow({ where: { slug: "web-development" } });
 
-  const course = await db.course.upsert({
-    where: { organizationId_slug: { organizationId: org.id, slug: "fullstack-nextjs" } },
-    update: {},
-    create: {
-      organizationId: org.id,
-      createdById: ownerUser.id,
-      title: "Full-Stack Next.js in Production",
-      slug: "fullstack-nextjs",
-      subtitle: "Ship a real SaaS with App Router, Postgres, and payments",
-      description: "Build and deploy a production SaaS from scratch.",
-      outcomes: [
-        "Design an App Router architecture",
-        "Model data with Prisma",
-        "Integrate payments end-to-end",
-      ],
-      prerequisites: ["JavaScript fundamentals", "Basic React"],
-      level: "INTERMEDIATE",
-      categoryId: category.id,
-      tags: ["nextjs", "react", "prisma", "payments"],
-      status: "PUBLISHED",
-      liveEnabled: true,
-      estimatedMinutes: 24 * 60,
-      publishedAt: new Date(),
+  const course = await ensureProduct(db, {
+    type: "COURSE",
+    organizationId: org.id,
+    createdById: ownerUser.id,
+    title: "Full-Stack Next.js in Production",
+    slug: "fullstack-nextjs",
+    summary: "Ship a real SaaS with App Router, Postgres, and payments",
+    categoryId: category.id,
+    tags: ["nextjs", "react", "prisma", "payments"],
+    status: "PUBLISHED",
+    publishedAt: new Date(),
+    course: {
+      create: {
+        description: "Build and deploy a production SaaS from scratch.",
+        outcomes: [
+          "Design an App Router architecture",
+          "Model data with Prisma",
+          "Integrate payments end-to-end",
+        ],
+        prerequisites: ["JavaScript fundamentals", "Basic React"],
+        level: "INTERMEDIATE",
+        liveEnabled: true,
+        estimatedMinutes: 24 * 60,
+      },
     },
   });
   // Their name stays off the public page until they agree to it, under Account, Consent.
@@ -326,7 +332,6 @@ async function seedDemoContent() {
           type: "CODE_LAB",
           title: "Lab: your first server action",
           position: 2,
-          labRef: "demo-lab-first-action",
         },
         {
           ...base,
@@ -402,7 +407,7 @@ async function seedDemoContent() {
     const assignmentLesson = await db.lesson.findFirstOrThrow({
       where: { courseId: course.id, type: "ASSIGNMENT" },
     });
-    await db.assignment.create({
+    await db.courseAssignment.create({
       data: {
         organizationId: org.id,
         lessonId: assignmentLesson.id,
@@ -465,24 +470,25 @@ async function seedDemoContent() {
     });
   }
 
-  const project = await db.project.upsert({
-    where: { organizationId_slug: { organizationId: org.id, slug: "realtime-collab-editor" } },
-    update: {},
-    create: {
-      organizationId: org.id,
-      createdById: ownerUser.id,
-      authorId: ownerUser.id,
-      title: "Real-Time Collaborative Editor",
-      slug: "realtime-collab-editor",
-      tier: "CAPSTONE",
-      summary:
-        "Build a Google-Docs-style collaborative editor with CRDT sync, presence, and offline support.",
-      techStack: ["typescript", "websockets", "crdt", "postgres"],
-      categoryId: category.id,
-      durationWeeksMin: 4,
-      durationWeeksMax: 8,
-      mentorMinutesBudget: 240,
-      defenseRequired: true,
+  const project = await ensureProduct(db, {
+    type: "PROJECT",
+    organizationId: org.id,
+    createdById: ownerUser.id,
+    title: "Real-Time Collaborative Editor",
+    slug: "realtime-collab-editor",
+    summary:
+      "Build a Google-Docs-style collaborative editor with CRDT sync, presence, and offline support.",
+    categoryId: category.id,
+    project: {
+      create: {
+        authorId: ownerUser.id,
+        tier: "CAPSTONE",
+        techStack: ["typescript", "websockets", "crdt", "postgres"],
+        durationWeeksMin: 4,
+        durationWeeksMax: 8,
+        mentorMinutesBudget: 240,
+        defenseRequired: true,
+      },
     },
   });
   await ensurePublishedVersion(db, project, {
@@ -521,22 +527,23 @@ async function seedDemoContent() {
 
   // The one demo project that can be bought: a Sprint needs no live defense. Everything the demo
   // sells or licenses points at it; the capstone above shows as "Coming soon".
-  const sprint = await db.project.upsert({
-    where: { organizationId_slug: { organizationId: org.id, slug: "rate-limited-api" } },
-    update: {},
-    create: {
-      organizationId: org.id,
-      createdById: ownerUser.id,
-      title: "Rate-Limited Public API",
-      slug: "rate-limited-api",
-      tier: "SPRINT",
-      summary: "Build a small public API that stays up when one client sends far too many requests.",
-      techStack: ["typescript", "postgres", "redis"],
-      categoryId: category.id,
-      durationWeeksMin: 1,
-      durationWeeksMax: 2,
-      mentorMinutesBudget: 60,
-      defenseRequired: false,
+  const sprint = await ensureProduct(db, {
+    type: "PROJECT",
+    organizationId: org.id,
+    createdById: ownerUser.id,
+    title: "Rate-Limited Public API",
+    slug: "rate-limited-api",
+    summary: "Build a small public API that stays up when one client sends far too many requests.",
+    categoryId: category.id,
+    project: {
+      create: {
+        tier: "SPRINT",
+        techStack: ["typescript", "postgres", "redis"],
+        durationWeeksMin: 1,
+        durationWeeksMax: 2,
+        mentorMinutesBudget: 60,
+        defenseRequired: false,
+      },
     },
   });
   await ensurePublishedVersion(db, sprint, {
@@ -566,21 +573,22 @@ async function seedDemoContent() {
   await ensurePrice(db, sprintProduct, paise(300), { mentorLevel: "SENIOR" });
 
   // A free course, and a coupon to try in the cart.
-  const freeCourse = await db.course.upsert({
-    where: { organizationId_slug: { organizationId: org.id, slug: "git-in-an-afternoon" } },
-    update: {},
-    create: {
-      organizationId: org.id,
-      createdById: ownerUser.id,
-      title: "Git in an Afternoon",
-      slug: "git-in-an-afternoon",
-      subtitle: "Commits, branches and pull requests, without fear",
-      description: "A short free course for people who have never worked in a shared repository.",
-      level: "BEGINNER",
-      categoryId: category.id,
-      status: "PUBLISHED",
-      estimatedMinutes: 90,
-      publishedAt: new Date(),
+  const freeCourse = await ensureProduct(db, {
+    type: "COURSE",
+    organizationId: org.id,
+    createdById: ownerUser.id,
+    title: "Git in an Afternoon",
+    slug: "git-in-an-afternoon",
+    summary: "Commits, branches and pull requests, without fear",
+    categoryId: category.id,
+    status: "PUBLISHED",
+    publishedAt: new Date(),
+    course: {
+      create: {
+        description: "A short free course for people who have never worked in a shared repository.",
+        level: "BEGINNER",
+        estimatedMinutes: 90,
+      },
     },
   });
   if ((await db.courseSection.count({ where: { courseId: freeCourse.id } })) === 0) {
@@ -638,10 +646,10 @@ async function seedEnterpriseDemo() {
     m2: await mkUser("sneha@acme.test", "Sneha Gupta"),
     m3: await mkUser("kabir@acme.test", "Kabir Khan"),
   };
-  await ensureMember(db, acme.id, acmeUsers.owner.id, "OWNER");
-  await ensureMember(db, acme.id, acmeUsers.admin.id, "ADMIN");
+  await ensureMember(db, acme.id, acmeUsers.owner.id, "ORG_OWNER");
+  await ensureMember(db, acme.id, acmeUsers.admin.id, "ORG_ADMIN");
   for (const u of [acmeUsers.m1, acmeUsers.m2, acmeUsers.m3])
-    await ensureMember(db, acme.id, u.id, "MEMBER");
+    await ensureMember(db, acme.id, u.id, "ORG_STUDENT");
 
   const nalandaUsers = {
     owner: await mkUser("registrar@nalanda.test", "Prof. Meenakshi Iyer"),
@@ -650,10 +658,10 @@ async function seedEnterpriseDemo() {
     s2: await mkUser("rahul@nalanda.test", "Rahul Nair"),
     s3: await mkUser("zoya@nalanda.test", "Zoya Ahmed"),
   };
-  await ensureMember(db, nalanda.id, nalandaUsers.owner.id, "OWNER");
-  await ensureMember(db, nalanda.id, nalandaUsers.admin.id, "ADMIN");
+  await ensureMember(db, nalanda.id, nalandaUsers.owner.id, "ORG_OWNER");
+  await ensureMember(db, nalanda.id, nalandaUsers.admin.id, "ORG_ADMIN");
   for (const u of [nalandaUsers.s1, nalandaUsers.s2, nalandaUsers.s3])
-    await ensureMember(db, nalanda.id, u.id, "MEMBER");
+    await ensureMember(db, nalanda.id, u.id, "ORG_STUDENT");
 
   const mkTemplate = async (organizationId: string, partner: string) =>
     (await db.certificateTemplate.findFirst({ where: { organizationId, kind: "PROGRAM" } })) ??
@@ -671,49 +679,114 @@ async function seedEnterpriseDemo() {
   const nalandaTemplate = await mkTemplate(nalanda.id, "Nalanda University");
 
   const demo = await db.organization.findUniqueOrThrow({ where: { slug: "demo-academy" } });
-  const apiCourse = await db.course.upsert({
-    where: { organizationId_slug: { organizationId: demo.id, slug: "api-design-essentials" } },
-    update: {},
-    create: {
-      organizationId: demo.id,
-      title: "API Design Essentials",
-      slug: "api-design-essentials",
-      subtitle: "Pragmatic REST and versioning for real teams",
+  // A contract includes only the platform's own items (src/lib/enterprise/contract-items.ts). What Demo Academy sells
+  // is taken from the credit pool.
+  const platform = await db.organization.findUniqueOrThrow({ where: { slug: "platform" } });
+  const mkPlatformCourse = async (
+    data: { slug: string; title: string; summary: string },
+    lessons: [string, string],
+  ) => {
+    const course = await ensureProduct(db, {
+      ...data,
+      type: "COURSE",
+      organizationId: platform.id,
       status: "PUBLISHED",
       publishedAt: new Date(),
+      course: { create: {} },
+    });
+    if ((await db.courseSection.count({ where: { courseId: course.id } })) === 0) {
+      const base = { organizationId: platform.id, courseId: course.id };
+      const section = await db.courseSection.create({
+        data: { ...base, title: "Foundations", position: 0 },
+      });
+      await db.lesson.createMany({
+        data: lessons.map((title, position) => ({
+          ...base,
+          sectionId: section.id,
+          type: "ARTICLE" as const,
+          title,
+          position,
+        })),
+      });
+    }
+    await ensurePrice(db, { id: course.id, type: "COURSE" }, paise(500));
+    return course;
+  };
+  const apiCourse = await mkPlatformCourse(
+    {
+      slug: "api-design-essentials",
+      title: "API Design Essentials",
+      summary: "Pragmatic REST and versioning for real teams",
+    },
+    ["Resources & verbs", "Versioning without tears"],
+  );
+  const testingCourse = await mkPlatformCourse(
+    {
+      slug: "testing-backend-services",
+      title: "Testing Backend Services",
+      summary: "Tests that fail for the right reason",
+    },
+    ["What to test first", "Tests with a real database"],
+  );
+  // A guide without an organization is the platform's.
+  const platformRubric =
+    (await db.rubric.findFirst({ where: { organizationId: null, name: "Service rubric" } })) ??
+    (await db.rubric.create({
+      data: {
+        name: "Service rubric",
+        criteria: {
+          create: ["Correctness", "Code quality"].map((name, position) => ({
+            name,
+            position,
+            weightBps: 5000,
+          })),
+        },
+      },
+    }));
+  const queueProject = await ensureProduct(db, {
+    type: "PROJECT",
+    organizationId: platform.id,
+    title: "Job Queue with Retries",
+    slug: "job-queue-with-retries",
+    summary: "Build a small job queue that loses nothing when a worker stops halfway.",
+    project: {
+      create: {
+        tier: "SPRINT",
+        techStack: ["typescript", "postgres"],
+        durationWeeksMin: 1,
+        durationWeeksMax: 2,
+        mentorMinutesBudget: 60,
+      },
     },
   });
-  if ((await db.courseSection.count({ where: { courseId: apiCourse.id } })) === 0) {
-    const base = { organizationId: demo.id, courseId: apiCourse.id };
-    const section = await db.courseSection.create({
-      data: { ...base, title: "Foundations", position: 0 },
-    });
-    await db.lesson.createMany({
-      data: [
-        {
-          ...base,
-          sectionId: section.id,
-          type: "ARTICLE",
-          title: "Resources & verbs",
-          position: 0,
-        },
-        {
-          ...base,
-          sectionId: section.id,
-          type: "ARTICLE",
-          title: "Versioning without tears",
-          position: 1,
-        },
-      ],
-    });
-  }
-  const apiPrice = await ensurePrice(db, { id: apiCourse.id, type: "COURSE" }, paise(500));
-
-  const fullstack = await db.course.findUniqueOrThrow({
-    where: { organizationId_slug: { organizationId: demo.id, slug: "fullstack-nextjs" } },
+  await ensurePublishedVersion(db, queueProject, {
+    brief: "Design the queue, choose how a failed job is tried again and show that no job is lost.",
+    rubricId: platformRubric.id,
+    steps: [
+      {
+        title: "Queue and workers",
+        description: "Jobs are stored, taken once and tried again after a failure",
+        position: 0,
+        expectedWeek: 1,
+        isReviewCheckpoint: true,
+        deliverables: ["Working queue"],
+      },
+      {
+        title: "Failure test and write-up",
+        description: "What happens when a worker stops, and the trade-offs you made",
+        position: 1,
+        expectedWeek: 2,
+        deliverables: ["Test report"],
+      },
+    ],
   });
-  const sprint = await db.project.findUniqueOrThrow({
-    where: { organizationId_slug: { organizationId: demo.id, slug: "rate-limited-api" } },
+  await ensurePrice(db, { id: queueProject.id, type: "PROJECT" }, paise(100));
+
+  const fullstack = await db.product.findFirstOrThrow({
+    where: { type: "COURSE", organizationId: demo.id, slug: "fullstack-nextjs" },
+  });
+  const sprint = await db.product.findFirstOrThrow({
+    where: { type: "PROJECT", organizationId: demo.id, slug: "rate-limited-api" },
   });
 
   type Item = {
@@ -783,8 +856,8 @@ async function seedEnterpriseDemo() {
 
   await mkProgram(acme.id, "backend-accelerator", "Backend Engineering Accelerator", null, [
     { productType: "COURSE", productId: apiCourse.id, required: true },
-    { productType: "COURSE", productId: fullstack.id, required: true, unlockPrev: true },
-    { productType: "PROJECT", productId: sprint.id, required: false, unlockPrev: true },
+    { productType: "COURSE", productId: testingCourse.id, required: true, unlockPrev: true },
+    { productType: "PROJECT", productId: queueProject.id, required: false, unlockPrev: true },
   ]);
   const nalandaProgram = await mkProgram(
     nalanda.id,
@@ -793,7 +866,7 @@ async function seedEnterpriseDemo() {
     nalandaTemplate.id,
     [
       { productType: "COURSE", productId: apiCourse.id, required: true },
-      { productType: "PROJECT", productId: sprint.id, required: true, unlockPrev: true },
+      { productType: "PROJECT", productId: queueProject.id, required: true, unlockPrev: true },
     ],
   );
 
@@ -815,7 +888,7 @@ async function seedEnterpriseDemo() {
     confirmedValueMinor: paise(10000),
     activatedAt: daysAgo(30),
     status: "ACTIVE",
-    scopeItems: { create: [apiCourse, fullstack].map((c) => ({ courseId: c.id })) },
+    scopeItems: { create: [apiCourse, testingCourse].map((c) => ({ courseId: c.id })) },
   });
   const acmePool = await mkLicense("SEED-ACME-POOL", acme.id, {
     kind: "CREDIT_POOL",
@@ -926,7 +999,7 @@ async function seedEnterpriseDemo() {
     for (const item of items) {
       if (item.productType === "COURSE") {
         await ensureEnrollment(db, {
-          organizationId: demo.id,
+          organizationId: platform.id,
           userId: student.id,
           courseId: item.productId,
           grant: {
@@ -948,7 +1021,7 @@ async function seedEnterpriseDemo() {
             data: {
               // The program's project was put on sale above.
               projectVersionId: product.publishedVersionId!,
-              sellerOrganizationId: demo.id,
+              sellerOrganizationId: platform.id,
               projectId: item.productId,
               userId: student.id,
               source: "PROGRAM",
@@ -1005,18 +1078,21 @@ async function seedEnterpriseDemo() {
   }
 
   // Credit-pool draw-downs (Acme). No ledger rows: a licence is paid by a MANUAL contract payment.
+  const fullstackPrice = await db.price.findFirstOrThrow({
+    where: { productId: fullstack.id, cohortId: null, currency: INR, region: null },
+  });
   const sprintPrice = await db.price.findFirstOrThrow({
     where: { productId: sprint.id, currency: INR, region: null, mentorLevel: null },
   });
   if (
     !(await db.poolRedemption.findFirst({
-      where: { licenseId: acmePool.id, userId: acmeUsers.m1.id, productId: apiCourse.id },
+      where: { licenseId: acmePool.id, userId: acmeUsers.m1.id, productId: fullstack.id },
     }))
   ) {
     const enrollment = await ensureEnrollment(db, {
       organizationId: demo.id,
       userId: acmeUsers.m1.id,
-      courseId: apiCourse.id,
+      courseId: fullstack.id,
       grant: { source: "ORG_LICENSE", licenseId: acmePool.id, expiresAt: acmePool.endsAt },
     });
     await db.poolRedemption.create({
@@ -1025,8 +1101,8 @@ async function seedEnterpriseDemo() {
         licenseId: acmePool.id,
         userId: acmeUsers.m1.id,
         productType: "COURSE",
-        productId: apiCourse.id,
-        amountMinor: apiPrice.amountMinor,
+        productId: fullstack.id,
+        amountMinor: fullstackPrice.amountMinor,
         enrollmentId: enrollment.id,
       },
     });

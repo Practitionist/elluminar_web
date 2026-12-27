@@ -42,7 +42,7 @@ async function snapshot(theirs: Awaited<ReturnType<typeof createCourse>>) {
     db.courseSection.findUnique({ where: { id: theirs.section.id } }),
     db.lesson.findUnique({ where: { id: theirs.lesson.id } }),
     db.quiz.count({ where: { lessonId: theirs.lesson.id } }),
-    db.assignment.count({ where: { lessonId: theirs.lesson.id } }),
+    db.courseAssignment.count({ where: { lessonId: theirs.lesson.id } }),
     db.lesson.count({ where: { sectionId: theirs.section.id } }),
   ]);
   return {
@@ -132,7 +132,7 @@ describe("course authoring cannot reach another tenant's content", () => {
     // Either validation or the ownership check may refuse; what matters is
     // that nothing was written against the other tenant's lesson.
     expect(result?.data).toBeUndefined();
-    expect(await db.assignment.count({ where: { lessonId: ctx.theirs.lesson.id } })).toBe(0);
+    expect(await db.courseAssignment.count({ where: { lessonId: ctx.theirs.lesson.id } })).toBe(0);
   });
 
   it("still lets a tenant edit its own content", async () => {

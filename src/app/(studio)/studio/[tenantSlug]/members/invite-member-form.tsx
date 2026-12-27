@@ -15,13 +15,24 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import type { InvitableRole } from "@/lib/auth/permissions";
+import { ORGANIZATION_ROLE_LABEL } from "@/lib/auth/roles";
 
-const INVITABLE_ROLES = ["ADMIN", "INSTRUCTOR", "MEMBER"] as const;
-type InvitableRole = (typeof INVITABLE_ROLES)[number];
-
-export function InviteMemberForm({ tenantSlug }: { tenantSlug: string }) {
+export function InviteMemberForm({
+  tenantSlug,
+  roles,
+}: {
+  tenantSlug: string;
+  /** What this person may invite someone as (`invitableRoles`); the action checks again. */
+  roles: InvitableRole[];
+}) {
+  // The closed box shows the chosen item's label only when the list is given to `Select` as well.
+  const items = roles.map((value) => {
+    const label = ORGANIZATION_ROLE_LABEL[value];
+    return { value, label: label[0].toUpperCase() + label.slice(1) };
+  });
   const router = useRouter();
-  const [role, setRole] = useState<InvitableRole>("INSTRUCTOR");
+  const [role, setRole] = useState<InvitableRole>("ORG_INSTRUCTOR");
   const { execute, isPending: pending } = useAction(inviteMember, {
     onSuccess: () => {
       toast.success("Invitation sent");
@@ -40,14 +51,20 @@ export function InviteMemberForm({ tenantSlug }: { tenantSlug: string }) {
       className="flex gap-2"
     >
       <Input name="email" type="email" placeholder="colleague@studio.dev" required className="flex-1" />
-      <Select value={role} onValueChange={(v) => setRole(INVITABLE_ROLES.find((r) => r === v) ?? "INSTRUCTOR")}>
+      <Select
+        items={items}
+        value={role}
+        onValueChange={(v) => setRole(roles.find((r) => r === v) ?? "ORG_INSTRUCTOR")}
+      >
         <SelectTrigger className="w-36">
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
-          <SelectItem value="ADMIN">Admin</SelectItem>
-          <SelectItem value="INSTRUCTOR">Instructor</SelectItem>
-          <SelectItem value="MEMBER">Member</SelectItem>
+          {items.map(({ value, label }) => (
+            <SelectItem key={value} value={value}>
+              {label}
+            </SelectItem>
+          ))}
         </SelectContent>
       </Select>
       <Button type="submit" disabled={pending} className="rounded-full">

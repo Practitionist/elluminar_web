@@ -38,7 +38,11 @@ const loadContext = cache(async (courseId: string, lessonId: string) => {
       isFreePreview: true,
       section: { select: { title: true, position: true } },
       course: {
-        select: { id: true, title: true, slug: true, organization: { select: { slug: true } } },
+        select: {
+          id: true,
+          product: { select: { title: true, slug: true } },
+          organization: { select: { slug: true } },
+        },
       },
     },
   });
@@ -75,7 +79,7 @@ export async function generateMetadata({
   if (!session || !(await courseAccess(session.user.id, courseId)).access) return { title: "Quiz" };
   const ctx = await loadContext(courseId, lessonId);
   if (!ctx) return { title: "Quiz" };
-  return { title: `${ctx.lesson.title} · ${ctx.lesson.course.title}` };
+  return { title: `${ctx.lesson.title} · ${ctx.lesson.course.product.title}` };
 }
 
 export default async function QuizAttemptPage({
@@ -93,7 +97,7 @@ export default async function QuizAttemptPage({
   // Same access resolution as the course player — signed-in is not enrolled.
   const { access, enrollment } = await courseAccess(session.user.id, courseId);
   if (!access) {
-    redirect(`/courses/${ctx.lesson.course.organization.slug}/${ctx.lesson.course.slug}`);
+    redirect(`/courses/${ctx.lesson.course.organization.slug}/${ctx.lesson.course.product.slug}`);
   }
   // Drip: a locked quiz is shown as locked in the player, not opened here.
   if (!isLessonUnlocked(ctx.lesson, enrollment).unlocked) {
@@ -130,7 +134,7 @@ export default async function QuizAttemptPage({
         <AssessmentHeader
           kind="QUIZ"
           title={quiz.title}
-          courseTitle={ctx.lesson.course.title}
+          courseTitle={ctx.lesson.course.product.title}
           courseHref={courseHref}
           sectionTitle={ctx.lesson.section?.title}
           position={ctx.position}
@@ -163,7 +167,7 @@ export default async function QuizAttemptPage({
       <AssessmentHeader
         kind="QUIZ"
         title={quiz.title}
-        courseTitle={ctx.lesson.course.title}
+        courseTitle={ctx.lesson.course.product.title}
         courseHref={courseHref}
         sectionTitle={ctx.lesson.section?.title}
         position={ctx.position}

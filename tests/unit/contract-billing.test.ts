@@ -397,6 +397,16 @@ describe("the emails to the billing contact", () => {
     ).toContain("replaces PRO-2627-000001, which is no longer valid");
   });
 
+  it("says why it came, opens the proforma, and lets no typed link through", () => {
+    const { why, action, text } = proformaEmail(
+      { ...PROFORMA, replacesNumber: null, description: "See https://evil.example/pay" },
+      { kind: "document", owedMinor: 1n, organizationName: "Pay at www.evil.com", now: noonOf(10) },
+    );
+    expect(why).toContain("billing contact");
+    expect(action?.url).toMatch(/\/proformas\/p1$/);
+    expect(`${text}\n${why}`).not.toMatch(/evil\.(example|com)|www\./);
+  });
+
   it("a reminder is polite before and after the date, and asks for what is left", () => {
     expect(mail("reminder").text).toContain("friendly reminder");
     const late = mail("reminder", 2_000_000n, 25).text;

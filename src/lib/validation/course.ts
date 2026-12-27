@@ -4,6 +4,8 @@ import {
   MAX_UPLOAD_BYTES,
   RESOURCE_MIME_ALLOWLIST,
 } from "@/lib/learning/uploads";
+import { EMBED_HELP, isAllowedEmbed } from "@/lib/learning/embed-hosts";
+import { reviewDecisionSchema } from "@/lib/validation/moderation";
 import { personIdSchema, slugSchema } from "@/lib/validation/tenant";
 import { optionalHttpUrlSchema } from "@/lib/validation/url";
 
@@ -68,12 +70,11 @@ export const upsertSectionSchema = z.object({
   description: z.string().max(500).optional(),
 });
 
-/** An EMBED lesson's `body` becomes an iframe `src`: https, and a real host name. */
-export const embedUrlSchema = z.url({
-  protocol: /^https$/,
-  hostname: z.regexes.domain,
-  error: "Enter an https:// URL to embed.",
-}).max(2000);
+/** An EMBED lesson's `body` becomes an iframe `src`: https, and one of the sites the browser is allowed to open. */
+export const embedUrlSchema = z
+  .string()
+  .max(2000)
+  .refine(isAllowedEmbed, { error: `This address can't be embedded. ${EMBED_HELP}` });
 
 export const upsertLessonSchema = z.object({
   tenantSlug: slugSchema,
@@ -86,14 +87,12 @@ export const upsertLessonSchema = z.object({
   releaseAfterDays: z.number().int().min(0).max(730).optional().nullable(),
   durationSec: z.number().int().min(0).optional().nullable(),
   body: z.string().max(50000).optional(),
-  videoAssetId: z.uuid().optional().nullable(),
   externalVideoUrl: optionalHttpUrlSchema,
-  labRef: z.string().max(200).optional().nullable(),
 }).superRefine((lesson, ctx) => {
   if (lesson.type !== "EMBED") return;
   const url = embedUrlSchema.safeParse(lesson.body ?? "");
   if (!url.success) {
-    ctx.addIssue({ code: "custom", path: ["body"], message: "Enter an https:// URL to embed." });
+    ctx.addIssue({ code: "custom", path: ["body"], message: url.error.issues[0]!.message });
   }
 });
 
@@ -134,10 +133,17 @@ export const upsertCohortSchema = z.object({
 
 export const submitCourseForReviewSchema = courseIdInput;
 
-export const reviewCourseSchema = z.object({
-  courseId: z.uuid(),
-  decision: z.enum(["PUBLISHED", "DRAFT"]),
-});
+export const reviewCourseSchema = z
+  .object({
+    courseId: z.uuid(),
+    /** What staff were looking at. An approval is about exactly this, so any change since refuses it. */
+    seen: z.object({
+      updatedAt: z.coerce.date(),
+      /** The last change to its lessons or names (`ContentChange`), or null without one. */
+      changedAt: z.coerce.date().nullable(),
+    }),
+  })
+  .and(reviewDecisionSchema);
 
 // Quiz authoring
 export const upsertQuizSchema = z.object({

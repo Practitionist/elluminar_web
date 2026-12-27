@@ -13,13 +13,19 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
 
   const [courses, projects, organizations] = await Promise.all([
     db.course.findMany({
-      where: LISTED_WHERE,
-      select: { slug: true, updatedAt: true, organization: { select: { slug: true } } },
+      where: { product: LISTED_WHERE },
+      select: {
+        product: { select: { slug: true, updatedAt: true } },
+        organization: { select: { slug: true } },
+      },
       take: 5000,
     }),
     db.project.findMany({
-      where: LISTED_WHERE,
-      select: { slug: true, updatedAt: true, organization: { select: { slug: true } } },
+      where: { product: LISTED_WHERE },
+      select: {
+        product: { select: { slug: true, updatedAt: true } },
+        organization: { select: { slug: true } },
+      },
       take: 5000,
     }),
     db.organization.findMany({
@@ -40,13 +46,13 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       priority: 0.7,
     })),
     ...courses.map((c) => ({
-      url: `${base}/courses/${c.organization.slug}/${c.slug}`,
-      lastModified: c.updatedAt,
+      url: `${base}/courses/${c.organization.slug}/${c.product.slug}`,
+      lastModified: c.product.updatedAt,
       priority: 0.8,
     })),
     ...projects.map((p) => ({
-      url: `${base}/projects/${p.organization.slug}/${p.slug}`,
-      lastModified: p.updatedAt,
+      url: `${base}/projects/${p.organization.slug}/${p.product.slug}`,
+      lastModified: p.product.updatedAt,
       priority: 0.8,
     })),
   ];

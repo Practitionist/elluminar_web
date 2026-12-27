@@ -1,8 +1,11 @@
 import "server-only";
 
+import { env } from "@/env";
 import type { OutboxEmail, Prisma } from "@/generated/prisma/client";
+import { BRAND } from "@/lib/brand";
 import { db } from "@/lib/db";
 import { sendEmail } from "@/lib/email";
+import { firstOwnLink } from "@/lib/email/layout";
 import { withInvitationLinks } from "@/lib/enterprise/invitation-links";
 import { notifyStaffDaily } from "@/lib/observability/staff-notice";
 import { createRunReporter } from "@/lib/observability/throttled-capture";
@@ -21,17 +24,27 @@ export const DIRECT_MAIL_RESERVE = 40;
 /** Reminders of an invitation not accepted yet. One large roster must not use up the due dates' share. */
 export const INVITATION_KINDS = ["invitation-waiting", "invitation-last-call"];
 export const INVITATION_DAILY_LIMIT = 15;
+/** Unread messages. The app shows them anyway, so a busy chat must not use up the due dates' share. */
+const CHAT_KINDS = ["chat-unread"];
+export const CHAT_DAILY_LIMIT = 15;
 /**
  * Email that can wait for tomorrow's share, by its key in REMINDERS. It gets a part of the outbox's share, so that a
  * busy day of due dates leaves room for a class in the evening.
  */
-export const PATIENT_KINDS = ["project-due", "project-past-due", "review-due", ...INVITATION_KINDS];
+export const PATIENT_KINDS = [
+  "project-due",
+  "project-past-due",
+  "review-due",
+  ...INVITATION_KINDS,
+  ...CHAT_KINDS,
+];
 export const PATIENT_DAILY_LIMIT = 30;
 
 /** A kind may be in several shares; each must have room. */
 const SHARES = [
   { kinds: PATIENT_KINDS, limit: PATIENT_DAILY_LIMIT },
   { kinds: INVITATION_KINDS, limit: INVITATION_DAILY_LIMIT },
+  { kinds: CHAT_KINDS, limit: CHAT_DAILY_LIMIT },
 ];
 
 const MINUTE = 60_000;
@@ -61,6 +74,24 @@ type Message = Pick<
 type Recipient = { userId: string } | { invitationId: string };
 export type NewReminder = Omit<Message, "kind"> & Recipient;
 export type NewOutboxEmail = NewReminder & Pick<Message, "kind">;
+
+const reminder = (reason: string, button: string) => ({
+  why: `You got this email because ${reason}.`,
+  button,
+});
+/** What the layout needs beyond the stored words, by the kind of email (its key in REMINDERS). */
+const INVITED = reminder("this address has an invitation that nobody has answered", "Read the invitation");
+const DUE = reminder("you have a project with a due date", "Open the project");
+const LAYOUT: Record<string, { why: string; button: string }> = {
+  "live-class": reminder("you are enrolled in this class", "Open your dashboard"),
+  kickoff: reminder("you are the student or the mentor of this project", "Open the project"),
+  "project-due": DUE,
+  "project-past-due": DUE,
+  "review-due": reminder("you are the mentor of this project", "Open the project"),
+  "invitation-waiting": INVITED,
+  "invitation-last-call": INVITED,
+};
+const OTHER = reminder(`you use ${BRAND.name}`, "Open");
 
 /** Stores each email once: one whose kind, subject matter, time and recipient are known is skipped. */
 export async function queueEmails(emails: NewOutboxEmail[]): Promise<number> {
@@ -123,10 +154,12 @@ export async function sendDueEmails(
     // Exactly one of the two is there (SQL CHECK).
     const to = (invitation ?? email.user!).email;
     const text = invitation ? withInvitationLinks(email.text, invitation) : email.text;
+    const { why, button } = LAYOUT[email.kind] ?? OTHER;
+    const url = firstOwnLink(text, env.NEXT_PUBLIC_APP_URL);
     let id: string;
     try {
       ({ id } = await sendEmail(
-        { to, subject: email.subject, text },
+        { to, subject: email.subject, text, why, action: url ? { label: button, url } : undefined },
         { key: `outbox/${email.id}`, timeoutMs: SEND_TIMEOUT_MS },
       ));
     } catch {

@@ -17,6 +17,7 @@ import {
   createTenant,
   createUser,
   createVersion,
+  platformShop,
   scoreAll,
   workShown,
   TEST_FEES,
@@ -235,12 +236,18 @@ export const PROJECT_TITLE = "Rate Limited Service";
  * Set-up: a studio whose courses and project are on sale. How an author makes and publishes them is
  * covered by `tenancy.test.ts` and `project-steps.test.ts`.
  */
-export async function openShop() {
-  const { tenant } = await createTenant();
-  const organizationId = tenant.id;
+export async function openShop({ ofThePlatform = false } = {}) {
+  const organizationId = ofThePlatform ? (await platformShop()).id : (await createTenant()).tenant.id;
   const course = async (title: string, slug: string, amountMinor: bigint) => {
-    const { id } = await db.course.create({
-      data: { organizationId, title, slug, status: "PUBLISHED" },
+    const { id } = await db.product.create({
+      data: {
+        type: "COURSE",
+        organizationId,
+        title,
+        slug,
+        status: "PUBLISHED",
+        course: { create: {} },
+      },
     });
     const section = await db.courseSection.create({
       data: { organizationId, courseId: id, title: "Start here", position: 0 },
@@ -269,22 +276,22 @@ export async function openShop() {
       },
     },
   });
-  const project = await db.project.create({
+  const project = await db.product.create({
     data: {
+      type: "PROJECT",
       organizationId,
       title: PROJECT_TITLE,
       slug: "rate-limited-service",
-      tier: "SPRINT",
       summary: "A small service that stays up under load",
-      durationWeeksMin: 1,
-      durationWeeksMax: 2,
-      mentorMinutesBudget: 120,
+      project: {
+        create: { tier: "SPRINT", durationWeeksMin: 1, durationWeeksMax: 2, mentorMinutesBudget: 120 },
+      },
     },
   });
   await db.price.create({
     data: { productType: "PROJECT", productId: project.id, amountMinor: 118_000n },
   });
-  const { steps } = await createVersion(project, {
+  const { steps } = await createVersion({ id: project.id, organizationId }, {
     rubricId: rubric.id,
     brief: "Build a small service that one noisy client cannot slow down for the others.",
     steps: [

@@ -188,7 +188,7 @@ export async function startVacancy(
       sellerOrganizationId: true,
       dueAt: true,
       orderItem: { select: { totalMinor: true } },
-      project: { select: { title: true } },
+      project: { select: { product: { select: { title: true } } } },
     },
   });
   const lateDays = await giveDaysBack(tx, run, { LATE_REVIEW: late }, {
@@ -221,7 +221,7 @@ export async function startVacancy(
               userId: run.userId,
               category: "PROJECT" as const,
               title: "Your mentor is no longer available",
-              body: `We're finding a new mentor for “${run.project.title}”. ${lateDays > 0 && dueAt ? `Your last review was late, so your project is now due on ${formatIstDate(dueAt)}. ` : ""}Your due date will move by the days you wait. ${options}`,
+              body: `We're finding a new mentor for “${run.project.product.title}”. ${lateDays > 0 && dueAt ? `Your last review was late, so your project is now due on ${formatIstDate(dueAt)}. ` : ""}Your due date will move by the days you wait. ${options}`,
               actionUrl: `/learn/projects/${projectRunId}`,
             },
           ]
@@ -230,7 +230,7 @@ export async function startVacancy(
         userId: mentor.userId,
         category: "MENTOR",
         title: FORMER_MENTOR_TITLE,
-        body: `You've been taken off “${run.project.title}”. ${FEES_STAY}`,
+        body: `You've been taken off “${run.project.product.title}”. ${FEES_STAY}`,
         actionUrl: "/mentor",
       },
     ],

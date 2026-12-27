@@ -7,7 +7,8 @@ rules; a change here needs one that fails without it.
 1. Fulfil only through `fulfillCapturedPayment`, or `fulfillFreeOrder` for an order whose stored total
    is zero and holds no project: it has no payment, ledger entry or invoice. A paid order comes from
    the `Payment` row matched by provider order reference, never from a caller's id, and the paid
-   amount must equal `Payment.amountMinor` and `Order.totalMinor`.
+   amount must equal `Payment.amountMinor` and `Order.totalMinor`. A capture for an order with something that staff took
+   off sale (`offSaleItemWhere`) is held for a refund instead (`holdForRefund`).
 2. Every status change is `updateMany({ where: { id, status: EXPECTED } })` and requires
    `count === 1`: orders, order items, refunds, subscriptions.
 3. Webhook, browser and sweeper reach the same functions, so each must be safe to run twice.
@@ -58,6 +59,10 @@ rules; a change here needs one that fails without it.
     money received; the tax goes to `TAX_DEDUCTED`, never to `GATEWAY_CLEARING`.
 19. A contract payment is never booked without its invoice, and never edited or deleted: `reverseContractPayment` takes back one
     recorded by mistake. A licence of basis TRIAL takes no payment and no proforma.
+20. A contract or free trial includes only the platform's own and the buyer's own items until a studio's share has a rule
+    (issue #127). Ask only `src/lib/enterprise/contract-items.ts`; credit pools are not concerned.
+21. A seat in a cohort is a line for the course's product with a `cohortId`. Never read a price, a line or a purchase of a course
+    without saying which: `OWN_LIST_PRICE` (`list-price.ts`) or the cohort. What a line is called is `itemTypeOf`.
 
 ## Lock order
 
@@ -65,8 +70,12 @@ A transaction that takes several of these row locks takes them in this order, an
 in id order. Skipping some is fine; going back up is a deadlock.
 
 1. The buyer's user row (checkout only), then order, coupon, cohorts, cart (checkout and fulfilment).
+   A new order line then takes a key-share lock on its product and price.
 2. Licence, then program group, program enrolment and seat (`src/lib/enterprise/fanout.ts`).
 3. Mentor, then project run, then its reviews and assignments (`src/lib/learning/project-runs.ts`).
 4. Refund or dispute: payment, then dispute, project run, ledger account, order, invoice series.
-5. Course enrolment (`grantCourseAccess`), then ledger account, then invoice series.
-6. Payout: ledger account, then payout.
+5. Product, then memberships, project version and prices (`lockProduct` in `src/lib/product.ts`): whoever edits, prices or approves a
+   course or a project. It is the lock of the course or project too. The price history locks the prices when the
+   transaction ends.
+6. Course enrolment (`grantCourseAccess`), then ledger account, then invoice series.
+7. Payout: ledger account, then payout.

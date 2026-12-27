@@ -2,9 +2,9 @@ import * as Sentry from "@sentry/nextjs";
 import { headers } from "next/headers";
 import { createMiddleware, createSafeActionClient } from "next-safe-action";
 
-import { CONTENT_TEAM_ROLES, isPlatformAdmin, type OrgRole } from "@/lib/auth/roles";
+import type { Right } from "@/lib/auth/permissions";
+import { isPlatformAdmin } from "@/lib/auth/roles";
 import { getSession, resolveTenantAccess, type TenantDenial } from "@/lib/auth/session";
-import type { OrgSide } from "@/lib/auth/tenant-access";
 import { hasConfirmedAdulthood } from "@/lib/consent/gate";
 import { checkRateLimit, type RateLimitPolicy } from "@/lib/rate-limit";
 import { clientIp } from "@/lib/request-ip";
@@ -126,54 +126,22 @@ const TENANT_DENIAL_MESSAGE: Record<TenantDenial, string> = {
   role: "You don't have permission to do that.",
 };
 
-type TenantActionOptions = {
-  /** Set for anything that sells, publishes or moves money (see `tenantDenial`). */
-  requireApproved?: boolean;
-};
-
 /**
- * Binds an action to a tenant the caller belongs to. The action's input must
- * include { tenantSlug }; ctx gains { tenant, membership }.
+ * Binds an action to a tenant the caller belongs to and to the right it needs (`lib/auth/permissions`), which
+ * also says the side and whether that side must be approved. The action's input must include { tenantSlug };
+ * ctx gains { tenant, membership }.
  *
- * `side` gates the tenant's *surface* (see lib/auth/tenant-access).
- * Server actions are their own entry point, callable without rendering the page,
- * so the surface is checked here as well. Prefer `studioActionClient` / `orgActionClient`.
+ * Server actions are their own entry point, callable without rendering the page, so the side is checked here
+ * as well.
  */
-export function tenantActionClient(
-  allowedRoles: readonly OrgRole[] = CONTENT_TEAM_ROLES,
-  side?: OrgSide,
-  opts: TenantActionOptions = {},
-) {
+export function tenantActionClient(right: Right) {
   return authActionClient.use(async ({ next, clientInput, ctx }) => {
     const tenantSlug = (clientInput as { tenantSlug?: string })?.tenantSlug;
     if (!tenantSlug) throw new ActionError("Missing organisation.");
-    const access = await resolveTenantAccess(ctx.session, tenantSlug, {
-      allowedRoles,
-      side,
-      ...opts,
-    });
+    const access = await resolveTenantAccess(ctx.session, tenantSlug, { right });
     if (!access.ok) throw new ActionError(TENANT_DENIAL_MESSAGE[access.reason]);
     return next({
       ctx: { session: ctx.session, tenant: access.tenant, membership: access.membership },
     });
   });
-}
-
-/** Creator-studio actions — organizations that sell. */
-export function studioActionClient(
-  allowedRoles: readonly OrgRole[] = CONTENT_TEAM_ROLES,
-  opts: TenantActionOptions = {},
-) {
-  return tenantActionClient(allowedRoles, "sell", opts);
-}
-
-/**
- * Org-portal actions — organizations that buy.
- *
- * `allowedRoles` is required rather than defaulted: org-portal work is licenses
- * and rosters, so the content-team default that suits the studio would quietly
- * hand INSTRUCTOR the keys. Every caller states its own roles.
- */
-export function orgActionClient(allowedRoles: readonly OrgRole[], opts: TenantActionOptions = {}) {
-  return tenantActionClient(allowedRoles, "buy", opts);
 }

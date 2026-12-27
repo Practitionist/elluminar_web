@@ -85,8 +85,17 @@ export async function hasOpenCouponOrder(tx: Tx, couponId: string, userId: strin
 }
 
 /**
- * This person's unpaid orders that hold the coupon or a seat in one of the cohorts and sell a project version that
- * is no longer on sale. They cannot be handed back, and would only stand in the way of a new order.
+ * An order item that is off sale now: staff took its course or project down after the order was placed, since only
+ * something published can be ordered.
+ */
+export const offSaleItemWhere = {
+  // A seat is a line of its course. A plan is no part of an order.
+  product: { type: { not: "PLAN" }, status: { not: "PUBLISHED" } },
+} satisfies Prisma.OrderItemWhereInput;
+
+/**
+ * This person's unpaid orders that hold the coupon or a seat in one of the cohorts and sell something that is off sale
+ * now, or a project version that is no longer the one on sale. They cannot be handed back, and would only stand in the way of a new order.
  */
 export async function outdatedOpenOrders(
   tx: Pick<Prisma.TransactionClient, "order">,
@@ -109,17 +118,18 @@ export async function outdatedOpenOrders(
       items: {
         select: {
           projectVersionId: true,
-          product: { select: { type: true, status: true, publishedVersionId: true } },
+          product: { select: { type: true, publishedVersionId: true } },
         },
       },
+      _count: { select: { items: { where: offSaleItemWhere } } },
     },
   });
-  return orders.filter((o) =>
-    o.items.some(
-      (i) =>
-        i.product.type === "PROJECT" &&
-        (i.product.status !== "PUBLISHED" || i.product.publishedVersionId !== i.projectVersionId),
-    ),
+  return orders.filter(
+    (o) =>
+      o._count.items > 0 ||
+      o.items.some(
+        (i) => i.product.type === "PROJECT" && i.product.publishedVersionId !== i.projectVersionId,
+      ),
   );
 }
 

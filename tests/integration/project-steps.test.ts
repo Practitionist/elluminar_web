@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { confirmCheckout, createCheckout } from "@/actions/checkout";
 import { grantReviewRound, replaceMentor } from "@/actions/mentor";
+import { takeOffline } from "@/actions/moderation";
 import {
   finalizeProjectRun,
   reviewStepSubmission,
@@ -31,6 +32,7 @@ import {
   createTenant,
   createUser,
   createVersion,
+  makePlatform,
   scoreAll,
   workShown,
   TEST_FEES,
@@ -461,7 +463,7 @@ async function authored(ctx: {
 }) {
   const ids = { tenantSlug: ctx.tenant.slug, projectId: ctx.project.id };
   const current = () =>
-    db.project.findUniqueOrThrow({
+    db.product.findUniqueOrThrow({
       where: { id: ctx.project.id },
       include: { publishedVersion: true },
     });
@@ -561,7 +563,10 @@ describe("editing a project", () => {
     ) => {
       seen ??= await author.staffPage();
       actAs(admin);
-      return reviewProject({ projectId: ctx.project.id, decision, seen });
+      const about = { projectId: ctx.project.id, seen };
+      return decision === "PUBLISHED"
+        ? reviewProject({ ...about, decision })
+        : reviewProject({ ...about, decision, reason: "The steps are not clear enough yet." });
     };
     expect((await decide("PUBLISHED"))?.serverError).toContain("isn't waiting for approval");
     expect((await author.send())?.serverError).toBeUndefined();
@@ -575,13 +580,13 @@ describe("editing a project", () => {
     expect((await decide("PUBLISHED", old))?.serverError).toContain("after you opened the page");
     // The summary needs no approval of its own, but a decision is about the one that was read.
     const beforeSummary = await author.staffPage();
-    const { title, techStack, visibility } = await author.current();
+    const { title, visibility } = await author.current();
     actAs(ctx.owner);
     const rewritten = await updateProjectBasics({
       ...author.ids,
       title,
       summary: "A summary that is long enough to save.",
-      techStack,
+      techStack: ctx.project.techStack,
       visibility,
     });
     expect(rewritten?.serverError).toBeUndefined();
@@ -606,8 +611,11 @@ describe("editing a project", () => {
       await db.projectRun.findUniqueOrThrow({ where: { id: ctx.projectRun.id } }),
     ).toMatchObject({ projectVersionId: ctx.version.id });
 
-    // Staff can take what is on sale off sale; its author sends it again as the next version.
-    expect((await decide("DRAFT"))?.serverError).toBeUndefined();
+    // Staff take what is on sale off sale; its author sends it again as the next version.
+    expect((await decide("DRAFT"))?.serverError).toContain("isn't waiting for approval");
+    const reason = "The brief promises a job, which is not true.";
+    const down = await takeOffline({ itemType: "PROJECT", itemId: ctx.project.id, reason });
+    expect(down?.serverError).toBeUndefined();
     expect((await author.current()).status).toBe("DRAFT");
     expect((await author.send())?.serverError).toBeUndefined();
     const again = await author.newest();
@@ -762,9 +770,9 @@ describe("editing a project", () => {
       ["all levels", () => db.$executeRaw`TRUNCATE "rubric_levels"`, /not allowed/],
       ["a level", () => db.rubricLevel.update({ where: { id: level.id }, data: { scoreBps: 1 } }), /it is final/],
       ["another version for a run", () => db.projectRun.update({ where: { id: projectRun.id }, data: { projectVersionId: next.id } }), /not allowed/],
-      ["a draft on sale", () => db.project.update({ where: { id: project.id }, data: { publishedVersionId: next.id } }), /is not approved/],
-      ["another project's version on sale", () => db.project.update({ where: { id: project.id }, data: { publishedVersionId: other.version.id } }), /foreign key/i],
-      ["on sale with no version", () => db.project.update({ where: { id: project.id }, data: { publishedVersionId: null } }), /projects_on_sale_has_version/],
+      ["a draft on sale", () => db.product.update({ where: { id: project.id }, data: { publishedVersionId: next.id } }), /is not approved/],
+      ["another project's version on sale", () => db.product.update({ where: { id: project.id }, data: { publishedVersionId: other.version.id } }), /foreign key/i],
+      ["on sale with no version", () => db.product.update({ where: { id: project.id }, data: { publishedVersionId: null } }), /projects_on_sale_has_version/],
       ["a second draft", () => createVersion(project, { rubricId: rubric.id, steps: [] }, { approve: false }), /unique/i],
       ["work for a step of another version", () => db.stepSubmission.create({ data: { projectRunId: projectRun.id, projectVersionId: version.id, projectStepId: next.steps[0]!.id } }), /foreign key/i],
       ["work under another version", () => db.stepSubmission.create({ data: { projectRunId: projectRun.id, projectVersionId: next.id, projectStepId: next.steps[0]!.id } }), /foreign key/i],
@@ -814,6 +822,7 @@ describe("editing a project", () => {
 
   it("a programme gives it only while it is approved, and staff see which licences cost more", async () => {
     const ctx = await owned();
+    await makePlatform(ctx.tenant.id);
     const { tenant, owner } = await createTenant({ type: "COMPANY" });
     const organizationId = tenant.id;
     const program = await db.program.create({
@@ -848,7 +857,7 @@ describe("editing a project", () => {
       data: { organizationId, licenseId: license.id, userId: student.id, status: "ACTIVATED", activatedAt: new Date() },
     });
     const enrolWhile = async (status: "DRAFT" | "PUBLISHED") => {
-      await db.project.update({ where: { id: ctx.project.id }, data: { status } });
+      await db.product.update({ where: { id: ctx.project.id }, data: { status } });
       actAs(owner);
       const result = await bulkEnrollSeats({
         tenantSlug: tenant.slug,

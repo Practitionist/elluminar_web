@@ -4,6 +4,7 @@ import * as Sentry from "@sentry/nextjs";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
+import { chatsChanged } from "@/lib/chat/sync";
 import { db } from "@/lib/db";
 import { Prisma } from "@/generated/prisma/client";
 import type { ProjectRunStatus } from "@/generated/prisma/enums";
@@ -73,7 +74,7 @@ export const submitStep = authActionClient
   .action(async ({ parsedInput, ctx }) => {
     const projectRun = await db.projectRun.findUnique({
       where: { id: parsedInput.projectRunId },
-      include: { project: true },
+      include: { project: { include: { product: true } } },
     });
     if (!projectRun || projectRun.userId !== ctx.session.user.id) {
       throw new ActionError("Project not found.");
@@ -228,7 +229,7 @@ export const submitStep = authActionClient
               userId: assignment.mentorProfile.userId,
               category: "MENTOR",
               title: "Ready for the final marking",
-              body: `Everything you review in “${projectRun.project.title}” is handed in. Please give the final marking by ${formatIstDate(finalMarkingDueAt)}.`,
+              body: `Everything you review in “${projectRun.project.product.title}” is handed in. Please give the final marking by ${formatIstDate(finalMarkingDueAt)}.`,
               actionUrl: `/mentor/instances/${projectRun.id}`,
             },
           });
@@ -255,7 +256,7 @@ export const submitStep = authActionClient
             userId: assignment.mentorProfile.userId,
             category: "MENTOR",
             title: "Submission awaiting your review",
-            body: `“${projectRun.project.title}”: please review it by ${formatIstDate(dueAt)}.`,
+            body: `“${projectRun.project.product.title}”: please review it by ${formatIstDate(dueAt)}.`,
             actionUrl: `/mentor/instances/${projectRun.id}`,
           },
         });
@@ -344,7 +345,12 @@ export const reviewStepSubmission = authActionClient
         },
       },
       include: {
-        projectRun: { include: { project: true, projectVersion: { select: { rubricId: true } } } },
+        projectRun: {
+          include: {
+            project: { include: { product: true } },
+            projectVersion: { select: { rubricId: true } },
+          },
+        },
         stepSubmission: true,
       },
     });
@@ -398,8 +404,8 @@ export const reviewStepSubmission = authActionClient
       const now = new Date();
       const late = await lateNow(tx, review.projectRunId, now);
       // Compare-and-swap on kind and status, so a second submit (or a review
-      // completed since the read) can't apply its side effects twice. The scores
-      // go in before the review completes: a completed review is final.
+      // completed since the read) can't apply its side effects twice. The scores and
+      // the hand-in go in before the review completes: a completed review is final.
       const { count } = await tx.projectReview.updateMany({
         where: {
           id: review.id,
@@ -426,6 +432,15 @@ export const reviewStepSubmission = authActionClient
           },
         });
       }
+      if (review.stepSubmissionId) {
+        await tx.reviewedSubmission.create({
+          data: {
+            projectReviewId: review.id,
+            projectRunId: review.projectRunId,
+            stepSubmissionId: review.stepSubmissionId,
+          },
+        });
+      }
       const completed = await tx.projectReview.updateMany({
         where: { id: review.id, status: "IN_PROGRESS" },
         data: {
@@ -447,7 +462,7 @@ export const reviewStepSubmission = authActionClient
           projectRunId: review.projectRunId,
         },
         assignment,
-        projectTitle: review.projectRun.project.title,
+        projectTitle: review.projectRun.project.product.title,
         createdById: ctx.session.user.id,
       });
       if (review.stepSubmissionId) {
@@ -605,7 +620,7 @@ export const finalizeProjectRun = authActionClient
         },
       },
       include: {
-        project: true,
+        project: { include: { product: true } },
         // The guide this run started with; the run never changes it.
         projectVersion: {
           select: {
@@ -665,7 +680,8 @@ export const finalizeProjectRun = authActionClient
         // Work handed in again for the final marking opens no review, so nothing else would show it. A
         // self-check ticked off meanwhile holds nothing up.
         const seen = new Set(parsedInput.stepSubmissionIds);
-        const unseen = stepsToMark(steps)
+        const marked = stepsToMark(steps);
+        const unseen = marked
           .filter((s) => s.latest && !seen.has(s.latest.id))
           .map((s) => s.title);
         if (unseen.length > 0) throw new ActionError(workNotSeen(unseen));
@@ -673,7 +689,7 @@ export const finalizeProjectRun = authActionClient
           const blocked = await passBlocker(tx, projectRun, steps);
           if (blocked) throw new ActionError(blocked);
         } else {
-          const stepsLeft = stepsToMark(steps)
+          const stepsLeft = marked
             .filter((s) => !isStepDone(s))
             .map((s) => s.title);
           // An appeal is about work that was already failed, and the student cannot change it meanwhile.
@@ -709,7 +725,8 @@ export const finalizeProjectRun = authActionClient
           where: { projectRunId: projectRun.id, ...currentVerdictWhere("MENTOR_FINAL") },
           select: { id: true },
         });
-        // The scores go in before the review completes: a completed review is final.
+        // The scores and the hand-ins go in before the review completes: a completed review is final. After an
+        // appeal the database checks that these are the hand-ins of the marking it replaces.
         const verdict = await tx.projectReview.create({
           data: {
             projectRunId: projectRun.id,
@@ -719,6 +736,9 @@ export const finalizeProjectRun = authActionClient
             status: "IN_PROGRESS",
             supersedesReviewId: failed?.id,
             rubricScores: { create: parsedInput.scores },
+            reviewedWork: {
+              create: marked.flatMap((s) => (s.latest ? [{ stepSubmissionId: s.latest.id }] : [])),
+            },
           },
           select: { id: true },
         });
@@ -737,7 +757,7 @@ export const finalizeProjectRun = authActionClient
         await postMentorFee(tx, {
           review: { id: verdict.id, kind: "MENTOR_FINAL", projectRunId: projectRun.id },
           assignment,
-          projectTitle: projectRun.project.title,
+          projectTitle: projectRun.project.product.title,
           createdById: ctx.session.user.id,
         });
       }, FINALIZE_TX_OPTIONS);
@@ -746,6 +766,7 @@ export const finalizeProjectRun = authActionClient
       throw err;
     }
 
+    chatsChanged({ projectRunId: projectRun.id });
     if (parsedInput.decision === "PASS") {
       // The verdict is committed, so a failure here must not read as one to the mentor. The daily job
       // issues what is missing (`issueMissingProjectCredentials`).

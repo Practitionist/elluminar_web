@@ -7,8 +7,9 @@ import { writeAudit } from "@/lib/audit";
 import { accountEnding, bankHoldUntil } from "@/lib/commerce/billing-details";
 import { db } from "@/lib/db";
 import { formatIstDateTime } from "@/lib/ist";
+import { sanitizeName } from "@/lib/names";
 import { emailStaff, notifyStaff } from "@/lib/observability/staff-notice";
-import { ActionError, adminActionClient, orgActionClient } from "@/lib/safe-action";
+import { ActionError, adminActionClient, tenantActionClient } from "@/lib/safe-action";
 import {
   bankDetailsSchema,
   billingDetailsSchema,
@@ -16,7 +17,7 @@ import {
 } from "@/lib/validation/enterprise";
 
 /** The owner answers for what the organization is called on paper. Platform staff pass every role check. */
-const ownerClient = orgActionClient(["OWNER"]);
+const ownerClient = tenantActionClient("billing.edit");
 
 const actorOf = (ctx: { membership: unknown; session: { user: { id: string } } }) => ({
   actorId: ctx.session.user.id,
@@ -129,7 +130,8 @@ export const saveBankDetails = adminActionClient
     const { notReached } = change
       ? await emailStaff({
           subject: "Our bank details were changed",
-          text: `${change}\n\nChanged by: ${ctx.session.user.name}\nLook at it: ${env.NEXT_PUBLIC_APP_URL}/admin/company`,
+          text: `${change}\n\nChanged by: ${sanitizeName(ctx.session.user.name, "a member of staff")}\nLook at it: ${env.NEXT_PUBLIC_APP_URL}/admin/company`,
+          action: { label: "Look at the bank details", url: `${env.NEXT_PUBLIC_APP_URL}/admin/company` },
           key: `bank-details/${bankChangedAt.toISOString()}`,
         })
       : { notReached: 0 };

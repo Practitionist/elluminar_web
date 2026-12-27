@@ -2,7 +2,7 @@ import "server-only";
 
 import type { Prisma } from "@/generated/prisma/client";
 import { isPublicItem } from "@/lib/catalog-visibility";
-import { CONTENT_TEAM_ROLES, hasOrgRole, type OrgRole } from "@/lib/auth/roles";
+import { roleMay, rolesWith } from "@/lib/auth/permissions";
 import { SELLER } from "@/lib/auth/tenant-access";
 import { consentedUserIds, hasConsent } from "@/lib/consent";
 import { db } from "@/lib/db";
@@ -26,7 +26,7 @@ export const nameableWhere = (organizationId: string) =>
   ({
     organizationId,
     status: "ACTIVE",
-    role: { in: [...CONTENT_TEAM_ROLES] },
+    role: { in: rolesWith("content.edit") },
     user: { banned: false, erasedAt: null },
   }) satisfies Prisma.MembershipWhereInput;
 
@@ -65,7 +65,7 @@ export type NamedMember = Prisma.MembershipGetPayload<typeof NAMED_MEMBER>;
 const reachable = ({ user }: NamedMember) => !user.banned && !user.erasedAt;
 
 export const mayShowInstructor = (m: NamedMember) =>
-  reachable(m) && m.status === "ACTIVE" && hasOrgRole(m.role, CONTENT_TEAM_ROLES);
+  reachable(m) && m.status === "ACTIVE" && roleMay(m.role, "content.edit");
 
 export const mayShowAuthor = (m: NamedMember) => reachable(m) && m.status !== "SUSPENDED";
 
@@ -92,9 +92,6 @@ export async function publicAuthorName(
 
 const LIST = new Intl.ListFormat("en-GB", { type: "conjunction" });
 export const joinNames = (names: string[]) => LIST.format(names);
-
-/** Only an owner or an admin of the studio, or platform staff, chooses who is named. */
-export const NAMING_ROLES = ["OWNER", "ADMIN"] as const satisfies readonly OrgRole[];
 
 export type NameChoice = { userId: string; name: string; agreed: boolean };
 
@@ -128,12 +125,23 @@ export async function loadOwnNaming(userId: string) {
       where: { userId, course: published },
       select: {
         membership: NAMED_MEMBER,
-        course: { select: { id: true, title: true, visibility: true, organization: studio } },
+        course: {
+          select: {
+            id: true,
+            product: { select: { title: true, visibility: true } },
+            organization: studio,
+          },
+        },
       },
     }),
     db.project.findMany({
       where: { authorId: userId, ...published },
-      select: { id: true, title: true, visibility: true, author: NAMED_MEMBER, organization: studio },
+      select: {
+        id: true,
+        product: { select: { title: true, visibility: true } },
+        author: NAMED_MEMBER,
+        organization: studio,
+      },
     }),
   ]);
   if (!shown && !onTeam) return null;
@@ -143,8 +151,8 @@ export async function loadOwnNaming(userId: string) {
       ...taught.filter((t) => mayShowInstructor(t.membership)).map((t) => t.course),
       ...written.filter((p) => p.author && mayShowAuthor(p.author)),
     ]
-      .filter(isPublicItem)
-      .map((p) => ({ id: p.id, title: p.title, studio: p.organization.displayName })),
+      .filter((p) => isPublicItem({ ...p, visibility: p.product.visibility }))
+      .map((p) => ({ id: p.id, title: p.product.title, studio: p.organization.displayName })),
   };
 }
 
@@ -155,7 +163,7 @@ export async function mayAgreeToNaming(userId: string): Promise<boolean> {
       userId,
       organization: SELLER,
       OR: [
-        { status: "ACTIVE", role: { in: [...CONTENT_TEAM_ROLES] } },
+        { status: "ACTIVE", role: { in: rolesWith("content.edit") } },
         { coursesTaught: { some: {} } },
         { projectsWritten: { some: {} } },
       ],

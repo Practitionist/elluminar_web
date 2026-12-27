@@ -33,6 +33,7 @@ import {
   createTenant,
   createUser,
   createVersion,
+  makePlatform,
   scoreAll,
   workShown,
   TEST_FEES,
@@ -141,7 +142,7 @@ async function onSale(over: { tier: "SPRINT" | "CAPSTONE"; defenseRequired?: boo
     learnerId: (await createUser()).id,
     ...over,
   });
-  await db.project.update({ where: { id: project.id }, data: { status: "PUBLISHED" } });
+  await db.product.update({ where: { id: project.id }, data: { status: "PUBLISHED" } });
   await db.price.create({
     data: { productType: "PROJECT", productId: project.id, amountMinor: 118_000n },
   });
@@ -177,7 +178,7 @@ describe("a project that needs a live defense", () => {
     const { tenant } = await createTenant({ type: "COMPANY" });
     const member = await createUser();
     await db.membership.create({
-      data: { organizationId: tenant.id, userId: member.id, role: "MEMBER" },
+      data: { organizationId: tenant.id, userId: member.id, role: "ORG_STUDENT" },
     });
     const pool = await db.license.create({
       data: {
@@ -210,6 +211,7 @@ describe("a project that needs a live defense", () => {
 
   it("cannot be added to a programme, and an existing programme gives everything else", async () => {
     const project = await onSale({ tier: "CAPSTONE" });
+    await makePlatform(project.organizationId);
     const { course } = await createCourse(project.organizationId);
     const { tenant, owner } = await createTenant({ type: "COMPANY" });
     const program = await db.program.create({

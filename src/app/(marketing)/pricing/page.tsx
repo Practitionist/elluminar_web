@@ -76,10 +76,10 @@ export default async function PricingPage() {
   const session = await getSession();
   const [plans, currentSub] = await Promise.all([
     db.subscriptionPlan.findMany({
-      where: { audience: "LEARNER", active: true },
+      where: { audience: "LEARNER", product: { status: "PUBLISHED" } },
       orderBy: { position: "asc" },
       include: {
-        product: { select: { prices: { where: OWN_LIST_PRICE } } },
+        product: { select: { title: true, slug: true, prices: { where: OWN_LIST_PRICE } } },
       },
     }),
     session ? getActiveSubscriptionWithPlan(session.user.id) : null,
@@ -89,19 +89,21 @@ export default async function PricingPage() {
     const monthly = plan.product.prices.find((p) => p.interval === "MONTHLY");
     const annual = plan.product.prices.find((p) => p.interval === "ANNUAL");
     const ent = learnerEntitlementsFromPlan(plan);
+    const { slug: code, title } = plan.product;
+    const current = currentSub?.plan.product.slug;
     return {
-      code: plan.code,
-      name: planDisplayName(plan.name),
+      code,
+      name: planDisplayName(title),
       tagline: plan.tagline,
       monthly: monthly ? formatMoney(monthly.amountMinor) : null,
       annualTotal: annual ? formatMoney(annual.amountMinor) : null,
       annualPerMonth: annual ? formatMoney(annual.amountMinor / 12n) : null,
-      highlights: planHighlights(plan.code, ent),
-      isCurrent: currentSub?.plan.code === plan.code,
+      highlights: planHighlights(code, ent),
+      isCurrent: current === code,
       hasAnnual: Boolean(annual),
-      disabled: Boolean(currentSub) && currentSub?.plan.code !== plan.code,
-      popular: plan.code === "MENTOR",
-      dark: plan.code === "CAREER",
+      disabled: Boolean(currentSub) && current !== code,
+      popular: code === "MENTOR",
+      dark: code === "CAREER",
     };
   });
 

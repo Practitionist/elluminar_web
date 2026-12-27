@@ -12,7 +12,7 @@ last-reviewed: 2026-12-27
 from the first real customer data; until then the baseline may still be corrected in place
 ([ADR 0014](../decisions/0014-single-file-schema-rewrite.md)).
 
-The schema has 96 models and 97 enums in one file. It is applied to a new, empty Supabase project;
+The schema has 107 models and 102 enums in one file. It is applied to a new, empty Supabase project;
 no data is carried over from the old database, which held seed data only.
 
 ## Conventions
@@ -39,14 +39,18 @@ erDiagram
   User ||--o{ Membership : "belongs via"
   Organization ||--o{ Membership : has
   Organization ||--o{ Invitation : sends
-  Organization ||--o{ Course : sells
-  Organization ||--o{ Project : sells
+  Organization ||--o{ Product : sells
+  Product ||--o| Course : "is"
+  Product ||--o| Project : "is"
+  Product ||--o| SubscriptionPlan : "is"
+  Product ||--o{ Price : "costs"
+  Product ||--o{ OrderItem : "sold as"
   Organization ||--o{ Program : runs
   Organization ||--o{ License : buys
   Course ||--o{ CourseSection : has
   CourseSection ||--o{ Lesson : has
   Lesson ||--o| Quiz : "may have"
-  Lesson ||--o| Assignment : "may have"
+  Lesson ||--o| CourseAssignment : "may have"
   Course ||--o{ Cohort : "runs as"
   User ||--o{ Enrollment : holds
   Course ||--o{ Enrollment : "studied as"
@@ -77,25 +81,27 @@ erDiagram
 |---|---|
 | Identity (Better Auth) | User, Session, Account, Verification, TwoFactor |
 | Organizations | Organization, OrgSocialLink, Membership, Invitation |
-| Catalog | Category, Course, CourseInstructor, CourseSection, Lesson, LessonResource, Cohort |
-| Learning and assessment | Enrollment, EnrollmentGrant, LessonProgress, LiveSession, Quiz, QuizQuestion, QuizOption, QuizAttempt, QuizAnswer, QuizAnswerSelection, Assignment, AssignmentSubmission, SubmissionFile |
-| Projects and mentorship | Project, ProjectVersion, ProjectStep, ProjectRun, ProjectDayCredit, MentorAssignment, StepSubmission, Rubric, RubricCriterion, RubricLevel, ProjectReview, RubricScore, VerdictAppeal, MentorProfile |
+| Catalog | Category, Product, Course, CourseInstructor, CourseSection, Lesson, LessonResource, Cohort |
+| Learning and assessment | Enrollment, EnrollmentGrant, LessonProgress, LiveSession, Quiz, QuizQuestion, QuizOption, QuizAttempt, QuizAnswer, QuizAnswerSelection, CourseAssignment, AssignmentSubmission, SubmissionFile |
+| Projects and mentorship | Project, ProjectVersion, ProjectStep, ProjectRun, ProjectDayCredit, MentorAssignment, StepSubmission, Rubric, RubricCriterion, RubricLevel, ProjectReview, ReviewedSubmission, RubricScore, VerdictAppeal, MentorProfile |
 | Commerce | Price, PricePeriod, Cart, CartItem, Coupon, CouponScopeItem, CouponRedemption, Order, OrderItem, Payment, Refund, ExternalRefund, PaymentDispute, SubscriptionPlan, PlanProviderRef, Subscription, SubscriptionCredit, Invoice, InvoiceLine, InvoiceSeries, Proforma |
 | Ledger | LedgerAccount, LedgerTransaction, LedgerEntry, Payout, PayoutItem |
 | Enterprise | Program, ProgramItem, ProgramGroup, License, LicenseScopeItem, PoolRedemption, LicenseSeat, ProgramEnrollment, ReportExport |
 | Credentials and portfolio | CertificateTemplate, Credential, PortfolioProfile |
-| Community | DiscussionThread, DiscussionPost |
-| Platform | MediaAsset, VideoAsset, WebhookEvent, Notification, OutboxEmail, Complaint, AuditLog, AuditLogChange, AuditRequestContext, NoticeVersion, ConsentRecord, FeatureFlag, PlatformSettings, MentorFeeRate |
+| Community | DiscussionThread, DiscussionPost, Chat, ChatMember, ChatMessage, ChatReport, ChatBlock, ChatAccount |
+| Platform | MediaAsset, VideoAsset, WebhookEvent, Notification, OutboxEmail, ContentDecision, ContentChange, Complaint, AuditLog, AuditLogChange, AuditRequestContext, NoticeVersion, ConsentRecord, FeatureFlag, PlatformSettings, MentorFeeRate |
 
 ## Identity, organizations and roles
 
 There are two role systems, and only two:
 
-- **Platform role**: `User.role` is the enum `PlatformRole` (`USER`, `SUPPORT`, `ADMIN`). Better
+- **Platform role**: `User.role` is the enum `PlatformRole` (`USER`, `STAFF`, `ADMIN`). Better
   Auth's admin plugin reads and writes it.
-- **Organization role**: `Membership.role` is the enum `MemberRole` (`OWNER`, `ADMIN`,
-  `INSTRUCTOR`, `MEMBER`), one role per membership, with a `status` (`ACTIVE`, `SUSPENDED`,
-  `REMOVED`). What each role may do is a permission matrix in `src/lib/auth`, not a rank order.
+- **Organization role**: `Membership.role` is the enum `OrganizationRole` (`ORG_OWNER`, `ORG_ADMIN`,
+  `ORG_INSTRUCTOR`, `ORG_STUDENT`), one role per membership, with a `status` (`ACTIVE`, `SUSPENDED`,
+  `REMOVED`). What each role may do is the permission table in `src/lib/auth/permissions.ts`, not a rank order.
+  An `ORG_STUDENT` is someone the organization brings in to learn. Screens never show these names: the
+  words are in `ORGANIZATION_ROLE_LABEL` (`src/lib/auth/roles.ts`).
 
 `Organization` is the tenant. `type` says what it calls itself (a studio, a company or a college) and
 decides nothing but wording. What it may do is `sellStatus` and `buyStatus` (`NONE`, `PENDING`,
@@ -117,7 +123,7 @@ The platform itself is not an organization. It appears in the ledger as the `PLA
 Every tenant-owned child carries `organizationId` and references its parent through the pair.
 For example, `Lesson` references `Course` through `(organizationId, courseId)`, and its section
 through `(courseId, sectionId)`, so a lesson can belong only to a section of its own course,
-which belongs to its own organization. Quiz, QuizQuestion, Assignment, LessonResource, Cohort,
+which belongs to its own organization. Quiz, QuizQuestion, CourseAssignment, LessonResource, Cohort,
 ProjectVersion, ProjectStep, ProjectRun, Enrollment, ProgramItem, ProgramGroup, ProgramEnrollment,
 LicenseScopeItem, LicenseSeat and PoolRedemption follow the same pattern.
 
@@ -125,8 +131,9 @@ On an `Enrollment` and a `ProjectRun` the column is called `sellerOrganizationId
 project, never the student's college. A licence, a seat and a program enrollment carry the buyer's `organizationId`.
 
 Two links deliberately cross tenants and are plain foreign keys: a program may include courses and
-projects from any organization (`ProgramItem.courseId`, `ProgramItem.projectId`), and a credit-pool
-licence may be spent on any organization's catalog (`PoolRedemption.courseId`, `projectId`).
+projects of another organization (`ProgramItem.productId`; for now only the platform's,
+`src/lib/enterprise/contract-items.ts`), and a credit-pool
+licence may be spent on any organization's catalog (`PoolRedemption.productId`).
 
 The database stops a cross-tenant reference; it does not decide who may act. Every action must
 still prove the caller's scope in its `where` (see
@@ -138,9 +145,35 @@ review's assignment and session, a thread's accepted answer, and a credential's 
 use a platform rubric (no organization) or its own organization's, and a course, project or program a
 certificate template likewise. A foreign key cannot say that, so a trigger checks it.
 
+## Products
+
+A `Product` is what is sold and what the catalogue lists: a course, a project or a plan
+([ADR 0030](../decisions/0030-one-product-table.md)). It has the same id as its `Course`, `Project` or
+`SubscriptionPlan`, so an id never has to be translated.
+
+| On the product | On the course, project or plan |
+|---|---|
+| Type, seller, title, slug, summary (the line under the title), status, visibility, category, tags, picture, date of publication, who made it, and for a project the version on sale | Everything about teaching, reviewing and access: level, tier, tech stack, self-paced switch, instructors, author, certificate, refund settings, what a plan includes |
+
+- **A cohort is a variant of its course.** A price, a cart line and an order line have a `productId` and, for a seat, a
+  `cohortId`. The price of a seat is therefore one of the course's prices: read the course's own through `OWN_LIST_PRICE`
+  (`src/lib/commerce/list-price.ts`), which leaves the cohorts out.
+- **A programme is not a product.** It is a list of products.
+- **Commerce points at the product; learning points at the course or project.** Prices, carts, orders, coupon scopes,
+  programme items and credit redemptions have a `productId`. Enrolments, lessons, cohorts, runs, credentials,
+  discussions and licence scopes keep their `courseId` or `projectId`.
+- **One save writes both rows in one transaction.** Whoever reads one and then changes or decides takes the product's lock
+  first (`lockProduct` in `src/lib/product.ts`). Every change of a project's own fields also moves `Product.updatedAt`, because staff
+  approve what they read by that moment.
+- **A plan** has no seller. Its code is its slug, and it can be bought while its status is PUBLISHED.
+
+For example, "Databases" is a course at one price, with a January cohort at another. Meera's cart line has the course's
+`productId` and January's `cohortId`. She pays the price of the seat and gets January, not the self-paced course. A
+coupon for "Databases" covers both.
+
 ## Who teaches a course and who wrote a project
 
-`createdById` only says who typed a course or project in. `CourseInstructor` (course, person, position) says who teaches
+`Product.createdById` only says who typed a course or project in. `CourseInstructor` (course, person, position) says who teaches
 the course, and `Project.authorId` who wrote the project. A course can have several instructors. A project has one
 author, because one person writes a brief; a table like the course's can be added if that changes. A cohort has no list
 of its own: it shows its course's, and the host of a class is on `LiveSession.hostId`.
@@ -192,11 +225,11 @@ of reviews together are a `ProjectVersion`. Once `approvedAt` is set, the databa
 
 - A project has at most one open version, its newest. Its author writes it (`versionToEdit` starts the next one from
   the approved one), `submittedAt` says that it waits for staff, and an edit clears that again.
-- Staff approve exactly the version they read. That puts it on sale: `Project.publishedVersionId`. The version
+- Staff approve exactly the version they read. That puts it on sale: `Product.publishedVersionId`. The version
   before it stays on sale until then. The project itself is never IN_REVIEW.
 - An order item and a run point at their version, and a run keeps it. A hand-in names the version of both its run
   and its step, so it cannot be for a step of another version.
-- Title, summary, tier, tech stack and duration stay on the project
+- Title and summary are on the product, tier, tech stack and duration on the project
   ([ADR 0027](../decisions/0027-project-versions.md) says why).
 
 A `StepSubmission` is IN_REVIEW, APPROVED or CHANGES_REQUESTED when it has a review of its own.
@@ -222,6 +255,10 @@ changes the weights and includes 3 reviews: version 2. Meera still has version 1
   (`secondMarkOfId`) is by someone else and is never the verdict itself. The application
   writes a superseding final marking in two cases: staff allowed one more after a FAIL and new work, or
   they accepted a student's appeal (`VerdictAppeal`). No screen writes a second mark yet.
+- `ReviewedSubmission` says which hand-ins a completed review was about: the one of a step review, or the latest of each
+  step the mentor marks. It is written before the review completes and is final with it. The marking after an accepted
+  appeal must be about exactly the hand-ins of the one it replaces. A marking from before the table has rows only where
+  each step had been handed in once; without rows the page says nothing and that comparison is skipped.
 - A final marking has a score for every criterion of the run's own guide; one left out is missing, never
   zero. `overallScoreBps` in `src/lib/learning/marking.ts` computes the result from the weights.
 - A review is due 3 days after the hand-in (`ProjectReview.dueAt`), and the final marking 3 days after the last
@@ -282,7 +319,8 @@ Unique and partial-unique indexes on plain columns are declared in `prisma/schem
 | A finished project run has a completion date and a result, and one opened again has neither | `project_runs_result_matches_status` (SQL) |
 | Completed lesson progress, taken and revoked seats, paid orders, received payments, paid payouts, processed refunds and answered invitations have their dates | `lesson_progress_completed_has_date`, `license_seats_status_matches_dates`, `orders_paid_has_date`, `payments_captured_has_date`, `payouts_paid_has_date`, `refunds_processed_has_date`, `invitations_answer_matches_status` (SQL) |
 | An approved project version, its steps and its guide never change, and neither does the version of a run | Triggers `project_versions_frozen`, `project_steps_guard`, `rubrics_guard`, `rubric_criteria_guard`, `rubric_levels_guard`, `project_runs_version_immutable` (SQL) |
-| Only an approved version is on sale, sold or started, and only one of the same project; a published project has one | Triggers `*_version_approved`, `projects_on_sale_has_version`, `order_items_version_matches_item_type` (SQL), composite foreign keys (schema) |
+| Only an approved version is on sale, sold or started, and only one of the same project; a published project has one | Triggers `*_version_approved`, `projects_on_sale_has_version`, `order_items_version_matches_type` (SQL), composite foreign keys (schema) |
+| One open row of changes per course, project or organisation; a decision of staff is about one item and has a reason | Partial uniques `content_changes_one_open_per_*_key` (schema), `content_changes_at_most_one_item`, `content_changes_has_kinds`, `content_changes_seen_by_someone`, `content_decisions_exactly_one_item`, `content_decisions_has_reason` (SQL) |
 | One open version per project, with 2 to 10 reviews | Partial unique `project_versions_one_open_key` (schema), `project_versions_values_valid` (SQL) |
 | Work is handed in to a step of the run's own version | Two composite foreign keys on `StepSubmission` (schema) |
 | An organization sells or buys, and not both for now. A row inserted without either gets it from its type and status | `organizations_has_a_side`, `organizations_one_side_for_now`, trigger `organizations_fill_sides` (SQL) |
@@ -290,6 +328,9 @@ Unique and partial-unique indexes on plain columns are declared in `prisma/schem
 | One active primary mentor per project run | Partial unique `mentor_assignments_one_active_primary_key` (schema) |
 | One original PASS or FAIL verdict per run for final review and for defense; each review superseded and second-marked at most once | Partial unique `project_reviews_one_original_verdict_key`, uniques `project_reviews_superseded_once_key` and `project_reviews_second_marked_once_key` (schema) |
 | Nobody reviews their own project, a reviewer is the mentor of the assignment, and a marking whose appeal was accepted is replaced by a different reviewer | Triggers `mentor_assignments_guard`, `project_reviews_guard` (SQL) |
+| What a completed review was about never changes and belongs to its run; after an accepted appeal it is the same work | Composite foreign keys (schema), triggers `reviewed_submissions_guard`, `project_reviews_guard` (SQL) |
+| Nobody grades their own homework | CHECK `assignment_submissions_graded_by_someone_else` (SQL) |
+| An access grant or project run that names an order line belongs to the buyer of that order, and none of them changes its person | Triggers `enrollment_grants_order_line_of_learner`, `project_runs_order_line_of_learner`, `orders_buyer_immutable`, `order_items_order_immutable`, `enrollments_learner_immutable` (SQL) |
 | One appeal per final marking, only of a FAIL; a decided one never changes and none is deleted | Unique on `projectReviewId` (schema), `verdict_appeals_decision_complete`, triggers `verdict_appeals_*` (SQL) |
 | A review's decision matches its kind and status; a completed one is final | `project_reviews_*` CHECKs, triggers `project_reviews_guard` and `rubric_scores_guard` (SQL) |
 | Every ledger transaction names what its kind is about, and nothing else | `ledger_transactions_links_match_kind` (SQL) |
@@ -314,21 +355,27 @@ Unique and partial-unique indexes on plain columns are declared in `prisma/schem
 | GST is on only when the supplier's registration is complete | `platform_settings_registered_is_complete` (SQL) |
 | One active cart per signed-in user | Partial unique `carts_one_active_per_user_key` (schema) |
 | One live (trialing, active, past-due or paused) subscription per user | Partial unique `subscriptions_one_live_per_user_key` (schema) |
-| One active price per target, currency, region, interval and mentor level, NULLs counted as values | `prices_one_active_key` (schema, recreated `NULLS NOT DISTINCT` in SQL) |
-| Every change of a price, and of whether its item is on sale, is kept, whoever makes it, and a price with a history cannot be deleted | Triggers `prices_record_period` and `*_record_price_periods` write `price_periods` (SQL); the foreign key is `RESTRICT` (schema) |
+| A product is exactly one course, project or plan with the same id and seller, and neither its type nor its seller changes | Composite foreign keys (schema), `*_product_type_fixed`, `products_seller_matches_type`, deferred triggers `products_have_their_row` and `*_leave_no_product`, trigger `products_identity_immutable` (SQL) |
+| No two products of one kind and studio share an address, and no two plans a code | Unique on `(organizationId, type, slug)` (schema, `NULLS NOT DISTINCT` in SQL) |
+| A cohort on a price, cart line or order line is one of that course's | Composite foreign keys to `cohorts` (schema), `*_cohort_only_on_course` (SQL) |
+| An order line's seller sells its product, and its price is that product's, for the same cohort | Composite foreign keys (schema), `order_items_seller_matches_type`, trigger `order_items_price_matches_cohort` (SQL) |
+| One active price per product, cohort, currency, region, interval and mentor level, NULLs counted as values; a price never moves to something else | `prices_one_active_key` (schema, recreated `NULLS NOT DISTINCT` in SQL), trigger `prices_target_immutable` (SQL) |
+| One credit-pool redemption per licence, person and product | Unique on `(licenseId, userId, productId)` (schema) |
+| Every change of a price, and of whether its item is on sale, is kept, whoever makes it, with one row per transaction, and a price with a history cannot be deleted | Deferred triggers `prices_record_period` and `*_record_price_periods` write `price_periods` (SQL); the foreign key is `RESTRICT` (schema) |
 | A complaint's status agrees with its dates, its answer and who closed it | `complaints_status_matches_facts`, `complaints_email_lower_case` (SQL) |
 | One account per email, stored in lower case; coupon codes are unique ignoring capitals | Unique on `email` (schema), `users_email_lower_case`, `coupons_code_ci_key` (SQL) |
 | One pending invitation per organization and email, stored in lower case | Partial unique `invitations_pending_per_org_email_key` (schema), `invitations_email_lower_case` (SQL) |
 | One unclaimed seat invite per licence and email, stored in lower case | Partial unique `license_seats_invited_email_key` (schema), `license_seats_invite_email_lower_case` (SQL) |
 | An organization keeps both the name and the email of someone who left, or neither | `memberships_left_name_with_email` (SQL) |
 | One ledger account per owner, kind and currency | `ledger_accounts_*_key` (SQL) |
-| The target FK matches the item type on prices, cart items, order items, program items, licence redemptions and coupon scope items | `*_target_matches_*` CHECKs (SQL) |
+| A programme item and a redemption are never a plan, and a coupon scope row names what its kind says | `program_items_no_plan`, `pool_redemptions_no_plan`, `coupon_scope_items_target_matches_kind` (SQL) |
 | A credential's source matches its kind | `credentials_source_matches_kind` (SQL) |
 | Exactly one parent or owner: submission files, payments, subscriptions | `*_exactly_one_*` CHECKs (SQL) |
 | A project run names exactly what its source is | `project_runs_reference_matches_source` (SQL) |
 | A live session has the target its purpose needs, ends after it starts, and has a web link when it is external | `live_sessions_*` CHECKs (SQL) |
 | A kickoff link is an https address, and only a kickoff with a time has an outcome | `mentor_assignments_kickoff_link`, `project_runs_kickoff_outcome_has_time` (SQL) |
 | A lesson with learner history cannot be deleted; the studio archives it (`archivedAt`) | `RESTRICT` from `lesson_progress`, quiz attempts and submissions (schema) |
+| An upload is for one lesson or one class, and one at a time for each. Only a class of a cohort can be recorded, only when it was announced as recorded, and its recording needs the check of who is in it | Checks `video_assets_one_target`, `live_sessions_recording_only_of_cohort_class`, `live_sessions_recording_announced_and_checked` |
 | Notices and consent answers are never changed; recording consent is per session, and what an organization can see is per organization | Triggers `notice_versions_immutable`, `consent_records_immutable`, CHECKs `consent_records_session_matches_purpose`, `consent_records_organization_matches_purpose` (SQL) |
 | A ledger account's owner matches its kind | `ledger_accounts_owner_matches_kind` (SQL) |
 | Money amounts are non-negative (refunds, ledger entries, payouts and licence draws strictly positive); basis points are 0 to 10000; cart quantities are positive; currency codes are three upper-case letters | `*_amounts_nonnegative`, `*_amount_positive`, `*_bps_range`, `cart_items_quantity_positive`, `*_currency_format` CHECKs (SQL) |
@@ -357,7 +404,7 @@ request that first uses it.
 | XpEvent, UserStreak, Badge, UserBadge | Read but never written; gamification is P2 | old#102 (gamification, P2) |
 | DeviceToken, NotificationPreference | No native app; preferences unused | Notification preferences return with the consent work |
 | AiWallet, AiCreditPack, AiUsageEvent, AiConversation, AiMessage | Horizon 2 hypothesis | Horizon 2 |
-| SandboxSession, UserProviderIdentity | Written only by the parked Fermion integration ([decision 0011](../decisions/0011-fermion-parked.md)) | If Fermion is resumed |
+| SandboxSession, UserProviderIdentity | Written only by the removed Fermion integration ([decision 0032](../decisions/0032-uploaded-video.md)) | Not planned |
 | DefenseSession | Defense was modelled three ways; it is now `ProjectReview(kind = DEFENSE)` plus `LiveSession(purpose = DEFENSE)` | Not needed |
 | IntegrityFlag, ProctorRecord, PeerReviewTask, LiveAttendance | Horizon 3 hypotheses | Horizon 3 |
 | TalentBookmark, MentorEndorsement | Horizon 4 hypotheses | Horizon 4 |

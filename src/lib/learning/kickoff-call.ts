@@ -90,13 +90,13 @@ export async function resolveKickoffJoin(
       status: true,
       mentorKickoffAt: true,
       orderItemId: true,
-      project: { select: { title: true } },
+      project: { select: { product: { select: { title: true } } } },
     },
   });
   if (!run) return { kind: "not-found" };
   const isStudent = run.userId === userId;
   const about = {
-    title: run.project.title,
+    title: run.project.product.title,
     page: isStudent ? `/learn/projects/${projectRunId}` : `/mentor/instances/${projectRunId}`,
     isStudent,
   };

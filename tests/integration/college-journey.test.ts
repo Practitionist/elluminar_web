@@ -114,7 +114,8 @@ it("a college, from the contract to the end of its licence", { timeout: JOURNEY_
   startJourney();
   await unregisterSupplier();
   const staff = await hireStaff();
-  const shop = await openShop();
+  // Until a studio is paid for its part of a contract, a college buys only what is the platform's own.
+  const shop = await openShop({ ofThePlatform: true });
   const mentors = [
     await hireMentor(staff, "Tanvi Mentor", "tanvi@mentors.test"),
     await hireMentor(staff, "Yusuf Mentor", "yusuf@mentors.test"),

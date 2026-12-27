@@ -10,6 +10,7 @@ import {
   boughtProject,
   createCourse,
   createLedgerAccount,
+  createPlan,
   createProjectRun,
   createTenant,
   createUser,
@@ -282,9 +283,13 @@ describe("links stay inside one organization", () => {
     const { project } = await createProjectRun({ organizationId: mine, learnerId: (await createUser()).id });
     const uses = [
       (mediaAssetId: string) =>
-        db.lessonResource.create({ data: { organizationId: mine, lessonId: lesson.id, mediaAssetId } }),
-      (thumbnailAssetId: string) => db.course.update({ where: { id: course.id }, data: { thumbnailAssetId } }),
-      (thumbnailAssetId: string) => db.project.update({ where: { id: project.id }, data: { thumbnailAssetId } }),
+        db.lessonResource.create({
+          data: { organizationId: mine, lessonId: lesson.id, mediaAssetId },
+        }),
+      (thumbnailAssetId: string) =>
+        db.product.update({ where: { id: course.id }, data: { thumbnailAssetId } }),
+      (thumbnailAssetId: string) =>
+        db.product.update({ where: { id: project.id }, data: { thumbnailAssetId } }),
     ];
     for (const use of uses) {
       await expect(use(foreign.id)).rejects.toSatisfy(otherOrganization);
@@ -312,6 +317,15 @@ describe("links stay inside one organization", () => {
         joinUrl: "https://meet.example.test/x",
         hostId: mine.owner.id,
       },
+    });
+    // Students were told that it is recorded, and somebody checked who is in the recording.
+    const unannounced = await db.videoAsset.create({ data: { organizationId: mine.tenant.id } });
+    await expect(
+      db.liveSession.update({ where: { id }, data: { recordingVideoAssetId: unannounced.id } }),
+    ).rejects.toThrow();
+    await db.liveSession.update({
+      where: { id },
+      data: { isRecorded: true, recordingCheckedAt: now(), recordingCheckedById: mine.owner.id },
     });
     const video = (organizationId: string) => db.videoAsset.create({ data: { organizationId } });
     const set = (data: Prisma.LiveSessionUncheckedUpdateInput) => db.liveSession.update({ where: { id }, data });
@@ -403,6 +417,38 @@ describe("one-to-one links", () => {
     expect(line.projectRun?.id).toBe(projectRun.id);
   });
 
+  it("what an order line opens belongs to the buyer, and that never moves to someone else", async () => {
+    const { item, project, version, learner, tenant } = await boughtProject();
+    const stranger = await createUser();
+    const foreign = refused("bought by someone else");
+    const { course } = await createCourse(tenant.id);
+    const line = { source: "PURCHASE", orderItemId: item.id } as const;
+    await expect(
+      db.projectRun.create({
+        data: {
+          ...line,
+          sellerOrganizationId: tenant.id,
+          projectId: project.id,
+          projectVersionId: version.id,
+          userId: stranger.id,
+        },
+      }),
+    ).rejects.toSatisfy(foreign);
+    await expect(enrol(stranger, course.id, { grant: line })).rejects.toSatisfy(foreign);
+    const { id: enrollmentId } = await enrol(learner, course.id, { grant: line });
+
+    const fixed = refused("not allowed");
+    await expect(
+      db.projectRun.updateMany({ where: { orderItemId: item.id }, data: { userId: stranger.id } }),
+    ).rejects.toSatisfy(foreign);
+    await expect(
+      db.order.update({ where: { id: item.orderId }, data: { userId: stranger.id } }),
+    ).rejects.toSatisfy(fixed);
+    await expect(
+      db.enrollment.update({ where: { id: enrollmentId }, data: { userId: stranger.id } }),
+    ).rejects.toSatisfy(fixed);
+  });
+
   it("a refund has one credit note, and invoices have none", async () => {
     const { item } = await boughtProject();
     const payment = await db.payment.findFirstOrThrow({ where: { orderId: item.orderId } });
@@ -444,7 +490,7 @@ describe("one way to write a fact", () => {
   it("currency codes are upper case on every table that has one", async () => {
     const user = await createUser();
     const { tenant } = await createTenant({ type: "COLLEGE" });
-    const plan = await db.subscriptionPlan.create({ data: { code: "p", name: "P" } });
+    const plan = await createPlan("p", "P");
     const coupon = (code: string, currency: string | null) =>
       db.coupon.create({
         data: {

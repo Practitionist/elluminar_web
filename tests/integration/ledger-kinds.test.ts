@@ -108,7 +108,7 @@ async function everyKindOfSale() {
   expect(paid?.serverError).toBeUndefined();
   const student = await createUser();
   await db.membership.create({
-    data: { organizationId: college.id, userId: student.id, role: "MEMBER" },
+    data: { organizationId: college.id, userId: student.id, role: "ORG_STUDENT" },
   });
   const { course: pooled } = await createCourse(seller.id, { priceMinor: PRICE });
   const redemption = await redeemFromCreditPool({
@@ -282,7 +282,7 @@ describe("a contract payment and a redemption are not a plain sale", () => {
     const { tenant: college } = await createTenant({ type: "COLLEGE" });
     const student = await createUser();
     await db.membership.create({
-      data: { organizationId: college.id, userId: student.id, role: "MEMBER" },
+      data: { organizationId: college.id, userId: student.id, role: "ORG_STUDENT" },
     });
     const pool = await db.license.create({
       data: {

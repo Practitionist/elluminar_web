@@ -154,6 +154,9 @@ session or a user to the local database; nothing else is written by hand.
 - **Quiz attempts and progress** (`quiz-attempts.test.ts`): a timed attempt is graded once on the
   answers saved, takes none after its time, and two tabs open only one; a rewatch or an added
   lesson lowers no progress; an empty quiz cannot be submitted or published.
+- **Take-down, preview and later changes** (`take-down.test.ts`): what staff take off sale leaves the catalogue, carts and open
+  checkouts and stays with who has it; it returns only by an approval of what staff read; a draft's page and lessons open for
+  the right people only; edits at once make one row, and one made while staff mark it stays; a removed reply is gone for all.
 - **Tenancy** (`tenancy.test.ts`): each course-authoring action refuses another tenant's child
   id and changes nothing; a non-member gets the same answer as a missing tenant; a suspended
   tenant can do nothing; an applicant may draft but not mint coupons; a tenant coupon never
@@ -165,6 +168,11 @@ session or a user to the local database; nothing else is written by hand.
   report are accepted by the database and end linked and READY; a storage fault leaves no READY row.
   Only the calls to storage are faked. A row that the database refuses is invisible to a unit test
   with a mocked database, so every new writer to a table with a CHECK needs a case here.
+- **Uploaded video** (`video.test.ts`, `class-recordings.test.ts`): a lesson gets a video only once the host says it is
+  ready, and staff see each change; forged, repeated and unknown events; the studio's limit under two uploads at once; who can watch; what is
+  deleted and what stays; recordings: the question before joining, only the cohort, hidden after a withdrawal, deleted
+  in time. The host is a stand-in (`tests/integration/support/fake-video-host.ts`); the real adapter is held to the answers in
+  the host's documentation by `tests/unit/cloudflare-stream.test.ts`. No account has been tried yet.
 - **Plain invoices** (`plain-invoices.test.ts`): while the supplier is not registered for GST, an order, a
   subscription charge and a licence payment each get one invoice and no tax reaches the order, the ledger,
   the invoice or the credit note; GST cannot be half switched on; an order priced before the switch is not

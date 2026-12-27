@@ -48,7 +48,9 @@ export default async function AdminContractPage({
       include: {
         organization: true,
         program: { select: { title: true } },
-        scopeItems: { select: { courseId: true, course: { select: { title: true } } } },
+        scopeItems: {
+          select: { courseId: true, course: { select: { product: { select: { title: true } } } } },
+        },
         payments: {
           where: { status: { in: ["CAPTURED", "REVERSED"] } },
           orderBy: { capturedAt: "desc" },
@@ -109,7 +111,9 @@ export default async function AdminContractPage({
       label: contractDescription(l),
       missing: l.scopeAll
         ? []
-        : contract.scopeItems.filter((i) => !included.has(i.courseId)).map((i) => i.course.title),
+        : contract.scopeItems
+            .filter((i) => !included.has(i.courseId))
+            .map((i) => i.course.product.title),
     };
   });
 

@@ -66,7 +66,7 @@ export async function issueCourseCredentialIfEarned(
   const enrollment = await db.enrollment.findUniqueOrThrow({
     where: { id: enrollmentId },
     include: {
-      course: { include: { organization: { select: { displayName: true } } } },
+      course: { include: { product: true, organization: { select: { displayName: true } } } },
       user: { select: { name: true } },
       grants: { where: liveGrantWhere(), select: { id: true }, take: 1 },
     },
@@ -93,7 +93,7 @@ export async function issueCourseCredentialIfEarned(
       enrollmentId: enrollment.id,
       templateId: template?.id,
       holderName: enrollment.user.name,
-      title: enrollment.course.title,
+      title: enrollment.course.product.title,
       issuerName: enrollment.course.organization.displayName,
       coBrandPartnerName: template?.coBrandPartnerName,
     },
@@ -107,7 +107,7 @@ export async function issueCourseCredentialIfEarned(
       userId: enrollment.userId,
       category: "CREDENTIAL",
       title: "Certificate earned 🎉",
-      body: `You completed “${enrollment.course.title}”. Your verifiable certificate is ready.`,
+      body: `You completed “${enrollment.course.product.title}”. Your verifiable certificate is ready.`,
       actionUrl: `/verify/${credential.verificationCode}`,
     },
   });
@@ -201,7 +201,7 @@ export async function issueProjectCredential(
     where: { id: projectRunId },
     include: {
       user: { select: { name: true } },
-      project: { include: { organization: { select: { displayName: true } } } },
+      project: { include: { product: true, organization: { select: { displayName: true } } } },
     },
   });
   if (run.status !== "PASSED") return null;
@@ -214,7 +214,7 @@ export async function issueProjectCredential(
       projectRunId,
       templateId: run.project.certificateTemplateId,
       holderName: run.user.name,
-      title: run.project.title,
+      title: run.project.product.title,
       issuerName: run.project.organization.displayName,
       grade:
         run.finalScoreBps != null ? `${Math.round(run.finalScoreBps / 100)}%` : null,
@@ -229,7 +229,7 @@ export async function issueProjectCredential(
       userId: run.userId,
       category: "CREDENTIAL",
       title: "Project credential earned 🏆",
-      body: `Mentor-verified: “${run.project.title}”. Share your proof of work.`,
+      body: `Mentor-verified: “${run.project.product.title}”. Share your proof of work.`,
       actionUrl: `/verify/${credential.verificationCode}`,
     },
   });

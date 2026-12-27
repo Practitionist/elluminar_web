@@ -6,7 +6,7 @@ import { removeMember } from "@/actions/members";
 import { setProjectAuthor } from "@/actions/projects";
 import CoursePage from "@/app/(marketing)/courses/[tenantSlug]/[courseSlug]/page";
 import ProjectPage from "@/app/(marketing)/projects/[tenantSlug]/[projectSlug]/page";
-import type { MemberRole } from "@/generated/prisma/enums";
+import type { OrganizationRole } from "@/generated/prisma/enums";
 import { loadOwnNaming } from "@/lib/content-names";
 import { db } from "@/lib/db";
 
@@ -27,11 +27,11 @@ async function studio() {
   const { tenant, owner } = await createTenant();
   const { course } = await createCourse(tenant.id);
   const run = await createProjectRun({ organizationId: tenant.id, learnerId: (await createUser()).id });
-  const project = await db.project.update({
+  const project = await db.product.update({
     where: { id: run.project.id },
     data: { status: "PUBLISHED", visibility: "MARKETPLACE" },
   });
-  const join = async (role: MemberRole = "INSTRUCTOR") => {
+  const join = async (role: OrganizationRole = "ORG_INSTRUCTOR") => {
     const user = await createUser();
     await db.membership.create({ data: { organizationId: tenant.id, userId: user.id, role } });
     return user;
@@ -88,7 +88,7 @@ describe("what the public pages show", () => {
 
   it("a name appears only while its person agrees, in the studio's order", async () => {
     const s = await studio();
-    const [first, second] = [await s.join(), await s.join("ADMIN")];
+    const [first, second] = [await s.join(), await s.join("ORG_ADMIN")];
     actAs(s.owner);
     expect((await s.teach(second, first))?.serverError).toBeUndefined();
     expect((await s.wrote(first))?.serverError).toBeUndefined();
@@ -158,8 +158,8 @@ describe("what the public pages show", () => {
       return seen.course + seen.project;
     };
     expect(await everything()).toContain(person.name);
-    await db.course.update({ where: { id: s.course.id }, data: { visibility: "PRIVATE" } });
-    await db.project.update({
+    await db.product.update({ where: { id: s.course.id }, data: { visibility: "PRIVATE" } });
+    await db.product.update({
       where: { id: s.project.id },
       data: { visibility: "PRIVATE", title: "Renamed in private" },
     });
@@ -196,7 +196,7 @@ describe("what the public pages show", () => {
 describe("who may be named, and by whom", () => {
   it("only the owner or an admin chooses", async () => {
     const s = await studio();
-    const [teacher, admin] = [await s.join(), await s.join("ADMIN")];
+    const [teacher, admin] = [await s.join(), await s.join("ORG_ADMIN")];
     actAs(teacher);
     expect((await s.teach(teacher))?.serverError).toContain("permission");
     expect((await s.wrote(teacher))?.serverError).toContain("permission");
@@ -212,7 +212,7 @@ describe("who may be named, and by whom", () => {
 
   it("refuses a member who does not teach, someone who left, and a stranger", async () => {
     const s = await studio();
-    const [member, left] = [await s.join("MEMBER"), await s.join()];
+    const [member, left] = [await s.join("ORG_STUDENT"), await s.join()];
     await db.membership.update({ where: s.membershipOf(left), data: { status: "REMOVED" } });
     const stranger = (await createTenant()).owner;
     actAs(s.owner);
@@ -295,9 +295,14 @@ describe("who may be named, and by whom", () => {
     await s.teach();
     await s.wrote(null);
     expect(await db.courseInstructor.count()).toBe(0);
-    expect((await db.course.findUniqueOrThrow({ where: { id: s.course.id } })).status).toBe("PUBLISHED");
-    const project = await db.project.findUniqueOrThrow({ where: { id: s.project.id } });
-    expect([project.status, project.authorId]).toEqual(["PUBLISHED", null]);
+    expect((await db.product.findUniqueOrThrow({ where: { id: s.course.id } })).status).toBe(
+      "PUBLISHED",
+    );
+    const project = await db.project.findUniqueOrThrow({
+      where: { id: s.project.id },
+      include: { product: true },
+    });
+    expect([project.product.status, project.authorId]).toEqual(["PUBLISHED", null]);
   });
 });
 
@@ -352,8 +357,8 @@ describe("the notice to a named person", () => {
     const s = await studio();
     const person = await s.join();
     await agree(person);
-    await db.course.update({ where: { id: s.course.id }, data: { visibility: "PRIVATE" } });
-    await db.project.update({
+    await db.product.update({ where: { id: s.course.id }, data: { visibility: "PRIVATE" } });
+    await db.product.update({
       where: { id: s.project.id },
       data: { visibility: "PRIVATE", title: "Renamed" },
     });

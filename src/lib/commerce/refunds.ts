@@ -10,6 +10,7 @@ import { issueCreditNote } from "@/lib/commerce/invoices";
 import { ledgerKeys, splitSale } from "@/lib/commerce/ledger-recipes";
 import { halfRefundMinor } from "@/lib/commerce/project-refund";
 import { itemLine, restateOrder, reverseOrderItem } from "@/lib/commerce/sale-reversal";
+import { chatsChanged } from "@/lib/chat/sync";
 import { db } from "@/lib/db";
 import { giveLateDaysBeforeRefund, resumeAfterRefund } from "@/lib/learning/due-dates";
 import {
@@ -725,7 +726,10 @@ async function finalizeInTx(
 }
 
 function reportFinalized(refundId: string, { finalized, runUntouched }: Finalized) {
-  if (finalized) Sentry.logger.info("refund processed", { refundId });
+  if (finalized) {
+    Sentry.logger.info("refund processed", { refundId });
+    chatsChanged({ all: true });
+  }
   if (runUntouched) {
     Sentry.captureMessage("refund finalised for a project that already had its verdict", {
       level: "error",

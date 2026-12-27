@@ -18,7 +18,7 @@ import {
 /**
  * Sales-led motion: a platform admin creates a pre-APPROVED enterprise or
  * university organization (owning it for CS access) and invites the primary
- * org admin as OWNER.
+ * org admin as ORG_OWNER.
  */
 export const adminCreateEnterpriseTenant = adminActionClient
   .inputSchema(adminCreateEnterpriseTenantSchema)
@@ -44,7 +44,7 @@ export const adminCreateEnterpriseTenant = adminActionClient
     const invited = await createOrgInvitation({
       organizationId: tenant.id,
       email: parsedInput.primaryAdminEmail,
-      role: "OWNER",
+      role: "ORG_OWNER",
       inviterId: ctx.session.user.id,
     });
 

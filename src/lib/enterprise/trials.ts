@@ -1,9 +1,11 @@
 import "server-only";
 
+import { rolesWith } from "@/lib/auth/permissions";
 import { LISTED_WHERE } from "@/lib/catalog-visibility";
 import { getPlatformSettings } from "@/lib/commerce/pricing";
 import { db } from "@/lib/db";
 import { APPROVED_BUYER } from "@/lib/auth/tenant-access";
+import { requireContractItems } from "@/lib/enterprise/contract-items";
 import { enrollSeatsInProgramGroup, SeatEnrolledElsewhereError } from "@/lib/enterprise/fanout";
 import { activateSeatsOnLicense, importRosterRows } from "@/lib/enterprise/roster";
 import { formatIstDate, istDay, istDayStart } from "@/lib/ist";
@@ -61,11 +63,16 @@ export async function createTrial(tx: Prisma.TransactionClient, trial: NewTrial,
     if (program !== 1) throw new ActionError("Program not found in this organisation.");
   } else if (
     courseIds.length === 0 ||
-    (await tx.course.count({ where: { id: { in: courseIds }, ...LISTED_WHERE } })) !==
+    (await tx.course.count({ where: { id: { in: courseIds }, product: LISTED_WHERE } })) !==
       courseIds.length
   ) {
     throw new ActionError("One of the selected courses isn't available.");
   }
+  await requireContractItems(tx, {
+    organizationId,
+    programId: kind === "PROGRAM" ? programId : null,
+    courseIds,
+  });
   return tx.license
     .create({
       data: {
@@ -198,7 +205,7 @@ export async function remindAboutTrialEnds(now = new Date()) {
           slug: true,
           displayName: true,
           memberships: {
-            where: { status: "ACTIVE", role: { in: ["OWNER", "ADMIN"] } },
+            where: { status: "ACTIVE", role: { in: rolesWith("contracts.request") } },
             select: { userId: true },
           },
         },

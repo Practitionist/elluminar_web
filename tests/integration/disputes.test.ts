@@ -16,6 +16,7 @@ import { fakeProvider } from "./support/fake-provider";
 import {
   boughtProject,
   createCourse,
+  createPlan,
   createTenant,
   createUser,
   enrol,
@@ -599,7 +600,7 @@ describe("a dispute of another kind of payment", () => {
 
   async function subscriber() {
     const user = await createUser();
-    const plan = await db.subscriptionPlan.create({ data: { code: "PLUS", name: "Plus" } });
+    const plan = await createPlan("PLUS", "Plus");
     const sub = await db.subscription.create({
       data: {
         userId: user.id,

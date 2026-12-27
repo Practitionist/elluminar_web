@@ -1,5 +1,7 @@
 import "server-only";
 
+import { cache } from "react";
+
 import { isPublicItem } from "@/lib/catalog-visibility";
 import { hasConsent } from "@/lib/consent";
 import { issuerLine } from "@/lib/credentials/issuer-line";
@@ -32,7 +34,8 @@ export function shortBrief(brief: string): string {
 
 export type PublicCredential = NonNullable<Awaited<ReturnType<typeof loadPublicCredential>>>;
 
-export async function loadPublicCredential(code: string) {
+/** Once a request: the page and what it says about itself read the same answer. */
+export const loadPublicCredential = cache(async (code: string) => {
   const credential = await db.credential.findUnique({
     where: { verificationCode: code.trim().toUpperCase() },
     select: {
@@ -53,8 +56,7 @@ export async function loadPublicCredential(code: string) {
           projectVersion: { select: { brief: true, includedReviews: true } },
           project: {
             select: {
-              status: true,
-              visibility: true,
+              product: { select: { status: true, visibility: true } },
               organization: { select: { status: true, sellStatus: true } },
             },
           },
@@ -130,7 +132,8 @@ export async function loadPublicCredential(code: string) {
     project: {
       // Only while the project's own page, which shows the brief, is open to anyone with its link.
       brief:
-        run.project.status === "PUBLISHED" && isPublicItem(run.project)
+        run.project.product.status === "PUBLISHED" &&
+        isPublicItem({ ...run.project, visibility: run.project.product.visibility })
           ? shortBrief(run.projectVersion.brief)
           : "",
       includedReviews: run.projectVersion.includedReviews,
@@ -143,9 +146,12 @@ export async function loadPublicCredential(code: string) {
         name: c.name,
         weightBps: c.weightBps,
         score: showScores
-          ? { percent: formatScore(scoreBps), level: levelReached(c.levels, scoreBps)?.label ?? null }
+          ? {
+              percent: formatScore(scoreBps),
+              level: levelReached(c.levels, scoreBps)?.label ?? null,
+            }
           : null,
       })),
     },
   };
-}
+});

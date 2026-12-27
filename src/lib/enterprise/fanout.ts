@@ -2,6 +2,7 @@ import "server-only";
 
 import { isProjectComingSoon } from "@/lib/commerce/project-availability";
 import { db } from "@/lib/db";
+import { canBeInContract, contractItemSelect } from "@/lib/enterprise/contract-items";
 import { grantCourseAccess } from "@/lib/learning/access-grants";
 import { isUnfinishedRun, UNFINISHED_RUN_STATUSES } from "@/lib/learning/project-runs";
 
@@ -37,13 +38,13 @@ export class SeatEnrolledElsewhereError extends Error {
 /** A refusal to move a learner, in words for the organization's admin. */
 export class GroupMoveError extends Error {}
 
-type LeftOutProject = { id: string; title: string };
+type LeftOutItem = { id: string; title: string };
 
 export type FanoutResult = {
-  /** Projects nobody could be given yet; running it again gives them later. */
-  comingSoon: LeftOutProject[];
+  /** Items nobody could be given yet, also those a contract may not include (`contract-items.ts`); running it again gives them later. */
+  comingSoon: LeftOutItem[];
   /** Projects whose mentored run was already used up under the licence (`mentoredRunAvailable`). */
-  runsUsedUp: LeftOutProject[];
+  runsUsedUp: LeftOutItem[];
 };
 
 /**
@@ -168,8 +169,8 @@ export async function enrollSeatsInProgramGroup(input: {
     return rows.map((r) => r.id);
   }, FANOUT_TX_OPTIONS);
 
-  const comingSoon = new Map<string, LeftOutProject>();
-  const runsUsedUp = new Map<string, LeftOutProject>();
+  const comingSoon = new Map<string, LeftOutItem>();
+  const runsUsedUp = new Map<string, LeftOutItem>();
   for (const id of enrollmentIds) {
     const result = await syncProgramFanout(id);
     for (const project of result.comingSoon) comingSoon.set(project.id, project);
@@ -331,8 +332,7 @@ async function syncInTx(
                 include: {
                   product: {
                     select: {
-                      organizationId: true,
-                      title: true,
+                      ...contractItemSelect,
                       status: true,
                       publishedVersionId: true,
                       project: { select: { tier: true, defenseRequired: true } },
@@ -364,10 +364,15 @@ async function syncInTx(
     !licenseId || mentoredRunAvailable(tx, { licenseId, projectId, userId: pe.userId });
 
   let created = 0;
-  const comingSoon: LeftOutProject[] = [];
-  const runsUsedUp: LeftOutProject[] = [];
+  const comingSoon: LeftOutItem[] = [];
+  const runsUsedUp: LeftOutItem[] = [];
   for (const item of pe.programGroup.program.items) {
     const { product } = item;
+    // Only for a programme from before the rule. Access that was given stays; nothing new is opened.
+    if (!canBeInContract(product, pe.organizationId)) {
+      comingSoon.push({ id: item.productId, title: product.title });
+      continue;
+    }
     if (item.productType === "COURSE") {
       const open = await tx.enrollmentGrant.count({
         where: {

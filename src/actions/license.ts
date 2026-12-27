@@ -15,19 +15,21 @@ import {
 import { reverseContractPayment } from "@/lib/commerce/contract-reversal";
 import type { InvoiceBlock } from "@/lib/commerce/gst";
 import { chargeLine, issueInvoice } from "@/lib/commerce/invoices";
+import { chatsChanged } from "@/lib/chat/sync";
 import { db } from "@/lib/db";
 import { postLedgerTransaction } from "@/lib/commerce/ledger";
 import { ledgerKeys, platformChargeRecipe } from "@/lib/commerce/ledger-recipes";
 import { getGstRateBps } from "@/lib/commerce/pricing";
 import { lockContract } from "@/lib/commerce/proformas";
 import { activateLicenseIfPaid } from "@/lib/enterprise/license-funding";
+import { requireContractItems, requireItemsOfContract } from "@/lib/enterprise/contract-items";
 import { startedEarly, takesMoney } from "@/lib/enterprise/contract-state";
 import { endLicensedAccess } from "@/lib/enterprise/licensed-access";
 import { activateSeatsOnLicense } from "@/lib/enterprise/roster";
 import { formatIstDate } from "@/lib/ist";
 import { formatMoney } from "@/lib/money";
 import { isUniqueViolationOn } from "@/lib/prisma-error";
-import { ActionError, adminActionClient, orgActionClient } from "@/lib/safe-action";
+import { ActionError, adminActionClient, tenantActionClient } from "@/lib/safe-action";
 import {
   activateLicenseSchema,
   confirmLicenseValueSchema,
@@ -38,7 +40,7 @@ import {
   setCreditAllowanceSchema,
 } from "@/lib/validation/enterprise";
 
-const orgAdminClient = orgActionClient(["OWNER", "ADMIN"], { requireApproved: true });
+const orgAdminClient = tenantActionClient("contracts.request");
 
 /** Only an approved organization's licence can become active, whoever activates it. */
 const APPROVED_ORG = { organization: APPROVED_BUYER };
@@ -106,7 +108,7 @@ export const createLicense = orgAdminClient
     if (parsedInput.kind === "CATALOG" && parsedInput.catalogCourseIds.length > 0) {
       const courseIds = [...new Set(parsedInput.catalogCourseIds)];
       const listed = await db.course.count({
-        where: { id: { in: courseIds }, ...LISTED_WHERE },
+        where: { id: { in: courseIds }, product: LISTED_WHERE },
       });
       if (listed !== courseIds.length) {
         throw new ActionError("One of the selected courses isn't available.");
@@ -114,6 +116,13 @@ export const createLicense = orgAdminClient
     }
 
     const license = await db.$transaction(async (tx) => {
+      if (parsedInput.kind !== "CREDIT_POOL") {
+        await requireContractItems(tx, {
+          organizationId: ctx.tenant.id,
+          programId: parsedInput.kind === "PROGRAM" ? parsedInput.programId : null,
+          courseIds: parsedInput.kind === "CATALOG" ? parsedInput.catalogCourseIds : [],
+        });
+      }
       const created = await tx.license.create({
         data: {
           organizationId: ctx.tenant.id,
@@ -127,7 +136,7 @@ export const createLicense = orgAdminClient
             parsedInput.contractValueRupees != null
               ? amountInputToMinor(parsedInput.contractValueRupees)
               : null,
-          // No courses chosen means the whole public catalog.
+          // No courses chosen means the whole public catalog, as far as a contract may include it.
           scopeAll: parsedInput.kind === "CATALOG" && parsedInput.catalogCourseIds.length === 0,
           scopeItems:
             parsedInput.kind === "CATALOG" && parsedInput.catalogCourseIds.length > 0
@@ -202,6 +211,7 @@ export const cancelLicense = orgAdminClient
       });
       await endLicensedAccess(tx, { licenseId: parsedInput.licenseId }, "LICENSE_ENDED");
     }, LICENSE_TX_OPTIONS);
+    chatsChanged({ all: true });
     revalidatePath(`/org/${ctx.tenant.slug}/licenses`);
     revalidatePath("/admin/licenses", "layout");
     return { ok: true };
@@ -378,6 +388,7 @@ export const confirmLicenseValue = adminActionClient
         data: { confirmedValueMinor },
       });
       if (!before || count !== 1) throw new ActionError("License not found or no longer a draft.");
+      await requireItemsOfContract(tx, before.id);
       if ((await lockContract(tx, before.id)).openProforma) {
         throw new ActionError(
           "The organisation already has a proforma for the old value. Withdraw it first, then confirm the new value and issue another.",
@@ -491,6 +502,7 @@ export const activateLicense = adminActionClient
           "License not found, no longer a draft, or its organisation isn't approved.",
         );
       }
+      await requireItemsOfContract(tx, license.id);
       await writeAudit(tx, {
         actorId: ctx.session.user.id,
         actorKind: "ADMIN",

@@ -2,19 +2,28 @@
 
 import { revalidatePath } from "next/cache";
 
-import type { CatalogVisibility, PublishStatus } from "@/generated/prisma/enums";
 import { writeAudit } from "@/lib/audit";
 import { canSell } from "@/lib/auth/tenant-access";
 import { isPublicItem } from "@/lib/catalog-visibility";
 import { amountInputToMinor } from "@/lib/commerce/amounts";
+import { chatsChanged } from "@/lib/chat/sync";
 import { OWN_LIST_PRICE, saveListPrice } from "@/lib/commerce/list-price";
-import { lockNameable, NAMING_ROLES, notifyNamed } from "@/lib/content-names";
+import { lockNameable, notifyNamed } from "@/lib/content-names";
 import { db } from "@/lib/db";
 import { lessonBodyForType, videoAssetIdForLessonType } from "@/lib/learning/lesson-fields";
 import { findEmptyQuizLesson } from "@/lib/learning/quiz";
 import { answerKeyChanged, correctIndexesProblem } from "@/lib/learning/quiz-authoring";
+import { closeChanges, differs, editLessons, noteChange, recordDecision } from "@/lib/moderation";
 import { isForeignKeyViolation } from "@/lib/prisma-error";
-import { ActionError, adminActionClient, studioActionClient } from "@/lib/safe-action";
+import { lockProduct } from "@/lib/product";
+import { ActionError, adminActionClient, tenantActionClient } from "@/lib/safe-action";
+import {
+  clearVideos,
+  giveUpUploads,
+  NO_VIDEOS,
+  takeVideosOffLessons,
+  type UnusedVideos,
+} from "@/lib/video/assets";
 import {
   createCourseSchema,
   deleteEntitySchema,
@@ -33,27 +42,15 @@ import {
   upsertSectionSchema,
 } from "@/lib/validation/course";
 
-const editorClient = studioActionClient(["OWNER", "ADMIN", "INSTRUCTOR"]);
+const editorClient = tenantActionClient("content.edit");
 
 async function assertCourseInTenant(courseId: string, organizationId: string) {
-  const course = await db.course.findFirst({ where: { id: courseId, organizationId } });
+  const course = await db.course.findFirst({
+    where: { id: courseId, organizationId },
+    include: { product: { select: { title: true, summary: true } } },
+  });
   if (!course) throw new ActionError("Course not found.");
   return course;
-}
-
-/**
- * An editor in two organizations must not bridge organization A's video into an
- * organization B lesson — the asset has to belong to this course's organization (same check as
- * `attachLessonResources` in `src/actions/resources.ts`). Missing and
- * someone-else's share one message so the error can't be used to probe ids.
- */
-async function assertVideoAssetInTenant(videoAssetId: string, organizationId: string) {
-  const asset = await db.videoAsset.findFirst({
-    where: { id: videoAssetId, organizationId },
-    select: { id: true },
-  });
-  if (!asset) throw new ActionError("Video not found.");
-  return asset;
 }
 
 /** Where-fragment pinning a lesson to a course this organization owns. */
@@ -73,21 +70,26 @@ async function assertNoEmptyQuiz(courseId: string) {
 export const createCourse = editorClient
   .inputSchema(createCourseSchema)
   .action(async ({ parsedInput, ctx }) => {
-    const dup = await db.course.findFirst({
-      where: { organizationId: ctx.tenant.id, slug: parsedInput.slug },
+    const dup = await db.product.findFirst({
+      where: { organizationId: ctx.tenant.id, type: "COURSE", slug: parsedInput.slug },
       select: { id: true },
     });
     if (dup) throw new ActionError("A course with that slug already exists.");
-    const course = await db.course.create({
+    const course = await db.product.create({
       data: {
+        type: "COURSE",
         organizationId: ctx.tenant.id,
         createdById: ctx.session.user.id,
         title: parsedInput.title,
         slug: parsedInput.slug,
-        subtitle: parsedInput.subtitle,
-        level: parsedInput.level,
+        summary: parsedInput.subtitle,
         categoryId: parsedInput.categoryId || null,
-        sections: { create: [{ title: "Getting started", position: 0 }] },
+        course: {
+          create: {
+            level: parsedInput.level,
+            sections: { create: [{ title: "Getting started", position: 0 }] },
+          },
+        },
       },
     });
     revalidatePath(`/studio/${ctx.tenant.slug}/courses`);
@@ -97,26 +99,48 @@ export const createCourse = editorClient
 export const updateCourseSettings = editorClient
   .inputSchema(updateCourseSettingsSchema)
   .action(async ({ parsedInput, ctx }) => {
-    await assertCourseInTenant(parsedInput.courseId, ctx.tenant.id);
-    await db.course.update({
-      where: { id: parsedInput.courseId, organizationId: ctx.tenant.id },
-      data: {
-        title: parsedInput.title,
-        subtitle: parsedInput.subtitle,
-        description: parsedInput.description ?? undefined,
-        level: parsedInput.level,
-        categoryId: parsedInput.categoryId || null,
-        tags: parsedInput.tags,
-        outcomes: parsedInput.outcomes,
-        prerequisites: parsedInput.prerequisites,
-        language: parsedInput.language,
-        visibility: parsedInput.visibility,
-        selfPacedEnabled: parsedInput.selfPacedEnabled,
-        liveEnabled: parsedInput.liveEnabled,
-        estimatedMinutes:
-          parsedInput.estimatedHours != null ? Math.round(parsedInput.estimatedHours * 60) : null,
-        certificateEnabled: parsedInput.certificateEnabled,
-      },
+    const { courseId } = parsedInput;
+    const before = await assertCourseInTenant(courseId, ctx.tenant.id);
+    const changedText =
+      differs(before.product.summary, parsedInput.subtitle) ||
+      (["description", "outcomes", "prerequisites"] as const).some((field) =>
+        differs(before[field], parsedInput[field]),
+      );
+    await db.$transaction(async (tx) => {
+      // One transaction for both rows, so the price history sees one save.
+      await tx.product.update({
+        where: { id: courseId, type: "COURSE", organizationId: ctx.tenant.id },
+        data: {
+          title: parsedInput.title,
+          summary: parsedInput.subtitle,
+          categoryId: parsedInput.categoryId || null,
+          tags: parsedInput.tags,
+          visibility: parsedInput.visibility,
+          course: {
+            update: {
+              description: parsedInput.description ?? undefined,
+              level: parsedInput.level,
+              outcomes: parsedInput.outcomes,
+              prerequisites: parsedInput.prerequisites,
+              language: parsedInput.language,
+              selfPacedEnabled: parsedInput.selfPacedEnabled,
+              liveEnabled: parsedInput.liveEnabled,
+              estimatedMinutes:
+                parsedInput.estimatedHours != null ? Math.round(parsedInput.estimatedHours * 60) : null,
+              certificateEnabled: parsedInput.certificateEnabled,
+            },
+          },
+        },
+      });
+      await noteChange(tx, {
+        organizationId: ctx.tenant.id,
+        actorId: ctx.session.user.id,
+        item: { courseId },
+        kinds: [
+          ...(differs(before.product.title, parsedInput.title) ? (["TITLE"] as const) : []),
+          ...(changedText ? (["PAGE_TEXT"] as const) : []),
+        ],
+      });
     });
     revalidatePath(`/studio/${ctx.tenant.slug}/courses/${parsedInput.courseId}`);
     revalidatePath(`/c/${ctx.tenant.slug}`);
@@ -127,17 +151,18 @@ export const updateCourseSettings = editorClient
  * Replaces the names on the course's page. Like the title, it takes effect at once, without another
  * staff review.
  */
-export const setCourseInstructors = studioActionClient(NAMING_ROLES)
+export const setCourseInstructors = tenantActionClient("names.choose")
   .inputSchema(setCourseInstructorsSchema)
   .action(async ({ parsedInput, ctx }) => {
     const { courseId, userIds } = parsedInput;
     const organizationId = ctx.tenant.id;
     await db.$transaction(async (tx) => {
       // Two people saving at once take turns.
-      const [course] = await tx.$queryRaw<
-        Array<{ title: string; status: PublishStatus; visibility: CatalogVisibility }>
-      >`SELECT "title", "status"::text AS "status", "visibility"::text AS "visibility" FROM "courses"
-        WHERE "id" = ${courseId}::uuid AND "organization_id" = ${organizationId}::uuid FOR UPDATE`;
+      if (!(await lockProduct(tx, courseId, organizationId))) throw new ActionError("Course not found.");
+      const course = await tx.product.findFirst({
+        where: { id: courseId, type: "COURSE", organizationId },
+        select: { title: true, status: true, visibility: true },
+      });
       if (!course) throw new ActionError("Course not found.");
       if (!(await lockNameable(tx, organizationId, userIds))) {
         throw new ActionError("Only people on your team who can teach can be named. Reload the page.");
@@ -162,6 +187,12 @@ export const setCourseInstructors = studioActionClient(NAMING_ROLES)
         entityId: courseId,
         changes: [{ field: "instructors", ...change }],
       });
+      await noteChange(tx, {
+        organizationId,
+        actorId: ctx.session.user.id,
+        item: { courseId },
+        kinds: ["NAMES"],
+      });
       await notifyNamed(tx, {
         userIds: userIds.filter((id) => !before.some((i) => i.userId === id)),
         actorId: ctx.session.user.id,
@@ -173,6 +204,7 @@ export const setCourseInstructors = studioActionClient(NAMING_ROLES)
           isPublicItem({ visibility: course.visibility, organization: ctx.tenant }),
       });
     });
+    chatsChanged({ courseId });
     revalidatePath(`/studio/${ctx.tenant.slug}/courses/${courseId}`);
     return { ok: true };
   });
@@ -181,31 +213,33 @@ export const upsertSection = editorClient
   .inputSchema(upsertSectionSchema)
   .action(async ({ parsedInput, ctx }) => {
     await assertCourseInTenant(parsedInput.courseId, ctx.tenant.id);
-    if (parsedInput.sectionId) {
-      const { count } = await db.courseSection.updateMany({
-        where: {
-          id: parsedInput.sectionId,
-          courseId: parsedInput.courseId,
-          organizationId: ctx.tenant.id,
-        },
-        data: { title: parsedInput.title, description: parsedInput.description },
-      });
-      if (count !== 1) throw new ActionError("Section not found.");
-    } else {
-      const last = await db.courseSection.findFirst({
-        where: { courseId: parsedInput.courseId },
-        orderBy: { position: "desc" },
-      });
-      await db.courseSection.create({
-        data: {
-          organizationId: ctx.tenant.id,
-          courseId: parsedInput.courseId,
-          title: parsedInput.title,
-          description: parsedInput.description,
-          position: (last?.position ?? -1) + 1,
-        },
-      });
-    }
+    await editLessons(ctx, parsedInput.courseId, async (tx) => {
+      if (parsedInput.sectionId) {
+        const { count } = await tx.courseSection.updateMany({
+          where: {
+            id: parsedInput.sectionId,
+            courseId: parsedInput.courseId,
+            organizationId: ctx.tenant.id,
+          },
+          data: { title: parsedInput.title, description: parsedInput.description },
+        });
+        if (count !== 1) throw new ActionError("Section not found.");
+      } else {
+        const last = await tx.courseSection.findFirst({
+          where: { courseId: parsedInput.courseId },
+          orderBy: { position: "desc" },
+        });
+        await tx.courseSection.create({
+          data: {
+            organizationId: ctx.tenant.id,
+            courseId: parsedInput.courseId,
+            title: parsedInput.title,
+            description: parsedInput.description,
+            position: (last?.position ?? -1) + 1,
+          },
+        });
+      }
+    });
     revalidatePath(`/studio/${ctx.tenant.slug}/courses/${parsedInput.courseId}`);
     return { ok: true };
   });
@@ -215,92 +249,107 @@ export const upsertLesson = editorClient
   .action(async ({ parsedInput, ctx }) => {
     await assertCourseInTenant(parsedInput.courseId, ctx.tenant.id);
 
-    // The studio form has no videoAssetId field, so any id arriving here was
-    // hand-crafted: the caller named an asset, they have to prove they own it.
-    let videoAssetId = parsedInput.videoAssetId ?? undefined;
-    if (videoAssetId) await assertVideoAssetInTenant(videoAssetId, ctx.tenant.id);
-
-    // Dev/testing escape hatch: an external video URL creates an EXTERNAL VideoAsset.
-    if (!videoAssetId && parsedInput.type === "VIDEO" && parsedInput.externalVideoUrl) {
-      const asset = await db.videoAsset.create({
-        data: {
-          organizationId: ctx.tenant.id,
-          provider: "EXTERNAL",
-          status: "READY",
-          title: parsedInput.title,
-          playbackUrl: parsedInput.externalVideoUrl,
-          uploadedById: ctx.session.user.id,
-        },
-      });
-      videoAssetId = asset.id;
-    }
-
-    const data = {
-      type: parsedInput.type,
-      title: parsedInput.title,
-      isFreePreview: parsedInput.isFreePreview,
-      releaseAfterDays: parsedInput.releaseAfterDays ?? null,
-      durationSec: parsedInput.durationSec ?? null,
-      body: lessonBodyForType(parsedInput.type, parsedInput.body),
-      // The studio form never sends videoAssetId, so editing a VIDEO lesson's title must not
-      // detach its video: leave the column alone (undefined) unless an asset was named.
-      videoAssetId:
-        parsedInput.lessonId && parsedInput.type === "VIDEO" && !videoAssetId
-          ? undefined
-          : videoAssetIdForLessonType(parsedInput.type, videoAssetId),
-      labRef: parsedInput.labRef || undefined,
-    };
-
-    let lessonId = parsedInput.lessonId;
-    if (lessonId) {
-      const { count } = await db.lesson.updateMany({
-        where: { id: lessonId, ...lessonInCourse(parsedInput.courseId, ctx.tenant.id) },
-        data,
-      });
-      if (count !== 1) throw new ActionError("Lesson not found.");
-    } else {
-      // The section is caller-supplied too: without this a lesson could be
-      // planted in another organization's course while carrying this course's id.
-      const section = await db.courseSection.findFirst({
-        where: {
-          id: parsedInput.sectionId,
-          courseId: parsedInput.courseId,
-          organizationId: ctx.tenant.id,
-          archivedAt: null,
-        },
-        select: { id: true },
-      });
-      if (!section) throw new ActionError("Section not found.");
-      const last = await db.lesson.findFirst({
-        where: { sectionId: section.id, archivedAt: null },
-        orderBy: { position: "desc" },
-      });
-      const lesson = await db.lesson.create({
-        data: {
-          ...data,
-          organizationId: ctx.tenant.id,
-          sectionId: section.id,
-          courseId: parsedInput.courseId,
-          position: (last?.position ?? -1) + 1,
-        },
-      });
-      lessonId = lesson.id;
-      if (parsedInput.type === "QUIZ") {
-        await db.quiz.create({
-          data: { organizationId: ctx.tenant.id, lessonId, title: parsedInput.title },
-        });
-      }
-      if (parsedInput.type === "ASSIGNMENT") {
-        await db.assignment.create({
+    const { lessonId, videos } = await editLessons(ctx, parsedInput.courseId, async (tx) => {
+      // A pasted link. An uploaded video reaches its lesson in `src/lib/video/assets.ts`, never through this form.
+      let videoAssetId: string | undefined;
+      let videos: UnusedVideos = NO_VIDEOS;
+      if (parsedInput.type === "VIDEO" && parsedInput.externalVideoUrl) {
+        const asset = await tx.videoAsset.create({
           data: {
             organizationId: ctx.tenant.id,
-            lessonId,
+            provider: "EXTERNAL",
+            status: "READY",
             title: parsedInput.title,
-            instructions: "",
+            playbackUrl: parsedInput.externalVideoUrl,
+            uploadedById: ctx.session.user.id,
           },
         });
+        videoAssetId = asset.id;
       }
-    }
+
+      const data = {
+        type: parsedInput.type,
+        title: parsedInput.title,
+        isFreePreview: parsedInput.isFreePreview,
+        releaseAfterDays: parsedInput.releaseAfterDays ?? null,
+        durationSec: parsedInput.durationSec ?? null,
+        body: lessonBodyForType(parsedInput.type, parsedInput.body),
+        // Editing a VIDEO lesson's title must not detach its video: the column is left alone
+        // (undefined) unless a link was pasted.
+        videoAssetId:
+          parsedInput.lessonId && parsedInput.type === "VIDEO" && !videoAssetId
+            ? undefined
+            : videoAssetIdForLessonType(parsedInput.type, videoAssetId),
+      };
+
+      let lessonId = parsedInput.lessonId;
+      if (lessonId) {
+        const where = { id: lessonId, ...lessonInCourse(parsedInput.courseId, ctx.tenant.id) };
+        const before = await tx.lesson.findFirst({
+          where,
+          select: { id: true, videoAsset: { select: { id: true, provider: true } } },
+        });
+        if (!before) throw new ActionError("Lesson not found.");
+        const keepsVideo = data.videoAssetId === undefined;
+        if (!keepsVideo) {
+          videos = {
+            givenUp: await giveUpUploads(tx, { organizationId: ctx.tenant.id, targetLessonId: before.id }),
+            detached: before.videoAsset ? [before.videoAsset.id] : [],
+          };
+        }
+        const hosted = keepsVideo && before.videoAsset && before.videoAsset.provider !== "EXTERNAL";
+        const { count } = await tx.lesson.updateMany({
+          where,
+          // The length of an uploaded video is measured, not typed.
+          data: hosted ? { ...data, durationSec: undefined } : data,
+        });
+        if (count !== 1) throw new ActionError("Lesson not found.");
+      } else {
+        // The section is caller-supplied too: without this a lesson could be
+        // planted in another organization's course while carrying this course's id.
+        const section = await tx.courseSection.findFirst({
+          where: {
+            id: parsedInput.sectionId,
+            courseId: parsedInput.courseId,
+            organizationId: ctx.tenant.id,
+            archivedAt: null,
+          },
+          select: { id: true },
+        });
+        if (!section) throw new ActionError("Section not found.");
+        const last = await tx.lesson.findFirst({
+          where: { sectionId: section.id, archivedAt: null },
+          orderBy: { position: "desc" },
+        });
+        const lesson = await tx.lesson.create({
+          data: {
+            ...data,
+            organizationId: ctx.tenant.id,
+            sectionId: section.id,
+            courseId: parsedInput.courseId,
+            position: (last?.position ?? -1) + 1,
+          },
+        });
+        lessonId = lesson.id;
+        if (parsedInput.type === "QUIZ") {
+          await tx.quiz.create({
+            data: { organizationId: ctx.tenant.id, lessonId, title: parsedInput.title },
+          });
+        }
+        if (parsedInput.type === "ASSIGNMENT") {
+          await tx.courseAssignment.create({
+            data: {
+              organizationId: ctx.tenant.id,
+              lessonId,
+              title: parsedInput.title,
+              instructions: "",
+            },
+          });
+        }
+      }
+      return { lessonId, videos };
+    });
+    await clearVideos(videos);
     revalidatePath(`/studio/${ctx.tenant.slug}/courses/${parsedInput.courseId}`);
     return { lessonId };
   });
@@ -394,6 +443,23 @@ export const deleteEntity = editorClient
   .inputSchema(deleteEntitySchema)
   .action(async ({ parsedInput, ctx }) => {
     await assertCourseInTenant(parsedInput.courseId, ctx.tenant.id);
+    let videos: UnusedVideos = NO_VIDEOS;
+    /**
+     * One attempt to delete or archive. Nobody can open these lessons any more, also when they are only archived, so
+     * their videos go in the same step.
+     */
+    const editWithoutVideos = (edit: Parameters<typeof editLessons<{ count: number }>>[2]) =>
+      editLessons(ctx, parsedInput.courseId, async (tx) => {
+        const lessons = await tx.lesson.findMany({
+          where: {
+            ...(parsedInput.kind === "SECTION" ? { sectionId: parsedInput.id } : { id: parsedInput.id }),
+            ...lessonInCourse(parsedInput.courseId, ctx.tenant.id),
+          },
+          select: { id: true },
+        });
+        videos = await takeVideosOffLessons(tx, ctx.tenant.id, lessons.map((l) => l.id));
+        return edit(tx);
+      });
     if (parsedInput.kind === "SECTION") {
       const where = {
         id: parsedInput.id,
@@ -402,9 +468,9 @@ export const deleteEntity = editorClient
         archivedAt: null,
       };
       const count = await deleteOrArchive(
-        () => db.courseSection.deleteMany({ where }),
+        () => editWithoutVideos((tx) => tx.courseSection.deleteMany({ where })),
         () =>
-          db.$transaction(async (tx) => {
+          editWithoutVideos(async (tx) => {
             const archivedAt = new Date();
             const section = await tx.courseSection.updateMany({ where, data: { archivedAt } });
             await tx.lesson.updateMany({
@@ -424,16 +490,18 @@ export const deleteEntity = editorClient
         ...lessonInCourse(parsedInput.courseId, ctx.tenant.id),
       };
       const count = await deleteOrArchive(
-        () => db.lesson.deleteMany({ where }),
-        () => db.lesson.updateMany({ where, data: { archivedAt: new Date() } }),
+        () => editWithoutVideos((tx) => tx.lesson.deleteMany({ where })),
+        () =>
+          editWithoutVideos((tx) => tx.lesson.updateMany({ where, data: { archivedAt: new Date() } })),
       );
       if (count !== 1) throw new ActionError("Lesson not found.");
     }
+    await clearVideos(videos);
     revalidatePath(`/studio/${ctx.tenant.slug}/courses/${parsedInput.courseId}`);
     return { ok: true };
   });
 
-export const setCoursePrice = editorClient
+export const setCoursePrice = tenantActionClient("prices.set")
   .inputSchema(setCoursePriceSchema)
   .action(async ({ parsedInput, ctx }) => {
     await assertCourseInTenant(parsedInput.courseId, ctx.tenant.id);
@@ -479,6 +547,7 @@ export const upsertCohort = editorClient
       });
       cohortId = cohort.id;
     }
+    chatsChanged({ cohortId });
     if (parsedInput.seatPriceRupees != null) {
       await saveListPrice(
         { productId: parsedInput.courseId, productType: "COURSE", cohortId },
@@ -507,9 +576,10 @@ export const submitCourseForReview = editorClient
     // Compare-and-swap: a course already live or awaiting review stays where it
     // is. Unconditionally, a stale submit would pull a PUBLISHED course out of
     // the catalogue and back into the moderation queue.
-    const { count } = await db.course.updateMany({
+    const { count } = await db.product.updateMany({
       where: {
         id: course.id,
+        type: "COURSE",
         organizationId: ctx.tenant.id,
         status: { in: ["DRAFT", "ARCHIVED"] },
       },
@@ -520,31 +590,49 @@ export const submitCourseForReview = editorClient
     return { ok: true };
   });
 
-/** Platform moderation: publish or send back to draft. */
+const REVIEWED_MEANWHILE =
+  "The studio changed this course after you opened the page, or it is not waiting any more. Reload it and look again.";
+
+/** Staff approve the course they read, or send it back with a reason. */
 export const reviewCourse = adminActionClient
   .inputSchema(reviewCourseSchema)
   .action(async ({ parsedInput, ctx }) => {
-    const course = await db.course.findUnique({ where: { id: parsedInput.courseId } });
+    const { decision, seen } = parsedInput;
+    const staffId = ctx.session.user.id;
+    const course = await db.product.findUnique({
+      where: { id: parsedInput.courseId, type: "COURSE" },
+    });
     if (!course) throw new ActionError("Course not found.");
     // Checked again: the last question can be deleted while the course waits for review.
-    if (parsedInput.decision === "PUBLISHED") await assertNoEmptyQuiz(course.id);
+    if (decision === "PUBLISHED") await assertNoEmptyQuiz(course.id);
     await db.$transaction(async (tx) => {
-      const { count } = await tx.course.updateMany({
-        where: { id: course.id, status: course.status },
+      const { count } = await tx.product.updateMany({
+        where: { id: course.id, type: "COURSE", status: "IN_REVIEW", updatedAt: seen.updatedAt },
         data: {
-          status: parsedInput.decision,
-          publishedAt: parsedInput.decision === "PUBLISHED" ? new Date() : course.publishedAt,
+          status: decision,
+          ...(decision === "PUBLISHED" ? { publishedAt: new Date() } : {}),
         },
       });
-      if (count !== 1) throw new ActionError("The course changed meanwhile. Reload and retry.");
+      if (count !== 1) throw new ActionError(REVIEWED_MEANWHILE);
+      const item = { courseId: course.id };
+      if (parsedInput.decision === "PUBLISHED") {
+        // The update above holds the course, so no lesson changes between this check and the approval.
+        const changed = await tx.contentChange.findFirst({ where: { ...item, seenAt: null } });
+        if (changed && changed.lastChangedAt.getTime() !== seen.changedAt?.getTime()) {
+          throw new ActionError(REVIEWED_MEANWHILE);
+        }
+        await closeChanges(tx, item, staffId);
+      } else {
+        await recordDecision(tx, { item, kind: "SENT_BACK", reason: parsedInput.reason, staffId });
+      }
       await writeAudit(tx, {
-        actorId: ctx.session.user.id,
+        actorId: staffId,
         actorKind: "ADMIN",
         organizationId: course.organizationId,
-        action: `course.review.${parsedInput.decision.toLowerCase()}`,
+        action: `course.review.${decision.toLowerCase()}`,
         entityType: "Course",
         entityId: course.id,
-        changes: [{ field: "status", before: course.status, after: parsedInput.decision }],
+        changes: [{ field: "status", before: "IN_REVIEW", after: decision }],
       });
     });
     revalidatePath("/admin/moderation");
@@ -568,29 +656,31 @@ export const upsertQuiz = editorClient
       select: { id: true },
     });
     if (!lesson) throw new ActionError("Lesson not found.");
-    await db.quiz.upsert({
-      where: { lessonId: lesson.id },
-      update: {
-        title: parsedInput.title,
-        passBps: parsedInput.passPct * 100,
-        maxAttempts: parsedInput.maxAttempts ?? null,
-        timeLimitSec: parsedInput.timeLimitSec ?? null,
-        drawCount: parsedInput.drawCount ?? null,
-        shuffleQuestions: parsedInput.shuffleQuestions,
-        showAnswers: parsedInput.showAnswers,
-      },
-      create: {
-        organizationId: ctx.tenant.id,
-        lessonId: lesson.id,
-        title: parsedInput.title,
-        passBps: parsedInput.passPct * 100,
-        maxAttempts: parsedInput.maxAttempts ?? null,
-        timeLimitSec: parsedInput.timeLimitSec ?? null,
-        drawCount: parsedInput.drawCount ?? null,
-        shuffleQuestions: parsedInput.shuffleQuestions,
-        showAnswers: parsedInput.showAnswers,
-      },
-    });
+    await editLessons(ctx, parsedInput.courseId, (tx) =>
+      tx.quiz.upsert({
+        where: { lessonId: lesson.id },
+        update: {
+          title: parsedInput.title,
+          passBps: parsedInput.passPct * 100,
+          maxAttempts: parsedInput.maxAttempts ?? null,
+          timeLimitSec: parsedInput.timeLimitSec ?? null,
+          drawCount: parsedInput.drawCount ?? null,
+          shuffleQuestions: parsedInput.shuffleQuestions,
+          showAnswers: parsedInput.showAnswers,
+        },
+        create: {
+          organizationId: ctx.tenant.id,
+          lessonId: lesson.id,
+          title: parsedInput.title,
+          passBps: parsedInput.passPct * 100,
+          maxAttempts: parsedInput.maxAttempts ?? null,
+          timeLimitSec: parsedInput.timeLimitSec ?? null,
+          drawCount: parsedInput.drawCount ?? null,
+          shuffleQuestions: parsedInput.shuffleQuestions,
+          showAnswers: parsedInput.showAnswers,
+        },
+      }),
+    );
     revalidatePath(`/studio/${ctx.tenant.slug}/courses/${parsedInput.courseId}`);
     return { ok: true };
   });
@@ -653,27 +743,24 @@ export const upsertQuizQuestion = editorClient
         );
       }
       try {
-        await db.$transaction(
-          async (tx) => {
-            const { count } = await tx.quizQuestion.updateMany({
-              where: { id: questionId, quiz: quizInCourse },
-              data,
-            });
-            if (count !== 1) throw new ActionError("Question not found.");
-            // An answered question keeps its option rows untouched (the key is
-            // unchanged, checked above). An unanswered one has no selections
-            // pointing at its options, so they are replaced in two statements.
-            if (!answered) {
-              await tx.quizOption.deleteMany({ where: { questionId } });
-              if (options.length > 0) {
-                await tx.quizOption.createMany({
-                  data: options.map((option) => ({ questionId, ...option })),
-                });
-              }
+        await editLessons(ctx, parsedInput.courseId, async (tx) => {
+          const { count } = await tx.quizQuestion.updateMany({
+            where: { id: questionId, quiz: quizInCourse },
+            data,
+          });
+          if (count !== 1) throw new ActionError("Question not found.");
+          // An answered question keeps its option rows untouched (the key is
+          // unchanged, checked above). An unanswered one has no selections
+          // pointing at its options, so they are replaced in two statements.
+          if (!answered) {
+            await tx.quizOption.deleteMany({ where: { questionId } });
+            if (options.length > 0) {
+              await tx.quizOption.createMany({
+                data: options.map((option) => ({ questionId, ...option })),
+              });
             }
-          },
-          { timeout: 15_000, maxWait: 5_000 },
-        );
+          }
+        });
       } catch (err) {
         // A learner answered between the check and the write.
         if (isForeignKeyViolation(err)) {
@@ -684,18 +771,20 @@ export const upsertQuizQuestion = editorClient
     } else {
       const quiz = await db.quiz.findFirst({ where: quizInCourse, select: { id: true } });
       if (!quiz) throw new ActionError("Quiz not found.");
-      const last = await db.quizQuestion.findFirst({
-        where: { quizId: quiz.id },
-        orderBy: { position: "desc" },
-      });
-      await db.quizQuestion.create({
-        data: {
-          ...data,
-          organizationId: ctx.tenant.id,
-          quizId: quiz.id,
-          position: (last?.position ?? -1) + 1,
-          options: { createMany: { data: options } },
-        },
+      await editLessons(ctx, parsedInput.courseId, async (tx) => {
+        const last = await tx.quizQuestion.findFirst({
+          where: { quizId: quiz.id },
+          orderBy: { position: "desc" },
+        });
+        await tx.quizQuestion.create({
+          data: {
+            ...data,
+            organizationId: ctx.tenant.id,
+            quizId: quiz.id,
+            position: (last?.position ?? -1) + 1,
+            options: { createMany: { data: options } },
+          },
+        });
       });
     }
     revalidatePath(`/studio/${ctx.tenant.slug}/courses/${parsedInput.courseId}`);
@@ -708,15 +797,17 @@ export const deleteQuizQuestion = editorClient
     await assertCourseInTenant(parsedInput.courseId, ctx.tenant.id);
     let count: number;
     try {
-      ({ count } = await db.quizQuestion.deleteMany({
-        where: {
-          id: parsedInput.questionId,
-          quiz: {
-            id: parsedInput.quizId,
-            lesson: lessonInCourse(parsedInput.courseId, ctx.tenant.id),
+      ({ count } = await editLessons(ctx, parsedInput.courseId, (tx) =>
+        tx.quizQuestion.deleteMany({
+          where: {
+            id: parsedInput.questionId,
+            quiz: {
+              id: parsedInput.quizId,
+              lesson: lessonInCourse(parsedInput.courseId, ctx.tenant.id),
+            },
           },
-        },
-      }));
+        }),
+      ));
     } catch (err) {
       // quiz_answers.question_id is ON DELETE RESTRICT: graded attempts keep
       // the question they were graded against.
@@ -753,27 +844,29 @@ export const upsertAssignment = editorClient
       select: { id: true },
     });
     if (!lesson) throw new ActionError("Lesson not found.");
-    await db.assignment.upsert({
-      where: { lessonId: lesson.id },
-      update: {
-        title: parsedInput.title,
-        instructions: parsedInput.instructions,
-        gradingType: parsedInput.gradingType,
-        maxPoints: parsedInput.maxPoints,
-        submissionKinds: parsedInput.submissionKinds,
-        allowResubmission: parsedInput.allowResubmission,
-      },
-      create: {
-        organizationId: ctx.tenant.id,
-        lessonId: lesson.id,
-        title: parsedInput.title,
-        instructions: parsedInput.instructions,
-        gradingType: parsedInput.gradingType,
-        maxPoints: parsedInput.maxPoints,
-        submissionKinds: parsedInput.submissionKinds,
-        allowResubmission: parsedInput.allowResubmission,
-      },
-    });
+    await editLessons(ctx, parsedInput.courseId, (tx) =>
+      tx.courseAssignment.upsert({
+        where: { lessonId: lesson.id },
+        update: {
+          title: parsedInput.title,
+          instructions: parsedInput.instructions,
+          gradingType: parsedInput.gradingType,
+          maxPoints: parsedInput.maxPoints,
+          submissionKinds: parsedInput.submissionKinds,
+          allowResubmission: parsedInput.allowResubmission,
+        },
+        create: {
+          organizationId: ctx.tenant.id,
+          lessonId: lesson.id,
+          title: parsedInput.title,
+          instructions: parsedInput.instructions,
+          gradingType: parsedInput.gradingType,
+          maxPoints: parsedInput.maxPoints,
+          submissionKinds: parsedInput.submissionKinds,
+          allowResubmission: parsedInput.allowResubmission,
+        },
+      }),
+    );
     revalidatePath(`/studio/${ctx.tenant.slug}/courses/${parsedInput.courseId}`);
     return { ok: true };
   });

@@ -256,13 +256,13 @@ describe("enrolling for free", () => {
     const { tenant } = await createTenant({ status: "SUSPENDED" });
     const suspended = await createCourse(tenant.id, { priceMinor: 0n });
     expect((await enrol(suspended.course.id))?.serverError).toContain("isn't available");
-    await db.course.update({ where: { id: course.id }, data: { status: "DRAFT" } });
+    await db.product.update({ where: { id: course.id }, data: { status: "DRAFT" } });
     expect((await enrol())?.serverError).toContain("isn't available");
 
     // An author who teaches in cohorts only may have left the course's own price at zero.
-    await db.course.update({
+    await db.product.update({
       where: { id: course.id },
-      data: { status: "PUBLISHED", selfPacedEnabled: false },
+      data: { status: "PUBLISHED", course: { update: { selfPacedEnabled: false } } },
     });
     expect((await enrol())?.serverError).toContain("cohorts only");
     expect((await addToCart({ itemType: "COURSE", courseId: course.id }))?.serverError).toContain(
@@ -466,7 +466,7 @@ describe("the coupon preview", () => {
       organizationId: tenant.id,
       learnerId: (await createUser()).id,
     });
-    await db.project.update({
+    await db.product.update({
       where: { id: project.id },
       data: {
         status: "PUBLISHED",

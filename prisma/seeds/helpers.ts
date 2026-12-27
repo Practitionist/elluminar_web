@@ -5,8 +5,8 @@ import type {
   BillingInterval,
   LedgerAccountKind,
   LedgerOwnerKind,
-  MemberRole,
   MentorLevel,
+  OrganizationRole,
   OrgStatus,
   OrgType,
   PlatformRole,
@@ -77,13 +77,25 @@ export async function ensureMember(
   db: PrismaClient,
   organizationId: string,
   userId: string,
-  role: MemberRole,
+  role: OrganizationRole,
 ) {
   return db.membership.upsert({
     where: { organizationId_userId: { organizationId, userId } },
     update: { role, status: "ACTIVE" },
     create: { organizationId, userId, role },
   });
+}
+
+/** A course or a project of a studio, found by its address or made with its own row in one go. One that exists stays as it is. */
+export async function ensureProduct(
+  db: PrismaClient,
+  data: Prisma.ProductUncheckedCreateInput & { type: "COURSE" | "PROJECT"; organizationId: string },
+) {
+  const { type, organizationId, slug } = data;
+  const product =
+    (await db.product.findFirst({ where: { type, organizationId, slug } })) ??
+    (await db.product.create({ data }));
+  return { ...product, organizationId };
 }
 
 /**
@@ -192,7 +204,7 @@ export async function ensurePublishedVersion(
       where: { id },
       data: { submittedAt: now, approvedAt: now },
     });
-    await tx.project.update({
+    await tx.product.update({
       where: { id: projectId },
       data: { status: "PUBLISHED", publishedVersionId: id, publishedAt: now },
     });

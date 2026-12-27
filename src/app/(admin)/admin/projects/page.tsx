@@ -31,7 +31,7 @@ import {
 import { freeCallLeft, kickoffMoveBlocker, refundHeldKickoff } from "@/lib/learning/kickoff";
 import { kickoffState } from "@/lib/learning/kickoff-call";
 import { ACTIVE_ASSIGNMENT_WHERE, mentorBlocker } from "@/lib/learning/mentor-assignments";
-import { formatScore } from "@/lib/learning/marking";
+import { formatScore, reviewedWorkText } from "@/lib/learning/marking";
 import {
   DAY_MS,
   isBeforeCall,
@@ -40,7 +40,12 @@ import {
   vacancyIsOverdue,
   vacantSince,
 } from "@/lib/learning/project-runs";
-import { reviewPlan, runReviewSelect, stepsOutOfReviews } from "@/lib/learning/review-rounds";
+import {
+  reviewedWorkSelect,
+  reviewPlan,
+  runReviewSelect,
+  stepsOutOfReviews,
+} from "@/lib/learning/review-rounds";
 import { currentVerdictWhere } from "@/lib/learning/verdict";
 import { KICKOFF_OUTCOMES } from "@/lib/validation/mentor";
 
@@ -88,11 +93,7 @@ export default async function AdminProjectsPage({
       orderBy: { createdAt: "asc" },
       include: {
         project: {
-          select: {
-            title: true,
-            tier: true,
-            techStack: true,
-          },
+          select: { product: { select: { title: true } }, tier: true, techStack: true },
         },
         projectVersion: {
           select: {
@@ -143,7 +144,7 @@ export default async function AdminProjectsPage({
         id: true,
         completedAt: true,
         extraReviews: true,
-        project: { select: { title: true } },
+        project: { select: { product: { select: { title: true } } } },
         user: { select: { name: true, email: true } },
       },
     }),
@@ -172,13 +173,14 @@ export default async function AdminProjectsPage({
             overallScoreBps: true,
             summary: true,
             reviewerId: true,
+            reviewedWork: { select: reviewedWorkSelect },
             projectRunId: true,
             reviewer: { select: { name: true } },
             projectRun: {
               select: {
                 userId: true,
                 requestedMentorLevel: true,
-                project: { select: { title: true } },
+                project: { select: { product: { select: { title: true } } } },
                 user: { select: { name: true, email: true } },
               },
             },
@@ -275,7 +277,7 @@ export default async function AdminProjectsPage({
             {openAppeals.map(({ id, reason, createdAt, projectReview: review }) => (
               <div key={id} className="border-border space-y-3 rounded-xl border px-4 py-3 text-sm">
                 <div>
-                  <div className="font-medium">{review.projectRun.project.title}</div>
+                  <div className="font-medium">{review.projectRun.project.product.title}</div>
                   <div className="text-muted-foreground text-xs">
                     {review.projectRun.user.name} · {review.projectRun.user.email} · sent{" "}
                     {formatIstDate(createdAt)}
@@ -291,6 +293,11 @@ export default async function AdminProjectsPage({
                     {review.overallScoreBps != null ? `, ${formatScore(review.overallScoreBps)}` : ""}
                   </p>
                   <p className="text-muted-foreground whitespace-pre-line">{review.summary}</p>
+                  {review.reviewedWork.length > 0 ? (
+                    <p className="text-muted-foreground mt-1 text-xs">
+                      {reviewedWorkText(review.reviewedWork)}
+                    </p>
+                  ) : null}
                 </div>
                 {/* The same rule `decideAppeal` applies. */}
                 {review.projectRun.userId === staff.id ? (
@@ -372,7 +379,7 @@ export default async function AdminProjectsPage({
               return (
                 <div key={late.id} className={LATE_ROW}>
                   <div>
-                    <div className="font-medium">{late.project.title}</div>
+                    <div className="font-medium">{late.project.product.title}</div>
                     <div className="text-muted-foreground text-xs">
                       {late.user.name} · mentor {row?.current?.mentorProfile.user.name ?? "—"} · was due{" "}
                       {formatIstDate(late.dueAt)} ·{" "}
@@ -424,7 +431,7 @@ export default async function AdminProjectsPage({
               {rows.map(({ run, since, current, hasLink, kickoffAhead, kickoffPassed, kickoffChoice, paid, markedAgain, outOfReviews, mentorOptions }) => (
                 <TableRow key={run.id} className="border-border border-t">
                   <TableCell>
-                    <div className="font-medium">{run.project.title}</div>
+                    <div className="font-medium">{run.project.product.title}</div>
                     <div className="flex gap-1">
                       <Pill tone="distinction">{run.project.tier.toLowerCase()}</Pill>
                       {run.project.techStack.slice(0, 3).map((t) => (
@@ -610,7 +617,7 @@ export default async function AdminProjectsPage({
                 className="border-border flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3 text-sm"
               >
                 <div>
-                  <div className="font-medium">{run.project.title}</div>
+                  <div className="font-medium">{run.project.product.title}</div>
                   <div className="text-muted-foreground text-xs">
                     {run.user.name} · {run.user.email}
                     {run.completedAt ? ` · ${formatIstDate(run.completedAt)}` : ""}

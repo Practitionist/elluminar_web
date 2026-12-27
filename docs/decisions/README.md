@@ -15,7 +15,7 @@ would make us revisit it. Business decisions are kept in Notion (Elluminar / Dec
 | [0008](0008-integration-tests-on-postgres.md) | Integration tests on real Postgres in CI | Yes (pull request old#93) |
 | [0009](0009-schema-freeze-stays.md) | Schema freeze stays; no table drops. Superseded by 0014 | Superseded |
 | [0010](0010-stay-on-better-auth.md) | Stay on better-auth, now on 1.7 | Yes |
-| [0011](0011-fermion-parked.md) | Fermion stays parked | Yes |
+| [0011](0011-fermion-parked.md) | Fermion stays parked. Superseded by 0032: Fermion is given up and removed | Superseded |
 | [0012](0012-credentials-verify-page-first.md) | Credentials: hosted verification page first | Yes |
 | [0013](0013-docs-in-repo-confidential-in-notion.md) | Design in the repository; confidential material in Notion | Yes |
 | [0014](0014-single-file-schema-rewrite.md) | One schema file, rewritten from scratch; frozen from the first real customer data | Yes |
@@ -33,6 +33,11 @@ would make us revisit it. Business decisions are kept in Notion (Elluminar / Dec
 | [0026](0026-consumer-rules-2027.md) | Company details as settings, complaints with legal limits, the lowest price of 30 days beside a discount | Yes; the wording is approved as a draft, a lawyer checks it before the first sale |
 | [0027](0027-project-versions.md) | A project has versions: an approved one never changes and stays on sale while the next is written | Yes; replaces the freezing part of 0021 |
 | [0028](0028-buy-and-sell-sides.md) | An organisation sells and buys through two sides with their own approval; its type is a label | Yes; both sides at once are refused for now |
+| [0029](0029-permission-table.md) | One table says what each role of an organisation may do; only an owner invites an admin | Yes; two details waiting for the owner |
+| [0030](0030-one-product-table.md) | Courses, projects and plans are products in one table; a cohort is a variant of its course | Yes; three details wait for the owner |
+| [0031](0031-chat-with-stream.md) | Chat for a project and for a cohort runs on Stream; our database decides who is in it | Code yes, off until an account exists; details waiting for the owner |
+| [0032](0032-uploaded-video.md) | Uploaded lessons and class recordings on Cloudflare Stream, without copy protection; Fermion removed | Yes, untried until there is an account; recordings are switched off until their wording is approved |
+| [0033](0033-three-database-designs.md) | Three database designs compared: what all share, what we took, what we rejected and what waits | Partly; the order is in issue #113 |
 | [0034](0034-payout-lines.md) | A payout lists the entries it pays; staff prepare it, pay, then enter the reference | Yes; sent by hand until #57 |
 
 New records take the next number and are never renumbered. A superseded record stays and

@@ -48,20 +48,20 @@ ALTER TABLE "coupon_scope_items" ADD COLUMN     "product_id" UUID;
 
 INSERT INTO "products" ("id", "type", "organization_id", "created_by_id", "title", "slug", "summary", "status",
   "visibility", "category_id", "tags", "thumbnail_asset_id", "published_at", "created_at", "updated_at")
-SELECT "id", 'COURSE', "organization_id", "created_by_id", "title", "slug", "subtitle", "status",
+SELECT "id", 'COURSE'::"ProductType", "organization_id", "created_by_id", "title", "slug", "subtitle", "status",
   "visibility", "category_id", "tags", "thumbnail_asset_id", "published_at", "created_at", "updated_at"
   FROM "courses";
 
 INSERT INTO "products" ("id", "type", "organization_id", "created_by_id", "title", "slug", "summary", "status",
   "visibility", "category_id", "tags", "thumbnail_asset_id", "published_version_id", "published_at", "created_at",
   "updated_at")
-SELECT "id", 'PROJECT', "organization_id", "created_by_id", "title", "slug", "summary", "status",
+SELECT "id", 'PROJECT'::"ProductType", "organization_id", "created_by_id", "title", "slug", "summary", "status",
   "visibility", "category_id", "tags", "thumbnail_asset_id", "published_version_id", "published_at", "created_at",
   "updated_at"
   FROM "projects";
 
 INSERT INTO "products" ("id", "type", "title", "slug", "status", "created_at", "updated_at")
-SELECT "id", 'PLAN', "name", "code", CASE WHEN "active" THEN 'PUBLISHED' ELSE 'ARCHIVED' END::"PublishStatus",
+SELECT "id", 'PLAN'::"ProductType", "name", "code", CASE WHEN "active" THEN 'PUBLISHED' ELSE 'ARCHIVED' END::"PublishStatus",
   "created_at", "updated_at"
   FROM "subscription_plans";
 
@@ -82,7 +82,13 @@ UPDATE "program_items" SET "product_id" = coalesce("course_id", "project_id"), "
 UPDATE "pool_redemptions" SET "product_id" = coalesce("course_id", "project_id"), "product_type" = "item_type"::text::"ProductType";
 UPDATE "coupon_scope_items" SET "product_id" = coalesce("course_id", "project_id", "plan_id");
 
--- Dropping a column drops the keys, indexes and checks that name it.
+-- Triggers that name a column which moves. Part 5 makes the ones for the price history again.
+DROP TRIGGER "projects_version_approved" ON "projects";
+DROP TRIGGER "courses_record_price_periods" ON "courses";
+DROP TRIGGER "projects_record_price_periods" ON "projects";
+
+-- Dropping a column drops the keys, indexes and checks that name it. The index on "cohort_id" stays: the seats of a cohort
+-- are counted by it alone, under the cohort's lock (src/lib/commerce/reservations.ts).
 ALTER TABLE "prices" ALTER COLUMN "product_id" SET NOT NULL,
 ALTER COLUMN "product_type" SET NOT NULL,
 DROP COLUMN "item_type",
@@ -90,7 +96,6 @@ DROP COLUMN "course_id",
 DROP COLUMN "project_id",
 DROP COLUMN "plan_id",
 DROP CONSTRAINT "prices_cohort_id_fkey";
-DROP INDEX "prices_cohort_id_idx";
 ALTER TABLE "cart_items" ALTER COLUMN "product_id" SET NOT NULL,
 ALTER COLUMN "product_type" SET NOT NULL,
 DROP COLUMN "item_type",
@@ -98,7 +103,6 @@ DROP COLUMN "course_id",
 DROP COLUMN "project_id",
 DROP COLUMN "plan_id",
 DROP CONSTRAINT "cart_items_cohort_id_fkey";
-DROP INDEX "cart_items_cohort_id_idx";
 ALTER TABLE "order_items" ALTER COLUMN "product_id" SET NOT NULL,
 ALTER COLUMN "product_type" SET NOT NULL,
 DROP COLUMN "item_type",
@@ -107,7 +111,6 @@ DROP COLUMN "project_id",
 DROP COLUMN "plan_id",
 DROP CONSTRAINT "order_items_price_id_fkey",
 DROP CONSTRAINT "order_items_cohort_id_fkey";
-DROP INDEX "order_items_cohort_id_idx";
 ALTER TABLE "program_items" ALTER COLUMN "product_id" SET NOT NULL,
 ALTER COLUMN "product_type" SET NOT NULL,
 DROP COLUMN "item_type",
@@ -128,6 +131,30 @@ CREATE TYPE "CouponScopeKind" AS ENUM ('ITEM_TYPE', 'PRODUCT', 'ORGANIZATION');
 ALTER TABLE "coupon_scope_items" ALTER COLUMN "kind" TYPE "CouponScopeKind"
   USING ((CASE WHEN "product_id" IS NULL THEN "kind"::text ELSE 'PRODUCT' END)::"CouponScopeKind");
 DROP TYPE "CouponScopeKind_old";
+ALTER TABLE "courses" DROP COLUMN "created_by_id",
+DROP COLUMN "title",
+DROP COLUMN "slug",
+DROP COLUMN "status",
+DROP COLUMN "visibility",
+DROP COLUMN "category_id",
+DROP COLUMN "tags",
+DROP COLUMN "thumbnail_asset_id",
+DROP COLUMN "published_at",
+DROP COLUMN "subtitle";
+ALTER TABLE "projects" DROP COLUMN "created_by_id",
+DROP COLUMN "title",
+DROP COLUMN "slug",
+DROP COLUMN "status",
+DROP COLUMN "visibility",
+DROP COLUMN "category_id",
+DROP COLUMN "tags",
+DROP COLUMN "thumbnail_asset_id",
+DROP COLUMN "published_at",
+DROP COLUMN "summary",
+DROP COLUMN "published_version_id";
+ALTER TABLE "subscription_plans" DROP COLUMN "code",
+DROP COLUMN "name",
+DROP COLUMN "active";
 
 -- ─── Part 3: keys and indexes ────────────────────────────────────────────────────────────────────
 
@@ -152,7 +179,6 @@ ALTER TABLE "projects" ADD CONSTRAINT "projects_organization_id_id_product_type_
 ALTER TABLE "subscription_plans" ADD CONSTRAINT "subscription_plans_id_product_type_fkey" FOREIGN KEY ("id", "product_type") REFERENCES "products"("id", "type") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- A price names its product and, for a seat, one of that product's cohorts.
-CREATE INDEX "prices_product_id_cohort_id_idx" ON "prices"("product_id", "cohort_id");
 CREATE UNIQUE INDEX "prices_one_active_key"
   ON "prices"("product_id", "cohort_id", "currency", "region", "interval", "mentor_level") NULLS NOT DISTINCT WHERE "active";
 ALTER TABLE "prices" ADD CONSTRAINT "prices_product_id_product_type_fkey" FOREIGN KEY ("product_id", "product_type") REFERENCES "products"("id", "type") ON DELETE RESTRICT ON UPDATE CASCADE;
@@ -160,14 +186,14 @@ ALTER TABLE "prices" ADD CONSTRAINT "prices_product_id_cohort_id_fkey" FOREIGN K
 ALTER TABLE "prices" ADD CONSTRAINT "prices_cohort_only_on_course" CHECK ("cohort_id" IS NULL OR "product_type" = 'COURSE');
 
 -- The same for what is in a cart and what was sold.
-CREATE INDEX "cart_items_product_id_cohort_id_idx" ON "cart_items"("product_id", "cohort_id");
+CREATE INDEX "cart_items_product_id_idx" ON "cart_items"("product_id");
 ALTER TABLE "cart_items" ADD CONSTRAINT "cart_items_product_id_product_type_fkey" FOREIGN KEY ("product_id", "product_type") REFERENCES "products"("id", "type") ON DELETE CASCADE ON UPDATE CASCADE;
 ALTER TABLE "cart_items" ADD CONSTRAINT "cart_items_product_id_cohort_id_fkey" FOREIGN KEY ("product_id", "cohort_id") REFERENCES "cohorts"("course_id", "id") ON DELETE CASCADE ON UPDATE CASCADE;
 ALTER TABLE "cart_items" ADD CONSTRAINT "cart_items_cohort_only_on_course" CHECK ("cohort_id" IS NULL OR "product_type" = 'COURSE');
 
 -- An order line also proves that its seller sells the product, and that its price and its version are the product's.
 CREATE UNIQUE INDEX "prices_product_id_id_key" ON "prices"("product_id", "id");
-CREATE INDEX "order_items_product_id_cohort_id_idx" ON "order_items"("product_id", "cohort_id");
+CREATE INDEX "order_items_product_id_idx" ON "order_items"("product_id");
 ALTER TABLE "order_items" ADD CONSTRAINT "order_items_product_id_product_type_fkey" FOREIGN KEY ("product_id", "product_type") REFERENCES "products"("id", "type") ON DELETE RESTRICT ON UPDATE CASCADE;
 ALTER TABLE "order_items" ADD CONSTRAINT "order_items_product_id_cohort_id_fkey" FOREIGN KEY ("product_id", "cohort_id") REFERENCES "cohorts"("course_id", "id") ON DELETE RESTRICT ON UPDATE CASCADE;
 ALTER TABLE "order_items" ADD CONSTRAINT "order_items_seller_organization_id_product_id_product_type_fkey" FOREIGN KEY ("seller_organization_id", "product_id", "product_type") REFERENCES "products"("organization_id", "id", "type") ON DELETE RESTRICT ON UPDATE CASCADE;
@@ -202,11 +228,10 @@ ALTER TABLE "subscription_plans" ADD CONSTRAINT "subscription_plans_product_type
 ALTER TABLE "products" ADD CONSTRAINT "products_seller_matches_type"
   CHECK (("type" = 'PLAN') = ("organization_id" IS NULL));
 -- A project on sale has a version that is. It never waits for staff itself: its open version does.
-ALTER TABLE "products" ADD CONSTRAINT "products_project_fields" CHECK (
-  CASE WHEN "type" = 'PROJECT' THEN
-    "summary" IS NOT NULL AND "status" <> 'IN_REVIEW' AND ("status" <> 'PUBLISHED' OR "published_version_id" IS NOT NULL)
-  ELSE "published_version_id" IS NULL END
+ALTER TABLE "products" ADD CONSTRAINT "projects_on_sale_has_version" CHECK (
+  "type" <> 'PROJECT' OR ("status" <> 'IN_REVIEW' AND ("status" <> 'PUBLISHED' OR "published_version_id" IS NOT NULL))
 );
+ALTER TABLE "products" ADD CONSTRAINT "products_project_has_summary" CHECK ("type" <> 'PROJECT' OR "summary" IS NOT NULL);
 
 -- src/lib/catalog.ts searches with exactly this expression.
 CREATE INDEX "products_fts_idx" ON "products" USING GIN (
@@ -323,8 +348,6 @@ BEGIN
 END $$;
 
 DROP TRIGGER "prices_record_period" ON "prices";
-DROP TRIGGER "courses_record_price_periods" ON "courses";
-DROP TRIGGER "projects_record_price_periods" ON "projects";
 DROP TRIGGER "cohorts_record_price_periods" ON "cohorts";
 DROP TRIGGER "organizations_record_price_periods" ON "organizations";
 CREATE CONSTRAINT TRIGGER "prices_record_period"
@@ -347,63 +370,17 @@ CREATE CONSTRAINT TRIGGER "organizations_record_price_periods"
   WHEN ((OLD."status", OLD."sell_status") IS DISTINCT FROM (NEW."status", NEW."sell_status"))
   EXECUTE FUNCTION price_periods_on_item();
 
--- TEMPORARY, until the code writes `products` itself: a course, project or plan written the old way gets its product.
--- Triggers of one event run in the order of their names, so the capital letters put this before the key check (RI_…).
-CREATE FUNCTION mirror_product() RETURNS trigger
-LANGUAGE plpgsql SET search_path = public, pg_temp AS $$
-DECLARE p "products";
-BEGIN
-  p."id" := NEW."id";
-  p."type" := NEW."product_type";
-  p."visibility" := 'MARKETPLACE';
-  p."tags" := ARRAY[]::text[];
-  p."created_at" := NEW."created_at";
-  p."updated_at" := NEW."updated_at";
-  IF NEW."product_type" = 'PLAN' THEN
-    p."title" := NEW."name";
-    p."slug" := NEW."code";
-    p."status" := CASE WHEN NEW."active" THEN 'PUBLISHED' ELSE 'ARCHIVED' END;
-  ELSE
-    p."organization_id" := NEW."organization_id";
-    p."created_by_id" := NEW."created_by_id";
-    p."title" := NEW."title";
-    p."slug" := NEW."slug";
-    p."status" := NEW."status";
-    p."visibility" := NEW."visibility";
-    p."category_id" := NEW."category_id";
-    p."tags" := NEW."tags";
-    p."thumbnail_asset_id" := NEW."thumbnail_asset_id";
-    p."published_at" := NEW."published_at";
-    IF NEW."product_type" = 'COURSE' THEN
-      p."summary" := NEW."subtitle";
-    ELSE
-      p."summary" := NEW."summary";
-      p."published_version_id" := NEW."published_version_id";
-    END IF;
-  END IF;
-  INSERT INTO "products" SELECT p.* ON CONFLICT ("id") DO UPDATE SET
-    "created_by_id" = EXCLUDED."created_by_id", "title" = EXCLUDED."title", "slug" = EXCLUDED."slug",
-    "summary" = EXCLUDED."summary", "status" = EXCLUDED."status", "visibility" = EXCLUDED."visibility",
-    "category_id" = EXCLUDED."category_id", "tags" = EXCLUDED."tags",
-    "thumbnail_asset_id" = EXCLUDED."thumbnail_asset_id", "published_version_id" = EXCLUDED."published_version_id",
-    "published_at" = EXCLUDED."published_at", "updated_at" = EXCLUDED."updated_at";
-  RETURN NULL;
-END $$;
-CREATE TRIGGER "MIRROR_product" AFTER INSERT OR UPDATE ON "courses" FOR EACH ROW EXECUTE FUNCTION mirror_product();
-CREATE TRIGGER "MIRROR_product" AFTER INSERT OR UPDATE ON "projects" FOR EACH ROW EXECUTE FUNCTION mirror_product();
-CREATE TRIGGER "MIRROR_product" AFTER INSERT OR UPDATE ON "subscription_plans" FOR EACH ROW EXECUTE FUNCTION mirror_product();
-
 -- Close the new table and functions to Supabase's Data API: row-level security with no policies, and no privileges.
 ALTER TABLE "products" ENABLE ROW LEVEL SECURITY;
-REVOKE EXECUTE ON FUNCTION product_has_its_row(), order_item_price_matches_cohort(), mirror_product() FROM PUBLIC;
+REVOKE EXECUTE ON FUNCTION product_has_its_row(), order_item_price_matches_cohort() FROM PUBLIC;
 DO $$
 DECLARE role_name text;
 BEGIN
   FOREACH role_name IN ARRAY ARRAY['anon', 'authenticated', 'service_role'] LOOP
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = role_name) THEN
       EXECUTE format('REVOKE ALL ON TABLE public."products" FROM %I', role_name);
-      EXECUTE format('REVOKE ALL ON FUNCTION public.product_has_its_row(), public.order_item_price_matches_cohort(), '
-        'public.mirror_product() FROM %I', role_name);
+      EXECUTE format('REVOKE ALL ON FUNCTION public.product_has_its_row(), public.order_item_price_matches_cohort() '
+        'FROM %I', role_name);
     END IF;
   END LOOP;
 END $$;

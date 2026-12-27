@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { confirmCheckout, createCheckout } from "@/actions/checkout";
+import { takeOffline } from "@/actions/moderation";
 import { requestRefund } from "@/actions/refunds";
 import { db } from "@/lib/db";
 
@@ -10,6 +11,7 @@ import { buy, startCheckout } from "./support/checkout";
 import { databaseMessage } from "./support/database-error";
 import { fakeProvider } from "./support/fake-provider";
 import { createCourse, createTenant, createUser, setCartToCourses } from "./support/fixtures";
+import { someoneWaits } from "./support/overlap";
 import { actAs, runAs } from "./support/session";
 
 const today = vi.hoisted(() => ({ rule: 1 }));
@@ -90,6 +92,27 @@ describe("one order per click", () => {
     await setCartToCourses(other.id, [course.id]);
     expect((await runAs(other, () => checkout(key)))?.data?.orderId).not.toBe(first.orderId);
     expect(await db.order.count({ where: { userId: buyer.id } })).toBe(1);
+  });
+
+  it("an order with something taken off sale is not handed back, also when that happens during the click", async () => {
+    const { buyer, course } = await cartWithCourse();
+    const key = randomUUID();
+    expect((await checkout(key))?.data?.status).toBe("payment");
+    const staff = await createUser({ role: "ADMIN" });
+    const during = await db.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT "id" FROM "users" WHERE "id" = ${buyer.id}::uuid FOR NO KEY UPDATE`;
+      const answer = runAs(buyer, () => checkout(key));
+      await someoneWaits();
+      const down = await runAs(staff, () =>
+        takeOffline({ itemType: "COURSE", itemId: course.id, reason: "Copied from a book." }),
+      );
+      expect(down?.serverError).toBeUndefined();
+      return { answer };
+    });
+    expect((await during.answer)?.serverError).toContain("cart has changed");
+    expect((await checkout(key))?.serverError).toContain("isn't for sale");
+    expect((await checkout(randomUUID()))?.serverError).toContain("isn't for sale");
+    expect(await db.order.count()).toBe(1);
   });
 
   it("an order whose first call to the payment company failed is finished by the next click", async () => {
