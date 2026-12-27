@@ -9,6 +9,8 @@ import { Button } from "@/components/ui/button";
 import type { OrgSideStatus } from "@/generated/prisma/enums";
 import type { OrgSide } from "@/lib/auth/tenant-access";
 
+import { ReasonDialog } from "../moderation/reason-dialog";
+
 const TONE: Record<Exclude<OrgSideStatus, "NONE">, PillTone> = {
   PENDING: "distinction",
   APPROVED: "success",
@@ -25,7 +27,7 @@ export function SideReview({
   side: OrgSide;
   status: OrgSideStatus;
 }) {
-  const { execute, isPending } = useAction(reviewTenant, {
+  const { execute, executeAsync, isPending } = useAction(reviewTenant, {
     onSuccess: () => toast.success("Decision recorded"),
     onError: ({ error }) => toast.error(error.serverError ?? "Failed"),
   });
@@ -46,15 +48,21 @@ export function SideReview({
         </Button>
       )}
       {status !== "SUSPENDED" && (
-        <Button
-          size="sm"
-          variant="outline"
+        <ReasonDialog
+          label={status === "PENDING" ? "Refuse" : "Suspend"}
+          about={`${status === "PENDING" ? "Refuse" : "Suspend"} ${what}`}
+          title={status === "PENDING" ? "Refuse this application" : `Suspend ${what}`}
+          effect={
+            status === "PENDING"
+              ? "The owner gets the answer as a notice and by email, with your reason."
+              : "It stops at once. The owner gets a notice and an email with your reason."
+          }
+          reader="The owner"
           disabled={isPending}
-          aria-label={`Suspend ${what}`}
-          onClick={() => execute({ tenantId, side, decision: "SUSPENDED" })}
-        >
-          Suspend
-        </Button>
+          onConfirm={async (reason) =>
+            Boolean((await executeAsync({ tenantId, side, decision: "SUSPENDED", reason })).data)
+          }
+        />
       )}
     </div>
   );

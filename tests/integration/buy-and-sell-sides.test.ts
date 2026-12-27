@@ -171,7 +171,13 @@ describe("staff decide about each side", () => {
     const decide = async (decision: "APPROVED" | "SUSPENDED") => {
       actAs(staff);
       expect(
-        (await reviewTenant({ tenantId: tenant.id, side: "sell", decision }))?.serverError,
+        (
+          await reviewTenant({
+            tenantId: tenant.id,
+            side: "sell",
+            ...(decision === "APPROVED" ? { decision } : { decision, reason: "The studio copied a course." }),
+          })
+        )?.serverError,
       ).toBeUndefined();
       return db.organization.findUniqueOrThrow({ where: { id: tenant.id } });
     };
