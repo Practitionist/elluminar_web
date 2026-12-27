@@ -167,8 +167,7 @@ sender typed, so such an address gets only the complaint number and a link, neve
 copy goes to a signed-in person's own address. Emails are counted in the database under a lock before they are sent: 3 a day per
 unproven address and 20 in all, and 20 urgent ones to the grievance officer apart from these
 (`src/lib/complaints/mail.ts`). Over that the complaint is still recorded. A status needs the random
-number and the address. Audit rows hold no name, address or text. A complaint is deleted 2 years after it
-was answered. Known limit: without Redis nothing limits how many complaints are recorded.
+number and the address. Audit rows hold no name, address or text. Known limit: without Redis nothing limits how many complaints are recorded.
 
 ## Administration
 
@@ -224,11 +223,10 @@ that are not built are refused by `tests/unit/public-claims.test.ts`.
 ## Personal data
 
 - A user is anonymised rather than deleted (`User.erasedAt` in the schema), so
-  invoices and ledger entries survive for the statutory retention period. Erasure and export
-  requests are handled by hand, as the privacy page says; tooling is issue #51.
+  invoices and ledger entries survive for the statutory retention period. See "A copy, and an erasure" below.
 - The audit log is permanent, so it must hold no names, addresses, phone numbers or text
-  that somebody typed freely. The IP address and browser behind an audited request are in `AuditRequestContext`, which the daily job empties after
-  90 days (`src/lib/audit.ts`).
+  that somebody typed freely. The IP address and browser behind an audited request are in `AuditRequestContext`, which the daily job empties
+  (`src/lib/audit.ts`).
 - Consent is recorded by `src/lib/consent`: the exact notice text per version (`NoticeVersion`) and
   each person's answers (`ConsentRecord`), neither of which can be changed. Consent to being
   recorded is given per live session. The 18+ confirmation and the acceptance of the terms and privacy notice are recorded once a new address is confirmed, or at the one-time gate
@@ -251,8 +249,74 @@ that are not built are refused by `tests/unit/public-claims.test.ts`.
   days without a yes, a day after the message, or after 12 months ([Async and reliability](05-async-and-reliability.md)).
 - India's Digital Personal Data Protection Rules were notified in November 2025. The main
   obligations (notice, security safeguards, breach intimation, erasure, data-principal rights)
-  apply from about 13 May 2027. Export and erasure tooling is issue #51. The policy register
+  apply from about 13 May 2027. The policy register
   is kept in Notion (Elluminar / Legal, Tax & Compliance).
+
+## A copy, and an erasure
+
+`/account/data` gives a person one file with their data and lets them have their account erased
+([ADR 0038](../decisions/0038-privacy-requests.md)). Both forms are switched off (`privacy-requests` at `/admin/flags`) until
+their words are approved. Until then people write to us through the complaints form, and staff open the same request from there.
+
+- **Who it is** is asked again (`confirmPerson` in `src/lib/auth/confirm-person.ts`): the password, or a sign-in in the last 15
+  minutes. An erasure then waits 7 days, and an email to the account's address says how to stop it, so a stolen session can't
+  delete an account unseen.
+- **The copy** (`buildCopy` in `src/lib/privacy/export.ts`) names every column it gives out. It is the answer of one call: not
+  stored, not cached, five a day at most. Links to files end after an hour.
+- **The erasure** (`src/lib/privacy/erase.ts`) runs in the daily job: our database in one transaction, under the lock of the account, then
+  the suppliers. What is in the way is in `findBlockers`. Nothing switches a trigger off.
+- **What happens to each table** is in `src/lib/privacy/personal-data.ts`. Whoever adds a table or a text column decides there.
+- **Afterwards** the same address can sign up as a new person. Invitations, seats and codes for the old one are gone.
+- **Known limit.** The last email is sent once: its address is no longer stored, so a failure can't be repeated.
+
+Held by `tests/unit/personal-data.test.ts` and `tests/integration/privacy-requests.test.ts`.
+
+## How long data is kept
+
+The times that delete something stand in one file, `src/lib/retention.ts`, and the daily job applies them
+([Async and reliability](05-async-and-reliability.md), "Daily maintenance"). A unit test compares that file with this list.
+**Agreed**: in the wording that the owner approved as a draft on 27 December 2026. **Proposal**: the owner still has to say
+yes. The lawyer has confirmed none of them (issue #40).
+
+### Deleted by itself
+
+| Data | In code | Kept | Why | Confirmed |
+|---|---|---|---|---|
+| IP address and browser behind an audit row | `auditAddresses` | 90 days | To look into misuse. The row stays, without them | Agreed |
+| Reminder emails | `outboxEmails` | 30 days after the time they were for | To send again after a failure, and to answer questions | Agreed |
+| Complaints | `complaints` | 2 years after the answer | A person has that long to go to a consumer commission | Agreed |
+| Complaints closed as spam | `spamComplaints` | 90 days | In case it was none | Agreed |
+| Text of messages from the payment provider, with names, emails and phone numbers of buyers | `paymentMessages` | 180 days after it was handled | Longer than a card payment is usually disputed | Proposal |
+| Report files of colleges and companies | `reportFiles` | 30 days | The report can be made again | Proposal |
+| Notices in the app | `notices` | 12 months | What they are about has its own page | Proposal |
+| What a review said before it was changed, and a review its writer deleted | `reviewTexts` | 90 days | For a complaint about it. Nobody sees it on a page | Proposal |
+| Who waits for a course or project ("Notify me") | `waitingAddresses` | 12 months, less when the item is gone for good | To send the one message | Proposal |
+| An address that never said yes to that | `unconfirmedAddresses` | 3 days | The question in the mailbox works that long | Proposal |
+| An entry whose message went out, or whose owner said no | `finishedWaiting` | 1 day | The limits of a day are counted from it | Proposal |
+| Chats: our copy, and at the chat service | `chats` | 12 months after the chat closed, longer while a report is open | To settle a complaint or an appeal | Proposal |
+| Proof that a chat event was handled, without its text | `chatEvents` | 30 days | So that it is not handled twice | Proposal |
+| Recordings of classes | `classRecordings` | 90 days after the cohort ended | To watch a class again. Students are told this number | Proposal |
+| Uploads that were never finished | `unfinishedUploads` | 1 day | Nothing uses them | Proposal |
+
+- **A payment message keeps its text longer** while a refund, a dispute or a complaint of its buyer is open (`emptyOldPaymentMessages` in `src/lib/commerce/payment-messages.ts`). **One that failed keeps its text until somebody closes it, because it
+  can only be repeated from that text. Nobody can close one today:** there is no button for it yet, so for now it stays for good
+  (a small later task). The row, its number and its result stay, so a message that comes twice is
+  still handled once. The payment and the books are other rows and are not touched.
+- **A report** stays in the list and says "deleted, make a new one" (`deleteOldReportFiles` in `src/lib/enterprise/reports.ts`).
+
+### Not on a timer
+
+| Data | Kept | Why |
+|---|---|---|
+| Name, email, phone, sign-in data | Until an erasure | To provide the service |
+| Hand-ins, answers, messages | Until an erasure | They are the person's own record |
+| Marks, reviews, progress | For ever, without a name after an erasure | The certificate and the mentor's fee rest on them |
+| Orders, invoices, credit notes, the books | At least 8 financial years (proposal) | Company and tax law |
+| Consent answers | The life of the account and 8 years (proposal) | To prove what was agreed |
+| Certificates | For ever, without the name after an erasure, or until the person wants them deleted | Somebody can check one at any time |
+| Name and email a college keeps of someone who left | No end yet. Proposal: the contract and 1 year | The college's record of what it paid for |
+| Audit rows, and requests about personal data | For ever | They hold no personal data, and prove what was done |
+| Backups | As long as the database host keeps them | They run out by themselves |
 
 ## Environments
 

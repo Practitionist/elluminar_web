@@ -11,6 +11,7 @@ const ITEMS = [
   { href: "/account/notifications", label: "Notifications" },
   { href: "/account/consent", label: "Consent" },
   { href: "/account/organisations", label: "College or company" },
+  { href: "/account/data", label: "Your data" },
 ];
 
 export default async function AccountLayout({ children }: { children: React.ReactNode }) {

@@ -79,6 +79,11 @@ export async function setChoice(input: {
   return true;
 }
 
+/** With the account of somebody who is erased. */
+export async function forgetChoices(tx: Prisma.TransactionClient, userId: string) {
+  await tx.noticePreference.deleteMany({ where: { userId } });
+}
+
 /** Stops one kind of email for whoever a signed link names. An account that is gone gets the same answer. */
 export async function stopEmail({ userId, kind }: { userId: string; kind: StoppableEmailKind }) {
   if (ruleOf(kind, "EMAIL") === "consent") {

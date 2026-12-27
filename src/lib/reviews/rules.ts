@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { ProductReviewSource, ReviewRemovalReason } from "@/generated/prisma/enums";
 import { holdsContact } from "@/lib/chat/text";
 import { sanitizeName, withoutHidden } from "@/lib/names";
+import { RETENTION } from "@/lib/retention";
 
 /**
  * The rules of reviews that need no database (docs/decisions/0039-reviews-from-buyers.md). Read in the browser too. In
@@ -18,7 +19,7 @@ export const COURSE_REVIEW_FROM_BPS = 3333;
 /** Below this only the reviews themselves are shown, no average and no number. */
 export const AVERAGE_FROM = 5;
 /** How long an earlier text is kept for complaints. */
-export const REVIEW_VERSION_DAYS = 90;
+export const REVIEW_VERSION_DAYS = RETENTION.reviewTexts.days;
 /** Days after somebody finished when we ask once by email. */
 export const REVIEW_REQUEST_AFTER_DAYS = 7;
 

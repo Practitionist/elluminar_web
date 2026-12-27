@@ -58,6 +58,7 @@ const INDEX_COLUMNS: Record<string, string[]> = {
     "interval",
     "mentor_level",
   ],
+  privacy_requests_one_open_key: ["user_id", "kind"],
   proformas_one_open_per_license_key: ["license_id"],
   product_interests_one_per_email_key: ["email", "product_id", "cohort_id"],
   product_interests_one_per_user_key: ["user_id", "product_id", "cohort_id"],

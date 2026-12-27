@@ -4,7 +4,7 @@ const HOUR = 3_600_000;
 const IST_OFFSET = 5.5 * HOUR;
 
 /** The same day and time of the next month in India, or that month's last day. */
-function oneMonthAfter(at: Date): Date {
+export function oneMonthAfter(at: Date): Date {
   const india = new Date(at.getTime() + IST_OFFSET);
   const day = india.getUTCDate();
   india.setUTCDate(1);

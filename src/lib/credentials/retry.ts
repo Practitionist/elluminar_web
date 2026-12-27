@@ -25,6 +25,8 @@ export async function issueMissingProjectCredentials(now = new Date()) {
     where: {
       status: "PASSED",
       credentials: { none: {} },
+      // Somebody who left may have asked us to delete their certificates.
+      user: { erasedAt: null },
     },
     orderBy: [{ completedAt: "asc" }, { id: "asc" }],
     take: BATCH,
@@ -73,6 +75,7 @@ export async function restoreCourseCredentials(now = new Date()) {
     where: {
       completedAt: { not: null },
       course: { certificateEnabled: true },
+      user: { erasedAt: null },
       grants: { some: { source: "PURCHASE", ...liveGrantWhere(now) } },
       credentials: {
         some: { kind: "COURSE", revokeReason: REFUND_REVOKE_REASON },

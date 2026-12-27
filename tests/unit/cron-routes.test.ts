@@ -29,6 +29,8 @@ const db = vi.hoisted(() => {
     proforma: table("proforma"),
     portfolioHeldAddress: table("portfolioHeldAddress"),
     liveSession: table("liveSession"),
+    notification: table("notification"),
+    mediaAsset: table("mediaAsset"),
     productInterest: table("productInterest"),
     productReview: table("productReview"),
     productReviewVersion: table("productReviewVersion"),
@@ -62,6 +64,8 @@ vi.mock("@/lib/commerce/disputes", () => ({
   remindAboutDisputes: async () => ({}),
 }));
 vi.mock("@/lib/commerce/turnover", () => ({ remindAboutGstLimit: async () => ({}) }));
+vi.mock("@/lib/privacy/erase", () => ({ runErasures: async () => ({}) }));
+vi.mock("@/lib/privacy/requests", () => ({ remindAboutRequests: async () => ({}) }));
 vi.mock("@/lib/commerce/refunds", () => ({ sweepStuckRefunds: steps.refunds }));
 vi.mock("@/lib/reminders", () => ({ sweepReminders: steps.reminders }));
 vi.mock("@/lib/email", () => ({ sendEmail: vi.fn() }));
@@ -148,12 +152,16 @@ describe("daily maintenance", () => {
       "cart.updateMany",
       "complaint.deleteMany",
       "enrollmentGrant.updateMany",
+      "mediaAsset.updateMany",
+      "mediaAsset.updateMany",
+      "notification.deleteMany",
       "order.updateMany",
       "outboxEmail.deleteMany",
       "portfolioHeldAddress.deleteMany",
       "productInterest.deleteMany",
       "productReview.deleteMany",
       "productReviewVersion.deleteMany",
+      "reportExport.updateMany",
     ]);
   });
 

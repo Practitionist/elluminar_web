@@ -13,6 +13,7 @@ import { type EmailKind, isStoppableEmail } from "@/lib/notices/kinds";
 import { stopLinks } from "@/lib/notices/stop-links";
 import { notifyStaffDaily } from "@/lib/observability/staff-notice";
 import { createRunReporter } from "@/lib/observability/throttled-capture";
+import { keptSince } from "@/lib/retention";
 
 /**
  * Email that waits for its time in `OutboxEmail` and is sent by the 15-minute sweep: reminders, and results and refunds,
@@ -74,7 +75,6 @@ const RUN_BUDGET_MS = 60_000;
 const SEND_TIMEOUT_MS = 10_000;
 /** So many failures in a row are the provider's, not one address's: the rest wait for the next run. */
 const STOP_AFTER_FAILURES = 3;
-const RETENTION_MS = 30 * 24 * 60 * MINUTE;
 
 /** Any constant: it only has to be the same for every claim. */
 const CLAIM_LOCK = 26_001;
@@ -272,10 +272,10 @@ export async function sendDueEmails(
   return results;
 }
 
-/** Deletes emails whose time passed 30 days ago. */
+/** Deletes emails whose time has long passed. */
 export async function purgeOutbox(now = new Date()): Promise<number> {
   const { count } = await db.outboxEmail.deleteMany({
-    where: { usefulUntil: { lt: new Date(now.getTime() - RETENTION_MS) } },
+    where: { usefulUntil: { lt: keptSince("outboxEmails", now) } },
   });
   return count;
 }

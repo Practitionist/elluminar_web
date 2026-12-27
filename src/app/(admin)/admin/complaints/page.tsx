@@ -7,6 +7,7 @@ import { db } from "@/lib/db";
 import { formatIstDateTime } from "@/lib/ist";
 
 import { ComplaintActions } from "./complaint-actions";
+import { OpenRequest } from "./open-request";
 import { SpamForm } from "./spam-form";
 
 export const metadata = { title: "Complaints" };
@@ -102,6 +103,7 @@ export default async function AdminComplaintsPage() {
                   Nothing has been emailed to them yet.
                 </p>
               )}
+              {c.kind === "PERSONAL_DATA" ? <OpenRequest complaintId={c.id} /> : null}
               <ComplaintActions complaintId={c.id} unread={c.status === "OPEN"} />
             </article>
           ))

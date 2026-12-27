@@ -4,12 +4,11 @@ import type { Prisma } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
 import { readInterestToken } from "@/lib/interests/links";
 import { setChoice } from "@/lib/notices/choices";
+import { keptSince, RETENTION } from "@/lib/retention";
 
 /** The only writer of `ProductInterest`: who waits for what (issue #134, part 2). */
 
-const DAY = 86_400_000;
-export const UNCONFIRMED_DAYS = 3;
-export const WAIT_DAYS = 365;
+export const UNCONFIRMED_DAYS = RETENTION.unconfirmedAddresses.days;
 
 export type Item = { productId: string; cohortId: string | null };
 
@@ -154,14 +153,14 @@ export async function countWaiting(productId: string) {
  * for something that will not open again. A day later and not at once, because the day's limits are counted from the rows.
  */
 export async function purgeInterests(now: Date): Promise<number> {
-  const before = (days: number) => ({ lt: new Date(now.getTime() - days * DAY) });
+  const before = (what: Parameters<typeof keptSince>[0]) => ({ lt: keptSince(what, now) });
   const { count } = await db.productInterest.deleteMany({
     where: {
       OR: [
-        { outboxEmails: { some: { status: { in: ["SENT", "HELD", "FAILED"] }, lastAttemptAt: before(1) } } },
-        { confirmedAt: { not: null }, stoppedAt: before(1) },
-        { confirmedAt: null, createdAt: before(UNCONFIRMED_DAYS) },
-        { createdAt: before(WAIT_DAYS) },
+        { outboxEmails: { some: { status: { in: ["SENT", "HELD", "FAILED"] }, lastAttemptAt: before("finishedWaiting") } } },
+        { confirmedAt: { not: null }, stoppedAt: before("finishedWaiting") },
+        { confirmedAt: null, createdAt: before("unconfirmedAddresses") },
+        { createdAt: before("waitingAddresses") },
         { product: { status: "ARCHIVED" } },
         {
           cohort: {
