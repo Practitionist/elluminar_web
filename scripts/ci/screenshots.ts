@@ -169,6 +169,13 @@ async function prepareData() {
      select $1, id, 'Backend engineer', now() from users where email = $2`,
     [randomUUID(), APPLICANT],
   );
+  // A report whose file has been deleted after its time.
+  await db.query(
+    `insert into report_exports (id, organization_id, kind, status, row_count, completed_at, created_at, updated_at)
+     select $1, id, 'COMPLETION', 'READY', 12, now() - interval '31 days', now() - interval '31 days', now()
+     from organizations where slug = 'nalanda'`,
+    [randomUUID()],
+  );
   // A contract that waits for its payment, with its proforma. Everything in it is invented.
   const contractId = randomUUID();
   await db.query(
