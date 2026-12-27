@@ -164,7 +164,7 @@ Each of these is a good idea with no use yet. By our own rule a table is added i
 | Idea | From | Where |
 |---|---|---|
 | Several roles for one person in an organization, and row-level security as a second wall | A (roles), O and A (wall) | #124 |
-| One membership row for each period, so that rejoining keeps the history | O and A | #124 |
+| A record of each period of a membership, so that rejoining keeps the history | O and A | #124 |
 | A table for a student import and its rows | O and A | #128 |
 | One earning row for each seller and sale, and one seller for each contract as an option | O and A | #127 |
 | Partnerships with frozen shares, and teaching to the end after a partnership stops | O and A, in two models | #129 |
@@ -176,7 +176,7 @@ Each of these is a good idea with no use yet. By our own rule a table is added i
 ## Consequences
 
 - The database gets one more table that everything sold hangs on. About 170 files change once, before any real data exists.
-- After the clean start, changes are additive only. The ideas that wait were checked for that: each is a new table or a new column, except the membership history, which changes one unique key.
+- After the clean start, changes are additive only. The ideas that wait were checked for that: each is a new table or a new column.
 - Two sentences in [0015](0015-organization-and-typed-membership.md) will be out of date when the new role names land. That pull request changes them.
 - The two designs are input of one day. They are not kept in the repository, and nobody should build from them.
 
