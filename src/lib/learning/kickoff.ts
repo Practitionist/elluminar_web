@@ -7,10 +7,10 @@ import type {
   ProjectReviewStatus,
   RefundStatus,
 } from "@/generated/prisma/enums";
+import { callsWith, type Call } from "@/lib/learning/calls";
 import {
   isBeforeKickoff,
   mentorMissedKickoff,
-  RUN_ENTITY_TYPES,
   vacancyDays,
   type RunState,
 } from "@/lib/learning/project-runs";
@@ -48,21 +48,13 @@ export const kickoffManagerWhere = (user: { id: string; isStaff: boolean }) =>
 
 /**
  * The kickoff time the learner was last given: the scheduled one, or after a cancellation the one
- * that was cancelled, which the audit log keeps.
+ * that was cancelled.
  */
-export async function promisedKickoffAt(
-  tx: Prisma.TransactionClient,
-  run: { id: string; mentorKickoffAt: Date | null },
-): Promise<Date | null> {
-  if (run.mentorKickoffAt) return run.mentorKickoffAt;
-  const cancelled = await tx.auditLog.findFirst({
-    where: { entityType: { in: RUN_ENTITY_TYPES }, entityId: run.id, action: KICKOFF_CANCELLED },
-    orderBy: { createdAt: "desc" },
-    select: { changes: { where: { field: "mentorKickoffAt" }, select: { before: true } } },
-  });
-  const before = cancelled?.changes[0]?.before;
-  return before ? new Date(before) : null;
-}
+export const promisedKickoffAt = (
+  run: { mentorKickoffAt: Date | null },
+  calls: Array<Pick<Call, "outcome" | "scheduledStartAt">>,
+): Date | null =>
+  run.mentorKickoffAt ?? callsWith(calls, "CANCELLED").at(-1)?.scheduledStartAt ?? null;
 
 /** Why the kickoff cannot be moved to `next`, or null. */
 export function newKickoffBlocker(next: Date, promised: Date | null, now: Date): string | null {

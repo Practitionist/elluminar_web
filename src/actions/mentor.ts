@@ -10,6 +10,7 @@ import { chatsChanged } from "@/lib/chat/sync";
 import { db } from "@/lib/db";
 import { formatIstDate, formatIstDateTime } from "@/lib/ist";
 import { appealBeingMarked, loadVerdict } from "@/lib/learning/appeals";
+import { kickoffCalls, loadCalls, planCall, plannedCall, setOutcome } from "@/lib/learning/calls";
 import {
   addDays,
   giveDaysBack,
@@ -253,13 +254,22 @@ export const assignMentorToRun = adminActionClient
         },
       });
       if (kicked.count !== 1) throw new ActionError("Instance not found or already kicked off.");
-      await createPrimaryAssignment(tx, {
+      const joinUrl = parsedInput.joinUrl || null;
+      const { id } = await createPrimaryAssignment(tx, {
         projectRunId: run.id,
         mentorProfileId: profile.id,
         project: run.project,
         assignedById: actorId,
-        kickoffUrl: parsedInput.joinUrl || null,
+        kickoffUrl: joinUrl,
       });
+      await planCall(
+        tx,
+        run,
+        "KICKOFF",
+        await loadCalls(tx, run.id, "KICKOFF"),
+        { startsAt: kickoffAt, host: { id, joinUrl, mentorProfile: profile } },
+        { userId: actorId, at: now },
+      );
       await writeAudit(tx, {
         actorId,
         actorKind: "ADMIN",
@@ -391,7 +401,8 @@ export const replaceMentor = adminActionClient
       if (!kickoffNotHeld && !freeCallLeft(run) && parsedInput.kickoffAt) {
         throw new ActionError("The kickoff has already been held, so it can't be rescheduled.");
       }
-      const promised = parsedInput.kickoffAt ? await promisedKickoffAt(tx, run) : null;
+      const calls = await kickoffCalls(tx, run);
+      const promised = parsedInput.kickoffAt ? promisedKickoffAt(run, calls) : null;
       if (parsedInput.kickoffAt) {
         const tooEarly = newKickoffBlocker(parsedInput.kickoffAt, promised, now);
         if (tooEarly) throw new ActionError(tooEarly);
@@ -468,7 +479,12 @@ export const replaceMentor = adminActionClient
       if (updated.count !== 1)
         throw new ActionError("The project changed meanwhile. Reload and retry.");
 
+      // Also at the time that was set already: a call is with one mentor.
       const kickoffAhead = newKickoffAt ?? (kickoffNotHeld ? run.mentorKickoffAt : null);
+      if (kickoffAhead) {
+        const host = { id: assignment.id, joinUrl: null, mentorProfile: profile };
+        await planCall(tx, run, "KICKOFF", calls, { startsAt: kickoffAhead, host }, { userId: actorId, at: now });
+      }
       // Someone taken off earlier was told then.
       const former = current ?? primary[0];
       const learnerNotes = [
@@ -555,9 +571,12 @@ async function runAwaitingKickoff(
       project: { select: { product: { select: { title: true } }, durationWeeksMax: true } },
       ...heldKickoffSelect,
       mentorAssignments: {
+        orderBy: { assignedAt: "desc" },
         select: {
+          id: true,
           role: true,
           unassignedAt: true,
+          kickoffUrl: true,
           mentorProfile: { select: { userId: true } },
         },
       },
@@ -569,11 +588,15 @@ async function runAwaitingKickoff(
   if (await hasOpenRefund(tx, run.orderItemId)) {
     throw new ActionError("The student has a refund open for this project. Decide it first.");
   }
+  const primary = run.mentorAssignments.filter((a) => a.role === "PRIMARY");
+  const current = primary.find((a) => !a.unassignedAt);
   return {
     run,
+    calls: await kickoffCalls(tx, run),
     paid: (run.orderItem?.totalMinor ?? 0n) > 0n,
-    mentorUserId: run.mentorAssignments.find((a) => a.role === "PRIMARY" && !a.unassignedAt)
-      ?.mentorProfile.userId,
+    mentorUserId: current?.mentorProfile.userId,
+    // Without a mentor the call stays with the last one until another takes over.
+    host: current ?? primary[0],
   };
 }
 
@@ -619,7 +642,7 @@ export const rescheduleKickoff = authActionClient
     const actorId = ctx.session.user.id;
     const isStaff = isPlatformAdmin(ctx.session.user.role);
     await db.$transaction(async (tx) => {
-      const { run, paid, mentorUserId } = await runAwaitingKickoff(tx, projectRunId, {
+      const { run, calls, paid, mentorUserId, host } = await runAwaitingKickoff(tx, projectRunId, {
         id: actorId,
         isStaff,
       });
@@ -638,7 +661,7 @@ export const rescheduleKickoff = authActionClient
           `Choose a time in the next ${MENTOR_KICKOFF_MAX_DAYS} days, or ask our team to set a later one.`,
         );
       }
-      const promised = await promisedKickoffAt(tx, run);
+      const promised = promisedKickoffAt(run, calls);
       const blocked = newKickoffBlocker(kickoffAt, promised, now);
       if (blocked) throw new ActionError(blocked);
       if (run.mentorKickoffAt?.getTime() === kickoffAt.getTime()) {
@@ -673,6 +696,16 @@ export const rescheduleKickoff = authActionClient
       });
       if (moved.count !== 1) {
         throw new ActionError("The project changed meanwhile. Reload and retry.");
+      }
+      if (host) {
+        await planCall(
+          tx,
+          run,
+          "KICKOFF",
+          calls,
+          { startsAt: kickoffAt, host: { ...host, joinUrl: host.kickoffUrl } },
+          { userId: actorId, at: now },
+        );
       }
       const news = `Kickoff for “${run.project.product.title}” is now ${formatIstDateTime(kickoffAt)}.`;
       const dueMoved = dueAt?.getTime() !== run.dueAt?.getTime();
@@ -740,7 +773,7 @@ export const cancelKickoff = adminActionClient
   .action(async ({ parsedInput, ctx }) => {
     const { projectRunId } = parsedInput;
     await db.$transaction(async (tx) => {
-      const { run, paid, mentorUserId } = await runAwaitingKickoff(tx, projectRunId, {
+      const { run, calls, paid, mentorUserId } = await runAwaitingKickoff(tx, projectRunId, {
         id: ctx.session.user.id,
         isStaff: true,
       });
@@ -762,6 +795,8 @@ export const cancelKickoff = adminActionClient
       if (cancelled.count !== 1) {
         throw new ActionError("The project changed meanwhile. Reload and retry.");
       }
+      const planned = plannedCall(calls);
+      if (planned) await setOutcome(tx, planned, "CANCELLED", { userId: ctx.session.user.id, at: now });
       const news = `The kickoff for “${run.project.product.title}” on ${formatIstDateTime(cancelledAt)} is cancelled.`;
       await notify(tx, kickoffNotices(
         run,

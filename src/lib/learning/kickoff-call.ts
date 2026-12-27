@@ -10,8 +10,8 @@ import { parseMeetingLink } from "@/lib/meeting-link";
 import { notifyStaffDaily } from "@/lib/observability/staff-notice";
 
 /**
- * The kickoff as a call. `ProjectRun.mentorKickoffAt` is its only time, because the refund rules
- * read it; the meeting link is on the mentor's assignment, so it ends when the mentor leaves.
+ * The kickoff as a call. Its time is read from `ProjectRun.mentorKickoffAt`, as the refund rules do; the meeting link
+ * is on the mentor's assignment, so it ends when the mentor leaves. The rows of `calls.ts` say the same.
  */
 
 /** The student and the mentor can join from this long before the start until `KICKOFF_MS` after it. */

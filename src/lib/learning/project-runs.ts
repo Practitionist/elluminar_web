@@ -39,6 +39,9 @@ export const UNFINISHED_RUN_STATUSES = [
 
 export const OPEN_REVIEW_STATUSES = ["PENDING", "IN_PROGRESS"] satisfies ProjectReviewStatus[];
 
+/** Session rows that are not a call with a mentor (`calls.ts`). A call has its own pages and its own rule about who may join. */
+export const NOT_A_CALL = { mentorAssignmentId: null } satisfies Prisma.LiveSessionWhereInput;
+
 const OPEN_REFUND_STATUSES = ["REQUESTED", "APPROVED", "PROCESSING"] satisfies RefundStatus[];
 
 /** How long a started run may go without a mentor before its learner may choose a full refund. */
@@ -231,7 +234,12 @@ export async function endRunWork(tx: Tx, projectRunIds: string[], now = new Date
     data: { finalMarkingDueAt: null },
   });
   await tx.liveSession.updateMany({
-    where: { ...run, status: "SCHEDULED" },
+    where: { ...run, ...NOT_A_CALL, status: "SCHEDULED" },
     data: { status: "CANCELLED" },
+  });
+  // A call whose time has passed keeps waiting for its report: the project comes back when its refund fails.
+  await tx.liveSession.updateMany({
+    where: { ...run, mentorAssignmentId: { not: null }, outcome: null, scheduledStartAt: { gt: now } },
+    data: { outcome: "CANCELLED", outcomeAt: now, status: "CANCELLED" },
   });
 }
