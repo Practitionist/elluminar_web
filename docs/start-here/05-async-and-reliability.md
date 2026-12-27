@@ -199,10 +199,11 @@ teach when it names none (`src/lib/learning/course-news.ts`). Each question has 
 it is read, because a whole class hands in the same. The email is off until a teacher switches it on: at 9 am, one for each
 course, about what came in the day before and still waits, at most `COURSE_NEWS_DAILY_LIMIT` a day in all.
 
-## A class or call that changes
+## A class or call that is set or changes
 
 Its notice and its message in the browser are queued with the change, as before. When it begins within 24 hours, at its old time
-or its new one, an email is queued too, because a reminder with the old time may be out. Both leave right after the answer to
+or its new one, an email is queued too, because a reminder with the old time may be out. A class that is newly planned that near
+is told the same way. Both leave right after the answer to
 whoever changed it, not with the next sweep. They are the rows that the sweep would send, and each is claimed before it is sent,
 so none goes out twice. The key holds the class and the moment of the change, and an email or message whose change is not the
 newest any more is not sent. A cancelled cohort has one notice for all its classes, and what still waits about one of them is dropped. A class of 60 uses up the day's share of reminders.

@@ -9,7 +9,6 @@ import { db } from "@/lib/db";
 import { formatIstDateTime } from "@/lib/ist";
 import { accessGrantingEnrollmentWhere } from "@/lib/learning/enrollment";
 import { optionalMeetingLinkSchema } from "@/lib/meeting-link";
-import { notify } from "@/lib/notices";
 import { sendChangeNow } from "@/lib/reminders";
 import { ActionError, tenantActionClient } from "@/lib/safe-action";
 import { slugSchema } from "@/lib/validation/tenant";
@@ -38,14 +37,14 @@ export const scheduleLiveSession = tenantActionClient("students.teach")
       throw new ActionError("Add the meeting link students will join with.");
     }
     const { joinUrl } = parsedInput;
-    const session = await db.$transaction(async (tx) => {
+    const { session, change } = await db.$transaction(async (tx) => {
       // Waits for a cancelling of the cohort, and is then refused, so that no class is planned after it.
       const [held] = await tx.$queryRaw<Array<{ status: string }>>`
         SELECT "status"::text AS "status" FROM "cohorts" WHERE "id" = ${cohort.id}::uuid FOR SHARE`;
       if (held?.status === "CANCELLED") {
         throw new ActionError("This cohort was cancelled, so no class can be planned in it.");
       }
-      return tx.liveSession.create({
+      const session = await tx.liveSession.create({
         data: {
           organizationId: ctx.tenant.id,
           purpose: "COHORT_CLASS",
@@ -61,24 +60,17 @@ export const scheduleLiveSession = tenantActionClient("students.teach")
           hostId: ctx.session.user.id,
         },
       });
+      // One that is near is told by email too, at once: the reminder alone would come an hour before it.
+      const change = await notifyCohort(
+        tx,
+        session,
+        session.scheduledStartAt,
+        `Live class scheduled: ${session.title}`,
+        `${cohort.course.product.title} · ${formatIstDateTime(session.scheduledStartAt)}`,
+      );
+      return { session, change };
     });
-
-    // Notify enrolled learners (in-app; email fan-out arrives with Novu, issue old#10).
-    const enrollments = await db.enrollment.findMany({
-      where: { cohortId: cohort.id, ...accessGrantingEnrollmentWhere() },
-      select: { userId: true },
-    });
-    if (enrollments.length > 0) {
-      await notify(db, enrollments.map((e) => ({
-        userId: e.userId,
-        kind: "class-change",
-        startsAt: parsedInput.scheduledStartAt,
-        category: "LIVE",
-        title: `Live class scheduled: ${parsedInput.title}`,
-        body: `${cohort.course.product.title} · ${formatIstDateTime(parsedInput.scheduledStartAt)}`,
-        actionUrl: "/learn",
-      })));
-    }
+    sendChangeNow(change);
 
     revalidatePath(`/studio/${ctx.tenant.slug}/cohorts`);
     return { liveSessionId: session.id };

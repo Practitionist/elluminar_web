@@ -14,7 +14,7 @@ import { cancelCohort, reviewCourse, submitCourseForReview } from "@/actions/cou
 import { createThread } from "@/actions/discussions";
 import { setKickoffLink } from "@/actions/kickoff";
 import { submitAssignment } from "@/actions/learning";
-import { cancelLiveSession, rescheduleLiveSession, setLiveSessionLink } from "@/actions/live";
+import { cancelLiveSession, rescheduleLiveSession, scheduleLiveSession, setLiveSessionLink } from "@/actions/live";
 import { applyAsMentor, vetMentor } from "@/actions/mentor";
 import { chooseNotice } from "@/actions/notifications";
 import { decideRefund, requestRefund } from "@/actions/refunds";
@@ -439,7 +439,16 @@ describe("a class or call that changes in the next hours", () => {
         cohortId: cohort.id,
         reason: "The instructor is ill for some weeks.",
       });
-    return { student, ref: { tenantSlug: tenant.slug, liveSessionId: id }, cancelAll };
+    const planAnother = (scheduledStartAt: Date) =>
+      scheduleLiveSession({
+        tenantSlug: tenant.slug,
+        cohortId: cohort.id,
+        title: "Joins",
+        scheduledStartAt,
+        durationMin: 60,
+        joinUrl: "https://meet.google.com/abc-defg-hij",
+      });
+    return { student, ref: { tenantSlug: tenant.slug, liveSessionId: id }, cancelAll, planAnother };
   }
   /** Until the work after the answer has marked what it sent. */
   const allSent = () =>
@@ -477,6 +486,18 @@ describe("a class or call that changes in the next hours", () => {
     await vi.waitFor(async () =>
       expect(await db.outboxEmail.count({ where: { kind: "class-change", status: "SENT" } })).toBe(2),
     );
+  });
+
+  it("is told by email at once when it is newly planned, but not when it is days away", async () => {
+    const { student, planAnother } = await classIn(200 * HOUR);
+    expect((await planAnother(fromNow(100 * HOUR)))?.serverError).toBeUndefined();
+    expect(await db.outboxEmail.count()).toBe(0);
+    expect((await planAnother(fromNow(8 * HOUR)))?.serverError).toBeUndefined();
+    await vi.waitFor(async () => expect(await db.outboxEmail.count({ where: { status: "SENT" } })).toBe(1));
+    expect(mailsTo(student)).toMatchObject([{ kind: "class-change", subject: "Live class scheduled: Joins" }]);
+    expect(await notices(student)).toHaveLength(2);
+    await sweepReminders();
+    expect(mailsTo(student)).toHaveLength(1);
   });
 
   it("waits for the timer when it is days away, and then only in the browser", async () => {
