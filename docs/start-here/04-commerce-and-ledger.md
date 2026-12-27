@@ -532,7 +532,7 @@ staff withdraw it after 7 days without a mentor (`withdrawInstance`). Why:
 
 **Changing a kickoff.** Staff or the assigned mentor move it (`rescheduleKickoff`; a mentor at most 30 days
 ahead), and only staff cancel it (`cancelKickoff`), while its time has not passed and no refund is open. A new time is never earlier than the one the learner was last
-given, including a cancelled one, which is read from the audit log (`promisedKickoffAt`); `replaceMentor`
+given, including a cancelled one (`promisedKickoffAt`); `replaceMentor`
 applies the same rule. So the learner's right to a full refund before the start can only get longer. A later kickoff also moves the
 due date so the full duration still follows it. A cancelled kickoff leaves no time: work stays closed and
 the refund open until a new one is set.
@@ -541,8 +541,9 @@ the refund open until a new one is set.
 assignment, so it ends when that mentor leaves and the next one adds their own. Pages, emails and calendar
 entries carry `/join/kickoff/<run id>` instead, which checks on each visit that the person is the student or
 the mentor, that no refund is open, and that it is between 15 minutes before the start and an hour after it
-(`resolveKickoffJoin`). It is not a `LiveSession`: that table needs a link from the start and has its own
-time, and the refund rules must read one time only, `mentorKickoffAt`.
+(`resolveKickoffJoin`). Each time that was planned is a `LiveSession` row, which says what became of it. The refund rules read
+the time on the run, `mentorKickoffAt`, which every action keeps equal to the rows
+([ADR 0040](../decisions/0040-calls-and-defence.md)).
 
 **Whether it was held.** After the kickoff time the mentor reports that it was held, or who did not come, and
 staff can correct it (`recordKickoffOutcome`). A mentor waits 15 minutes before reporting the student absent.

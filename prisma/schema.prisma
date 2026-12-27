@@ -129,6 +129,7 @@ model User {
   mediaUploaded          MediaAsset[]     @relation("MediaUploadedBy")
   videosUploaded         VideoAsset[]     @relation("VideoUploadedBy")
   recordingsChecked      LiveSession[]    @relation("RecordingCheckedBy")
+  callOutcomes           LiveSession[]    @relation("CallOutcomeBy")
   notifications          Notification[]
   outboxEmails           OutboxEmail[]
   complaints             Complaint[]      @relation("ComplaintFrom")
@@ -881,8 +882,10 @@ enum ProgressStatus {
   COMPLETED
 }
 
-/// Any scheduled live event: cohort classes, mentor checkpoints, project defenses, program sessions.
+/// Any scheduled live event: cohort classes, mentor checkpoints, program sessions, and the kickoffs and defenses of projects.
 /// The target matches purpose, the end is after the start and an external session has an http(s) link — SQL CHECKs.
+/// A kickoff or a defense is a call: one row for each time that was planned, which never moves (SQL trigger). Another time is
+/// a new row (ADR 0040).
 model LiveSession {
   id                    String             @id @default(uuid(7)) @db.Uuid
   organizationId        String             @map("organization_id") @db.Uuid
@@ -920,6 +923,19 @@ model LiveSession {
   recordingCheckedBy    User?              @relation("RecordingCheckedBy", fields: [recordingCheckedById], references: [id], onDelete: Restrict)
   recordingLessonId     String?            @map("recording_lesson_id") @db.Uuid
   recordingLesson       Lesson?            @relation("RecordingLesson", fields: [organizationId, recordingLessonId], references: [organizationId, id], onDelete: Restrict)
+  /// The mentor a call was planned with. Every call has one and nothing else does (SQL CHECK). Its joinUrl can come later.
+  mentorAssignmentId    String?            @map("mentor_assignment_id") @db.Uuid
+  mentorAssignment      MentorAssignment?  @relation(fields: [projectRunId, mentorAssignmentId], references: [projectRunId, id], onDelete: Restrict)
+  /// What became of a call. Null while it is planned, also when its time has passed and nobody reported yet.
+  outcome               CallOutcome?
+  outcomeAt             DateTime?          @map("outcome_at") @db.Timestamptz(3)
+  /// Who said so. Null only for a call that ended with its project (SQL CHECK).
+  outcomeById           String?            @map("outcome_by_id") @db.Uuid
+  outcomeBy             User?              @relation("CallOutcomeBy", fields: [outcomeById], references: [id], onDelete: Restrict)
+  /// The call of the same project and purpose before this one, so they make one chain.
+  replacesSessionId     String?            @map("replaces_session_id") @db.Uuid
+  replacesSession       LiveSession?       @relation("CallChain", fields: [projectRunId, purpose, replacesSessionId], references: [projectRunId, purpose, id], onDelete: Restrict)
+  replacedBy            LiveSession?       @relation("CallChain")
   createdAt             DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt             DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
 
@@ -929,6 +945,12 @@ model LiveSession {
 
   @@unique([projectRunId, id])
   @@unique([organizationId, id])
+  @@unique([projectRunId, purpose, id])
+  @@unique([projectRunId, purpose, replacesSessionId], map: "live_sessions_call_replaced_once_key")
+  @@unique([projectRunId, purpose], map: "live_sessions_one_planned_call_key", where: raw("mentor_assignment_id IS NOT NULL AND outcome IS NULL"))
+  @@unique([projectRunId, purpose], map: "live_sessions_one_first_call_key", where: raw("mentor_assignment_id IS NOT NULL AND replaces_session_id IS NULL"))
+  @@index([mentorAssignmentId])
+  @@index([outcomeById])
   @@index([cohortId, scheduledStartAt])
   @@index([organizationId, status, scheduledStartAt])
   @@index([courseId])
@@ -942,6 +964,17 @@ enum LiveSessionPurpose {
   MENTOR_CHECKPOINT
   DEFENSE
   PROGRAM_SESSION
+  KICKOFF
+}
+
+enum CallOutcome {
+  HELD
+  STUDENT_ABSENT
+  MENTOR_ABSENT
+  /// Another time or another mentor took its place.
+  MOVED
+  /// Called off, or the project ended first.
+  CANCELLED
 }
 
 enum LiveProvider {
@@ -1320,6 +1353,7 @@ model ProjectRun {
   projectVersion         ProjectVersion      @relation(fields: [projectId, projectVersionId], references: [projectId, id], onDelete: Restrict)
   /// Reviews that staff allowed on top of the version's includedReviews.
   extraReviews           Int                 @default(0) @map("extra_reviews")
+  /// This and the next three say what the KICKOFF rows of liveSessions say, for the rules that still read them (ADR 0040).
   mentorKickoffAt        DateTime?           @map("mentor_kickoff_at") @db.Timestamptz(3)
   /// What was reported about the kickoff at mentorKickoffAt. Null again when a missed one gets a new time.
   kickoffOutcome         KickoffOutcome?     @map("kickoff_outcome")
@@ -1456,11 +1490,13 @@ model MentorAssignment {
   defenseFeeMinor    BigInt?              @map("defense_fee_minor")
   feeCurrency        String               @default("INR") @map("fee_currency")
   /// This mentor's meeting link for the kickoff, so it ends with the assignment. Pages show `/join/kickoff/<run>`.
+  /// The planned KICKOFF row has the same.
   kickoffUrl         String?              @map("kickoff_url")
   createdAt          DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt          DateTime             @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   reviews ProjectReview[]
+  calls   LiveSession[]
 
   @@unique([projectRunId, id])
   @@unique([projectRunId], map: "mentor_assignments_one_active_primary_key", where: raw("role = 'PRIMARY' AND unassigned_at IS NULL"))

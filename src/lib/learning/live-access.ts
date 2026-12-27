@@ -6,6 +6,7 @@ import { rolesWith, type RightOn } from "@/lib/auth/permissions";
 import { db } from "@/lib/db";
 import { accessGrantingEnrollmentWhere } from "@/lib/learning/enrollment";
 import { classState, JOIN_OPENS_MINUTES, joinPath } from "@/lib/learning/live-class";
+import { NOT_A_CALL } from "@/lib/learning/project-runs";
 import { isRecordingShown, recordingsOn } from "@/lib/learning/recording-rules";
 import { parseMeetingLink } from "@/lib/meeting-link";
 
@@ -18,7 +19,7 @@ export function studentClassWhere(userId: string, now = new Date()) {
   return {
     OR: [
       { cohort: { enrollments: { some: { userId, ...accessGrantingEnrollmentWhere(now) } } } },
-      { projectRun: { userId, status: { notIn: ["REFUNDED", "WITHDRAWN"] } } },
+      { projectRun: { userId, status: { notIn: ["REFUNDED", "WITHDRAWN"] } }, ...NOT_A_CALL },
     ],
   } satisfies Prisma.LiveSessionWhereInput;
 }
@@ -33,14 +34,14 @@ export const teamStudioWhere = (userId: string, right: RightOn<"sell">) =>
     },
   }) satisfies Prisma.OrganizationWhereInput;
 
-/** Classes of a studio whose content team this person is in. Platform admins have every class. */
+/** Classes of a studio whose content team this person is in. Platform admins have every class. A mentor's call is no class. */
 export function teamClassWhere(
   liveSessionId: string,
   userId: string,
   isPlatformAdmin = false,
 ): Prisma.LiveSessionWhereInput {
-  if (isPlatformAdmin) return { id: liveSessionId };
-  return { organization: teamStudioWhere(userId, "students.teach") };
+  if (isPlatformAdmin) return { id: liveSessionId, ...NOT_A_CALL };
+  return { organization: teamStudioWhere(userId, "students.teach"), ...NOT_A_CALL };
 }
 
 export type JoinResult =

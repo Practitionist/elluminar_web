@@ -13,7 +13,7 @@ from the first real customer data; until then the baseline may still be correcte
 ([ADR 0014](../decisions/0014-single-file-schema-rewrite.md)). It is one file again since 27 December 2026
 ([ADR 0035](../decisions/0035-one-clean-start.md)).
 
-The schema has 116 models and 110 enums in one file. It is applied to a new, empty Supabase project;
+The schema has 116 models and 111 enums in one file. It is applied to a new, empty Supabase project;
 no data is carried over from the old database, which held seed data only.
 
 ## Conventions
@@ -402,6 +402,7 @@ Unique and partial-unique indexes on plain columns are declared in `prisma/schem
 | Exactly one parent or owner: submission files, payments, subscriptions | `*_exactly_one_*` CHECKs (SQL) |
 | A project run names exactly what its source is | `project_runs_reference_matches_source` (SQL) |
 | A live session has the target its purpose needs, ends after it starts, and has a web link when it is external | `live_sessions_*` CHECKs (SQL) |
+| A call with a mentor is a row that never moves and is never deleted, one planned at a time per project and purpose, in one chain; its outcome has a time and a person and is final, except that a report can be corrected | Partial uniques `live_sessions_one_planned_call_key` and `live_sessions_one_first_call_key`, unique `live_sessions_call_replaced_once_key` (schema), `live_sessions_call_*` CHECKs, trigger `live_sessions_call_guard` (SQL) |
 | A kickoff link is an https address, and only a kickoff with a time has an outcome | `mentor_assignments_kickoff_link`, `project_runs_kickoff_outcome_has_time` (SQL) |
 | A lesson with learner history cannot be deleted; the studio archives it (`archivedAt`) | `RESTRICT` from `lesson_progress`, quiz attempts and submissions (schema) |
 | An upload is for one lesson or one class, and one at a time for each. Only a class of a cohort can be recorded, only when it was announced as recorded, and its recording needs the check of who is in it | Checks `video_assets_one_target`, `live_sessions_recording_only_of_cohort_class`, `live_sessions_recording_announced_and_checked` |

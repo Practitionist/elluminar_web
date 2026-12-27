@@ -51,7 +51,7 @@ The first version read the days back out of the audit log, because it holds the 
 - Time from staff has no such rule. Two clicks add it once because the second sees another due date.
 - Days taken away again keep their row, with `takenBackAt`.
 
-The promised kickoff time and the number of absences reported are still read from the audit log. They move when the kickoff becomes a meeting of its own (#43).
+The promised kickoff time and the number of absences are read from the records of the calls since the same day ([0040](0040-calls-and-defence.md)).
 
 ## How others do it
 

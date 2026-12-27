@@ -31,6 +31,7 @@ export const KEPT_LISTS = {
   mediaUploaded: true,
   videosUploaded: true,
   recordingsChecked: true,
+  callOutcomes: true,
   auditLogs: true,
   appealsDecided: true,
   dayCreditsGiven: true,
