@@ -34,6 +34,15 @@ export const env = createEnv({
     // The secret being rotated out; accepted alongside the current one.
     RAZORPAY_WEBHOOK_SECRET_PREVIOUS: z.string().optional(),
 
+    // Uploaded video (Cloudflare Stream). Uploading is hidden until the first five are set
+    // (src/lib/video); without the webhook secret the sweeper notices finished videos.
+    CLOUDFLARE_ACCOUNT_ID: z.string().optional(),
+    CLOUDFLARE_STREAM_API_TOKEN: z.string().optional(),
+    CLOUDFLARE_STREAM_CUSTOMER_CODE: z.string().optional(),
+    CLOUDFLARE_STREAM_SIGNING_KEY_ID: z.string().optional(),
+    CLOUDFLARE_STREAM_SIGNING_KEY: z.string().optional(),
+    CLOUDFLARE_STREAM_WEBHOOK_SECRET: z.string().optional(),
+
     // Fermion (video/DRM, live classes, code labs)
     FERMION_API_KEY: z.string().optional(),
     FERMION_API_BASE_URL: z.url().optional(),
@@ -80,6 +89,12 @@ export const env = createEnv({
     RAZORPAY_KEY_SECRET: process.env.RAZORPAY_KEY_SECRET,
     RAZORPAY_WEBHOOK_SECRET: process.env.RAZORPAY_WEBHOOK_SECRET,
     RAZORPAY_WEBHOOK_SECRET_PREVIOUS: process.env.RAZORPAY_WEBHOOK_SECRET_PREVIOUS,
+    CLOUDFLARE_ACCOUNT_ID: process.env.CLOUDFLARE_ACCOUNT_ID,
+    CLOUDFLARE_STREAM_API_TOKEN: process.env.CLOUDFLARE_STREAM_API_TOKEN,
+    CLOUDFLARE_STREAM_CUSTOMER_CODE: process.env.CLOUDFLARE_STREAM_CUSTOMER_CODE,
+    CLOUDFLARE_STREAM_SIGNING_KEY_ID: process.env.CLOUDFLARE_STREAM_SIGNING_KEY_ID,
+    CLOUDFLARE_STREAM_SIGNING_KEY: process.env.CLOUDFLARE_STREAM_SIGNING_KEY,
+    CLOUDFLARE_STREAM_WEBHOOK_SECRET: process.env.CLOUDFLARE_STREAM_WEBHOOK_SECRET,
     FERMION_API_KEY: process.env.FERMION_API_KEY,
     FERMION_API_BASE_URL: process.env.FERMION_API_BASE_URL,
     FERMION_WEBHOOK_SECRET: process.env.FERMION_WEBHOOK_SECRET,

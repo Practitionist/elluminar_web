@@ -86,7 +86,6 @@ export const upsertLessonSchema = z.object({
   releaseAfterDays: z.number().int().min(0).max(730).optional().nullable(),
   durationSec: z.number().int().min(0).optional().nullable(),
   body: z.string().max(50000).optional(),
-  videoAssetId: z.uuid().optional().nullable(),
   externalVideoUrl: optionalHttpUrlSchema,
   labRef: z.string().max(200).optional().nullable(),
 }).superRefine((lesson, ctx) => {

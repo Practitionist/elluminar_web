@@ -22,6 +22,16 @@ export function studentClassWhere(userId: string, now = new Date()) {
   } satisfies Prisma.LiveSessionWhereInput;
 }
 
+/** Studios whose content team this person is in, as long as the studio may work. */
+export const teamStudioWhere = (userId: string) =>
+  ({
+    sellStatus: { in: ["PENDING", "APPROVED"] },
+    status: { notIn: ["SUSPENDED", "CLOSED"] },
+    memberships: {
+      some: { userId, status: "ACTIVE", role: { in: [...CONTENT_TEAM_ROLES] } },
+    },
+  }) satisfies Prisma.OrganizationWhereInput;
+
 /** Classes of a studio whose content team this person is in. Platform admins have every class. */
 export function teamClassWhere(
   liveSessionId: string,
@@ -29,15 +39,7 @@ export function teamClassWhere(
   isPlatformAdmin = false,
 ): Prisma.LiveSessionWhereInput {
   if (isPlatformAdmin) return { id: liveSessionId };
-  return {
-    organization: {
-      sellStatus: { in: ["PENDING", "APPROVED"] },
-      status: { notIn: ["SUSPENDED", "CLOSED"] },
-      memberships: {
-        some: { userId, status: "ACTIVE", role: { in: [...CONTENT_TEAM_ROLES] } },
-      },
-    },
-  };
+  return { organization: teamStudioWhere(userId) };
 }
 
 export type JoinResult =

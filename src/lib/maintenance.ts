@@ -20,6 +20,7 @@ import { remindAboutKickoffLinks } from "@/lib/learning/kickoff-call";
 import { remindAboutVacancies } from "@/lib/learning/vacancy-reminders";
 import { createRunReporter } from "@/lib/observability/throttled-capture";
 import { clearUnfinishedUploads } from "@/lib/storage";
+import { clearUnusedVideos, remindAboutVideoMinutes } from "@/lib/video/jobs";
 
 /** Audit rows about a count rather than one row. */
 const AGGREGATE_ENTITY_ID = "daily-maintenance";
@@ -236,6 +237,16 @@ const STEPS: Record<string, Step> = {
     }
     failures.flush();
     return { reportsRetried: stuck.length };
+  },
+
+  /** Uploads of videos that were never finished, and videos that nothing uses. */
+  async unusedVideos(now) {
+    return clearUnusedVideos(now);
+  },
+
+  /** Minutes of video watched this month against the number in the settings. */
+  async videoMinutes(now) {
+    return remindAboutVideoMinutes(now);
   },
 
   // Backstop for the grant made when a charge arrives. Last, because it is the only
