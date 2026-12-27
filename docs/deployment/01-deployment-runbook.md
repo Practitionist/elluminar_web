@@ -517,6 +517,23 @@ Sources: [Prisma, failed migrations](https://www.prisma.io/docs/orm/v7/prisma-mi
 [Vercel, deploy hooks](https://vercel.com/docs/deploy-hooks),
 [Supabase, connection addresses](https://supabase.com/docs/guides/database/connecting-to-postgres).
 
+## 13a. Personal data
+
+**Switching on `/account/data`.** The owner approves the words in `src/lib/privacy/words.ts` and the new text of the privacy page, which
+says that there is no such tool yet. Publish that page, then turn on `privacy-requests` at `/admin/flags`.
+
+**After a restore from a backup**, erasures that happened after the backup was made are undone by it. Before the site opens again:
+
+1. In the database that was replaced, or in its newest copy, list them:
+   `select user_id, remove_certificates, erased_at from privacy_requests where kind = 'ERASE' and erased_at > '<time of the backup>'`.
+   If that database is lost, use the last emails "Your account is erased" in the email provider's log.
+2. For each, find the request in the restored database. If it is there and not finished, the next daily run does it again. If it is
+   missing, insert one with the same account, `starts_at` in the past and a new deadline.
+3. Start the daily job by hand and look at `/admin/privacy`: nothing of these may be left open.
+
+**An erasure stays open and says that a supplier is not finished.** Sentry has the reason (area `privacy`). The chat service without its
+keys can't delete anybody, so put them back.
+
 ## Known boundaries
 
 - Payouts are prepared by the app and sent by hand at the bank (#57). Prepare first, then pay exactly that amount. A paid

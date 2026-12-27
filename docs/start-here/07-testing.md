@@ -172,6 +172,12 @@ session or a user to the local database; nothing else is written by hand.
   report are accepted by the database and end linked and READY; a storage fault leaves no READY row.
   Only the calls to storage are faked. A row that the database refuses is invisible to a unit test
   with a mocked database, so every new writer to a table with a CHECK needs a case here.
+- **What has had its time** (`data-retention.test.ts`): payment messages lose their text and nothing else, but not while a refund, dispute
+  or complaint is open; report files go from storage with their row, also after a failure; old notices go. Each job runs twice.
+- **A copy and an erasure** (`privacy-requests.test.ts`): one person with a row almost everywhere gets a copy without a word of
+  anybody else, is erased, and is then searched for in every text column of every table and in the stand-ins of the suppliers. A new
+  text column is searched by itself. Also: stopping it, two runs at once, everything that holds it up, a supplier that is down, and
+  the same address signing up again.
 - **Uploaded video** (`video.test.ts`, `class-recordings.test.ts`): a lesson gets a video only once the host says it is
   ready, and staff see each change; forged, repeated and unknown events; the studio's limit under two uploads at once; who can watch; what is
   deleted and what stays; recordings: the question before joining, only the cohort, hidden after a withdrawal, deleted

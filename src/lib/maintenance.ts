@@ -25,6 +25,8 @@ import { remindAboutKickoffLinks } from "@/lib/learning/kickoff-call";
 import { remindAboutVacancies } from "@/lib/learning/vacancy-reminders";
 import { purgeNotices } from "@/lib/notices";
 import { createRunReporter } from "@/lib/observability/throttled-capture";
+import { runErasures } from "@/lib/privacy/erase";
+import { remindAboutRequests } from "@/lib/privacy/requests";
 import { purgeReviews } from "@/lib/reviews/daily";
 import { clearUnfinishedUploads } from "@/lib/storage";
 import { clearUnusedVideos, remindAboutVideoMinutes } from "@/lib/video/jobs";
@@ -98,6 +100,21 @@ const STEPS: Record<string, Step> = {
     return { complaintsPurged: await purgeComplaints(now) };
   },
 
+  /** What a review said before it was changed, and reviews their writer deleted. */
+  async oldReviews(now) {
+    return purgeReviews(now);
+  },
+
+  /** Who waited for a course or project: told, taken back, never confirmed, or a year old. */
+  async interests(now) {
+    return { interestsPurged: await purgeInterests(now) };
+  },
+
+  /** Accounts whose owners asked for erasure, once the waiting time is over and nothing is in the way. */
+  async erasures(now) {
+    return runErasures(now);
+  },
+
   /** Notices in the app that are a year old. */
   async oldNotices(now) {
     return { noticesPurged: await purgeNotices(now) };
@@ -111,16 +128,6 @@ const STEPS: Record<string, Step> = {
   /** Files of colleges' reports. Before the next step, which deletes them from storage. */
   async oldReportFiles(now) {
     return deleteOldReportFiles(now);
-  },
-
-  /** What a review said before it was changed, and reviews their writer deleted. */
-  async oldReviews(now) {
-    return purgeReviews(now);
-  },
-
-  /** Who waited for a course or project: told, taken back, never confirmed, or a year old. */
-  async interests(now) {
-    return { interestsPurged: await purgeInterests(now) };
   },
 
   /** Files whose upload was started and never finished, and files that nothing needs any more. */
@@ -204,6 +211,11 @@ const STEPS: Record<string, Step> = {
   /** Complaints with a legal limit: staff are reminded, and mail that could not go out is sent. */
   async complaints(now) {
     return followUpComplaints(now);
+  },
+
+  /** Requests about personal data, which have a deadline too: staff are reminded. */
+  async privacyRequests(now) {
+    return remindAboutRequests(now);
   },
 
   /** Yearly sales against the turnover at which GST registration is due. */

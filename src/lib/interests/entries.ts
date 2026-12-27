@@ -6,12 +6,12 @@ import type { Prisma } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
 import { interestToken, readInterestToken } from "@/lib/interests/links";
 import { setChoice } from "@/lib/notices/choices";
+import { keptSince, RETENTION } from "@/lib/retention";
 
 /** The only writer of `ProductInterest`: who waits for what (issue #134, part 2). */
 
 const DAY = 86_400_000;
-export const UNCONFIRMED_DAYS = 3;
-export const WAIT_DAYS = 365;
+export const UNCONFIRMED_DAYS = RETENTION.unconfirmedAddresses.days;
 /** Entries in one form. The endpoint takes no more, and the page shows the next ones after the answer. */
 export const ENTRIES_PER_FORM = 50;
 /** Any constant: it only has to be the same for every new address. */
@@ -205,15 +205,15 @@ export async function countWaiting(productId: string) {
  * something that will not open again. None of them while one of its emails counts towards a limit of the last 24 hours.
  */
 export async function purgeInterests(now: Date): Promise<number> {
-  const before = (days: number) => ({ lt: new Date(now.getTime() - days * DAY) });
+  const before = (what: Parameters<typeof keptSince>[0]) => ({ lt: keptSince(what, now) });
   const { count } = await db.productInterest.deleteMany({
     where: {
       NOT: countedWhere(now),
       OR: [
         { outboxEmails: { some: { kind: "notify-me", status: { in: ["SENT", "FAILED"] } } } },
-        { confirmedAt: { not: null }, stoppedAt: before(1) },
-        { confirmedAt: null, createdAt: before(UNCONFIRMED_DAYS) },
-        { createdAt: before(WAIT_DAYS) },
+        { confirmedAt: { not: null }, stoppedAt: before("finishedWaiting") },
+        { confirmedAt: null, createdAt: before("unconfirmedAddresses") },
+        { createdAt: before("waitingAddresses") },
         { product: { status: "ARCHIVED" } },
         {
           cohort: {

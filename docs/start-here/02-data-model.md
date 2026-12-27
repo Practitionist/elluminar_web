@@ -13,7 +13,7 @@ from the first real customer data; until then the baseline may still be correcte
 ([ADR 0014](../decisions/0014-single-file-schema-rewrite.md)). It is one file again since 27 December 2026
 ([ADR 0035](../decisions/0035-one-clean-start.md)).
 
-The schema has 112 models and 107 enums in one file. It is applied to a new, empty Supabase project;
+The schema has 113 models and 110 enums in one file. It is applied to a new, empty Supabase project;
 no data is carried over from the old database, which held seed data only.
 
 ## Conventions
@@ -90,7 +90,7 @@ erDiagram
 | Enterprise | Program, ProgramItem, ProgramGroup, License, LicenseScopeItem, PoolRedemption, LicenseSeat, ProgramEnrollment, ReportExport |
 | Credentials and portfolio | CertificateTemplate, Credential, PortfolioProfile |
 | Community | DiscussionThread, DiscussionPost, Chat, ChatMember, ChatMessage, ChatReport, ChatBlock, ChatAccount, ProductInterest, ProductReview, ProductReviewVersion, ProductReviewReport |
-| Platform | MediaAsset, VideoAsset, WebhookEvent, Notification, NoticePreference, OutboxEmail, ContentDecision, ContentChange, Complaint, AuditLog, AuditLogChange, AuditRequestContext, NoticeVersion, ConsentRecord, FeatureFlag, PlatformSettings, MentorFeeRate |
+| Platform | MediaAsset, VideoAsset, WebhookEvent, Notification, NoticePreference, OutboxEmail, ContentDecision, ContentChange, Complaint, PrivacyRequest, AuditLog, AuditLogChange, AuditRequestContext, NoticeVersion, ConsentRecord, FeatureFlag, PlatformSettings, MentorFeeRate |
 
 ## Identity, organizations and roles
 
@@ -370,6 +370,7 @@ Unique and partial-unique indexes on plain columns are declared in `prisma/schem
 | One credit-pool redemption per licence, person and product | Unique on `(licenseId, userId, productId)` (schema) |
 | Every change of a price, and of whether its item is on sale, is kept, whoever makes it, with one row per transaction, and is final; a price with a history cannot be deleted | Deferred triggers `prices_record_period` and `*_record_price_periods` write `price_periods`, triggers `price_periods_*` refuse a change (SQL); the foreign key is `RESTRICT` (schema) |
 | A complaint's status agrees with its dates, its answer and who closed it | `complaints_status_matches_facts`, `complaints_email_lower_case` (SQL) |
+| A request about personal data is open once per person and kind; only an erasure waits, is held up or empties anything, and it says why; a finished one has its date and its outcome | Partial unique `privacy_requests_one_open_key` (schema), `privacy_requests_*` CHECKs (SQL) |
 | One account per email, stored in lower case; coupon codes are unique ignoring capitals | Unique on `email` (schema), `users_email_lower_case`, `coupons_code_ci_key` (SQL) |
 | One pending invitation per organization and email, stored in lower case | Partial unique `invitations_pending_per_org_email_key` (schema), `invitations_email_lower_case` (SQL) |
 | One unclaimed seat invite per licence and email, stored in lower case | Partial unique `license_seats_invited_email_key` (schema), `license_seats_invite_email_lower_case` (SQL) |

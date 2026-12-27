@@ -304,6 +304,27 @@ async function prepareData() {
      from organizations where slug = 'nalanda'`,
     [randomUUID()],
   );
+  // Requests about personal data: one erasure that waits, one that something holds up, a correction and a complaint.
+  await db.query(`update feature_flags set enabled = true where key = 'privacy-requests'`);
+  for (const [email, kind, status, starts, blockers] of [
+    [NEWCOMER, "ERASE", "WAITING_PERIOD", "7 days", "{}"],
+    [APPLICANT, "ERASE", "BLOCKED", "-2 days", "{ONLY_OWNER}"],
+    [SEEDED("learner2"), "CORRECT", "OPEN", null, "{}"],
+  ]) {
+    await db.query(
+      `insert into privacy_requests (id, user_id, kind, status, due_at, starts_at, blocked_by, updated_at)
+       select $1, id, $2::"PrivacyRequestKind", $3::"PrivacyRequestStatus", now() + interval '20 days', now() + $4::interval,
+         $5::"PrivacyBlocker"[], now()
+       from users where email = $6`,
+      [randomUUID(), kind, status, starts, blockers, email],
+    );
+  }
+  await db.query(
+    `insert into complaints (id, number, kind, name, email, text, acknowledge_by, resolve_by, updated_at)
+     values ($1, 'C-DEMO-DATA', 'PERSONAL_DATA', 'New Person', $2, 'Please send me everything you have about me.',
+       now() + interval '2 days', now() + interval '1 month', now())`,
+    [randomUUID(), NEWCOMER],
+  );
   // A contract that waits for its payment, with its proforma. Everything in it is invented.
   const contractId = randomUUID();
   await db.query(
@@ -496,6 +517,9 @@ async function buildTargets() {
   learn("account-devices", "/account/devices");
   learn("account-notifications", "/account/notifications", LEARNER, true);
   learn("account-consent", "/account/consent");
+  learn("account-data", "/account/data", LEARNER, true);
+  learn("account-data-erasure-waiting", "/account/data", NEWCOMER, true);
+  learn("account-data-erasure-held-up", "/account/data", APPLICANT);
   add({ area: "learner", name: "cart", route: "/cart", path: "/cart", email: LEARNER, mobile: true });
 
   const prefer = `(u.email = '${LEARNER}') desc, u.email`;
@@ -770,7 +794,7 @@ async function buildTargets() {
   }
 
   // ── Admin ──────────────────────────────────────────────────────────
-  for (const page of ["", "tenants", "mentors", "moderation", "reviews", "complaints", "orders", "refunds", "disputes", "payouts", "coupons", "licenses", "company", "flags", "projects"]) {
+  for (const page of ["", "tenants", "mentors", "moderation", "reviews", "complaints", "privacy", "orders", "refunds", "disputes", "payouts", "coupons", "licenses", "company", "flags", "projects"]) {
     const path = page ? `/admin/${page}` : "/admin";
     add({ area: "admin", name: page || "home", route: path, path, email: ADMIN, mobile: !page });
   }
