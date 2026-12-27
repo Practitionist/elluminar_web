@@ -21,6 +21,7 @@ import {
 import { cancelLessonVideoUpload, checkLessonVideo, startLessonVideo } from "@/actions/video";
 import { showActionError } from "@/app/(learn)/account/action-error";
 import { Pill, type PillTone } from "@/components/shared";
+import { FormattedTextEditor } from "@/components/studio/formatted-text-editor";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -39,7 +40,6 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
-import { Textarea } from "@/components/ui/textarea";
 import { LessonVideo } from "@/components/video/lesson-video";
 import {
   useVideoUploads,
@@ -48,6 +48,7 @@ import {
   type VideoUploads,
 } from "@/components/video/use-video-uploads";
 import { EMBED_HELP } from "@/lib/learning/embed-hosts";
+import { MAX_LESSON_TEXT } from "@/lib/validation/course";
 
 type LessonRow = {
   id: string;
@@ -537,15 +538,13 @@ function LessonDialog({
             </div>
           )}
           {type === "ARTICLE" && (
-            <div className="space-y-2">
-              <Label htmlFor="articleText">Article text</Label>
-              <Textarea
-                id="articleText"
-                name="articleText"
-                rows={8}
-                defaultValue={lesson?.type === "ARTICLE" ? (lesson.body ?? "") : ""}
-              />
-            </div>
+            <FormattedTextEditor
+              id="articleText"
+              name="articleText"
+              label="Article text"
+              defaultValue={lesson?.type === "ARTICLE" ? (lesson.body ?? "") : ""}
+              maxLength={MAX_LESSON_TEXT}
+            />
           )}
           {type === "RESOURCE" && (
             <div className="space-y-3">

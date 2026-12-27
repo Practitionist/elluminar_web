@@ -156,6 +156,7 @@ export default async function CourseEditorPage({
             defaults={{
               title: course.product.title,
               subtitle: course.product.summary ?? "",
+              description: course.description ?? "",
               level: course.level,
               categoryId: course.product.categoryId ?? "",
               tags: course.product.tags.join(", "),

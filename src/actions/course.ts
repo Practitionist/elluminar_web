@@ -119,7 +119,8 @@ export const updateCourseSettings = editorClient
           visibility: parsedInput.visibility,
           course: {
             update: {
-              description: parsedInput.description ?? undefined,
+              description:
+                parsedInput.description === undefined ? undefined : parsedInput.description?.trim() || null,
               level: parsedInput.level,
               outcomes: parsedInput.outcomes,
               prerequisites: parsedInput.prerequisites,

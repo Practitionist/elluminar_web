@@ -7,6 +7,7 @@ import { cache } from "react";
 import { AddToCartButton } from "@/components/catalog/add-to-cart-button";
 import { EnrolFreeButton } from "@/components/catalog/enrol-free-button";
 import { GradientThumb, Pill } from "@/components/shared";
+import { FormattedText } from "@/components/shared/formatted-text";
 import { JsonLd } from "@/components/shared/json-ld";
 import { env } from "@/env";
 import { canOpenItem, canPreviewItem, isPublicItem } from "@/lib/catalog-visibility";
@@ -15,6 +16,7 @@ import { joinNames, NAMED_MEMBER, publicInstructorNames } from "@/lib/content-na
 import { db } from "@/lib/db";
 import { formatIstDate } from "@/lib/ist";
 import { accessGrantingEnrollmentWhere } from "@/lib/learning/enrollment";
+import { markdownToText } from "@/lib/markdown";
 import { courseJsonLd } from "@/lib/seo/course-json-ld";
 import { shareMetadata, shortText, unsharedMetadata } from "@/lib/seo/share";
 import { PRIOR_PRICE_NOTE, priceDisplay, type PriceDisplay } from "@/lib/ui/price";
@@ -74,7 +76,7 @@ export async function generateMetadata({
   if (status !== "PUBLISHED" || !isPublicItem(course)) return unsharedMetadata(title);
   return shareMetadata({
     title,
-    description: summary || course.description,
+    description: summary || markdownToText(course.description ?? ""),
     path: `/courses/${tenantSlug}/${courseSlug}`,
   });
 }
@@ -113,7 +115,10 @@ export default async function CourseDetailPage({
         <JsonLd
           data={courseJsonLd({
             title: course.product.title,
-            description: shortText(course.product.summary || course.description || course.product.title, 500),
+            description: shortText(
+              course.product.summary || markdownToText(description ?? "") || course.product.title,
+              500,
+            ),
             url: `${env.NEXT_PUBLIC_APP_URL}/courses/${tenantSlug}/${courseSlug}`,
             studio: { name: course.organization.displayName, url: studioUrl },
             estimatedMinutes: course.estimatedMinutes,
@@ -171,9 +176,7 @@ export default async function CourseDetailPage({
           </div>
 
           {description ? (
-            <p className="mt-6 leading-relaxed whitespace-pre-line text-foreground/90">
-              {description}
-            </p>
+            <FormattedText text={description} className="mt-6 leading-relaxed text-foreground/90" />
           ) : null}
 
           {course.outcomes.length > 0 ? (
@@ -215,7 +218,7 @@ export default async function CourseDetailPage({
                         className="flex items-center justify-between px-5 py-2.5 text-sm text-muted-foreground"
                       >
                         <span className="flex items-center gap-2.5">
-                          <Icon className="size-4 text-muted-foreground/70" />
+                          <Icon className="size-4 shrink-0 text-muted-foreground/70" />
                           {lesson.title}
                         </span>
                         <span className="flex items-center gap-2">

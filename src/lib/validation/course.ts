@@ -28,12 +28,16 @@ export const createCourseSchema = z.object({
   categoryId: z.uuid().optional().or(z.literal("")),
 });
 
+export const MAX_DESCRIPTION = 20_000;
+export const MAX_LESSON_TEXT = 50_000;
+
 export const updateCourseSettingsSchema = z.object({
   tenantSlug: slugSchema,
   courseId: z.uuid(),
   title: z.string().min(3).max(120),
   subtitle: z.string().max(200).optional(),
-  description: z.string().max(20000).optional().nullable(),
+  /** Markdown. Left out: as it was. Blank: none. */
+  description: z.string().max(MAX_DESCRIPTION).optional().nullable(),
   level: z.enum(["BEGINNER", "INTERMEDIATE", "ADVANCED"]),
   categoryId: z.uuid().optional().nullable().or(z.literal("")),
   tags: z.array(z.string().min(1).max(30)).max(10).default([]),
@@ -86,7 +90,7 @@ export const upsertLessonSchema = z.object({
   isFreePreview: z.boolean().default(false),
   releaseAfterDays: z.number().int().min(0).max(730).optional().nullable(),
   durationSec: z.number().int().min(0).optional().nullable(),
-  body: z.string().max(50000).optional(),
+  body: z.string().max(MAX_LESSON_TEXT).optional(),
   externalVideoUrl: optionalHttpUrlSchema,
 }).superRefine((lesson, ctx) => {
   if (lesson.type !== "EMBED") return;
