@@ -5,6 +5,7 @@ import { AuthLink } from "@/components/auth/auth-link";
 import { CookieSettingsLink } from "@/components/cookie-consent";
 import { CompanyDetail } from "@/components/marketing/company-details";
 import { Button } from "@/components/ui/button";
+import { publishedArticles } from "@/lib/blog/articles";
 import { BRAND } from "@/lib/brand";
 import { getCompanyDetails } from "@/lib/company";
 
@@ -22,6 +23,7 @@ const COLUMNS: { title: string; links: [string, string][]; extra?: ReactNode }[]
     title: "Company",
     links: [
       ["Become an instructor", "/onboarding"],
+      ["Blog", "/blog"],
       ["About us", "/about"],
       ["Contact us", "/contact"],
       ["Complaints", "/complaints"],
@@ -63,6 +65,8 @@ const COLUMNS: { title: string; links: [string, string][]; extra?: ReactNode }[]
 export async function SiteFooter() {
   const company = await getCompanyDetails();
   const year = new Date().getFullYear();
+  // Without an article there is no blog to link to.
+  const hasBlog = publishedArticles().length > 0;
 
   return (
     <footer className="relative mt-auto overflow-hidden text-white">
@@ -113,7 +117,7 @@ export async function SiteFooter() {
             <div key={col.title}>
               <div className="mb-3 text-sm font-extrabold">{col.title}</div>
               <ul className="space-y-2.5 text-sm text-white/80">
-                {col.links.map(([label, href]) => (
+                {col.links.filter(([, href]) => hasBlog || href !== "/blog").map(([label, href]) => (
                   <li key={label}>
                     <Link href={href} className="transition-colors hover:text-white">
                       {label}

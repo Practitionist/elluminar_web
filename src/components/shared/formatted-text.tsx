@@ -1,7 +1,7 @@
 import { Fragment, type ReactNode } from "react";
 import type { Token } from "marked";
 
-import { parseMarkdown, safeHref } from "@/lib/markdown";
+import { parseMarkdown, safeHref, sitePath } from "@/lib/markdown";
 import { cn } from "@/lib/utils";
 
 /**
@@ -12,27 +12,32 @@ import { cn } from "@/lib/utils";
 export function FormattedText({
   text,
   topHeading = 2,
+  ownSite = false,
   className,
 }: {
   text: string;
   /** The level of the largest heading in the text: one below the heading that the text stands under. */
   topHeading?: 2 | 3;
+  /** A blog article, which we write ourselves: paths of our site are links, and pictures of our site are shown. */
+  ownSite?: boolean;
   className?: string;
 }) {
   const parts = parseMarkdown(text);
   if (!parts) return <div className={cn("break-words whitespace-pre-line", className)}>{text}</div>;
   // One line between two blocks, as an empty line looked in a plain text.
-  return <div className={cn("space-y-[1lh] break-words", className)}>{show(parts, topHeading)}</div>;
+  return <div className={cn("space-y-[1lh] break-words", className)}>{show(parts, { topHeading, ownSite })}</div>;
 }
 
 const HEADING_CLASS = ["text-xl", "text-lg", "text-base"];
 
-function show(parts: Token[], topHeading: number): ReactNode[] {
-  return parts.map((part, i) => <Fragment key={i}>{showPart(part, topHeading)}</Fragment>);
+type Look = { topHeading: number; ownSite: boolean };
+
+function show(parts: Token[], look: Look): ReactNode[] {
+  return parts.map((part, i) => <Fragment key={i}>{showPart(part, look)}</Fragment>);
 }
 
-function showPart(part: Token, topHeading: number): ReactNode {
-  const inside = () => ("tokens" in part && part.tokens ? show(part.tokens, topHeading) : part.raw);
+function showPart(part: Token, look: Look): ReactNode {
+  const inside = () => ("tokens" in part && part.tokens ? show(part.tokens, look) : part.raw);
   switch (part.type) {
     case "space":
       return null;
@@ -43,7 +48,7 @@ function showPart(part: Token, topHeading: number): ReactNode {
     case "paragraph":
       return <p>{inside()}</p>;
     case "heading": {
-      const Heading = `h${Math.min(topHeading + part.depth - 1, 6)}` as "h2";
+      const Heading = `h${Math.min(look.topHeading + part.depth - 1, 6)}` as "h2";
       return (
         <Heading className={cn("font-display font-medium tracking-tight", HEADING_CLASS[part.depth - 1])}>
           {inside()}
@@ -52,7 +57,7 @@ function showPart(part: Token, topHeading: number): ReactNode {
     }
     case "list": {
       const items = (part.items as Token[]).map((item, i) => (
-        <li key={i}>{"tokens" in item && item.tokens ? show(item.tokens, topHeading) : item.raw}</li>
+        <li key={i}>{"tokens" in item && item.tokens ? show(item.tokens, look) : item.raw}</li>
       ));
       return part.ordered ? (
         <ol start={Number(part.start) || 1} className="list-decimal space-y-1 pl-6">
@@ -78,7 +83,21 @@ function showPart(part: Token, topHeading: number): ReactNode {
           <code>{part.text}</code>
         </pre>
       );
+    case "image": {
+      const src = look.ownSite ? sitePath(part.href) : null;
+      if (!src) return part.raw;
+      // eslint-disable-next-line @next/next/no-img-element -- a file of our own site
+      return <img src={src} alt={part.text} loading="lazy" className="max-w-full rounded-lg" />;
+    }
     case "link": {
+      const path = look.ownSite ? sitePath(part.href) : null;
+      if (path) {
+        return (
+          <a href={path} className="text-primary underline underline-offset-2">
+            {inside()}
+          </a>
+        );
+      }
       const href = safeHref(part.href);
       if (!href) return part.raw;
       return (

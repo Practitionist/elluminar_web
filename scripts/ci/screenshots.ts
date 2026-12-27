@@ -468,6 +468,9 @@ async function buildTargets() {
     add({ area: "marketing", name, route, path, mobile });
   pub("home", "/", "/", true);
   pub("courses", "/courses", "/courses", true);
+  // The article is scripts/ci/invented-article.md, which only the workflow's runner builds.
+  pub("blog", "/blog", "/blog", true);
+  pub("blog-article", "/blog/[name]", "/blog/invented-article", true);
   pub("projects", "/projects", "/projects", true);
   pub("pricing", "/pricing", "/pricing", true);
   pub("cart-signed-out", "/cart");
