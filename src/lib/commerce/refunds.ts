@@ -20,6 +20,7 @@ import {
   runStateSelect,
 } from "@/lib/learning/project-runs";
 import { formatMoney } from "@/lib/money";
+import { notify } from "@/lib/notices";
 import { notifyStaff } from "@/lib/observability/staff-notice";
 import { createRunReporter } from "@/lib/observability/throttled-capture";
 import { getPaymentProvider } from "@/lib/payments";
@@ -256,14 +257,13 @@ export async function announceFailedRefund(tx: Tx, refundId: string) {
   const amount = formatMoney(refund.amountMinor, refund.currency);
   const { order } = refund.payment;
   if (order) {
-    await tx.notification.create({
-      data: {
-        userId: order.userId,
-        category: "REFUND",
-        title: "Your refund has not gone out yet",
-        body: `We approved your refund of ${amount}${refund.orderItem ? ` for “${refund.orderItem.title}”` : ""}, but the payment company could not send it. We're working on it, and you don't have to do anything.${refund.orderItem?.productType === "PROJECT" ? " The amount stays as it was when you asked. Your project waits until this is settled." : ""}`,
-        actionUrl: "/learn/orders",
-      },
+    await notify(tx, {
+      userId: order.userId,
+      kind: "payment",
+      category: "REFUND",
+      title: "Your refund has not gone out yet",
+      body: `We approved your refund of ${amount}${refund.orderItem ? ` for “${refund.orderItem.title}”` : ""}, but the payment company could not send it. We're working on it, and you don't have to do anything.${refund.orderItem?.productType === "PROJECT" ? " The amount stays as it was when you asked. Your project waits until this is settled." : ""}`,
+      actionUrl: "/learn/orders",
     });
   }
   await notifyStaff(tx, {
@@ -615,14 +615,13 @@ export async function closeFailedRefund(
       entityId: refundId,
       changes: [{ field: "failureClosedAt", after: now.toISOString() }],
     });
-    await tx.notification.create({
-      data: {
-        userId: item.order.userId,
-        category: "REFUND",
-        title: "Your refund request is closed",
-        body: `No refund was sent for “${item.title}”, and you keep it. If that isn't what you agreed with us, contact support.`,
-        actionUrl: "/learn/orders",
-      },
+    await notify(tx, {
+      userId: item.order.userId,
+      kind: "payment",
+      category: "REFUND",
+      title: "Your refund request is closed",
+      body: `No refund was sent for “${item.title}”, and you keep it. If that isn't what you agreed with us, contact support.`,
+      actionUrl: "/learn/orders",
     });
     return null;
   });
@@ -713,14 +712,13 @@ async function finalizeInTx(
     lines: [itemLine(item, returned)],
   });
 
-  await tx.notification.create({
-    data: {
-      userId: item.order.userId,
-      category: "REFUND",
-      title: "Refund processed",
-      body: `Your refund of ${formatMoney(refund.amountMinor, refund.currency)} for "${item.title}" is on its way (5–7 business days).`,
-      actionUrl: "/learn/orders",
-    },
+  await notify(tx, {
+    userId: item.order.userId,
+    kind: "payment",
+    category: "REFUND",
+    title: "Refund processed",
+    body: `Your refund of ${formatMoney(refund.amountMinor, refund.currency)} for "${item.title}" is on its way (5–7 business days).`,
+    actionUrl: "/learn/orders",
   });
   return { finalized: true, runUntouched: reversed.runAlreadyDecided };
 }

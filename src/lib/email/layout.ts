@@ -15,6 +15,8 @@ export type EmailContent = {
   why: string;
   /** The one thing to do. `url` is a page of ours. */
   action?: { label: string; url: string };
+  /** The page of ours that stops emails of this kind. */
+  stopUrl?: string;
 };
 
 const HTML_ENTITIES: Record<string, string> = {
@@ -55,6 +57,8 @@ const STYLE = `
   }
 `;
 
+const STOP = "Stop emails of this kind";
+
 function paragraphHtml(paragraph: string, appUrl: string) {
   // `split` with one group puts the addresses at the odd places.
   return paragraph
@@ -70,7 +74,7 @@ function paragraphHtml(paragraph: string, appUrl: string) {
 
 export function renderEmail(
   subject: string,
-  { text, why, action }: EmailContent,
+  { text, why, action, stopUrl }: EmailContent,
   appUrl: string,
 ): { text: string; html: string } {
   const paragraphs = text
@@ -85,10 +89,13 @@ export function renderEmail(
     action && isOurs(action.url, appUrl)
       ? `<p style="margin:8px 0 8px"><a class="button" href="${escapeHtml(action.url)}" style="display:inline-block;padding:12px 22px;border-radius:999px;background:#c4007c;color:#ffffff;font-size:16px;font-weight:700;text-decoration:none">${escapeHtml(action.label)}</a></p>`
       : "";
+  const stop = stopUrl
+    ? `<br><a class="link" href="${escapeHtml(stopUrl)}" style="color:#b0006f">${STOP}</a>`
+    : "";
   const font = "font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
 
   return {
-    text: `${text}\n\n--\n${why}\n${BRAND.name}: ${BRAND.tagline}`,
+    text: `${text}\n\n--\n${why}\n${stopUrl ? `${STOP}: ${stopUrl}\n` : ""}${BRAND.name}: ${BRAND.tagline}`,
     html: `<!doctype html>
 <html lang="en">
 <head>
@@ -108,7 +115,7 @@ export function renderEmail(
 ${paragraphs}
 ${button}
 </td></tr>
-<tr><td class="muted" style="padding:16px 4px 0;font-size:13px;line-height:19px;color:#66666f">${escapeHtml(why)}<br>${escapeHtml(BRAND.name)}: ${escapeHtml(BRAND.tagline)}</td></tr>
+<tr><td class="muted" style="padding:16px 4px 0;font-size:13px;line-height:19px;color:#66666f">${escapeHtml(why)}${stop}<br>${escapeHtml(BRAND.name)}: ${escapeHtml(BRAND.tagline)}</td></tr>
 </table>
 </td></tr>
 </table>

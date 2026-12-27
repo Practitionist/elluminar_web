@@ -95,6 +95,7 @@ async function announceRefundOption(
     [
       {
         userId: run.userId,
+        kind: "project-change",
         category: "PROJECT",
         title: "You can ask for a refund",
         body: `“${run.project.product.title}” has had no mentor for ${MENTOR_VACANCY_REFUND_DAYS} days. ${vacancyOptionText({ paid: true, beforeKickoff: isBeforeKickoff(run, now), since, now })}`,

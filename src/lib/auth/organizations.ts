@@ -207,6 +207,7 @@ export async function sendInvitationEmail(input: {
   const organizationName = sanitizeName(input.organizationName, "an organisation", MAX_ORG_NAME);
   const inviterName = sanitizeName(input.inviterName, "Someone");
   await sendEmail({
+    kind: "invitation",
     to: input.to,
     subject: `You're invited to join ${organizationName}`,
     text: `${inviterName} invited you to join ${organizationName}.\n\nAccept: ${inviteUrl}`,

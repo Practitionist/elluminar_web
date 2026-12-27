@@ -30,7 +30,7 @@ const why = "You got this email because of a test.";
 
 describe("sendEmail", () => {
   it("sends the words as text and as HTML, with why it came in both", async () => {
-    await sendEmail({ to: "a@example.test", subject: "Hi", text: "Hello\n\nSecond line", why });
+    await sendEmail({ kind: "sign-in", to: "a@example.test", subject: "Hi", text: "Hello\n\nSecond line", why });
     const { text, html } = send.mock.calls[0]![0];
     expect(text).toContain("Hello\n\nSecond line");
     expect(text).toContain(why);
@@ -44,6 +44,7 @@ describe("sendEmail", () => {
   it("escapes what was typed, and links only to our own site", async () => {
     const text = `<img src=x onerror="alert('1')"> & https://evil.test/?x=1 https://app.test.evil.test/a\n\nOpen: https://app.test/learn.`;
     await sendEmail({
+      kind: "sign-in",
       to: "a@example.test",
       subject: "<script>",
       text,
@@ -59,6 +60,7 @@ describe("sendEmail", () => {
 
   it("has no button to another site", async () => {
     await sendEmail({
+      kind: "sign-in",
       to: "a@example.test",
       subject: "Hi",
       text: "Hello",
@@ -69,14 +71,52 @@ describe("sendEmail", () => {
   });
 
   it("keeps the subject on one line", async () => {
-    await sendEmail({ to: "a@example.test", subject: "Hi\r\nBcc: v@example.test\u2028x", text: "", why });
+    await sendEmail({ kind: "sign-in", to: "a@example.test", subject: "Hi\r\nBcc: v@example.test\u2028x", text: "", why });
     expect(send.mock.calls[0]![0].subject).toBe("Hi Bcc: v@example.test x");
+  });
+});
+
+describe("the way to stop an email", () => {
+  const mail = { to: "a@example.test", subject: "Hi", text: "Hello", why };
+  const stop = {
+    page: "https://app.test/unsubscribe/tok",
+    oneClick: "https://app.test/api/unsubscribe?token=tok",
+  };
+
+  it("is a link in both versions and a button of the mail program", async () => {
+    await sendEmail({ ...mail, kind: "due-soon", stop });
+    const { text, html, headers } = send.mock.calls[0]![0];
+    expect(text).toContain(`Stop emails of this kind: ${stop.page}`);
+    expect(html).toContain(`href="${stop.page}"`);
+    expect(headers).toEqual({
+      "List-Unsubscribe": `<${stop.oneClick}>`,
+      "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+    });
+  });
+
+  it("is missing from an email that always arrives, and required by the compiler for one that can be stopped", async () => {
+    await sendEmail({ ...mail, kind: "payment" });
+    const { text, html, headers } = send.mock.calls[0]![0];
+    expect(headers).toBeUndefined();
+    expect(`${text}${html}`).not.toContain("Stop emails");
+    // Never run: `tsc` fails when one of these begins to compile.
+    const wrong = () => [
+      // @ts-expect-error an email needs a kind
+      sendEmail(mail),
+      // @ts-expect-error one that can be stopped says where
+      sendEmail({ ...mail, kind: "due-soon" }),
+      // @ts-expect-error a receipt cannot be stopped
+      sendEmail({ ...mail, kind: "payment", stop }),
+      // @ts-expect-error results are not sent by email
+      sendEmail({ ...mail, kind: "result" }),
+    ];
+    expect(wrong).toBeTypeOf("function");
   });
 });
 
 describe("sendEmail with a retry key", () => {
   const retry = { key: "outbox/1", timeoutMs: 1_000 };
-  const message = { to: "a@example.test", subject: "Hi", text: "Hello", why };
+  const message = { kind: "sign-in" as const, to: "a@example.test", subject: "Hi", text: "Hello", why };
   const keyOf = (call: number) => send.mock.calls[call]![1].idempotencyKey as string;
 
   it("repeats the key for the same message, and never for another one", async () => {

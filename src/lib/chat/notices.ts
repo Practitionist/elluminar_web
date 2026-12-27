@@ -4,7 +4,7 @@ import { env } from "@/env";
 import type { ChatSide } from "@/generated/prisma/enums";
 import { chatProvider } from "@/lib/chat/current";
 import { db } from "@/lib/db";
-import type { NewReminder } from "@/lib/email/outbox";
+import type { NewReminder, ReminderKind } from "@/lib/email/outbox";
 
 /** Who hears about a chat they have not opened: a notice in the app at once, an email when it stays unread. */
 
@@ -13,7 +13,7 @@ const MINUTE = 60_000;
 const UNREAD_FOR_MS = 10 * MINUTE;
 const EMAIL_GAP_MS = 60 * MINUTE;
 const DAY_MS = 1_440 * MINUTE;
-export const CHAT_EMAIL_KIND = "chat-unread";
+const CHAT_EMAIL_KIND: ReminderKind = "chat-unread";
 
 type ChatFacts = {
   id: string;

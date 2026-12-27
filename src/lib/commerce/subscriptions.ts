@@ -9,6 +9,7 @@ import { postLedgerTransaction } from "@/lib/commerce/ledger";
 import { ledgerKeys, platformChargeRecipe } from "@/lib/commerce/ledger-recipes";
 import { getGstRateBps } from "@/lib/commerce/pricing";
 import { planDisplayName } from "@/lib/marketing/plan-highlights";
+import { notify } from "@/lib/notices";
 import { toPaymentMethod } from "@/lib/payments";
 import { cancelRazorpaySubscription } from "@/lib/payments/razorpay";
 import { isUniqueViolationOn } from "@/lib/prisma-error";
@@ -191,23 +192,20 @@ export async function handleRazorpaySubscriptionEvent(
       );
     }
     if (sub.userId) {
-      await db.notification
-        .create({
-          data: {
-            userId: sub.userId,
-            category: "BILLING",
-            title:
-              mapped === "PAST_DUE"
-                ? "Payment failed — we'll retry"
-                : "Your subscription has ended",
-            body:
-              mapped === "PAST_DUE"
-                ? "Update your payment method to keep your membership benefits."
-                : "Library access from your membership is paused. Your purchases are untouched.",
-            actionUrl: "/billing",
-          },
-        })
-        .catch((err) => Sentry.captureException(err));
+      await notify(db, {
+        userId: sub.userId,
+        kind: "payment",
+        category: "BILLING",
+        title:
+          mapped === "PAST_DUE"
+            ? "Payment failed — we'll retry"
+            : "Your subscription has ended",
+        body:
+          mapped === "PAST_DUE"
+            ? "Update your payment method to keep your membership benefits."
+            : "Library access from your membership is paused. Your purchases are untouched.",
+        actionUrl: "/billing",
+      }).catch((err) => Sentry.captureException(err));
     }
   }
 }

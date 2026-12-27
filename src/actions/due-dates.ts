@@ -30,6 +30,7 @@ import {
   workNotOpenReason,
 } from "@/lib/learning/project-runs";
 import { loadRunSteps, readyForFinalMarking } from "@/lib/learning/review-rounds";
+import { notify } from "@/lib/notices";
 import { ActionError, adminActionClient, ownerActionClient } from "@/lib/safe-action";
 
 const CHANGED = "The project changed meanwhile. Reload and retry.";
@@ -109,14 +110,13 @@ export const extendDueDate = ownerActionClient
       });
       const mentor = run.mentorAssignments.find((a) => a.role === "PRIMARY" && !a.unassignedAt);
       if (mentor) {
-        await tx.notification.create({
-          data: {
-            userId: mentor.mentorProfile.userId,
-            category: "MENTOR",
-            title: "A student took more time",
-            body: `“${run.project.product.title}” is now due on ${formatIstDate(dueAt)}. The student used their one extension.`,
-            actionUrl: `/mentor/instances/${run.id}`,
-          },
+        await notify(tx, {
+          userId: mentor.mentorProfile.userId,
+          kind: "mentor-work",
+          category: "MENTOR",
+          title: "A student took more time",
+          body: `“${run.project.product.title}” is now due on ${formatIstDate(dueAt)}. The student used their one extension.`,
+          actionUrl: `/mentor/instances/${run.id}`,
         });
       }
       await writeAudit(tx, {
@@ -186,14 +186,13 @@ export const addProjectTime = adminActionClient
         to: dueAt,
         givenById: actor.userId,
       });
-      await tx.notification.create({
-        data: {
-          userId: run.userId,
-          category: "PROJECT",
-          title: "You have more time",
-          body: `Our team gave you more time for “${run.project.product.title}”. It is now due on ${formatIstDate(dueAt)}.`,
-          actionUrl: `/learn/projects/${run.id}`,
-        },
+      await notify(tx, {
+        userId: run.userId,
+        kind: "project-change",
+        category: "PROJECT",
+        title: "You have more time",
+        body: `Our team gave you more time for “${run.project.product.title}”. It is now due on ${formatIstDate(dueAt)}.`,
+        actionUrl: `/learn/projects/${run.id}`,
       });
       await writeAudit(tx, {
         actorId: ctx.session.user.id,

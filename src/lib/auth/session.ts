@@ -71,6 +71,18 @@ export const getSession = cache(async () => {
 });
 
 /**
+ * Who is signed in, for a request that a page makes by itself. `getSession` counts as activity, and a tab left open would
+ * then keep its session alive for good. Says nothing about what the person may do.
+ */
+export async function signedInUserId(): Promise<string | null> {
+  const session = await auth.api.getSession({
+    headers: await headers(),
+    query: { disableRefresh: true },
+  });
+  return session?.user.id ?? null;
+}
+
+/**
  * A signed-in person who has confirmed being 18 or older. Without the confirmation they are sent to
  * the one-time gate, which brings them back. Every page guard goes through here; only the gate
  * itself and sign-out work from a bare session.

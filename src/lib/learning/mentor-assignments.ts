@@ -16,6 +16,7 @@ import {
   vacancyIsOverdue,
   vacantSince,
 } from "@/lib/learning/project-runs";
+import { notify } from "@/lib/notices";
 import { ActionError } from "@/lib/safe-action";
 import type { MentorChangeReason } from "@/lib/validation/mentor";
 
@@ -212,29 +213,29 @@ export async function startVacancy(
     since: now,
     now,
   });
-  await tx.notification.createMany({
-    data: [
-      // Only a primary mentor leaves the learner without one.
-      ...(vacantSince(run)
-        ? [
-            {
-              userId: run.userId,
-              category: "PROJECT" as const,
-              title: "Your mentor is no longer available",
-              body: `We're finding a new mentor for “${run.project.product.title}”. ${lateDays > 0 && dueAt ? `Your last review was late, so your project is now due on ${formatIstDate(dueAt)}. ` : ""}Your due date will move by the days you wait. ${options}`,
-              actionUrl: `/learn/projects/${projectRunId}`,
-            },
-          ]
-        : []),
-      {
-        userId: mentor.userId,
-        category: "MENTOR",
-        title: FORMER_MENTOR_TITLE,
-        body: `You've been taken off “${run.project.product.title}”. ${FEES_STAY}`,
-        actionUrl: "/mentor",
-      },
-    ],
-  });
+  await notify(tx, [
+    // Only a primary mentor leaves the learner without one.
+    ...(vacantSince(run)
+      ? [
+          {
+            userId: run.userId,
+            kind: "project-change" as const,
+            category: "PROJECT" as const,
+            title: "Your mentor is no longer available",
+            body: `We're finding a new mentor for “${run.project.product.title}”. ${lateDays > 0 && dueAt ? `Your last review was late, so your project is now due on ${formatIstDate(dueAt)}. ` : ""}Your due date will move by the days you wait. ${options}`,
+            actionUrl: `/learn/projects/${projectRunId}`,
+          },
+        ]
+      : []),
+    {
+      userId: mentor.userId,
+      kind: "mentor-work",
+      category: "MENTOR",
+      title: FORMER_MENTOR_TITLE,
+      body: `You've been taken off “${run.project.product.title}”. ${FEES_STAY}`,
+      actionUrl: "/mentor",
+    },
+  ]);
   await writeAudit(tx, {
     actorId: input.actorId,
     actorKind: "ADMIN",

@@ -62,11 +62,15 @@ async function deliver(
   to: string,
   subject: string,
   lines: string[],
-  { why, action = seeComplaint() }: { why: string; action?: EmailContent["action"] },
+  {
+    kind = "case",
+    why,
+    action = seeComplaint(),
+  }: { kind?: "case" | "staff"; why: string; action?: EmailContent["action"] },
 ): Promise<boolean> {
   try {
     await sendEmail(
-      { to, subject, text: lines.join("\n\n"), why, action },
+      { kind, to, subject, text: lines.join("\n\n"), why, action },
       { key, timeoutMs: SEND_TIMEOUT_MS },
     );
     return true;
@@ -195,6 +199,7 @@ export async function mailUrgentNotice(complaint: Complaint, now = new Date()): 
       `Open it: ${env.NEXT_PUBLIC_APP_URL}/admin/complaints`,
     ],
     {
+      kind: "staff",
       why: "You got this email because you are our grievance officer.",
       action: { label: "Open the complaints", url: `${env.NEXT_PUBLIC_APP_URL}/admin/complaints` },
     },

@@ -24,6 +24,8 @@ import { sanitizeName, titleForEmail } from "@/lib/names";
 
 import type { Prisma } from "@/generated/prisma/client";
 import type { PaymentMethod, ProviderMode } from "@/generated/prisma/enums";
+import { notify } from "@/lib/notices";
+import { whoGets } from "@/lib/notices/choices";
 
 /** What the provider told us about a captured payment — never what a caller claimed. */
 export type CapturedPayment = {
@@ -189,8 +191,9 @@ async function afterFulfilment(result: Extract<FulfillmentOutcome, { outcome: "f
     where: { id: result.orderId },
     include: { user: true, items: true },
   });
-  if (order) {
+  if (order && (await whoGets("payment", "EMAIL", [order.userId])).has(order.userId)) {
     await sendEmail({
+      kind: "payment",
       to: order.user.email,
       subject: result.paymentId
         ? `Receipt — order #${order.orderNo}`
@@ -515,14 +518,13 @@ async function fulfillTx(
       });
     }
 
-    await tx.notification.create({
-      data: {
-        userId: order.userId,
-        category: "ORDER",
-        title: payment ? "Purchase confirmed" : "You're enrolled",
-        body: `Order #${order.orderNo} — you're in! Your items are ready in your dashboard.`,
-        actionUrl: "/learn",
-      },
+    await notify(tx, {
+      userId: order.userId,
+      kind: "payment",
+      category: "ORDER",
+      title: payment ? "Purchase confirmed" : "You're enrolled",
+      body: `Order #${order.orderNo} — you're in! Your items are ready in your dashboard.`,
+      actionUrl: "/learn",
     });
 
     return {
@@ -614,16 +616,15 @@ async function holdForRefund(
       },
     },
   });
-  await tx.notification.create({
-    data: {
-      userId: order.userId,
-      category: "REFUND",
-      title: "We're returning a payment",
-      body: offSale
-        ? `Something in order #${order.orderNo} was taken off sale before your payment arrived. We're refunding it in full.`
-        : `Your payment for order #${order.orderNo} arrived after the checkout had expired, and you had already used its coupon. We're refunding it in full.`,
-      actionUrl: "/learn/orders",
-    },
+  await notify(tx, {
+    userId: order.userId,
+    kind: "payment",
+    category: "REFUND",
+    title: "We're returning a payment",
+    body: offSale
+      ? `Something in order #${order.orderNo} was taken off sale before your payment arrived. We're refunding it in full.`
+      : `Your payment for order #${order.orderNo} arrived after the checkout had expired, and you had already used its coupon. We're refunding it in full.`,
+    actionUrl: "/learn/orders",
   });
   return "now";
 }

@@ -3,9 +3,9 @@ import "server-only";
 import { env } from "@/env";
 import { BRAND } from "@/lib/brand";
 import type { OutboxEmail } from "@/generated/prisma/client";
-import { CHAT_EMAIL_KIND, unreadChatEmails } from "@/lib/chat/notices";
+import { unreadChatEmails } from "@/lib/chat/notices";
 import { db } from "@/lib/db";
-import { queueEmails, sendDueEmails, type NewReminder } from "@/lib/email/outbox";
+import { queueEmails, type ReminderKind, sendDueEmails, type NewReminder } from "@/lib/email/outbox";
 import { formatIstDate, formatIstDateTime, istDay, istDayStart } from "@/lib/ist";
 import { mentorNotice, studentNotice } from "@/lib/learning/due-date-reminders";
 import { dayFromToday, loadOwedReviews, loadRunsWithWorkLeft } from "@/lib/learning/due-dates";
@@ -16,7 +16,8 @@ import { titleForEmail } from "@/lib/names";
 import { createRunReporter } from "@/lib/observability/throttled-capture";
 
 /**
- * Reminder emails. To add one, write a function like the ones below and list it in `REMINDERS`. It
+ * Reminder emails. To add one, write a function like the ones below, list it in `REMINDERS`, and give it its kind of
+ * notice and its button in `REMINDER_EMAILS` (`src/lib/email/outbox.ts`). It
  * returns every reminder that should be out at `now`, each with:
  *  - its key: `aboutId` (what it is about), `aboutAt` (the time it announces) and the recipient: a
  *    `userId`, or an `invitationId` for someone who may have no account. The same key is sent once; a
@@ -239,24 +240,24 @@ const invitationWaiting =
     }));
   };
 
-const REMINDERS = new Map<string, FindReminders>([
-  ["live-class", liveClass],
-  ["kickoff", kickoff],
-  ["project-due", projectDue("tomorrow")],
-  ["project-past-due", projectDue("past")],
-  ["review-due", reviewDue],
-  [CHAT_EMAIL_KIND, unreadChatEmails],
-  ["invitation-waiting", invitationWaiting("invitation-waiting", { from: 3, to: 9 })],
-  ["invitation-last-call", invitationWaiting("invitation-last-call", { from: 10, to: 13 })],
-]);
+const REMINDERS: Record<ReminderKind, FindReminders> = {
+  "live-class": liveClass,
+  kickoff,
+  "project-due": projectDue("tomorrow"),
+  "project-past-due": projectDue("past"),
+  "review-due": reviewDue,
+  "chat-unread": unreadChatEmails,
+  "invitation-waiting": invitationWaiting("invitation-waiting", { from: 3, to: 9 }),
+  "invitation-last-call": invitationWaiting("invitation-last-call", { from: 10, to: 13 }),
+};
 
 /** Puts the reminders that are due in the outbox, then sends what waits there. */
 export async function sweepReminders(now = new Date()) {
   const failures = createRunReporter("reminders");
   let queued = 0;
-  for (const [kind, find] of REMINDERS) {
+  for (const kind of Object.keys(REMINDERS) as ReminderKind[]) {
     try {
-      queued += await queueEmails((await find(now)).map((reminder) => ({ kind, ...reminder })));
+      queued += await queueEmails(kind, await REMINDERS[kind](now));
     } catch (err) {
       failures.add(`${kind}-not-queued`, err);
     }
@@ -267,6 +268,7 @@ export async function sweepReminders(now = new Date()) {
 
 async function stillWanted(email: OutboxEmail, at: Date): Promise<boolean> {
   const { kind, aboutId, aboutAt, userId } = email;
-  const wanted = (await REMINDERS.get(kind)?.(at, { aboutId, userId: userId ?? undefined })) ?? [];
+  // `sendDueEmails` asks only about kinds it knows.
+  const wanted = await REMINDERS[kind as ReminderKind](at, { aboutId, userId: userId ?? undefined });
   return wanted.some((reminder) => reminder.aboutAt.getTime() === aboutAt.getTime());
 }

@@ -6,6 +6,7 @@ import { z } from "zod";
 
 import { env } from "@/env";
 import { constantTimeEqual } from "@/lib/http-guards";
+import type { StopLinks } from "@/lib/notices/stop-links";
 
 const uuidSchema = z.uuid();
 
@@ -45,6 +46,12 @@ export function readStopLink(token: string): string | null {
   const id = linkedInvitationId(token);
   return id && constantTimeEqual(token, stopLinkToken(id)) ? id : null;
 }
+
+/** For the mail program's own button. The text has the link to the page already (`withInvitationLinks`). */
+export const invitationStopLinks = (id: string): StopLinks => ({
+  page: null,
+  oneClick: `${env.NEXT_PUBLIC_APP_URL}/api/invitation-reminders?token=${stopLinkToken(id)}`,
+});
 
 /** A stored reminder with its links, which are the same each time it is tried. */
 export function withInvitationLinks(text: string, invitation: Subject): string {

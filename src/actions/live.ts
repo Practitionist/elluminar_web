@@ -8,6 +8,7 @@ import { db } from "@/lib/db";
 import { formatIstDateTime } from "@/lib/ist";
 import { accessGrantingEnrollmentWhere } from "@/lib/learning/enrollment";
 import { optionalMeetingLinkSchema } from "@/lib/meeting-link";
+import { notify } from "@/lib/notices";
 import { ActionError, tenantActionClient } from "@/lib/safe-action";
 import { slugSchema } from "@/lib/validation/tenant";
 
@@ -57,15 +58,14 @@ export const scheduleLiveSession = tenantActionClient("students.teach")
       select: { userId: true },
     });
     if (enrollments.length > 0) {
-      await db.notification.createMany({
-        data: enrollments.map((e) => ({
-          userId: e.userId,
-          category: "LIVE",
-          title: `Live class scheduled: ${parsedInput.title}`,
-          body: `${cohort.course.product.title} · ${formatIstDateTime(parsedInput.scheduledStartAt)}`,
-          actionUrl: "/learn",
-        })),
-      });
+      await notify(db, enrollments.map((e) => ({
+        userId: e.userId,
+        kind: "class-change",
+        category: "LIVE",
+        title: `Live class scheduled: ${parsedInput.title}`,
+        body: `${cohort.course.product.title} · ${formatIstDateTime(parsedInput.scheduledStartAt)}`,
+        actionUrl: "/learn",
+      })));
     }
 
     revalidatePath(`/studio/${ctx.tenant.slug}/cohorts`);
@@ -95,15 +95,14 @@ async function notifyCohort(
     where: { cohortId, ...accessGrantingEnrollmentWhere() },
     select: { userId: true },
   });
-  await tx.notification.createMany({
-    data: enrollments.map((e) => ({
-      userId: e.userId,
-      category: "LIVE" as const,
-      title,
-      body,
-      actionUrl: "/learn",
-    })),
-  });
+  await notify(tx, enrollments.map((e) => ({
+    userId: e.userId,
+    kind: "class-change" as const,
+    category: "LIVE" as const,
+    title,
+    body,
+    actionUrl: "/learn",
+  })));
 }
 
 /** Moves a class, keeping its length and link. */

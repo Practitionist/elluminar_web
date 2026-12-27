@@ -236,6 +236,7 @@ export async function remindAboutTrialEnds(now = new Date()) {
         userId && !staying.has(userId)
           ? {
               userId,
+              kind: "project-change" as const,
               category: "PROJECT" as const,
               title: `Your free trial ends ${when}`,
               body: `What ${organization.displayName} opened for you in its free trial ends after ${day}. Projects you have not finished are withdrawn then. Finished projects and certificates stay yours.`,
@@ -246,6 +247,7 @@ export async function remindAboutTrialEnds(now = new Date()) {
       ),
       ...organization.memberships.map(({ userId }) => ({
         userId,
+        kind: "project-change" as const,
         category: "BILLING" as const,
         title: `The free trial of ${organization.displayName} ends ${when}`,
         body: `It ends after ${day}. Your people then lose its courses, and unfinished projects are withdrawn. Finished projects and certificates stay. To go on without a break, agree a contract with us before that day.`,

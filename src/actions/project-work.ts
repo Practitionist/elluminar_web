@@ -40,6 +40,7 @@ import {
 } from "@/lib/learning/review-rounds";
 import { currentVerdictWhere } from "@/lib/learning/verdict";
 import { MAX_SUBMISSION_FILES } from "@/lib/learning/uploads";
+import { notify } from "@/lib/notices";
 import { STORAGE_BUCKETS } from "@/lib/storage";
 import { ActionError, authActionClient } from "@/lib/safe-action";
 import { optionalHttpUrlSchema } from "@/lib/validation/url";
@@ -197,13 +198,11 @@ export const submitStep = authActionClient
       });
       if (moved.count !== 1) throw new ActionError(notAccepting);
       if (lateDays > 0 && run.dueAt) {
-        await tx.notification.create({
-          data: dueDateMoved(
-            { ...run, project: projectRun.project },
-            `The final marking took longer than 3 days, so you get the extra days back: ${lateDays}.`,
-            addDays(run.dueAt, lateDays),
-          ),
-        });
+        await notify(tx, dueDateMoved(
+          { ...run, project: projectRun.project },
+          `The final marking took longer than 3 days, so you get the extra days back: ${lateDays}.`,
+          addDays(run.dueAt, lateDays),
+        ));
       }
       const submission = await tx.stepSubmission.create({
         data: {
@@ -224,14 +223,13 @@ export const submitStep = authActionClient
       if (!forReview) {
         // Nothing to review now. The mentor is told once, when the wait for the final marking begins.
         if (assignment && finalMarkingDueAt && !run.finalMarkingDueAt) {
-          await tx.notification.create({
-            data: {
-              userId: assignment.mentorProfile.userId,
-              category: "MENTOR",
-              title: "Ready for the final marking",
-              body: `Everything you review in “${projectRun.project.product.title}” is handed in. Please give the final marking by ${formatIstDate(finalMarkingDueAt)}.`,
-              actionUrl: `/mentor/instances/${projectRun.id}`,
-            },
+          await notify(tx, {
+            userId: assignment.mentorProfile.userId,
+            kind: "mentor-work",
+            category: "MENTOR",
+            title: "Ready for the final marking",
+            body: `Everything you review in “${projectRun.project.product.title}” is handed in. Please give the final marking by ${formatIstDate(finalMarkingDueAt)}.`,
+            actionUrl: `/mentor/instances/${projectRun.id}`,
           });
         }
         return submission;
@@ -251,14 +249,13 @@ export const submitStep = authActionClient
         },
       });
       if (assignment) {
-        await tx.notification.create({
-          data: {
-            userId: assignment.mentorProfile.userId,
-            category: "MENTOR",
-            title: "Submission awaiting your review",
-            body: `“${projectRun.project.product.title}”: please review it by ${formatIstDate(dueAt)}.`,
-            actionUrl: `/mentor/instances/${projectRun.id}`,
-          },
+        await notify(tx, {
+          userId: assignment.mentorProfile.userId,
+          kind: "mentor-work",
+          category: "MENTOR",
+          title: "Submission awaiting your review",
+          body: `“${projectRun.project.product.title}”: please review it by ${formatIstDate(dueAt)}.`,
+          actionUrl: `/mentor/instances/${projectRun.id}`,
         });
       }
       return submission;
@@ -519,21 +516,18 @@ export const reviewStepSubmission = authActionClient
             ? `The review took longer than 3 days, so you get the extra days back: ${lateDays}. `
             : "";
         const fix = newDueAt === toFix ? "You have at least 3 days to make the changes. " : "";
-        await tx.notification.create({
-          data: dueDateMoved(review.projectRun, `${late}${fix}`.trim(), newDueAt),
-        });
+        await notify(tx, dueDateMoved(review.projectRun, `${late}${fix}`.trim(), newDueAt));
       }
-      await tx.notification.create({
-        data: {
-          userId: review.projectRun.userId,
-          category: "PROJECT",
-          title:
-            parsedInput.decision === "APPROVED"
-              ? "Step approved ✓"
-              : "Changes requested on your step",
-          body: parsedInput.summary.slice(0, 200),
-          actionUrl: `/learn/projects/${review.projectRunId}`,
-        },
+      await notify(tx, {
+        userId: review.projectRun.userId,
+        kind: "result",
+        category: "PROJECT",
+        title:
+          parsedInput.decision === "APPROVED"
+            ? "Step approved ✓"
+            : "Changes requested on your step",
+        body: parsedInput.summary.slice(0, 200),
+        actionUrl: `/learn/projects/${review.projectRunId}`,
       });
     }, FINALIZE_TX_OPTIONS);
 
@@ -704,13 +698,11 @@ export const finalizeProjectRun = authActionClient
           );
           dueAt = dueAt && addDays(dueAt, lateDays);
           if (lateDays > 0 && dueAt) {
-            await tx.notification.create({
-              data: dueDateMoved(
-                { ...run, project: projectRun.project },
-                `The final marking took longer than 3 days, so you get the extra days back: ${lateDays}. They count if our team opens the project again.`,
-                dueAt,
-              ),
-            });
+            await notify(tx, dueDateMoved(
+              { ...run, project: projectRun.project },
+              `The final marking took longer than 3 days, so you get the extra days back: ${lateDays}. They count if our team opens the project again.`,
+              dueAt,
+            ));
           }
         }
         await tx.projectRun.updateMany({
@@ -782,17 +774,16 @@ export const finalizeProjectRun = authActionClient
       );
       await rollupProjectCompletion(projectRun.id);
     }
-    await db.notification.create({
-      data: {
-        userId: projectRun.userId,
-        category: "PROJECT",
-        title:
-          parsedInput.decision === "PASS"
-            ? "Project passed — mentor-verified 🏆"
-            : "Final review: not passed",
-        body: parsedInput.summary.slice(0, 200),
-        actionUrl: `/learn/projects/${projectRun.id}`,
-      },
+    await notify(db, {
+      userId: projectRun.userId,
+      kind: "result",
+      category: "PROJECT",
+      title:
+        parsedInput.decision === "PASS"
+          ? "Project passed — mentor-verified 🏆"
+          : "Final review: not passed",
+      body: parsedInput.summary.slice(0, 200),
+      actionUrl: `/learn/projects/${projectRun.id}`,
     });
 
     revalidatePath(`/mentor/instances/${projectRun.id}`);

@@ -7,7 +7,8 @@ import { db } from "@/lib/db";
 import { sendEmail } from "@/lib/email";
 import type { EmailContent } from "@/lib/email/layout";
 import { isoDay, istDay } from "@/lib/ist";
-import { notifyOnce } from "@/lib/notices";
+import { notify, notifyOnce } from "@/lib/notices";
+import { REACHABLE } from "@/lib/notices/choices";
 
 /** A little under a day, so a schedule that drifts still reminds daily and a repeated run does not. */
 const REMINDER_GAP_MS = 20 * 3_600_000;
@@ -16,14 +17,14 @@ type StaffNotice = { category: NotificationCategory; title: string; body: string
 
 /** Tells every platform admin once, in the transaction of the event it is about. */
 export async function notifyStaff(
-  tx: Pick<Prisma.TransactionClient, "user" | "notification">,
+  tx: Prisma.TransactionClient,
   notice: StaffNotice,
 ) {
   const staff = await tx.user.findMany({
-    where: { role: "ADMIN", erasedAt: null },
+    where: { role: "ADMIN", ...REACHABLE },
     select: { id: true },
   });
-  await tx.notification.createMany({ data: staff.map(({ id }) => ({ userId: id, ...notice })) });
+  await notify(tx, staff.map(({ id }) => ({ userId: id, kind: "staff", ...notice })));
 }
 
 /**
@@ -38,13 +39,13 @@ export async function emailStaff(message: {
 }) {
   const { key, ...mail } = message;
   const staff = await db.user.findMany({
-    where: { role: "ADMIN", erasedAt: null },
+    where: { role: "ADMIN", ...REACHABLE },
     select: { id: true, email: true },
   });
   const sent = await Promise.allSettled(
     staff.map(({ id, email }) =>
       sendEmail(
-        { to: email, ...mail, why: `You got this email because you are on the ${BRAND.name} staff.` },
+        { kind: "staff", to: email, ...mail, why: `You got this email because you are on the ${BRAND.name} staff.` },
         { key: `${key}/${id}`, timeoutMs: 10_000 },
       ),
     ),
@@ -68,7 +69,7 @@ export async function notifyStaffDaily(
   const staff = await db.user.findMany({
     where: {
       role: "ADMIN",
-      erasedAt: null,
+      ...REACHABLE,
       notifications: {
         none: {
           dedupeKey: { startsWith: `${kind}:` },
@@ -79,5 +80,5 @@ export async function notifyStaffDaily(
     select: { id: true },
   });
   const dedupeKey = `${kind}:${isoDay(istDay(now))}`;
-  return notifyOnce(staff.map(({ id }) => ({ userId: id, ...notice, dedupeKey })));
+  return notifyOnce(staff.map(({ id }) => ({ userId: id, kind: "staff", ...notice, dedupeKey })));
 }

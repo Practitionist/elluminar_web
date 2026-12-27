@@ -72,6 +72,7 @@ import {
   stepsOutOfReviews,
 } from "@/lib/learning/review-rounds";
 import { optionalMeetingLinkSchema } from "@/lib/meeting-link";
+import { notify } from "@/lib/notices";
 import { ActionError, adminActionClient, authActionClient } from "@/lib/safe-action";
 import { mentorChangeReasonSchema } from "@/lib/validation/mentor";
 
@@ -151,24 +152,23 @@ export const vetMentor = adminActionClient
       });
 
       const wasActive = profile.status === "ACTIVE";
-      await tx.notification.create({
-        data: {
-          userId: profile.userId,
-          category: "MENTOR",
-          title:
-            parsedInput.decision === "ACTIVE"
-              ? "You're approved as a mentor 🎉"
-              : wasActive
-                ? "Your mentor access is suspended"
-                : "Mentor application update",
-          body:
-            parsedInput.decision === "ACTIVE"
-              ? "Your mentor workspace is live — assignments will start flowing."
-              : wasActive
-                ? `Your projects are moving to other mentors. ${FEES_STAY}`
-                : "Your application wasn't approved at this time.",
-          actionUrl: "/mentor",
-        },
+      await notify(tx, {
+        userId: profile.userId,
+        kind: "mentor-work",
+        category: "MENTOR",
+        title:
+          parsedInput.decision === "ACTIVE"
+            ? "You're approved as a mentor 🎉"
+            : wasActive
+              ? "Your mentor access is suspended"
+              : "Mentor application update",
+        body:
+          parsedInput.decision === "ACTIVE"
+            ? "Your mentor workspace is live — assignments will start flowing."
+            : wasActive
+              ? `Your projects are moving to other mentors. ${FEES_STAY}`
+              : "Your application wasn't approved at this time.",
+        actionUrl: "/mentor",
       });
 
       if (parsedInput.decision !== "SUSPENDED") return;
@@ -273,24 +273,24 @@ export const assignMentorToRun = adminActionClient
           { field: "mentorKickoffAt", before: null, after: kickoffAt.toISOString() },
         ],
       });
-      await tx.notification.createMany({
-        data: [
-          {
-            userId: run.userId,
-            category: "PROJECT",
-            title: "Your mentor is assigned 🚀",
-            body: `Kickoff for “${run.project.product.title}” is ${formatIstDateTime(kickoffAt)}.${run.orderItemId ? " You can ask for a full refund until then." : ""}`,
-            actionUrl: `/learn/projects/${run.id}`,
-          },
-          {
-            userId: profile.userId,
-            category: "MENTOR",
-            title: "New project assignment",
-            body: `You're the primary mentor for “${run.project.product.title}”. The kickoff is ${formatIstDateTime(kickoffAt)}.${parsedInput.joinUrl ? "" : " Add a meeting link for it."}`,
-            actionUrl: `/mentor/instances/${run.id}`,
-          },
-        ],
-      });
+      await notify(tx, [
+        {
+          userId: run.userId,
+          kind: "project-change",
+          category: "PROJECT",
+          title: "Your mentor is assigned 🚀",
+          body: `Kickoff for “${run.project.product.title}” is ${formatIstDateTime(kickoffAt)}.${run.orderItemId ? " You can ask for a full refund until then." : ""}`,
+          actionUrl: `/learn/projects/${run.id}`,
+        },
+        {
+          userId: profile.userId,
+          kind: "mentor-work",
+          category: "MENTOR",
+          title: "New project assignment",
+          body: `You're the primary mentor for “${run.project.product.title}”. The kickoff is ${formatIstDateTime(kickoffAt)}.${parsedInput.joinUrl ? "" : " Add a meeting link for it."}`,
+          actionUrl: `/mentor/instances/${run.id}`,
+        },
+      ]);
     }, MENTOR_TX_OPTIONS);
     chatsChanged({ projectRunId: parsedInput.projectRunId });
 
@@ -478,35 +478,36 @@ export const replaceMentor = adminActionClient
           ? [`Your new due date is ${formatIstDate(dueAt)}, because of the time you waited.`]
           : []),
       ];
-      await tx.notification.createMany({
-        data: [
-          {
-            userId: run.userId,
-            category: "PROJECT",
-            title: "You have a new mentor",
-            body: learnerNotes.join(" "),
-            actionUrl: `/learn/projects/${run.id}`,
-          },
-          {
-            userId: profile.userId,
-            category: "MENTOR",
-            title: "New project assignment",
-            body: `You're now the primary mentor for “${run.project.product.title}”.${moved.count > 0 ? ` Submissions waiting for your review: ${moved.count}. Please review by ${formatIstDate(reviewsDueAt)}.` : ""}${finalMarkingOwed ? ` It waits for the final marking. Please give it by ${formatIstDate(reviewsDueAt)}.` : ""}${kickoffAhead ? ` The kickoff is ${formatIstDateTime(kickoffAhead)}. Add a meeting link for it.` : ""}`,
-            actionUrl: `/mentor/instances/${run.id}`,
-          },
-          ...(current
-            ? [
-                {
-                  userId: current.mentorProfile.userId,
-                  category: "MENTOR" as const,
-                  title: FORMER_MENTOR_TITLE,
-                  body: `“${run.project.product.title}” has moved to another mentor. ${FEES_STAY}`,
-                  actionUrl: "/mentor",
-                },
-              ]
-            : []),
-        ],
-      });
+      await notify(tx, [
+        {
+          userId: run.userId,
+          kind: "project-change",
+          category: "PROJECT",
+          title: "You have a new mentor",
+          body: learnerNotes.join(" "),
+          actionUrl: `/learn/projects/${run.id}`,
+        },
+        {
+          userId: profile.userId,
+          kind: "mentor-work",
+          category: "MENTOR",
+          title: "New project assignment",
+          body: `You're now the primary mentor for “${run.project.product.title}”.${moved.count > 0 ? ` Submissions waiting for your review: ${moved.count}. Please review by ${formatIstDate(reviewsDueAt)}.` : ""}${finalMarkingOwed ? ` It waits for the final marking. Please give it by ${formatIstDate(reviewsDueAt)}.` : ""}${kickoffAhead ? ` The kickoff is ${formatIstDateTime(kickoffAhead)}. Add a meeting link for it.` : ""}`,
+          actionUrl: `/mentor/instances/${run.id}`,
+        },
+        ...(current
+          ? [
+              {
+                userId: current.mentorProfile.userId,
+                kind: "mentor-work" as const,
+                category: "MENTOR" as const,
+                title: FORMER_MENTOR_TITLE,
+                body: `“${run.project.product.title}” has moved to another mentor. ${FEES_STAY}`,
+                actionUrl: "/mentor",
+              },
+            ]
+          : []),
+      ]);
       await writeAudit(tx, {
         actorId,
         actorKind: "ADMIN",
@@ -586,6 +587,7 @@ function kickoffNotices(
   return [
     {
       userId: run.userId,
+      kind: "class-change" as const,
       category: "PROJECT" as const,
       title,
       body: learnerBody,
@@ -595,6 +597,7 @@ function kickoffNotices(
       ? [
           {
             userId: mentorUserId,
+            kind: "class-change" as const,
             category: "MENTOR" as const,
             title,
             body: mentorBody,
@@ -680,16 +683,14 @@ export const rescheduleKickoff = authActionClient
           : paid
             ? " You can ask for a full refund until then."
             : "";
-      await tx.notification.createMany({
-        data: kickoffNotices(
-          run,
-          // Whoever moved it knows.
-          mentorUserId === actorId ? undefined : mentorUserId,
-          "Kickoff rescheduled",
-          `${news}${rights}`,
-          news,
-        ),
-      });
+      await notify(tx, kickoffNotices(
+        run,
+        // Whoever moved it knows.
+        mentorUserId === actorId ? undefined : mentorUserId,
+        "Kickoff rescheduled",
+        `${news}${rights}`,
+        news,
+      ));
       await writeAudit(tx, {
         actorId,
         actorKind: isStaff ? "ADMIN" : "USER",
@@ -762,15 +763,13 @@ export const cancelKickoff = adminActionClient
         throw new ActionError("The project changed meanwhile. Reload and retry.");
       }
       const news = `The kickoff for “${run.project.product.title}” on ${formatIstDateTime(cancelledAt)} is cancelled.`;
-      await tx.notification.createMany({
-        data: kickoffNotices(
-          run,
-          mentorUserId,
-          "Kickoff cancelled",
-          `${news} We'll send you a new time.${paid && isBeforeKickoff(run, now) ? " You can ask for a full refund until the new kickoff." : ""}`,
-          news,
-        ),
-      });
+      await notify(tx, kickoffNotices(
+        run,
+        mentorUserId,
+        "Kickoff cancelled",
+        `${news} We'll send you a new time.${paid && isBeforeKickoff(run, now) ? " You can ask for a full refund until the new kickoff." : ""}`,
+        news,
+      ));
       await writeAudit(tx, {
         actorId: ctx.session.user.id,
         actorKind: "ADMIN",
@@ -829,14 +828,13 @@ export const withdrawRun = adminActionClient
         throw new ActionError("The project changed meanwhile. Reload and retry.");
       }
       await endRunWork(tx, [run.id], now);
-      await tx.notification.create({
-        data: {
-          userId: run.userId,
-          category: "PROJECT",
-          title: "Your project has been withdrawn",
-          body: `“${run.project.product.title}” was withdrawn because we couldn't find a new mentor. Your other courses and projects are not affected.`,
-          actionUrl: `/learn/projects/${run.id}`,
-        },
+      await notify(tx, {
+        userId: run.userId,
+        kind: "project-change",
+        category: "PROJECT",
+        title: "Your project has been withdrawn",
+        body: `“${run.project.product.title}” was withdrawn because we couldn't find a new mentor. Your other courses and projects are not affected.`,
+        actionUrl: `/learn/projects/${run.id}`,
       });
       await writeAudit(tx, {
         actorId: ctx.session.user.id,
@@ -1000,16 +998,15 @@ export const grantReviewRound = adminActionClient
             : []),
         ],
       });
-      await tx.notification.create({
-        data: {
-          userId: run.userId,
-          category: "PROJECT",
-          title: "You have one more mentor review",
-          body: failed
-            ? `“${run.project.product.title}” is open again. Fix the work, hand in the steps your mentor reviews, and your mentor will mark it once more. It is now due on ${formatIstDate(reopenedDueAt)}.`
-            : `You can hand in a step of “${run.project.product.title}” for one more review.${pastDue ? ` It is now due on ${formatIstDate(reopenedDueAt)}.` : ""}`,
-          actionUrl: `/learn/projects/${projectRunId}`,
-        },
+      await notify(tx, {
+        userId: run.userId,
+        kind: "project-change",
+        category: "PROJECT",
+        title: "You have one more mentor review",
+        body: failed
+          ? `“${run.project.product.title}” is open again. Fix the work, hand in the steps your mentor reviews, and your mentor will mark it once more. It is now due on ${formatIstDate(reopenedDueAt)}.`
+          : `You can hand in a step of “${run.project.product.title}” for one more review.${pastDue ? ` It is now due on ${formatIstDate(reopenedDueAt)}.` : ""}`,
+        actionUrl: `/learn/projects/${projectRunId}`,
       });
     }, MENTOR_TX_OPTIONS);
     chatsChanged({ projectRunId: parsedInput.projectRunId });

@@ -6,6 +6,7 @@ import { z } from "zod";
 import { roleMay } from "@/lib/auth/permissions";
 import { db } from "@/lib/db";
 import { requireActiveEnrollment } from "@/lib/learning/enrollment";
+import { notify } from "@/lib/notices";
 import { ActionError, authActionClient, rateLimit } from "@/lib/safe-action";
 
 const requireEnrolled = (userId: string, courseId: string) =>
@@ -97,14 +98,13 @@ export const replyToThread = authActionClient
     ]);
 
     if (thread.authorId !== ctx.session.user.id) {
-      await db.notification.create({
-        data: {
-          userId: thread.authorId,
-          category: "DISCUSSION",
-          title: "New reply to your question",
-          body: thread.title,
-          actionUrl: `/learn/courses/${thread.courseId}/discussions/${thread.id}`,
-        },
+      await notify(db, {
+        userId: thread.authorId,
+        kind: "discussion-reply",
+        category: "DISCUSSION",
+        title: "New reply to your question",
+        body: thread.title,
+        actionUrl: `/learn/courses/${thread.courseId}/discussions/${thread.id}`,
       });
     }
 
