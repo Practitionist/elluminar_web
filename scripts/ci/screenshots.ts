@@ -218,9 +218,33 @@ async function prepareInterests() {
 }
 
 const GRADUATE = "graduate@demo.test";
+const HIDDEN = "hidden@demo.test";
+
+/** Two invented pages that staff hid. The person of the first has changed it since. */
+async function prepareHiddenPortfolios() {
+  for (const [email, slug, headline, reworked] of [
+    [HIDDEN, "ravi-example", "Data analyst", true],
+    ["hidden2@demo.test", "meera-example", "Buy my invented course", false],
+  ]) {
+    const userId = randomUUID();
+    await db.query(
+      `insert into users (id, name, email, email_verified, adult_confirmed_at, updated_at)
+       values ($1, 'Ravi Example', $2, true, now(), now())`,
+      [userId, email],
+    );
+    await db.query(
+      `insert into portfolio_profiles (id, user_id, slug, headline, visibility, shared_at, hidden_reason, hidden_by_id, hidden_at, reworked_at, updated_at)
+       select $1, $2, $3, $4, 'PUBLIC', now(), 'ADVERTISING', id, now() - interval '2 days',
+         case when $5::boolean then now() - interval '1 day' end, now() from users where email = $6`,
+      [randomUUID(), userId, slug, headline, reworked, ADMIN],
+    );
+  }
+}
 
 /** An invented person with two passed projects, a finished course, and a public page that shows them. */
 async function preparePortfolio() {
+  await db.query(`update feature_flags set enabled = true where key = 'portfolio'`);
+  await prepareHiddenPortfolios();
   const userId = randomUUID();
   await db.query(
     `insert into users (id, name, email, email_verified, adult_confirmed_at, updated_at)
@@ -710,6 +734,7 @@ async function buildTargets() {
 
   learn("portfolio", "/learn/portfolio", GRADUATE, true);
   learn("portfolio-new", "/learn/portfolio", NEWCOMER, true);
+  learn("portfolio-hidden-by-staff", "/learn/portfolio", HIDDEN, true);
   learn("portfolio-preview", "/learn/portfolio/preview", GRADUATE);
 
   // ── Studio ─────────────────────────────────────────────────────────
@@ -873,6 +898,9 @@ async function buildTargets() {
   for (const page of ["", "tenants", "mentors", "moderation", "reviews", "complaints", "privacy", "orders", "refunds", "disputes", "payouts", "coupons", "licenses", "company", "flags", "projects"]) {
     const path = page ? `/admin/${page}` : "/admin";
     add({ area: "admin", name: page || "home", route: path, path, email: ADMIN, mobile: !page });
+  }
+  for (const [name, q] of [["portfolios", ""], ["portfolio-online", "asha-example"], ["portfolio-changed", "ravi-example"]]) {
+    add({ area: "admin", name, route: "/admin/portfolios", path: `/admin/portfolios${q ? `?q=${q}` : ""}`, email: ADMIN, mobile: !q });
   }
   const proforma = await one(
     "proforma",

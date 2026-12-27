@@ -297,9 +297,12 @@ it again. `writeItems` in `src/actions/portfolio.ts` proves each choice in the s
 - **One reader.** `src/lib/portfolio/public-view.ts` holds the list of what may be shown. For a hidden page, a banned or an erased
   person and an unknown address it gives the same answer, so the page is the same 404.
 - **An address that was given up** goes to `PortfolioHeldAddress` for 365 days if others could open it. CVs and profiles still
-  point to it, and their readers would take its next owner for the person they looked for. It does not redirect, its last owner
+  point to it, and their readers would take its next owner for the person they looked for. Only a keyed hash of it is stored. It does not redirect, its last owner
   can take it back, and a person holds at most three. The portfolio is written first and the held addresses are read after
   that: the unique index then makes the next owner wait for whoever is giving the address up.
+- **Staff can hide one page** at `/admin/portfolios` for a reason from the list of reviews that fits a page. Reports come in through
+  the complaints form. The page is allowed again only after its person changed it (`reworkedAt`) and staff said yes.
+- **The switch** `portfolio` at `/admin/flags` is off until the words are approved: no menu entry, no editor, no public page.
 
 ## Ledger
 

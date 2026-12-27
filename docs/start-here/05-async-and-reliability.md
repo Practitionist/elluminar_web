@@ -325,8 +325,7 @@ there says what it returns. Give it its kind of notice in `REMINDER_EMAILS` (`sr
 **Personal data.** Rows are deleted 30 days after their time and with the account. Erasing a person by hand
 must delete their `outbox_emails`, `notice_preferences` and `product_interests` rows too, the last also by their address
 (`product_interests.email`), with the outbox rows of invitations to it,
-and overwrite `left_name` and `left_email` in their `memberships`. Their `portfolio_profiles` row goes, with its links and items;
-a row in `portfolio_held_addresses` goes by itself after its date.
+and overwrite `left_name` and `left_email` in their `memberships`.
 
 ## Why Postgres is the queue
 
