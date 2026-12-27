@@ -50,9 +50,9 @@ async function studio() {
       projectId: project.id,
       userId: person?.id ?? null,
     });
-  /** What a visitor who is not signed in reads. */
-  const pages = async () => {
-    actAs(null);
+  /** What someone reads, or a visitor who is not signed in. */
+  const pages = async (viewer: TestUser | null = null) => {
+    actAs(viewer);
     const params = { tenantSlug: tenant.slug };
     return {
       course: textOf(
@@ -140,6 +140,33 @@ describe("what the public pages show", () => {
     expect((await agree(person, false))?.serverError).toBeUndefined();
     seen = await s.pages();
     expect(seen.project).not.toContain(person.name);
+  });
+
+  it("pages that not everyone can open name nobody, and a former author does not read their new titles", async () => {
+    const s = await studio();
+    const person = await s.join();
+    actAs(s.owner);
+    await s.teach(person);
+    await s.wrote(person);
+    await agree(person);
+    const listed = async () => (await loadOwnNaming(person.id))?.pages.map((p) => p.id).sort();
+    expect(await listed()).toEqual([s.course.id, s.project.id].sort());
+
+    const everything = async () => {
+      const seen = await s.pages(s.owner);
+      return seen.course + seen.project;
+    };
+    expect(await everything()).toContain(person.name);
+    await db.course.update({ where: { id: s.course.id }, data: { visibility: "PRIVATE" } });
+    await db.project.update({
+      where: { id: s.project.id },
+      data: { visibility: "PRIVATE", title: "Renamed in private" },
+    });
+    expect(await everything()).toContain("Renamed in private");
+    expect(await everything()).not.toContain(person.name);
+
+    await db.membership.update({ where: s.membershipOf(person), data: { status: "REMOVED" } });
+    expect(await loadOwnNaming(person.id)).toMatchObject({ shown: true, pages: [] });
   });
 
   it("a suspended member, and a banned or erased account, is not named", async () => {

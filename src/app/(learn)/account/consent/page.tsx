@@ -62,7 +62,7 @@ export default async function ConsentPage() {
           <p className="text-sm text-muted-foreground">{CONTENT_NAME_NOTICE}</p>
           {naming.pages.length > 0 ? (
             <div className="text-sm">
-              <p>A studio has named you on:</p>
+              <p>A studio has named you on these public pages:</p>
               <ul className="mt-1 list-disc pl-5">
                 {naming.pages.map((p) => (
                   <li key={p.id}>
