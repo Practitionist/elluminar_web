@@ -1,12 +1,27 @@
+import { readFileSync } from "node:fs";
+
 import { describe, expect, it } from "vitest";
 
 import {
+  MAX_PICTURE_BYTES,
   MAX_UPLOAD_BYTES,
   mediaKindForMime,
+  PICTURE_MIME_ALLOWLIST,
   RESOURCE_MIME_ALLOWLIST,
   SUBMISSION_MIME_ALLOWLIST,
   mimeForFilename,
 } from "@/lib/learning/uploads";
+
+describe("the limits of the buckets themselves", () => {
+  it("in the runbook are those of the application", () => {
+    const runbook = readFileSync("docs/deployment/01-deployment-runbook.md", "utf8");
+    const types = PICTURE_MIME_ALLOWLIST.map((mime) => `'${mime}'`).join(", ");
+    expect(runbook).toContain(
+      `set file_size_limit = ${MAX_PICTURE_BYTES}, allowed_mime_types = array[${types}]\n     where id = 'public-assets'`,
+    );
+    expect(runbook).toContain(`set file_size_limit = ${MAX_UPLOAD_BYTES} where id in ('uploads', 'submissions')`);
+  });
+});
 
 describe("SUBMISSION_MIME_ALLOWLIST", () => {
   it("covers pdf, images, archives, Office documents and plain text", () => {

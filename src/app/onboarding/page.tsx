@@ -2,6 +2,7 @@ import Link from "next/link";
 
 import { Pill, SectionEyebrow } from "@/components/shared";
 import { type Application, mentorApplication, organizationApplication } from "@/lib/applications";
+import { env } from "@/env";
 import { BRAND } from "@/lib/brand";
 import { roleMay } from "@/lib/auth/permissions";
 import { requireUser } from "@/lib/auth/session";
@@ -99,7 +100,7 @@ export default async function OnboardingPage() {
         </p>
       )}
       <div className="mt-8">
-        <OrganizationApplicationForm />
+        <OrganizationApplicationForm siteHost={new URL(env.NEXT_PUBLIC_APP_URL).host} />
       </div>
     </div>
   );

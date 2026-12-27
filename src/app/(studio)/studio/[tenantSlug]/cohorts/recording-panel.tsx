@@ -53,6 +53,7 @@ export function RecordingPanel({
   isShown,
   keptUntil,
   notAgreed,
+  seenNo,
   upload,
 }: {
   tenantSlug: string;
@@ -61,17 +62,21 @@ export function RecordingPanel({
   isShown: boolean;
   keptUntil: string;
   notAgreed: NotAgreed[];
+  /** When the newest "no" on this page was said. */
+  seenNo: string | null;
   upload: SavedUpload | null;
 }) {
-  const [checked, setChecked] = useState(false);
+  // A new "no" asks for a new check.
+  const [checkedFor, setCheckedFor] = useState<string | null>();
+  const checked = checkedFor === seenNo;
   const actions = useMemo(
     () => ({
       start: (id: string, file: { sizeBytes: number; durationSec: number | null }) =>
-        startClassRecording({ tenantSlug, liveSessionId: id, file, checked: true }),
+        startClassRecording({ tenantSlug, liveSessionId: id, file, checked: true, seenNo }),
       check: (id: string) => checkClassRecording({ tenantSlug, liveSessionId: id }),
       cancel: (id: string) => cancelClassRecording({ tenantSlug, liveSessionId: id }),
     }),
-    [tenantSlug],
+    [tenantSlug, seenNo],
   );
   const uploads = useVideoUploads(actions, { [liveSessionId]: upload });
   const confirm = useAction(confirmClassRecording, {
@@ -113,7 +118,7 @@ export function RecordingPanel({
           type="checkbox"
           className="mt-1"
           checked={checked}
-          onChange={(e) => setChecked(e.target.checked)}
+          onChange={(e) => setCheckedFor(e.target.checked ? seenNo : undefined)}
         />
         <span>I watched the whole recording. Nobody who did not agree can be seen, heard or read in it.</span>
       </label>
@@ -132,7 +137,7 @@ export function RecordingPanel({
           <Button
             size="sm"
             disabled={!checked || confirm.isPending}
-            onClick={() => confirm.execute({ tenantSlug, liveSessionId, checked: true })}
+            onClick={() => confirm.execute({ tenantSlug, liveSessionId, checked: true, seenNo })}
           >
             Show it again
           </Button>

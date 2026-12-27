@@ -13,7 +13,7 @@ from the first real customer data; until then the baseline may still be correcte
 ([ADR 0014](../decisions/0014-single-file-schema-rewrite.md)). It is one file again since 27 December 2026
 ([ADR 0035](../decisions/0035-one-clean-start.md)).
 
-The schema has 120 models and 114 enums in one file. It is applied to a new, empty Supabase project;
+The schema has 121 models and 114 enums in one file. It is applied to a new, empty Supabase project;
 no data is carried over from the old database, which held seed data only.
 
 ## Conventions
@@ -302,7 +302,7 @@ it again. `writeItems` in `src/actions/portfolio.ts` proves each choice in the s
   can take it back, and a person holds at most three. The portfolio is written first and the held addresses are read after
   that: the unique index then makes the next owner wait for whoever is giving the address up.
 - **Staff can hide one page** at `/admin/portfolios` for a reason from the list of reviews that fits a page. Reports come in through
-  the complaints form. Staff can allow it again at any time, and it then has the visibility it had
+  the complaints form. Hiding works whatever its person changes at that moment; allowing needs the page as staff saw it. Staff can allow it again at any time, and it then has the visibility it had
   before. Its person can't share it alone: a change of the page (`reworkedAt`) asks staff to look again.
 - **The switch** `portfolio` at `/admin/flags` is off until the words are approved: no menu entry, no editor, no public page.
 

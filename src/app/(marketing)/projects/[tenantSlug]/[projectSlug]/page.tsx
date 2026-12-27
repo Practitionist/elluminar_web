@@ -6,6 +6,7 @@ import { cache } from "react";
 
 import { AddToCartButton } from "@/components/catalog/add-to-cart-button";
 import { NotifyMe } from "@/components/catalog/notify-me";
+import { OwnedProvider, UnlessOwned } from "@/components/catalog/owned";
 import { GradientThumb, Pill } from "@/components/shared";
 import { ProductReviews } from "@/components/shared/product-reviews";
 import { canOpenItem, isPublicItem } from "@/lib/catalog-visibility";
@@ -206,6 +207,7 @@ export default async function ProjectDetailPage({
         </div>
 
         <aside>
+          <OwnedProvider productId={project.id}>
           <div className="sticky top-20 overflow-hidden rounded-2xl border border-border bg-card">
             <GradientThumb
               keyer={project.product.slug}
@@ -234,50 +236,55 @@ export default async function ProjectDetailPage({
                   </p>
                 ) : null}
               </div>
-              {comingSoon ? (
-                isPublicItem(project) ? <NotifyMe productId={project.id} /> : null
-              ) : (
-                <AddToCartButton
-                  itemType="PROJECT"
-                  projectId={project.id}
-                  label="Add to cart"
-                />
-              )}
-              {levelPrices.length > 0 ? (
-                <div className="space-y-2.5 border-t border-border pt-4">
-                  <p className="text-xs font-bold text-muted-foreground">
-                    Choose a more senior mentor:
-                  </p>
-                  {levelPrices.map((p) => (
-                    <div
-                      key={p.id}
-                      className="flex items-center justify-between gap-2"
-                    >
-                      <span className="text-sm font-semibold">
-                        {LEVEL_LABELS[p.mentorLevel!] ?? p.mentorLevel}
-                      </span>
-                      <div className="flex items-center gap-2">
-                        <span className="text-sm font-extrabold">
-                          {priceDisplay(p).label}
+              <UnlessOwned go="Go to the project">
+                {comingSoon ? (
+                  isPublicItem(project) ? <NotifyMe productId={project.id} /> : null
+                ) : (
+                  <AddToCartButton
+                    itemType="PROJECT"
+                    projectId={project.id}
+                    label="Add to cart"
+                  />
+                )}
+              </UnlessOwned>
+              <UnlessOwned>
+                {levelPrices.length > 0 ? (
+                  <div className="space-y-2.5 border-t border-border pt-4">
+                    <p className="text-xs font-bold text-muted-foreground">
+                      Choose a more senior mentor:
+                    </p>
+                    {levelPrices.map((p) => (
+                      <div
+                        key={p.id}
+                        className="flex items-center justify-between gap-2"
+                      >
+                        <span className="text-sm font-semibold">
+                          {LEVEL_LABELS[p.mentorLevel!] ?? p.mentorLevel}
                         </span>
-                        <AddToCartButton
-                          itemType="PROJECT"
-                          projectId={project.id}
-                          mentorLevel={p.mentorLevel as never}
-                          label="Add"
-                          variant="outline"
-                          size="sm"
-                        />
+                        <div className="flex items-center gap-2">
+                          <span className="text-sm font-extrabold">
+                            {priceDisplay(p).label}
+                          </span>
+                          <AddToCartButton
+                            itemType="PROJECT"
+                            projectId={project.id}
+                            mentorLevel={p.mentorLevel as never}
+                            label="Add"
+                            variant="outline"
+                            size="sm"
+                          />
+                        </div>
                       </div>
-                    </div>
-                  ))}
-                </div>
-              ) : null}
+                    ))}
+                  </div>
+                ) : null}
+              </UnlessOwned>
               {comingSoon ? null : (
                 <p className="text-xs text-muted-foreground">{PROJECT_REFUND_TERMS}</p>
               )}
             </div>
           </div>
+          </OwnedProvider>
         </aside>
       </div>
     </div>

@@ -6,6 +6,7 @@ import { OWN_LIST_PRICE } from "@/lib/commerce/list-price";
 import { getGstRateBps } from "@/lib/commerce/pricing";
 import { PROJECT_REFUND_TERMS } from "@/lib/commerce/refund-terms";
 import { db } from "@/lib/db";
+import { whatIsOnSale } from "@/lib/launch";
 import { planDisplayName, planHighlights } from "@/lib/marketing/plan-highlights";
 import { formatMoney } from "@/lib/money";
 import { learnerEntitlementsFromPlan } from "@/lib/validation/entitlements";
@@ -15,11 +16,14 @@ import { PricingPlans, type PricingPlanData } from "./pricing-plans";
 
 export const metadata = { title: "Pricing" };
 
-// What can be bought one at a time. No prices here: each published course and
+const SOON = "Launching soon · pricing announced at launch";
+
+// What can be bought one at a time. `sold` says what has to be on sale for it. No prices here: each published course and
 // project shows its own price from the database.
 const ALACARTE = [
   {
     badge: "Single course",
+    sold: "courses",
     title: "Buy one course",
     desc: "One course, when you don't want a subscription.",
     features: ["Access to the course you buy", "Completion certificate"],
@@ -30,6 +34,7 @@ const ALACARTE = [
   },
   {
     badge: "Verifiable credential",
+    sold: "projects",
     title: "Mentor-reviewed project",
     desc: "A real brief, rubric-based review by a mentor, and a credential anyone can verify.",
     features: [
@@ -43,6 +48,7 @@ const ALACARTE = [
   },
   {
     badge: "Planned",
+    sold: null,
     title: "Follow a role path",
     desc: "Courses and projects for one role, taken in order. This isn't available yet.",
     features: ["Sequenced courses and projects"],
@@ -51,12 +57,12 @@ const ALACARTE = [
     dark: true,
     featured: false,
   },
-];
+] as const;
 
 const PRICING_FAQ = [
   {
     q: "What will it cost?",
-    a: "Prices are announced at launch. Anything shown with a price on this site is what checkout charges.",
+    a: "Anything shown with a price on this site is what checkout charges. What has no price yet gets one when it goes on sale.",
   },
   {
     q: "Do I need a subscription to earn a credential?",
@@ -74,7 +80,8 @@ const PRICING_FAQ = [
 
 export default async function PricingPage() {
   const session = await getSession();
-  const [plans, currentSub] = await Promise.all([
+  const [onSaleNow, plans, currentSub] = await Promise.all([
+    whatIsOnSale(),
     db.subscriptionPlan.findMany({
       where: { audience: "LEARNER", product: { status: "PUBLISHED" } },
       orderBy: { position: "asc" },
@@ -187,7 +194,7 @@ export default async function PricingPage() {
                       : "mt-4 text-xs font-semibold text-primary"
                   }
                 >
-                  Launching soon · pricing announced at launch
+                  {item.sold && onSaleNow[item.sold] ? "Each one shows its price on its page" : SOON}
                 </div>
                 <ul
                   className={

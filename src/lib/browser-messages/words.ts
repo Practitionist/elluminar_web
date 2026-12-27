@@ -9,6 +9,7 @@ export const BROWSER_WORDS: Record<BrowserKind, string> = {
   review: "There is a new review or certificate for you.",
   "project-change": "Something changed in your project or your access.",
   "class-change": "A class or call was set, moved or cancelled.",
+  "cohort-change": "Your cohort was moved or cancelled.",
   "class-reminder": "You have a class or call coming up.",
   "due-soon": "A due date is coming near.",
   "chat-message": "You have a new message.",

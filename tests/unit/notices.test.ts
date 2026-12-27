@@ -16,7 +16,7 @@ vi.mock("@/lib/db", () => ({
 vi.mock("@/lib/email", () => ({ sendEmail: vi.fn() }));
 
 import { db } from "@/lib/db";
-import { REMINDER_EMAILS } from "@/lib/email/outbox";
+import { DAILY_EMAIL_LIMIT, REMINDER_EMAILS, SHARES, SUMMARY_KIND } from "@/lib/email/outbox";
 import { noticeKey, notify, notifyOnce } from "@/lib/notices";
 import { isOn, NOTICE_KINDS, type NoticeKind, patienceOf, reachesBanned, ruleOf } from "@/lib/notices/kinds";
 import { unreadLabel } from "@/lib/notices/unread";
@@ -63,6 +63,7 @@ describe("the kinds of notice", () => {
       "payment",
       "result",
       "project-change",
+      "cohort-change",
       "application",
       "invitation",
       "case",
@@ -74,6 +75,7 @@ describe("the kinds of notice", () => {
       "review",
       "project-change",
       "class-change",
+      "cohort-change",
       "due-soon",
       "application",
       "case",
@@ -149,6 +151,20 @@ describe("the kinds of notice", () => {
     expect(using(/\bnoticePreference\s*\.\s*(create|upsert|update|delete)/)).toEqual([
       "lib/notices/choices.ts",
     ]);
+  });
+});
+
+describe("the shares of the day's email", () => {
+  it("leave room for mail that goes out at once, whatever kinds there are", () => {
+    const [events, others, ...parts] = SHARES;
+    for (const kind of [...Object.keys(REMINDER_EMAILS), SUMMARY_KIND]) {
+      expect([events!, others!].filter((s) => s.kinds.includes(kind)), kind).toHaveLength(1);
+    }
+    expect(events!.limit + others!.limit).toBeLessThan(DAILY_EMAIL_LIMIT);
+    for (const part of parts) {
+      expect(part.limit).toBeLessThan(others!.limit);
+      expect(part.kinds.every((kind) => others!.kinds.includes(kind))).toBe(true);
+    }
   });
 });
 

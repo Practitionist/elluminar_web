@@ -4,6 +4,7 @@ import {
   COURSE_REFUND_TERMS,
   PROJECT_REFUND_TERMS,
   refundTermsFor,
+  SEAT_REFUND_TERMS,
 } from "@/lib/commerce/refund-terms";
 
 describe("the refund rules on a receipt", () => {
@@ -12,6 +13,10 @@ describe("the refund rules on a receipt", () => {
     expect(refundTermsFor([course!])).toEqual([COURSE_REFUND_TERMS]);
     expect(refundTermsFor([project!])).toEqual([PROJECT_REFUND_TERMS]);
     expect(refundTermsFor([cohort!, project!])).toEqual([COURSE_REFUND_TERMS, PROJECT_REFUND_TERMS]);
+  });
+
+  it("say for a seat in a cohort that the start ends it", () => {
+    expect(refundTermsFor([{ productType: "COURSE", cohortId: "c" }])).toEqual([COURSE_REFUND_TERMS, SEAT_REFUND_TERMS]);
   });
 
   it("do not tell a project's buyer that nothing comes back after the kickoff", () => {

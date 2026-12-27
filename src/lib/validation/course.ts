@@ -135,6 +135,14 @@ export const upsertCohortSchema = z.object({
   seatPriceRupees: z.number().min(0).max(1_000_000).optional().nullable(),
 });
 
+/** The people in the cohort read the reason, so it can't be empty. The lengths are those of the CHECK on cohorts. */
+export const cancelCohortSchema = z.object({
+  tenantSlug: slugSchema,
+  courseId: z.uuid(),
+  cohortId: z.uuid(),
+  reason: z.string().trim().min(10, "Write at least a sentence.").max(500),
+});
+
 export const submitCourseForReviewSchema = courseIdInput;
 
 export const reviewCourseSchema = z

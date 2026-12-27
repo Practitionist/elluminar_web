@@ -4,7 +4,7 @@ import { notFound } from "next/navigation";
 
 import { requireUser } from "@/lib/auth/session";
 import { db } from "@/lib/db";
-import { REVIEW_REMOVAL_REASONS } from "@/lib/reviews/rules";
+import { needsALook, REVIEW_REMOVAL_REASONS } from "@/lib/reviews/rules";
 import { findReviewedProduct, hasPassed, reviewStanding, standingText } from "@/lib/reviews/standing";
 import { parseUuidParam } from "@/lib/route-params";
 
@@ -52,8 +52,11 @@ export default async function ReviewPage({ params }: { params: Promise<{ product
 
       {review?.status === "HELD" ? (
         <p role="note" className="rounded-2xl border border-border bg-muted px-5 py-4 text-sm">
-          Our staff read this review before it goes online, because its text may hold an insult, a phone number or an email
-          address. Your stars play no part in that.
+          Our staff read this review before it goes online, because{" "}
+          {needsALook(review.body)
+            ? "its text may hold an insult, a phone number or an email address"
+            : "we took an earlier text of it down"}
+          . Your stars play no part in that.
         </p>
       ) : null}
       {review?.status === "TAKEN_DOWN" && review.takenDownReason ? (
