@@ -134,6 +134,8 @@ model User {
   videosUploaded        VideoAsset[]    @relation("VideoUploadedBy")
   notifications         Notification[]
   outboxEmails          OutboxEmail[]
+  complaints            Complaint[]     @relation("ComplaintFrom")
+  complaintsClosed      Complaint[]     @relation("ComplaintClosedBy")
   auditLogs             AuditLog[]
   consentRecords        ConsentRecord[]
   featureFlagsUpdated   FeatureFlag[]
@@ -1589,6 +1591,7 @@ model Price {
   updatedAt      DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   orderItems OrderItem[]
+  periods    PricePeriod[]
 
   @@unique([courseId, cohortId, projectId, planId, currency, region, interval, mentorLevel], map: "prices_one_active_key", where: raw("active"))
   @@index([itemType, currency, region, active])
@@ -1597,6 +1600,23 @@ model Price {
   @@index([projectId])
   @@index([planId])
   @@map("prices")
+}
+
+/// What a price was from a moment on, until the next row. Written by a trigger on `prices` (SQL), never by the
+/// application, so that no writer can forget it. Read by src/lib/commerce/price-history.ts for the lowest price of the
+/// last 30 days.
+model PricePeriod {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  priceId     String   @map("price_id") @db.Uuid
+  price       Price    @relation(fields: [priceId], references: [id], onDelete: Cascade)
+  amountMinor BigInt   @map("amount_minor")
+  active      Boolean
+  /// Whether it was shown as a reduction: compareAtMinor was above amountMinor.
+  reduced     Boolean
+  startedAt   DateTime @map("started_at") @db.Timestamptz(3)
+
+  @@index([priceId, startedAt])
+  @@map("price_periods")
 }
 
 /// A signed-in cart has a user; an anonymous cart has an anonymousId — SQL CHECK. One ACTIVE cart per user.
@@ -3265,6 +3285,66 @@ enum NotificationCategory {
   MENTOR
   LIVE
   DISCUSSION
+  COMPLAINT
+}
+
+/// A complaint from anyone, with or without an account, and what became of it. Holds personal data: the daily job
+/// deletes it 2 years after it was closed (spam: 90 days). Written by src/actions/complaints.ts.
+model Complaint {
+  id             String          @id @default(uuid(7)) @db.Uuid
+  /// What the person quotes. Random, so it cannot be guessed or counted.
+  number         String          @unique
+  kind           ComplaintKind
+  status         ComplaintStatus @default(OPEN)
+  /// The account it was sent from, if any. An account that is deleted leaves the complaint behind.
+  userId         String?         @map("user_id") @db.Uuid
+  user           User?           @relation("ComplaintFrom", fields: [userId], references: [id], onDelete: SetNull)
+  name           String
+  /// Lower case (SQL CHECK).
+  email          String
+  /// An order number or a link, as typed. Not checked.
+  reference      String?
+  text           String          @db.Text
+  /// The legal limits, worked out when it arrives (src/lib/complaints/deadlines.ts).
+  acknowledgeBy  DateTime        @map("acknowledge_by") @db.Timestamptz(3)
+  resolveBy      DateTime        @map("resolve_by") @db.Timestamptz(3)
+  acknowledgedAt DateTime?       @map("acknowledged_at") @db.Timestamptz(3)
+  answer         String?         @db.Text
+  closedAt       DateTime?       @map("closed_at") @db.Timestamptz(3)
+  closedById     String?         @map("closed_by_id") @db.Uuid
+  closedBy       User?           @relation("ComplaintClosedBy", fields: [closedById], references: [id], onDelete: Restrict)
+  /// When the copy of what was recorded, and the answer, were emailed. Null: not yet, and the daily job tries again.
+  copySentAt     DateTime?       @map("copy_sent_at") @db.Timestamptz(3)
+  answerSentAt   DateTime?       @map("answer_sent_at") @db.Timestamptz(3)
+  createdAt      DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@index([status, resolveBy])
+  @@index([email, createdAt])
+  @@index([copySentAt])
+  @@index([userId])
+  @@index([closedById])
+  @@map("complaints")
+}
+
+enum ComplaintKind {
+  PURCHASE
+  LEARNING
+  PERSONAL_DATA
+  /// Something on the site that should be taken down.
+  CONTENT
+  /// An intimate or faked picture of the person, or someone posing as them: hours count.
+  INTIMATE_OR_IMPERSONATION
+  OTHER
+}
+
+enum ComplaintStatus {
+  OPEN
+  ACKNOWLEDGED
+  /// Answered.
+  CLOSED
+  /// Not a complaint. Closed without an answer, and nothing is emailed.
+  SPAM
 }
 
 /// Append-only audit trail (UPDATE and DELETE are rejected by triggers). Field-level detail is in AuditLogChange. It
@@ -3401,30 +3481,38 @@ model FeatureFlag {
 /// Business settings editable without a deploy. Exactly one row (id = 1) — SQL CHECK. Values are seeded,
 /// and the commercial ones are kept in Notion (Elluminar / Business Model & Pricing).
 model PlatformSettings {
-  id                      Int      @id @default(1)
-  gstRateBps              Int      @map("gst_rate_bps")
-  defaultCommissionBps    Int      @map("default_commission_bps")
-  proCommissionBps        Int      @map("pro_commission_bps")
-  pricesIncludeTax        Boolean  @default(true) @map("prices_include_tax")
-  defaultRefundWindowDays Int      @map("default_refund_window_days")
-  refundConsumptionCapBps Int      @map("refund_consumption_cap_bps")
+  id                      Int       @id @default(1)
+  gstRateBps              Int       @map("gst_rate_bps")
+  defaultCommissionBps    Int       @map("default_commission_bps")
+  proCommissionBps        Int       @map("pro_commission_bps")
+  pricesIncludeTax        Boolean   @default(true) @map("prices_include_tax")
+  defaultRefundWindowDays Int       @map("default_refund_window_days")
+  refundConsumptionCapBps Int       @map("refund_consumption_cap_bps")
   /// Whether the platform is registered for GST: the one switch for every tax rule. While false, no tax is computed,
   /// posted or shown, whatever gstRateBps says. True needs the four GST fields below (SQL CHECK).
-  gstRegistered           Boolean  @default(false) @map("gst_registered")
+  gstRegistered           Boolean   @default(false) @map("gst_registered")
   /// The platform's own details, printed as the supplier. No invoice is issued while one of these six is null.
-  sellerLegalName         String?  @map("seller_legal_name")
-  sellerAddress           String?  @map("seller_address") @db.Text
-  sellerCin               String?  @map("seller_cin")
-  sellerEmail             String?  @map("seller_email")
-  sellerPhone             String?  @map("seller_phone")
-  sellerWebsite           String?  @map("seller_website")
-  sellerGstin             String?  @map("seller_gstin")
-  sellerStateCode         String?  @map("seller_state_code")
+  sellerLegalName         String?   @map("seller_legal_name")
+  sellerAddress           String?   @map("seller_address") @db.Text
+  sellerCin               String?   @map("seller_cin")
+  sellerEmail             String?   @map("seller_email")
+  sellerPhone             String?   @map("seller_phone")
+  sellerWebsite           String?   @map("seller_website")
+  sellerGstin             String?   @map("seller_gstin")
+  sellerStateCode         String?   @map("seller_state_code")
   /// Service accounting code printed on a tax invoice.
-  sellerSacCode           String?  @map("seller_sac_code")
+  sellerSacCode           String?   @map("seller_sac_code")
+  /// Shown on the site with the details above. Live payments are refused while one of them is null
+  /// (src/lib/company.ts).
+  grievanceOfficerName    String?   @map("grievance_officer_name")
+  grievanceOfficerTitle   String?   @map("grievance_officer_title")
+  grievanceEmail          String?   @map("grievance_email")
+  grievancePhone          String?   @map("grievance_phone")
+  /// When staff last checked every screen against the dark-pattern guidelines and found none. Shown for a year.
+  darkPatternCheckedAt    DateTime? @map("dark_pattern_checked_at") @db.Timestamptz(3)
   /// Yearly turnover at which GST registration becomes due. The default is the public legal figure, Rs 20 lakh.
-  gstTurnoverLimitMinor   BigInt   @default(200000000) @map("gst_turnover_limit_minor")
-  updatedAt               DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  gstTurnoverLimitMinor   BigInt    @default(200000000) @map("gst_turnover_limit_minor")
+  updatedAt               DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   @@map("platform_settings")
 }
