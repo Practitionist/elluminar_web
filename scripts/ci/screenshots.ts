@@ -169,6 +169,54 @@ async function prepareReviews() {
   }
 }
 
+const WAITER = REVIEWER(2);
+const TYPED = "asha.example@demo.test";
+
+/** A full cohort of the reviewed course, a course with nothing on sale yet, and people who wait. All invented. */
+async function prepareInterests() {
+  const course = await one("reviewed course", PUBLIC_COURSE);
+  if (!course) return;
+  const [cohortId, enrollmentId, plannedId] = [randomUUID(), randomUUID(), randomUUID()];
+  await db.query(
+    `insert into cohorts (id, organization_id, course_id, name, slug, starts_at, capacity, status, updated_at)
+     values ($1, $2, $3, 'Invented full cohort', 'invented-full-cohort', now() + interval '20 days', 1, 'OPEN', now())`,
+    [cohortId, course.organizationId, course.id],
+  );
+  await db.query(
+    `insert into prices (id, product_type, product_id, cohort_id, amount_minor, updated_at)
+     values ($1, 'COURSE', $2, $3, 100000, now())`,
+    [randomUUID(), course.id, cohortId],
+  );
+  await db.query(
+    `insert into enrollments (id, seller_organization_id, user_id, course_id, cohort_id, updated_at)
+     select $1, $2, id, $3, $4, now() from users where email = $5`,
+    [enrollmentId, course.organizationId, course.id, cohortId, REVIEWER(1)],
+  );
+  await db.query(
+    `insert into enrollment_grants (id, enrollment_id, source, updated_at) values ($1, $2, 'FREE', now())`,
+    [randomUUID(), enrollmentId],
+  );
+  await db.query(
+    `with item as (
+       insert into products (id, type, organization_id, title, slug, summary, status, published_at, updated_at)
+       values ($1, 'COURSE', $2, 'Invented planned course', 'invented-planned-course', 'It has no date yet.', 'PUBLISHED', now(), now())
+       returning id, organization_id)
+     insert into courses (id, organization_id, self_paced_enabled, updated_at) select id, organization_id, false, now() from item`,
+    [plannedId, course.organizationId],
+  );
+  for (const [productId, cohort] of [[course.id, cohortId], [plannedId, null]]) {
+    await db.query(
+      `insert into product_interests (id, product_id, cohort_id, user_id, confirmed_at)
+       select $1, $2, $3, id, now() from users where email = $4`,
+      [randomUUID(), productId, cohort, WAITER],
+    );
+  }
+  await db.query(
+    `insert into product_interests (id, product_id, email, mailed_at) values ($1, $2, $3, now())`,
+    [randomUUID(), plannedId, TYPED],
+  );
+}
+
 async function prepareData() {
   // Throwaway rows the demo seed does not create. Ids and `updated_at` have no database default.
   await db.query(
@@ -327,6 +375,27 @@ async function buildTargets() {
     { area: "marketing", name: "project-detail", route: "/projects/[tenantSlug]/[projectSlug]" },
     (r) => `/projects/${r.tenant}/${r.slug}`,
   );
+  // "Notify me": a course with nothing on sale yet, as a visitor and as somebody who waits already.
+  const planned = await one(
+    "planned course",
+    `select o.slug as tenant, p.slug from products p join organizations o on o.id = p.organization_id
+     where p.slug = 'invented-planned-course'`,
+  );
+  for (const [name, email] of [["course-notify-me", undefined], ["course-notify-me-waiting", WAITER]] as const) {
+    addDynamic(
+      planned,
+      { area: "marketing", name, route: "/courses/[tenantSlug]/[courseSlug]", email, mobile: true },
+      (r) => `/courses/${r.tenant}/${r.slug}`,
+    );
+  }
+  // As `interestToken` in src/lib/interests/links.ts makes them, which only the server can load.
+  const typed = await one("typed address", `select id from product_interests where email = $1`, [TYPED]);
+  const interest = (purpose: string) =>
+    `${typed?.id}.${createHmac("sha256", secret).update(`interest-${purpose}:${typed?.id}`).digest("base64url")}`;
+  pub("notify-me-confirm", "/notify-me/[token]", `/notify-me/${interest("confirm")}`, true);
+  pub("notify-me-confirmed", "/notify-me/confirmed");
+  pub("notify-me-stop", "/notify-me/stop/[token]", `/notify-me/stop/${interest("stop")}`);
+  pub("notify-me-stopped", "/notify-me/stop/stopped");
   add({ area: "marketing", name: "storefront", route: "/c/[tenantSlug]", path: "/c/demo-academy", mobile: true });
   const credential = await one(
     "credential",
@@ -934,6 +1003,24 @@ const EMAILS: Array<[string, EmailContent]> = [
     },
   ],
   [
+    "notify-me-question",
+    {
+      text: `Someone typed this address on elluminar and asked us to write to it once, when “Example course” opens.\n\nIf that was you, open this page and say yes: ${link("/notify-me/example")}\n\nIf it was not you, do nothing. You get no message, and we delete the address after 3 days.`,
+      why: "You got this email because this address was typed on elluminar.",
+      stopUrl: link("/notify-me/stop/example"),
+      action: { label: "Say yes", url: link("/notify-me/example") },
+    },
+  ],
+  [
+    "notify-me",
+    {
+      text: `You asked us to tell you when a seat is free in “Example course”, May cohort. There is one now.\n\nThe seat is not held for you. We tell 10 people a day, in the order in which they asked, and the first to take it gets it.\n\nSee the page: ${link("/courses/example/example")}\n\nThis is the only message about it. We now delete your entry.`,
+      why: "You got this email because you asked for this one message.",
+      stopUrl: link("/notify-me/stop/example"),
+      action: { label: "See the page", url: link("/courses/example/example") },
+    },
+  ],
+  [
     "review-request",
     {
       text: `You finished “Example course” a week ago. Would you tell others what it was like? Good or bad, both help them decide.\n\nWrite a review: ${link("/learn/reviews/example")}\n\nWe ask only this once. You get nothing for a review, and nothing changes for you if you don't write one.`,
@@ -1006,6 +1093,7 @@ async function main() {
   await db.connect();
   await prepareData();
   await prepareReviews();
+  await prepareInterests();
   await buildTargets();
 
   const browser = await chromium.launch();

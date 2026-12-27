@@ -13,7 +13,7 @@ from the first real customer data; until then the baseline may still be correcte
 ([ADR 0014](../decisions/0014-single-file-schema-rewrite.md)). It is one file again since 27 December 2026
 ([ADR 0035](../decisions/0035-one-clean-start.md)).
 
-The schema has 111 models and 107 enums in one file. It is applied to a new, empty Supabase project;
+The schema has 112 models and 107 enums in one file. It is applied to a new, empty Supabase project;
 no data is carried over from the old database, which held seed data only.
 
 ## Conventions
@@ -89,7 +89,7 @@ erDiagram
 | Ledger | LedgerAccount, LedgerTransaction, LedgerEntry, Payout, PayoutItem |
 | Enterprise | Program, ProgramItem, ProgramGroup, License, LicenseScopeItem, PoolRedemption, LicenseSeat, ProgramEnrollment, ReportExport |
 | Credentials and portfolio | CertificateTemplate, Credential, PortfolioProfile |
-| Community | DiscussionThread, DiscussionPost, Chat, ChatMember, ChatMessage, ChatReport, ChatBlock, ChatAccount, ProductReview, ProductReviewVersion, ProductReviewReport |
+| Community | DiscussionThread, DiscussionPost, Chat, ChatMember, ChatMessage, ChatReport, ChatBlock, ChatAccount, ProductInterest, ProductReview, ProductReviewVersion, ProductReviewReport |
 | Platform | MediaAsset, VideoAsset, WebhookEvent, Notification, NoticePreference, OutboxEmail, ContentDecision, ContentChange, Complaint, AuditLog, AuditLogChange, AuditRequestContext, NoticeVersion, ConsentRecord, FeatureFlag, PlatformSettings, MentorFeeRate |
 
 ## Identity, organizations and roles
@@ -393,7 +393,8 @@ Unique and partial-unique indexes on plain columns are declared in `prisma/schem
 | An instructor of a course and the author of a project have, or had, a membership in its studio; a person is an instructor of a course once | Composite foreign keys to `memberships`, unique `(course_id, user_id)` (schema) |
 | A lesson belongs to a section of its own course, in its own organization | Composite foreign keys (schema) |
 | An outbox email is unique per kind, subject, time and recipient, and is only tried within 24 hours | Uniques on `outbox_emails` (schema), `outbox_emails_useful_within_a_day` (SQL) |
-| An outbox email goes to an account or to an invitation's address, never both | `outbox_emails_exactly_one_recipient` (SQL) |
+| An outbox email goes to an account, to an invitation's address or to somebody who waits for an item, and only to one of them | `outbox_emails_exactly_one_recipient` (SQL) |
+| One entry per account or address and item that somebody waits for, with "no cohort" counted as a value; an address is lower case, and only an address is asked to confirm | `product_interests_one_per_user_key`, `product_interests_one_per_email_key` (schema, recreated `NULLS NOT DISTINCT` in SQL), `product_interests_*` CHECKs (SQL) |
 | The Supabase Data API can read and write nothing | Row-level security on every table with no policies; `REVOKE` from `anon`, `authenticated` and `service_role`, including default privileges; function execution revoked from `PUBLIC`; every function pins `search_path` (SQL) |
 
 ## Dropped in the rewrite

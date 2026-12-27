@@ -30,7 +30,7 @@ Authorisation on a page or layout does not protect the action behind it.
 `rateLimit(policy)` in `src/lib/safe-action.ts` is middleware on the action clients; each
 limited action names its policy (`src/lib/rate-limit.ts`, a sliding window in Upstash Redis).
 The policies cover checkout, subscriptions, refund requests, the cart, creating and trying coupons, uploads, discussion
-posts, reviews and reports of them, complaints, applications, roster imports and invitations. The limits are set to stop scripted abuse and should never be felt by a person. Mail to addresses that a
+posts, reviews and reports of them, "Notify me", complaints, applications, roster imports and invitations. The limits are set to stop scripted abuse and should never be felt by a person. Mail to addresses that a
 person typed has a second, daily cap counted in the database, resends included
 ([Tenancy and authorisation](03-tenancy-and-authorisation.md)).
 
@@ -243,6 +243,8 @@ that are not built are refused by `tests/unit/public-claims.test.ts`.
   (`CONTENT_NAME_PUBLIC`, off by default); `src/lib/content-names.ts` is the only reader for it.
 - A review shows a short name only while its writer agrees (`REVIEW_NAME_PUBLIC`, off by default). Its text can hold anything a
   person typed; it is shown as plain text, never as a link. Earlier texts are in `product_review_versions` for 90 days.
+- `product_interests.email` holds addresses of people without an account. Nobody but the jobs reads them, and they go after 3
+  days without a yes, a day after the message, or after 12 months ([Async and reliability](05-async-and-reliability.md)).
 - India's Digital Personal Data Protection Rules were notified in November 2025. The main
   obligations (notice, security safeguards, breach intimation, erasure, data-principal rights)
   apply from about 13 May 2027. Export and erasure tooling is issue #51. The policy register
