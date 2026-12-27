@@ -181,6 +181,8 @@ session or a user to the local database; nothing else is written by hand.
   anybody else, is erased, and is then searched for in every text column of every table and in the stand-ins of the suppliers. A new
   text column is searched by itself. Also: stopping it, two runs at once, everything that holds it up, a supplier that is down, and
   the same address signing up again.
+- **Blocking an account** (`block-account.test.ts`): the reason, the sessions, the chats, the email and the audit row; only an
+  admin, never about themselves or the team; what still runs is listed and left alone.
 - **Uploaded video** (`video.test.ts`, `class-recordings.test.ts`): a lesson gets a video only once the host says it is
   ready, and staff see each change; forged, repeated and unknown events; the studio's limit under two uploads at once; who can watch; what is
   deleted and what stays; recordings: the question before joining, only the cohort, hidden after a withdrawal, no check by somebody who did not see the newest no, deleted

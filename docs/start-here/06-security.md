@@ -182,6 +182,14 @@ password, impersonate, ban, remove) keep no such record. Nothing uses them, so a
 test fails if an upgrade adds one. The first administrator is made with SQL
 ([Deployment runbook](../deployment/01-deployment-runbook.md), section 10).
 
+**Blocking an account** (`/admin/accounts`, `src/lib/auth/block-account.ts`) uses the plugin's own columns `banned`, `ban_reason` and
+`ban_expires`, so sign-in refuses the person and `withoutClosedAccounts` ends what is open. Only an ADMIN may, and only for
+an account with the role USER: one statement checks that and blocks. The same transaction deletes the sessions and writes the audit row, which
+holds the code of the reason; the words that the person reads are in `ban_reason`, which an erasure empties. After
+the commit the chat sync takes the person out of every chat, and an email says why and how to object. Projects, students, seats,
+organisations and memberships go on: the page lists them (`runningOf`), and staff decide about each.
+Held by `tests/integration/block-account.test.ts`.
+
 ## Closed after pull request old#93 (hardening follow-ups)
 
 | Finding | How it is held closed |

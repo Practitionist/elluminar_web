@@ -388,19 +388,13 @@ other way in, on purpose.
 
 ### Block an account
 
-Setting `banned` closes the account from the next request on. The rest leaves an audit row and tidies up:
-
-```sql
-begin;
-insert into audit_logs (id, actor_kind, action, entity_type, entity_id)
-  select gen_random_uuid(), 'SYSTEM', 'user.blocked', 'User', id from users where email = '<them>';
-update users set banned = true, ban_reason = '<why>', ban_expires = null where email = '<them>';
-delete from sessions where user_id = (select id from users where email = '<them>');
-commit;
-```
+`/admin/accounts`: find the account by its email address or id, read what still runs in it, choose the reason, and block it.
+The person is signed out everywhere, leaves all chats and gets an email with the reason. Nothing ends or is refunded by
+itself, so go through the list on the page afterwards. The same page opens the account again.
 
 A page or a file that was opened before can stay open until its own address ends: a video six hours at most, a file ten
-minutes. Chat access goes with the next run of the sweeper.
+minutes. An account of our own team can't be blocked there: first take the role away with SQL (`update users set role = 'USER' where
+email = '<them>'`), then block it.
 
 ## 11. Verification
 
