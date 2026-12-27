@@ -15,11 +15,11 @@ The danger is silent loss. Prisma writes tables, keys and plain indexes. It drop
 
 - **One folder, `prisma/migrations/0_init`.** Part 1 is generated from `prisma/schema.prisma`. Part 2 holds every hand-written rule once, in its last version, grouped by what it protects. Conversions of old rows are gone, and so are the tests that replayed them.
 - **Nothing changes in the database.** Names, definitions, rights and the order of enum values are the same. Three checks still compare an enum as text for this reason only.
-- **CI proves it.** The job `clean-start` builds one database from the old migrations and one from `0_init`, and `scripts/ci/compare-databases.mts` describes both from Postgres' catalogs and fails on any difference. `tests/integration/compare-databases.test.ts` makes one change of each kind and checks that it is noticed.
-- **The old migrations are read from Git**, from the last commit that had them, by its full SHA. That commit is in the history of the pull request, which GitHub keeps after a squash merge.
-- **The job is temporary.** It builds only `0_init`, so later migrations do not disturb it. The first pull request after the merge removes it, because its answer can no longer change. The script and its tests stay.
+- **CI proved it.** A job built one database from the old migrations and one from `0_init`, described both from Postgres' catalogs, and failed on any difference. A test made one change of each kind and checked that it was noticed.
+- **The old migrations were read from Git**, from the last commit that had them, by its full SHA. That commit is in the history of the pull request, which GitHub keeps after a squash merge.
+- **The proof was temporary.** It found no difference when the clean start was merged (#148), and its answer can no longer change. So the job, the comparison and the script that regenerated part 1 are removed. They are in Git at the commit of #148, should migrations ever be folded again.
 
-The order of the columns inside 29 tables differs, because the old migrations added columns at the end. The job reports it and does not fail: no code and no SQL reads a column by its place. Everything names its columns.
+The order of the columns inside 29 tables differs, because the old migrations added columns at the end. The job reported it and did not fail: no code and no SQL reads a column by its place. Everything names its columns.
 
 ## Rejected
 

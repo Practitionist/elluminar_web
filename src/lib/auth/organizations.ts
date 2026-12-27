@@ -15,7 +15,12 @@ import {
   ORGANIZATION_NOTICE_BODY,
   ORGANIZATION_NOTICE_KEY,
 } from "@/lib/consent/organization-notice";
-import { acceptLinkToken, isAcceptLinkFor, linkedInvitationId } from "@/lib/enterprise/invitation-links";
+import {
+  isAcceptLinkFor,
+  isOpenLinkFor,
+  linkedInvitationId,
+  openLinkToken,
+} from "@/lib/enterprise/invitation-links";
 import { closeInvitationsOf } from "@/lib/enterprise/person-invitations";
 import { activateSeatsForUser } from "@/lib/enterprise/roster";
 import { MAX_ORG_NAME, sanitizeName } from "@/lib/names";
@@ -244,7 +249,8 @@ const CLOSED_ORG_STATUSES = ["SUSPENDED", "CLOSED"] satisfies OrgStatus[];
  * The open invitation an emailed link is for, if this person may answer it. Two things are needed:
  * the link, and an account whose confirmed address is the invited one, or was when that account
  * changed its address (`movedToUserId`). The link goes only to the address the organization typed,
- * so an old address that belongs to someone else by now gives its former holder nothing.
+ * so an old address that belongs to someone else by now gives its former holder nothing. A link that the app made
+ * (`waitingInvitationPath`) shows nothing about the mailbox, so it takes the invited address itself, as it is now.
  */
 export async function openInvitation(input: { token: string; userId: string; userEmail: string }) {
   const linkedId = linkedInvitationId(input.token);
@@ -258,20 +264,20 @@ export async function openInvitation(input: { token: string; userId: string; use
       },
     }),
     // Read from the row, not the (cookie-cached) session.
-    db.user.findUnique({ where: { id: input.userId }, select: { emailVerified: true } }),
+    db.user.findUnique({ where: { id: input.userId }, select: { email: true, emailVerified: true } }),
   ]);
+  const madeInApp = !!linkedId && !!invitation && isOpenLinkFor(input.token, invitation);
   if (
     !invitation ||
-    (linkedId && !isAcceptLinkFor(input.token, invitation)) ||
+    (linkedId && !madeInApp && !isAcceptLinkFor(input.token, invitation)) ||
     invitation.status !== "PENDING" ||
     invitation.expiresAt <= new Date()
   ) {
     return { ok: false as const, reason: "invalid" as const };
   }
-  if (
-    invitation.email.toLowerCase() !== input.userEmail.toLowerCase() &&
-    !(invitation.role === "ORG_STUDENT" && invitation.movedToUserId === input.userId)
-  ) {
+  const movedAway = invitation.role === "ORG_STUDENT" && invitation.movedToUserId === input.userId;
+  const address = madeInApp ? user?.email : input.userEmail;
+  if (invitation.email.toLowerCase() !== address?.toLowerCase() && (madeInApp || !movedAway)) {
     return { ok: false as const, reason: "wrong-recipient" as const };
   }
   // The address is the whole proof of identity, so it must be verified.
@@ -327,7 +333,7 @@ export async function waitingInvitationPath(userId: string, id: string): Promise
   const invitation =
     where &&
     (await db.invitation.findFirst({ where: { ...where, id }, select: { id: true, tokenHash: true } }));
-  return invitation && `/accept-invitation/${acceptLinkToken(invitation)}`;
+  return invitation && `/accept-invitation/${openLinkToken(invitation)}`;
 }
 
 /** The published notice to record an answer against, or null when none is needed or none was shown. */

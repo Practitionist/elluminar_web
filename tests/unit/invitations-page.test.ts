@@ -1,5 +1,6 @@
 import { beforeEach, expect, it, vi } from "vitest";
 
+import AcceptInvitationPage from "@/app/(auth)/accept-invitation/[id]/page";
 import { GET } from "@/app/(auth)/invitations/[id]/route";
 import InvitationsPage from "@/app/(auth)/invitations/page";
 import { WaitingInvitationsPrompt } from "@/components/learning/waiting-invitations-prompt";
@@ -17,6 +18,7 @@ vi.mock("@/lib/auth/session", () => ({ getSession: vi.fn() }));
 vi.mock("@/lib/auth/organizations", () => ({
   waitingInvitations: vi.fn(),
   waitingInvitationPath: vi.fn(),
+  openInvitation: vi.fn(),
 }));
 
 const COURSE = "/courses/demo-academy/system-design";
@@ -95,4 +97,14 @@ it("stays on the dashboard until it is answered", async () => {
   expect(html).toContain('href="/invitations"');
   waiting([]);
   expect(await renderPage(WaitingInvitationsPrompt({ userId: "person" }))).toBe("");
+});
+
+it("an invitation keeps the page the person was on their way to when their session has ended", async () => {
+  vi.mocked(getSession).mockResolvedValue(null);
+  const open = (next?: string) =>
+    AcceptInvitationPage({ params: Promise.resolve({ id: "secret" }), searchParams: Promise.resolve({ next }) });
+  await expect(open(COURSE)).rejects.toThrow(
+    `REDIRECT:/sign-in?next=${encodeURIComponent(`/accept-invitation/secret?${BACK}`)}`,
+  );
+  await expect(open()).rejects.toThrow(`REDIRECT:/sign-in?next=${encodeURIComponent("/accept-invitation/secret")}`);
 });

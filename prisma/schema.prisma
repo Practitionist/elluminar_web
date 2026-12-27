@@ -1749,7 +1749,7 @@ model Price {
 
 /// What a price was from a moment on, until the next row. Written by triggers on `prices` and on what decides whether
 /// the item is on sale (SQL), never by the application, so that no writer can forget it. Read by src/lib/commerce/price-history.ts for the lowest price of the
-/// last 30 days. It is evidence, so a price that has history cannot be deleted.
+/// last 30 days. It is evidence, so a price that has history cannot be deleted, and a row never changes (triggers).
 model PricePeriod {
   id          String   @id @default(uuid(7)) @db.Uuid
   priceId     String   @map("price_id") @db.Uuid
