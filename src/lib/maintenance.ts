@@ -14,6 +14,7 @@ import { purgeOutbox } from "@/lib/email/outbox";
 import { remindAboutContractPayments } from "@/lib/enterprise/contract-payments";
 import { endLicensedAccess } from "@/lib/enterprise/licensed-access";
 import { remindAboutTrialEnds } from "@/lib/enterprise/trials";
+import { purgeInterests } from "@/lib/interests/entries";
 import { revokeLapsedSubscriptionAccess } from "@/lib/learning/access-grants";
 import { remindAboutDueDates } from "@/lib/learning/due-date-reminders";
 import { clearOldRecordings } from "@/lib/learning/class-recording";
@@ -97,6 +98,11 @@ const STEPS: Record<string, Step> = {
   /** What a review said before it was changed, and reviews their writer deleted. */
   async oldReviews(now) {
     return purgeReviews(now);
+  },
+
+  /** Who waited for a course or project: told, taken back, never confirmed, or a year old. */
+  async interests(now) {
+    return { interestsPurged: await purgeInterests(now) };
   },
 
   /** Files whose upload was started and never finished. */

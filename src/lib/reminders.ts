@@ -13,6 +13,7 @@ import { dayFromToday, loadOwedReviews, loadRunsWithWorkLeft } from "@/lib/learn
 import { accessGrantingEnrollmentWhere } from "@/lib/learning/enrollment";
 import { STARTED_RUN_STATUSES } from "@/lib/learning/project-runs";
 import { findWaitingInvitations } from "@/lib/enterprise/waiting-invitations";
+import { interestEmails } from "@/lib/interests/mail";
 import { titleForEmail } from "@/lib/names";
 import { createRunReporter } from "@/lib/observability/throttled-capture";
 import { reviewRequests } from "@/lib/reviews/daily";
@@ -22,7 +23,7 @@ import { reviewRequests } from "@/lib/reviews/daily";
  * notice and its button in `REMINDER_EMAILS` (`src/lib/email/outbox.ts`). It
  * returns every reminder that should be out at `now`, each with:
  *  - its key: `aboutId` (what it is about), `aboutAt` (the time it announces) and the recipient: a
- *    `userId`, or an `invitationId` for someone who may have no account. The same key is sent once; a
+ *    `userId`, or an `invitationId` or `interestId` for someone who may have no account. The same key is sent once; a
  *    new time is a new key;
  *  - `dueAt` and `usefulUntil`, at most 24 hours apart, with `dueAt <= now < usefulUntil`.
  *
@@ -33,7 +34,7 @@ import { reviewRequests } from "@/lib/reviews/daily";
  * Reminders are service messages: no promotion. Link to a page of ours that checks access, never to
  * the meeting itself.
  */
-/** `only.userId` is missing for a reminder that goes to an invitation. */
+/** `only.userId` is missing for a reminder that goes to an invitation or to somebody who waits. */
 type FindReminders = (now: Date, only?: { aboutId: string; userId?: string }) => Promise<NewReminder[]>;
 
 const MINUTE = 60_000;
@@ -248,6 +249,9 @@ const reviewRequest: FindReminders = (now, only) => {
   return reviewRequests(istDay(at), window, only);
 };
 
+/** Something people wait for can be had now: once to each, the first ten a day for one free seat. */
+const notifyMe: FindReminders = (now, only) => interestEmails(now, mailDay(now).window, only);
+
 const REMINDERS: Record<ReminderKind, FindReminders> = {
   ...EVENT_EMAILS,
   "live-class": liveClass,
@@ -257,6 +261,7 @@ const REMINDERS: Record<ReminderKind, FindReminders> = {
   "review-due": reviewDue,
   "chat-unread": unreadChatEmails,
   "review-request": reviewRequest,
+  "notify-me": notifyMe,
   "invitation-waiting": invitationWaiting("invitation-waiting", { from: 3, to: 9 }),
   "invitation-last-call": invitationWaiting("invitation-last-call", { from: 10, to: 13 }),
 };

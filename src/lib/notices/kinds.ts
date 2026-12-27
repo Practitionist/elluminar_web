@@ -93,6 +93,11 @@ export const NOTICE_KINDS = {
     app: null,
     email: "choice",
   },
+  "notify-me": {
+    label: "The one message you asked for, when a course or project opens",
+    app: null,
+    email: "choice",
+  },
   case: {
     label: "Your complaints, and what we removed",
     why: "You need to know what we decided and what you can do about it.",
