@@ -161,6 +161,7 @@ describe("a required defense", () => {
         organizationId: ctx.tenant.id,
         purpose: "DEFENSE",
         projectRunId: ctx.projectRun.id,
+        mentorAssignmentId: ctx.assignment.id,
         title: "Defense",
         scheduledStartAt: new Date(Date.now() - 7_200_000),
         scheduledEndAt: new Date(Date.now() - 3_600_000),
