@@ -17,7 +17,11 @@ import { keptSince } from "@/lib/retention";
  */
 
 /** A class or call that is set, moved or cancelled: when it begins, or began before, whichever is first. Near ones don't wait at night. */
-type NoticeAbout = { kind: Exclude<AppKind, "class-change">; startsAt?: undefined } | { kind: "class-change"; startsAt: Date };
+type NoticeAbout =
+  | { kind: Exclude<AppKind, "class-change" | "cohort-change">; startsAt?: undefined }
+  | { kind: "class-change"; startsAt: Date }
+  /** The next moment somebody would come for, or null when there is none. */
+  | { kind: "cohort-change"; startsAt: Date | null };
 
 export type Notice = Pick<
   Prisma.NotificationCreateManyInput,

@@ -10,7 +10,7 @@ vi.hoisted(() => {
 
 import { addToCart } from "@/actions/cart";
 import { confirmCheckout, createCheckout } from "@/actions/checkout";
-import { reviewCourse, submitCourseForReview } from "@/actions/course";
+import { cancelCohort, reviewCourse, submitCourseForReview } from "@/actions/course";
 import { createThread } from "@/actions/discussions";
 import { setKickoffLink } from "@/actions/kickoff";
 import { submitAssignment } from "@/actions/learning";
@@ -26,6 +26,7 @@ import OnboardingPage from "@/app/onboarding/page";
 import { allowBrowser } from "@/lib/browser-messages/devices";
 import { db } from "@/lib/db";
 import { sendEmail } from "@/lib/email";
+import { COHORT_DAILY_LIMIT } from "@/lib/email/outbox";
 import { istDay, istDayStart } from "@/lib/ist";
 import { setQuietHours } from "@/lib/notices/settings";
 import { sweepBrowserMessages, sweepReminders } from "@/lib/reminders";
@@ -418,7 +419,14 @@ describe("a class or call that changes in the next hours", () => {
       },
     });
     actAs(owner);
-    return { student, ref: { tenantSlug: tenant.slug, liveSessionId: id } };
+    const cancelAll = () =>
+      cancelCohort({
+        tenantSlug: tenant.slug,
+        courseId: course.id,
+        cohortId: cohort.id,
+        reason: "The instructor is ill for some weeks.",
+      });
+    return { student, ref: { tenantSlug: tenant.slug, liveSessionId: id }, cancelAll };
   }
   /** Until the work after the answer has marked what it sent. */
   const allSent = () =>
@@ -497,6 +505,67 @@ describe("a class or call that changes in the next hours", () => {
     vi.setSystemTime(morning);
     await sweepReminders();
     expect(mailsTo(student)).toHaveLength(1);
+  });
+
+  /** At eleven in the evening, for a student who wants no messages until eight. */
+  async function lateInTheEvening(classStarts: (night: Date) => Date) {
+    const night = at(1, 23);
+    const c = await classIn(48 * HOUR);
+    await setQuietHours(c.student.id, { from: 1_320, until: 480 });
+    const scheduledStartAt = classStarts(night);
+    await db.liveSession.update({
+      where: { id: c.ref.liveSessionId },
+      data: { scheduledStartAt, scheduledEndAt: new Date(scheduledStartAt.getTime() + HOUR) },
+    });
+    vi.useFakeTimers({ toFake: ["Date"], now: night });
+    const sweepAt = async (hoursLater: number) => {
+      vi.setSystemTime(new Date(night.getTime() + hoursLater * HOUR));
+      await sweepReminders();
+      await sweepBrowserMessages();
+      return [mailsTo(c.student).length, fakePush.sent.length];
+    };
+    return { ...c, sweepAt };
+  }
+
+  it.each([
+    ["at once when the next class is at 08:15", 9.25, [1, 1]],
+    ["in the morning when the next class is in a week", 7 * 24, [0, 0]],
+  ])("and a whole cohort is cancelled: told %s", async (_, hours, tonight) => {
+    const c = await lateInTheEvening((night) => new Date(night.getTime() + hours * HOUR));
+    expect((await c.cancelAll())?.serverError).toBeUndefined();
+    expect(await c.sweepAt(0.1)).toEqual(tonight);
+    expect(await c.sweepAt(9)).toEqual([1, 1]);
+    expect(await c.sweepAt(33)).toEqual([1, 1]);
+    expect(mailsTo(c.student)[0]!.kind).toBe("cohort-change");
+  });
+
+  it("and who found no place in the day's share hears of the cancelled cohort the next day", async () => {
+    const c = await lateInTheEvening((night) => new Date(night.getTime() + 9.25 * HOUR));
+    const now = new Date();
+    await db.outboxEmail.createMany({
+      data: Array.from({ length: COHORT_DAILY_LIMIT }, () => ({
+        kind: "cohort-moved",
+        aboutId: randomUUID(),
+        aboutAt: now,
+        userId: c.student.id,
+        subject: "Earlier today",
+        text: "",
+        dueAt: now,
+        usefulUntil: new Date(now.getTime() + HOUR),
+        nextAttemptAt: now,
+        status: "SENT" as const,
+        attempts: 1,
+        lastAttemptAt: now,
+        sentAt: now,
+      })),
+    });
+    expect((await c.cancelAll())?.serverError).toBeUndefined();
+    // The class would have begun at 08:15, so the first day's email is over by nine.
+    expect((await c.sweepAt(0.1))[0]).toBe(0);
+    expect((await c.sweepAt(10))[0]).toBe(0);
+    // The second day begins at eleven in the evening, and nothing is near any more.
+    expect((await c.sweepAt(24.1))[0]).toBe(0);
+    expect((await c.sweepAt(33.1))[0]).toBe(1);
   });
 
   it("is a kickoff too", async () => {

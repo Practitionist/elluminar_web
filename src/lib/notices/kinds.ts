@@ -107,8 +107,9 @@ export const NOTICE_KINDS = {
     app: "always",
     email: "always",
     browser: "choice",
-    // A new date or a refund can wait for the morning. The notice on this site is there at once.
-    quiet: { leaves: IN_TIME },
+    // As for a class, counted to the next moment somebody would come for (`src/lib/learning/cohort-notices.ts`). With none
+    // near, a new date or a refund can wait for the morning.
+    quiet: { leaves: 4 * 60 },
   },
   "class-reminder": {
     label: "Reminder before a class, kickoff or live defense",

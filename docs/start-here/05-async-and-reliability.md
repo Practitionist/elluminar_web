@@ -214,7 +214,7 @@ India's. No page asks for the zone, so every account made with our form has Indi
 - **Who waits** is said by each kind in `NOTICE_KINDS` (`quiet`), and a kind without it does not compile. `now` never waits:
   codes, a first invitation, complaints and requests, work for staff. The others wait until the quiet hours end, if at least
   so many minutes of their use are left then (`leaves`): half an hour for most, so that two runs of the sweep fit in, an hour
-  for a class or call, four hours for a class that was moved or cancelled, which means one tomorrow before noon is told at
+  for a class or call, four hours for a class or cohort that was moved or cancelled, which means one tomorrow before noon is told at
   once.
 - **Too late in the morning means at once**, never "before the quiet hours". A reminder is only known once it is due, and for
   a class at 08:30 an email at 07:15 is better than one the evening before.
@@ -350,7 +350,8 @@ the instant between the check and the send is still announced.
 
 **A cohort that was moved or cancelled** is told in the app at once and by email with the next sweep
 (`src/lib/learning/cohort-notices.ts`). At most `COHORT_DAILY_LIMIT` of these go out a day, so that classes still get their
-reminders. Whoever finds no place gets theirs on one of the next days, for 14 days: each day is a new key, and nobody whose
+reminders. Neither the email nor the message in the browser waits for the morning when the next moment somebody would come for
+is near: the first class that was called off, or the old or new start. Whoever finds no place gets theirs on one of the next days, for 14 days: each day is a new key, and nobody whose
 email was tried before gets another one. A cancelled cohort's email goes to everybody who was in it at that moment, also when
 the refund has ended their access since.
 
