@@ -62,7 +62,7 @@ export default async function CartPage() {
       <h1 className="font-display text-2xl font-medium tracking-tight sm:text-3xl">
         Cart
       </h1>
-      <div className="mt-8 grid gap-10 md:grid-cols-[1fr_320px]">
+      <div className="mt-8 grid gap-10 *:min-w-0 md:grid-cols-[1fr_320px]">
         <CartLines
           lines={[
             ...pricing.lines.map((l) => ({

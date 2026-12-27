@@ -3,7 +3,8 @@
 // and the certificate of the passed one. All dates count from the moment of seeding, so the kickoff that is
 // about to start is open to join from then for about an hour.
 //
-// Each run is written in one database transaction and found by its student, so a second run of the seed skips it.
+// Each run is written in one database transaction and found by its student, so a second run of the seed skips it and
+// its dates stay as they were. For a class and a kickoff that can be joined now, seed an empty database.
 
 import type { Prisma, PrismaClient } from "../../src/generated/prisma/client";
 import type { SeedCommercials } from "./commercial";
