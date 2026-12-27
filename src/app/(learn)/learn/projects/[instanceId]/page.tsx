@@ -2,6 +2,7 @@ import { Award, ChevronLeft } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
+import { ProjectChatCard } from "@/components/chat/chat-page";
 import { KickoffCall } from "@/components/learning/kickoff-call";
 import { Pill, type PillTone } from "@/components/shared";
 import { requireUser } from "@/lib/auth/session";
@@ -390,6 +391,8 @@ export default async function ProjectWorkspacePage({
             )}
           </div>
         ) : null}
+
+        <ProjectChatCard projectRunId={run.id} userId={session.user.id} />
 
         <div className="border-border bg-card rounded-2xl border p-5 text-sm">
           <p className="font-extrabold">

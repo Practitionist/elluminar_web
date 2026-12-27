@@ -12,7 +12,7 @@ last-reviewed: 2026-12-27
 from the first real customer data; until then the baseline may still be corrected in place
 ([ADR 0014](../decisions/0014-single-file-schema-rewrite.md)).
 
-The schema has 99 models and 99 enums in one file. It is applied to a new, empty Supabase project;
+The schema has 105 models and 101 enums in one file. It is applied to a new, empty Supabase project;
 no data is carried over from the old database, which held seed data only.
 
 ## Conventions
@@ -84,7 +84,7 @@ erDiagram
 | Ledger | LedgerAccount, LedgerTransaction, LedgerEntry, Payout |
 | Enterprise | Program, ProgramItem, ProgramGroup, License, LicenseScopeItem, PoolRedemption, LicenseSeat, ProgramEnrollment, ReportExport |
 | Credentials and portfolio | CertificateTemplate, Credential, PortfolioProfile |
-| Community | DiscussionThread, DiscussionPost |
+| Community | DiscussionThread, DiscussionPost, Chat, ChatMember, ChatMessage, ChatReport, ChatBlock, ChatAccount |
 | Platform | MediaAsset, VideoAsset, WebhookEvent, Notification, OutboxEmail, ContentDecision, ContentChange, Complaint, AuditLog, AuditLogChange, AuditRequestContext, NoticeVersion, ConsentRecord, FeatureFlag, PlatformSettings, MentorFeeRate |
 
 ## Identity, organizations and roles

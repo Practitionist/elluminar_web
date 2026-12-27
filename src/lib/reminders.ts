@@ -3,6 +3,7 @@ import "server-only";
 import { env } from "@/env";
 import { BRAND } from "@/lib/brand";
 import type { OutboxEmail } from "@/generated/prisma/client";
+import { CHAT_EMAIL_KIND, unreadChatEmails } from "@/lib/chat/notices";
 import { db } from "@/lib/db";
 import { queueEmails, sendDueEmails, type NewReminder } from "@/lib/email/outbox";
 import { formatIstDate, formatIstDateTime, istDay, istDayStart } from "@/lib/ist";
@@ -244,6 +245,7 @@ const REMINDERS = new Map<string, FindReminders>([
   ["project-due", projectDue("tomorrow")],
   ["project-past-due", projectDue("past")],
   ["review-due", reviewDue],
+  [CHAT_EMAIL_KIND, unreadChatEmails],
   ["invitation-waiting", invitationWaiting("invitation-waiting", { from: 3, to: 9 })],
   ["invitation-last-call", invitationWaiting("invitation-last-call", { from: 10, to: 13 })],
 ]);

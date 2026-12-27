@@ -15,6 +15,7 @@ import {
 import { reverseContractPayment } from "@/lib/commerce/contract-reversal";
 import type { InvoiceBlock } from "@/lib/commerce/gst";
 import { chargeLine, issueInvoice } from "@/lib/commerce/invoices";
+import { chatsChanged } from "@/lib/chat/sync";
 import { db } from "@/lib/db";
 import { postLedgerTransaction } from "@/lib/commerce/ledger";
 import { ledgerKeys, platformChargeRecipe } from "@/lib/commerce/ledger-recipes";
@@ -210,6 +211,7 @@ export const cancelLicense = orgAdminClient
       });
       await endLicensedAccess(tx, { licenseId: parsedInput.licenseId }, "LICENSE_ENDED");
     }, LICENSE_TX_OPTIONS);
+    chatsChanged({ all: true });
     revalidatePath(`/org/${ctx.tenant.slug}/licenses`);
     revalidatePath("/admin/licenses", "layout");
     return { ok: true };

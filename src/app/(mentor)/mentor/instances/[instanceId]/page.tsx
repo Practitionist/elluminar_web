@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
+import { ProjectChatCard } from "@/components/chat/chat-page";
 import {
   KickoffActions,
   KickoffLinkDialog,
@@ -211,6 +212,8 @@ export default async function MentorRunPage({
           </CardContent>
         </Card>
       ) : null}
+
+      <ProjectChatCard projectRunId={run.id} userId={session.user.id} />
 
       {pendingReviews.map((review) => {
         const submission = review.stepSubmissionId

@@ -5,6 +5,7 @@ import { canGrade, type RightOn, roleMay } from "@/lib/auth/permissions";
 import { isPlatformAdmin as isAdminRole } from "@/lib/auth/roles";
 import { requireStudioTenant } from "@/lib/auth/session";
 import { canSell, sellingStatus } from "@/lib/auth/tenant-access";
+import { chatProvider } from "@/lib/chat/current";
 import { db } from "@/lib/db";
 import { getAccessibleSurfaces, toShellUser } from "@/lib/nav/surfaces";
 
@@ -18,6 +19,7 @@ export default async function StudioTenantLayout({
   const { tenantSlug } = await params;
   const { session, tenant, membership } = await requireStudioTenant(tenantSlug);
   const surfaces = await getAccessibleSurfaces(session);
+  const messages = (await chatProvider()) !== null;
   const base = `/studio/${tenantSlug}`;
 
   // Each entry names the right its page asks for, so nobody is offered a page that sends them back.
@@ -49,6 +51,9 @@ export default async function StudioTenantLayout({
           badge: pendingSubmissions > 0 ? pendingSubmissions : undefined,
         }),
         ...forRight("students.teach", { href: `${base}/cohorts`, label: "Cohorts", icon: "cohorts" }),
+        ...(messages
+          ? forRight("students.teach", { href: `${base}/messages`, label: "Messages", icon: "messages" })
+          : []),
         ...forRight("coupons.view", { href: `${base}/coupons`, label: "Coupons", icon: "coupons" }),
         ...forRight("earnings.view", { href: `${base}/earnings`, label: "Earnings", icon: "earnings" }),
         ...forRight("team.view", { href: `${base}/members`, label: "Team", icon: "members" }),

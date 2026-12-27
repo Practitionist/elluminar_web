@@ -24,17 +24,27 @@ export const DIRECT_MAIL_RESERVE = 40;
 /** Reminders of an invitation not accepted yet. One large roster must not use up the due dates' share. */
 export const INVITATION_KINDS = ["invitation-waiting", "invitation-last-call"];
 export const INVITATION_DAILY_LIMIT = 15;
+/** Unread messages. The app shows them anyway, so a busy chat must not use up the due dates' share. */
+const CHAT_KINDS = ["chat-unread"];
+export const CHAT_DAILY_LIMIT = 15;
 /**
  * Email that can wait for tomorrow's share, by its key in REMINDERS. It gets a part of the outbox's share, so that a
  * busy day of due dates leaves room for a class in the evening.
  */
-export const PATIENT_KINDS = ["project-due", "project-past-due", "review-due", ...INVITATION_KINDS];
+export const PATIENT_KINDS = [
+  "project-due",
+  "project-past-due",
+  "review-due",
+  ...INVITATION_KINDS,
+  ...CHAT_KINDS,
+];
 export const PATIENT_DAILY_LIMIT = 30;
 
 /** A kind may be in several shares; each must have room. */
 const SHARES = [
   { kinds: PATIENT_KINDS, limit: PATIENT_DAILY_LIMIT },
   { kinds: INVITATION_KINDS, limit: INVITATION_DAILY_LIMIT },
+  { kinds: CHAT_KINDS, limit: CHAT_DAILY_LIMIT },
 ];
 
 const MINUTE = 60_000;

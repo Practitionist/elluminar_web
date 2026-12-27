@@ -8,6 +8,7 @@ import {
   INVITATIONS_PER_DAY,
 } from "@/lib/auth/organizations";
 import { writeAudit } from "@/lib/audit";
+import { chatsChanged } from "@/lib/chat/sync";
 import { db } from "@/lib/db";
 import { queueInvitationEmails } from "@/lib/enterprise/invitation-mail";
 import { addressesNotToInvite, closeInvitationsOfSeat } from "@/lib/enterprise/person-invitations";
@@ -174,6 +175,7 @@ export const revokeSeat = orgAdminClient
       .catch((err: unknown) => {
         throw toActionError(err);
       });
+    chatsChanged({ all: true });
     revalidatePath(`/org/${ctx.tenant.slug}/roster`);
     return { ok: true };
   });
@@ -225,6 +227,7 @@ export const transferSeat = orgAdminClient
       .catch((err: unknown) => {
         throw toActionError(err);
       });
+    chatsChanged({ all: true });
 
     await inviteToOrganization(ctx.tenant, ctx.session.user, [parsedInput.newEmail]);
     await activateMembers(seat.licenseId);

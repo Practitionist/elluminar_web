@@ -3,6 +3,7 @@ import "server-only";
 import * as Sentry from "@sentry/nextjs";
 
 import { purgeAuditRequestContext } from "@/lib/audit";
+import { maintainChats } from "@/lib/chat/sync";
 import { remindAboutDisputes } from "@/lib/commerce/disputes";
 import { grantPeriodCredits } from "@/lib/commerce/subscriptions";
 import { remindAboutGstLimit } from "@/lib/commerce/turnover";
@@ -87,6 +88,11 @@ const STEPS: Record<string, Step> = {
   /** Closed complaints past their time, which hold personal data. */
   async closedComplaints(now) {
     return { complaintsPurged: await purgeComplaints(now) };
+  },
+
+  /** Chats past their time, people who were erased, and the chat service's limit of people per month. */
+  async chats(now) {
+    return maintainChats(now);
   },
 
   /** Webhooks the sweeper could not recover: surfaced, not retried. */
