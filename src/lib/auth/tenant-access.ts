@@ -17,12 +17,12 @@ import type { OrgStatus, OrgType } from "@/generated/prisma/enums";
  */
 
 /** Tenant types that may open the creator studio (`/studio/**`). */
-export const STUDIO_TENANT_TYPES = ["CREATOR"] as const satisfies readonly OrgType[];
+export const STUDIO_TENANT_TYPES = ["STUDIO"] as const satisfies readonly OrgType[];
 
 /** Tenant types that may open the org portal (`/org/**`). */
 export const ORG_TENANT_TYPES = [
-  "ENTERPRISE",
-  "UNIVERSITY",
+  "COMPANY",
+  "COLLEGE",
 ] as const satisfies readonly OrgType[];
 
 export function canAccessTenantType(input: {
@@ -69,10 +69,10 @@ export function tenantStatusDenial(input: {
  */
 export function tenantHomePath(tenantSlug: string, tenantType: OrgType): string {
   switch (tenantType) {
-    case "CREATOR":
+    case "STUDIO":
       return `/studio/${tenantSlug}`;
-    case "ENTERPRISE":
-    case "UNIVERSITY":
+    case "COMPANY":
+    case "COLLEGE":
       return `/org/${tenantSlug}`;
   }
 }

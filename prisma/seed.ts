@@ -243,7 +243,7 @@ async function seedPlatformOrg() {
   await ensureOrg(db, {
     slug: "platform",
     displayName: "elluminar",
-    type: "CREATOR",
+    type: "STUDIO",
     status: "APPROVED",
     isPlatform: true,
   });
@@ -262,7 +262,7 @@ async function seedDemoContent() {
   const org = await ensureOrg(db, {
     slug: "demo-academy",
     displayName: "Demo Academy",
-    type: "CREATOR",
+    type: "STUDIO",
     status: "APPROVED",
     about: "Hands-on engineering courses by industry practitioners.",
   });
@@ -683,19 +683,19 @@ async function seedEnterpriseDemo() {
   const acme = await ensureOrg(db, {
     slug: "acme",
     displayName: "Acme Corp",
-    type: "ENTERPRISE",
+    type: "COMPANY",
     status: "APPROVED",
   });
   const nalanda = await ensureOrg(db, {
     slug: "nalanda",
     displayName: "Nalanda University",
-    type: "UNIVERSITY",
+    type: "COLLEGE",
     status: "APPROVED",
   });
   await ensureOrg(db, {
     slug: "vertex-labs",
     displayName: "Vertex Labs",
-    type: "ENTERPRISE",
+    type: "COMPANY",
     status: "APPLIED",
   });
 

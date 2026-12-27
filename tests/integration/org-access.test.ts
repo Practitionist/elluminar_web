@@ -41,7 +41,7 @@ const DAY = 86_400_000;
 const PILOT = "Agreed pilot, invoice to follow.";
 
 async function enterprise(status: "APPROVED" | "APPLIED" = "APPROVED") {
-  const { tenant, owner } = await createTenant({ type: "ENTERPRISE", status });
+  const { tenant, owner } = await createTenant({ type: "COMPANY", status });
   const staff = await createUser({ role: "admin" });
   return { tenant, owner, staff, slug: tenant.slug };
 }
@@ -283,7 +283,7 @@ describe("the permanent audit log", () => {
     const created = await adminCreateEnterpriseTenant({
       name: "Acme Learning",
       slug: "acme-learning",
-      type: "ENTERPRISE",
+      type: "COMPANY",
       primaryAdminEmail: "first.admin@example.test",
     });
     expect(created?.serverError).toBeUndefined();

@@ -33,10 +33,10 @@ export const getAccessibleSurfaces = cache(
         memberships: { where: { userId, status: "ACTIVE" }, select: { role: true } },
       },
     });
-    const hasCreator = tenants.some((t) => t.type === "CREATOR");
+    const hasCreator = tenants.some((t) => t.type === "STUDIO");
     let orgTenant: { slug: string } | undefined = tenants.find(
       (t) =>
-        (t.type === "ENTERPRISE" || t.type === "UNIVERSITY") &&
+        (t.type === "COMPANY" || t.type === "COLLEGE") &&
         // Learners hold a plain membership; the portal is for the people who run it.
         hasOrgRole(t.memberships[0]?.role, ["OWNER", "ADMIN"]),
     );
@@ -50,7 +50,7 @@ export const getAccessibleSurfaces = cache(
       surfaces.push({ href: "/studio", label: "Studio", icon: "studio" });
     } else if (isAdmin) {
       const t = await db.organization.findFirst({
-        where: { type: "CREATOR", status: "APPROVED" },
+        where: { type: "STUDIO", status: "APPROVED" },
         select: { slug: true },
       });
       surfaces.push({
@@ -66,7 +66,7 @@ export const getAccessibleSurfaces = cache(
       orgTenant =
         (await db.organization.findFirst({
           where: {
-            type: { in: ["ENTERPRISE", "UNIVERSITY"] },
+            type: { in: ["COMPANY", "COLLEGE"] },
             status: "APPROVED",
           },
           select: { slug: true, type: true },

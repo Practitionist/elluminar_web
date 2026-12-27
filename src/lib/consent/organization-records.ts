@@ -5,7 +5,7 @@ import { publishedNotice, recordConsent } from "@/lib/consent";
 import { ORGANIZATION_NOTICE_BODY, ORGANIZATION_NOTICE_KEY } from "@/lib/consent/organization-notice";
 import { db } from "@/lib/db";
 
-const REPORTING_TYPES = ["ENTERPRISE" as const, "UNIVERSITY" as const];
+const REPORTING_TYPES = ["COMPANY" as const, "COLLEGE" as const];
 
 /**
  * The colleges and companies a person is or was in, newest first, each with when they last read the

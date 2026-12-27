@@ -25,7 +25,7 @@ const inDays = (days: number) => new Date(Date.now() + days * DAY);
 
 /** A college with a programme of one course and one mentored project, and a group for it. */
 async function college() {
-  const { tenant, owner } = await createTenant({ type: "UNIVERSITY" });
+  const { tenant, owner } = await createTenant({ type: "COLLEGE" });
   const staff = await createUser({ role: "admin" });
   const studio = await createTenant();
   const { course } = await createCourse(studio.tenant.id);

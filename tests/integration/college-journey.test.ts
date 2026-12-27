@@ -127,7 +127,7 @@ it("a college, from the contract to the end of its licence", { timeout: JOURNEY_
     adminCreateEnterpriseTenant({
       name: "Riverside College",
       slug: SLUG,
-      type: "UNIVERSITY",
+      type: "COLLEGE",
       primaryAdminEmail: `principal${AT}`,
     }),
   );

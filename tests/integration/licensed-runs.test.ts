@@ -29,7 +29,7 @@ async function seatedLearner() {
     organizationId: seller.id,
     learnerId: (await createUser()).id,
   });
-  const { tenant, owner } = await createTenant({ type: "ENTERPRISE" });
+  const { tenant, owner } = await createTenant({ type: "COMPANY" });
   const program = await db.program.create({
     data: {
       organizationId: tenant.id,

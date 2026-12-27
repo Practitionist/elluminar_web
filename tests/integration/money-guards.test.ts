@@ -438,7 +438,7 @@ describe("tax invoices", () => {
 
 describe("contract money", () => {
   async function draft(kind: "CATALOG" | "CREDIT_POOL" = "CATALOG") {
-    const { tenant } = await createTenant({ type: "ENTERPRISE" });
+    const { tenant } = await createTenant({ type: "COMPANY" });
     await db.organization.update({ where: { id: tenant.id }, data: { stateCode: "27" } });
     const license = await db.orgLicense.create({
       data: {

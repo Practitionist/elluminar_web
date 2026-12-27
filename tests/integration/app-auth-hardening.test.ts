@@ -289,7 +289,7 @@ describe("invitations", () => {
   });
 
   async function invite(
-    type: "CREATOR" | "ENTERPRISE",
+    type: "STUDIO" | "COMPANY",
     status: "APPROVED" | "SUSPENDED" = "APPROVED",
     role?: "ADMIN",
   ) {
@@ -298,7 +298,7 @@ describe("invitations", () => {
     const created = await createOrgInvitation({
       organizationId: tenant.id,
       email: invitee.email,
-      role: role ?? (type === "CREATOR" ? "INSTRUCTOR" : "MEMBER"),
+      role: role ?? (type === "STUDIO" ? "INSTRUCTOR" : "MEMBER"),
       inviterId: owner.id,
     });
     if (!created.ok) throw new Error(created.reason);
@@ -307,18 +307,18 @@ describe("invitations", () => {
   }
 
   it("routes creator teams to the studio and enterprise members to /learn/org", async () => {
-    const creator = await invite("CREATOR");
+    const creator = await invite("STUDIO");
     const toStudio = await acceptInvitation({ token: creator.token });
     expect(toStudio?.data).toEqual({ ok: true, destination: "/studio" });
 
-    const enterprise = await invite("ENTERPRISE");
+    const enterprise = await invite("COMPANY");
     const toOrg = await acceptInvitation({
       token: enterprise.token,
       notice: ORGANIZATION_NOTICE_KEY,
     });
     expect(toOrg?.data).toEqual({ ok: true, destination: "/learn/org" });
 
-    const admin = await invite("ENTERPRISE", "APPROVED", "ADMIN");
+    const admin = await invite("COMPANY", "APPROVED", "ADMIN");
     const toPortal = await acceptInvitation({
       token: admin.token,
       notice: ORGANIZATION_NOTICE_KEY,
@@ -327,7 +327,7 @@ describe("invitations", () => {
   });
 
   it("refuses a suspended organization and leaves the invitation pending", async () => {
-    const { tenant, invitee, token } = await invite("CREATOR", "SUSPENDED");
+    const { tenant, invitee, token } = await invite("STUDIO", "SUSPENDED");
     const res = await acceptInvitation({ token });
     expect(res?.serverError).toBe("This organisation isn't accepting new members right now.");
     expect(
@@ -339,7 +339,7 @@ describe("invitations", () => {
   });
 
   it("requires a verified email", async () => {
-    const { tenant, invitee, token } = await invite("CREATOR");
+    const { tenant, invitee, token } = await invite("STUDIO");
     await db.user.update({ where: { id: invitee.id }, data: { emailVerified: false } });
     const res = await acceptInvitation({ token });
     expect(res?.serverError).toBe("Verify your email address before accepting this invitation.");

@@ -257,12 +257,12 @@ model TwoFactor {
 }
 
 //////////////////////////////////////////////////////////////// ORGANIZATIONS ////////////////////////////////////////////////////////////////
-// One Organization per creator studio, enterprise or university. Membership is the only record of who
+// One Organization per studio, company or college. Membership is the only record of who
 // belongs to an organization and with what role; there is no vendor organization table.
 
 model Organization {
   id             String    @id @default(uuid(7)) @db.Uuid
-  type           OrgType   @default(CREATOR)
+  type           OrgType   @default(STUDIO)
   status         OrgStatus @default(APPLIED)
   /// Storefront path /c/[slug].
   slug           String    @unique
@@ -332,9 +332,9 @@ model Organization {
 }
 
 enum OrgType {
-  CREATOR
-  ENTERPRISE
-  UNIVERSITY
+  STUDIO
+  COMPANY
+  COLLEGE
 }
 
 enum OrgStatus {

@@ -40,7 +40,7 @@ beforeEach(() => {
 });
 
 async function college(seats = 5) {
-  const { tenant, owner } = await createTenant({ type: "UNIVERSITY" });
+  const { tenant, owner } = await createTenant({ type: "COLLEGE" });
   const licence = await db.orgLicense.create({
     data: {
       organizationId: tenant.id,

@@ -706,7 +706,7 @@ describe("a dispute of another kind of payment", () => {
 
   it("for a licence leaves the licence and the books to staff", async () => {
     // No code takes a licence payment through Razorpay today; the row is made by hand.
-    const { tenant } = await createTenant({ type: "ENTERPRISE" });
+    const { tenant } = await createTenant({ type: "COMPANY" });
     const license = await db.orgLicense.create({
       data: {
         organizationId: tenant.id,

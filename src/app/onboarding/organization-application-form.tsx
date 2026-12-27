@@ -18,17 +18,17 @@ const slugify = (v: string) =>
 
 const TYPES = [
   {
-    value: "CREATOR",
+    value: "STUDIO",
     title: "Studio",
     blurb: "Teach courses and write mentor-reviewed projects.",
   },
   {
-    value: "ENTERPRISE",
+    value: "COMPANY",
     title: "Company",
     blurb: "Upskill your team with seat licenses, credit pools, and reporting.",
   },
   {
-    value: "UNIVERSITY",
+    value: "COLLEGE",
     title: "College",
     blurb: "Run co-branded certificate programs with cohorts and rosters.",
   },
@@ -36,7 +36,7 @@ const TYPES = [
 
 export function OrganizationApplicationForm() {
   const router = useRouter();
-  const [type, setType] = useState<(typeof TYPES)[number]["value"]>("CREATOR");
+  const [type, setType] = useState<(typeof TYPES)[number]["value"]>("STUDIO");
   const [slug, setSlug] = useState("");
   const [slugTouched, setSlugTouched] = useState(false);
 
@@ -44,7 +44,7 @@ export function OrganizationApplicationForm() {
     onSuccess({ data }) {
       toast.success("Application submitted — it's now under review.");
       router.push(
-        data?.type === "CREATOR" ? `/studio/${data?.tenantSlug}` : `/org/${data?.tenantSlug}`,
+        data?.type === "STUDIO" ? `/studio/${data?.tenantSlug}` : `/org/${data?.tenantSlug}`,
       );
     },
     onError: ({ error }) =>
@@ -102,7 +102,7 @@ export function OrganizationApplicationForm() {
           </div>
           <div className="space-y-2">
             <Label htmlFor="name">
-              {type === "CREATOR" ? "Studio name" : "Organisation name"}
+              {type === "STUDIO" ? "Studio name" : "Organisation name"}
             </Label>
             <Input
               id="name"
@@ -133,9 +133,9 @@ export function OrganizationApplicationForm() {
           </div>
           <div className="space-y-2">
             <Label htmlFor="about">
-              {type === "CREATOR"
+              {type === "STUDIO"
                 ? "What do you teach?"
-                : type === "ENTERPRISE"
+                : type === "COMPANY"
                   ? "What does your team need?"
                   : "Which programs are you exploring?"}
             </Label>
@@ -149,7 +149,7 @@ export function OrganizationApplicationForm() {
             {isPending ? "Submitting…" : "Submit application"}
           </Button>
           <p className="text-xs text-muted-foreground">
-            {type === "CREATOR"
+            {type === "STUDIO"
               ? "You can create content immediately; publishing unlocks on approval."
               : "Company and college deals are usually sales-assisted — applying here fast-tracks the conversation."}
           </p>

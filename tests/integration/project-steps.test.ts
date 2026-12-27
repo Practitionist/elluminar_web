@@ -538,7 +538,7 @@ describe("editing a project", () => {
 
   it("a programme gives it only while it is approved, and staff see which licences cost more", async () => {
     const ctx = await owned();
-    const { tenant, owner } = await createTenant({ type: "ENTERPRISE" });
+    const { tenant, owner } = await createTenant({ type: "COMPANY" });
     const organizationId = tenant.id;
     const program = await db.program.create({
       data: { organizationId, title: "Programme", slug: "programme" },

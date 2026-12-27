@@ -37,7 +37,7 @@ import {
 
 const ORG_LIMIT_MESSAGE = "You already own the maximum number of organisations.";
 
-/** Creator application: an APPLIED CREATOR organization owned by the caller. */
+/** Creator application: an APPLIED STUDIO organization owned by the caller. */
 export const applyAsCreator = authActionClient
   .use(rateLimit("tenant-application"))
   .inputSchema(createCreatorApplicationSchema)
@@ -47,7 +47,7 @@ export const applyAsCreator = authActionClient
       ownerIsPlatformAdmin: isPlatformAdmin(ctx.session.user.role),
       slug: parsedInput.slug,
       displayName: parsedInput.name,
-      type: "CREATOR",
+      type: "STUDIO",
       status: "APPLIED",
       about: parsedInput.about,
       supportEmail: parsedInput.supportEmail,
@@ -169,7 +169,7 @@ export const acceptInvitation = authActionClient
     // Creator teams author in the studio. In enterprise and university orgs, owners and
     // admins run the org portal; everyone else is a learner.
     const destination =
-      result.organizationType === "CREATOR"
+      result.organizationType === "STUDIO"
         ? "/studio"
         : result.role === "OWNER" || result.role === "ADMIN"
           ? `/org/${result.organizationSlug}`

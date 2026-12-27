@@ -130,7 +130,7 @@ describe("an invitation waiting for the old address", () => {
   const waiting = async () => {
     const owner = await join("owner@example.test");
     const { id: organizationId } = await db.organization.create({
-      data: { slug: "college", displayName: "College", type: "UNIVERSITY", status: "APPROVED" },
+      data: { slug: "college", displayName: "College", type: "COLLEGE", status: "APPROVED" },
     });
     return db.invitation.create({
       data: {

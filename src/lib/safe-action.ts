@@ -160,7 +160,7 @@ export function tenantActionClient(
   });
 }
 
-/** Creator-studio actions — CREATOR tenants only. */
+/** Creator-studio actions — STUDIO tenants only. */
 export function studioActionClient(
   allowedRoles: readonly OrgRole[] = CONTENT_TEAM_ROLES,
   opts: TenantActionOptions = {},
@@ -169,7 +169,7 @@ export function studioActionClient(
 }
 
 /**
- * Org-portal actions — ENTERPRISE/UNIVERSITY tenants only.
+ * Org-portal actions — COMPANY/COLLEGE tenants only.
  *
  * `allowedRoles` is required rather than defaulted: org-portal work is licenses
  * and rosters, so the content-team default that suits the studio would quietly

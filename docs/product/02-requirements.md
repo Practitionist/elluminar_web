@@ -20,10 +20,10 @@ test. Horizon 1 rows are commitments; later rows are hypotheses (see
 | Actor | Identified by | Surface |
 |---|---|---|
 | Learner | Signed-in user | `/learn`, catalogue, cart, public portfolio `/p/[slug]` |
-| Studio owner or admin | Member `owner`/`admin` of a CREATOR tenant | `/studio/[tenantSlug]`, storefront `/c/[tenantSlug]` |
-| Studio instructor | Member `instructor` of a CREATOR tenant | Studio authoring and grading; no billing or payouts |
+| Studio owner or admin | Member `owner`/`admin` of a STUDIO tenant | `/studio/[tenantSlug]`, storefront `/c/[tenantSlug]` |
+| Studio instructor | Member `instructor` of a STUDIO tenant | Studio authoring and grading; no billing or payouts |
 | Mentor | User with an ACTIVE `MentorProfile` and an assignment | `/mentor` |
-| Organisation admin | Member `owner`/`admin` of an ENTERPRISE or UNIVERSITY tenant | `/org/[tenantSlug]` |
+| Organisation admin | Member `owner`/`admin` of a COMPANY or COLLEGE tenant | `/org/[tenantSlug]` |
 | Organisation learner | Member `member` of such a tenant | `/learn/org` |
 | Platform admin | `User.role = admin` | `/admin` |
 
@@ -38,9 +38,9 @@ The word people read, and the name the code keeps. Roles are defined in
 | Instructor | `OrgRole.INSTRUCTOR` |
 | Author | No field of its own yet; written in the studio |
 | Mentor | `MentorProfile` |
-| Studio | An `Organization` of type `CREATOR`; "creator" in file, route and field names |
-| College | `OrgType.UNIVERSITY` |
-| Company | `OrgType.ENTERPRISE` |
+| Studio | An `Organization` of type `STUDIO`; "creator" in file, route and field names |
+| College | `OrgType.COLLEGE` |
+| Company | `OrgType.COMPANY` |
 | Organisation | `Organization`, "tenant" |
 | Practice (plan) | Plan code `MENTOR` |
 

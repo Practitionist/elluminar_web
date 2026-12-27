@@ -6,7 +6,7 @@ import { slugSchema } from "@/lib/validation/tenant";
 
 // ── Tenant creation ──────────────────────────────────────────────────
 
-export const enterpriseTenantTypeSchema = z.enum(["ENTERPRISE", "UNIVERSITY"]);
+export const enterpriseTenantTypeSchema = z.enum(["COMPANY", "COLLEGE"]);
 
 export const adminCreateEnterpriseTenantSchema = z.object({
   name: organizationNameSchema,
@@ -19,7 +19,7 @@ export const adminCreateEnterpriseTenantSchema = z.object({
 export const applyAsOrganizationSchema = z.object({
   name: organizationNameSchema,
   slug: slugSchema,
-  type: z.enum(["CREATOR", "ENTERPRISE", "UNIVERSITY"]),
+  type: z.enum(["STUDIO", "COMPANY", "COLLEGE"]),
   about: z.string().max(2000).optional(),
   supportEmail: z.email().optional().or(z.literal("")),
 });

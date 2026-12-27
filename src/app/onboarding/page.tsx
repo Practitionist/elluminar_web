@@ -19,7 +19,7 @@ export default async function OnboardingPage() {
   });
   const tenant = membership?.organization;
   if (tenant) {
-    redirect(tenant.type === "CREATOR" ? `/studio/${tenant.slug}` : `/org/${tenant.slug}`);
+    redirect(tenant.type === "STUDIO" ? `/studio/${tenant.slug}` : `/org/${tenant.slug}`);
   }
 
   return (

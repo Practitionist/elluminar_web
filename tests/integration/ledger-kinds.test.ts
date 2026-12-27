@@ -91,7 +91,7 @@ async function everyKindOfSale() {
   const decided = await decideRefund({ refundId: refund.id, decision: "APPROVED" });
   expect(decided?.serverError).toBeUndefined();
 
-  const { tenant: college } = await createTenant({ type: "UNIVERSITY" });
+  const { tenant: college } = await createTenant({ type: "COLLEGE" });
   await db.organization.update({ where: { id: college.id }, data: { stateCode: "27" } });
   const pool = await db.orgLicense.create({
     data: {
@@ -313,7 +313,7 @@ describe("a contract payment and a redemption are not a plain sale", () => {
     const { tenant: platform } = await createTenant();
     await db.organization.update({ where: { id: platform.id }, data: { isPlatform: true } });
     const { course } = await createCourse(platform.id, { priceMinor: PRICE });
-    const { tenant: college } = await createTenant({ type: "UNIVERSITY" });
+    const { tenant: college } = await createTenant({ type: "COLLEGE" });
     const student = await createUser();
     await db.membership.create({
       data: { organizationId: college.id, userId: student.id, role: "MEMBER" },

@@ -44,7 +44,7 @@ const inDays = (days: number) => new Date(Date.now() + days * DAY);
 const REASON = "They pay in April; the term starts now.";
 
 async function contract(data: Record<string, unknown> = {}) {
-  const { tenant, owner } = await createTenant({ type: "UNIVERSITY" });
+  const { tenant, owner } = await createTenant({ type: "COLLEGE" });
   const staff = await createUser({ role: "admin" });
   const license = await db.orgLicense.create({
     data: {
@@ -178,7 +178,7 @@ describe("a proforma", () => {
     expect(await reads(admin)).toBe(true);
     expect(await reads(staff, true)).toBe(true);
     expect(await reads(member)).toBe(false);
-    expect(await reads((await createTenant({ type: "UNIVERSITY" })).owner)).toBe(false);
+    expect(await reads((await createTenant({ type: "COLLEGE" })).owner)).toBe(false);
   });
 
   it("is issued, withdrawn and emailed by staff only", async () => {

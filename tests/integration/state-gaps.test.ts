@@ -260,7 +260,7 @@ describe("milestone reviews", () => {
 
 describe("licences and seats", () => {
   async function enterprise() {
-    const { tenant, owner } = await createTenant({ type: "ENTERPRISE" });
+    const { tenant, owner } = await createTenant({ type: "COMPANY" });
     const admin = await createUser({ role: "admin" });
     return { tenant, owner, admin };
   }

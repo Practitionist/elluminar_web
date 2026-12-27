@@ -442,7 +442,7 @@ describe("invoices", () => {
   });
 
   it("can precede the payment, which is then attached instead of invoiced again", async () => {
-    const { tenant } = await createTenant({ type: "ENTERPRISE" });
+    const { tenant } = await createTenant({ type: "COMPANY" });
     const license = await db.orgLicense.create({
       data: {
         organizationId: tenant.id,

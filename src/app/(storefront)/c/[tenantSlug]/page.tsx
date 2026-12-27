@@ -66,7 +66,7 @@ export default async function StorefrontPage({
   if (!tenant) notFound();
 
   const about = tenant.about;
-  const isOrg = tenant.type === "ENTERPRISE" || tenant.type === "UNIVERSITY";
+  const isOrg = tenant.type === "COMPANY" || tenant.type === "COLLEGE";
   const programs = isOrg
     ? await db.program.findMany({
         where: { organizationId: tenant.id, status: "ACTIVE" },
@@ -89,7 +89,7 @@ export default async function StorefrontPage({
               {tenant.displayName}
             </h1>
             {isOrg && (
-              <Pill tone="neutral">{tenant.type === "UNIVERSITY" ? "College" : "Company"}</Pill>
+              <Pill tone="neutral">{tenant.type === "COLLEGE" ? "College" : "Company"}</Pill>
             )}
           </div>
           {about && <p className="text-muted-foreground mt-3 max-w-2xl">{about}</p>}

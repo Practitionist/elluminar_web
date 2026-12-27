@@ -63,7 +63,7 @@ async function refundItem(orderId: string) {
 }
 
 async function enterprise() {
-  const { tenant, owner } = await createTenant({ type: "ENTERPRISE" });
+  const { tenant, owner } = await createTenant({ type: "COMPANY" });
   return { tenant, owner };
 }
 

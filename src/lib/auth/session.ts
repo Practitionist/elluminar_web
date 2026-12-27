@@ -135,7 +135,7 @@ export type TenantDenial =
  * error (`tenantActionClient`). One decision, so the two cannot drift.
  *
  * `allowedTypes` is what keeps surfaces apart: membership and org role are
- * identical across tenant types, so without it a UNIVERSITY owner can open the
+ * identical across tenant types, so without it a COLLEGE owner can open the
  * creator studio and author marketplace courses.
  */
 export async function resolveTenantAccess(
@@ -218,12 +218,12 @@ export async function requireTenantMember(
   }
 }
 
-/** Creator-studio gate (`/studio/**`) — CREATOR tenants only. */
+/** Creator-studio gate (`/studio/**`) — STUDIO tenants only. */
 export function requireStudioTenant(tenantSlug: string, allowedRoles?: readonly OrgRole[]) {
   return requireTenantMember(tenantSlug, allowedRoles, STUDIO_TENANT_TYPES);
 }
 
-/** Org-portal gate (`/org/**`) — ENTERPRISE/UNIVERSITY tenants only. */
+/** Org-portal gate (`/org/**`) — COMPANY/COLLEGE tenants only. */
 export function requireOrgTenant(tenantSlug: string, allowedRoles?: readonly OrgRole[]) {
   return requireTenantMember(tenantSlug, allowedRoles, ORG_TENANT_TYPES);
 }

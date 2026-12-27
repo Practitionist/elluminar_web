@@ -16,9 +16,9 @@ both amended by ADR 0015.
 ## Model
 
 - A **tenant** is one `Organization` row (`prisma/schema.prisma`). There is no second table
-  behind it and no vendor organisation table. Its `type` (`OrgType`: CREATOR, ENTERPRISE,
-  UNIVERSITY) decides its surface: CREATOR uses `/studio/[tenantSlug]` and the public storefront
-  `/c/[tenantSlug]`; ENTERPRISE and UNIVERSITY use `/org/[tenantSlug]`. Its `status`
+  behind it and no vendor organisation table. Its `type` (`OrgType`: STUDIO, COMPANY,
+  COLLEGE) decides its surface: STUDIO uses `/studio/[tenantSlug]` and the public storefront
+  `/c/[tenantSlug]`; COMPANY and COLLEGE use `/org/[tenantSlug]`. Its `status`
   (`OrgStatus`) is APPLIED, IN_REVIEW, APPROVED, SUSPENDED or CLOSED. The same row carries the
   branding, the GSTIN, a per-organisation `commissionBps` override and the approval record. The
   platform itself is not an organisation: it is the `PLATFORM` owner in the ledger
@@ -85,8 +85,8 @@ checks in this order, and the order matters:
 
 Pages turn a denial into a redirect to the tenant's own home (`tenantHomePath`); actions throw
 an `ActionError` with a message from `TENANT_DENIAL_MESSAGE` in `src/lib/safe-action.ts`.
-`studioActionClient` allows CREATOR tenants only and defaults to the content team.
-`orgActionClient` allows ENTERPRISE and UNIVERSITY only and has no default role list: every
+`studioActionClient` allows STUDIO tenants only and defaults to the content team.
+`orgActionClient` allows COMPANY and COLLEGE only and has no default role list: every
 caller states its roles, so INSTRUCTOR is never granted licence and roster work by accident.
 Platform admins pass every membership, surface and status check.
 
@@ -123,7 +123,7 @@ transaction, so an organisation never exists without an owner. Non-staff users m
 - `applyAsCreator` in `src/actions/tenant.ts` and `applyAsOrganization` in
   `src/actions/enterprise-tenant.ts`: self-service, rate-limited, status APPLIED.
 - `adminCreateEnterpriseTenant` in `src/actions/enterprise-tenant.ts`: the sales-led path. A
-  platform admin creates an APPROVED ENTERPRISE or UNIVERSITY organisation (recording
+  platform admin creates an APPROVED COMPANY or COLLEGE organisation (recording
   `approvedById` and `approvedAt`) and invites the customer's first admin as OWNER.
 
 `reviewTenant` in `src/actions/tenant.ts` is the approval step: platform admins only, and a
@@ -327,7 +327,7 @@ Kept so that anyone who finds a remnant of the old behaviour recognises it.
 
 1. Course-authoring actions checked the course and then updated or deleted a section, lesson,
    cohort, quiz, question or assignment by a bare caller-supplied id. Because any signed-in user
-   can create a CREATOR organisation (`applyAsCreator`), this was reachable by anyone with an
+   can create a STUDIO organisation (`applyAsCreator`), this was reachable by anyone with an
    account.
 2. Organisation status was not enforced: a suspended tenant kept full access.
 3. Deploy previews and the `dev` branch deploy let any signed-in user past role and membership

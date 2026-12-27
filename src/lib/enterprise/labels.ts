@@ -8,14 +8,14 @@ const LABELS: Record<
   OrgType,
   { member: string; members: string; instructor: string; org: string }
 > = {
-  CREATOR: { member: "Member", members: "Members", instructor: "Instructor", org: "Studio" },
-  ENTERPRISE: {
+  STUDIO: { member: "Member", members: "Members", instructor: "Instructor", org: "Studio" },
+  COMPANY: {
     member: "Employee",
     members: "Employees",
     instructor: "Instructor",
     org: "Company",
   },
-  UNIVERSITY: {
+  COLLEGE: {
     member: "Student",
     members: "Students",
     instructor: "Instructor",
@@ -24,5 +24,5 @@ const LABELS: Record<
 };
 
 export function tenantLabels(type: OrgType) {
-  return LABELS[type] ?? LABELS.CREATOR;
+  return LABELS[type] ?? LABELS.STUDIO;
 }

@@ -24,7 +24,7 @@ export default async function LearnOrgPage() {
     where: {
       userId: session.user.id,
       status: "ACTIVE",
-      organization: { type: { in: ["ENTERPRISE", "UNIVERSITY"] } },
+      organization: { type: { in: ["COMPANY", "COLLEGE"] } },
     },
     include: {
       organization: {

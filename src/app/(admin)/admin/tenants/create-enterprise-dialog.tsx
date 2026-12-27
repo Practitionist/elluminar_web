@@ -28,7 +28,7 @@ const slugify = (v: string) =>
 
 export function CreateEnterpriseDialog() {
   const [open, setOpen] = useState(false);
-  const [type, setType] = useState<"ENTERPRISE" | "UNIVERSITY">("ENTERPRISE");
+  const [type, setType] = useState<"COMPANY" | "COLLEGE">("COMPANY");
   const [slug, setSlug] = useState("");
 
   const { execute, isPending } = useAction(adminCreateEnterpriseTenant, {
@@ -77,13 +77,13 @@ export function CreateEnterpriseDialog() {
             </div>
             <div className="space-y-2">
               <Label>Type</Label>
-              <Select value={type} onValueChange={(v) => setType((v as never) ?? "ENTERPRISE")}>
+              <Select value={type} onValueChange={(v) => setType((v as never) ?? "COMPANY")}>
                 <SelectTrigger>
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="ENTERPRISE">Company</SelectItem>
-                  <SelectItem value="UNIVERSITY">College</SelectItem>
+                  <SelectItem value="COMPANY">Company</SelectItem>
+                  <SelectItem value="COLLEGE">College</SelectItem>
                 </SelectContent>
               </Select>
             </div>

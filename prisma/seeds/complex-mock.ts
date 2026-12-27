@@ -72,7 +72,7 @@ export async function seedComplexMockData(db: PrismaClient, commercials: SeedCom
   const org = await ensureOrg(db, {
     slug: "northwind-studio",
     displayName: "Northwind Studio",
-    type: "CREATOR",
+    type: "STUDIO",
     status: "APPROVED",
     about: "Data and backend courses taught by working engineers.",
   });

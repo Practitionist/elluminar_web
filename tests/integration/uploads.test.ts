@@ -151,7 +151,7 @@ describe("a course resource", () => {
 
 describe("a report written by the server", () => {
   async function queued() {
-    const { tenant, owner } = await createTenant({ type: "ENTERPRISE" });
+    const { tenant, owner } = await createTenant({ type: "COMPANY" });
     return db.reportExport.create({
       data: { organizationId: tenant.id, kind: "COMPLETION", requestedById: owner.id },
     });

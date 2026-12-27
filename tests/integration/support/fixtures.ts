@@ -157,7 +157,7 @@ export async function createTenant(
     data: {
       slug: `org-${t}`,
       displayName: `Org ${t}`,
-      type: opts.type ?? "CREATOR",
+      type: opts.type ?? "STUDIO",
       status: opts.status ?? "APPROVED",
     },
   });

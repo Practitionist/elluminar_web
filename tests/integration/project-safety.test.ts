@@ -165,7 +165,7 @@ describe("a project that needs a live defense", () => {
 
   it("cannot be redeemed from a credit pool", async () => {
     const project = await onSale({ tier: "CAPSTONE" });
-    const { tenant } = await createTenant({ type: "ENTERPRISE" });
+    const { tenant } = await createTenant({ type: "COMPANY" });
     const member = await createUser();
     await db.membership.create({
       data: { organizationId: tenant.id, userId: member.id, role: "MEMBER" },
@@ -196,7 +196,7 @@ describe("a project that needs a live defense", () => {
   it("cannot be added to a programme, and an existing programme gives everything else", async () => {
     const project = await onSale({ tier: "CAPSTONE" });
     const { course } = await createCourse(project.organizationId);
-    const { tenant, owner } = await createTenant({ type: "ENTERPRISE" });
+    const { tenant, owner } = await createTenant({ type: "COMPANY" });
     const program = await db.program.create({
       data: { organizationId: tenant.id, title: "Programme", slug: "programme" },
     });

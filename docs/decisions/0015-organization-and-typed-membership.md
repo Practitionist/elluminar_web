@@ -15,7 +15,7 @@ An "organisation" existed twice. Better Auth's `organization` plugin owned an `o
 
 ## Decision
 
-- **One `Organization` model** replaces `Tenant` and Better Auth's `organization`. It has `type` (`CREATOR`, `ENTERPRISE`, `UNIVERSITY`) and `status` (`APPLIED`, `IN_REVIEW`, `APPROVED`, `SUSPENDED`, `CLOSED`), plus the branding and GST fields. The platform itself is not an organisation; it is the `PLATFORM` owner in the ledger.
+- **One `Organization` model** replaces `Tenant` and Better Auth's `organization`. It has `type` (`STUDIO`, `COMPANY`, `COLLEGE`) and `status` (`APPLIED`, `IN_REVIEW`, `APPROVED`, `SUSPENDED`, `CLOSED`), plus the branding and GST fields. The platform itself is not an organisation; it is the `PLATFORM` owner in the ledger.
 - **A typed `Membership`** replaces the plugin's `member`: `role` is the enum `MemberRole` (`OWNER`, `ADMIN`, `INSTRUCTOR`, `MEMBER`), `status` is `ACTIVE`, `SUSPENDED` or `REMOVED`, and `(organizationId, userId)` is unique. What a role may do is a permission matrix in `src/lib/auth`, pinned by a unit test, not a rank order.
 - **The platform role is an enum on `User`** (`PlatformRole`: `USER`, `SUPPORT`, `ADMIN`), which Better Auth's admin plugin reads and writes.
 - **Drop Better Auth's `organization` plugin** (and the SSO plugin; its half-built OIDC registration and `/admin/sso` page are removed, and SSO is rebuilt on typed organisations in issue old#97). Every organisation, member and invitation write goes through our own server actions.
