@@ -3,15 +3,22 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   findMany: vi.fn(),
   issue: vi.fn(),
+  findEnrollments: vi.fn(),
+  reissue: vi.fn(),
   notify: vi.fn(async () => 1),
   captureException: vi.fn(),
 }));
 vi.mock("@sentry/nextjs", () => ({ captureException: mocks.captureException }));
-vi.mock("@/lib/db", () => ({ db: { projectRun: { findMany: mocks.findMany } } }));
-vi.mock("@/lib/credentials/issue", () => ({ issueProjectCredential: mocks.issue }));
+vi.mock("@/lib/db", () => ({
+  db: { projectRun: { findMany: mocks.findMany }, enrollment: { findMany: mocks.findEnrollments } },
+}));
+vi.mock("@/lib/credentials/issue", () => ({
+  issueProjectCredential: mocks.issue,
+  reissueCourseCredentialAfterRepurchase: mocks.reissue,
+}));
 vi.mock("@/lib/observability/staff-notice", () => ({ notifyStaffDaily: mocks.notify }));
 
-import { issueMissingProjectCredentials } from "@/lib/credentials/retry";
+import { issueMissingProjectCredentials, restoreCourseCredentials } from "@/lib/credentials/retry";
 
 const NOW = new Date("2027-01-20T10:00:00Z");
 const hoursAgo = (h: number) => new Date(NOW.getTime() - h * 3_600_000);
@@ -42,5 +49,17 @@ describe("passed projects without a credential", () => {
       expect.objectContaining({ level: "error" }),
     );
     expect(mocks.notify).toHaveBeenCalledOnce();
+  });
+});
+
+describe("certificates lost to a refund, after enrolling again", () => {
+  it("one that fails is reported and does not stop the next", async () => {
+    mocks.findEnrollments.mockResolvedValue([{ id: "a" }, { id: "b" }]);
+    mocks.reissue.mockRejectedValueOnce(new Error("down")).mockResolvedValueOnce({ id: "c1" });
+    expect(await restoreCourseCredentials(NOW)).toEqual({
+      courseCredentialsRestored: 1,
+      courseCredentialsFailing: 1,
+    });
+    expect(mocks.captureException).toHaveBeenCalledOnce();
   });
 });

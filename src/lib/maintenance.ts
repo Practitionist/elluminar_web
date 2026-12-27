@@ -6,7 +6,7 @@ import { purgeAuditRequestContext } from "@/lib/audit";
 import { remindAboutDisputes } from "@/lib/commerce/disputes";
 import { grantPeriodCredits } from "@/lib/commerce/subscriptions";
 import { remindAboutGstLimit } from "@/lib/commerce/turnover";
-import { issueMissingProjectCredentials } from "@/lib/credentials/retry";
+import { issueMissingProjectCredentials, restoreCourseCredentials } from "@/lib/credentials/retry";
 import { followUpComplaints, purgeComplaints } from "@/lib/complaints/daily";
 import { db } from "@/lib/db";
 import { purgeOutbox } from "@/lib/email/outbox";
@@ -200,6 +200,11 @@ const STEPS: Record<string, Step> = {
   /** Projects that passed but whose credential could not be issued at the time. */
   async missingCredentials(now) {
     return issueMissingProjectCredentials(now);
+  },
+
+  /** Certificates lost to a refund, of learners who enrolled again, that could not be given back at the time. */
+  async refundedCertificates(now) {
+    return restoreCourseCredentials(now);
   },
 
   // Exports whose `after()` was cut short. Staleness is judged by last activity, so a
