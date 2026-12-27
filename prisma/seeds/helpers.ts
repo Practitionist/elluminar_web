@@ -177,6 +177,8 @@ export async function postLedger(
     projectInstanceId?: string;
     projectReviewId?: string;
     memo?: string;
+    /** Left out: now. A sale old enough to be paid out is posted in the past. */
+    postedAt?: Date;
   },
   entries: Posting[],
 ) {
