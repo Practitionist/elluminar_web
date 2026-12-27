@@ -3,7 +3,7 @@ import "server-only";
 import { randomBytes } from "node:crypto";
 
 import type { Prisma } from "@/generated/prisma/client";
-import type { ActorKind, OrganizationRole } from "@/generated/prisma/enums";
+import type { ActorKind, MemberStatus, OrganizationRole } from "@/generated/prisma/enums";
 import { writeAudit } from "@/lib/audit";
 import {
   hashInvitationToken,
@@ -53,7 +53,47 @@ async function assertAnotherOwner(
  * grants course access on its own, without looking at membership. Invitations they sent that are
  * still pending are cancelled too, so nobody joins on the word of someone who was removed, and so are
  * those to the person, so they cannot come back through an old one.
+ *
+ * The caller holds the organization's lock and has made sure that another owner is left. False when the membership changed
+ * meanwhile.
  */
+export async function endMembership(
+  tx: Prisma.TransactionClient,
+  member: {
+    id: string;
+    organizationId: string;
+    userId: string;
+    role: OrganizationRole;
+    status: MemberStatus;
+    user: { email: string };
+  },
+): Promise<false | { seatsRevoked: number; invitationsCancelled: number }> {
+  const { id, organizationId, userId, role, status } = member;
+  const removed = await tx.membership.updateMany({
+    where: { id, organizationId, status, role },
+    data: { status: "REMOVED" },
+  });
+  if (removed.count !== 1) return false;
+
+  const seats = await tx.licenseSeat.findMany({
+    where: {
+      organizationId,
+      status: { in: ["INVITED", "ACTIVATED"] },
+      OR: [{ userId }, { userId: null, inviteEmail: member.user.email }],
+    },
+    select: { id: true },
+  });
+  for (const seat of seats) await revokeSeatCore(tx, organizationId, seat.id);
+  await closeInvitationsOf(tx, { organizationId, userId }, "CANCELLED");
+  await recordDepartures(tx, organizationId, userId);
+
+  const invitations = await tx.invitation.updateMany({
+    where: { organizationId, inviterId: userId, status: "PENDING" },
+    data: { status: "CANCELLED" },
+  });
+  return { seatsRevoked: seats.length, invitationsCancelled: invitations.count };
+}
+
 export async function removeMember(input: {
   organizationId: string;
   membershipId: string;
@@ -64,37 +104,19 @@ export async function removeMember(input: {
     await lockOrganization(tx, organizationId);
     const member = await tx.membership.findFirst({
       where: { id: membershipId, organizationId, status: "ACTIVE" },
-      select: { userId: true, role: true, user: { select: { email: true } } },
+      select: {
+        id: true,
+        organizationId: true,
+        userId: true,
+        role: true,
+        status: true,
+        user: { select: { email: true } },
+      },
     });
     if (!member) throw new MemberError("Member not found.");
     if (member.role === "ORG_OWNER") await assertAnotherOwner(tx, organizationId, membershipId);
-
-    const removed = await tx.membership.updateMany({
-      where: { id: membershipId, organizationId, status: "ACTIVE", role: member.role },
-      data: { status: "REMOVED" },
-    });
-    if (removed.count !== 1)
-      throw new MemberError("The member changed meanwhile. Reload and retry.");
-
-    const seats = await tx.licenseSeat.findMany({
-      where: {
-        organizationId,
-        status: { in: ["INVITED", "ACTIVATED"] },
-        OR: [
-          { userId: member.userId },
-          { userId: null, inviteEmail: member.user.email },
-        ],
-      },
-      select: { id: true },
-    });
-    for (const seat of seats) await revokeSeatCore(tx, organizationId, seat.id);
-    await closeInvitationsOf(tx, { organizationId, userId: member.userId }, "CANCELLED");
-    await recordDepartures(tx, organizationId, member.userId);
-
-    const invitations = await tx.invitation.updateMany({
-      where: { organizationId, inviterId: member.userId, status: "PENDING" },
-      data: { status: "CANCELLED" },
-    });
+    const ended = await endMembership(tx, member);
+    if (!ended) throw new MemberError("The member changed meanwhile. Reload and retry.");
 
     await writeAudit(tx, {
       actorId: actor.userId,
@@ -105,8 +127,8 @@ export async function removeMember(input: {
       entityId: membershipId,
       changes: [
         { field: "role", before: member.role },
-        { field: "seatsRevoked", after: String(seats.length) },
-        { field: "invitationsCancelled", after: String(invitations.count) },
+        { field: "seatsRevoked", after: String(ended.seatsRevoked) },
+        { field: "invitationsCancelled", after: String(ended.invitationsCancelled) },
       ],
     });
   });

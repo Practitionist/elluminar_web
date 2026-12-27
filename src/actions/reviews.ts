@@ -62,10 +62,10 @@ export const saveReview = ownerActionClient
   .use(rateLimit("review-save"))
   .inputSchema(saveReviewSchema)
   .action(async ({ parsedInput, ctx }) => {
-    const { productId, stars, body, showName, saysPassed } = parsedInput;
+    const { productId, stars, body, saysPassed, nameWasShown } = parsedInput;
     const userId = ctx.session.user.id;
-    const notice = showName ? await nameNotice("REVIEW_NAME_PUBLIC") : null;
-    const { product, status } = await db.$transaction(async (tx) => {
+    const notice = parsedInput.showName ? await nameNotice("REVIEW_NAME_PUBLIC") : null;
+    const { product, status, showName } = await db.$transaction(async (tx) => {
       // Two clicks take turns, so the second one changes the review of the first.
       await lockBuyer(tx, userId);
       const product = await findReviewedProduct(productId, tx);
@@ -74,6 +74,8 @@ export const saveReview = ownerActionClient
       const old = await tx.productReview.findUnique({
         where: { userId_productId: { userId, productId } },
       });
+      // The person took the name away in another window since this form was opened.
+      const showName = parsedInput.showName && !(nameWasShown && old?.showName === false);
       const isNew = !old || old.status === "DELETED";
       if (!standing.may && (isNew || standing.why === "insider")) {
         throw new ActionError(standingText(standing.why, product.type));
@@ -113,7 +115,7 @@ export const saveReview = ownerActionClient
         });
         if (count !== 1) throw new ActionError(CHANGED);
       }
-      await keepNameConsent(tx, userId, notice);
+      await keepNameConsent(tx, userId, showName ? notice : null);
       if (status === "HELD" && old?.status !== "HELD") {
         await notifyStaff(tx, {
           category: "CONTENT",
@@ -122,11 +124,11 @@ export const saveReview = ownerActionClient
           actionUrl: "/admin/reviews",
         });
       }
-      return { product, status };
+      return { product, status, showName };
     });
     refreshReviews(product);
     revalidatePath("/learn/reviews");
-    return { status };
+    return { status, nameStaysAway: parsedInput.showName && !showName };
   });
 
 /** The writer deletes their review. Its text is kept 90 days for complaints, where nobody sees it. Safe to repeat. */
@@ -184,7 +186,7 @@ export const reportReview = ownerActionClient
       // One that nobody can see is not there for them.
       const shown =
         review &&
-        (await tx.productReview.count({ where: { id: reviewId, ...shownReviewWhere(review.product) } })) > 0;
+        (await tx.productReview.count({ where: { id: reviewId, ...(await shownReviewWhere(review.product, tx)) } })) > 0;
       if (!shown) throw new ActionError("You can't report this review.");
       const { count } = await tx.productReviewReport.createMany({
         data: [{ reviewId, reporterId, reason }],

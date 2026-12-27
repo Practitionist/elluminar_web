@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { addToCart } from "@/actions/cart";
+import { createCheckout } from "@/actions/checkout";
 import { notifyMe, stopNotifyMe } from "@/actions/interests";
 import { chooseNotice } from "@/actions/notifications";
 import CoursePage from "@/app/(marketing)/courses/[tenantSlug]/[courseSlug]/page";
@@ -7,9 +9,15 @@ import { POST as confirm } from "@/app/api/notify-me/confirm/route";
 import { POST as stop } from "@/app/api/notify-me/stop/route";
 import { db } from "@/lib/db";
 import { sendEmail } from "@/lib/email";
-import { countWaiting, openQuestions, purgeInterests } from "@/lib/interests/entries";
+import {
+  DAILY_EMAIL_LIMIT,
+  DIRECT_MAIL_RESERVE,
+  QUESTION_DAILY_LIMIT,
+  RETRY_AFTER_MINUTES,
+} from "@/lib/email/outbox";
+import { answersFor, countWaiting, ENTRIES_PER_FORM, purgeInterests, stoppable } from "@/lib/interests/entries";
 import { interestToken } from "@/lib/interests/links";
-import { askWaitingAddresses, QUESTIONS_PER_DAY, TOLD_PER_SEAT_A_DAY } from "@/lib/interests/mail";
+import { TOLD_PER_SEAT_A_DAY } from "@/lib/interests/mail";
 import { sweepReminders } from "@/lib/reminders";
 
 import { renderPage, textOf } from "../support/render";
@@ -86,11 +94,34 @@ const post = (route: typeof confirm, token: string, entries: string[] = []) =>
     }),
   );
 const entryOf = (email: string) => db.productInterest.findFirstOrThrow({ where: { email } });
+/** The link in an email to this address, or to this person. */
+const linkOf = async (purpose: "confirm" | "stop", email: string) =>
+  interestToken(purpose, (await entryOf(email)).waiterKey);
 async function sayYes(email: string) {
-  const token = interestToken("confirm", (await entryOf(email)).id);
-  const open = await openQuestions(token);
-  return post(confirm, token, open!.map((q) => q.id));
+  const token = await linkOf("confirm", email);
+  return post(confirm, token, (await answersFor(token))!.open.map((q) => q.id));
 }
+/** Later on the same day's outbox, when an email that failed is tried again. */
+const afterRetry = () => fromNow((RETRY_AFTER_MINUTES[0] + 1) * 60_000);
+/** A row of the outbox that used a place of today. */
+const usedPlace = (kind: string, userId: string) => {
+  const now = new Date();
+  return {
+    kind,
+    aboutId: crypto.randomUUID(),
+    aboutAt: now,
+    userId,
+    subject: "Earlier today",
+    text: "",
+    dueAt: fromNow(-3_600_000),
+    usefulUntil: now,
+    nextAttemptAt: now,
+    status: "SENT" as const,
+    attempts: 1,
+    lastAttemptAt: now,
+    sentAt: now,
+  };
+};
 
 describe("someone signed in", () => {
   it("clicks once and gets one message when it opens, although two jobs run at once", async () => {
@@ -170,12 +201,11 @@ describe("a typed address", () => {
     const [one, two] = [await plannedCourse(), await plannedCourse()];
     await Promise.all([type(ADDRESS, one.course.id), type(ADDRESS, two.course.id)]);
     expect(await db.productInterest.count()).toBe(2);
-    await askWaitingAddresses();
+    await sweepReminders();
     expect(mail).toHaveBeenCalledTimes(1);
-    const token = interestToken("confirm", (await entryOf(ADDRESS)).id);
-    expect(await openQuestions(token)).toHaveLength(2);
+    expect((await answersFor(await linkOf("confirm", ADDRESS)))!.open).toHaveLength(2);
     // The next day the second question goes out, if nobody answered.
-    expect(await askWaitingAddresses(fromNow(DAY + 60_000))).toEqual({ questionsSent: 1 });
+    await sweepReminders(fromNow(DAY + 60_000));
     expect(mail).toHaveBeenCalledTimes(2);
   });
 
@@ -192,12 +222,58 @@ describe("a typed address", () => {
   it("is left alone after a no, whoever types it again", async () => {
     const [one, two] = [await plannedCourse(), await plannedCourse()];
     await type(ADDRESS, one.course.id);
-    const { id } = await entryOf(ADDRESS);
-    expect((await post(stop, interestToken("stop", id))).status).toBe(303);
+    expect((await post(stop, await linkOf("stop", ADDRESS))).status).toBe(303);
     await type(ADDRESS, one.course.id);
     await type(ADDRESS, two.course.id);
-    await askWaitingAddresses(fromNow(DAY + 60_000));
+    await sweepReminders(fromNow(DAY + 60_000));
     expect(mail).toHaveBeenCalledTimes(1);
+  });
+
+  it("is left alone after a no to something it had said yes to", async () => {
+    const [one, two] = [await plannedCourse(), await plannedCourse()];
+    await type(ADDRESS, one.course.id);
+    await sayYes(ADDRESS);
+    await post(stop, await linkOf("stop", ADDRESS));
+    await type(ADDRESS, two.course.id);
+    await sweepReminders(fromNow(DAY + 60_000));
+    expect(mail).toHaveBeenCalledTimes(1);
+  });
+
+  it("can take back one or all of what one yes covered, and the mail program's button ends everything", async () => {
+    const items = [await plannedCourse(), await plannedCourse(), await plannedCourse()];
+    for (const { course } of items) await type(ADDRESS, course.id);
+    await sayYes(ADDRESS);
+    const token = await linkOf("stop", ADDRESS);
+    const waiting = (await stoppable(token))!;
+    expect(waiting).toHaveLength(3);
+    await stop(
+      new Request("http://localhost/api/notify-me/stop", {
+        method: "POST",
+        body: new URLSearchParams({ token, entry: waiting[1]!.id }),
+      }),
+    );
+    expect((await stoppable(token))!.map((e) => e.id)).toEqual([waiting[0]!.id, waiting[2]!.id]);
+    const { oneClick } = mail.mock.calls[0]![0].stop!;
+    expect((await stop(new Request(oneClick, { method: "POST" }))).status).toBe(200);
+    expect(await stoppable(token)).toEqual([]);
+    // The page the person comes back to says so.
+    expect(await answersFor(await linkOf("confirm", ADDRESS))).toMatchObject({ open: [], waiting: [] });
+  });
+
+  it("confirms at most a form's worth at once, and shows the rest after it", async () => {
+    const { tenant, course } = await plannedCourse();
+    await type(ADDRESS, course.id);
+    const { waiterKey } = await entryOf(ADDRESS);
+    for (let i = 0; i < ENTRIES_PER_FORM; i += 1) {
+      const { course: more } = await createCourse(tenant.id);
+      await db.productInterest.create({ data: { email: ADDRESS, waiterKey, productId: more.id } });
+    }
+    const left = async () => (await answersFor(interestToken("confirm", waiterKey)))!.open.length;
+    expect(await left()).toBe(ENTRIES_PER_FORM);
+    expect((await sayYes(ADDRESS)).headers.get("location")).toContain("/notify-me/");
+    expect(await left()).toBe(1);
+    await sayYes(ADDRESS);
+    expect(await left()).toBe(0);
   });
 
   it("can be confirmed only with its own link, and never for another address", async () => {
@@ -206,9 +282,9 @@ describe("a typed address", () => {
     await type("other@example.test", course.id);
     const [mine, other] = [await entryOf(ADDRESS), await entryOf("other@example.test")];
     // The link that says no does not say yes, and an id in the form is not a proof.
-    expect((await post(confirm, interestToken("stop", mine.id), [mine.id])).status).toBe(400);
-    expect((await post(confirm, `${mine.id}.forged`, [mine.id])).status).toBe(400);
-    await post(confirm, interestToken("confirm", mine.id), [mine.id, other.id]);
+    expect((await post(confirm, interestToken("stop", mine.waiterKey), [mine.id])).status).toBe(400);
+    expect((await post(confirm, `${mine.waiterKey}.forged`, [mine.id])).status).toBe(400);
+    await post(confirm, interestToken("confirm", mine.waiterKey), [mine.id, other.id]);
     expect((await entryOf(ADDRESS)).confirmedAt).not.toBeNull();
     expect((await entryOf("other@example.test")).confirmedAt).toBeNull();
   });
@@ -238,26 +314,80 @@ describe("a typed address", () => {
     expect(await db.productInterest.count()).toBe(0);
   });
 
-  it("is written to again after the provider failed, and never beyond the day's share", async () => {
+  it("gets the same words again after the provider failed, and is not asked twice after a send that was cut short", async () => {
     const { course } = await plannedCourse();
     mail.mockRejectedValueOnce(new Error("timed out"));
     await type(ADDRESS, course.id);
-    expect((await entryOf(ADDRESS)).mailedAt).toBeNull();
-    expect(await askWaitingAddresses()).toEqual({ questionsSent: 1 });
-    const keys = mail.mock.calls.map(([, retry]) => retry!.key);
-    expect(new Set(keys).size).toBe(1);
+    await db.product.update({ where: { id: course.id }, data: { title: "Renamed" } });
+    await sweepReminders();
+    expect(mail).toHaveBeenCalledTimes(1);
+    await sweepReminders(afterRetry());
+    expect(mail).toHaveBeenCalledTimes(2);
+    expect(mail.mock.calls[1]).toEqual(mail.mock.calls[0]);
 
-    const now = new Date();
-    await db.productInterest.createMany({
-      data: Array.from({ length: QUESTIONS_PER_DAY }, (_, i) => ({
-        productId: course.id,
-        email: `person${i}@example.test`,
-        mailedAt: now,
-      })),
-    });
+    // The process stopped after the claim: the row says "tried" and nothing more.
+    await db.outboxEmail.updateMany({ data: { status: "PENDING", sentAt: null, providerRef: null, attempts: 1 } });
+    await db.outboxEmail.updateMany({ data: { nextAttemptAt: new Date() } });
+    await sweepReminders();
+    // The provider knows the key and sends nothing new.
+    expect(new Set(mail.mock.calls.map(([, retry]) => retry!.key)).size).toBe(1);
+    expect(await db.outboxEmail.findMany()).toMatchObject([{ status: "SENT" }]);
+  });
+
+  it("is asked for real once the site can send, when the question was only held or logged", async () => {
+    const { course } = await plannedCourse();
+    mail.mockResolvedValueOnce({ id: "held" });
+    await type(ADDRESS, course.id);
     mail.mockClear();
-    await type("late@example.test", course.id);
+    await sweepReminders(fromNow(DAY + 60_000));
+    expect(recipients()).toEqual([ADDRESS]);
+  });
+
+  it("is asked out of the share of reminders, so the reserve for codes and receipts stays", async () => {
+    const { course } = await plannedCourse();
+    const { id } = await createUser();
+    const places = (count: number, kind: string) =>
+      db.outboxEmail.createMany({ data: Array.from({ length: count }, () => usedPlace(kind, id)) });
+    await places(QUESTION_DAILY_LIMIT, "notify-me-question");
+    await type("one@example.test", course.id);
     expect(mail).not.toHaveBeenCalled();
+    await db.outboxEmail.deleteMany();
+    await places(DAILY_EMAIL_LIMIT - DIRECT_MAIL_RESERVE, "live-class");
+    await type("two@example.test", course.id);
+    expect(mail).not.toHaveBeenCalled();
+  });
+
+  it("is reached although many before it can't be written to", async () => {
+    const { course } = await plannedCourse();
+    for (let i = 0; i < QUESTION_DAILY_LIMIT + 1; i += 1) {
+      const banned = await createUser();
+      await db.user.update({ where: { id: banned.id }, data: { banned: true } });
+      await type(banned.email, course.id);
+    }
+    // Not asked at once, so the sweep has to find it.
+    await db.productInterest.create({
+      data: { productId: course.id, email: ADDRESS, waiterKey: crypto.randomUUID() },
+    });
+    await sweepReminders();
+    expect(recipients()).toEqual([ADDRESS]);
+  });
+});
+
+describe("the limits of a day", () => {
+  it("survive taking an entry back, and nobody is told twice on one day", async () => {
+    const { course, open } = await plannedCourse();
+    const user = await createUser();
+    await click(user, course.id);
+    await open();
+    await sweepReminders();
+    actAs(user);
+    await stopNotifyMe({ productId: course.id, cohortId: null });
+    await purgeInterests(new Date());
+    expect(await db.outboxEmail.count({ where: { kind: "notify-me", status: "SENT" } })).toBe(1);
+    await db.course.update({ where: { id: course.id }, data: { selfPacedEnabled: false } });
+    expect((await click(user, course.id))?.serverError).toMatch(/ask again tomorrow/);
+    await db.outboxEmail.updateMany({ data: { lastAttemptAt: fromNow(-DAY - 60_000) } });
+    expect((await click(user, course.id))?.data).toEqual({ state: "waiting" });
   });
 });
 
@@ -289,6 +419,70 @@ describe("a full cohort", () => {
     mail.mockClear();
     await sweepReminders(fromNow(DAY + 60_000));
     expect(recipients()).toEqual(people.slice(TOLD_PER_SEAT_A_DAY).map((p) => p.email).sort());
+  });
+
+  it("passes over people who switched it off or have a seat by now, and never tells ten twice in 24 hours", async () => {
+    const { course, cohort, free } = await fullCohort();
+    // The first to ask typed an address and says yes last.
+    await type(ADDRESS, course.id, cohort.id);
+    const people: TestUser[] = [];
+    for (let i = 0; i < 2 * TOLD_PER_SEAT_A_DAY + 2; i += 1) {
+      const user = await createUser();
+      await click(user, course.id, cohort.id);
+      people.push(user);
+    }
+    await sayYes(ADDRESS);
+    mail.mockClear();
+    const off = people.slice(0, TOLD_PER_SEAT_A_DAY);
+    for (const user of off) {
+      actAs(user);
+      await chooseNotice({ kind: "notify-me", channel: "EMAIL", on: false });
+    }
+    await enrol(people[TOLD_PER_SEAT_A_DAY]!, course.id, { cohortId: cohort.id });
+    await db.cohort.update({ where: { id: cohort.id }, data: { capacity: 2 } });
+    await free();
+    await sweepReminders();
+    const told = people.slice(TOLD_PER_SEAT_A_DAY + 1, 2 * TOLD_PER_SEAT_A_DAY).map((p) => p.email);
+    expect(recipients()).toEqual([ADDRESS, ...told].sort());
+
+    // They were queued long ago and went out just now: the 24 hours count from then.
+    await db.outboxEmail.updateMany({ data: { createdAt: fromNow(-2 * DAY) } });
+    mail.mockClear();
+    await sweepReminders(fromNow(60_000));
+    expect(mail).not.toHaveBeenCalled();
+  });
+
+  it("does not tell someone who got a seat while the message waited", async () => {
+    const { course, cohort, free } = await fullCohort();
+    const user = await createUser();
+    await click(user, course.id, cohort.id);
+    await db.cohort.update({ where: { id: cohort.id }, data: { capacity: 3 } });
+    await free();
+    mail.mockRejectedValueOnce(new Error("timed out"));
+    await sweepReminders();
+    expect(mail).toHaveBeenCalledTimes(1);
+    await enrol(user, course.id, { cohortId: cohort.id });
+    await sweepReminders(afterRetry());
+    expect(mail).toHaveBeenCalledTimes(1);
+  });
+
+  it("has the button too while the last seat is in somebody's open checkout, but not for that person", async () => {
+    const { tenant, course } = await plannedCourse();
+    const cohort = await createCohort(course, { capacity: 1 });
+    const buyer = await createUser();
+    actAs(buyer);
+    await addToCart({ itemType: "COHORT_SEAT", cohortId: cohort.id });
+    expect((await createCheckout({ billingStateCode: "29" }))?.serverError).toBeUndefined();
+    const page = async (viewer: TestUser | null) => {
+      actAs(viewer);
+      return textOf(
+        await renderPage(
+          CoursePage({ params: Promise.resolve({ tenantSlug: tenant.slug, courseSlug: course.slug }) }),
+        ),
+      );
+    };
+    expect(await page(null)).toContain("Notify me");
+    expect(await page(buyer)).toContain("Reserve seat");
   });
 
   it("is refused while it has a seat, and so is a cohort of another course", async () => {
@@ -325,14 +519,16 @@ describe("the database", () => {
     const { course } = await plannedCourse();
     const user = await createUser();
     const add = (data: { userId?: string; email?: string; confirmedAt?: Date }) =>
-      db.productInterest.create({ data: { productId: course.id, ...data } });
+      db.productInterest.create({
+        data: { productId: course.id, waiterKey: data.userId ?? crypto.randomUUID(), ...data },
+      });
     await add({ email: ADDRESS });
     await expect(add({ email: ADDRESS })).rejects.toThrow();
     for (const [rule, data] of [
       ["exactly_one_person", {}],
       ["exactly_one_person", { email: "b@example.test", userId: user.id, confirmedAt: new Date() }],
       ["email_lower_case", { email: "B@example.test" }],
-      ["only_addresses_are_asked", { userId: user.id }],
+      ["account_is_known", { userId: user.id }],
     ] as const) {
       await expect(add(data), rule).rejects.toSatisfy((e) =>
         databaseMessage(e).includes(`product_interests_${rule}`),

@@ -4,8 +4,9 @@ import { requireUser } from "@/lib/auth/session";
 import { BRAND } from "@/lib/brand";
 import { chatProvider } from "@/lib/chat/current";
 import { getAccessibleSurfaces, toShellUser } from "@/lib/nav/surfaces";
+import { portfoliosOn } from "@/lib/portfolio/switch";
 
-const nav = (messages: boolean): NavSection[] => [
+const nav = (messages: boolean, portfolio: boolean): NavSection[] => [
   {
     items: [
       { href: "/learn", label: "Home", icon: "home", exact: true },
@@ -13,6 +14,7 @@ const nav = (messages: boolean): NavSection[] => [
       { href: "/learn/projects", label: "My projects", icon: "projects" },
       ...(messages ? [{ href: "/learn/messages", label: "Messages", icon: "messages" }] : []),
       { href: "/learn/programs", label: "My programs", icon: "programs" },
+      ...(portfolio ? [{ href: "/learn/portfolio", label: "Your portfolio", icon: "profile" }] : []),
       { href: "/learn/reviews", label: "Your reviews", icon: "ratings" },
       { href: "/learn/community", label: "Community", icon: "community" },
       { href: "/learn/org", label: "Org benefits", icon: "org" },
@@ -45,7 +47,7 @@ export default async function LearnGroupLayout({
   return (
     <DashboardShell
       brand={{ label: BRAND.name, sublabel: "Learning", href: "/learn" }}
-      nav={nav(messages)}
+      nav={nav(messages, await portfoliosOn())}
       surfaces={surfaces}
       user={toShellUser(session.user)}
     >

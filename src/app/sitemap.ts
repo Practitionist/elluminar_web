@@ -3,6 +3,7 @@ import type { MetadataRoute } from "next";
 import { env } from "@/env";
 import { LISTED_WHERE } from "@/lib/catalog-visibility";
 import { db } from "@/lib/db";
+import { portfoliosInSearch } from "@/lib/portfolio/public-view";
 
 // Served on demand: the sitemap needs the DB, which isn't available when CI
 // builds the app (placeholder connection strings). Crawler traffic is tiny.
@@ -11,7 +12,7 @@ export const dynamic = "force-dynamic";
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const base = env.NEXT_PUBLIC_APP_URL;
 
-  const [courses, projects, organizations] = await Promise.all([
+  const [courses, projects, organizations, portfolios] = await Promise.all([
     db.course.findMany({
       where: { product: LISTED_WHERE },
       select: {
@@ -33,6 +34,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       select: { slug: true, updatedAt: true },
       take: 5000,
     }),
+    portfoliosInSearch(),
   ]);
 
   return [
@@ -54,6 +56,11 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       url: `${base}/projects/${p.organization.slug}/${p.product.slug}`,
       lastModified: p.product.updatedAt,
       priority: 0.8,
+    })),
+    ...portfolios.map((p) => ({
+      url: `${base}/p/${p.slug}`,
+      lastModified: p.updatedAt,
+      priority: 0.5,
     })),
   ];
 }

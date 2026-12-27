@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { changeMemberRole } from "@/actions/members";
 import { chooseNotice } from "@/actions/notifications";
 import {
   answerReview,
@@ -29,6 +30,7 @@ import { databaseMessage } from "./support/database-error";
 import {
   boughtProject,
   createCourse,
+  createPlan,
   createProjectRun,
   createTenant,
   createUser,
@@ -49,10 +51,10 @@ beforeEach(() => {
   mail.mockResolvedValue({ id: "resend_1" });
 });
 
-type Words = Partial<{ stars: number; body: string; showName: boolean; saysPassed: boolean }>;
+type Words = Partial<{ stars: number; body: string; showName: boolean; nameWasShown: boolean; saysPassed: boolean }>;
 const save = (user: TestUser, productId: string, words: Words = {}) =>
   runAs(user, () =>
-    saveReview({ productId, stars: 4, body: GOOD, showName: false, saysPassed: false, ...words }),
+    saveReview({ productId, stars: 4, body: GOOD, showName: false, nameWasShown: false, saysPassed: false, ...words }),
   );
 const errorOf = async (result: Promise<{ serverError?: string } | undefined>) => (await result)?.serverError;
 const reviewOf = (user: TestUser, productId: string) =>
@@ -488,6 +490,120 @@ describe("staff", () => {
     for (let i = 0; i < 5; i += 1) await save(await student(), course.id, { stars: 5 });
     expect((await loadStaffReviews()).surges).toMatchObject([{ productId: course.id, stars: 5, reviews: 5 }]);
     expect((await loadProductReviews(course)).reviews).toHaveLength(5);
+  });
+});
+
+describe("staff and a long list", () => {
+  it("reach every review that was taken down, page by page", async () => {
+    const { course, student } = await studio();
+    const staff = await createUser({ role: "admin" });
+    const ids = [];
+    for (let i = 0; i < 51; i += 1) {
+      const user = await student();
+      const { id: enrollmentId } = await db.enrollment.findFirstOrThrow({ where: { userId: user.id } });
+      const { id } = await db.productReview.create({
+        data: {
+          productId: course.id,
+          userId: user.id,
+          enrollmentId,
+          source: "FREE",
+          stars: 3,
+          body: GOOD,
+          status: "TAKEN_DOWN",
+          takenDownReason: "ADVERTISING",
+          takenDownById: staff.id,
+          takenDownAt: new Date(Date.now() - (i + 100) * DAY),
+        },
+      });
+      ids.push(id);
+    }
+    const [first, second] = [await loadStaffReviews(1), await loadStaffReviews(2)];
+    expect(first).toMatchObject({ takenDownTotal: 51, pages: 2 });
+    expect([...first.takenDown, ...second.takenDown].map((r) => r.review.id)).toEqual(ids);
+  });
+});
+
+describe("what a proof and a name rest on", () => {
+  it("somebody of the team who is made a student stays excluded, and a student of the studio is not", async () => {
+    const { tenant, owner, course, student } = await studio();
+    const [teacher, learner] = [await student(), await student()];
+    await save(teacher, course.id);
+    const membership = await db.membership.create({
+      data: { organizationId: tenant.id, userId: teacher.id, role: "ORG_INSTRUCTOR" },
+    });
+    await db.membership.create({
+      data: { organizationId: tenant.id, userId: learner.id, role: "ORG_STUDENT" },
+    });
+    actAs(owner);
+    const change = await changeMemberRole({
+      tenantSlug: tenant.slug,
+      membershipId: membership.id,
+      role: "ORG_STUDENT",
+    });
+    expect(change?.serverError).toBeUndefined();
+    expect((await loadProductReviews(course)).reviews).toEqual([]);
+    expect(await errorOf(save(teacher, course.id, { stars: 5 }))).toMatch(/You belong to the team/);
+    expect(await errorOf(save(learner, course.id))).toBeUndefined();
+  });
+
+  it("a membership whose only payment was lost in a dispute is none, and one that ran out is", async () => {
+    const { course } = await studio();
+    const plan = await createPlan("PLUS", "Plus");
+    const member = async (ref: string, lost: boolean) => {
+      const user = await createUser();
+      const { id: subscriptionId } = await db.subscription.create({
+        data: { userId: user.id, planId: plan.id, mode: "TEST", providerSubRef: `sub_${ref}`, status: "CANCELLED" },
+      });
+      const payment = await db.payment.create({
+        data: {
+          subscriptionId,
+          provider: "RAZORPAY",
+          mode: "TEST",
+          providerPaymentRef: `pay_${ref}`,
+          amountMinor: 100n,
+          status: "CAPTURED",
+          capturedAt: new Date(),
+        },
+      });
+      if (lost) {
+        const at = new Date();
+        await db.paymentDispute.create({
+          data: {
+            mode: "TEST",
+            providerDisputeRef: `disp_${ref}`,
+            providerPaymentRef: `pay_${ref}`,
+            paymentId: payment.id,
+            status: "LOST",
+            amountMinor: 100n,
+            amountDeductedMinor: 100n,
+            lastEventAt: at,
+            decidedAt: at,
+            settledAt: at,
+            settledMinor: 100n,
+          },
+        });
+      }
+      await enrol(user, course.id, {
+        progressBps: 5000,
+        grant: { source: "SUBSCRIPTION", subscriptionId, revokedAt: new Date(), revokeReason: "SUBSCRIPTION_ENDED" },
+      });
+      return user;
+    };
+    expect(await errorOf(save(await member("ended", false), course.id))).toBeUndefined();
+    expect(await errorOf(save(await member("lost", true), course.id))).toMatch(/Only people who took/);
+  });
+
+  it("an older form does not bring back a name that was taken away since, and a new tick does", async () => {
+    const { course, student } = await studio();
+    const user = await student();
+    await save(user, course.id, { showName: true });
+    await save(user, course.id, { showName: false, nameWasShown: true });
+    const old = await save(user, course.id, { stars: 2, showName: true, nameWasShown: true });
+    expect(old?.data).toMatchObject({ nameStaysAway: true });
+    expect(await reviewOf(user, course.id)).toMatchObject({ stars: 2, showName: false });
+    expect(await hasConsent({ userId: user.id, purpose: "REVIEW_NAME_PUBLIC" })).toBe(false);
+    await save(user, course.id, { showName: true, nameWasShown: false });
+    expect((await reviewOf(user, course.id)).showName).toBe(true);
   });
 });
 

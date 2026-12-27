@@ -13,6 +13,7 @@ import {
   sameMediaType,
 } from "@/lib/learning/uploads";
 import { isForeignKeyViolation } from "@/lib/prisma-error";
+import { keptSince } from "@/lib/retention";
 import { uuidv7 } from "@/lib/uuid";
 
 /**
@@ -204,7 +205,6 @@ export async function deleteMediaAssetIfUnreferenced(assetId: string): Promise<b
   return true;
 }
 
-const UNFINISHED_AFTER_MS = 86_400_000;
 const UNFINISHED_BATCH = 100;
 const UNFINISHED_BATCHES = 10;
 
@@ -215,13 +215,27 @@ const UNFINISHED_BATCHES = 10;
  * so nothing can arrive afterwards.
  */
 export async function clearUnfinishedUploads(now = new Date()) {
-  let unfinishedUploadsCleared = 0;
-  if (!isStorageConfigured()) return { unfinishedUploadsCleared };
-  const where = {
-    storage: "SUPABASE",
+  const unfinishedUploadsCleared = await removeFiles({
     status: { in: ["UPLOADING", "FAILED", "DELETED"] },
-    createdAt: { lt: new Date(now.getTime() - UNFINISHED_AFTER_MS) },
-    // Only a READY file is ever attached; a row that something names is kept whatever its status says.
+    createdAt: { lt: keptSince("unfinishedUploads", now) },
+  });
+  return { unfinishedUploadsCleared };
+}
+
+/** The files a person handed in that have been given up (DELETED), however new they are. False when some are left. */
+export async function removeFilesOf(userId: string): Promise<boolean> {
+  const given = { uploadedById: userId, status: "DELETED" } as const;
+  await removeFiles(given);
+  return (await db.mediaAsset.count({ where: given })) === 0;
+}
+
+/** Deletes the stored objects that match, then their rows. A row that something names is kept whatever its status says. */
+async function removeFiles(given: Prisma.MediaAssetWhereInput): Promise<number> {
+  let removed = 0;
+  if (!isStorageConfigured()) return removed;
+  const where = {
+    ...given,
+    storage: "SUPABASE",
     lessonResources: { none: {} },
     submissionFiles: { none: {} },
     productThumbnails: { none: {} },
@@ -254,11 +268,11 @@ export async function clearUnfinishedUploads(now = new Date()) {
       const { count } = await db.mediaAsset.deleteMany({
         where: { id: { in: assets.map((a) => a.id) }, status: "DELETED" },
       });
-      unfinishedUploadsCleared += count;
+      removed += count;
     }
     if (found.length < UNFINISHED_BATCH) break;
   }
-  return { unfinishedUploadsCleared };
+  return removed;
 }
 
 /**

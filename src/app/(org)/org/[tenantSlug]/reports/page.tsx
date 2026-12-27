@@ -10,8 +10,9 @@ import {
   shownPerson,
   shownPersonSelect,
 } from "@/lib/enterprise/organization-view";
-import { isPersonalGrant } from "@/lib/enterprise/reports";
+import { isPersonalGrant, isReportDeleted } from "@/lib/enterprise/reports";
 import { formatIstDateTime } from "@/lib/ist";
+import { RETENTION } from "@/lib/retention";
 import { getSignedReadUrl, isStorageConfigured } from "@/lib/storage";
 
 import { RequestReportButtons } from "./request-report-buttons";
@@ -227,7 +228,8 @@ export default async function OrgReportsPage({
       <div className="rounded-2xl border border-border bg-card p-5">
         <div className="text-base font-extrabold">Exports</div>
         <div className="mt-0.5 text-xs font-semibold text-muted-foreground">
-          CSV downloads (async — refresh after requesting).
+          CSV downloads (async — refresh after requesting). A file is deleted {RETENTION.reportFiles.days} days
+          after it was made; you can make the report again at any time.
         </div>
         <div className="mt-4 space-y-2 text-sm">
           {exportLinks.length === 0 ? (
@@ -243,9 +245,13 @@ export default async function OrgReportsPage({
                   {formatIstDateTime(r.createdAt)}
                 </span>
                 <span className="flex items-center gap-2">
-                  <Pill tone={EXPORT_STATUS_TONE[r.status] ?? "neutral"}>
-                    {EXPORT_STATUS_LABEL[r.status] ?? r.status.toLowerCase()}
-                  </Pill>
+                  {isReportDeleted(r) ? (
+                    <Pill tone="neutral">deleted, make a new one</Pill>
+                  ) : (
+                    <Pill tone={EXPORT_STATUS_TONE[r.status] ?? "neutral"}>
+                      {EXPORT_STATUS_LABEL[r.status] ?? r.status.toLowerCase()}
+                    </Pill>
+                  )}
                   {r.downloadUrl && (
                     <Button
                       render={<a href={r.downloadUrl} download />}

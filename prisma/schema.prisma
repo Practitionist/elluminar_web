@@ -121,22 +121,24 @@ model User {
 
   noticePreferences NoticePreference[]
 
-  memberships           Membership[]
-  invitationsSent       Invitation[]    @relation("InvitationInviter")
-  invitationsAccepted   Invitation[]    @relation("InvitationAcceptedBy")
-  invitationsMoved      Invitation[]    @relation("InvitationMovedTo")
-  organizationsApproved Organization[]  @relation("OrganizationApprovedBy")
-  mediaUploaded         MediaAsset[]    @relation("MediaUploadedBy")
-  videosUploaded        VideoAsset[]    @relation("VideoUploadedBy")
-  recordingsChecked     LiveSession[]   @relation("RecordingCheckedBy")
-  callOutcomes          LiveSession[]   @relation("CallOutcomeBy")
-  notifications         Notification[]
-  outboxEmails          OutboxEmail[]
-  complaints            Complaint[]     @relation("ComplaintFrom")
-  complaintsClosed      Complaint[]     @relation("ComplaintClosedBy")
-  auditLogs             AuditLog[]
-  consentRecords        ConsentRecord[]
-  featureFlagsUpdated   FeatureFlag[]
+  memberships            Membership[]
+  invitationsSent        Invitation[]     @relation("InvitationInviter")
+  invitationsAccepted    Invitation[]     @relation("InvitationAcceptedBy")
+  invitationsMoved       Invitation[]     @relation("InvitationMovedTo")
+  organizationsApproved  Organization[]   @relation("OrganizationApprovedBy")
+  mediaUploaded          MediaAsset[]     @relation("MediaUploadedBy")
+  videosUploaded         VideoAsset[]     @relation("VideoUploadedBy")
+  recordingsChecked      LiveSession[]    @relation("RecordingCheckedBy")
+  callOutcomes           LiveSession[]    @relation("CallOutcomeBy")
+  notifications          Notification[]
+  outboxEmails           OutboxEmail[]
+  complaints             Complaint[]      @relation("ComplaintFrom")
+  complaintsClosed       Complaint[]      @relation("ComplaintClosedBy")
+  privacyRequests        PrivacyRequest[] @relation("PrivacyRequestOf")
+  privacyRequestsHandled PrivacyRequest[] @relation("PrivacyRequestHandledBy")
+  auditLogs              AuditLog[]
+  consentRecords         ConsentRecord[]
+  featureFlagsUpdated    FeatureFlag[]
 
   productsCreated       Product[]              @relation("ProductCreatedBy")
   programsCreated       Program[]              @relation("ProgramCreatedBy")
@@ -175,20 +177,22 @@ model User {
   reportExportsRequested ReportExport[]      @relation("ReportRequestedBy")
 
   credentials        Credential[]
-  portfolioProfile   PortfolioProfile?
+  portfolioProfile   PortfolioProfile?      @relation("PortfolioOf")
+  portfoliosHidden   PortfolioProfile[]     @relation("PortfolioHiddenBy")
+  portfolioAddresses PortfolioHeldAddress[]
   discussionThreads  DiscussionThread[]
   discussionPosts    DiscussionPost[]
   contentDecisions   ContentDecision[]
-  contentChanges     ContentChange[]    @relation("ContentChangedBy")
-  contentChangesSeen ContentChange[]    @relation("ContentChangeSeenBy")
+  contentChanges     ContentChange[]        @relation("ContentChangedBy")
+  contentChangesSeen ContentChange[]        @relation("ContentChangeSeenBy")
   chatMemberships    ChatMember[]
   chatMessages       ChatMessage[]
-  chatReports        ChatReport[]       @relation("ChatReportFrom")
-  chatReportsClosed  ChatReport[]       @relation("ChatReportClosedBy")
-  chatBlocksMade     ChatBlock[]        @relation("ChatBlocksMade")
-  chatBlocks         ChatBlock[]        @relation("ChatBlocksReceived")
+  chatReports        ChatReport[]           @relation("ChatReportFrom")
+  chatReportsClosed  ChatReport[]           @relation("ChatReportClosedBy")
+  chatBlocksMade     ChatBlock[]            @relation("ChatBlocksMade")
+  chatBlocks         ChatBlock[]            @relation("ChatBlocksReceived")
   chatAccount        ChatAccount?
-  paymentsReversed   Payment[]          @relation("PaymentReversedBy")
+  paymentsReversed   Payment[]              @relation("PaymentReversedBy")
 
   productInterests        ProductInterest[]
   productReviews          ProductReview[]       @relation("ProductReviewBy")
@@ -3166,6 +3170,9 @@ model Credential {
   createdAt           DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt           DateTime             @updatedAt @map("updated_at") @db.Timestamptz(3)
 
+  portfolioItems PortfolioItem[]
+
+  @@unique([userId, id])
   @@unique([userId, courseId], map: "credentials_one_per_course_key", where: raw("kind = 'COURSE' AND revoked_at IS NULL"))
   @@unique([projectRunId], map: "credentials_one_per_project_run_key", where: raw("kind = 'PROJECT' AND revoked_at IS NULL"))
   @@unique([programEnrollmentId], map: "credentials_one_per_program_enrollment_key", where: raw("kind = 'PROGRAM' AND revoked_at IS NULL"))
@@ -3183,18 +3190,35 @@ enum CredentialKind {
   PROGRAM
 }
 
-/// Public proof-of-work profile at /p/[slug].
+/// A person's public page at /p/[slug]. Read by others only through src/lib/portfolio/public-view.ts, and only while the
+/// person agrees (consent PORTFOLIO_PUBLIC).
 model PortfolioProfile {
-  id         String              @id @default(uuid(7)) @db.Uuid
-  userId     String              @unique @map("user_id") @db.Uuid
-  user       User                @relation(fields: [userId], references: [id], onDelete: Restrict)
-  slug       String              @unique
-  headline   String?
-  about      String?             @db.Text
-  visibility PortfolioVisibility @default(PRIVATE)
-  createdAt  DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt  DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
+  id           String               @id @default(uuid(7)) @db.Uuid
+  userId       String               @unique @map("user_id") @db.Uuid
+  user         User                 @relation("PortfolioOf", fields: [userId], references: [id], onDelete: Restrict)
+  slug         String               @unique
+  headline     String?
+  about        String?              @db.Text
+  visibility   PortfolioVisibility  @default(PRIVATE)
+  /// Whether search engines may list it. Only for a PUBLIC page (SQL CHECK).
+  inSearch     Boolean              @default(false) @map("in_search")
+  /// When others could first open it at this address. Null: nobody can have the address yet.
+  sharedAt     DateTime?            @map("shared_at") @db.Timestamptz(3)
+  /// Staff hid it, with a reason that fits a page. All three are set, or none (SQL CHECK).
+  hiddenReason ReviewRemovalReason? @map("hidden_reason")
+  hiddenById   String?              @map("hidden_by_id") @db.Uuid
+  hiddenBy     User?                @relation("PortfolioHiddenBy", fields: [hiddenById], references: [id], onDelete: Restrict)
+  hiddenAt     DateTime?            @map("hidden_at") @db.Timestamptz(3)
+  /// When its person changed it after that, which asks staff to look again. They can allow it without that too.
+  reworkedAt   DateTime?            @map("reworked_at") @db.Timestamptz(3)
+  createdAt    DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime             @updatedAt @map("updated_at") @db.Timestamptz(3)
 
+  links PortfolioLink[]
+  items PortfolioItem[]
+
+  @@index([hiddenAt])
+  @@index([hiddenById])
   @@map("portfolio_profiles")
 }
 
@@ -3202,6 +3226,54 @@ enum PortfolioVisibility {
   PUBLIC
   UNLISTED
   PRIVATE
+}
+
+/// A link a person put on their page, http or https only (SQL CHECK).
+model PortfolioLink {
+  id        String           @id @default(uuid(7)) @db.Uuid
+  userId    String           @map("user_id") @db.Uuid
+  portfolio PortfolioProfile @relation(fields: [userId], references: [userId], onDelete: Cascade)
+  /// 1 to 5 (SQL CHECK), so there are never more.
+  position  Int
+  label     String
+  url       String
+
+  @@unique([userId, position])
+  @@map("portfolio_links")
+}
+
+/// A certificate a person chose to show. It is their own (composite foreign key). A passed project is shown through its
+/// certificate, so what was revoked is not shown, whatever is stored here.
+model PortfolioItem {
+  id           String           @id @default(uuid(7)) @db.Uuid
+  userId       String           @map("user_id") @db.Uuid
+  portfolio    PortfolioProfile @relation(fields: [userId], references: [userId], onDelete: Cascade)
+  credentialId String           @map("credential_id") @db.Uuid
+  credential   Credential       @relation(fields: [userId, credentialId], references: [userId, id], onDelete: Restrict)
+  /// 1 to 50 (SQL CHECK).
+  position     Int
+  /// The person's own link to the work, for a project.
+  workUrl      String?          @map("work_url")
+
+  @@unique([userId, credentialId])
+  @@unique([userId, position])
+  @@map("portfolio_items")
+}
+
+/// An address somebody gave up after others could open it. Nobody else gets it before `heldUntil`, so an old link never
+/// leads to another person. The daily job deletes it then. An address is often a name, so only a keyed hash of it is here.
+model PortfolioHeldAddress {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  /// Made by `addressHash` in src/lib/portfolio/address.ts.
+  addressHash String   @unique @map("address_hash")
+  /// Null after an erasure: the address still waits, and says nothing about whose it was.
+  userId      String?  @map("user_id") @db.Uuid
+  user        User?    @relation(fields: [userId], references: [id], onDelete: Restrict)
+  heldUntil   DateTime @map("held_until") @db.Timestamptz(3)
+
+  @@index([userId])
+  @@index([heldUntil])
+  @@map("portfolio_held_addresses")
 }
 
 //////////////////////////////////////////////////////////////// COMMUNITY ////////////////////////////////////////////////////////////////
@@ -3357,7 +3429,7 @@ enum ChatSide {
 }
 
 /// Our own copy of what was said, for reports and complaints. A deleted message keeps its text here. Holds personal
-/// data: it goes with the chat, a fixed time after the chat closed (CHAT_RETENTION_DAYS in src/lib/chat/sync.ts).
+/// data: it goes with the chat, a fixed time after the chat closed (RETENTION.chats in src/lib/retention.ts).
 model ChatMessage {
   id           String    @id @default(uuid(7)) @db.Uuid
   chatId       String    @map("chat_id") @db.Uuid
@@ -3439,8 +3511,8 @@ model ChatAccount {
 
 /// Someone waits for a course, a full cohort or a project that can't be got yet, and hears of it once by email. An account, or
 /// an address that somebody typed, which gets nothing but one question whether it wants this until it says yes. Personal data:
-/// the daily job deletes an entry after its message, an unconfirmed one after 3 days and any after 12 months. Written by
-/// src/lib/interests.
+/// the daily job deletes an entry after its message, an unconfirmed one after 3 days and any after 12 months, but never while
+/// its email counts towards a limit of the last 24 hours. Written by src/lib/interests.
 model ProductInterest {
   id          String    @id @default(uuid(7)) @db.Uuid
   productId   String    @map("product_id") @db.Uuid
@@ -3453,12 +3525,14 @@ model ProductInterest {
   user        User?     @relation(fields: [userId], references: [id], onDelete: Cascade)
   /// Lower case (SQL CHECK).
   email       String?
-  /// An account's entry is confirmed from the start (SQL CHECK). Also the place in the line for a seat.
+  /// Who waits: the account's id (SQL CHECK), or one random key for all entries of an address. The links in the emails name it
+  /// and not an entry, so each of them reaches everything this person waits for, for as long as anything is left.
+  waiterKey   String    @map("waiter_key") @db.Uuid
+  /// An account's entry is confirmed from the start (SQL CHECK).
   confirmedAt DateTime? @map("confirmed_at") @db.Timestamptz(3)
-  /// When the question went to the address. It counts towards one a day, so the row outlives a "no".
-  mailedAt    DateTime? @map("mailed_at") @db.Timestamptz(3)
-  /// The owner of the address said no, or takes it back.
+  /// The person said no, or took it back. The row stays a while, so that the address is left alone.
   stoppedAt   DateTime? @map("stopped_at") @db.Timestamptz(3)
+  /// When they asked: the place in the line for a seat.
   createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
 
   outboxEmails OutboxEmail[]
@@ -3468,7 +3542,7 @@ model ProductInterest {
   @@unique([email, productId, cohortId], map: "product_interests_one_per_email_key", where: raw("email IS NOT NULL"))
   @@index([productId, confirmedAt])
   @@index([cohortId])
-  @@index([mailedAt])
+  @@index([waiterKey])
   @@index([createdAt])
   @@map("product_interests")
 }
@@ -3776,7 +3850,8 @@ model OutboxEmail {
 
   @@unique([kind, aboutId, aboutAt, userId])
   @@unique([kind, aboutAt, invitationId])
-  @@unique([kind, aboutAt, interestId])
+  /// One message per entry and one question per address a day, whichever of its entries the question names.
+  @@unique([kind, aboutId, aboutAt], map: "outbox_emails_one_per_interest_key", where: raw("interest_id IS NOT NULL"))
   @@index([status, nextAttemptAt])
   @@index([lastAttemptAt])
   @@index([userId])
@@ -3972,6 +4047,8 @@ model Complaint {
   createdAt       DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt       DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
 
+  privacyRequests PrivacyRequest[]
+
   @@index([status, resolveBy])
   @@index([email, createdAt])
   @@index([copyClaimedAt])
@@ -4001,6 +4078,76 @@ enum ComplaintStatus {
   CLOSED
   /// Not a complaint. Closed without an answer, and nothing is emailed.
   SPAM
+}
+
+/// A person asks for a copy of their data, a correction or the erasure of their account, and what became of it (ADR 0038).
+/// Never deleted: after a restore from a backup, erasures are done again from here. At most one open request per person and
+/// kind. Written by src/lib/privacy/requests.ts and src/lib/privacy/erase.ts.
+model PrivacyRequest {
+  id                 String               @id @default(uuid(7)) @db.Uuid
+  userId             String               @map("user_id") @db.Uuid
+  user               User                 @relation("PrivacyRequestOf", fields: [userId], references: [id], onDelete: Restrict)
+  kind               PrivacyRequestKind
+  status             PrivacyRequestStatus @default(OPEN)
+  /// The answer is promised by then: one month after it came in (src/lib/privacy/requests.ts).
+  dueAt              DateTime             @map("due_at") @db.Timestamptz(3)
+  /// An erasure does not start before this, so that it can be stopped. Only and always on an erasure (SQL CHECK).
+  startsAt           DateTime?            @map("starts_at") @db.Timestamptz(3)
+  /// What must end first, as found the last time the daily job looked. Filled exactly while BLOCKED (SQL CHECK).
+  blockedBy          PrivacyBlocker[]     @map("blocked_by")
+  /// The person also wants their certificates gone. Otherwise these stay valid without the name.
+  removeCertificates Boolean              @default(false) @map("remove_certificates")
+  /// The person's reviews stay, without their name. Otherwise they are deleted.
+  keepReviews        Boolean              @default(false) @map("keep_reviews")
+  /// When our own database was done. The request stays OPEN until the suppliers have done the same.
+  erasedAt           DateTime?            @map("erased_at") @db.Timestamptz(3)
+  /// What was done and what the law made us keep, or why it was refused. The person reads it. No personal data.
+  outcomeNote        String?              @map("outcome_note") @db.Text
+  /// The complaint it came from, if any.
+  complaintId        String?              @map("complaint_id") @db.Uuid
+  complaint          Complaint?           @relation(fields: [complaintId], references: [id], onDelete: SetNull)
+  /// The staff member who opened or answered it. Null when the person and the daily job did it all.
+  handledById        String?              @map("handled_by_id") @db.Uuid
+  handledBy          User?                @relation("PrivacyRequestHandledBy", fields: [handledById], references: [id], onDelete: Restrict)
+  completedAt        DateTime?            @map("completed_at") @db.Timestamptz(3)
+  createdAt          DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime             @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@unique([userId, kind], map: "privacy_requests_one_open_key", where: raw("status = 'WAITING_PERIOD' OR status = 'OPEN' OR status = 'BLOCKED'"))
+  @@index([status, dueAt])
+  @@index([userId])
+  @@index([complaintId])
+  @@index([handledById])
+  @@map("privacy_requests")
+}
+
+enum PrivacyRequestKind {
+  EXPORT
+  CORRECT
+  ERASE
+}
+
+enum PrivacyRequestStatus {
+  /// An erasure that can still be stopped.
+  WAITING_PERIOD
+  OPEN
+  BLOCKED
+  DONE
+  WITHDRAWN
+  REFUSED
+}
+
+/// What must end before an account can be erased. The words for each: src/lib/privacy/words.ts.
+enum PrivacyBlocker {
+  OPEN_PAYMENT
+  OPEN_REFUND
+  OPEN_DISPUTE
+  OPEN_COMPLAINT
+  RUNNING_PROJECT
+  MENTOR_WORK
+  MENTOR_FEES
+  ONLY_OWNER
+  STAFF_ACCOUNT
 }
 
 /// Append-only audit trail (UPDATE and DELETE are rejected by triggers). Field-level detail is in AuditLogChange. It
@@ -4094,6 +4241,8 @@ enum ConsentPurpose {
   CONTENT_NAME_PUBLIC
   /// A person's short name, such as "Asha M.", on the reviews where they ticked it.
   REVIEW_NAME_PUBLIC
+  /// A person's portfolio page, with what they put on it.
+  PORTFOLIO_PUBLIC
 }
 
 /// One person's answer to one notice. Append-only (trigger): withdrawing consent is a new row, and the latest row per

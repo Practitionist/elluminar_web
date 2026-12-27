@@ -4,26 +4,20 @@ import { mailUnsent } from "@/lib/complaints/mail";
 import { WAITING } from "@/lib/complaints/kinds";
 import { db } from "@/lib/db";
 import { notifyStaffDaily } from "@/lib/observability/staff-notice";
+import { keptSince } from "@/lib/retention";
 
 const DAY = 86_400_000;
 
-/**
- * How long a closed complaint is kept: a person has 2 years to go to a consumer commission
- * (Consumer Protection Act 2019, section 69), and we need it to answer there.
- */
-export const COMPLAINT_KEPT_DAYS = 2 * 365;
-export const SPAM_KEPT_DAYS = 90;
 /** Staff hear of an answer that is due this long before. */
 const ANSWER_LEAD_DAYS = 7;
 
 /** Deletes closed complaints past their time. */
 export async function purgeComplaints(now: Date): Promise<number> {
-  const before = (days: number) => ({ lt: new Date(now.getTime() - days * DAY) });
   const { count } = await db.complaint.deleteMany({
     where: {
       OR: [
-        { status: "CLOSED", closedAt: before(COMPLAINT_KEPT_DAYS) },
-        { status: "SPAM", closedAt: before(SPAM_KEPT_DAYS) },
+        { status: "CLOSED", closedAt: { lt: keptSince("complaints", now) } },
+        { status: "SPAM", closedAt: { lt: keptSince("spamComplaints", now) } },
       ],
     },
   });

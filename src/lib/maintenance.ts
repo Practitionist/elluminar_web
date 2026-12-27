@@ -5,6 +5,7 @@ import * as Sentry from "@sentry/nextjs";
 import { purgeAuditRequestContext } from "@/lib/audit";
 import { maintainChats } from "@/lib/chat/sync";
 import { remindAboutDisputes } from "@/lib/commerce/disputes";
+import { emptyOldPaymentMessages } from "@/lib/commerce/payment-messages";
 import { grantPeriodCredits } from "@/lib/commerce/subscriptions";
 import { remindAboutGstLimit } from "@/lib/commerce/turnover";
 import { issueMissingProjectCredentials, restoreCourseCredentials } from "@/lib/credentials/retry";
@@ -13,6 +14,7 @@ import { db } from "@/lib/db";
 import { purgeOutbox } from "@/lib/email/outbox";
 import { remindAboutContractPayments } from "@/lib/enterprise/contract-payments";
 import { endLicensedAccess } from "@/lib/enterprise/licensed-access";
+import { deleteOldReportFiles, generateReport } from "@/lib/enterprise/reports";
 import { remindAboutTrialEnds } from "@/lib/enterprise/trials";
 import { purgeInterests } from "@/lib/interests/entries";
 import { revokeLapsedSubscriptionAccess } from "@/lib/learning/access-grants";
@@ -21,7 +23,11 @@ import { clearOldRecordings } from "@/lib/learning/class-recording";
 import { finalizeExpiredQuizAttempts } from "@/lib/learning/quiz-attempts";
 import { remindAboutKickoffLinks } from "@/lib/learning/kickoff-call";
 import { remindAboutVacancies } from "@/lib/learning/vacancy-reminders";
+import { purgeNotices } from "@/lib/notices";
 import { createRunReporter } from "@/lib/observability/throttled-capture";
+import { purgeHeldAddresses } from "@/lib/portfolio/address";
+import { runErasures } from "@/lib/privacy/erase";
+import { remindAboutRequests } from "@/lib/privacy/requests";
 import { purgeReviews } from "@/lib/reviews/daily";
 import { clearUnfinishedUploads } from "@/lib/storage";
 import { clearUnusedVideos, remindAboutVideoMinutes } from "@/lib/video/jobs";
@@ -105,7 +111,32 @@ const STEPS: Record<string, Step> = {
     return { interestsPurged: await purgeInterests(now) };
   },
 
-  /** Files whose upload was started and never finished. */
+  /** Portfolio addresses that somebody gave up a year ago. */
+  async portfolioAddresses(now) {
+    return { portfolioAddressesFreed: await purgeHeldAddresses(now) };
+  },
+
+  /** Accounts whose owners asked for erasure, once the waiting time is over and nothing is in the way. */
+  async erasures(now) {
+    return runErasures(now);
+  },
+
+  /** Notices in the app that are a year old. */
+  async oldNotices(now) {
+    return { noticesPurged: await purgeNotices(now) };
+  },
+
+  /** The text of messages from the payment provider, which holds buyers' names, emails and phone numbers. */
+  async oldPaymentMessages(now) {
+    return emptyOldPaymentMessages(now);
+  },
+
+  /** Files of colleges' reports. Before the next step, which deletes them from storage. */
+  async oldReportFiles(now) {
+    return deleteOldReportFiles(now);
+  },
+
+  /** Files whose upload was started and never finished, and files that nothing needs any more. */
   async unfinishedUploads(now) {
     return clearUnfinishedUploads(now);
   },
@@ -188,6 +219,11 @@ const STEPS: Record<string, Step> = {
     return followUpComplaints(now);
   },
 
+  /** Requests about personal data, which have a deadline too: staff are reminded. */
+  async privacyRequests(now) {
+    return remindAboutRequests(now);
+  },
+
   /** Yearly sales against the turnover at which GST registration is due. */
   async gstLimit(now) {
     return remindAboutGstLimit(now);
@@ -248,7 +284,6 @@ const STEPS: Record<string, Step> = {
     const failures = createRunReporter("maintenance");
     for (const { id } of stuck) {
       try {
-        const { generateReport } = await import("@/lib/enterprise/reports");
         await generateReport(id);
       } catch (err) {
         failures.add("report-retry-failed", err, { reportExportId: id });

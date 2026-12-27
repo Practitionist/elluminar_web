@@ -6,6 +6,7 @@ import { assertConsentScope, isConsentGranted } from "@/lib/consent/current";
 import {
   CONTENT_NAME_NOTICE,
   MENTOR_NAME_NOTICE,
+  PORTFOLIO_NOTICE,
   PRIVACY_NOTICE,
   REVIEW_NAME_NOTICE,
   TERMS_NOTICE,
@@ -143,6 +144,8 @@ const NAME_NOTICES = {
   CONTENT_NAME_PUBLIC: CONTENT_NAME_NOTICE,
   /** A person's short name on their reviews. */
   REVIEW_NAME_PUBLIC: REVIEW_NAME_NOTICE,
+  /** A person's portfolio page, which shows more than the name. */
+  PORTFOLIO_PUBLIC: PORTFOLIO_NOTICE,
 } as const;
 type NamePurpose = keyof typeof NAME_NOTICES;
 

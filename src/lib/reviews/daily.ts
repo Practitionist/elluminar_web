@@ -6,7 +6,8 @@ import { db } from "@/lib/db";
 import type { NewReminder } from "@/lib/email/outbox";
 import { istDayStart } from "@/lib/ist";
 import { titleForEmail } from "@/lib/names";
-import { REVIEW_REQUEST_AFTER_DAYS, REVIEW_VERSION_DAYS } from "@/lib/reviews/rules";
+import { keptSince } from "@/lib/retention";
+import { REVIEW_REQUEST_AFTER_DAYS } from "@/lib/reviews/rules";
 import {
   outsiderWhere,
   REVIEWED_PRODUCT,
@@ -14,8 +15,6 @@ import {
   reviewableRunWhere,
   type ReviewedProduct,
 } from "@/lib/reviews/standing";
-
-const DAY = 86_400_000;
 
 /**
  * The one email that asks for a review, seven days after somebody finished: a course, or the first final marking of a
@@ -62,7 +61,7 @@ export async function reviewRequests(
   const found = await Promise.all(
     products.map(async (product) => {
       const user = {
-        ...outsiderWhere(product),
+        ...(await outsiderWhere(product)),
         erasedAt: null,
         banned: false,
         productReviews: { none: { productId: product.id } },
@@ -113,7 +112,7 @@ async function finishedBefore(product: ReviewedProduct, userIds: string[], day: 
 
 /** Deletes earlier texts, and reviews that their writer deleted, 90 days later. */
 export async function purgeReviews(now: Date) {
-  const before = { lt: new Date(now.getTime() - REVIEW_VERSION_DAYS * DAY) };
+  const before = { lt: keptSince("reviewTexts", now) };
   const versions = await db.productReviewVersion.deleteMany({ where: { replacedAt: before } });
   const reviews = await db.productReview.deleteMany({ where: { status: "DELETED", deletedAt: before } });
   return { reviewVersionsPurged: versions.count, deletedReviewsPurged: reviews.count };

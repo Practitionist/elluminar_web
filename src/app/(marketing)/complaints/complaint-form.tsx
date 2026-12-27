@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useAction } from "next-safe-action/hooks";
 import { useState } from "react";
 
@@ -13,7 +14,14 @@ import { COMPLAINT_KINDS } from "@/lib/complaints/kinds";
 
 const KINDS = Object.entries(COMPLAINT_KINDS) as [ComplaintKind, string][];
 
-export function ComplaintForm({ account }: { account: { name: string; email: string } | null }) {
+export function ComplaintForm({
+  account,
+  dataPage,
+}: {
+  account: { name: string; email: string } | null;
+  /** People can get a copy of their data and erase their account themselves. */
+  dataPage: boolean;
+}) {
   const [kind, setKind] = useState<ComplaintKind | "">("");
   const { execute, isPending, result, reset } = useAction(submitComplaint);
   const errors = result.validationErrors;
@@ -95,6 +103,15 @@ export function ComplaintForm({ account }: { account: { name: string; email: str
             </option>
           ))}
         </select>
+        {kind === "PERSONAL_DATA" && dataPage ? (
+          <p>
+            For a copy of your data or to erase your account, use{" "}
+            <Link href="/account/data" className="font-semibold text-primary underline underline-offset-4">
+              Your data
+            </Link>{" "}
+            in your account: it is faster. If you can&rsquo;t sign in, or for anything else, write to us here.
+          </p>
+        ) : null}
       </div>
       <div className="space-y-1.5">
         <Label htmlFor="complaint-name">Your name</Label>

@@ -171,6 +171,7 @@ async function prepareReviews() {
 
 const WAITER = REVIEWER(2);
 const TYPED = "asha.example@demo.test";
+const SAID_YES = "ravi.example@demo.test";
 
 /** A full cohort of the reviewed course, a course with nothing on sale yet, and people who wait. All invented. */
 async function prepareInterests() {
@@ -206,15 +207,130 @@ async function prepareInterests() {
   );
   for (const [productId, cohort] of [[course.id, cohortId], [plannedId, null]]) {
     await db.query(
-      `insert into product_interests (id, product_id, cohort_id, user_id, confirmed_at)
-       select $1, $2, $3, id, now() from users where email = $4`,
+      `insert into product_interests (id, product_id, cohort_id, user_id, waiter_key, confirmed_at)
+       select $1, $2, $3, id, id, now() from users where email = $4`,
       [randomUUID(), productId, cohort, WAITER],
     );
   }
+  // One typed address with two questions, and another one that said yes to both.
+  for (const [address, confirmed] of [[TYPED, false], [SAID_YES, true]] as const) {
+    const waiterKey = randomUUID();
+    for (const [productId, cohort] of [[course.id, cohortId], [plannedId, null]]) {
+      await db.query(
+        `insert into product_interests (id, product_id, cohort_id, email, waiter_key, confirmed_at)
+         values ($1, $2, $3, $4, $5, case when $6::boolean then now() end)`,
+        [randomUUID(), productId, cohort, address, waiterKey, confirmed],
+      );
+    }
+  }
+}
+
+const GRADUATE = "graduate@demo.test";
+const HIDDEN = "hidden@demo.test";
+
+/** Two invented pages that staff hid. The person of the first has changed it since. */
+async function prepareHiddenPortfolios() {
+  for (const [email, slug, headline, reworked] of [
+    [HIDDEN, "ravi-example", "Data analyst", true],
+    ["hidden2@demo.test", "meera-example", "Buy my invented course", false],
+  ]) {
+    const userId = randomUUID();
+    await db.query(
+      `insert into users (id, name, email, email_verified, adult_confirmed_at, updated_at)
+       values ($1, 'Ravi Example', $2, true, now(), now())`,
+      [userId, email],
+    );
+    await db.query(
+      `insert into portfolio_profiles (id, user_id, slug, headline, visibility, shared_at, hidden_reason, hidden_by_id, hidden_at, reworked_at, updated_at)
+       select $1, $2, $3, $4, 'PUBLIC', now(), 'ADVERTISING', id, now() - interval '2 days',
+         case when $5::boolean then now() - interval '1 day' end, now() from users where email = $6`,
+      [randomUUID(), userId, slug, headline, reworked, ADMIN],
+    );
+  }
+}
+
+/** An invented person with two passed projects, a finished course, and a public page that shows them. */
+async function preparePortfolio() {
+  await db.query(`update feature_flags set enabled = true where key = 'portfolio'`);
+  await prepareHiddenPortfolios();
+  const userId = randomUUID();
   await db.query(
-    `insert into product_interests (id, product_id, email, mailed_at) values ($1, $2, $3, now())`,
-    [randomUUID(), plannedId, TYPED],
+    `insert into users (id, name, email, email_verified, adult_confirmed_at, updated_at)
+     values ($1, 'Asha Example', $2, true, now(), now())`,
+    [userId, GRADUATE],
   );
+  await db.query(
+    `insert into portfolio_profiles (id, user_id, slug, headline, about, visibility, shared_at, updated_at)
+     values ($1, $2, 'asha-example', 'Backend developer who likes small, tested services',
+       E'An invented person with invented work.\n\nI build services in Go and TypeScript, and I write down why.', 'PUBLIC', now(), now())`,
+    [randomUUID(), userId],
+  );
+  for (const [i, [label, url]] of [["Code", "https://code.example.com/asha"], ["Blog", "https://blog.example.com"]].entries()) {
+    await db.query(
+      `insert into portfolio_links (id, user_id, position, label, url) values ($1, $2, $3, $4, $5)`,
+      [randomUUID(), userId, i + 1, label, url],
+    );
+  }
+  await db.query(
+    `with notice as (
+       insert into notice_versions (id, purpose, version, body)
+       values ($1, 'PORTFOLIO_PUBLIC', 1, 'An invented notice') returning id)
+     insert into consent_records (id, user_id, purpose, notice_version_id, decision)
+     select $2, $3, 'PORTFOLIO_PUBLIC', id, 'GRANTED' from notice`,
+    [randomUUID(), randomUUID(), userId],
+  );
+  // Copies of passed projects of the seed. One hides its scores.
+  const { rows: runs } = await db.query<Row>(
+    `select distinct on (project_id) id from project_runs where status = 'PASSED' order by project_id, id limit 2`,
+  );
+  let position = 0;
+  const show = async (credentialId: string, workUrl: string | null) => {
+    position += 1;
+    await db.query(
+      `insert into portfolio_items (id, user_id, credential_id, position, work_url) values ($1, $2, $3, $4, $5)`,
+      [randomUUID(), userId, credentialId, position, workUrl],
+    );
+  };
+  for (const [i, run] of runs.entries()) {
+    const [runId, credentialId] = [randomUUID(), randomUUID()];
+    await db.query(
+      `insert into project_runs (id, seller_organization_id, project_id, user_id, source, status, project_version_id,
+         mentor_kickoff_at, started_at, due_at, completed_at, final_score_bps, updated_at)
+       select $1, seller_organization_id, project_id, $2, 'ADMIN_GRANT', 'PASSED', project_version_id,
+         now() - interval '40 days', now() - interval '40 days', now(), now() - interval '2 days', 8600, now()
+       from project_runs where id = $3`,
+      [runId, userId, run.id],
+    );
+    await db.query(
+      `insert into credentials (id, verification_code, user_id, kind, project_run_id, holder_name, title, issuer_name, grade, show_scores, issued_at, updated_at)
+       select $1, $2, $3, 'PROJECT', r.id, 'Asha Example', p.title, o.display_name, '86%', $4, '2026-01-15', now()
+       from project_runs r join products p on p.id = r.project_id join organizations o on o.id = r.seller_organization_id
+       where r.id = $5`,
+      [credentialId, `DEMA-PRJ${i + 2}-FAKE`, userId, i === 0, runId],
+    );
+    await show(credentialId, i === 0 ? "https://code.example.com/asha/first-project" : null);
+  }
+  const course = await one("portfolio course", PUBLIC_COURSE);
+  if (!course) return;
+  // The last one is not on the page, so the editor offers it.
+  for (const [i, chosen] of [true, false].entries()) {
+    const [enrollmentId, credentialId] = [randomUUID(), randomUUID()];
+    const { rowCount } = await db.query(
+      `insert into enrollments (id, seller_organization_id, user_id, course_id, progress_bps, completed_at, updated_at)
+       select $1, p.organization_id, $2, p.id, 10000, now(), now() from products p
+       where p.type = 'COURSE' and p.status = 'PUBLISHED' and p.organization_id is not null
+       order by (p.id = $3) desc, p.id offset $4 limit 1`,
+      [enrollmentId, userId, course.id, i],
+    );
+    if (!rowCount) return;
+    await db.query(
+      `insert into credentials (id, verification_code, user_id, kind, course_id, enrollment_id, holder_name, title, issuer_name, issued_at, updated_at)
+       select $1, $2, $3, 'COURSE', e.course_id, e.id, 'Asha Example', p.title, o.display_name, '2026-01-10', now()
+       from enrollments e join products p on p.id = e.course_id join organizations o on o.id = p.organization_id where e.id = $4`,
+      [credentialId, `DEMA-CRS${i + 2}-FAKE`, userId, enrollmentId],
+    );
+    if (chosen) await show(credentialId, null);
+  }
 }
 
 async function prepareData() {
@@ -288,6 +404,34 @@ async function prepareData() {
     `insert into mentor_profiles (id, user_id, headline, updated_at)
      select $1, id, 'Backend engineer', now() from users where email = $2`,
     [randomUUID(), APPLICANT],
+  );
+  // A report whose file has been deleted after its time.
+  await db.query(
+    `insert into report_exports (id, organization_id, kind, status, row_count, completed_at, created_at, updated_at)
+     select $1, id, 'COMPLETION', 'READY', 12, now() - interval '31 days', now() - interval '31 days', now()
+     from organizations where slug = 'nalanda'`,
+    [randomUUID()],
+  );
+  // Requests about personal data: one erasure that waits, one that something holds up, a correction and a complaint.
+  await db.query(`update feature_flags set enabled = true where key = 'privacy-requests'`);
+  for (const [email, kind, status, starts, blockers] of [
+    [NEWCOMER, "ERASE", "WAITING_PERIOD", "7 days", "{}"],
+    [APPLICANT, "ERASE", "BLOCKED", "-2 days", "{ONLY_OWNER}"],
+    [SEEDED("learner2"), "CORRECT", "OPEN", null, "{}"],
+  ]) {
+    await db.query(
+      `insert into privacy_requests (id, user_id, kind, status, due_at, starts_at, blocked_by, updated_at)
+       select $1, id, $2::"PrivacyRequestKind", $3::"PrivacyRequestStatus", now() + interval '20 days', now() + $4::interval,
+         $5::"PrivacyBlocker"[], now()
+       from users where email = $6`,
+      [randomUUID(), kind, status, starts, blockers, email],
+    );
+  }
+  await db.query(
+    `insert into complaints (id, number, kind, name, email, text, acknowledge_by, resolve_by, updated_at)
+     values ($1, 'C-DEMO-DATA', 'PERSONAL_DATA', 'New Person', $2, 'Please send me everything you have about me.',
+       now() + interval '2 days', now() + interval '1 month', now())`,
+    [randomUUID(), NEWCOMER],
   );
   // A contract that waits for its payment, with its proforma. Everything in it is invented.
   const contractId = randomUUID();
@@ -389,12 +533,13 @@ async function buildTargets() {
     );
   }
   // As `interestToken` in src/lib/interests/links.ts makes them, which only the server can load.
-  const typed = await one("typed address", `select id from product_interests where email = $1`, [TYPED]);
-  const interest = (purpose: string) =>
-    `${typed?.id}.${createHmac("sha256", secret).update(`interest-${purpose}:${typed?.id}`).digest("base64url")}`;
-  pub("notify-me-confirm", "/notify-me/[token]", `/notify-me/${interest("confirm")}`, true);
-  pub("notify-me-confirmed", "/notify-me/confirmed");
-  pub("notify-me-stop", "/notify-me/stop/[token]", `/notify-me/stop/${interest("stop")}`);
+  const interest = async (purpose: string, email: string) => {
+    const row = await one("typed address", `select waiter_key as key from product_interests where email = $1`, [email]);
+    return `${row?.key}.${createHmac("sha256", secret).update(`interest-${purpose}:${row?.key}`).digest("base64url")}`;
+  };
+  pub("notify-me-confirm", "/notify-me/[token]", `/notify-me/${await interest("confirm", TYPED)}`, true);
+  pub("notify-me-confirmed", "/notify-me/[token]", `/notify-me/${await interest("confirm", SAID_YES)}`);
+  pub("notify-me-stop", "/notify-me/stop/[token]", `/notify-me/stop/${await interest("stop", SAID_YES)}`, true);
   pub("notify-me-stopped", "/notify-me/stop/stopped");
   add({ area: "marketing", name: "storefront", route: "/c/[tenantSlug]", path: "/c/demo-academy", mobile: true });
   const credential = await one(
@@ -407,11 +552,8 @@ async function buildTargets() {
     { area: "marketing", name: "certificate", route: "/verify/[code]/certificate" },
     (r) => `/verify/${r.code}/certificate`,
   );
-  addDynamic(
-    await one("portfolio", `select slug from portfolio_profiles where visibility <> 'PRIVATE' limit 1`),
-    { area: "marketing", name: "portfolio", route: "/p/[slug]" },
-    (r) => `/p/${r.slug}`,
-  );
+  pub("portfolio", "/p/[slug]", "/p/asha-example", true);
+  missing("marketing", "portfolio-hidden", "/p/no-such-portfolio");
   add({
     area: "marketing",
     name: "accept-invitation",
@@ -480,6 +622,9 @@ async function buildTargets() {
   learn("account-devices", "/account/devices");
   learn("account-notifications", "/account/notifications", LEARNER, true);
   learn("account-consent", "/account/consent");
+  learn("account-data", "/account/data", LEARNER, true);
+  learn("account-data-erasure-waiting", "/account/data", NEWCOMER, true);
+  learn("account-data-erasure-held-up", "/account/data", APPLICANT);
   add({ area: "learner", name: "cart", route: "/cart", path: "/cart", email: LEARNER, mobile: true });
 
   const prefer = `(u.email = '${LEARNER}') desc, u.email`;
@@ -595,6 +740,11 @@ async function buildTargets() {
       (r) => `/learn/reviews/${r.id}`,
     );
   }
+
+  learn("portfolio", "/learn/portfolio", GRADUATE, true);
+  learn("portfolio-new", "/learn/portfolio", NEWCOMER, true);
+  learn("portfolio-hidden-by-staff", "/learn/portfolio", HIDDEN, true);
+  learn("portfolio-preview", "/learn/portfolio/preview", GRADUATE);
 
   // ── Studio ─────────────────────────────────────────────────────────
   const CREATOR = SEEDED("northwind-owner");
@@ -754,9 +904,12 @@ async function buildTargets() {
   }
 
   // ── Admin ──────────────────────────────────────────────────────────
-  for (const page of ["", "tenants", "mentors", "moderation", "reviews", "complaints", "orders", "refunds", "disputes", "payouts", "coupons", "licenses", "company", "flags", "projects"]) {
+  for (const page of ["", "tenants", "mentors", "moderation", "reviews", "complaints", "privacy", "orders", "refunds", "disputes", "payouts", "coupons", "licenses", "company", "flags", "projects"]) {
     const path = page ? `/admin/${page}` : "/admin";
     add({ area: "admin", name: page || "home", route: path, path, email: ADMIN, mobile: !page });
+  }
+  for (const [name, q] of [["portfolios", ""], ["portfolio-online", "asha-example"], ["portfolio-changed", "ravi-example"]]) {
+    add({ area: "admin", name, route: "/admin/portfolios", path: `/admin/portfolios${q ? `?q=${q}` : ""}`, email: ADMIN, mobile: !q });
   }
   const proforma = await one(
     "proforma",
@@ -931,7 +1084,6 @@ async function capture(browser: Browser, t: Target, mobile: boolean): Promise<Re
       "Application error",
       "Something went wrong",
       "Internal Server Error",
-      "Portfolio not found",
       "Certificate unavailable",
     ]) {
       if (info.text.includes(needle)) result.problems.push(needle);
@@ -1005,10 +1157,10 @@ const EMAILS: Array<[string, EmailContent]> = [
   [
     "notify-me-question",
     {
-      text: `Someone typed this address on elluminar and asked us to write to it once, when “Example course” opens.\n\nIf that was you, open this page and say yes: ${link("/notify-me/example")}\n\nIf it was not you, do nothing. You get no message, and we delete the address after 3 days.`,
+      text: `Someone typed this address on elluminar and asked us to write to it once, when “Example course” opens.\n\nIf that was you, say yes on the page below. If it was not you, do nothing: you get no message, and we delete the address after 3 days.\n\nOpen this page to answer: ${link("/notify-me/example")}`,
       why: "You got this email because this address was typed on elluminar.",
       stopUrl: link("/notify-me/stop/example"),
-      action: { label: "Say yes", url: link("/notify-me/example") },
+      action: { label: "Answer", url: link("/notify-me/example") },
     },
   ],
   [
@@ -1094,6 +1246,7 @@ async function main() {
   await prepareData();
   await prepareReviews();
   await prepareInterests();
+  await preparePortfolio();
   await buildTargets();
 
   const browser = await chromium.launch();
