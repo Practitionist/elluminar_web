@@ -49,6 +49,7 @@ const INDEX_COLUMNS: Record<string, string[]> = {
   mentor_assignments_one_active_primary_key: ["project_run_id"],
   licenses_one_running_trial_key: ["organization_id"],
   organizations_one_platform_key: ["is_platform"],
+  outbox_emails_one_per_interest_key: ["kind", "about_id", "about_at"],
   payout_items_one_live_per_entry_key: ["ledger_entry_id"],
   prices_one_active_key: [
     "product_id",
@@ -59,6 +60,8 @@ const INDEX_COLUMNS: Record<string, string[]> = {
     "mentor_level",
   ],
   proformas_one_open_per_license_key: ["license_id"],
+  product_interests_one_per_email_key: ["email", "product_id", "cohort_id"],
+  product_interests_one_per_user_key: ["user_id", "product_id", "cohort_id"],
   project_day_credits_one_extension_key: ["project_run_id"],
   project_day_credits_time_to_fix_once_key: ["project_review_id"],
   project_day_credits_wait_once_key: ["project_run_id", "reason", "from_day"],

@@ -206,7 +206,7 @@ These reminders exist: a live class, 45 to 75 minutes before it starts, to every
 to the cohort; a project kickoff, a day before, to the learner and the mentor; due dates, listed under "Due dates";
 invitations nobody has answered, under "Invitations that wait"; and one question a week after somebody finished a course or
 project, whether they would review it (`reviewRequests` in `src/lib/reviews/daily.ts`), at most `REVIEW_DAILY_LIMIT` a day and
-never to someone who wrote one or could not. They link to our own
+never to someone who wrote one or could not. "Notify me" has its own section below. They link to our own
 page, which checks access, never to the meeting. The mentor's says when the kickoff has no meeting link, and
 the daily maintenance run tells staff about such kickoffs in the next 2 days.
 
@@ -278,6 +278,43 @@ link that stops them. Sending an invitation again starts its days again.
   organisation for good, later invitations included: those are sent once, when the organisation makes them, without reminders. The answer never depends on whether an account exists.
 - **Bounces are not known here.** No Resend webhook is handled, so a bounced address can get the second reminder.
 
+## "Notify me"
+
+Somebody can wait for something that can't be had now, and hears of it once by email. It is not a newsletter. The code is in
+`src/lib/interests`, the table is `ProductInterest`.
+
+| What | When the button is there | When the message goes out |
+|---|---|---|
+| A course | It is published, is not sold at one's own pace and has no open cohort | Either is there |
+| A full cohort | Every seat is taken | A seat is free: the first ten in line, and ten more after 24 hours while one still is |
+| A project | It says "Coming soon" | It can be bought |
+
+There is no state for a planned course or a cohort that opens later: a draft is never shown to the public, so its course is
+waited for instead.
+
+- **Signed in**, one click is enough. The entry is confirmed, because the address is proven.
+- **A typed address** gets one question by email and nothing else until its owner opens the link and presses the button. An
+  address is asked once in 24 hours at most, and one yes covers everything that waits for an answer, which the page lists, 50
+  at a time. After a no the address is left alone while its rows exist.
+- **Both emails go through the outbox**, so they come out of the share of reminders and never out of the reserve for codes and
+  receipts. Together they have `INTEREST_DAILY_LIMIT` a day, the questions, which any visitor can cause, `QUESTION_DAILY_LIMIT` of
+  it. The outbox also keeps the finished words for another try and picks up a send that was cut short. A question is sent
+  right after the page has answered (`askNow`); what finds no place or fails goes with a later sweep. One that the delivery
+  guard kept back counts as never asked.
+- **The answer on the page is the same** for every address, and the question is sent after it, so neither words nor time tell
+  whether there is an account.
+- **Once.** A message that was tried once is never queued again, and the database allows one row per entry and day, and one
+  question per address and day. Two runs at once read the line at one moment (repeatable read), so they pick the same ten.
+- **Whose turn it is** goes by when people asked. The ten of 24 hours count from the attempts and what is on its way. Whoever
+  is banned, switched it off or has the item by now is passed over before the ten are counted, also when an account has the
+  typed address (`tellable`), and is asked about again right before the send.
+- **The links** (`src/lib/interests/links.ts`) are signed and name the person (`waiterKey`), not an entry. So every one of them
+  reaches everything the person waits for: the page takes back one or all, and the mail program's button takes back all.
+- **Deleted by the daily job** (`purgeInterests`): after the message, a day after a no, an unconfirmed address after 3 days,
+  everything after 12 months, and entries of a cohort that has started. Never while an email of the entry counts towards a
+  limit of the last 24 hours, so taking something back frees no place.
+- **The studio and staff see numbers only** (`countWaiting`), on the editor's page of the course or project.
+
 ## Limits of reminder email
 
 **Daily limit.** Resend's free plan sends 100 emails a UTC day. Reminders use at most
@@ -289,7 +326,8 @@ notice a day.
 there says what it returns. Give it its kind of notice in `REMINDER_EMAILS` (`src/lib/email/outbox.ts`). No migration is needed.
 
 **Personal data.** Rows are deleted 30 days after their time and with the account. Erasing a person by hand
-must delete their `outbox_emails` and `notice_preferences` rows too, also those of invitations to their address,
+must delete their `outbox_emails`, `notice_preferences` and `product_interests` rows too, the last also by their address
+(`product_interests.email`), with the outbox rows of invitations to it,
 and overwrite `left_name` and `left_email` in their `memberships`.
 
 ## Why Postgres is the queue

@@ -326,6 +326,22 @@ checks them before launch. The three sentences for existing legal pages are not 
 | Content removal, "What this covers" (not published yet) | Reviews have their own list of reasons, on the page How reviews work. | Two rules must not contradict each other. |
 | Email a week after finishing | You finished “[title]” a week ago. Would you tell others what it was like? Good or bad, both help them decide. / We ask only this once. You get nothing for a review, and nothing changes for you if you don't write one. | No reward, no pressure. |
 
+## "Notify me"
+
+**Waiting for the owner.** Drafts of 27 December 2026 (issue #134, part 2).
+
+| Where | Wording | Why |
+|---|---|---|
+| Page of a course or project, for a visitor | First we ask by email whether you want this. Then you get one email when it opens (for a full cohort: when a seat is free), and we delete your address. It is not a newsletter. | Said before the address is typed. |
+| Same, signed in | One email when it opens, then we delete your entry. It is not a newsletter. | |
+| After typing an address, the same for everyone | Thank you. If this is a new request, we send an email to this address: open the link in it and say yes. Without that we don't write again. We ask an address once a day at most, so it can take until tomorrow. | It must not tell whether there is an account. |
+| Question by email | Someone typed this address on elluminar and asked us to write to it once, when “[title]” opens. / If that was you, say yes on the page below. If it was not you, do nothing: you get no message, and we delete the address after 3 days. / Open this page to answer: [link] | The address may be somebody else's. |
+| Page behind the link, above the button "Yes, write to me" | You get one email for each of these when it opens or a seat is free, and nothing else. It is not a newsletter. After that email, or after 12 months, we delete the entry. / You can take back one or all of them at any time. The link is also at the end of our emails. | What the person agrees to. |
+| Page to take it back | We don't write to you about what you take back, and delete it within a few days. Until then we also ask this address nothing else. | |
+| Message for a free seat | The seat is not held for you. We tell 10 people a day, in the order in which they asked, and the first to take it gets it. | Nobody should count on it. |
+| Privacy Policy, section 2 (not published yet) | **“Notify me”**: the email address you type, also when you have no account, and what you wait for. | New personal data. |
+| Privacy Policy, section 6 (not published yet) | an address typed under “Notify me”: after 3 days if nobody confirmed it, a day after our message, and after 12 months at the latest. | Deleted by the daily job. |
+
 ## Questions for the lawyer
 
 1. Are we a seller of our own stock ("inventory") while only our own content is sold, and are we an "intermediary" for what

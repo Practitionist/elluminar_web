@@ -18,7 +18,7 @@ A visitor sees nothing of what students think. Invented quotes are refused by a 
 | Bought, not refunded | Yes | Bought this course (or project) |
 | A free course, or a coupon that left nothing to pay | Yes | Took part for free |
 | A gift of our staff | Yes | Took part for free |
-| A membership | Yes | Took part with a membership |
+| A membership, unless its only payment was lost in a dispute | Yes | Took part with a membership |
 | A seat, a programme, or credit from a pool of a college or company, also in a free trial | Yes | Took part through an organisation |
 | Access that ended by itself: contract, membership, a seat taken back, a free course they left | Yes, if they got far enough before | As above |
 | Refunded or lost in a dispute | No new review. One written before stays, can be changed, and says "This person got a refund" | |
@@ -26,13 +26,13 @@ A visitor sees nothing of what students think. Invented quotes are refused by a 
 
 **Far enough** is a third of the course, by the progress the student sees (`Enrollment.progressBps`, counted by `refreshCourseProgress`), or a completed final marking of the project, passed or not.
 
-**Nobody close to the item.** Not our staff, not anyone who is or was on the studio's team, not who created it, not a mentor of any run of it. `outsiderWhere` asks this when a review is saved and again when reviews are shown. Someone who joins later keeps the review, but from that moment nobody sees it and it does not count; they can only delete it. Leaving the team does not bring it back.
+**Nobody close to the item.** Not our staff, not anyone who is or was on the studio's team, not who created it, not a mentor of any run of it. `outsiderWhere` asks this when a review is saved and again when reviews are shown. Someone who joins later keeps the review, but from that moment nobody sees it and it does not count; they can only delete it. Leaving the team, or being made a student of the same studio, does not bring it back: the audit log knows the earlier role.
 
 **Published at once, with one exception that cannot see the stars.** `needsALook` takes the text and nothing else, and looks for insults aimed at people, phone numbers, email addresses and invitations to chat apps. A hit waits for staff. Harsh words about the course are not on the list. The list is short on purpose: what it misses is reported.
 
 **Order and average.** Newest first by the day a review was first written, which never changes. The average and the number appear from five shown reviews, on the page and in the course's structured data from the same value.
 
-**Names.** "Asha M." only with a yes to its own notice (`REVIEW_NAME_PUBLIC`), given on the form for each review. The stored consent says yes exactly while one of the person's reviews shows the name. "Passed" needs a tick and a passed run, checked again each time it is shown. A failed one is never mentioned: the box does not appear, and the public rules say that its absence means nothing.
+**Names.** "Asha M." only with a yes to its own notice (`REVIEW_NAME_PUBLIC`), given on the form for each review. A form that was opened before the name was taken away can't bring it back. The stored consent says yes exactly while one of the person's reviews shows the name. "Passed" needs a tick and a passed run, checked again each time it is shown. A failed one is never mentioned: the box does not appear, and the public rules say that its absence means nothing.
 
 **Taking down** needs one of five reasons and what staff had on their screen (compare-and-swap). The writer reads the reason and can write a new text. The studio answers once and cannot delete; staff can remove an answer for the same reasons, because it could say who the writer is.
 

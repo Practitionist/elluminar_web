@@ -7,6 +7,7 @@ import { db } from "@/lib/db";
 import { sendEmail } from "@/lib/email";
 import { firstOwnLink } from "@/lib/email/layout";
 import { invitationStopLinks, withInvitationLinks } from "@/lib/enterprise/invitation-links";
+import { interestStopLinks, withConfirmLink } from "@/lib/interests/links";
 import { whoGets } from "@/lib/notices/choices";
 import { type EmailKind, isStoppableEmail } from "@/lib/notices/kinds";
 import { stopLinks } from "@/lib/notices/stop-links";
@@ -42,6 +43,14 @@ export const CHAT_DAILY_LIMIT = 15;
 const REVIEW_KINDS = ["review-request"];
 export const REVIEW_DAILY_LIMIT = 10;
 /**
+ * "Notify me": the messages, and the questions to typed addresses, which any visitor can cause. Both come out of the share of
+ * reminders and never out of the reserve. Something many people wait for opens to them over several days.
+ */
+const QUESTION_KINDS = ["notify-me-question"];
+export const QUESTION_DAILY_LIMIT = 10;
+const INTEREST_KINDS = ["notify-me", ...QUESTION_KINDS];
+export const INTEREST_DAILY_LIMIT = 20;
+/**
  * Email that can wait for tomorrow's share, by its key in REMINDER_EMAILS. It gets a part of the outbox's share, so that a
  * busy day of due dates leaves room for a class in the evening.
  */
@@ -52,6 +61,7 @@ export const PATIENT_KINDS = [
   ...INVITATION_KINDS,
   ...CHAT_KINDS,
   ...REVIEW_KINDS,
+  ...INTEREST_KINDS,
 ];
 export const PATIENT_DAILY_LIMIT = 30;
 
@@ -78,8 +88,8 @@ type Message = Pick<
   OutboxEmail,
   "kind" | "aboutId" | "aboutAt" | "subject" | "text" | "dueAt" | "usefulUntil"
 >;
-/** An account, or the address of an invitation, which may have no account. */
-type Recipient = { userId: string } | { invitationId: string };
+/** An account, the address of an invitation, or somebody who waits for a course or project. The last two may have no account. */
+type Recipient = { userId: string } | { invitationId: string } | { interestId: string };
 export type NewReminder = Omit<Message, "kind"> & Recipient;
 
 const reminder = (notice: EmailKind, reason: string, button: string) => ({
@@ -108,6 +118,8 @@ export const REMINDER_EMAILS = {
   "review-due": reminder("due-soon", "you are the mentor of this project", "Open the project"),
   "chat-unread": reminder("chat-message", `you use ${BRAND.name}`, "Open"),
   "review-request": reminder("review-request", "you finished this course or project", "Write a review"),
+  "notify-me": reminder("notify-me", "you asked for this one message", "See the page"),
+  "notify-me-question": reminder("notify-me", `this address was typed on ${BRAND.name}`, "Answer"),
   "invitation-waiting": INVITED,
   "invitation-last-call": INVITED,
 };
@@ -125,6 +137,8 @@ const SHARES: Array<{ kinds: readonly string[]; limit: number; tellStaff?: true 
   { kinds: INVITATION_KINDS, limit: INVITATION_DAILY_LIMIT },
   { kinds: CHAT_KINDS, limit: CHAT_DAILY_LIMIT },
   { kinds: REVIEW_KINDS, limit: REVIEW_DAILY_LIMIT },
+  { kinds: INTEREST_KINDS, limit: INTEREST_DAILY_LIMIT },
+  { kinds: QUESTION_KINDS, limit: QUESTION_DAILY_LIMIT },
 ];
 
 /**
@@ -151,14 +165,23 @@ export async function queueEmails(
   return count;
 }
 
-/** Whether its reader gets this kind by email. An invitation's address may belong to an account that has chosen. */
-async function readerWants(
-  notice: EmailKind,
-  { user, invitation }: { user: { id: string } | null; invitation: { email: string } | null },
-): Promise<boolean> {
+const RECIPIENT = {
+  user: { select: { id: true, email: true } },
+  invitation: { select: { id: true, email: true, tokenHash: true } },
+  interest: { select: { waiterKey: true, email: true, user: { select: { id: true, email: true } } } },
+} satisfies Prisma.OutboxEmailInclude;
+type Waiting = Prisma.OutboxEmailGetPayload<{ include: typeof RECIPIENT }>;
+
+/** Exactly one recipient is there, and it has one address (SQL CHECKs). */
+const addressOf = ({ user, invitation, interest }: Waiting): string =>
+  (user ?? invitation ?? interest?.user ?? interest!).email!;
+
+/** Whether its reader gets this kind by email. An address without an account may belong to one that has chosen. */
+async function readerWants(notice: EmailKind, email: Waiting): Promise<boolean> {
   const reader =
-    user ??
-    (await db.user.findUnique({ where: { email: invitation!.email }, select: { id: true } }));
+    email.user ??
+    email.interest?.user ??
+    (await db.user.findUnique({ where: { email: addressOf(email) }, select: { id: true } }));
   return !reader || (await whoGets(notice, "EMAIL", [reader.id])).has(reader.id);
 }
 
@@ -169,6 +192,8 @@ async function readerWants(
 export async function sendDueEmails(
   stillWanted: (email: OutboxEmail, at: Date) => Promise<boolean>,
   now = new Date(),
+  /** Only this one, for an email that somebody waits for. */
+  only?: { kind: ReminderKind; aboutId: string },
 ) {
   const startedAt = Date.now();
   const clock = () => new Date(now.getTime() + Date.now() - startedAt);
@@ -184,13 +209,11 @@ export async function sendDueEmails(
         attempts: { lt: RETRY_AFTER_MINUTES.length },
         nextAttemptAt: { lte: at },
         usefulUntil: { gt: at },
-        kind: { notIn: [...usedUp] },
+        kind: { equals: only?.kind, notIn: [...usedUp] },
+        aboutId: only?.aboutId,
       },
       orderBy: [{ usefulUntil: "asc" }, { id: "asc" }],
-      include: {
-        user: { select: { id: true, email: true } },
-        invitation: { select: { id: true, email: true, tokenHash: true } },
-      },
+      include: RECIPIENT,
     });
     if (!email) break;
     // Undefined for a kind that a newer or older version of the site queued.
@@ -215,10 +238,13 @@ export async function sendDueEmails(
       continue;
     }
 
-    const { invitation } = email;
-    // Exactly one of the two is there (SQL CHECK).
-    const to = (invitation ?? email.user!).email;
-    const text = invitation ? withInvitationLinks(email.text, invitation) : email.text;
+    const { invitation, interest } = email;
+    const to = addressOf(email);
+    const text = invitation
+      ? withInvitationLinks(email.text, invitation)
+      : interest && email.kind === "notify-me-question"
+        ? withConfirmLink(email.text, interest.waiterKey)
+        : email.text;
     const { notice, why, button } = layout;
     const url = firstOwnLink(text, env.NEXT_PUBLIC_APP_URL);
     let id: string;
@@ -235,7 +261,9 @@ export async function sendDueEmails(
                 kind: notice,
                 stop: invitation
                   ? invitationStopLinks(invitation.id)
-                  : stopLinks({ userId: email.user!.id, kind: notice }),
+                  : interest
+                    ? interestStopLinks(interest.waiterKey)
+                    : stopLinks({ userId: email.user!.id, kind: notice }),
               }
             : { kind: notice }),
         },

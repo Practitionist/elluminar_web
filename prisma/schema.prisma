@@ -189,6 +189,7 @@ model User {
   chatAccount        ChatAccount?
   paymentsReversed   Payment[]          @relation("PaymentReversedBy")
 
+  productInterests        ProductInterest[]
   productReviews          ProductReview[]       @relation("ProductReviewBy")
   productReviewsTakenDown ProductReview[]       @relation("ProductReviewTakenDownBy")
   productReviewsAnswered  ProductReview[]       @relation("ProductReviewAnsweredBy")
@@ -543,6 +544,7 @@ model Product {
   poolRedemptions  PoolRedemption[]
   couponScopeItems CouponScopeItem[]
   reviews          ProductReview[]
+  interests        ProductInterest[]
 
   @@unique([organizationId, type, slug])
   @@unique([organizationId, id, type])
@@ -738,6 +740,7 @@ model Cohort {
   orderItems        OrderItem[]
   discussionThreads DiscussionThread[]
   chat              Chat?
+  interests         ProductInterest[]
 
   @@unique([courseId, slug])
   @@unique([courseId, id])
@@ -3398,6 +3401,44 @@ model ChatAccount {
   @@map("chat_accounts")
 }
 
+/// Someone waits for a course, a full cohort or a project that can't be got yet, and hears of it once by email. An account, or
+/// an address that somebody typed, which gets nothing but one question whether it wants this until it says yes. Personal data:
+/// the daily job deletes an entry after its message, an unconfirmed one after 3 days and any after 12 months, but never while
+/// its email counts towards a limit of the last 24 hours. Written by src/lib/interests.
+model ProductInterest {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  productId   String    @map("product_id") @db.Uuid
+  product     Product   @relation(fields: [productId], references: [id], onDelete: Cascade)
+  /// A seat in this full cohort of the course. Null: the course or project itself.
+  cohortId    String?   @map("cohort_id") @db.Uuid
+  cohort      Cohort?   @relation(fields: [productId, cohortId], references: [courseId, id], onDelete: Cascade)
+  /// Exactly one of the two (SQL CHECK).
+  userId      String?   @map("user_id") @db.Uuid
+  user        User?     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// Lower case (SQL CHECK).
+  email       String?
+  /// Who waits: the account's id (SQL CHECK), or one random key for all entries of an address. The links in the emails name it
+  /// and not an entry, so each of them reaches everything this person waits for, for as long as anything is left.
+  waiterKey   String    @map("waiter_key") @db.Uuid
+  /// An account's entry is confirmed from the start (SQL CHECK).
+  confirmedAt DateTime? @map("confirmed_at") @db.Timestamptz(3)
+  /// The person said no, or took it back. The row stays a while, so that the address is left alone.
+  stoppedAt   DateTime? @map("stopped_at") @db.Timestamptz(3)
+  /// When they asked: the place in the line for a seat.
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  outboxEmails OutboxEmail[]
+
+  /// Recreated with NULLS NOT DISTINCT in SQL.
+  @@unique([userId, productId, cohortId], map: "product_interests_one_per_user_key", where: raw("user_id IS NOT NULL"))
+  @@unique([email, productId, cohortId], map: "product_interests_one_per_email_key", where: raw("email IS NOT NULL"))
+  @@index([productId, confirmedAt])
+  @@index([cohortId])
+  @@index([waiterKey])
+  @@index([createdAt])
+  @@map("product_interests")
+}
+
 /// What someone who took a course or a project thinks of it: one row per person and product (ADR 0039). Exactly one proof
 /// (SQL CHECK), and it is of this person and this product: both keys go through all three ids. Written by
 /// src/actions/reviews.ts. Who sees it: `shownReviewWhere` in src/lib/reviews/standing.ts.
@@ -3671,11 +3712,14 @@ enum WebhookStatus {
 /// by src/lib/email/outbox.ts.
 model OutboxEmail {
   id            String            @id @default(uuid(7)) @db.Uuid
-  /// The recipient: an account, or the address of an invitation, which may have no account. Exactly one (SQL CHECK).
+  /// The recipient: an account, the address of an invitation, or whoever waits for a course or project, both of which may have
+  /// no account. Exactly one (SQL CHECK).
   userId        String?           @map("user_id") @db.Uuid
   user          User?             @relation(fields: [userId], references: [id], onDelete: Cascade)
   invitationId  String?           @map("invitation_id") @db.Uuid
   invitation    Invitation?       @relation(fields: [invitationId], references: [id], onDelete: Cascade)
+  interestId    String?           @map("interest_id") @db.Uuid
+  interest      ProductInterest?  @relation(fields: [interestId], references: [id], onDelete: Cascade)
   /// A key of REMINDER_EMAILS in src/lib/email/outbox.ts.
   kind          String
   /// What it is about (a class, a project run) and the time it announces. With kind and recipient they are the message's key.
@@ -3698,10 +3742,13 @@ model OutboxEmail {
 
   @@unique([kind, aboutId, aboutAt, userId])
   @@unique([kind, aboutAt, invitationId])
+  /// One message per entry and one question per address a day, whichever of its entries the question names.
+  @@unique([kind, aboutId, aboutAt], map: "outbox_emails_one_per_interest_key", where: raw("interest_id IS NOT NULL"))
   @@index([status, nextAttemptAt])
   @@index([lastAttemptAt])
   @@index([userId])
   @@index([invitationId])
+  @@index([interestId])
   @@map("outbox_emails")
 }
 

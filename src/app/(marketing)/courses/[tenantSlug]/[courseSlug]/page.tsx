@@ -6,6 +6,7 @@ import { cache } from "react";
 
 import { AddToCartButton } from "@/components/catalog/add-to-cart-button";
 import { EnrolFreeButton } from "@/components/catalog/enrol-free-button";
+import { NotifyMe } from "@/components/catalog/notify-me";
 import { GradientThumb, Pill } from "@/components/shared";
 import { FormattedText } from "@/components/shared/formatted-text";
 import { JsonLd } from "@/components/shared/json-ld";
@@ -16,7 +17,7 @@ import { OWN_LIST_PRICE } from "@/lib/commerce/list-price";
 import { joinNames, NAMED_MEMBER, publicInstructorNames } from "@/lib/content-names";
 import { db } from "@/lib/db";
 import { formatIstDate } from "@/lib/ist";
-import { accessGrantingEnrollmentWhere } from "@/lib/learning/enrollment";
+import { seatsLeft } from "@/lib/interests/offer";
 import { opensAsPreview } from "@/lib/learning/lesson-fields";
 import { markdownToText } from "@/lib/markdown";
 import { loadProductReviews } from "@/lib/reviews/public";
@@ -44,11 +45,7 @@ const loadCourse = cache(async (tenantSlug: string, courseSlug: string) => {
       cohorts: {
         where: { status: "OPEN" },
         orderBy: { startsAt: "asc" },
-        include: {
-          prices: { where: { active: true, currency: "INR", region: null } },
-          // People with a seat now: a refunded seat is on sale again.
-          _count: { select: { enrollments: { where: accessGrantingEnrollmentWhere() } } },
-        },
+        include: { prices: { where: { active: true, currency: "INR", region: null } } },
       },
       product: {
         include: {
@@ -112,6 +109,16 @@ export default async function CourseDetailPage({
   const lessonsOpen = preview || isPublicItem(course);
   const lessonCount = course.sections.reduce((n, s) => n + s.lessons.length, 0);
 
+  const now = new Date();
+  const seats = await seatsLeft(course.cohorts);
+  const isFull = (c: (typeof course.cohorts)[number]) => seats.get(c.id) === 0;
+  const isClosed = (c: (typeof course.cohorts)[number]) =>
+    c.enrollmentClosesAt !== null && c.enrollmentClosesAt < now;
+  const canNotify = !preview && isPublicItem(course);
+  const sellsSelfPaced = course.selfPacedEnabled && course.product.prices.length > 0;
+  // A full cohort has a button of its own. This is for a course with nothing to get at all.
+  const nothingYet = !sellsSelfPaced && !course.cohorts.some((c) => c.prices.length > 0 && !isClosed(c));
+
   const studioUrl = `${env.NEXT_PUBLIC_APP_URL}/c/${course.organization.slug}`;
 
   return (
@@ -138,7 +145,7 @@ export default async function CourseDetailPage({
               name: c.name,
               startsAt: c.startsAt,
               price: c.prices[0] ?? null,
-              full: c.capacity != null && c._count.enrollments >= c.capacity,
+              full: isFull(c),
             })),
             rating: reviews.rating,
           })}
@@ -293,7 +300,8 @@ export default async function CourseDetailPage({
                     {PRIOR_PRICE_NOTE} this one: {price.compareLabel}
                   </p>
                 ) : null}
-                {course.selfPacedEnabled && course.product.prices.length > 0 ? (
+                {canNotify && nothingYet ? <NotifyMe productId={course.id} /> : null}
+                {sellsSelfPaced ? (
                   price.isFree ? (
                     <EnrolFreeButton item={{ courseId: course.id }} />
                   ) : (
@@ -326,10 +334,7 @@ export default async function CourseDetailPage({
                 <div className="mt-3 space-y-4">
                   {course.cohorts.map((cohort) => {
                     const seatPrice = cohort.prices[0];
-                    const seatsLeft =
-                      cohort.capacity != null
-                        ? cohort.capacity - cohort._count.enrollments
-                        : null;
+                    const left = seats.get(cohort.id);
                     return (
                       <div
                         key={cohort.id}
@@ -341,8 +346,8 @@ export default async function CourseDetailPage({
                             <div className="text-xs text-muted-foreground">
                               Starts{" "}
                               {formatIstDate(cohort.startsAt)}
-                              {seatsLeft != null
-                                ? ` · ${seatsLeft} seats left`
+                              {left !== undefined
+                                ? ` · ${left} seats left`
                                 : ""}
                             </div>
                           </div>
@@ -352,7 +357,9 @@ export default async function CourseDetailPage({
                               : "—"}
                           </span>
                         </div>
-                        {seatPrice && priceDisplay(seatPrice).isFree ? (
+                        {canNotify && seatPrice && isFull(cohort) && !isClosed(cohort) ? (
+                          <NotifyMe productId={course.id} cohortId={cohort.id} />
+                        ) : seatPrice && priceDisplay(seatPrice).isFree ? (
                           <EnrolFreeButton item={{ cohortId: cohort.id }} size="sm" />
                         ) : (
                           <AddToCartButton
