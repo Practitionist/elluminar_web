@@ -558,7 +558,7 @@ describe("a failed run opened again after the student moved to another licence",
     const assignment = await db.mentorAssignment.findFirstOrThrow({
       where: { projectRunId: ctx.run.id },
     });
-    await db.stepSubmission.create({
+    const work = await db.stepSubmission.create({
       data: {
         projectRunId: ctx.run.id,
         projectVersionId: ctx.run.projectVersionId,
@@ -566,12 +566,18 @@ describe("a failed run opened again after the student moved to another licence",
         status: "SUBMITTED",
       },
     });
-    return db.projectReview.create({
+    const { id } = await db.projectReview.create({
       data: {
         projectRunId: ctx.run.id,
         kind: "MENTOR_FINAL",
         reviewerId: ctx.mentor.id,
         mentorAssignmentId: assignment.id,
+        reviewedWork: { create: { stepSubmissionId: work.id } },
+      },
+    });
+    return db.projectReview.update({
+      where: { id },
+      data: {
         status: "COMPLETED",
         decision: "FAIL",
         overallScoreBps: 3000,

@@ -218,6 +218,47 @@ describe("who reviews a project", () => {
     });
   });
 
+  it("says which hand-in it looked at, when there was one", async () => {
+    const { mentor, assignment, mark } = await run();
+    // Nothing was handed in, so a FAIL has nothing to name.
+    await mark(mentor.id, assignment.id);
+
+    const other = await run();
+    const work = await db.stepSubmission.create({
+      data: {
+        projectRunId: other.projectRun.id,
+        projectVersionId: other.version.id,
+        projectStepId: other.projectStep.id,
+      },
+    });
+    await expect(other.mark(other.mentor.id, other.assignment.id)).rejects.toSatisfy(
+      refused("names the hand-ins it looked at"),
+    );
+    const complete = async (kind: "MENTOR_CHECKPOINT" | "MENTOR_FINAL", named: boolean) => {
+      const { id } = await db.projectReview.create({
+        data: {
+          projectRunId: other.projectRun.id,
+          kind,
+          stepSubmissionId: kind === "MENTOR_CHECKPOINT" ? work.id : null,
+          reviewerId: other.mentor.id,
+          mentorAssignmentId: other.assignment.id,
+          reviewedWork: named ? { create: { stepSubmissionId: work.id } } : undefined,
+        },
+      });
+      return db.projectReview.update({
+        where: { id },
+        data: {
+          status: "COMPLETED",
+          decision: kind === "MENTOR_FINAL" ? "FAIL" : "APPROVED",
+          completedAt: now(),
+        },
+      });
+    };
+    await expect(complete("MENTOR_CHECKPOINT", false)).rejects.toSatisfy(refused("names the hand-in"));
+    await complete("MENTOR_CHECKPOINT", true);
+    await complete("MENTOR_FINAL", true);
+  });
+
   it("is the mentor who was assigned", async () => {
     const { mentor, assignment, mark } = await run();
     await expect(mark((await createUser()).id, assignment.id)).rejects.toSatisfy(
