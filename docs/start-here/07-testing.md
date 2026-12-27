@@ -181,6 +181,9 @@ session or a user to the local database; nothing else is written by hand.
   anybody else, is erased, and is then searched for in every text column of every table and in the stand-ins of the suppliers. A new
   text column is searched by itself. Also: stopping it, two runs at once, everything that holds it up, a supplier that is down, and
   the same address signing up again.
+- **What staff do by themselves** (`staff-tools.test.ts`): a person is found four ways and every look is recorded; a certificate is taken back
+  and given back, also around a refund and in a programme; a coupon that is stopped, also in the middle of a checkout; a mentor who is paused,
+  refused, or gets another level; a payment message that is tried again or closed. For each: only an admin, never about themselves.
 - **Blocking an account** (`block-account.test.ts`): the reason, the sessions, the chats, the email and the audit row; only an
   admin, never about themselves or the team; what still runs is listed and left alone.
 - **Uploaded video** (`video.test.ts`, `class-recordings.test.ts`): a lesson gets a video only once the host says it is

@@ -636,6 +636,10 @@ something in the cart gets a specific reason (expired, already used, limit reach
 switched off or not started, and one for another studio or kind of item all get the same sentence, so the
 box cannot be used to find codes. Tries are rate limited per student.
 
+Staff stop the platform's coupons and a studio its own, for good, or change the last day and the number of uses
+(`src/lib/commerce/coupon-changes.ts`), never the discount or the scope. Checkout asks again under the coupon's lock. An order made before keeps
+its coupon, and one that is still unpaid can be paid at its price until it expires.
+
 **One order per click.** A paid checkout locks the buyer's row first, then looks for their unpaid order with the same
 lines, total, tax and coupon and returns it. So a double click and two tabs end at one order and one payment. The cart
 page also sends a random key for each visit to the pay button (`Order.requestKey`, unique per buyer): the same key returns

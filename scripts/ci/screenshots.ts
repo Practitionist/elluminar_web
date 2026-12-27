@@ -586,6 +586,48 @@ async function prepareData() {
   );
 }
 
+const PAUSED_MENTOR = "paused-mentor@demo.test";
+const REFUSED_MENTOR = "refused-mentor@demo.test";
+const REVOKED_CODE = "DEMQ-REVK-2345";
+/** Whom staff look up. */
+const LOOKED_UP = SEEDED("learner2");
+
+/** What staff look after: a paused and a refused mentor, a coupon, a certificate that was taken back, a failed payment message. */
+async function prepareStaffTools() {
+  for (const [name, email, headline, status, reason] of [
+    ["Paused Mentor", PAUSED_MENTOR, "Data engineer", "PAUSED", null],
+    ["Refused Applicant", REFUSED_MENTOR, "Frontend engineer", "REFUSED", "Your profile shows no project that is in use. Send us a link to one."],
+  ]) {
+    await db.query(
+      `insert into users (id, name, email, email_verified, adult_confirmed_at, updated_at) values ($1, $2, $3, true, now(), now())
+       on conflict (email) do nothing`,
+      [randomUUID(), name, email],
+    );
+    await db.query(
+      `insert into mentor_profiles (id, user_id, headline, status, decision_reason, updated_at)
+       select $1, id, $2, $3::"MentorStatus", $4, now() from users where email = $5`,
+      [randomUUID(), headline, status, reason, email],
+    );
+  }
+  await db.query(
+    `insert into coupons (id, code, name, discount_type, percent_bps, max_redemptions, ends_at, updated_at)
+     values ($1, 'DEMO-SPRING', 'An invented campaign', 'PERCENT', 1000, 50, now() + interval '30 days', now())`,
+    [randomUUID()],
+  );
+  await db.query(
+    `insert into credentials (id, verification_code, user_id, kind, course_id, holder_name, title, issuer_name, revoked_at, revoke_reason, updated_at)
+     select $1, $2, u.id, 'COURSE', p.id, u.name, p.title, 'Demo Academy', now(), 'The work, or a large part of it, was copied from somebody else. An invented example.', now()
+     from users u, (select id, title from products where type = 'COURSE' order by id limit 1) p where u.email = $3`,
+    [randomUUID(), REVOKED_CODE, LOOKED_UP],
+  );
+  await db.query(
+    `insert into webhook_events (id, provider, mode, event_ref, event_type, signature_valid, raw_body, status, attempts, error, received_at, last_attempted_at)
+     values ($1, 'RAZORPAY', 'TEST', 'evt_demo_failed', 'order.paid', true, '{}', 'FAILED', 1,
+       'PERMANENT: captured amount does not match the order: paid 99901 INR, expected 99900 INR', now() - interval '2 days', now() - interval '2 days')`,
+    [randomUUID()],
+  );
+}
+
 async function buildTargets() {
   const LEARNER = SEEDED("learner1");
   const reviewed = await one("reviewed course", PUBLIC_COURSE);
@@ -1072,7 +1114,7 @@ async function buildTargets() {
   }
 
   // ── Admin ──────────────────────────────────────────────────────────
-  for (const page of ["", "tenants", "mentors", "moderation", "reviews", "complaints", "privacy", "orders", "refunds", "disputes", "payouts", "coupons", "licenses", "company", "flags", "projects"]) {
+  for (const page of ["", "tenants", "mentors", "moderation", "reviews", "complaints", "privacy", "payment-messages", "orders", "refunds", "disputes", "payouts", "coupons", "licenses", "company", "flags", "projects"]) {
     const path = page ? `/admin/${page}` : "/admin";
     add({ area: "admin", name: page || "home", route: path, path, email: ADMIN, mobile: !page });
   }
@@ -1080,6 +1122,12 @@ async function buildTargets() {
   for (const [name, q] of [["portfolios", ""], ["portfolio-online", "asha-example"], ["portfolio-changed", "ravi-example"]]) {
     add({ area: "admin", name, route: "/admin/portfolios", path: `/admin/portfolios${q ? `?q=${q}` : ""}`, email: ADMIN, mobile: !q });
   }
+  add({ area: "admin", name: "accounts", route: "/admin/accounts", path: "/admin/accounts", email: ADMIN });
+  add({ area: "admin", name: "person", route: "/admin/accounts", path: `/admin/accounts?q=${encodeURIComponent(LOOKED_UP)}`, email: ADMIN, mobile: true });
+  add({ area: "admin", name: "mentors-refused", route: "/admin/mentors", path: "/admin/mentors?state=refused", email: ADMIN, mobile: true });
+  add({ area: "mentor", name: "paused", route: "/mentor", path: "/mentor", email: PAUSED_MENTOR });
+  add({ area: "mentor", name: "refused", route: "/mentor", path: "/mentor", email: REFUSED_MENTOR });
+  add({ area: "marketing", name: "verify-revoked", route: "/verify/[code]", path: `/verify/${REVOKED_CODE}` });
   const proforma = await one(
     "proforma",
     `select id, license_id as "contractId" from proformas where cancelled_at is null limit 1`,
@@ -1351,6 +1399,14 @@ const EMAILS: Array<[string, EmailContent]> = [
     },
   ],
   [
+    "certificate-taken-back",
+    {
+      text: `Hi Asha,\n\nWe have taken back your certificate for “Example project”.\n\nThe reason: The work, or a large part of it, was copied from somebody else. Step 2 is the same as a public repository.\n\nAnybody who checks its code now reads that it is revoked, and since when, but not why. It is no longer on your portfolio page. Your access to the course or project is not touched by this.\n\nIf you don't agree, write to us on the complaints page and tell us why. Somebody reads what you write and answers you, and we give the certificate back if we were wrong.`,
+      why: "You got this email because it is about the elluminar account with this address.",
+      action: { label: "Write to us", url: link("/complaints") },
+    },
+  ],
+  [
     "proforma",
     {
       text: `Hello,\n\nThis is our request for payment for your contract with us.\n\nProforma invoice: PRO-2627-999999\nFor: Access to courses for 40 students\nAmount: ₹10,000\nPlease pay by: 12 May 2027\n\nOpen, print or save it as a PDF: ${link("/proformas/example")}`,
@@ -1417,6 +1473,7 @@ async function main() {
   await prepareInterests();
   await preparePortfolio();
   await prepareNumbers();
+  await prepareStaffTools();
   await buildTargets();
 
   const browser = await chromium.launch();

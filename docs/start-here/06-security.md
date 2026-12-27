@@ -190,6 +190,15 @@ the commit the chat sync takes the person out of every chat, and an email says w
 organisations and memberships go on: the page lists them (`runningOf`), and staff decide about each.
 Held by `tests/integration/block-account.test.ts`.
 
+**Looking a person up** (`src/lib/auth/find-person.ts`): on the same page staff find somebody by email address, account id, order
+number or certificate code, and read their orders, courses, projects, certificates, complaints and memberships, never a chat, handed-in work or
+the text of a complaint. Every look writes an audit row `user.viewed` (who looked at whom, and by what they were found) before anything is shown.
+Which account was found by which address is never in the row.
+
+**A certificate taken back for cheating** (`src/lib/credentials/staff-revoke.ts`), see [Data model](02-data-model.md), "Credentials". Never one's own.
+**Mentors** (`/admin/mentors`): `MENTOR_DECISIONS` in `src/lib/learning/mentor-decisions.ts` says which decision fits which state. Nobody decides
+about themselves. Held by `tests/integration/staff-tools.test.ts`.
+
 ## Closed after pull request old#93 (hardening follow-ups)
 
 | Finding | How it is held closed |
@@ -316,9 +325,8 @@ yes. The lawyer has confirmed none of them (issue #40).
 | Recordings of classes | `classRecordings` | 90 days after the cohort ended | To watch a class again. Students are told this number | Proposal |
 | Uploads that were never finished | `unfinishedUploads` | 1 day | Nothing uses them | Proposal |
 
-- **A payment message keeps its text longer** while a refund, a dispute or a complaint of its buyer is open (`emptyOldPaymentMessages` in `src/lib/commerce/payment-messages.ts`). **One that failed keeps its text until somebody closes it, because it
-  can only be repeated from that text. Nobody can close one today:** there is no button for it yet, so for now it stays for good
-  (a small later task). The row, its number and its result stay, so a message that comes twice is
+- **A payment message keeps its text longer** while a refund, a dispute or a complaint of its buyer is open (`emptyOldPaymentMessages` in `src/lib/commerce/payment-messages.ts`). **One that failed keeps its text until it was handled, because it
+  can only be repeated from that text.** Staff try it again or close it at `/admin/payment-messages`; the time is counted from then on. The row, its number and its result stay, so a message that comes twice is
   still handled once. The payment and the books are other rows and are not touched.
 - **A report** stays in the list and says "deleted, make a new one" (`deleteOldReportFiles` in `src/lib/enterprise/reports.ts`).
 

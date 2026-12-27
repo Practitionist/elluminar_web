@@ -133,7 +133,8 @@ compare-and-swap on the status the admin saw, so two reviews cannot both apply.
 happens next (`src/lib/applications.ts`). Belonging to a college or another organisation stops nobody from
 applying. The guards send the owner of an organisation that is refused or switched off there
 (`requireTenantMember`); its other members go to their dashboard. An owner gets no message about a
-decision; a mentor gets a notice.
+decision; a mentor gets a notice. A refused mentor (`REFUSED`, always with `MentorProfile.decisionReason`) reads why there, and staff can look at the application again.
+A paused one keeps every project they have (`WORKING_MENTOR_STATUSES`) and is offered for no new one.
 
 **Invitations** are `Invitation` rows. `createOrgInvitation` generates a random 32-byte token and
 stores only its SHA-256 (`tokenHash`, unique); the plain token exists only in the emailed link

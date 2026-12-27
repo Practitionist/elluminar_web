@@ -66,7 +66,9 @@ one step failing does not skip the others:
    reaches the N-th step of the schedule in `src/lib/commerce/event-retry.ts`: 10 minutes after
    one attempt, rising to 36 hours after eleven. The table is keyed on age because the row has
    no "last attempted" column. After 12 attempts it is left alone and one error is sent to Sentry.
-   Permanent failures are never retried.
+   Permanent failures are never retried. Both wait for staff at `/admin/payment-messages`
+   (`src/lib/commerce/failed-messages.ts`): "try again" runs the same handler once, so the money rules stay with it, and
+   "close" makes the event `SKIPPED` with a note.
 2. **Refunds** stuck in `PROCESSING` for more than 10 minutes are finished or failed
    (`sweepStuckRefunds`): the provider is asked whether it already holds a refund for that id
    before a new one is requested. Twenty are tried per run, the one tried longest ago first, so
