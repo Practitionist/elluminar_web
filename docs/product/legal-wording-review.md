@@ -358,6 +358,16 @@ says today that we don't publish portfolios.
 | Privacy Policy, section 6 (not published yet) | an address of your portfolio that you gave up, or that you had when your account was erased: after 12 months. Until then nobody else can have it, so that an old link does not lead to another person. We keep it in a form that nobody can read, and after an erasure without a link to you. | Deleted by the daily job. |
 | Notice when staff hide a page | We hid your portfolio page. / [reason from the list]. Change it and save it, and our staff look at it again. If you don't agree, write to us on the complaints page (/complaints). | The person must know why, and what they can do. |
 
+## Numbers
+
+**Waiting for the owner.** Draft of 27 December 2026 (issue #53). The Privacy Policy does not say yet that we count how people
+use the site: section 3 names the service, optional diagnostics and legal duties. Sections 4 and 7 stay true: instructors
+may see progress, and there is still no analytics cookie.
+
+| Where | Wording | Why |
+|---|---|---|
+| Privacy Policy, section 3, after "legal obligations (invoices, accounting records)." (not published yet) | We also count, from the data we keep anyway, how many people sign up, buy, learn and finish, so that we and the instructors can improve the site and the courses; these counts name nobody, instructors see them only in groups of five or more, and nothing is sent to an analytics service. | A new purpose for data we already have. |
+
 ## Questions for the lawyer
 
 1. Are we a seller of our own stock ("inventory") while only our own content is sold, and are we an "intermediary" for what
@@ -382,3 +392,5 @@ says today that we don't publish portfolios.
 13. Is a statement by ourselves enough as the dark-pattern certificate?
 14. The notice students read before they accept a college's invitation, and the privacy paragraphs that match it (#108).
 15. An author's name stays on a project after they leave the studio, until they take their consent back. Is that fine?
+16. May we count sign-ups, purchases and progress from data we keep for the service, as in the sentence under "Numbers", without
+    asking for consent?
