@@ -102,7 +102,7 @@ async function requestOne(orderItemId: string): Promise<boolean> {
 /**
  * Closes our own request instead of sending it when its buyer has completed the course since, and tells them that they can
  * choose. Of one that failed and is tried again, the row stays FAILED and a closed one beside it says so. The caller is about
- * to send the refund and holds the payment's lock. Returns whether it was closed.
+ * to send the refund, knows that the provider has none for it, and holds the payment's lock. Returns whether it was closed.
  */
 export async function leaveToFinished(tx: Prisma.TransactionClient, refundId: string, now: Date): Promise<boolean> {
   const refund = await tx.refund.findFirst({
@@ -110,13 +110,13 @@ export async function leaveToFinished(tx: Prisma.TransactionClient, refundId: st
       id: refundId,
       reason: "COHORT_CANCELLED",
       requestedById: null,
-      OR: [{ status: "REQUESTED" }, OWED_REFUND_WHERE],
+      OR: [{ status: { in: ["REQUESTED", "PROCESSING"] } }, OWED_REFUND_WHERE],
       orderItem: { is: { enrollmentGrants: { some: { enrollment: { completedAt: { not: null } } } } } },
     },
     include: { orderItem: { select: { title: true, order: { select: { userId: true } } } } },
   });
   if (!refund) return false;
-  const closed = { status: "REJECTED", decidedAt: now, refusalReason: LEFT_TO_BUYER } as const;
+  const closed = { status: "REJECTED", decidedById: null, decidedAt: now, refusalReason: LEFT_TO_BUYER } as const;
   const failed = refund.status === "FAILED";
   const { count } = await tx.refund.updateMany({
     where: { id: refund.id, status: refund.status, failureClosedAt: null },

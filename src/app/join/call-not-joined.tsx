@@ -19,7 +19,7 @@ function message(result: NotNow, call: string) {
     case "on-hold":
       return result.isStudent
         ? "A refund of this project is open. It is decided before work on the project goes on."
-        : "This project is on hold while our team decides a request from the student.";
+        : "This project is on hold while our team decides about a refund.";
     case "no-link":
       return result.isStudent
         ? `The ${call} has no meeting link yet. Your mentor or our team has to add one. Try again in a few minutes.`

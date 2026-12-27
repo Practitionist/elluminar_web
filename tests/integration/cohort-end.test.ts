@@ -5,11 +5,14 @@ import { confirmCheckout, createCheckout } from "@/actions/checkout";
 import { cancelCohort, upsertCohort } from "@/actions/course";
 import { notifyMe } from "@/actions/interests";
 import { rescheduleLiveSession, scheduleLiveSession } from "@/actions/live";
+import { preparePayout } from "@/actions/payouts";
 import { decideRefund, requestRefund, settleFailedRefund } from "@/actions/refunds";
+import AdminPayoutsPage from "@/app/(admin)/admin/payouts/page";
 import OrdersPage from "@/app/(learn)/learn/orders/page";
 import CoursePage from "@/app/(marketing)/courses/[tenantSlug]/[courseSlug]/page";
 import { desiredChats } from "@/lib/chat/members";
 import { requestCohortRefunds } from "@/lib/commerce/cohort-refunds";
+import { sweepStuckRefunds } from "@/lib/commerce/refunds";
 import { db } from "@/lib/db";
 import { sendEmail } from "@/lib/email";
 import { payoutPositions } from "@/lib/commerce/payout-eligibility";
@@ -19,7 +22,7 @@ import { loadStaffWork } from "@/lib/staff-work";
 
 import { renderPage, textOf } from "../support/render";
 import { deliverWebhook } from "./support/checkout";
-import { inDays } from "./support/clock";
+import { inDays, staffOn } from "./support/clock";
 import { fakeProvider } from "./support/fake-provider";
 import { createCohort, createCourse, createTenant, createUser, enrol, type TestUser } from "./support/fixtures";
 import { someoneWaits } from "./support/overlap";
@@ -503,6 +506,33 @@ describe("cancelling", () => {
     expect(await isValid()).toBe(false);
   });
 
+  it("nor once it was approved, until the payment company has it", async () => {
+    const place = await shop();
+    const [buyer, sent] = [await createUser(), await createUser()];
+    const seat = await buySeat(buyer, place.cohort);
+    const sentSeat = await buySeat(sent, place.cohort);
+    const staff = await createUser({ role: "ADMIN" });
+    await cancel(place, place.owner);
+    // Approved, and the site stopped before it could ask the payment company.
+    await db.refund.updateMany({ data: { status: "PROCESSING", decidedById: staff.id, decidedAt: inDays(-1) } });
+    const { id } = await db.refund.findFirstOrThrow({ where: { orderItemId: sentSeat.id } });
+    const { providerPaymentRef } = await db.payment.findFirstOrThrow({ where: { orderId: sentSeat.orderId } });
+    await fakeProvider.refund({ providerPaymentRef: providerPaymentRef!, amountMinor: sentSeat.totalMinor, refundId: id });
+    const calls = fakeProvider.refundCalls;
+    const isValid = await finish(buyer, place);
+    const wasSent = await finish(sent, place);
+
+    await sweepStuckRefunds();
+    expect(fakeProvider.refundCalls).toBe(calls);
+    expect(await isValid()).toBe(true);
+    expect(await db.enrollmentGrant.count({ where: { orderItemId: seat.id, revokedAt: null } })).toBe(1);
+    expect(await noticesOf(buyer, "Your refund is your choice")).toHaveLength(1);
+    // The money of the other one had left, so it is recorded and asks nobody.
+    expect((await db.refund.findUniqueOrThrow({ where: { id } })).status).toBe("PROCESSED");
+    expect(await wasSent()).toBe(false);
+    expect((await runAs(buyer, () => requestRefund({ orderItemId: seat.id })))?.serverError).toBeUndefined();
+  });
+
   it("nor when it failed at the payment company and is tried again", async () => {
     const place = await shop();
     const [buyer, staff] = [await createUser(), await createUser({ role: "ADMIN" })];
@@ -706,6 +736,27 @@ describe("the seller of a seat is paid", () => {
     await save(place, { startsAt: dayFromToday(50) });
     expect(await payable(place, 61)).toBe(0n);
     expect(await payable(place, 91)).toBe(earned);
+  });
+
+  it("and a prepared payout with a seat that waits again says not to send it, and promises nothing", async () => {
+    const place = await shop();
+    await change(place.cohort, { startsAt: dayFromToday(40) });
+    await buySeat(await createUser(), place.cohort);
+    const staff = await createUser({ role: "ADMIN" });
+    const account = await db.ledgerAccount.findFirstOrThrow({
+      where: { organizationId: place.tenant.id, kind: "EARNINGS_PAYABLE" },
+    });
+    await staffOn(inDays(46), staff);
+    expect((await preparePayout({ ledgerAccountId: account.id }))?.serverError).toBeUndefined();
+    const page = async () => textOf(await renderPage(AdminPayoutsPage()));
+    expect(await page()).not.toContain("cancel this payout and prepare it again");
+    await db.cohort.update({
+      where: { id: place.cohort.id },
+      data: { status: "CANCELLED", cancelledAt: new Date(), cancelReason: REASON },
+    });
+    const warned = await page();
+    expect(warned).toContain("cancel this payout and prepare it again");
+    expect(warned).toContain("takes back what really goes back to the buyer");
   });
 
   it("not for a cancelled cohort before the refund is settled", async () => {

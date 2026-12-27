@@ -141,7 +141,8 @@ async function emailsAbout(
   window: { dueAt: Date; usefulUntil: Date },
   people: InCohort[],
   now: Date,
-  words: (refund: SeatRefund | null) => { subject: string; paragraphs: string[] },
+  /** Null: nothing to say to them any more. */
+  words: (refund: SeatRefund | null) => { subject: string; paragraphs: string[] } | null,
 ): Promise<NewReminder[]> {
   const tried = await db.outboxEmail.findMany({
     where: { kind, aboutId, attempts: { gt: 0 }, aboutAt: { lt: window.dueAt } },
@@ -149,8 +150,10 @@ async function emailsAbout(
   });
   const done = new Set(tried.map((t) => t.userId));
   const waiting = await withRefunds(db, people.filter(({ userId }) => !done.has(userId)), now);
-  return waiting.map(({ userId, refund }) => {
-    const { subject, paragraphs } = words(refund);
+  return waiting.flatMap(({ userId, refund }) => {
+    const said = words(refund);
+    if (!said) return [];
+    const { subject, paragraphs } = said;
     const page = `${env.NEXT_PUBLIC_APP_URL}${refund ? "/learn/orders" : "/learn"}`;
     return {
       aboutId,
@@ -191,14 +194,16 @@ export async function cohortMovedEmails(now: Date, only?: Only): Promise<NewRemi
     if (!window || move.cohort.moves[0]?.id !== move.id) continue;
     const still = new Set((await peopleInCohort(db, move.cohortId, now, only)).map((p) => p.userId));
     const then = await peopleInCohort(db, move.cohortId, move.createdAt, only);
+    const people = then.filter((p) => still.has(p.userId));
+    const words = (refund: SeatRefund | null) => ({
+      subject: `New start on ${formatIstDate(move.toStartsAt)}: ${nameForEmail(move.cohort)}`,
+      paragraphs: [`The start of “${nameForEmail(move.cohort)}” was moved.`, ...movedWords(move, refund)],
+    });
     found.push(
-      ...(await emailsAbout("cohort-moved", move.id, window, then.filter((p) => still.has(p.userId)), now, (refund) => ({
-        subject: `New start on ${formatIstDate(move.toStartsAt)}: ${nameForEmail(move.cohort)}`,
-        paragraphs: [
-          `The start of “${nameForEmail(move.cohort)}” was moved.`,
-          ...movedWords(move, refund),
-        ],
-      }))),
+      ...(await emailsAbout("cohort-moved", move.id, window, people, now, (refund) =>
+        // Cancelled since the moves were read: the email about that says what holds.
+        refund?.terms.why === "COHORT_CANCELLED" ? null : words(refund),
+      )),
     );
   }
   return found;

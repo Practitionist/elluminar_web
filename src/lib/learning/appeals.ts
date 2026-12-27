@@ -1,7 +1,8 @@
 import "server-only";
 
 import type { Prisma } from "@/generated/prisma/client";
-import type { AppealStatus, ProjectRunStatus, ReviewDecision } from "@/generated/prisma/enums";
+import type { AppealStatus, ProjectRunStatus, RefundStatus, ReviewDecision } from "@/generated/prisma/enums";
+import { isStartedByStaff } from "@/lib/commerce/refund-terms";
 import { formatIstDate } from "@/lib/ist";
 import { DAY_MS } from "@/lib/learning/project-runs";
 import { currentVerdictWhere } from "@/lib/learning/verdict";
@@ -26,6 +27,25 @@ export const appealableVerdictSelect = {
   reviewerId: true,
   appeal: { select: { id: true, status: true, decisionNote: true } },
   supersedesReview: { select: { appeal: { select: { status: true } } } },
+  projectRun: {
+    select: {
+      userId: true,
+      orderItem: {
+        select: {
+          refunds: {
+            select: {
+              requestedById: true,
+              status: true,
+              createdAt: true,
+              decidedAt: true,
+              processedAt: true,
+              failureClosedAt: true,
+            },
+          },
+        },
+      },
+    },
+  },
 } satisfies Prisma.ProjectReviewSelect;
 
 export type AppealableVerdict = {
@@ -33,10 +53,45 @@ export type AppealableVerdict = {
   completedAt: Date | null;
   appeal: { status: AppealStatus } | null;
   supersedesReview: { appeal: { status: AppealStatus } | null } | null;
+  projectRun: { userId: string; orderItem: { refunds: Hold[] } | null };
+};
+type Hold = {
+  requestedById: string | null;
+  status: RefundStatus;
+  createdAt: Date;
+  decidedAt: Date | null;
+  processedAt: Date | null;
+  failureClosedAt: Date | null;
 };
 
-export const appealDeadline = (completedAt: Date) =>
-  new Date(completedAt.getTime() + APPEAL_WINDOW_DAYS * DAY_MS);
+const heldUntil = (hold: Hold): Date | null =>
+  hold.status === "REJECTED" ? hold.decidedAt : hold.status === "FAILED" ? hold.failureClosedAt : hold.processedAt;
+
+/** The refunds that staff started, during which the student can't appeal although they never asked. */
+const holdsByStaff = ({ projectRun: { userId, orderItem } }: Pick<AppealableVerdict, "projectRun">) =>
+  (orderItem?.refunds ?? []).filter((r) => isStartedByStaff(r, userId));
+
+/** Whether such a refund is open now. */
+export const isHeldByStaff = (verdict: Pick<AppealableVerdict, "projectRun">) =>
+  holdsByStaff(verdict).some((hold) => heldUntil(hold) === null);
+
+/**
+ * Until when a FAIL can be appealed. The time during which a refund that staff started held the project doesn't count, once
+ * for all attempts at it. One that starts after the time has run out brings nothing back.
+ */
+export function appealDeadline(verdict: { completedAt: Date } & Pick<AppealableVerdict, "projectRun">, now: Date): Date {
+  let deadline = verdict.completedAt.getTime() + APPEAL_WINDOW_DAYS * DAY_MS;
+  let counted = verdict.completedAt.getTime();
+  const holds = holdsByStaff(verdict)
+    .map((hold) => ({ from: hold.createdAt.getTime(), to: (heldUntil(hold) ?? now).getTime() }))
+    .sort((a, b) => a.from - b.from);
+  for (const { from, to } of holds) {
+    if (from > deadline) break;
+    deadline += Math.max(0, to - Math.max(from, counted));
+    counted = Math.max(counted, to);
+  }
+  return new Date(deadline);
+}
 
 /** Why the student cannot appeal now, or null. The page and the action both ask it. */
 export function appealBlocker(
@@ -51,7 +106,7 @@ export function appealBlocker(
   if (verdict.supersedesReview?.appeal?.status === "ACCEPTED") {
     return "This is the result of an appeal, so it is final.";
   }
-  const deadline = appealDeadline(verdict.completedAt);
+  const deadline = appealDeadline({ ...verdict, completedAt: verdict.completedAt }, now);
   if (now > deadline) return `The time to appeal ended on ${formatIstDate(deadline)}.`;
   return null;
 }

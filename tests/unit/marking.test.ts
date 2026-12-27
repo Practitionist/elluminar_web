@@ -67,6 +67,7 @@ describe("who can appeal, and when", () => {
     completedAt: daysAgo(3),
     appeal: null,
     supersedesReview: null,
+    projectRun: { userId: "student", orderItem: null },
     ...over,
   });
   const ask = (verdict: AppealableVerdict | null, status: "FAILED" | "PASSED" = "FAILED") =>
@@ -76,6 +77,31 @@ describe("who can appeal, and when", () => {
     expect(ask(failed())).toBeNull();
     expect(ask(failed({ completedAt: daysAgo(14) }))).toBeNull();
     expect(ask(failed({ completedAt: daysAgo(14.01) }))).toContain("time to appeal ended");
+  });
+
+  it("and the time a refund held it that staff started doesn't count, once for all attempts", () => {
+    type Hold = NonNullable<AppealableVerdict["projectRun"]["orderItem"]>["refunds"][number];
+    const hold = (over: Partial<Hold>): Hold => ({
+      requestedById: "staff",
+      status: "REJECTED",
+      createdAt: daysAgo(18),
+      decidedAt: daysAgo(8),
+      processedAt: null,
+      failureClosedAt: null,
+      ...over,
+    });
+    const after = (...refunds: Hold[]) =>
+      ask(failed({ completedAt: daysAgo(20), projectRun: { userId: "student", orderItem: { refunds } } }));
+    const ended = "time to appeal ended";
+    expect(after()).toContain(ended);
+    expect(after(hold({}))).toBeNull();
+    // Still open, and one that failed and was tried again from the same moment.
+    expect(after(hold({ status: "PROCESSING" }))).toBeNull();
+    const attempts = [hold({ status: "FAILED", createdAt: daysAgo(10), failureClosedAt: daysAgo(7) }), hold({ createdAt: daysAgo(10), decidedAt: daysAgo(5) })];
+    // 5 days, not 8: the 6 days that are missing don't come back.
+    expect(after(...attempts)).toContain(ended);
+    expect(after(hold({ requestedById: "student" }))).toContain(ended);
+    expect(after(hold({ createdAt: daysAgo(5), decidedAt: daysAgo(0) }))).toContain(ended);
   });
 
   it("not a PASS, and not without a final marking", () => {

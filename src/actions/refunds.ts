@@ -268,6 +268,10 @@ export const decideRefund = adminActionClient
         `The payment provider declined the refund: ${result.reason} If it is still owed, it is listed under “Did not go out”.`,
       );
     }
+    if (result.status === "left-to-buyer") {
+      revalidatePath("/learn/orders");
+      return { ok: true, status: result.status };
+    }
     // "pending": the provider did not answer. The refund stays in PROCESSING and
     // the sweeper finishes it; retrying by hand cannot double-refund.
     return {
@@ -296,6 +300,11 @@ export const settleFailedRefund = adminActionClient
     if (result.status === "refused") throw new ActionError(result.reason);
     if (result.status === "failed") {
       throw new ActionError(`The refund did not go out again: ${result.reason}`);
+    }
+    if (result.status === "left-to-buyer") {
+      throw new ActionError(
+        "The student has finished the course since, and a refund would end the certificate. We told them that they can ask for it, so nothing is owed here now.",
+      );
     }
     return {
       ok: true,

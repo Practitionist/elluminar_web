@@ -14,6 +14,7 @@ import { formatIstDate, formatIstDateTime, istDay } from "@/lib/ist";
 import {
   appealBlocker,
   appealDeadline,
+  isHeldByStaff,
   loadVerdict,
   neverHandedIn,
   neverHandedInMessage,
@@ -182,7 +183,7 @@ export default async function ProjectWorkspacePage({
     appealBlocker(run, verdict, now) === null &&
     // The same rule `requestAppeal` and `decideAppeal` apply.
     (await reopeningFunding(db, run, now)) !== null
-      ? appealDeadline(verdict.completedAt)
+      ? appealDeadline({ ...verdict, completedAt: verdict.completedAt }, now)
       : null;
   const missingSteps = neverHandedIn(steps);
   const credential = run.credentials.find((c) => !c.revokedAt) ?? run.credentials[0];
@@ -349,8 +350,9 @@ export default async function ProjectWorkspacePage({
             <p className="text-muted-foreground mt-3 text-sm">{neverHandedInMessage(missingSteps)}</p>
           ) : appealUntil && refundOpen ? (
             <p className="text-muted-foreground mt-3 text-sm">
-              We decide your refund first. If it&apos;s declined, you can still appeal the final
-              marking until {formatIstDate(appealUntil)}.
+              {isHeldByStaff(verdict!)
+                ? "We decide the refund first. If it isn't sent, you can still appeal the final marking: the time until then doesn't count."
+                : `We decide your refund first. If it's declined, you can still appeal the final marking until ${formatIstDate(appealUntil)}.`}
             </p>
           ) : appealUntil ? (
             <AppealForm projectRunId={run.id} until={formatIstDate(appealUntil)} />

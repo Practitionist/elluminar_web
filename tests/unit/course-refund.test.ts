@@ -5,6 +5,7 @@ import {
   courseRefundInWords,
   type CourseRefundState,
   courseRefundTerms,
+  movedSeatInWords,
   seatRefundableUntil,
 } from "@/lib/commerce/course-refund";
 
@@ -146,6 +147,11 @@ describe("a seat in a cohort", () => {
     expect(courseRefundInWords(courseRefundTerms(cancelled, ASKED))).toContain("everything you paid");
     const { finished } = courseRefundTerms(cancelled, ASKED);
     expect(finished).toEqual({ certificateEnds: false });
+  });
+
+  it("that was cancelled a moment after it was moved is told as cancelled, not with a date it has not", () => {
+    const terms = courseRefundTerms(seat({ cancelled: true, moves: [move(-1, 10, 20)] }), ASKED);
+    expect(movedSeatInWords({ terms, asked: false })).toBe(courseRefundInWords(terms));
   });
 
   it("that was cancelled is left to whoever had completed the course by then, with what it costs them", () => {

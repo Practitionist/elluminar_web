@@ -127,11 +127,13 @@ export const finishedInWords = ({ certificateEnds }: { certificateEnds: boolean 
 
 /** What the buyer of a seat can do when its start was moved. `asked`: a refund of it is open already. */
 export const movedSeatInWords = ({ terms, asked }: SeatRefund): string =>
-  asked
-    ? "A refund of your seat is open already, and we decide about it as before."
-    : terms.blocked
-      ? `About a refund: ${terms.blocked}`
-      : `If the new date doesn't suit you, you can ask for a full refund on your Orders page until ${formatIstDateTime(terms.until!)}, ${AS_LONG_AS}.`;
+  terms.why === "COHORT_CANCELLED"
+    ? courseRefundInWords(terms)
+    : asked
+      ? "A refund of your seat is open already, and we decide about it as before."
+      : terms.blocked
+        ? `About a refund: ${terms.blocked}`
+        : `If the new date doesn't suit you, you can ask for a full refund on your Orders page until ${formatIstDateTime(terms.until!)}, ${AS_LONG_AS}.`;
 
 /** The reason in words for the learner, or null when the refund is allowed. */
 export const courseRefundBlocker = (state: CourseRefundState, at: Date): string | null =>

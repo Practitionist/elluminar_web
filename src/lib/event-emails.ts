@@ -109,8 +109,8 @@ const finalMarking: FindTold = async (now, only, client) => {
       ...appealableVerdictSelect,
       projectRun: {
         select: {
+          ...appealableVerdictSelect.projectRun.select,
           id: true,
-          userId: true,
           status: true,
           project: { select: { product: { select: { title: true } } } },
         },
@@ -132,7 +132,7 @@ const finalMarking: FindTold = async (now, only, client) => {
         ...(appealBlocker(run, verdict, now)
           ? []
           : [
-              `If you don't agree with it, the time to appeal ends on ${formatIstDateTime(appealDeadline(at))}. The project page says how.`,
+              `If you don't agree with it, the time to appeal ends on ${formatIstDateTime(appealDeadline({ ...verdict, completedAt: at }, now))}. The project page says how.`,
             ]),
       ].join("\n\n"),
     };
@@ -269,11 +269,14 @@ const refundRefused: FindTold = async (now, only, client) => {
       decidedAt: true,
       refusalReason: true,
       decidedById: true,
+      requestedById: true,
       reason: true,
       orderItem: { select: { title: true, order: { select: { userId: true, orderNo: true } } } },
     },
   });
-  return refunds.map(({ id, decidedAt, decidedById, refusalReason, reason, orderItem }) => {
+  // Nobody wrote to the buyer when staff started a refund, so nobody writes when they stop it.
+  const asked = refunds.filter((r) => !isStartedByStaff(r, r.orderItem!.order.userId));
+  return asked.map(({ id, decidedAt, decidedById, refusalReason, reason, orderItem }) => {
     const { title, order } = orderItem!;
     if (isLeftToBuyerRefund({ decidedById, refusalReason })) {
       return {

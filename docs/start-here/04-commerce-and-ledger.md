@@ -590,7 +590,8 @@ payment's lock. A buyer has the rules above. Staff start one from an order or a 
 item, whatever its rules say, with a reason that the buyer reads, and never for an order of their own. It is stored with the reason
 GOODWILL and the staff member as `requestedById`, by which `isStartedByStaff` knows it, waits on the Refunds page and is sent
 like any other. The buyer hears of it once, when it is sent. A project stops as with a buyer's request; one that has its result
-keeps it, and an open appeal is decided first.
+keeps it, and an open appeal is decided first. The time during which such a refund held a project that did not pass doesn't
+count against the 14 days to appeal (`appealDeadline`).
 
 **When a cohort is for sale.** `cohortSaleBlocker` (`src/lib/commerce/cohort-seats.ts`) is the one rule for the course page,
 the cart, the checkout under the cohort's lock, "Notify me" and the studio: open, before its start and not after its last day
@@ -607,7 +608,7 @@ crash loses nothing and a seat in dispute is asked for once the bank has decided
 
 | Who has the seat | What happens |
 |---|---|
-| Paid, and completed the course | They keep the course and the certificate. The refund is theirs to ask for, without an end, and it ends both. If they complete it after our request was made, `leaveToFinished` closes that request instead of sending it, and asks them |
+| Paid, and completed the course | They keep the course and the certificate. The refund is theirs to ask for, without an end, and it ends both. If they complete it after our request was made, `leaveToFinished` closes that request instead of sending it, and asks them: at the approval, and again right before Razorpay is asked, also by the sweeper. One that Razorpay has already is only recorded |
 | Paid, also with a coupon or a member's discount | What they paid goes back in full. The coupon use is free again once nothing of the order is kept |
 | Free, or free after a coupon | They are told, and keep the lessons |
 | An unpaid order | Its payment is held for a refund (`holdForRefund`) |
