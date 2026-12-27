@@ -69,7 +69,7 @@ The word people read, and the name the code keeps. Roles are defined in
 | CAT-01 | Curated catalogue plus self-serve creator storefronts | 1 | Built |
 | CAT-02 | One course can run as a live cohort and as self-paced | 1 | Built |
 | CAT-03 | Role tracks as ordered programmes | 1–2 | Programmes built; dedicated track pages not |
-| CAT-04 | Authoring covers description, thumbnail, rich article lessons, draft preview, safe embeds | 1 | Safe embeds and draft preview built. A course description is saved by the server, but the studio has no field for it. Thumbnail and rich articles not (old#64) |
+| CAT-04 | Authoring covers description, thumbnail, rich article lessons, draft preview, safe embeds | 1 | Built. A project has a picture; its brief is still plain text |
 | CAT-05 | Only published items from approved tenants can be bought | 1 | Met (pull request old#93) |
 
 ### Learning and assessment
