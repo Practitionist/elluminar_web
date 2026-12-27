@@ -12,6 +12,7 @@ import {
   buyerFrom,
   contractDescription,
   proformaBlockers,
+  sameBankAccount,
 } from "@/lib/commerce/billing-details";
 import { supplierFrom } from "@/lib/commerce/gst";
 import { getPlatformSettings } from "@/lib/commerce/pricing";
@@ -46,6 +47,7 @@ export default async function AdminContractPage({
       include: {
         organization: true,
         program: { select: { title: true } },
+        scopeItems: { select: { courseId: true, course: { select: { title: true } } } },
         payments: {
           where: { status: { in: ["CAPTURED", "REVERSED"] } },
           orderBy: { capturedAt: "desc" },
@@ -95,10 +97,20 @@ export default async function AdminContractPage({
         include: {
           program: { select: { title: true } },
           organization: { select: { type: true } },
+          scopeItems: { select: { courseId: true } },
         },
       })
     : [];
-  const followers = next.map((l) => ({ id: l.id, label: contractDescription(l) }));
+  const followers = next.map((l) => {
+    const included = new Set(l.scopeItems.map((i) => i.courseId));
+    return {
+      id: l.id,
+      label: contractDescription(l),
+      missing: l.scopeAll
+        ? []
+        : contract.scopeItems.filter((i) => !included.has(i.courseId)).map((i) => i.course.title),
+    };
+  });
 
   return (
     <div className="space-y-6">
@@ -180,6 +192,12 @@ export default async function AdminContractPage({
                   ? `, with a reminder on ${formatIstDateTime(open.remindedAt)}`
                   : ""}
                 .
+              </p>
+            )}
+            {open && owed > 0n && !sameBankAccount(open, settings) && (
+              <p className="text-sm font-bold">
+                {open.number} shows another bank account than ours today, so its reader sees no
+                account. Issue a new version.
               </p>
             )}
             <ProformaButtons

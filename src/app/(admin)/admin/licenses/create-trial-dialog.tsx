@@ -30,6 +30,8 @@ export function CreateTrialDialog({
     id: string;
     displayName: string;
     programs: Array<{ id: string; title: string }>;
+    /** Trials it had before, each in one line. */
+    earlierTrials: string[];
   }>;
   courses: Array<{ id: string; title: string }>;
   maxStudents: number;
@@ -45,7 +47,8 @@ export function CreateTrialDialog({
     },
     onError: showActionError,
   });
-  const programs = organizations.find((o) => o.id === organizationId)?.programs ?? [];
+  const { programs = [], earlierTrials = [] } =
+    organizations.find((o) => o.id === organizationId) ?? {};
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
@@ -91,6 +94,16 @@ export function CreateTrialDialog({
               ))}
             </select>
           </div>
+          {earlierTrials.length > 0 && (
+            <div className="text-sm">
+              <p className="font-bold">They already had {earlierTrials.length}:</p>
+              <ul className="text-muted-foreground list-disc pl-5">
+                {earlierTrials.map((line, i) => (
+                  <li key={i}>{line}</li>
+                ))}
+              </ul>
+            </div>
+          )}
           <div className="space-y-2">
             <Label htmlFor="programId">What they try</Label>
             <select

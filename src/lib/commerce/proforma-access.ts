@@ -1,5 +1,6 @@
 import "server-only";
 
+import { sameBankAccount } from "@/lib/commerce/billing-details";
 import { managedBy } from "@/lib/commerce/invoice-access";
 import { db } from "@/lib/db";
 import { owedMinor } from "@/lib/enterprise/contract-state";
@@ -7,7 +8,8 @@ import { settledMinor } from "@/lib/enterprise/credit-math";
 
 /**
  * A proforma, if this person may read it: platform staff, or an owner or admin of the organization it is for,
- * also while that is suspended: it must be able to pay. With it comes what is left to pay of the contract now. Anyone else gets null, the same as for an id that does not exist.
+ * also while that is suspended: it must be able to pay. With it comes what is left to pay of the contract now,
+ * and whether it still shows our bank account. Anyone else gets null, the same as for an id that does not exist.
  */
 export async function findReadableProforma(
   proformaId: string,
@@ -35,7 +37,15 @@ export async function findReadableProforma(
   if (!found) return null;
   const { orgLicense, ...proforma } = found;
   const settled = settledMinor(orgLicense.payments);
-  return { ...proforma, owedMinor: owedMinor({ ...orgLicense, settledMinor: settled }) };
+  const settings = await db.platformSettings.findUniqueOrThrow({
+    where: { id: 1 },
+    select: { bankAccountNumber: true, bankIfsc: true },
+  });
+  return {
+    ...proforma,
+    owedMinor: owedMinor({ ...orgLicense, settledMinor: settled }),
+    bankIsCurrent: sameBankAccount(proforma, settings),
+  };
 }
 
 export type ProformaDocumentData = NonNullable<Awaited<ReturnType<typeof findReadableProforma>>>;

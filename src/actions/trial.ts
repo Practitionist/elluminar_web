@@ -64,6 +64,7 @@ export const moveStudentsToContract = adminActionClient
           { field: "toLicenseId", after: parsedInput.licenseId },
           { field: "moved", after: String(result.moved) },
           { field: "notMoved", after: String(result.notMoved) },
+          { field: "inAnotherGroup", after: String(result.inAnotherGroup.length) },
         ],
       }),
     );

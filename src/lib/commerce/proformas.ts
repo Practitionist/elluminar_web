@@ -10,6 +10,7 @@ import {
   buyerFrom,
   contractDescription,
   proformaBlockers,
+  sameBankAccount,
 } from "@/lib/commerce/billing-details";
 import { effectiveGstRateBps, supplierFrom } from "@/lib/commerce/gst";
 import { nextInvoiceNumber } from "@/lib/commerce/ledger";
@@ -213,10 +214,7 @@ export async function mailProforma(
   const settings = await db.platformSettings.findUniqueOrThrow({ where: { id: 1 } });
   const heldUntil = bankHoldUntil(settings, now);
   if (heldUntil) throw new ActionError(bankHoldMessage(heldUntil));
-  if (
-    proforma.bankAccountNumber !== settings.bankAccountNumber ||
-    proforma.bankIfsc !== settings.bankIfsc
-  ) {
+  if (!sameBankAccount(proforma, settings)) {
     throw new ActionError(
       "This proforma shows another bank account than ours today. Issue a new version and send that.",
     );
@@ -323,7 +321,7 @@ export function proformaEmail(
       `This is our request for payment for your contract with us.${p.replacesNumber ? ` It replaces ${p.replacesNumber}, which is no longer valid.` : ""}`,
       facts.join("\n"),
       open.join("\n"),
-      "It is not a tax invoice, and no payment had been received when it was issued. We issue the invoice when the payment arrives.",
+      "It is not a tax invoice. This is not a receipt. We issue the invoice when the payment arrives.",
       p.sellerLegalName,
     ].join("\n\n"),
   };

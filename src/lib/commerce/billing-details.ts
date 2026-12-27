@@ -73,6 +73,12 @@ export function bankAccountFrom(settings: {
   return { bankAccountName, bankName, bankAccountNumber, bankIfsc };
 }
 
+/** Whether a proforma still shows the account that is ours today. Money must never be sent to another. */
+export const sameBankAccount = (
+  shown: { bankAccountNumber: string; bankIfsc: string },
+  today: { bankAccountNumber: string | null; bankIfsc: string | null },
+) => shown.bankAccountNumber === today.bankAccountNumber && shown.bankIfsc === today.bankIfsc;
+
 const DAY_MS = 86_400_000;
 
 /**

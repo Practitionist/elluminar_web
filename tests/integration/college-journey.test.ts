@@ -214,7 +214,7 @@ it("a college, from the contract to the end of its licence", { timeout: JOURNEY_
   actAs(admin);
   const proforma = await paper(second.proformaId);
   for (const line of [
-    "Not a tax invoice. No payment had been received when this was issued.",
+    "Not a tax invoice. This is not a receipt.",
     "Riverside Education Trust",
     "RET/26/118",
     "Programme “Backend Foundations” for 25 students",

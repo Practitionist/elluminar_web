@@ -4,7 +4,8 @@ import { formatMoney } from "@/lib/money";
 
 /**
  * The printed proforma: the stored row, which never changes, and above it what is left to pay today. Nothing on it
- * may be read as an invoice or a receipt. Once all is paid it no longer says where to pay.
+ * may be read as an invoice or a receipt. It says where to pay only while
+ * something is owed and the account is still ours.
  */
 export function ProformaDocument({ proforma: p }: { proforma: ProformaDocumentData }) {
   const money = (minor: bigint) => formatMoney(minor, p.currency);
@@ -47,9 +48,7 @@ export function ProformaDocument({ proforma: p }: { proforma: ProformaDocumentDa
         </div>
         <div className="sm:text-right">
           <h1 className="font-display text-3xl font-medium tracking-tight">Proforma invoice</h1>
-          <div className="mt-1 font-bold">
-            Not a tax invoice. No payment had been received when this was issued.
-          </div>
+          <div className="mt-1 font-bold">Not a tax invoice. This is not a receipt.</div>
           <div className="mt-2 font-bold">{p.number}</div>
           <div className="text-muted-foreground">Issued {formatIstDate(p.issuedAt)}</div>
           {p.replaces ? (
@@ -104,7 +103,12 @@ export function ProformaDocument({ proforma: p }: { proforma: ProformaDocumentDa
         ) : null}
       </dl>
 
-      {paid ? null : (
+      {paid ? null : !p.bankIsCurrent ? (
+        <p className="text-destructive mt-8 font-bold">
+          Our bank account has changed since this was issued, so it is not shown here. Please ask us
+          for a new version before you pay: {p.sellerEmail}, {p.sellerPhone}.
+        </p>
+      ) : (
         <section className="mt-8">
           <div className="text-muted-foreground text-xs font-bold">Pay by bank transfer to</div>
           <dl className="mt-2 grid max-w-md grid-cols-2 gap-1">

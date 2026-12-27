@@ -4,7 +4,7 @@ import { LISTED_WHERE } from "@/lib/catalog-visibility";
 import { getPlatformSettings } from "@/lib/commerce/pricing";
 import { db } from "@/lib/db";
 import { ORG_TENANT_TYPES } from "@/lib/auth/tenant-access";
-import { enrollSeatsInProgramCohort } from "@/lib/enterprise/fanout";
+import { enrollSeatsInProgramCohort, SeatEnrolledElsewhereError } from "@/lib/enterprise/fanout";
 import { activateSeatsOnLicense, importRosterRows } from "@/lib/enterprise/roster";
 import { formatIstDate, istDay, istDayStart } from "@/lib/ist";
 import { notifyOnce } from "@/lib/learning/due-date-reminders";
@@ -139,6 +139,8 @@ export async function moveTrialStudents(input: { trialId: string; licenseId: str
   );
   await activateSeatsOnLicense(contract.id);
 
+  /** People whose new seat already sits in another group of the program: a person decides where they belong. */
+  const inAnotherGroup: string[] = [];
   const groups = new Map<string, string[]>();
   for (const { programCohortId, userId } of seats.flatMap((s) => s.programEnrollments)) {
     groups.set(programCohortId, [...(groups.get(programCohortId) ?? []), userId]);
@@ -146,19 +148,32 @@ export async function moveTrialStudents(input: { trialId: string; licenseId: str
   for (const [programCohortId, userIds] of groups) {
     const theirs = await db.licenseSeat.findMany({
       where: { licenseId: contract.id, userId: { in: userIds }, status: "ACTIVATED" },
-      select: { id: true, userId: true },
+      select: { id: true, userId: true, user: { select: { name: true, email: true } } },
     });
+    const enrol = (left: typeof theirs) =>
+      enrollSeatsInProgramCohort({
+        programCohortId,
+        seats: left.flatMap(({ id, userId }) => (userId ? [{ id, userId }] : [])),
+      });
     if (theirs.length === 0) continue;
-    await enrollSeatsInProgramCohort({
-      programCohortId,
-      seats: theirs.flatMap(({ id, userId }) => (userId ? [{ id, userId }] : [])),
-    });
+    try {
+      await enrol(theirs);
+    } catch (err) {
+      if (!(err instanceof SeatEnrolledElsewhereError)) throw err;
+      const elsewhere = new Set(err.seatIds);
+      for (const { id, user } of theirs) {
+        if (elsewhere.has(id) && user) inAnotherGroup.push(`${user.name} (${user.email})`);
+      }
+      const rest = theirs.filter(({ id }) => !elsewhere.has(id));
+      if (rest.length > 0) await enrol(rest);
+    }
   }
   return {
     organizationId,
     moved: imported.invited.length,
     alreadyThere: imported.alreadySeated.length,
     notMoved: imported.rejected.length,
+    inAnotherGroup,
   };
 }
 
@@ -176,6 +191,7 @@ export async function remindAboutTrialEnds(now = new Date()) {
     select: {
       id: true,
       endsAt: true,
+      organizationId: true,
       seatsAssigned: { where: { status: "ACTIVATED" }, select: { userId: true } },
       organization: {
         select: {
@@ -190,12 +206,27 @@ export async function remindAboutTrialEnds(now = new Date()) {
     },
   });
   let trialEndNotices = 0;
-  for (const { id, endsAt, seatsAssigned, organization } of trials) {
+  for (const { id, organizationId, endsAt, seatsAssigned, organization } of trials) {
+    // Whoever has a seat on a contract that goes on longer loses nothing that they need to hear about.
+    const goingOn = await db.licenseSeat.findMany({
+      where: {
+        organizationId,
+        status: "ACTIVATED",
+        license: {
+          basis: "PAID",
+          status: "ACTIVE",
+          startsAt: { lte: now },
+          endsAt: { gt: endsAt },
+        },
+      },
+      select: { userId: true },
+    });
+    const staying = new Set(goingOn.map((s) => s.userId));
     const day = formatIstDate(endsAt);
     const when = istDay(endsAt) === today + 1 ? "tomorrow" : "soon";
     trialEndNotices += await notifyOnce([
       ...seatsAssigned.flatMap(({ userId }) =>
-        userId
+        userId && !staying.has(userId)
           ? {
               userId,
               category: "PROJECT" as const,

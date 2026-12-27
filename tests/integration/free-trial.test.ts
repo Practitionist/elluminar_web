@@ -243,6 +243,21 @@ describe("a running trial", () => {
   });
 });
 
+/** A running contract for the trial's program that ends after it. */
+const contractFor = (c: { tenant: { id: string }; program: { id: string } }) =>
+  db.orgLicense.create({
+    data: {
+      organizationId: c.tenant.id,
+      kind: "PROGRAM",
+      programId: c.program.id,
+      seats: 5,
+      startsAt: inDays(-1),
+      endsAt: inDays(90),
+      status: "ACTIVE",
+      activatedAt: new Date(),
+    },
+  });
+
 describe("when they buy", () => {
   it("the students move to the new contract with their group and unfinished project", async () => {
     const { trialId, student, staff, tenant, program, run } = await onTrial();
@@ -282,5 +297,67 @@ describe("when they buy", () => {
         where: { enrollment: { userId: student.id }, orgLicenseId: contract.id, revokedAt: null },
       }),
     ).toBe(1);
+  });
+
+  it("one who sits in another group already is named, and the others move", async () => {
+    const c = await onTrial();
+    const contract = await contractFor(c);
+    const other = await createUser();
+    await db.membership.create({
+      data: { organizationId: c.tenant.id, userId: other.id, role: "MEMBER" },
+    });
+    const seat = (licenseId: string) =>
+      db.licenseSeat.create({
+        data: {
+          organizationId: c.tenant.id,
+          licenseId,
+          userId: other.id,
+          inviteEmail: other.email,
+          status: "ACTIVATED",
+          activatedAt: new Date(),
+        },
+      });
+    const trialSeat = await seat(c.trialId);
+    const paidSeat = await seat(contract.id);
+    const second = await db.programCohort.create({
+      data: {
+        organizationId: c.tenant.id,
+        programId: c.program.id,
+        name: "Group 2",
+        status: "OPEN",
+      },
+    });
+    actAs(c.owner);
+    for (const [programCohortId, seatId] of [
+      [c.group.id, trialSeat.id],
+      [second.id, paidSeat.id],
+    ] as const) {
+      const result = await bulkEnrollSeats({
+        tenantSlug: c.slug,
+        programCohortId,
+        seatIds: [seatId],
+      });
+      expect(result?.data?.enrolled).toBe(1);
+    }
+
+    actAs(c.staff);
+    const moved = await moveStudentsToContract({ trialId: c.trialId, licenseId: contract.id });
+    expect(moved?.data).toMatchObject({
+      moved: 1,
+      inAnotherGroup: [`${other.name} (${other.email})`],
+    });
+    expect((await c.run()).orgLicenseId).toBe(contract.id);
+  });
+
+  it("whoever moved is not told that the trial ends", async () => {
+    const c = await onTrial();
+    const contract = await contractFor(c);
+    actAs(c.staff);
+    await moveStudentsToContract({ trialId: c.trialId, licenseId: contract.id });
+    await remindAboutTrialEnds(inDays(15));
+    const told = (user: { id: string }) =>
+      db.notification.count({ where: { userId: user.id, title: { contains: "trial" } } });
+    expect(await told(c.student)).toBe(0);
+    expect(await told(c.owner)).toBe(1);
   });
 });

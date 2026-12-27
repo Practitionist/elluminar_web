@@ -302,6 +302,7 @@ const PROFORMA = {
   taxMinor: 0n,
   totalMinor: 5_000_000n,
   owedMinor: 5_000_000n,
+  bankIsCurrent: true,
   cancelledAt: null,
   replaces: null,
   replacedBy: null,
@@ -315,7 +316,7 @@ describe("the proforma on paper", () => {
     const text = await page();
     for (const shown of [
       "Proforma invoice",
-      "Not a tax invoice. No payment had been received when this was issued.",
+      "Not a tax invoice. This is not a receipt.",
       "PRO-2627-000002",
       "Riverside Trust",
       "2 College Road",
@@ -351,6 +352,14 @@ describe("the proforma on paper", () => {
     expect(paid).not.toContain("Pay by bank transfer");
   });
 
+  it("never claims that nothing was paid before, and hides an account that is not ours any more", async () => {
+    expect(await page()).not.toMatch(/no payment/i);
+    const text = await page({ bankIsCurrent: false });
+    expect(text).toContain("Our bank account has changed");
+    expect(text).toContain("billing@supplier.test, +91 00000 00000");
+    expect(text).not.toMatch(/000000000000|TEST0000000|Pay by bank transfer/);
+  });
+
   it("names the GST inside the amount once we are registered", async () => {
     const text = await page({
       sellerGstin: "29AAAAA0000A1Z5",
@@ -379,9 +388,7 @@ describe("the emails to the billing contact", () => {
   });
 
   it("the first says that it is not a tax invoice; a new version names the old one", () => {
-    expect(mail("document").text).toContain(
-      "not a tax invoice, and no payment had been received when it was issued",
-    );
+    expect(mail("document").text).toContain("not a tax invoice. This is not a receipt.");
     expect(
       proformaEmail(
         { ...PROFORMA, replacesNumber: "PRO-2627-000001" },

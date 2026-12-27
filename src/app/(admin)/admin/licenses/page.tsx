@@ -12,6 +12,7 @@ import {
 import { requirePlatformAdmin } from "@/lib/auth/session";
 import { ORG_TENANT_TYPES } from "@/lib/auth/tenant-access";
 import { LISTED_WHERE } from "@/lib/catalog-visibility";
+import { contractDescription } from "@/lib/commerce/billing-details";
 import { getPlatformSettings } from "@/lib/commerce/pricing";
 import { db } from "@/lib/db";
 import { contractState } from "@/lib/enterprise/contract-state";
@@ -189,7 +190,12 @@ export default async function AdminLicensesPage() {
           </p>
         </div>
         <CreateTrialDialog
-          organizations={organizations}
+          organizations={organizations.map((o) => ({
+            ...o,
+            earlierTrials: trials
+              .filter((t) => t.organizationId === o.id)
+              .map((t) => `${contractDescription(t)} (${t.status.toLowerCase()})`),
+          }))}
           courses={courses}
           maxStudents={settings.trialMaxStudents}
           maxDays={settings.trialMaxDays}

@@ -311,6 +311,7 @@ describe("a contract that starts before it is paid", () => {
     expect(await remindAboutContractPayments(inDays(12))).toEqual({
       contractPaymentsLate: 1,
       contractPaymentsDueSoon: 1,
+      contractPaymentsUndated: 0,
     });
     const late = (await notices()).at(-1)!;
     expect(late.title).toBe("Contract payments are late");
@@ -576,6 +577,21 @@ describe("after our bank account changed", () => {
     expect(toBuyer()).toBe(1);
   });
 
+  it("a running contract's older proforma hides the account, and can be replaced after the day", async () => {
+    const { license, owner, proforma } = await started();
+    await saveBankDetails(OTHER);
+    const read = (id: string) => findReadableProforma(id, { userId: owner.id, isStaff: false });
+    expect((await read(proforma.id))?.bankIsCurrent).toBe(false);
+    await db.platformSettings.update({ where: { id: 1 }, data: { bankChangedAt: inDays(-1) } });
+    const replaced = await issueContractProforma({
+      licenseId: license.id,
+      dueAt: inDays(9),
+      replacesId: proforma.id,
+    });
+    expect(replaced?.serverError).toBeUndefined();
+    expect((await read(replaced!.data!.proformaId))?.bankIsCurrent).toBe(true);
+  });
+
   it("a corrected address gets the email at once", async () => {
     const { license, staff, slug } = await contract();
     const { id: proformaId } = await proformaFor(license.id);
@@ -684,6 +700,37 @@ describe("a payment recorded by mistake", () => {
     expect(await remindAboutContractPayments(inDays(12))).toMatchObject({
       contractPaymentsLate: 1,
     });
+  });
+
+  it("staff hear of a debt that has no proforma, until they give it up", async () => {
+    const { license, tenant, staff, pay } = await contract({ confirmedValueMinor: 100_000n });
+    await db.organization.update({ where: { id: tenant.id }, data: { stateCode: "27" } });
+    actAs(staff);
+    await pay(1_000, "UTR-1");
+    await db.licenseSeat.create({
+      data: {
+        organizationId: tenant.id,
+        licenseId: license.id,
+        userId: (await createUser()).id,
+        status: "ACTIVATED",
+        activatedAt: new Date(),
+      },
+    });
+    expect(await remindAboutContractPayments()).toMatchObject({ contractPaymentsUndated: 0 });
+    const { id: paymentId } = await db.payment.findFirstOrThrow();
+    await reverseLicensePayment({ paymentId, reason: WHY });
+    expect(await remindAboutContractPayments()).toMatchObject({ contractPaymentsUndated: 1 });
+    expect(
+      await db.notification.count({
+        where: { userId: staff.id, title: "Contracts are unpaid without a due date" },
+      }),
+    ).toBe(1);
+
+    const proforma = await proformaFor(license.id);
+    expect(await remindAboutContractPayments()).toMatchObject({ contractPaymentsUndated: 0 });
+    await cancelLicense({ tenantSlug: tenant.slug, licenseId: license.id });
+    await cancelContractProforma({ proformaId: proforma.id });
+    expect(await remindAboutContractPayments()).toMatchObject({ contractPaymentsUndated: 0 });
   });
 
   it("is for staff, and the database wants to know who, when and why", async () => {

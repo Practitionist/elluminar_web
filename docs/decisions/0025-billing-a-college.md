@@ -18,7 +18,7 @@ A college needs a paper before it can approve a payment, and we could only make 
 3. We are not registered for GST: no tax, no tax number, plain invoices.
 4. Staff can give a college a free trial, with a limit on students and an end date each time. Nothing is billed. We pay the mentors of its projects.
 
-**A proforma is not an invoice.** It is a table of its own (`proformas`), numbered `PRO-2627-000001` beside `INV-` and `CN-`. It says "Proforma invoice", "Not a tax invoice. No payment had been received when this was issued." It posts nothing to the ledger and does not count as turnover.
+**A proforma is not an invoice.** It is a table of its own (`proformas`), numbered `PRO-2627-000001` beside `INV-` and `CN-`. It says "Proforma invoice", "Not a tax invoice. This is not a receipt." It posts nothing to the ledger and does not count as turnover.
 
 **It is final once issued.** An accountant expects a numbered paper never to change, whether or not it was sent, so there is no draft and a trigger refuses edits. A correction is a new version with a new number that replaces the old one; the old one stays readable and says "Do not pay this one". Before the contract starts, staff can also withdraw it. At most one is open per contract.
 
@@ -26,7 +26,7 @@ A college needs a paper before it can approve a payment, and we could only make 
 
 **It stays true after money arrives.** The document never changes, but above it the page says what is left to pay today, or "Paid in full", and then no longer shows the bank account. A suspended college can still open it.
 
-**Our bank account is guarded.** One stolen staff account could otherwise change it, send colleges a false account and change it back. So when it is entered or changed, every member of staff is emailed at once with the last four digits of both accounts, the audit log keeps the same, and no proforma is issued or emailed for 24 hours. A proforma that shows another account than today's can never be emailed. There is one member of staff today, so a second person cannot be asked to approve; add that when there are two.
+**Our bank account is guarded.** One stolen staff account could otherwise change it, send colleges a false account and change it back. So when it is entered or changed, every member of staff is emailed at once with the last four digits of both accounts, the audit log keeps the same, and no proforma is issued or emailed for 24 hours. A proforma that shows another account than today's can never be emailed, and its page hides the account and says to ask us; after the 24 hours staff replace it with a new version. There is one member of staff today, so a second person cannot be asked to approve; add that when there are two.
 
 **No payment without its invoice.** If the invoice cannot be issued, the payment is not booked and staff read why.
 
@@ -70,7 +70,7 @@ A roster import, a seat transfer, taking up a seat, enrolling in a group, the pr
 
 Nothing happens by itself. Staff get one notice in the app: weekly from 7 days before a date, daily for 30 days once one has passed and weekly after that, for all contracts together. The college gets a reminder only when staff press the button. Staff then choose:
 
-- **Cancel the contract.** Students lose the courses it paid for, and their unfinished projects are withdrawn, and each student with one reads "Your project has been withdrawn. Your organisation's licence no longer covers it." Finished projects and certificates stay. Students are not told that their college did not pay. What is left to pay is still owed: the proforma stays open and staff keep hearing of it, until they withdraw the proforma to give the money up. The college cannot cancel such a contract itself.
+- **Cancel the contract.** Students lose the courses it paid for, and their unfinished projects are withdrawn, and each student with one reads "Your project has been withdrawn. Your organisation's licence no longer covers it." Finished projects and certificates stay. Students are not told that their college did not pay. What is left to pay is still owed: the proforma stays open and staff keep hearing of it, until they withdraw the proforma to give the money up. An unpaid contract that has no open proforma, as after a payment was taken back, is in the notice too. The college cannot cancel such a contract itself.
 - **Suspend the college.** Its portal closes and nobody new starts. It can still read its proforma and pay. Students who have started keep going and see nothing.
 
 **Example.** Riverside College buys 25 places. Staff confirm the value and issue PRO-2627-000001, due on 31 January. The college asks for its order number on it, so the owner enters it and staff issue PRO-2627-000002; the first now says that it was replaced. Term starts on 5 January, so staff let the students start, with the reason. On 24 January staff are told that a payment is due, and on 1 February that it is late. They send a reminder. On 6 February the college transfers the money less income tax. Staff enter both amounts, INV-2627-000041 is issued for the sum, and the contract reads "active".
@@ -83,7 +83,7 @@ A trial is a licence with `basis` TRIAL. The database refuses a value, an early-
 - **Mentored projects** cost us the usual review fees, at most one project of each kind per seat.
 - **Before the end** students and the college's administrators are told in the app, within 7 days of it and again the day before.
 - **At the end** the rule for every ended licence applies: courses close, unfinished projects are withdrawn, finished ones and certificates stay.
-- **A sale is a new contract.** The trial's page has a button that seats everyone on it. They keep their group and their unfinished projects, because the licence that ends last pays from then on. It must be pressed before the trial ends.
+- **A sale is a new contract.** The trial's page has a button that seats everyone on it. They keep their group and their unfinished projects, because the licence that ends last pays from then on. Someone who already has another group on the contract is left there and named to staff. Courses the contract does not include are shown before the move. It must be pressed before the trial ends.
 
 ## Decided by engineering, waiting for the owner
 
@@ -127,7 +127,7 @@ The first two groups were read as search summaries, not in full, and most are wr
 ## Consequences
 
 - `TAX_DEDUCTED` only grows until the accountant answers question 4; nothing posts against it.
-- A proforma issued before our bank account changed still shows the old account. Staff issue a new version.
+- After our bank account changed, every open proforma needs a new version before it can be paid.
 - A refund of a contract payment is still not possible in the app: taking a payment back is for money that never came.
 - A trial cannot be made longer. Staff end it and make another, or agree the contract.
 
