@@ -53,6 +53,7 @@ export async function followUpComplaints(now: Date) {
     unread + due + late === 0
       ? 0
       : await notifyStaffDaily(
+          "complaints-waiting",
           {
             category: "COMPLAINT",
             title: "Complaints are waiting",

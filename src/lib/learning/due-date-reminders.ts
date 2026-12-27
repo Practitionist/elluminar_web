@@ -1,7 +1,6 @@
 import "server-only";
 
 import type { Prisma } from "@/generated/prisma/client";
-import { db } from "@/lib/db";
 import { formatIstDate, istDay, istDayStart } from "@/lib/ist";
 import {
   CHANGE_MENTOR_AFTER_DAYS,
@@ -17,11 +16,13 @@ import {
   type OwedReview,
   type RunWithWorkLeft,
 } from "@/lib/learning/due-dates";
+import { noticeKey, notifyOnce } from "@/lib/notices";
 import { notifyStaffDaily } from "@/lib/observability/staff-notice";
 
 /**
  * What a due date tells people. The words are here for both ways out: notifications from the daily job
- * (below) and email from the sweep (`src/lib/reminders.ts`). Each names the date it is about.
+ * (below) and email from the sweep (`src/lib/reminders.ts`). Each names the date it is about, and so does the key of a
+ * notification: only a date that moved makes a new one.
  */
 
 /** A student first hears of a due date this many days before it. */
@@ -34,12 +35,12 @@ const NOTICE_PAGE = 500;
 type Notice = { title: string; body: string };
 
 export function studentNotice(
-  run: Pick<RunWithWorkLeft, "dueAt" | "dueDateExtendedAt" | "project">,
+  run: Pick<RunWithWorkLeft, "dueAt" | "extensionUsed" | "project">,
   when: "soon" | "tomorrow" | "past",
 ): Notice {
   const name = `“${run.project.title}”`;
   const day = formatIstDate(run.dueAt);
-  const extension = run.dueDateExtendedAt
+  const extension = run.extensionUsed
     ? ""
     : ` If you need more time, you can add up to ${EXTENSION_DAYS} days once, on the project page.`;
   if (when === "past") {
@@ -66,6 +67,7 @@ export async function remindAboutDueDates(now = new Date(), pageSize = NOTICE_PA
     userId: run.user.id,
     category: "PROJECT" as const,
     actionUrl: `/learn/projects/${run.id}`,
+    dedupeKey: noticeKey("project-due", run.id, run.dueAt, when),
     ...studentNotice(run, when),
   });
   const runsDue = (due: Prisma.DateTimeFilter) => (after?: DueCursor) =>
@@ -98,6 +100,7 @@ export async function remindAboutDueDates(now = new Date(), pageSize = NOTICE_PA
         userId: owed.mentor.id,
         category: "MENTOR" as const,
         actionUrl: `/mentor/instances/${owed.projectRunId}`,
+        dedupeKey: noticeKey("review-due", owed.projectRunId, owed.dueAt, owed.what.replace(" ", "-")),
         ...mentorNotice(owed),
       })),
     );
@@ -118,7 +121,7 @@ export async function remindAboutDueDates(now = new Date(), pageSize = NOTICE_PA
     projectsPastDue,
   });
   if (summary) {
-    await notifyStaffDaily({ category: "MENTOR", ...summary, actionUrl: "/admin/projects" }, now);
+    await notifyStaffDaily("late-work", { category: "MENTOR", ...summary, actionUrl: "/admin/projects" }, now);
   }
   return { dueDateNotices, reviewsLate, projectsPastDue };
 }
@@ -163,25 +166,3 @@ export function staffSummary(late: {
 }
 
 export const daysText = (days: number) => `${days} ${days === 1 ? "day" : "days"}`;
-
-/**
- * Sends each notice once. The body names the date, so a date that moved is a new notice and a job that
- * runs twice is not.
- */
-export async function notifyOnce(notices: Prisma.NotificationCreateManyInput[]): Promise<number> {
-  if (notices.length === 0) return 0;
-  const key = (n: { userId: string; title: string; body?: string | null; actionUrl?: string | null }) =>
-    [n.userId, n.title, n.actionUrl, n.body].join("\n");
-  const sent = await db.notification.findMany({
-    where: {
-      userId: { in: notices.map((n) => n.userId) },
-      title: { in: [...new Set(notices.map((n) => n.title))] },
-    },
-    select: { userId: true, title: true, body: true, actionUrl: true },
-  });
-  const known = new Set(sent.map(key));
-  const { count } = await db.notification.createMany({
-    data: notices.filter((n) => !known.has(key(n))),
-  });
-  return count;
-}

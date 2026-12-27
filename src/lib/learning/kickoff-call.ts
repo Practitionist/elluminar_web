@@ -135,6 +135,7 @@ export async function remindAboutKickoffLinks(now = new Date()) {
   });
   if (kickoffsWithoutLink > 0) {
     await notifyStaffDaily(
+      "kickoff-links",
       {
         category: "MENTOR",
         title: "Kickoffs need a meeting link",

@@ -13,14 +13,14 @@ import {
   reviewStepSubmission,
   submitStep,
 } from "@/actions/project-work";
-import { decideRefund, settleFailedRefund } from "@/actions/refunds";
+import { decideRefund, requestRefund, settleFailedRefund } from "@/actions/refunds";
 import type { Prisma } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
 import { sendEmail } from "@/lib/email";
 import { PATIENT_DAILY_LIMIT } from "@/lib/email/outbox";
 import { istDay, istDayStart } from "@/lib/ist";
 import { remindAboutDueDates } from "@/lib/learning/due-date-reminders";
-import { loadOwedReviews, reviewDueAt } from "@/lib/learning/due-dates";
+import { countDays, daysGivenBack, loadOwedReviews, reviewDueAt } from "@/lib/learning/due-dates";
 import { sweepReminders } from "@/lib/reminders";
 
 import {
@@ -68,6 +68,18 @@ const daysMoved = async (ctx: Run, from = ctx.projectRun.dueAt!) =>
   ((await reload(ctx)).dueAt!.getTime() - from.getTime()) / DAY;
 const told = (userId: string, title: string) =>
   db.notification.count({ where: { userId, title } });
+
+/** What the table says, in the order it was written, without what was taken back. */
+const credits = async (ctx: Run) =>
+  (
+    await db.projectDayCredit.findMany({
+      where: { projectRunId: ctx.id, takenBackAt: null },
+      orderBy: { id: "asc" },
+    })
+  ).map((c) => [c.reason, c.days]);
+/** Two at once: how many were written. */
+const both = async (write: () => Promise<unknown>) =>
+  (await Promise.allSettled([write(), write()])).filter((r) => r.status === "fulfilled").length;
 
 const extend = (ctx: Run) => {
   actAs(ctx.learner);
@@ -149,6 +161,7 @@ describe("the student's extension", () => {
     expect(await daysMoved(ctx)).toBe(14);
     expect((await extend(ctx))?.serverError).toContain("already used");
     expect(await told(ctx.mentor.id, "A student took more time")).toBe(1);
+    expect(await credits(ctx)).toEqual([["STUDENT_EXTENSION", 14]]);
   });
 
   it("can still be taken after the due date, and then stops a FAIL", async () => {
@@ -217,10 +230,10 @@ describe("more time on a licensed project", () => {
     const none = await licensed(inDays(3));
     expect((await extend(none))?.serverError).toContain("no more time to add");
     expect((await add(none, none.projectRun.dueAt!))?.serverError).toContain("no more time to add");
-    expect(await reload(none)).toMatchObject({
-      dueAt: none.projectRun.dueAt,
-      dueDateExtendedAt: null,
-    });
+    expect((await reload(none)).dueAt).toEqual(none.projectRun.dueAt);
+    expect(await credits(none)).toEqual([]);
+    // Five days, as many as the licence leaves.
+    expect(await credits(ctx)).toEqual([["STUDENT_EXTENSION", 5]]);
 
     const byStaff = await licensed(endsAt);
     expect((await add(byStaff, byStaff.projectRun.dueAt!))?.serverError).toBeUndefined();
@@ -416,6 +429,7 @@ describe("time that staff give", () => {
     const clicks = await Promise.all([add(), add()]);
     expect(clicks.filter((c) => c?.serverError)).toHaveLength(1);
     expect(await daysMoved(ctx)).toBe(5);
+    expect(await credits(ctx)).toEqual([["STAFF", 5]]);
     expect(await told(ctx.learner.id, "You have more time")).toBe(1);
   });
 });
@@ -433,6 +447,7 @@ describe("a refund request that ends with the project going on", () => {
   const afterwards = async (ctx: Run) => {
     // One day late before the request, then four on hold.
     expect(await daysMoved(ctx)).toBe(5);
+    expect(await credits(ctx)).toEqual([["LATE_REVIEW", 1], ["REFUND_HOLD", 4]]);
     const open = await db.projectReview.findFirstOrThrow({ where: { projectRunId: ctx.id } });
     expect(open.dueAt).toEqual(reviewDueAt(new Date()));
     expect(await told(ctx.learner.id, "Your due date has moved")).toBe(1);
@@ -462,6 +477,110 @@ describe("a refund request that ends with the project going on", () => {
     const closed = await settleFailedRefund({ refundId, step: "CLOSE" });
     expect(closed?.serverError).toBeUndefined();
     await afterwards(ctx);
+  });
+});
+
+describe("the days on record", () => {
+  it("explain every move of the due date, and name the review", async () => {
+    const ctx = await running({ dueAt: inDays(-5) });
+    await waitingFor(ctx, 5);
+    const review1 = await db.projectReview.findFirstOrThrow({ where: { projectRunId: ctx.id } });
+    expect((await review(ctx, "CHANGES_REQUESTED"))?.serverError).toBeUndefined();
+    // Two days late, then from three days ago to the end of the third day from now.
+    expect(await credits(ctx)).toEqual([["LATE_REVIEW", 2], ["TIME_TO_FIX", 6]]);
+    const rows = await db.projectDayCredit.findMany({ where: { projectRunId: ctx.id } });
+    expect(rows.map((r) => r.projectReviewId)).toEqual([review1.id, review1.id]);
+    expect(rows.map((r) => r.givenById)).toEqual([ctx.mentor.id, ctx.mentor.id]);
+    expect(rows.reduce((sum, r) => sum + r.days, 0)).toBe(
+      istDay((await reload(ctx)).dueAt!) - istDay(ctx.projectRun.dueAt!),
+    );
+    expect(countDays(await daysGivenBack(db, ctx.id))).toBe(2);
+  });
+
+  it("of a missed kickoff can be taken back and given again, and leave a late review alone", async () => {
+    const ctx = await running();
+    await waitingFor(ctx, 8);
+    await review(ctx, "CHANGES_REQUESTED");
+    actAs(ctx.admin);
+    const projectRunId = ctx.id;
+    const report = (outcome: "MENTOR_ABSENT" | "STUDENT_ABSENT") =>
+      recordKickoffOutcome({ projectRunId, outcome });
+    await report("MENTOR_ABSENT");
+    const kickoffAt = new Date(ctx.projectRun.mentorKickoffAt!.getTime() + 13 * DAY);
+    await rescheduleKickoff({ projectRunId, kickoffAt });
+    expect(await daysMoved(ctx)).toBe(13);
+    expect((await report("STUDENT_ABSENT"))?.serverError).toBeUndefined();
+    expect(await daysMoved(ctx)).toBe(5);
+    expect(await credits(ctx)).toEqual([["LATE_REVIEW", 5]]);
+    const clicks = await Promise.all([report("MENTOR_ABSENT"), report("MENTOR_ABSENT")]);
+    expect(clicks.filter((c) => c?.serverError)).toHaveLength(1);
+    expect(await daysMoved(ctx)).toBe(13);
+    expect(countDays(await daysGivenBack(db, ctx.id))).toBe(13);
+  });
+
+  it("stay when a failed project is opened again, so the extension stays used", async () => {
+    const ctx = await running();
+    await extend(ctx);
+    await db.projectRun.update({ where: { id: ctx.id }, data: { dueAt: inDays(-1) } });
+    expect((await fail(ctx))?.serverError).toBeUndefined();
+    actAs(ctx.admin);
+    const allowed = await grantReviewRound({ projectRunId: ctx.id, extraReviews: 0 });
+    expect(allowed?.serverError).toBeUndefined();
+    expect((await reload(ctx)).status).toBe("CHANGES_REQUESTED");
+    expect((await extend(ctx))?.serverError).toContain("already used");
+    expect(await credits(ctx)).toEqual([["STUDENT_EXTENSION", 14], ["EXTRA_REVIEW", 15]]);
+  });
+
+  it("stay with a refunded project, with the days its review was late when the student asked", async () => {
+    const ctx = await running();
+    await waitingFor(ctx, 8);
+    actAs(ctx.learner);
+    expect((await requestRefund({ orderItemId: ctx.item.id }))?.serverError).toBeUndefined();
+    const refund = await db.refund.findFirstOrThrow({ where: { orderItemId: ctx.item.id } });
+    actAs(ctx.admin);
+    const approved = await decideRefund({ refundId: refund.id, decision: "APPROVED" });
+    expect(approved?.serverError).toBeUndefined();
+    expect((await reload(ctx)).status).toBe("REFUNDED");
+    expect(await credits(ctx)).toEqual([["LATE_REVIEW", 5]]);
+  });
+
+  it("are written once by two requests at once, whatever the code does", async () => {
+    const ctx = await running();
+    await waitingFor(ctx, 1);
+    const { id: projectReviewId } = await db.projectReview.findFirstOrThrow({
+      where: { projectRunId: ctx.id },
+    });
+    const by = { projectRunId: ctx.id, givenById: ctx.admin.id };
+    const wait = { ...by, days: 2, fromDay: new Date("2027-01-05"), toDay: new Date("2027-01-06") };
+    const add = (data: Prisma.ProjectDayCreditUncheckedCreateInput) => () =>
+      db.projectDayCredit.create({ data });
+    expect(await both(add({ ...by, reason: "STUDENT_EXTENSION", days: 14 }))).toBe(1);
+    expect(await both(add({ ...by, reason: "TIME_TO_FIX", days: 3, projectReviewId }))).toBe(1);
+    for (const reason of ["LATE_REVIEW", "NO_MENTOR", "MISSED_KICKOFF", "REFUND_HOLD"] as const) {
+      expect(await both(add({ ...wait, reason }))).toBe(1);
+    }
+    // Staff can add time as often as they decide to.
+    expect(await both(add({ ...by, reason: "STAFF", days: 5 }))).toBe(2);
+  });
+
+  it("cannot contradict themselves", async () => {
+    const ctx = await running();
+    const other = await running();
+    await waitingFor(other, 1);
+    const foreign = await db.projectReview.findFirstOrThrow({ where: { projectRunId: other.id } });
+    const by = { projectRunId: ctx.id, givenById: ctx.admin.id };
+    const fromDay = new Date("2027-01-05");
+    const wrong: Prisma.ProjectDayCreditUncheckedCreateInput[] = [
+      { ...by, reason: "STAFF", days: 0 },
+      { ...by, reason: "STAFF", days: 1, fromDay, toDay: fromDay },
+      { ...by, reason: "LATE_REVIEW", days: 1 },
+      { ...by, reason: "LATE_REVIEW", days: 3, fromDay, toDay: fromDay },
+      { ...by, reason: "LATE_REVIEW", days: 1, fromDay, toDay: fromDay, takenBackAt: new Date() },
+      { ...by, reason: "NO_MENTOR", days: 1, fromDay, toDay: fromDay, projectReviewId: foreign.id },
+      // A review of another run.
+      { ...by, reason: "LATE_REVIEW", days: 1, fromDay, toDay: fromDay, projectReviewId: foreign.id },
+    ];
+    for (const data of wrong) await expect(db.projectDayCredit.create({ data })).rejects.toThrow();
   });
 });
 
@@ -509,6 +628,22 @@ describe("reminders", () => {
         expect.stringContaining(`${past.learner.email}|Was due on`),
       ]),
     );
+  });
+
+  it("are not repeated by two jobs at once, or when the words change", async () => {
+    const student = await running({ dueAt: on(1) });
+    const late = await running({ dueAt: on(20) });
+    await waitingFor(late, 8);
+    await Promise.all([remindAboutDueDates(morning()), remindAboutDueDates(morning())]);
+    const all = () => db.notification.count({ where: { dedupeKey: { not: null } } });
+    // The student, and one summary for each of the two admins.
+    expect(await all()).toBe(3);
+    await db.notification.updateMany({ data: { title: "Older words", body: "Older words" } });
+    expect((await remindAboutDueDates(morning())).dueDateNotices).toBe(0);
+    expect(await all()).toBe(3);
+    // A date that moved is news.
+    await db.projectRun.update({ where: { id: student.id }, data: { dueAt: on(5) } });
+    expect((await remindAboutDueDates(morning())).dueDateNotices).toBe(1);
   });
 
   it("reach everyone when there are more than fit in one page, also with the same due date", async () => {

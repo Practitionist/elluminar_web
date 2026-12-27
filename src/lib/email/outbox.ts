@@ -225,6 +225,7 @@ async function reportLimit(at: Date) {
     where: { status: "PENDING", nextAttemptAt: { lte: at }, usefulUntil: { gt: at } },
   });
   await notifyStaffDaily(
+    "email-limit",
     {
       category: "LIVE",
       title: "Daily email limit reached",

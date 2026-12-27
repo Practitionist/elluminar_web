@@ -22,6 +22,8 @@ import {
   addDays,
   capToFunding,
   extensionBlocker,
+  extensionSelect,
+  extensionUsed,
   fundingLicense,
   fundingSelect,
   REVIEW_DUE_DAYS,
@@ -119,6 +121,7 @@ export default async function ProjectWorkspacePage({
       },
       projectVersion: { include: { rubric: { include: GUIDE_CRITERIA } } },
       ...paymentSelect,
+      ...extensionSelect,
       orderItem: { select: { id: true, totalMinor: true, fulfillmentStatus: true } },
       // What `paymentEnded` and `capToFunding` read, together: a second spread would replace the first.
       programEnrollment: {
@@ -200,7 +203,7 @@ export default async function ProjectWorkspacePage({
     : null;
   const noExtension =
     extensionBlocker(
-      { ...run, notOpen, vacant: since !== null, refundOpen, markedAgain, allDone },
+      { ...run, extensionUsed: extensionUsed(run), notOpen, vacant: since !== null, refundOpen, markedAgain, allDone },
       now,
     ) ?? extended?.blocked ?? null;
   const licenceEnds = fundingLicense(run)?.endsAt;

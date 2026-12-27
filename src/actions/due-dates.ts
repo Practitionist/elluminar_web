@@ -15,8 +15,11 @@ import {
   DUE_DATE_SET_BY_STAFF,
   EXTENSION_DAYS,
   extensionBlocker,
+  extensionSelect,
+  extensionUsed,
   fundingSelect,
   giveWaitingBack,
+  recordTimeGiven,
 } from "@/lib/learning/due-dates";
 import {
   hasOpenRefund,
@@ -40,7 +43,7 @@ const select = {
   projectVersionId: true,
   orderItemId: true,
   dueAt: true,
-  dueDateExtendedAt: true,
+  ...extensionSelect,
   project: { select: { title: true } },
   mentorAssignments: {
     select: {
@@ -78,6 +81,7 @@ export const extendDueDate = ownerActionClient
       const blocked = extensionBlocker(
         {
           ...run,
+          extensionUsed: extensionUsed(run),
           notOpen: workNotOpenReason(run, now),
           vacant: vacantSince(run) !== null,
           refundOpen: await hasOpenRefund(tx, run.orderItemId),
@@ -92,10 +96,17 @@ export const extendDueDate = ownerActionClient
       if (next.blocked !== null) throw new ActionError(next.blocked);
       const { dueAt } = next;
       const extended = await tx.projectRun.updateMany({
-        where: { id: run.id, userId, status: run.status, dueDateExtendedAt: null, dueAt: run.dueAt },
-        data: { dueAt, dueDateExtendedAt: now },
+        where: { id: run.id, userId, status: run.status, dueAt: run.dueAt },
+        data: { dueAt },
       });
       if (extended.count !== 1) throw new ActionError(CHANGED);
+      await recordTimeGiven(tx, {
+        projectRunId: run.id,
+        reason: "STUDENT_EXTENSION",
+        from: run.dueAt,
+        to: dueAt,
+        givenById: userId,
+      });
       const mentor = run.mentorAssignments.find((a) => a.role === "PRIMARY" && !a.unassignedAt);
       if (mentor) {
         await tx.notification.create({
@@ -168,6 +179,13 @@ export const addProjectTime = adminActionClient
         data: { dueAt },
       });
       if (moved.count !== 1) throw new ActionError(CHANGED);
+      await recordTimeGiven(tx, {
+        projectRunId: run.id,
+        reason: "STAFF",
+        from: owed,
+        to: dueAt,
+        givenById: actor.userId,
+      });
       await tx.notification.create({
         data: {
           userId: run.userId,

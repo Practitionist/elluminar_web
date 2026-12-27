@@ -60,6 +60,7 @@ export async function remindAboutContractPayments(now = new Date()) {
   const soonText = `Due in the next ${DUE_SOON_DAYS} days: ${soon}.`;
   if (unpaid.length === 0) {
     await notifyStaffDaily(
+      "contracts-undated",
       {
         category: "BILLING",
         title: "Contracts are unpaid without a due date",
@@ -73,6 +74,7 @@ export async function remindAboutContractPayments(now = new Date()) {
   }
   if (late.length === 0) {
     await notifyStaffDaily(
+      "contract-payments-soon",
       {
         category: "BILLING",
         title: "Contract payments are due soon",
@@ -90,6 +92,7 @@ export async function remindAboutContractPayments(now = new Date()) {
   const recent = late.some((p) => now.getTime() - p.dueAt.getTime() < DAILY_FOR_DAYS * 86_400_000);
   const started = late.filter((p) => startedEarly(p.license)).length;
   await notifyStaffDaily(
+    "contract-payments-late",
     {
       category: "BILLING",
       title: "Contract payments are late",

@@ -210,6 +210,7 @@ export const decideRefund = adminActionClient
         const asked = await tx.refund.findUnique({
           where: { id: parsedInput.refundId },
           select: {
+            id: true,
             createdAt: true,
             orderItem: { select: { projectRun: { select: { id: true } } } },
           },
@@ -228,7 +229,7 @@ export const decideRefund = adminActionClient
         if (count !== 1) return null;
         if (asked && run) {
           const actor = { userId: ctx.session.user.id, kind: "ADMIN" as const };
-          await resumeAfterRefund(tx, run.id, asked.createdAt, actor, decided.decidedAt);
+          await resumeAfterRefund(tx, run.id, asked, actor, decided.decidedAt);
         }
         return { projectRunId: run?.id };
       });

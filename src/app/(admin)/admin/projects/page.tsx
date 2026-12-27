@@ -376,7 +376,7 @@ export default async function AdminProjectsPage({
                     <div className="text-muted-foreground text-xs">
                       {late.user.name} · mentor {row?.current?.mentorProfile.user.name ?? "—"} · was due{" "}
                       {formatIstDate(late.dueAt)} ·{" "}
-                      {late.dueDateExtendedAt ? "extension used" : "extension not used"}
+                      {late.extensionUsed ? "extension used" : "extension not used"}
                     </div>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">

@@ -604,7 +604,7 @@ export async function closeFailedRefund(
     }
     if (runId) {
       const actor = { userId: staffUserId, kind: "ADMIN" as const };
-      await resumeAfterRefund(tx, runId, refund.createdAt, actor, now);
+      await resumeAfterRefund(tx, runId, refund, actor, now);
     }
     await writeAudit(tx, {
       actorId: staffUserId,

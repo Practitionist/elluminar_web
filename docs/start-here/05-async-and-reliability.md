@@ -195,7 +195,9 @@ window is open. What is still waiting at 9 am expires unsent; the notice in the 
 | Mentor | The day before a review is due (2 days after the hand-in) | Yes | Yes |
 | Staff | Daily, while a review or a project is late | One notice for all | No |
 
-A notice is sent once: it names the date, so only a date that moved makes a new one. None is sent while the student
+A notice is sent once: its key (`Notification.dedupeKey`) names the project, the date and the stage, so only a date that
+moved makes a new one. Its words are not compared and can change. The database allows one notice per person and key, so
+two runs at once send one. A daily notice to staff has its kind and the day as its key (`notifyStaffDaily`). None is sent while the student
 waits for a review, during a refund request, without a mentor or while a kickoff is owed. The day-after notice is caught up
 for a week, the first one until two days before the date.
 

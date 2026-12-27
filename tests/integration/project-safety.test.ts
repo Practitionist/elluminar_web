@@ -739,6 +739,17 @@ describe("the daily job", () => {
 
     await runDailyMaintenance(daysAhead(1));
     expect([await staffTold(), await learnerTold()]).toEqual([2, 1]);
+
+    // Other words are no news, and a later vacancy is.
+    await db.notification.updateMany({
+      where: { userId: ctx.learner.id },
+      data: { title: "Older words" },
+    });
+    await runDailyMaintenance();
+    expect(await learnerTold()).toBe(0);
+    await ageVacancy(ctx, daysAgo(7.2));
+    await Promise.all([runDailyMaintenance(), runDailyMaintenance()]);
+    expect(await learnerTold()).toBe(1);
   });
 });
 

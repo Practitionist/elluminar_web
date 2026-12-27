@@ -15,6 +15,7 @@ import {
   giveMissedKickoffBack,
   giveWaitingBack,
   lateNow,
+  recordTimeGiven,
   reviewDueAt,
   reviewsCanStart,
   waitSpan,
@@ -902,10 +903,8 @@ export const grantReviewRound = adminActionClient
       const waited = pastDue
         ? await giveWaitingBack(tx, run, { userId: actorId, kind: "ADMIN" }, now)
         : 0;
-      const reopenedDueAt = dueDateAfterReopening(
-        { ...run, dueAt: run.dueAt && addDays(run.dueAt, waited) },
-        now,
-      );
+      const owedDueAt = run.dueAt && addDays(run.dueAt, waited);
+      const reopenedDueAt = dueDateAfterReopening({ ...run, dueAt: owedDueAt }, now);
       const allowed = await tx.projectRun.updateMany({
         where: { id: run.id, status: run.status, extraReviews: run.extraReviews },
         data: {
@@ -923,6 +922,15 @@ export const grantReviewRound = adminActionClient
       });
       if (allowed.count !== 1) {
         throw new ActionError("The project changed meanwhile. Reload and retry.");
+      }
+      if (owedDueAt && (failed || pastDue)) {
+        await recordTimeGiven(tx, {
+          projectRunId: run.id,
+          reason: "EXTRA_REVIEW",
+          from: owedDueAt,
+          to: reopenedDueAt,
+          givenById: actorId,
+        });
       }
       if (failed) {
         // The work did not pass, so it has to be handed in again before it can be marked again.

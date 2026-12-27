@@ -43,6 +43,7 @@ export async function remindAboutGstLimit(now = new Date()) {
 
   const percent = (turnoverMinor * 100n) / gstTurnoverLimitMinor;
   const gstLimitStaffTold = await notifyStaffDaily(
+    `gst-limit-${level}`,
     {
       category: "BILLING",
       title:

@@ -154,6 +154,7 @@ model User {
   mentorAssignmentsMade MentorAssignment[] @relation("MentorAssignedBy")
   projectReviews        ProjectReview[]    @relation("ProjectReviewer")
   appealsDecided        VerdictAppeal[]    @relation("AppealDecidedBy")
+  dayCreditsGiven       ProjectDayCredit[]
 
   carts              Cart[]
   orders             Order[]
@@ -1243,9 +1244,8 @@ model ProjectRun {
   /// The kickoff the student missed, once they were given their one free new call. The project started then.
   studentMissedKickoffAt DateTime?           @map("student_missed_kickoff_at") @db.Timestamptz(3)
   startedAt              DateTime?           @map("started_at") @db.Timestamptz(3)
+  /// Moves with every row of dayCredits.
   dueAt                  DateTime?           @map("due_at") @db.Timestamptz(3)
-  /// When the student took their one extension.
-  dueDateExtendedAt      DateTime?           @map("due_date_extended_at") @db.Timestamptz(3)
   /// When the final marking is due. Null while the student has work left, a review is open or there is no mentor.
   finalMarkingDueAt      DateTime?           @map("final_marking_due_at") @db.Timestamptz(3)
   completedAt            DateTime?           @map("completed_at") @db.Timestamptz(3)
@@ -1262,6 +1262,7 @@ model ProjectRun {
   discussionThreads  DiscussionThread[]
   ledgerTransactions LedgerTransaction[]
   poolRedemptions    PoolRedemption[]
+  dayCredits         ProjectDayCredit[]
 
   @@unique([programEnrollmentId, projectId], map: "project_runs_one_per_program_project_key", where: raw("program_enrollment_id IS NOT NULL AND status <> 'WITHDRAWN'"))
   @@unique([sellerOrganizationId, id])
@@ -1301,6 +1302,51 @@ enum ProjectRunSource {
   ORG_LICENSE
   PROGRAM
   ADMIN_GRANT
+}
+
+/// Days added to a run's due date, one row each time (ADR 0024). A wait, the first four reasons, names the calendar days that
+/// were lost: a day lost for two reasons is on a row of each, and moves the date once. The audit log has the same as history only.
+model ProjectDayCredit {
+  id              String          @id @default(uuid(7)) @db.Uuid
+  projectRunId    String          @map("project_run_id") @db.Uuid
+  projectRun      ProjectRun      @relation(fields: [projectRunId], references: [id], onDelete: Restrict)
+  reason          DayCreditReason
+  days            Int
+  /// The days lost, by the Indian calendar, both included. Only a wait has them (SQL CHECK).
+  fromDay         DateTime?       @map("from_day") @db.Date
+  toDay           DateTime?       @map("to_day") @db.Date
+  /// The late review, or the one that asked for changes. Null for a late final marking, which has no row until it is given.
+  projectReviewId String?         @map("project_review_id") @db.Uuid
+  projectReview   ProjectReview?  @relation(fields: [projectRunId, projectReviewId], references: [projectRunId, id], onDelete: Restrict)
+  /// The refund request that stopped the work.
+  refundId        String?         @map("refund_id") @db.Uuid
+  refund          Refund?         @relation(fields: [refundId], references: [id], onDelete: Restrict)
+  /// Whose click it was: the student, the mentor or staff.
+  givenById       String          @map("given_by_id") @db.Uuid
+  givenBy         User            @relation(fields: [givenById], references: [id], onDelete: Restrict)
+  /// Staff corrected the report of a missed kickoff, so these days no longer count.
+  takenBackAt     DateTime?       @map("taken_back_at") @db.Timestamptz(3)
+  createdAt       DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@unique([projectRunId], map: "project_day_credits_one_extension_key", where: raw("reason = 'STUDENT_EXTENSION'"))
+  @@unique([projectRunId, reason, fromDay], map: "project_day_credits_wait_once_key", where: raw("taken_back_at IS NULL AND from_day IS NOT NULL"))
+  @@unique([projectReviewId], map: "project_day_credits_time_to_fix_once_key", where: raw("reason = 'TIME_TO_FIX'"))
+  @@index([projectRunId])
+  @@map("project_day_credits")
+}
+
+enum DayCreditReason {
+  LATE_REVIEW
+  NO_MENTOR
+  MISSED_KICKOFF
+  REFUND_HOLD
+  STUDENT_EXTENSION
+  /// Staff added time.
+  STAFF
+  /// Staff allowed another review on a project that was past its date or did not pass.
+  EXTRA_REVIEW
+  /// The 3 full days that a review asking for changes leaves.
+  TIME_TO_FIX
 }
 
 /// Mentor assignment history; reassignments keep the old row with unassignedAt set.
@@ -1469,7 +1515,9 @@ model ProjectReview {
   rubricScores       RubricScore[]
   ledgerTransactions LedgerTransaction[]
   appeal             VerdictAppeal?
+  dayCredits         ProjectDayCredit[]
 
+  @@unique([projectRunId, id])
   @@unique([projectRunId, kind], map: "project_reviews_one_original_verdict_key", where: raw("(kind = 'MENTOR_FINAL' OR kind = 'DEFENSE') AND status = 'COMPLETED' AND supersedes_review_id IS NULL AND second_mark_of_id IS NULL"))
   @@unique([projectRunId, kind, id])
   @@unique([projectRunId, kind, supersedesReviewId], map: "project_reviews_superseded_once_key")
@@ -1997,6 +2045,7 @@ model Refund {
 
   creditNote         Invoice?
   ledgerTransactions LedgerTransaction[]
+  dayCredits         ProjectDayCredit[]
 
   @@unique([orderItemId], map: "refunds_open_per_order_item_key", where: raw("order_item_id IS NOT NULL AND (status = 'REQUESTED' OR status = 'APPROVED' OR status = 'PROCESSING' OR status = 'PROCESSED')"))
   @@index([paymentId])
@@ -3290,9 +3339,13 @@ model Notification {
   title     String
   body      String?              @db.Text
   actionUrl String?              @map("action_url")
+  /// What a reminder is about, for example "project-due:<run>:2027-01-10:soon", so that it is sent once whatever its words are
+  /// (`src/lib/notices.ts`). Null for the notice of an event, which is written with the event.
+  dedupeKey String?              @map("dedupe_key")
   readAt    DateTime?            @map("read_at") @db.Timestamptz(3)
   createdAt DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
 
+  @@unique([userId, dedupeKey])
   @@index([userId, createdAt(sort: Desc)])
   @@map("notifications")
 }
