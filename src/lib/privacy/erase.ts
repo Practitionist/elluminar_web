@@ -298,6 +298,8 @@ async function clearRecords(tx: Tx, user: { id: string }, addresses: string[], n
     data: { headline: GONE.mentorHeadline, bio: null, expertiseTags: [], status: "EXITED" },
   });
   await tx.mentorAssignment.updateMany({ where: { mentorProfile: { userId } }, data: { kickoffUrl: null } });
+  // The link of a class is the studio's.
+  await tx.liveSession.updateMany({ where: { hostId: userId, mentorAssignmentId: { not: null } }, data: { joinUrl: null } });
 }
 
 async function clearCertificates(tx: Tx, userId: string, remove: boolean) {

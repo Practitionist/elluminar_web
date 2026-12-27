@@ -797,6 +797,36 @@ describe("what holds it up", () => {
     expect(await whereFound([mentor.name, mentor.email, TYPED])).toEqual([]);
     expect(await db.mentorProfile.findFirstOrThrow()).toMatchObject({ status: "EXITED", headline: "Former mentor" });
   });
+
+  it("a mentor's own meeting link goes from past calls, which stay with their outcome", async () => {
+    const { tenant } = await createTenant();
+    const learner = await createUser();
+    const { mentor, projectRun, assignment } = await createProjectRun({
+      organizationId: tenant.id,
+      learnerId: learner.id,
+      run: { status: "PASSED" },
+    });
+    await db.liveSession.create({
+      data: {
+        organizationId: tenant.id,
+        purpose: "KICKOFF",
+        projectRunId: projectRun.id,
+        mentorAssignmentId: assignment.id,
+        hostId: mentor.id,
+        title: "Kickoff",
+        scheduledStartAt: later(-10),
+        scheduledEndAt: later(-9.9),
+        joinUrl: "https://meet.example.test/of-the-mentor",
+        status: "ENDED",
+        outcome: "HELD",
+        outcomeAt: later(-9.9),
+        outcomeById: learner.id,
+      },
+    });
+    await askErasure(mentor);
+    expect(await runErasures(later(8))).toMatchObject({ accountsErased: 1 });
+    expect(await db.liveSession.findFirstOrThrow()).toMatchObject({ joinUrl: null, outcome: "HELD", hostId: mentor.id });
+  });
 });
 
 describe("a supplier that does not answer", () => {

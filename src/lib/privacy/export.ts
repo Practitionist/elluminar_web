@@ -176,6 +176,11 @@ async function whatTheyLearned(userId: string) {
           },
         },
         dayCredits: { select: { reason: true, days: true, createdAt: true } },
+        liveSessions: {
+          where: { mentorAssignmentId: { not: null } },
+          orderBy: { scheduledStartAt: "asc" },
+          select: { purpose: true, scheduledStartAt: true, outcome: true },
+        },
       },
     }),
     db.credential.findMany({
@@ -215,7 +220,7 @@ async function whatTheyLearned(userId: string) {
       })),
     })),
     homework: homework.map(({ assignment, ...s }) => ({ assignment: assignment.title, ...s })),
-    projects: projects.map(({ project, stepSubmissions, projectReviews, dayCredits, finalScoreBps, ...run }) => ({
+    projects: projects.map(({ project, stepSubmissions, projectReviews, dayCredits, liveSessions, finalScoreBps, ...run }) => ({
       project: project.product.title,
       ...run,
       finalScorePercent: percent(finalScoreBps),
@@ -226,6 +231,7 @@ async function whatTheyLearned(userId: string) {
         scores: rubricScores.map((s) => ({ criterion: s.rubricCriterion.name, scorePercent: percent(s.scoreBps) })),
       })),
       daysAdded: dayCredits,
+      calls: liveSessions,
     })),
     certificates: certificates.map((c) => ({ ...c, page: `${env.NEXT_PUBLIC_APP_URL}/verify/${c.verificationCode}` })),
     portfolio: portfolio && {
