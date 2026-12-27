@@ -22,6 +22,7 @@ import { GONE, OUTCOME } from "@/lib/privacy/words";
 import { refreshReviews } from "@/lib/reviews/public";
 import { REVIEWED_PRODUCT, type ReviewedProduct } from "@/lib/reviews/standing";
 import { removeFilesOf } from "@/lib/storage";
+import { timeIsUp, type Until } from "@/lib/timed-steps";
 
 /**
  * The erasure of an account (ADR 0038). What happens to each table is decided in `personal-data.ts`; this carries it out.
@@ -33,14 +34,12 @@ import { removeFilesOf } from "@/lib/storage";
 type Tx = Prisma.TransactionClient;
 
 const BATCH = 50;
-const RUN_BUDGET_MS = 90_000;
 /** Reserved for examples (RFC 2606), so no mail to it can ever arrive. The id keeps each one unique. */
 export const erasedAddress = (userId: string) => `erased-${userId}@erased.invalid`;
 
 /** The daily step: erasures whose waiting time is over, those that were held up, and those a supplier has not finished. */
-export async function runErasures(now = new Date()) {
+export async function runErasures(now = new Date(), until: Until = Infinity) {
   const result = { accountsErased: 0, erasuresHeldUp: 0, erasuresUnfinished: 0 };
-  const startedAt = Date.now();
   const due = await db.privacyRequest.findMany({
     where: { kind: "ERASE", status: { in: [...OPEN_REQUESTS] }, startsAt: { lte: now } },
     orderBy: { dueAt: "asc" },
@@ -49,7 +48,7 @@ export async function runErasures(now = new Date()) {
   });
   const failures = createRunReporter("privacy");
   for (const { id, erasedAt } of due) {
-    if (Date.now() - startedAt > RUN_BUDGET_MS) break;
+    if (timeIsUp(until)) break;
     try {
       const outcome = erasedAt ? null : await eraseInDatabase(id, now);
       if (outcome === "changed") continue;
@@ -291,7 +290,8 @@ async function clearRecords(tx: Tx, user: { id: string }, addresses: string[], n
   await forgetChoices(tx, userId);
   await forgetBrowsers(tx, userId);
   await tx.refund.updateMany({
-    where: { requestedById: userId, note: { not: null } },
+    // What they wrote with their request, and the reason of a refund that staff started for them.
+    where: { payment: { order: { userId } }, requestedById: { not: null }, note: { not: null } },
     data: { note: null },
   });
   // Also of a refund that we asked for ourselves, such as for a cancelled cohort.

@@ -7,6 +7,7 @@ import type { VideoStatus } from "@/generated/prisma/enums";
 import { db } from "@/lib/db";
 import { noteChange } from "@/lib/moderation";
 import { createRunReporter } from "@/lib/observability/throttled-capture";
+import { timeIsUp, type Until } from "@/lib/timed-steps";
 import { getVideoHost } from "@/lib/video";
 import { VideoHostError } from "@/lib/video/host";
 import { reservedSeconds, UPLOAD_LIFETIME_MS } from "@/lib/video/limits";
@@ -331,8 +332,8 @@ export async function removeVideoIfUnused(videoId: string): Promise<boolean> {
   return outcome !== "used";
 }
 
-/** Deletes at the host, then the row. What fails stays marked, and the daily job tries again. */
-export async function finishRemovals(videoIds: string[]): Promise<{ removed: number; failed: number }> {
+/** Deletes at the host, then the row. What fails, or finds no time, stays marked, and the daily job tries again. */
+export async function finishRemovals(videoIds: string[], until: Until = Infinity): Promise<{ removed: number; failed: number }> {
   const result = { removed: 0, failed: 0 };
   if (videoIds.length === 0) return result;
   const host = getVideoHost();
@@ -342,6 +343,7 @@ export async function finishRemovals(videoIds: string[]): Promise<{ removed: num
   });
   const failures = createRunReporter("video");
   for (const row of rows) {
+    if (timeIsUp(until)) break;
     try {
       if (row.providerVideoRef) {
         if (host?.provider !== row.provider) throw new Error("the host of this video is not configured");

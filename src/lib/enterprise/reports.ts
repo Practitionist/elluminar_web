@@ -13,6 +13,7 @@ import {
 import { formatIstDate } from "@/lib/ist";
 import { keptSince } from "@/lib/retention";
 import { isStorageConfigured, STORAGE_BUCKETS, uploadBufferAsAsset } from "@/lib/storage";
+import { timeIsUp, type Until } from "@/lib/timed-steps";
 
 /** Minimal CSV escaping (quotes, commas, and both line-break characters). */
 export function csvEscape(value: unknown): string {
@@ -215,7 +216,7 @@ const OLD_BATCH = 100;
  * Takes the file and the text away from old reports, which hold names and addresses. The file is only marked here:
  * `clearUnfinishedUploads` runs next, deletes it from storage and tries again when storage fails. Safe to repeat.
  */
-export async function deleteOldReportFiles(now = new Date()) {
+export async function deleteOldReportFiles(now = new Date(), until: Until = Infinity) {
   const old = {
     status: "READY",
     completedAt: { lt: keptSince("reportFiles", now) },
@@ -240,7 +241,7 @@ export async function deleteOldReportFiles(now = new Date()) {
       });
       return count;
     });
-    if (batch.length < OLD_BATCH) break;
+    if (batch.length < OLD_BATCH || timeIsUp(until)) break;
   }
   // A file whose report failed after it was stored: nothing points to it. Only reports are stored here by the server.
   await db.mediaAsset.updateMany({

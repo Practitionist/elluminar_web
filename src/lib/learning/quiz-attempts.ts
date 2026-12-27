@@ -14,6 +14,7 @@ import {
   type QuizAnswers,
 } from "@/lib/learning/quiz-grading";
 import { createRunReporter } from "@/lib/observability/throttled-capture";
+import { timeIsUp, type Until } from "@/lib/timed-steps";
 
 /**
  * An open attempt keeps its answers in `quiz_answers` (not yet marked) as the learner gives them.
@@ -189,6 +190,7 @@ export async function finalizeQuizAttempt(attemptId: string, latest: QuizAnswers
 export async function finalizeExpiredQuizAttempts(
   where: Prisma.QuizAttemptWhereInput = {},
   now = new Date(),
+  until: Until = Infinity,
 ) {
   const expired = await db.quizAttempt.findMany({
     where: {
@@ -204,6 +206,7 @@ export async function finalizeExpiredQuizAttempts(
   let closed = 0;
   let failed = 0;
   for (const { id } of expired) {
+    if (timeIsUp(until)) break;
     try {
       if (await finalizeQuizAttempt(id)) closed += 1;
     } catch (err) {

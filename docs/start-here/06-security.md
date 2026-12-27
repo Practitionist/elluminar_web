@@ -127,7 +127,7 @@ Held by `tests/unit/staff-two-factor.test.ts` and `tests/integration/staff-two-f
 - **Sentry** (`src/lib/sentry-privacy.ts`). No cookies, bodies, query strings, database values,
   local variables or inferred user details are collected, and only three harmless request
   headers. The SDK treats an unset option as "collect", so all are stated. The secret part of
-  every link that acts for its reader (invitations, reminders, "Notify me", stop links, password reset), of the signed addresses of
+  every link that acts for its reader (invitations, reminders, "Notify me", stop links, a copy of one's data, password reset), of the signed addresses of
   videos and files, and the hash prefix sent to the breached-password service are removed from the URLs in every event, span and
   log. `tests/unit/sentry-privacy.test.ts` goes through the folders in `src/app`: a new page with a parameter in its address
   fails it until somebody says whether that is a secret. We attach the user
@@ -288,7 +288,12 @@ their words are approved. Until then people write to us through the complaints f
   minutes. An erasure then waits 7 days, and an email to the account's address says how to stop it, so a stolen session can't
   delete an account unseen.
 - **The copy** (`buildCopy` in `src/lib/privacy/export.ts`) names every column it gives out. It is the answer of one call: not
-  stored, not cached, five a day at most. Links to files end after an hour.
+  stored, not cached, five a day at most. Links to files end after an hour. It says why an account is blocked.
+- **Somebody who can't sign in**, such as a blocked person, gets the copy with a link (`src/lib/privacy/copy-link.ts`). Staff say how they
+  checked who is asking, and only which way it was goes into the audit log. The link goes to the address of the account alone, ends
+  after 48 hours, and works once: only its button hands out the file, and that closes the request. A file for staff to send was
+  rejected, because everything about a person would then lie in our downloads and mailboxes. While somebody else may read that
+  mailbox, no link is sent, and staff answer by hand.
 - **The erasure** (`src/lib/privacy/erase.ts`) runs in the daily job: our database in one transaction, under the lock of the account, then
   the suppliers. What is in the way is in `findBlockers`. Nothing switches a trigger off.
 - **What happens to each table** is in `src/lib/privacy/personal-data.ts`. Whoever adds a table or a text column decides there.

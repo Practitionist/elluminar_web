@@ -14,7 +14,7 @@ import { cancelCohort, reviewCourse, submitCourseForReview } from "@/actions/cou
 import { createThread } from "@/actions/discussions";
 import { setKickoffLink } from "@/actions/kickoff";
 import { submitAssignment } from "@/actions/learning";
-import { cancelLiveSession, rescheduleLiveSession, setLiveSessionLink } from "@/actions/live";
+import { cancelLiveSession, rescheduleLiveSession, scheduleLiveSession, setLiveSessionLink } from "@/actions/live";
 import { applyAsMentor, vetMentor } from "@/actions/mentor";
 import { chooseNotice } from "@/actions/notifications";
 import { decideRefund, requestRefund } from "@/actions/refunds";
@@ -26,7 +26,7 @@ import OnboardingPage from "@/app/onboarding/page";
 import { allowBrowser } from "@/lib/browser-messages/devices";
 import { db } from "@/lib/db";
 import { sendEmail } from "@/lib/email";
-import { COHORT_DAILY_LIMIT } from "@/lib/email/outbox";
+import { COHORT_DAILY_LIMIT, REFUND_DAILY_LIMIT } from "@/lib/email/outbox";
 import { istDay, istDayStart } from "@/lib/ist";
 import { setQuietHours } from "@/lib/notices/settings";
 import { sweepBrowserMessages, sweepReminders } from "@/lib/reminders";
@@ -34,6 +34,7 @@ import { loadStaffWork, menuNumbers, tellStaffWhatWaits } from "@/lib/staff-work
 
 import { renderPage, textOf } from "../support/render";
 import { buy } from "./support/checkout";
+import { staffOn } from "./support/clock";
 import { databaseMessage } from "./support/database-error";
 import { fakeProvider } from "./support/fake-provider";
 import { fakePush } from "./support/fake-push";
@@ -122,6 +123,60 @@ describe("a refund that is refused", () => {
       await sweepReminders();
       expect(mailsTo(student).filter((m) => m.subject.includes("was refused"))).toHaveLength(times);
     }
+  });
+
+  it("finds a place on a later day when the day's share is used up, and is then told once", async () => {
+    const { student, refuse } = await askedForRefund();
+    const now = new Date();
+    const refusals = () => mailsTo(student).filter((m) => m.subject.includes("was refused")).length;
+    const fillShare = (at: Date) =>
+      db.outboxEmail.createMany({
+        data: Array.from({ length: REFUND_DAILY_LIMIT }, () => ({
+          kind: "refund-sent",
+          aboutId: randomUUID(),
+          aboutAt: at,
+          userId: student.id,
+          subject: "Earlier today",
+          text: "",
+          dueAt: at,
+          usefulUntil: new Date(at.getTime() + HOUR),
+          nextAttemptAt: at,
+          status: "SENT" as const,
+          attempts: 1,
+          lastAttemptAt: at,
+          sentAt: at,
+        })),
+      });
+    for (const day of [0, 1, 2]) await fillShare(new Date(now.getTime() + day * 24 * HOUR));
+    expect((await refuse())?.serverError).toBeUndefined();
+    const sweepOnDay = async (day: number, minutes = 5) => {
+      await sweepReminders(new Date(now.getTime() + day * 24 * HOUR + minutes * MINUTE));
+      return refusals();
+    };
+    expect(await sweepOnDay(0)).toBe(0);
+    // Blocked meanwhile, so this email is all they can read about it.
+    await db.user.update({ where: { id: student.id }, data: { banned: true } });
+    expect(await sweepOnDay(1)).toBe(0);
+    expect(await sweepOnDay(2)).toBe(0);
+    expect(await sweepOnDay(3)).toBe(1);
+    expect(mailsTo(student).at(-1)!.text).toContain(REASON);
+    for (const day of [3, 4, 10, 15]) expect(await sweepOnDay(day, 60)).toBe(1);
+  });
+
+  it("is not told again days later when the daily summary left it out as read", async () => {
+    const { student, staff, refuse } = await askedForRefund();
+    actAs(student);
+    await chooseNotice({ kind: "daily-summary", channel: "EMAIL", on: true });
+    const [afternoon, ...later] = [at(1, 14), at(2, 8.1), at(2, 15), at(3, 8.1), at(3, 15), at(4, 9)];
+    await staffOn(afternoon!, staff);
+    expect((await refuse())?.serverError).toBeUndefined();
+    await sweepReminders();
+    await db.notification.updateMany({ where: { userId: student.id }, data: { readAt: fromNow(MINUTE) } });
+    for (const time of later) {
+      vi.setSystemTime(time);
+      await sweepReminders();
+    }
+    expect(mailsTo(student).filter((m) => /refused|summary/.test(m.subject))).toEqual([]);
   });
 
   it("is the only one that can have such a reason", async () => {
@@ -439,7 +494,16 @@ describe("a class or call that changes in the next hours", () => {
         cohortId: cohort.id,
         reason: "The instructor is ill for some weeks.",
       });
-    return { student, ref: { tenantSlug: tenant.slug, liveSessionId: id }, cancelAll };
+    const planAnother = (scheduledStartAt: Date) =>
+      scheduleLiveSession({
+        tenantSlug: tenant.slug,
+        cohortId: cohort.id,
+        title: "Joins",
+        scheduledStartAt,
+        durationMin: 60,
+        joinUrl: "https://meet.google.com/abc-defg-hij",
+      });
+    return { student, ref: { tenantSlug: tenant.slug, liveSessionId: id }, cancelAll, planAnother };
   }
   /** Until the work after the answer has marked what it sent. */
   const allSent = () =>
@@ -477,6 +541,18 @@ describe("a class or call that changes in the next hours", () => {
     await vi.waitFor(async () =>
       expect(await db.outboxEmail.count({ where: { kind: "class-change", status: "SENT" } })).toBe(2),
     );
+  });
+
+  it("is told by email at once when it is newly planned, but not when it is days away", async () => {
+    const { student, planAnother } = await classIn(200 * HOUR);
+    expect((await planAnother(fromNow(100 * HOUR)))?.serverError).toBeUndefined();
+    expect(await db.outboxEmail.count()).toBe(0);
+    expect((await planAnother(fromNow(8 * HOUR)))?.serverError).toBeUndefined();
+    await vi.waitFor(async () => expect(await db.outboxEmail.count({ where: { status: "SENT" } })).toBe(1));
+    expect(mailsTo(student)).toMatchObject([{ kind: "class-change", subject: "Live class scheduled: Joins" }]);
+    expect(await notices(student)).toHaveLength(2);
+    await sweepReminders();
+    expect(mailsTo(student)).toHaveLength(1);
   });
 
   it("waits for the timer when it is days away, and then only in the browser", async () => {

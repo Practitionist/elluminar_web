@@ -12,6 +12,7 @@ import {
   type RunWithWorkLeft,
 } from "@/lib/learning/due-dates";
 import { noticeKey, notifyOnce } from "@/lib/notices";
+import { timeIsUp, type Until } from "@/lib/timed-steps";
 
 /**
  * What a due date tells people. The words are here for both ways out: notifications from the daily job
@@ -61,7 +62,7 @@ export const mentorNoticeKey = (owed: Pick<OwedReview, "projectRunId" | "dueAt" 
   noticeKey("review-due", owed.projectRunId, owed.dueAt, owed.what.replace(" ", "-"));
 
 /** The daily look at due dates: students and mentors are reminded. What is late is in the daily notice to staff (`src/lib/staff-work.ts`). */
-export async function remindAboutDueDates(now = new Date(), pageSize = NOTICE_PAGE) {
+export async function remindAboutDueDates(now = new Date(), pageSize = NOTICE_PAGE, until: Until = Infinity) {
   const today = istDay(now);
   const toStudent = (run: RunWithWorkLeft, when: "soon" | "tomorrow" | "past") => ({
     userId: run.user.id,
@@ -79,6 +80,7 @@ export async function remindAboutDueDates(now = new Date(), pageSize = NOTICE_PA
     runsDue({ gte: istDayStart(today + 1), lt: istDayStart(today + FIRST_REMINDER_DAYS + 1) }),
     ofRun,
     pageSize,
+    until,
   )) {
     dueDateNotices += await notifyOnce(
       runs.map((run) => toStudent(run, istDay(run.dueAt) === today + 1 ? "tomorrow" : "soon")),
@@ -88,6 +90,7 @@ export async function remindAboutDueDates(now = new Date(), pageSize = NOTICE_PA
     runsDue({ gte: istDayStart(today - OVERDUE_NOTICE_DAYS), lt: istDayStart(today) }),
     ofRun,
     pageSize,
+    until,
   )) {
     dueDateNotices += await notifyOnce(runs.map((run) => toStudent(run, "past")));
   }
@@ -95,6 +98,7 @@ export async function remindAboutDueDates(now = new Date(), pageSize = NOTICE_PA
     (after) => loadOwedReviews(now, { due: dayFromToday(now, 1), after }, pageSize),
     (owed) => owed,
     pageSize,
+    until,
   )) {
     dueDateNotices += await notifyOnce(
       reviews.map((owed) => ({
@@ -111,17 +115,18 @@ export async function remindAboutDueDates(now = new Date(), pageSize = NOTICE_PA
   return { dueDateNotices };
 }
 
-/** Reads a list to its end, page by page, from the last row of the page before. */
+/** Reads a list to its end or until the time is up, page by page, from the last row of the page before. */
 export async function* pages<T>(
   load: (after?: DueCursor) => Promise<T[]>,
   cursorOf: (row: T) => DueCursor,
   pageSize: number,
+  until: Until = Infinity,
 ): AsyncGenerator<T[]> {
   let after: DueCursor | undefined;
   for (;;) {
     const rows = await load(after);
     if (rows.length > 0) yield rows;
-    if (rows.length < pageSize) return;
+    if (rows.length < pageSize || timeIsUp(until)) return;
     after = cursorOf(rows.at(-1)!);
   }
 }

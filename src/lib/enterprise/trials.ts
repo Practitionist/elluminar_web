@@ -14,6 +14,7 @@ import { isUniqueViolationOn } from "@/lib/prisma-error";
 import { ActionError } from "@/lib/safe-action";
 
 import type { Prisma } from "@/generated/prisma/client";
+import { timeIsUp, type Until } from "@/lib/timed-steps";
 
 /**
  * Free trials: a licence of basis TRIAL, made by staff, that gives a college what a paid one would, for a few
@@ -187,7 +188,7 @@ export async function moveTrialStudents(input: { trialId: string; licenseId: str
 /** Everyone first hears that a trial ends this many days before it, and again the day before. */
 const TRIAL_NOTICE_DAYS = 7;
 
-export async function remindAboutTrialEnds(now = new Date()) {
+export async function remindAboutTrialEnds(now = new Date(), until: Until = Infinity) {
   const today = istDay(now);
   const trials = await db.license.findMany({
     where: {
@@ -214,6 +215,7 @@ export async function remindAboutTrialEnds(now = new Date()) {
   });
   let trialEndNotices = 0;
   for (const { id, organizationId, endsAt, seatsAssigned, organization } of trials) {
+    if (timeIsUp(until)) break;
     // Whoever has a seat on a contract that goes on longer loses nothing that they need to hear about.
     const goingOn = await db.licenseSeat.findMany({
       where: {

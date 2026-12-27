@@ -12,6 +12,7 @@ import type { EmailContent } from "@/lib/email/layout";
 import { formatIstDateTime } from "@/lib/ist";
 import { sanitizeName } from "@/lib/names";
 import { whoGets } from "@/lib/notices/choices";
+import { timeIsUp, type Until } from "@/lib/timed-steps";
 
 /**
  * Email about complaints. The form is open to anyone, so an address typed on it may be somebody else's.
@@ -221,7 +222,7 @@ export async function mailUrgentNotice(complaint: Complaint, now = new Date()): 
  * account. An unproven address is tried once more within a day, and then left alone. The first retry comes
  * within the 24 hours in which Resend sends a message with the same key only once.
  */
-export async function mailUnsent(now: Date): Promise<number> {
+export async function mailUnsent(now: Date, until: Until = Infinity): Promise<number> {
   const answers = await db.complaint.findMany({
     where: { status: "CLOSED", answerSentAt: null },
     orderBy: { closedAt: "asc" },
@@ -240,7 +241,7 @@ export async function mailUnsent(now: Date): Promise<number> {
     take: RETRY_BATCH - answers.length,
   });
   let sent = 0;
-  for (const complaint of answers) if (await mailAnswer(complaint, now)) sent += 1;
-  for (const complaint of copies) if (await mailCopy(complaint, now)) sent += 1;
+  for (const complaint of answers) if (!timeIsUp(until) && (await mailAnswer(complaint, now))) sent += 1;
+  for (const complaint of copies) if (!timeIsUp(until) && (await mailCopy(complaint, now))) sent += 1;
   return sent;
 }

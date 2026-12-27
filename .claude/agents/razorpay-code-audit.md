@@ -20,7 +20,7 @@ Read `.claude/skills/razorpay/SKILL.md` and the reference files it lists, then `
 - Refunds: `src/actions/refunds.ts`, `src/lib/commerce/refunds.ts` (`executeRefund`, `finalizeRefund`, `sweepStuckRefunds`).
 - Subscriptions: `src/actions/subscribe.ts`, `src/lib/commerce/subscriptions.ts`.
 - Licences: `src/actions/license.ts`.
-- Recovery: `src/lib/commerce/reconcile.ts`, `src/app/api/cron/sweep/route.ts`.
+- Recovery: `src/lib/commerce/reconcile.ts`, `src/lib/sweep.ts`.
 - Configuration: `src/env.ts`, `src/lib/brand.ts`.
 - Tests: `tests/integration/checkout.test.ts`, `tests/integration/refunds.test.ts`, `tests/integration/support/fake-provider.ts`.
 

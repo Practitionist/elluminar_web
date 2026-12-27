@@ -2,9 +2,11 @@ import { Pill } from "@/components/shared";
 import { requirePlatformAdmin } from "@/lib/auth/session";
 import { db } from "@/lib/db";
 import { formatIstDate, formatIstDateTime } from "@/lib/ist";
-import { OPEN_REQUESTS } from "@/lib/privacy/requests";
+import { COPY_LINK_MADE } from "@/lib/privacy/copy-link";
+import { dataRequestsOn, OPEN_REQUESTS } from "@/lib/privacy/requests";
 import { BLOCKER_TEXT, REQUEST_KINDS, REQUEST_STATUS } from "@/lib/privacy/words";
 
+import { CopyLinkForm } from "./copy-link-form";
 import { FinishForm } from "./finish-form";
 
 export const metadata = { title: "Personal data" };
@@ -14,12 +16,13 @@ const SHOWN = 100;
 
 export default async function AdminPrivacyPage() {
   await requirePlatformAdmin();
-  const [open, closed] = await Promise.all([
+  const [isOn, open, closed] = await Promise.all([
+    dataRequestsOn(),
     db.privacyRequest.findMany({
       where: { status: { in: [...OPEN_REQUESTS] } },
       orderBy: [{ dueAt: "asc" }, { id: "asc" }],
       take: SHOWN,
-      include: { user: { select: { name: true, email: true } }, complaint: { select: { number: true } } },
+      include: { user: { select: { name: true, email: true, banned: true } }, complaint: { select: { number: true } } },
     }),
     db.privacyRequest.findMany({
       where: { status: { notIn: [...OPEN_REQUESTS] } },
@@ -29,6 +32,12 @@ export default async function AdminPrivacyPage() {
     }),
   ]);
   const now = new Date();
+  const links = await db.auditLog.findMany({
+    where: { action: COPY_LINK_MADE, entityType: "PrivacyRequest", entityId: { in: open.map((r) => r.id) } },
+    orderBy: { createdAt: "asc" },
+    select: { entityId: true, createdAt: true },
+  });
+  const linkMadeAt = new Map(links.map((l) => [l.entityId, l.createdAt]));
 
   return (
     <div className="space-y-8">
@@ -50,6 +59,7 @@ export default async function AdminPrivacyPage() {
               <Pill tone={r.status === "BLOCKED" ? "destructive" : "neutral"}>
                 {r.erasedAt ? "erased here, a supplier is not finished" : REQUEST_STATUS[r.status]}
               </Pill>
+              {r.user.banned ? <Pill tone="destructive">account blocked: can&apos;t sign in</Pill> : null}
               {r.dueAt < now ? <Pill tone="destructive">past its deadline</Pill> : null}
             </div>
             <p className="text-muted-foreground">
@@ -70,6 +80,10 @@ export default async function AdminPrivacyPage() {
                 </ul>
               </div>
             ) : null}
+            {linkMadeAt.has(r.id) ? (
+              <p>A link to the copy was made on {formatIstDateTime(linkMadeAt.get(r.id)!)}. It was not used yet.</p>
+            ) : null}
+            {r.kind === "EXPORT" ? <CopyLinkForm requestId={r.id} isOn={isOn} /> : null}
             {r.erasedAt ? (
               <p>
                 Our own data went on {formatIstDateTime(r.erasedAt)}. The daily job asks the chat service, the payment

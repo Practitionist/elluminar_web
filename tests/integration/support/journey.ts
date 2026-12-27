@@ -70,7 +70,7 @@ function moveClockTo(at: Date) {
   vi.setSystemTime(at);
 }
 
-async function runJob(name: string, job: typeof sweepJob) {
+async function runJob(name: string, job: (request: NextRequest) => Promise<Response>) {
   const response = await job(
     new NextRequest(`http://localhost:3000/api/cron/${name}`, {
       headers: { authorization: `Bearer ${JOURNEY_CRON_SECRET}` },
@@ -79,7 +79,8 @@ async function runJob(name: string, job: typeof sweepJob) {
   const day = istDay(new Date()) - dayZero;
   expect({ name, day, status: response.status, body: await response.json() }).toMatchObject({
     status: 200,
-    body: { ok: true },
+    // Names the step, if one fails. The clock stands still, so none can run out of time.
+    body: { ok: true, failedSteps: [], cutShort: [] },
   });
 }
 

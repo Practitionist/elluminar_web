@@ -10,6 +10,7 @@ import { liveGrantWhere } from "@/lib/learning/enrollment";
 import { DAY_MS } from "@/lib/learning/project-runs";
 import { createRunReporter } from "@/lib/observability/throttled-capture";
 import { notifyStaffDaily } from "@/lib/observability/staff-notice";
+import { timeIsUp, type Until } from "@/lib/timed-steps";
 
 /** Enough for any real day; the oldest go first, and the rest wait for tomorrow. */
 const BATCH = 100;
@@ -20,7 +21,7 @@ const BATCH = 100;
  * person decides to replace one. A project still missing its credential after a day has failed more
  * than once, so staff are told.
  */
-export async function issueMissingProjectCredentials(now = new Date()) {
+export async function issueMissingProjectCredentials(now = new Date(), until: Until = Infinity) {
   const runs = await db.projectRun.findMany({
     where: {
       status: "PASSED",
@@ -36,6 +37,7 @@ export async function issueMissingProjectCredentials(now = new Date()) {
   let issued = 0;
   let failing = 0;
   for (const { id, completedAt } of runs) {
+    if (timeIsUp(until)) break;
     try {
       if (await issueProjectCredential(id)) issued += 1;
     } catch (err) {
@@ -70,7 +72,7 @@ export async function issueMissingProjectCredentials(now = new Date()) {
  * free. Fulfilment gives them back after its commit, so that can fail, and a repeated enrolment finds the access
  * already there. `reissueCourseCredentialAfterRepurchase` decides and is safe to repeat.
  */
-export async function restoreCourseCredentials(now = new Date()) {
+export async function restoreCourseCredentials(now = new Date(), until: Until = Infinity) {
   const enrollments = await db.enrollment.findMany({
     where: {
       completedAt: { not: null },
@@ -93,6 +95,7 @@ export async function restoreCourseCredentials(now = new Date()) {
   let restored = 0;
   let failing = 0;
   for (const { id } of enrollments) {
+    if (timeIsUp(until)) break;
     try {
       if (await reissueCourseCredentialAfterRepurchase(id)) restored += 1;
     } catch (err) {

@@ -9,6 +9,7 @@ import { mailAnswer } from "@/lib/complaints/mail";
 import { WAITING } from "@/lib/complaints/kinds";
 import { db } from "@/lib/db";
 import { formatIstDate, isoDay, istDay } from "@/lib/ist";
+import { sendCopyLink } from "@/lib/privacy/copy-link";
 import { buildCopy, copyAsText } from "@/lib/privacy/export";
 import {
   assertCopyAllowed,
@@ -20,6 +21,7 @@ import {
   recordCopy,
   stopErasure,
 } from "@/lib/privacy/requests";
+import { IDENTITY_CHECKS, type IdentityCheck } from "@/lib/privacy/words";
 import { ActionError, adminActionClient, ownerActionClient, rateLimit } from "@/lib/safe-action";
 
 /** What a person does about their own data, and what staff do with a request (ADR 0038). */
@@ -133,12 +135,26 @@ export const openPrivacyRequest = adminActionClient
 /** DRAFT, waiting for the owner: what the person reads as the answer to their complaint. */
 const ANSWERS = {
   EXPORT:
-    "You asked for a copy of your data. You can download it on the page “Your data” in your account. If you can't sign in, answer with a new complaint and this number.",
+    "You asked for a copy of your data. If you can sign in, download it on the page “Your data” in your account. If you can't, you don't have to do anything: we send a link to your copy to the email address of your account, within one month of this answer.",
   CORRECT:
     "You asked us to correct your data. We have opened a request for it and tell you when it is done. Your name, phone number and email address you can change yourself in your account.",
   ERASE:
     "You asked us to erase your account. We have opened a request for it and sent an email to the address of the account. It says when it happens and how to stop it.",
 } as const;
+
+/** The copy for somebody who can't sign in, such as a blocked person: a link to the address of the account. */
+export const sendDataCopyLink = adminActionClient
+  .inputSchema(
+    z.object({
+      requestId: z.uuid(),
+      checkedBy: z.enum(Object.keys(IDENTITY_CHECKS) as [IdentityCheck, ...IdentityCheck[]]),
+    }),
+  )
+  .action(async ({ ctx, parsedInput }) => {
+    const mailed = await sendCopyLink({ ...parsedInput, staffId: ctx.session.user.id });
+    revalidatePath("/admin/privacy");
+    return { mailed };
+  });
 
 /** Staff finish a copy or a correction, or refuse a request with a reason. An erasure is done by the daily job alone. */
 export const finishPrivacyRequest = adminActionClient

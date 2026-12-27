@@ -22,7 +22,7 @@ overage at $0.90 per 1,000.
   (`src/lib/commerce/fulfillment.ts`), proformas (`src/lib/commerce/proformas.ts`), complaints
   (`src/lib/complaints/mail.ts`) and staff notices (`src/lib/observability/staff-notice.ts`).
 - Reminders wait in an outbox that the sweep sends (`src/lib/email/outbox.ts`). It limits itself and
-  leaves `DIRECT_MAIL_RESERVE` of the daily allowance to other mail. Mail sent at once has no such
+  leaves `DIRECT_MAIL_RESERVE` of the daily allowance, `EMAIL_DAILY_LIMIT`, to other mail. Mail sent at once has no such
   limit, so a large roster import can still use up the day.
 
 ## Guardrails

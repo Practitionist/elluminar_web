@@ -72,9 +72,39 @@ export const REVIEW_CHOICE = {
 } as const;
 export const UNDERSTOOD = "I understand that this can't be undone once it has happened.";
 
+/** How staff made sure who is asking, for somebody who can't sign in. Only the key is stored, in the audit log. */
+export const IDENTITY_CHECKS = {
+  MAILBOX: "They answered an email that we sent to the address of the account",
+  ORDER: "They named an order, its date and its amount",
+  PHONE: "We called the phone number in the account",
+  ORGANISATION: "Their college or company confirmed it",
+} as const;
+export type IdentityCheck = keyof typeof IDENTITY_CHECKS;
+
+/** Short, because the link gives everything about a person to whoever has it. Staff can send another one. */
+export const COPY_LINK_HOURS = 48;
+
+/** The link to the copy for somebody who can't sign in, and the two pages behind it. */
+export const COPY_LINK = {
+  subject: "Your copy of your data",
+  button: "Download my data",
+  lines: (ends: string, url: string) => [
+    "You asked for a copy of your data and can't sign in, so you get it with this link. We have checked that it was you who asked.",
+    `The link works once and until ${ends}: ${url}`,
+    "Whoever has the link can get the file, so don't forward this email. The file has everything we hold about you. Keep it in a safe place.",
+    "If you didn't ask for this, don't use the link, and write to us on the complaints page.",
+  ],
+  title: "Your copy of your data",
+  page: "The button downloads one file with everything we hold about you. It works once, so do it on a device of your own.",
+  endedTitle: "This link has ended",
+  ended:
+    "It was used, its time is over, or it is not whole. If you don't have your copy yet, write to us and say that the link has ended. We send you a new one.",
+} as const;
+
 /** The person reads these in their account and in an email. No personal data: they stay for good. */
 export const OUTCOME = {
   copyMade: "The person downloaded a copy of their data.",
+  copyByLink: "The copy was downloaded with the link we sent to the address of the account.",
   erased:
     "Erased: name, contact, sign-in, hand-ins, messages and files, also at our suppliers. Reviews were deleted or kept without the name, as the person chose. Certificates stay valid without the name. Kept by law: orders, invoices, the books, consent answers and the log of actions.",
   erasedWithCertificates:

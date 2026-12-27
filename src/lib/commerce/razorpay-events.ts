@@ -36,6 +36,7 @@ import {
 
 import type { Prisma, WebhookEvent } from "@/generated/prisma/client";
 import type { ProviderMode } from "@/generated/prisma/enums";
+import { timeIsUp, type Until } from "@/lib/timed-steps";
 
 /**
  * Razorpay event processing, shared by the webhook route (first delivery and
@@ -315,7 +316,7 @@ async function handleRefundEvent(
  * function died mid-flight. Permanent failures are left alone, and so are
  * events that have used up their attempts (`src/lib/commerce/event-retry.ts`).
  */
-export async function retryFailedRazorpayEvents(now = new Date()) {
+export async function retryFailedRazorpayEvents(now = new Date(), until: Until = Infinity) {
   // Each deployment retries the events of its own provider account.
   const mode = getPaymentProvider().mode();
   if (!mode) return { recovered: 0, stillFailing: 0 };
@@ -342,6 +343,7 @@ export async function retryFailedRazorpayEvents(now = new Date()) {
 
   const tally = { recovered: 0, stillFailing: 0 };
   for (const event of candidates) {
+    if (timeIsUp(until)) break;
     const outcome = await rerunStoredEvent(event, mode);
     if (outcome === "recovered") tally.recovered += 1;
     else if (outcome === "still-failing") tally.stillFailing += 1;

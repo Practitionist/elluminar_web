@@ -124,6 +124,7 @@ describe("who can appeal, and when", () => {
       status: "ACTIVE" as const,
       level: "SENIOR" as const,
       maxActiveRuns: 5,
+      user: { banned: false, banExpires: null },
     };
     const run = { userId: "s", requestedMentorLevel: null };
     const blocked = (appealedReviewerId: string) =>

@@ -56,6 +56,8 @@ export const env = createEnv({
     // Unset: live on the production deploy, allowlist elsewhere (src/lib/email).
     EMAIL_DELIVERY_MODE: z.enum(["live", "allowlist", "log"]).optional(),
     EMAIL_ALLOWLIST: z.string().optional(),
+    // What the email plan sends in a UTC day. Every share of it follows (src/lib/email/shares.ts). Below 20 a share would be empty.
+    EMAIL_DAILY_LIMIT: z.coerce.number().int().min(20),
 
     // Messages in the browser (Web Push). Without both keys the feature is nowhere (src/lib/browser-messages).
     WEB_PUSH_PUBLIC_KEY: z.string().regex(/^[\w-]{87}$/).optional(),
@@ -107,6 +109,8 @@ export const env = createEnv({
     EMAIL_FROM: process.env.EMAIL_FROM,
     EMAIL_DELIVERY_MODE: process.env.EMAIL_DELIVERY_MODE,
     EMAIL_ALLOWLIST: process.env.EMAIL_ALLOWLIST,
+    // Here and not as a default above, so that it also holds where validation is skipped, as in the tests.
+    EMAIL_DAILY_LIMIT: process.env.EMAIL_DAILY_LIMIT || 100,
     WEB_PUSH_PUBLIC_KEY: process.env.WEB_PUSH_PUBLIC_KEY,
     WEB_PUSH_PRIVATE_KEY: process.env.WEB_PUSH_PRIVATE_KEY,
     SUPABASE_SERVICE_ROLE_KEY: process.env.SUPABASE_SERVICE_ROLE_KEY,

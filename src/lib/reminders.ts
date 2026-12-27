@@ -25,6 +25,7 @@ import { titleForEmail } from "@/lib/names";
 import { captureExceptionThrottled, createRunReporter } from "@/lib/observability/throttled-capture";
 import { reviewRequests } from "@/lib/reviews/daily";
 import { staffWaitingEmails } from "@/lib/staff-work";
+import { timeIsUp, type Until } from "@/lib/timed-steps";
 
 /**
  * Reminder emails. To add one, write a function like the ones below, list it in `REMINDERS`, and give it its kind of
@@ -326,15 +327,16 @@ const staffWaiting: FindReminders = (now, only) => {
 };
 
 const REMINDERS: Record<ReminderKind, FindReminders> = {
-  ...EVENT_EMAILS,
-  "organization-decided": organizationDecidedEmails,
-  "mentor-decided": mentorDecidedEmails,
-  "class-change": classChangeEmails,
-  "cohort-moved": cohortMovedEmails,
-  "cohort-cancelled": cohortCancelledEmails,
+  // What is near comes first, for a run whose time is short.
   "live-class": liveClass,
   kickoff,
   defense,
+  "class-change": classChangeEmails,
+  ...EVENT_EMAILS,
+  "organization-decided": organizationDecidedEmails,
+  "mentor-decided": mentorDecidedEmails,
+  "cohort-moved": cohortMovedEmails,
+  "cohort-cancelled": cohortCancelledEmails,
   "project-due": projectDue("tomorrow"),
   "project-past-due": projectDue("past"),
   "review-due": reviewDue,
@@ -349,10 +351,13 @@ const REMINDERS: Record<ReminderKind, FindReminders> = {
 };
 
 /** Puts the reminders that are due in the outbox, then sends what waits there. */
-export async function sweepReminders(now = new Date()) {
+export async function sweepReminders(now = new Date(), until?: Until) {
   const failures = createRunReporter("reminders");
   let queued = 0;
+  // Half of the time is kept for sending what waits already.
+  const queueUntil = until === undefined ? Infinity : (Date.now() + until) / 2;
   for (const kind of Object.keys(REMINDERS) as ReminderKind[]) {
+    if (timeIsUp(queueUntil)) break;
     try {
       const reminders = await REMINDERS[kind](now);
       queued += await queueEmails(kind, reminders);
@@ -362,7 +367,7 @@ export async function sweepReminders(now = new Date()) {
     }
   }
   failures.flush();
-  return { queued, ...(await sendDueEmails(stillWanted, now)) };
+  return { queued, ...(await sendDueEmails(stillWanted, now, undefined, until)) };
 }
 
 /** Asks a typed address at once instead of with the next sweep, which takes over whatever does not work here. */
@@ -373,11 +378,12 @@ export async function askNow(waiterKey: string, now = new Date()): Promise<void>
 }
 
 /** Sends the messages that wait for a browser, after asking about each reminder among them once more. */
-export const sweepBrowserMessages = (now = new Date(), only?: string) =>
+export const sweepBrowserMessages = (now = new Date(), only?: string, until?: Until) =>
   sendBrowserMessages(
     async (reminder, at) => Object.hasOwn(REMINDERS, reminder.kind) && stillWanted(reminder, at),
     now,
     only,
+    until,
   );
 
 /**

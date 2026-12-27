@@ -15,6 +15,7 @@ import {
 } from "@/lib/learning/project-runs";
 import { notifyOnce } from "@/lib/notices";
 import { createRunReporter } from "@/lib/observability/throttled-capture";
+import { timeIsUp, type Until } from "@/lib/timed-steps";
 
 /** The audit row that says the learner was told. */
 const REFUND_OPENED = "project.mentor_vacancy.refund_opened";
@@ -23,7 +24,7 @@ const REFUND_OPENED = "project.mentor_vacancy.refund_opened";
  * The daily look at runs in progress without a mentor: a learner who paid is told once, when the refund option opens. Staff
  * read how many wait in their daily notice (`src/lib/staff-work.ts`).
  */
-export async function remindAboutVacancies(now = new Date()) {
+export async function remindAboutVacancies(now = new Date(), until: Until = Infinity) {
   const runs = await db.projectRun.findMany({
     where: VACANT_RUN_WHERE,
     orderBy: { id: "asc" },
@@ -37,6 +38,7 @@ export async function remindAboutVacancies(now = new Date()) {
   let refundOptionsOpened = 0;
   const failures = createRunReporter("maintenance");
   for (const { id, since } of waits) {
+    if (timeIsUp(until)) break;
     if (!vacancyIsOverdue(since, now)) continue;
     try {
       if (await db.$transaction((tx) => announceRefundOption(tx, id, now)))

@@ -19,7 +19,9 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { isBlocked } from "@/lib/auth/closed-account";
 import { requirePlatformAdmin } from "@/lib/auth/session";
+import { REACHABLE } from "@/lib/notices/choices";
 import { db } from "@/lib/db";
 import { formatIstDate, formatIstDateTime, istDay, istDayStart, istInputValue } from "@/lib/ist";
 import { daysText } from "@/lib/learning/due-date-reminders";
@@ -136,7 +138,7 @@ export default async function AdminProjectsPage({
             unassignedAt: true,
             mentorProfileId: true,
             kickoffUrl: true,
-            mentorProfile: { select: { user: { select: { name: true } } } },
+            mentorProfile: { select: { user: { select: { name: true, banned: true, banExpires: true } } } },
           },
         },
       },
@@ -160,9 +162,9 @@ export default async function AdminProjectsPage({
       },
     }),
     db.mentorProfile.findMany({
-      where: { status: "ACTIVE" },
+      where: { status: "ACTIVE", user: REACHABLE },
       include: {
-        user: { select: { name: true } },
+        user: { select: { name: true, banned: true, banExpires: true } },
         _count: { select: { assignments: { where: ACTIVE_ASSIGNMENT_WHERE } } },
       },
       orderBy: { level: "desc" },
@@ -225,10 +227,12 @@ export default async function AdminProjectsPage({
     }));
     const since = vacantSince(run);
     const current = run.mentorAssignments.find((a) => a.role === "PRIMARY" && !a.unassignedAt);
+    const mentorBlocked = current !== undefined && isBlocked(current.mentorProfile.user, now);
     return {
       run,
       since,
       current,
+      mentorBlocked,
       defense: defensePlan(run),
       ready: readyForFinalMarking(steps),
       hasLink: Boolean(current?.kickoffUrl),
@@ -249,8 +253,8 @@ export default async function AdminProjectsPage({
       outOfReviews: beingMarkedAgain.has(run.id)
         ? []
         : stepsOutOfReviews(steps, reviewPlan({ ...run, includedReviews, steps })),
-      // Longest without a mentor first, then the ones waiting for a first mentor, then the rest.
-      order: since ? 0 : run.status === "PENDING_KICKOFF" ? 1 : 2,
+      // Longest without a mentor first, then the ones waiting for a first mentor, then the rest. A blocked mentor is none.
+      order: since || (mentorBlocked && isStartedRun(run.status)) ? 0 : run.status === "PENDING_KICKOFF" ? 1 : 2,
       waitingFrom: since ?? run.createdAt,
       mentorOptions: mentors.map((m) => ({
         id: m.id,
@@ -268,7 +272,7 @@ export default async function AdminProjectsPage({
     };
   });
   rows.sort((a, b) => a.order - b.order || a.waitingFrom.getTime() - b.waitingFrom.getTime());
-  const vacancies = rows.filter((r) => r.since).length;
+  const vacancies = rows.filter((r) => r.order === 0).length;
   const rowOf = new Map(rows.map((row) => [row.run.id, row]));
 
   return (
@@ -279,7 +283,7 @@ export default async function AdminProjectsPage({
         </h1>
         <p className="text-muted-foreground mt-1 text-sm">
           {vacancies > 0
-            ? `In progress without a mentor: ${vacancies}. They are listed first.`
+            ? `In progress without a mentor who can work: ${vacancies}. They are listed first.`
             : "Every project in progress has a mentor."}
         </p>
       </div>
@@ -428,7 +432,8 @@ export default async function AdminProjectsPage({
         <p className="text-muted-foreground text-sm">No projects waiting or in progress.</p>
       ) : (
         <div className="border-border overflow-x-auto rounded-2xl border">
-          <Table>
+          {/* Everything wraps, so that the mentor and the buttons are in view on a laptop. */}
+          <Table className="min-w-[60rem] [&_td]:align-top [&_td]:whitespace-normal [&_td_span]:whitespace-normal [&_th]:whitespace-normal">
             <TableHeader>
               <TableRow>
                 <TableHead className={HEAD}>Project</TableHead>
@@ -441,11 +446,11 @@ export default async function AdminProjectsPage({
               </TableRow>
             </TableHeader>
             <TableBody>
-              {rows.map(({ run, since, current, defense, ready, hasLink, kickoffAhead, kickoffPassed, kickoffChoice, paid, markedAgain, outOfReviews, mentorOptions }) => (
+              {rows.map(({ run, since, current, mentorBlocked, defense, ready, hasLink, kickoffAhead, kickoffPassed, kickoffChoice, paid, markedAgain, outOfReviews, mentorOptions }) => (
                 <TableRow key={run.id} className="border-border border-t">
                   <TableCell>
                     <div className="font-medium">{run.project.product.title}</div>
-                    <div className="flex gap-1">
+                    <div className="flex flex-wrap gap-1">
                       <Pill tone="distinction">{run.project.tier.toLowerCase()}</Pill>
                       {run.project.techStack.slice(0, 3).map((t) => (
                         <Pill key={t} tone="neutral">
@@ -455,8 +460,8 @@ export default async function AdminProjectsPage({
                     </div>
                   </TableCell>
                   <TableCell>
-                    <div>{run.user.name}</div>
-                    <div className="text-muted-foreground text-xs">{run.user.email}</div>
+                    <div className="min-w-32">{run.user.name}</div>
+                    <div className="text-muted-foreground text-xs wrap-anywhere">{run.user.email}</div>
                   </TableCell>
                   <TableCell>
                     <Pill tone={STATUS_TONE[run.status] ?? "neutral"}>
@@ -490,7 +495,10 @@ export default async function AdminProjectsPage({
                   </TableCell>
                   <TableCell>
                     {current ? (
-                      current.mentorProfile.user.name
+                      <>
+                        {current.mentorProfile.user.name}
+                        {mentorBlocked ? <Pill tone="destructive">blocked: needs another mentor</Pill> : null}
+                      </>
                     ) : since ? (
                       <Pill tone="destructive">needs a mentor</Pill>
                     ) : (

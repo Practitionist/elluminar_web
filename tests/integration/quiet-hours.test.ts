@@ -7,14 +7,17 @@ vi.mock("@/lib/notices/quiet-hours", async (original) => original());
 
 import { chooseNotice, chooseQuietHours } from "@/actions/notifications";
 import { POST as unsubscribe } from "@/app/api/unsubscribe/route";
+import { env } from "@/env";
 import { db } from "@/lib/db";
 import { sendEmail } from "@/lib/email";
 import {
   DAILY_EMAIL_LIMIT,
   DIRECT_MAIL_RESERVE,
+  EVENT_DAILY_LIMIT,
   type NewReminder,
   PATIENT_DAILY_LIMIT,
   queueEmails,
+  REFUND_DAILY_LIMIT,
   type ReminderKind,
   RETRY_AFTER_MINUTES,
   sendDueEmails,
@@ -219,6 +222,23 @@ describe("the end of the quiet hours for many people at once", () => {
   });
 });
 
+describe("many refunds on one day", () => {
+  it("come after the results, and leave places for more of them", async () => {
+    const people = await manyUsers(EVENT_DAILY_LIMIT + 3);
+    clockAt("14:00");
+    // The refunds came first, so without a rule they would go first.
+    await queueEmails("refund-sent", people.slice(3).map(({ id }) => email(id, { subject: "Refund", usefulUntil: new Date(Date.now() + 600 * MINUTE) })));
+    await queueEmails("final-marking", people.slice(0, 2).map(({ id }) => email(id, { subject: "Result" })));
+    await Promise.all([send(), send()]);
+    expect(subjects().slice(0, 1)).toEqual(["Result"]);
+    expect(subjects().filter((s) => s === "Result")).toHaveLength(2);
+    expect(subjects().filter((s) => s === "Refund")).toHaveLength(REFUND_DAILY_LIMIT);
+    await queueEmails("final-marking", [email(people[2]!.id, { subject: "Result" })]);
+    await send();
+    expect(subjects().at(-1)).toBe("Result");
+  });
+});
+
 describe("the daily summary", () => {
   /** Somebody who chose it, at two in the afternoon. */
   async function daily() {
@@ -412,15 +432,29 @@ describe("the daily summary", () => {
     expect(subjects().slice(1).sort()).toEqual(["Chat", "Refund"]);
   });
 
-  it.each([
-    ["refused", "Refund"],
-    ["unknown", "Your daily summary: 2 messages"],
-  ] as const)("%s still brings a refund to a person who is banned meanwhile", async (outcome, subject) => {
+  it.each(["refused", "unknown"] as const)("%s gives a refund to a person who is blocked meanwhile, alone", async (outcome) => {
     const person = await failedSummary(outcome);
     await db.user.update({ where: { id: person.id }, data: { banned: true } });
     nextTry();
     await send();
-    expect(subjects().slice(1)).toEqual([subject]);
+    expect(subjects().slice(1)).toEqual(["Refund"]);
+  });
+
+  it("is never for a blocked person: what may reach them goes alone, with its full text", async () => {
+    const person = await daily();
+    const text = `Why: more than half was completed. If you don't agree, write to us: ${env.NEXT_PUBLIC_APP_URL}/complaints`;
+    await queue("refund-refused", person.id, { subject: "Refused before", text });
+    await queue("chat-unread", person.id, { subject: "Chat" });
+    await send();
+    expect(mail).not.toHaveBeenCalled();
+    await db.user.update({ where: { id: person.id }, data: { banned: true } });
+    await queue("refund-refused", person.id, { subject: "Refused after", text });
+    await send();
+    expect(subjects()).toEqual(["Refused after"]);
+    clockAt("08:00", 1);
+    await send();
+    expect(subjects()).toEqual(["Refused after", "Refused before"]);
+    expect(mail.mock.calls.map(([message]) => message.text)).toEqual([text, text]);
   });
 
   it("is not made when a line changes while it is put together", async () => {

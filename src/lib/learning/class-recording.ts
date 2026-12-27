@@ -7,6 +7,7 @@ import { db } from "@/lib/db";
 import { accessGrantingEnrollmentWhere } from "@/lib/learning/enrollment";
 import { teamClassWhere } from "@/lib/learning/live-access";
 import { isRecordingShown, recordingKeptUntil, recordingsOn } from "@/lib/learning/recording-rules";
+import { timeIsUp, type Until } from "@/lib/timed-steps";
 import { removeVideoIfUnused } from "@/lib/video/assets";
 import { signedPlayback, type Playback } from "@/lib/video/playback";
 
@@ -150,7 +151,7 @@ export async function takeRecordingAway(where: { id: string; organizationId?: st
 }
 
 /** Deletes recordings whose time is over. Runs also while the feature is switched off. */
-export async function clearOldRecordings(now = new Date()) {
+export async function clearOldRecordings(now = new Date(), until: Until = Infinity) {
   const candidates = await db.liveSession.findMany({
     where: { recordingVideoAssetId: { not: null }, scheduledEndAt: { lt: now } },
     orderBy: { scheduledEndAt: "asc" },
@@ -158,6 +159,7 @@ export async function clearOldRecordings(now = new Date()) {
   });
   let recordingsDeleted = 0;
   for (const session of candidates) {
+    if (timeIsUp(until)) break;
     if (now < recordingKeptUntil(session)) continue;
     if (await takeRecordingAway({ id: session.id })) recordingsDeleted += 1;
   }

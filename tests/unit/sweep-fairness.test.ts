@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /** Runs the real sweeps for simulated days over a tiny in-memory stand-in for the two tables. */
 
@@ -172,6 +172,35 @@ describe("reconcileUnpaidOrders", () => {
     db.payment.updateMany.mockResolvedValue({ count: 0 });
     expect(await reconcileUnpaidOrders(new Date(T0 + MIN))).toEqual({ checked: 0, recovered: 0 });
     expect(provider.fetchOrder).not.toHaveBeenCalled();
+  });
+});
+
+describe("a provider that takes eight seconds for each call", () => {
+  afterEach(() => void vi.useRealTimers());
+  const slowly = () => vi.setSystemTime(Date.now() + 8_000);
+
+  it("gets no more orders once the time is up, and the next runs ask about the rest", async () => {
+    for (let i = 0; i < 20; i++) addOrder(i, 0);
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const answer = provider.fetchOrder.getMockImplementation()!;
+    provider.fetchOrder.mockImplementation(async (ref: string) => (slowly(), answer(ref)));
+    const run = (minutes: number) => reconcileUnpaidOrders(new Date(T0 + minutes * MIN), Date.now() + 30_000);
+    expect(await run(1)).toEqual({ checked: 4, recovered: 0 });
+    for (const minutes of [2, 3, 4, 5]) await run(minutes);
+    expect(calls.size).toBe(20);
+  });
+
+  it("gets no more refunds either", async () => {
+    for (let i = 0; i < 20; i++) refunds.push({ id: String(i), status: "PROCESSING", decidedAt: new Date(T0), updatedAt: new Date(T0) });
+    vi.useFakeTimers({ toFake: ["Date"] });
+    db.refund.findMany.mockResolvedValue(refunds.map((r) => ({ ...r })));
+    db.refund.updateMany.mockImplementation(claimIn(refunds));
+    db.refund.findUnique.mockImplementation(async () => {
+      slowly();
+      throw new Error("timed out");
+    });
+    await sweepStuckRefunds(new Date(T0 + 30 * MIN), Date.now() + 25_000);
+    expect(db.refund.findUnique).toHaveBeenCalledTimes(4);
   });
 });
 

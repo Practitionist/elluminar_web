@@ -5,13 +5,17 @@ import { DEFAULT_QUIET_HOURS, isQuietHours, type Person, type QuietHours, zoneOf
 
 /** The only reader and writer of when a person wants no messages. */
 
-/** When this person can be written to, and whether they want one email a day. Null: an address without an account. */
+/**
+ * When this person can be written to, and whether they want one email a day. Null: an address without an account. A blocked
+ * person has no daily summary, whatever they chose: it only links to pages they can't open, so each email goes alone.
+ */
 export async function personFor(userId: string | null): Promise<Person> {
   const user = userId
     ? await db.user.findUnique({
         where: { id: userId },
         select: {
           timezone: true,
+          banned: true,
           noticeSettings: true,
           noticePreferences: { where: { kind: "daily-summary", channel: "EMAIL", enabled: true }, select: { id: true } },
         },
@@ -25,7 +29,7 @@ export async function personFor(userId: string | null): Promise<Person> {
         ? null
         : { from: stored.quietFrom, until: stored.quietUntil },
     zone: zoneOf(user?.timezone),
-    summary: (user?.noticePreferences.length ?? 0) > 0,
+    summary: user !== null && !user.banned && user.noticePreferences.length > 0,
   };
 }
 

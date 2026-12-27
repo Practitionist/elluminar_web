@@ -72,7 +72,10 @@ export async function openErasure(input: {
   return { startsAt, mailed };
 }
 
-/** Opened by staff from a complaint: the person downloads the copy themselves, and staff do a correction by hand. */
+/**
+ * Opened by staff from a complaint: the person downloads the copy themselves, or with a link from staff if they can't sign in
+ * (`./copy-link.ts`), and staff do a correction by hand.
+ */
 export const openForStaff = (input: {
   kind: "EXPORT" | "CORRECT";
   userId: string;

@@ -14,6 +14,7 @@ import {
 } from "@/lib/learning/uploads";
 import { isForeignKeyViolation } from "@/lib/prisma-error";
 import { keptSince } from "@/lib/retention";
+import { timeIsUp, type Until } from "@/lib/timed-steps";
 import { uuidv7 } from "@/lib/uuid";
 
 /**
@@ -215,11 +216,11 @@ const UNFINISHED_BATCHES = 10;
  * whole. When storage fails, the rows stay DELETED and the next run tries again. An upload address works for two hours,
  * so nothing can arrive afterwards.
  */
-export async function clearUnfinishedUploads(now = new Date()) {
+export async function clearUnfinishedUploads(now = new Date(), until: Until = Infinity) {
   const unfinishedUploadsCleared = await removeFiles({
     status: { in: ["UPLOADING", "FAILED", "DELETED"] },
     createdAt: { lt: keptSince("unfinishedUploads", now) },
-  });
+  }, until);
   return { unfinishedUploadsCleared };
 }
 
@@ -231,7 +232,7 @@ export async function removeFilesOf(userId: string): Promise<boolean> {
 }
 
 /** Deletes the stored objects that match, then their rows. A row that something names is kept whatever its status says. */
-async function removeFiles(given: Prisma.MediaAssetWhereInput): Promise<number> {
+async function removeFiles(given: Prisma.MediaAssetWhereInput, until: Until = Infinity): Promise<number> {
   let removed = 0;
   if (!isStorageConfigured()) return removed;
   const where = {
@@ -244,6 +245,7 @@ async function removeFiles(given: Prisma.MediaAssetWhereInput): Promise<number> 
   } satisfies Prisma.MediaAssetWhereInput;
 
   for (let i = 0; i < UNFINISHED_BATCHES; i += 1) {
+    if (timeIsUp(until)) break;
     const found = await db.mediaAsset.findMany({
       where,
       orderBy: { createdAt: "asc" },

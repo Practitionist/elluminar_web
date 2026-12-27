@@ -74,7 +74,7 @@ their messages are deleted at the service and the text in our copy is emptied, a
 The other side is told. In a cohort the students hear about announcements only; an announcement counts only from the
 teaching team, whatever a browser sends. A notice in the app comes at once, at most one for each chat and hour. An email
 follows when a message stays unread for 10 minutes (`unreadChatEmails`): one until the person opens the chat again, never two
-in an hour, without the words of the message, and at most `CHAT_DAILY_LIMIT` a day for everybody together. **Mute** stops both.
+in an hour, without the words of the message, and at most the share `chat` a day for everybody together. **Mute** stops both.
 
 ## Report, block, words
 

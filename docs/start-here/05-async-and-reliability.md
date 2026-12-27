@@ -21,11 +21,11 @@ after it. Decision:
 | Chat events | Stream webhook, then the sweeper for a failed one | `src/app/api/webhooks/stream/route.ts`, `src/lib/chat/events.ts` |
 | Who is in each chat | `after()` in the action that changes access, then the sweeper for all chats | `src/lib/chat/sync.ts`; see [Chat](08-chat.md) |
 | Daily maintenance | Vercel Schedule calling `/api/cron/maintenance` with a bearer secret | `vercel.ts`, `src/app/api/cron/maintenance/route.ts` |
-| Money-path sweeper, every 15 minutes on Hobby, 10 on Pro | Vercel Schedule calling `/api/cron/sweep` with the same secret | `vercel.ts`, `src/app/api/cron/sweep/route.ts` |
+| Money-path sweeper, every 15 minutes on Hobby, 10 on Pro | Vercel Schedule calling `/api/cron/sweep` with the same secret | `vercel.ts`, `src/lib/sweep.ts` |
 | Report export | `after()` in the action, with the daily job as backstop | `src/actions/reports.ts` |
 | Email | Inline, awaited, after the transaction commits; one choke point, `sendEmail` | `src/lib/email/` |
 | Email and browser message about a class or call that changed and is near | `after()` in the action, from the same two queues; the sweeper takes over what fails | `src/lib/class-changes.ts`, `sendChangeNow` in `src/lib/reminders.ts` |
-| Reminder email | The last step of the sweeper, from the `OutboxEmail` table | `src/lib/reminders.ts`, `src/lib/email/outbox.ts` |
+| Reminder email | The first step of the sweeper, from the `OutboxEmail` table | `src/lib/reminders.ts`, `src/lib/email/outbox.ts` |
 | Messages in the browser | Queued with the notice; sent by the sweeper from the `BrowserMessage` table | `src/lib/browser-messages/` |
 | Notices in the app | Inline, with the event, through one function, `notify` | `src/lib/notices/` |
 
@@ -58,8 +58,11 @@ answer costs a redelivery, which the idempotent handler absorbs.
 
 ## The sweeper
 
-`/api/cron/sweep` is the second net under the webhook. Each step is idempotent and bounded, and
-one step failing does not skip the others:
+`/api/cron/sweep` runs the steps in `src/lib/sweep.ts`. It sends what is due, and is the second net under the webhook. Each step
+is idempotent and has time of its own ("The time of a run" below), and one step failing does not skip the others.
+
+**Reminder email** (`sweepReminders`, see "Reminder email") and **messages in the browser** (`sweepBrowserMessages`) come first, because a
+class that is near can't wait for a slow payment provider. An email about something that a later step does goes out with the next run. Then:
 
 1. **Webhook events** that failed, or were left in `PROCESSING` because the function died, are
    reprocessed (`retryFailedRazorpayEvents`). The sweeper claims an event by a compare-and-swap
@@ -88,13 +91,9 @@ one step failing does not skip the others:
    ten times in all. A run asks about at most 25 just-expired and 15 older orders, the one asked
    about longest ago first. `Payment.updatedAt` records the last check, so a late or missed run
    delays a check but does not lose it. An order paid later than that needs a manual check.
-5. **Reminder email** that is due is queued and sent (`sweepReminders`), see "Reminder email" below. It
-   comes after the money steps and stops after a minute, so a slow email provider never holds up the money steps.
-
-   **Messages in the browser** come next, for at most 30 seconds (`sweepBrowserMessages`).
-
+5. **Chats**: events that failed are handled, and who is in each chat is compared ([Chat](08-chat.md)).
 6. **Uploaded videos** that should be ready by now are asked about at the host (`sweepVideos` in
-   `src/lib/video/jobs.ts`), 20 per run for at most 30 seconds, the one asked about longest ago first. It is the net
+   `src/lib/video/jobs.ts`), 20 per run, the one asked about longest ago first. It is the net
    under the video webhook, and works without it.
 
 The sweep reports to the Sentry cron monitor `money-sweep`; a step that fails makes the check-in
@@ -137,6 +136,52 @@ that arrives later is still fulfilled, unless it would use a coupon again
 
 Both cron routes accept `GET` only, and compare the bearer secret in constant time,
 byte lengths first (`bearerMatches` in `src/lib/http-guards.ts`).
+
+## The time of a run
+
+A call of a function gets 300 seconds (`maxDuration` in both routes). Both timers run their steps with `runSteps`
+(`src/lib/timed-steps.ts`), which shares out 280 of them; the rest is for the start and the answer.
+
+- **Each step has seconds of its own**, which no other step can take. It is told until when it may begin something new (`until`), and
+  looks at that before each row. What it leaves is still due for the next run.
+- **What a step doesn't use goes to the next one.** So the numbers below are the least a step has, and mostly it has more.
+- **Then the run goes on without it.** The second number is how long the last thing may take, such as one call to the payment
+  provider. A step that still hasn't ended is reported and named in `failedSteps`. It may end beside the next one, which is safe,
+  because every step can run twice at once.
+- The answer names in `cutShort` the steps that stopped because their time was up.
+
+| The sweep, in this order | Begins new work for | Then for the last one |
+|---|---|---|
+| Reminder email | 45 s, half of it to queue | 10 s |
+| Messages in the browser | 15 s | 10 s |
+| Webhook events | 25 s | 10 s |
+| Refunds | 25 s | 10 s |
+| Disputes | 10 s | 5 s |
+| Refund requests of cancelled cohorts | 10 s; it stops after 100 and doesn't look at the clock | 5 s |
+| Unpaid orders | 30 s | 10 s |
+| Chats | 25 s | 10 s |
+| Uploaded videos | 15 s | 10 s |
+
+| The daily job | Begins new work for | Then for the last one |
+|---|---|---|
+| Steps of a few statements, 15 of them | 2 s each | 1 s |
+| Erasures | 20 s | 12 s |
+| Old notices, old report files, dispute deadlines, what waits for staff | 3 s each | 2 s |
+| Text of old payment messages, due dates | 8 s each | 4 s |
+| Unfinished uploads | 6 s | 4 s |
+| Chats | 8 s | 8 s |
+| Ended licences | 10 s | 5 s |
+| Mail about complaints | 6 s | 10 s |
+| Free trials that end, projects without a mentor | 4 s each | 2 s |
+| Quiz attempts that ran out, missing certificates, certificates given back | 5 s each | 3 s |
+| Stuck reports | 5 s | 5 s |
+| Old recordings | 3 s | 5 s |
+| Unused videos | 6 s | 8 s |
+| Minutes of video | 2 s | 8 s |
+| Subscription credits, last | 15 s | 5 s |
+
+A new step needs a row in `SWEEP_STEPS` or in `TIMES` (`src/lib/maintenance.ts`). `tests/unit/cron-routes.test.ts` fails when the
+limits together no longer fit, and holds that a payment provider that never answers stops nothing else.
 
 ## Error reporting budget
 
@@ -197,12 +242,13 @@ queue there and nowhere else.
 A new question and homework are told in the app to the instructors that the course names, or to everybody on the team who may
 teach when it names none (`src/lib/learning/course-news.ts`). Each question has a notice. Homework has one for each lesson until
 it is read, because a whole class hands in the same. The email is off until a teacher switches it on: at 9 am, one for each
-course, about what came in the day before and still waits, at most `COURSE_NEWS_DAILY_LIMIT` a day in all.
+course, about what came in the day before and still waits, at most the share `courseNews` a day in all.
 
-## A class or call that changes
+## A class or call that is set or changes
 
 Its notice and its message in the browser are queued with the change, as before. When it begins within 24 hours, at its old time
-or its new one, an email is queued too, because a reminder with the old time may be out. Both leave right after the answer to
+or its new one, an email is queued too, because a reminder with the old time may be out. A class that is newly planned that near
+is told the same way. Both leave right after the answer to
 whoever changed it, not with the next sweep. They are the rows that the sweep would send, and each is claimed before it is sent,
 so none goes out twice. The key holds the class and the moment of the change, and an email or message whose change is not the
 newest any more is not sent. A cancelled cohort has one notice for all its classes, and what still waits about one of them is dropped. A class of 60 uses up the day's share of reminders.
@@ -242,7 +288,11 @@ became due in the half hour after a summary, because an email lives 24 hours.
    when the run died (`inDoubt`). A refused one did not arrive: if the person stops something meanwhile, or its first line
    loses its use, the lines still wanted go by themselves. One that may have arrived is only ever tried again as it is, because its
    lines have other keys and would come twice. If the person stops something then, nothing more is sent, and its lines are lost
-   with it; what they are about is on the site. A ban stops it too, except while a refund is in it.
+   with it; what they are about is on the site.
+
+A blocked person never gets a summary, whatever they chose, because its links lead to pages they can't open. What may still reach
+them, about their money and their rights, goes alone with its full text. A summary that waited for another try when the block came
+is taken apart, also in doubt: such an email twice is better than one they can't use.
 
 Reminders of an invitation are never in it, because their links are made when they are sent. The link to stop, in the
 summary, ends the summary and leads to all choices.
@@ -310,15 +360,17 @@ email about a marking says that there is a result and until when it can be appea
 words. The one about a refused refund has the reason and how to object in it. A review of a step stays in the app.
 
 It has its own share of `EVENT_DAILY_LIMIT` a day, taken from the reserve of receipts and codes and not from the
-reminders, so no number of reminders holds it back. If that share is used up, staff are told, and it goes out when the
-count starts anew at 5:30 am, within its 24 hours.
+reminders, so no number of reminders holds it back. Results go before refunds, and refunds have only `REFUND_DAILY_LIMIT` of that
+share, so that a cancelled cohort with many refunds leaves places for the results of the day. If a share is used up, staff are told. Whoever finds no place gets the email on
+one of the next days, for 14 days: each day after the event is a new key, and no day follows one on which the email was tried, was in a
+daily summary, or was closed because its notice was read.
 
 ## Reminder email
 
 These reminders exist: a live class, 45 to 75 minutes before it starts, to every learner with live access
 to the cohort; a project kickoff or live defense, a day before, to the learner and the mentor; due dates, listed under "Due dates";
 invitations nobody has answered, under "Invitations that wait"; and one question a week after somebody finished a course or
-project, whether they would review it (`reviewRequests` in `src/lib/reviews/daily.ts`), at most `REVIEW_DAILY_LIMIT` a day and
+project, whether they would review it (`reviewRequests` in `src/lib/reviews/daily.ts`), at most the share `review` a day and
 never to someone who wrote one or could not. "Notify me" has its own section below. They link to our own
 page, which checks access, never to the meeting. The mentor's says when the kickoff has no meeting link, and
 the daily maintenance run tells staff about such kickoffs in the next 2 days.
@@ -438,8 +490,9 @@ waited for instead.
 
 ## Limits of reminder email
 
-**Daily limit.** Resend's free plan sends 100 emails a UTC day. Reminders use at most
-`DAILY_EMAIL_LIMIT` less `DIRECT_MAIL_RESERVE`; the rest is for results and refunds, and for sign-up, password and receipt
+**Daily limit.** The environment variable `EMAIL_DAILY_LIMIT` says how many emails the plan sends in a UTC day. Without it, it is
+100, as on Resend's free plan. Every share in `src/lib/email/shares.ts` is a fixed part of it, so a larger plan needs a new number
+and a deploy, and no change of the code. Reminders use at most `DAILY_EMAIL_LIMIT` less `DIRECT_MAIL_RESERVE`; the rest is for results and refunds, and for sign-up, password and receipt
 mail, which does not wait in the outbox and is not counted there. When reminders, or results and refunds, reach their share, staff get one
 notice a day.
 
