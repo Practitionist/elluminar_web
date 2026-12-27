@@ -494,7 +494,8 @@ model Category {
 /// or plan, which holds the rest. A cohort is a variant of its course, not a product, and a programme is neither. The type
 /// and the seller never change, and there is always exactly one row of the type: triggers.
 model Product {
-  id                 String            @id @default(uuid(7)) @db.Uuid
+  /// No default, because Prisma would not fill it in: create a product with `newProduct` (`src/lib/new-product.ts`).
+  id                 String            @id @db.Uuid
   type               ProductType
   /// The studio that sells it. Null for a plan, which the platform sells, and only then: SQL CHECK.
   organizationId     String?           @map("organization_id") @db.Uuid

@@ -3,6 +3,7 @@ import "dotenv/config";
 import { PrismaPg } from "@prisma/adapter-pg";
 
 import { type Prisma, PrismaClient } from "../src/generated/prisma/client";
+import { newProduct } from "../src/lib/new-product";
 import { readSeedCommercials, type SeedCommercials } from "./seeds/commercial";
 import { seedComplexMockData } from "./seeds/complex-mock";
 import { planSeed } from "./seeds/guard";
@@ -181,7 +182,7 @@ async function seedPlans(withDemo: boolean) {
           data: { ...shared, plan: { update: own } },
         })
       : await db.product.create({
-          data: { type: "PLAN", slug: p.code, ...shared, plan: { create: own } },
+          data: newProduct({ type: "PLAN", slug: p.code, ...shared, plan: { create: own } }),
         });
     for (const price of (withDemo && p.demo?.prices) || []) {
       const { interval, amount } = price;

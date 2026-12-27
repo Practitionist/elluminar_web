@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { resolveItemPricing } from "@/lib/commerce/pricing";
 import { db } from "@/lib/db";
+import { newProduct } from "@/lib/new-product";
 import { lockProduct } from "@/lib/product";
 
 import { databaseMessage } from "./support/database-error";
@@ -36,7 +37,7 @@ describe("a product", () => {
     const base = { organizationId: tenant.id, title: "Alone", slug: "alone" };
     const projectRow = { tier: "SPRINT", durationWeeksMin: 1, durationWeeksMax: 2, mentorMinutesBudget: 1 } as const;
     await expectRefused([
-      ["one without its own row", () => db.product.create({ data: { ...base, type: "COURSE" } }), /has no course/],
+      ["one without its own row", () => db.product.create({ data: newProduct({ ...base, type: "COURSE" }) }), /has no course/],
       ["one whose course is gone", () => db.course.delete({ where: { id: course.id } }), /has no course/],
       ["a course that is also a project", () => db.project.create({
         data: { id: course.id, organizationId: tenant.id, ...projectRow },
@@ -48,10 +49,10 @@ describe("a product", () => {
       ["another seller", () => db.product.update({ where: { id: course.id }, data: { organizationId: other.id } }), /not allowed/],
       ["another type", () => db.product.update({ where: { id: course.id }, data: { type: "PROJECT" } }), /not allowed/],
       ["a course without a seller", () => db.product.create({
-        data: { ...base, organizationId: null, type: "COURSE" },
+        data: newProduct({ ...base, organizationId: null, type: "COURSE" }),
       }), /products_seller_matches_type/],
       ["a project without a summary", () => db.product.create({
-        data: { ...base, type: "PROJECT", project: { create: projectRow } },
+        data: newProduct({ ...base, type: "PROJECT", project: { create: projectRow } }),
       }), /products_project_has_summary/],
       ["the version of a project on a course", async () => {
         const { version } = await boughtProject();
@@ -67,12 +68,12 @@ describe("a product", () => {
     await expectRefused([
       ["a second plan with a code", () => createPlan("SAME", "Two"), /unique/i],
       ["a second course at an address", () => db.product.create({
-        data: { type: "COURSE", organizationId: tenant.id, title: "Two", slug: course.slug, course: { create: {} } },
+        data: newProduct({ type: "COURSE", organizationId: tenant.id, title: "Two", slug: course.slug, course: { create: {} } }),
       }), /unique/i],
     ]);
     // A project may have it: its page is under /projects.
     const project = await db.product.create({
-      data: {
+      data: newProduct({
         type: "PROJECT",
         organizationId: tenant.id,
         title: "Two",
@@ -81,7 +82,7 @@ describe("a product", () => {
         project: {
           create: { tier: "SPRINT", durationWeeksMin: 1, durationWeeksMax: 2, mentorMinutesBudget: 1 },
         },
-      },
+      }),
     });
     expect(project.slug).toBe(course.slug);
   });
