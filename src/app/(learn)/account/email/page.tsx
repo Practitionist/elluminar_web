@@ -1,6 +1,6 @@
+import { hasPassword } from "@/lib/auth/confirm-person";
 import { requireUser } from "@/lib/auth/session";
 import { isRecentSignIn } from "@/lib/auth/two-factor";
-import { db } from "@/lib/db";
 
 import { AccountSection } from "../section";
 import { ChangeEmailForm } from "./change-email-form";
@@ -9,10 +9,7 @@ export const metadata = { title: "Email" };
 
 export default async function EmailPage() {
   const { user, session } = await requireUser("/account/email");
-  const hasPassword = await db.account.findFirst({
-    where: { userId: user.id, providerId: "credential", password: { not: null } },
-    select: { id: true },
-  });
+  const needsPassword = await hasPassword(user.id);
   return (
     <AccountSection title="Email" description={<>Your email address is {user.email}.</>}>
       <p className="text-sm text-muted-foreground">
@@ -22,8 +19,8 @@ export default async function EmailPage() {
         ask the college or company to invite your new address. If you use Google to sign in, that
         keeps working.
       </p>
-      {hasPassword || isRecentSignIn(session) ? (
-        <ChangeEmailForm needsPassword={hasPassword !== null} />
+      {needsPassword || isRecentSignIn(session) ? (
+        <ChangeEmailForm needsPassword={needsPassword} />
       ) : (
         <p className="text-sm font-semibold">
           To change it, sign out, sign in with Google again, and come back within 15 minutes.

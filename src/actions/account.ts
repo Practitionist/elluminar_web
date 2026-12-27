@@ -1,7 +1,6 @@
 "use server";
 
 import * as Sentry from "@sentry/nextjs";
-import { isAPIError } from "better-auth/api";
 import { headers } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
@@ -10,8 +9,8 @@ import { env } from "@/env";
 import { writeAudit } from "@/lib/audit";
 import { auth } from "@/lib/auth";
 import { maskEmail, resetLinksOf } from "@/lib/auth/account";
+import { assertTwoFactorPassed, authCall, confirmPerson } from "@/lib/auth/confirm-person";
 import { keepInvitationsAfterEmailChange } from "@/lib/auth/organizations";
-import { isRecentSignIn } from "@/lib/auth/two-factor";
 import { BRAND } from "@/lib/brand";
 import { withdrawConsent } from "@/lib/consent";
 import { recordOrganizationNoticeRead } from "@/lib/consent/organization-records";
@@ -20,25 +19,6 @@ import { sendEmail } from "@/lib/email";
 import { keepSeatsAfterEmailChange, takeUpWaitingSeats } from "@/lib/enterprise/roster";
 import { nameProblem, sanitizeName } from "@/lib/names";
 import { ActionError, ownerActionClient } from "@/lib/safe-action";
-
-/** better-auth's refusals, in words for the person reading them. */
-const AUTH_MESSAGES: Record<string, string> = {
-  INVALID_PASSWORD: "That password isn't right.",
-  INVALID_OTP: "That code isn't right. Use the newest email, or ask for a new code.",
-  OTP_EXPIRED: "That code has expired. Ask for a new one.",
-  TOO_MANY_ATTEMPTS: "Too many wrong tries. Ask for a new code.",
-};
-
-async function authCall<T>(call: Promise<T>): Promise<T> {
-  try {
-    return await call;
-  } catch (err) {
-    if (isAPIError(err)) {
-      throw new ActionError(AUTH_MESSAGES[String(err.body?.code)] ?? err.message);
-    }
-    throw err;
-  }
-}
 
 const phoneSchema = z
   .string()
@@ -92,13 +72,6 @@ export const changePassword = ownerActionClient
 
 const newEmailSchema = z.email("Enter a valid email address.").max(254).toLowerCase();
 
-/** A staff account with two-factor set up is changed only from a session that has passed it. */
-function assertTwoFactorPassed(staff: { missing: string | null } | null) {
-  if (staff?.missing === "code") {
-    throw new ActionError("Enter your two-factor code first: open the admin pages.");
-  }
-}
-
 /**
  * Mails a code to the new address. Needs the password, or, for someone who has none, a sign-in in
  * the last 15 minutes. The answer is the same when the address already belongs to someone.
@@ -106,22 +79,11 @@ function assertTwoFactorPassed(staff: { missing: string | null } | null) {
 export const requestEmailChange = ownerActionClient
   .inputSchema(z.object({ newEmail: newEmailSchema, password: z.string().max(128).optional() }))
   .action(async ({ ctx, parsedInput: { newEmail, password } }) => {
-    const { user, session, staff } = ctx.session;
-    assertTwoFactorPassed(staff);
-    if (newEmail === user.email) throw new ActionError("That is already your email address.");
-    const requestHeaders = await headers();
-    const hasPassword = await db.account.findFirst({
-      where: { userId: user.id, providerId: "credential", password: { not: null } },
-      select: { id: true },
-    });
-    if (hasPassword) {
-      if (!password) throw new ActionError("Enter your password.");
-      await authCall(auth.api.verifyPassword({ body: { password }, headers: requestHeaders }));
-    } else if (!isRecentSignIn(session)) {
-      throw new ActionError("Sign out, sign in again, and change your email within 15 minutes.");
-    }
+    assertTwoFactorPassed(ctx.session.staff);
+    if (newEmail === ctx.session.user.email) throw new ActionError("That is already your email address.");
+    await confirmPerson(ctx.session, password, "change your email");
     await authCall(
-      auth.api.requestEmailChangeEmailOTP({ body: { newEmail }, headers: requestHeaders }),
+      auth.api.requestEmailChangeEmailOTP({ body: { newEmail }, headers: await headers() }),
     );
     return { ok: true };
   });
