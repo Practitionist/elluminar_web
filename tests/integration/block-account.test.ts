@@ -14,11 +14,14 @@ vi.mock("@/lib/chat/current", async () => {
 });
 
 import { blockUser, unblockUser } from "@/actions/accounts";
+import { assignMentorToRun, grantReviewRound, replaceMentor } from "@/actions/mentor";
 import AdminAccountsPage from "@/app/(admin)/admin/accounts/page";
+import AdminProjectsPage from "@/app/(admin)/admin/projects/page";
 import { runningOf } from "@/lib/auth/block-account";
 import { syncChats } from "@/lib/chat/sync";
 import { db } from "@/lib/db";
 import { sendEmail } from "@/lib/email";
+import { loadStaffWork } from "@/lib/staff-work";
 
 import type { createFakeChat } from "../support/fake-chat";
 import { renderPage, textOf } from "../support/render";
@@ -102,6 +105,62 @@ describe("blocking an account", () => {
     actAs(admin);
     expect((await block(person.id))?.data).toEqual({ mailed: false });
     expect(await bannedOf(person.id)).toBe(true);
+  });
+});
+
+describe("a mentor whose account is blocked", () => {
+  const inDays = (days: number) => new Date(Date.now() + days * 86_400_000);
+  const mentorsWanted = async () => (await loadStaffWork()).find((w) => w.key === "vacancies")!;
+  async function project(status: "IN_PROGRESS" | "PENDING_KICKOFF" | "FAILED") {
+    const { tenant } = await createTenant();
+    return createProjectRun({ organizationId: tenant.id, learnerId: (await createUser()).id, run: { status } });
+  }
+
+  it("gets no student: not a first one, and not one of another mentor", async () => {
+    const [waiting, running] = [await project("PENDING_KICKOFF"), await project("IN_PROGRESS")];
+    await db.mentorAssignment.delete({ where: { id: waiting.assignment.id } });
+    const staff = await createUser({ role: "admin" });
+    actAs(staff);
+    const { mentor, profile } = waiting;
+    await block(mentor.id);
+
+    const first = () =>
+      assignMentorToRun({ projectRunId: waiting.projectRun.id, mentorProfileId: profile.id, kickoffAt: inDays(2) });
+    expect((await first())?.serverError).toMatch(/account is blocked/);
+    const instead = await replaceMentor({ projectRunId: running.projectRun.id, mentorProfileId: profile.id, reason: "OTHER" });
+    expect(instead?.serverError).toMatch(/account is blocked/);
+    expect(await db.mentorAssignment.count({ where: { mentorProfileId: profile.id } })).toBe(0);
+
+    await unblockUser({ userId: mentor.id });
+    expect((await first())?.serverError).toBeUndefined();
+  });
+
+  it("leaves their students to staff, who see them as projects that need another mentor", async () => {
+    const { mentor, projectRun } = await project("IN_PROGRESS");
+    actAs(await createUser({ role: "admin" }));
+    expect((await mentorsWanted()).count).toBe(0);
+    await block(mentor.id);
+    const waiting = await mentorsWanted();
+    expect(waiting).toMatchObject({ count: 1, fresh: 1 });
+    expect(waiting.since).toBeInstanceOf(Date);
+    const page = textOf(await renderPage(await AdminProjectsPage({ searchParams: Promise.resolve({}) })));
+    expect(page).toContain("blocked: needs another mentor");
+    expect(page).toContain("without a mentor who can work: 1");
+
+    const other = await project("PENDING_KICKOFF");
+    const moved = await replaceMentor({ projectRunId: projectRun.id, mentorProfileId: other.profile.id, reason: "OTHER" });
+    expect(moved?.serverError).toBeUndefined();
+    expect((await mentorsWanted()).count).toBe(0);
+  });
+
+  it("does not get a finished project back when it is opened again", async () => {
+    const { mentor, projectRun } = await project("FAILED");
+    actAs(await createUser({ role: "admin" }));
+    await block(mentor.id);
+    const opened = await grantReviewRound({ projectRunId: projectRun.id, extraReviews: 0, reopen: true });
+    expect(opened?.serverError).toBeUndefined();
+    expect(await db.mentorAssignment.count({ where: { projectRunId: projectRun.id, unassignedAt: null } })).toBe(0);
+    expect((await mentorsWanted()).count).toBe(1);
   });
 });
 

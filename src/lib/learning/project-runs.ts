@@ -112,6 +112,12 @@ export const VACANT_RUN_WHERE = {
   mentorAssignments: { none: { role: "PRIMARY", unassignedAt: null } },
 } satisfies Prisma.ProjectRunWhereInput;
 
+/** Started runs whose mentor can't sign in, so the student waits as if there were none. Staff choose another. */
+export const BLOCKED_MENTOR_RUN_WHERE = {
+  status: { in: STARTED_RUN_STATUSES },
+  mentorAssignments: { some: { role: "PRIMARY", unassignedAt: null, mentorProfile: { user: { banned: true } } } },
+} satisfies Prisma.ProjectRunWhereInput;
+
 /**
  * Since when a started run has had no primary mentor, or null while it has one. A mentor who leaves
  * or is suspended has the assignment closed, so its end is the start of the vacancy.

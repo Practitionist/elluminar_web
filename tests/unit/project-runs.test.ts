@@ -102,6 +102,7 @@ describe("mentorBlocker", () => {
     status: "ACTIVE" as const,
     level: "SENIOR" as const,
     maxActiveRuns: 2,
+    user: { banned: false, banExpires: null as Date | null },
   };
   const check = (over: {
     mentor?: Partial<Omit<typeof candidate, "status">> & { status?: "ACTIVE" | "SUSPENDED" };
@@ -123,6 +124,8 @@ describe("mentorBlocker", () => {
   it("refuses the learner, a suspended mentor and a full one", () => {
     expect(check({ mentor: { userId: "learner" } })).toContain("their own project");
     expect(check({ mentor: { status: "SUSPENDED" } })).toBe("Mentor not available.");
+    expect(check({ mentor: { user: { banned: true, banExpires: null } } })).toContain("blocked");
+    expect(check({ mentor: { user: { banned: true, banExpires: new Date(0) } } })).toBeNull();
     expect(check({ activeRuns: 1 })).toBeNull();
     expect(check({ activeRuns: 2 })).toBe("Mentor is at capacity.");
   });

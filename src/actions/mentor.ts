@@ -6,6 +6,7 @@ import { z } from "zod";
 import type { Prisma } from "@/generated/prisma/client";
 import { emailMentorAnswer, mentorAnswerKey } from "@/lib/application-answers";
 import { writeAudit } from "@/lib/audit";
+import { isBlocked } from "@/lib/auth/closed-account";
 import { isPlatformAdmin } from "@/lib/auth/roles";
 import { chatsChanged } from "@/lib/chat/sync";
 import { tellClassChange } from "@/lib/class-changes";
@@ -1026,6 +1027,7 @@ export const grantReviewRound = adminActionClient
         if (
           mentor &&
           isWorkingMentor(mentor.profile.status) &&
+          !isBlocked(mentor.profile.user) &&
           !parsedInput.findNewMentor &&
           mentor.activeRuns >= mentor.profile.maxActiveRuns
         ) {
@@ -1080,7 +1082,8 @@ export const grantReviewRound = adminActionClient
           },
           data: { status: "CHANGES_REQUESTED" },
         });
-        const suspended = !mentor || !isWorkingMentor(mentor.profile.status);
+        // Neither a suspended nor a blocked mentor can work, so the project waits for another.
+        const suspended = !mentor || !isWorkingMentor(mentor.profile.status) || isBlocked(mentor.profile.user);
         if (mentor && (suspended || parsedInput.findNewMentor)) {
           await startVacancy(tx, {
             projectRunId,

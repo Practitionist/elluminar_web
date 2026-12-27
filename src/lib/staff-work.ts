@@ -10,7 +10,14 @@ import { db } from "@/lib/db";
 import type { NewReminder } from "@/lib/email/outbox";
 import { formatIstDate, isoDay, istDay, istDayStart } from "@/lib/ist";
 import { countOwedReviews, countRunsWithWorkLeft, loadOwedReviews, loadRunsWithWorkLeft } from "@/lib/learning/due-dates";
-import { HOLDING_REFUND_WHERE, OWED_REFUND_WHERE, runStateSelect, VACANT_RUN_WHERE, vacantSince } from "@/lib/learning/project-runs";
+import {
+  BLOCKED_MENTOR_RUN_WHERE,
+  HOLDING_REFUND_WHERE,
+  OWED_REFUND_WHERE,
+  runStateSelect,
+  VACANT_RUN_WHERE,
+  vacantSince,
+} from "@/lib/learning/project-runs";
 import { REACHABLE } from "@/lib/notices/choices";
 import { notifyStaffDaily } from "@/lib/observability/staff-notice";
 import { OPEN_REQUESTS } from "@/lib/privacy/requests";
@@ -60,15 +67,37 @@ const QUEUES = {
       ),
   },
   vacancies: {
-    label: "Projects whose mentor left",
+    label: "Projects whose mentor left or is blocked",
     href: "/admin/projects",
-    load: async (now) =>
-      tally(
-        (await db.projectRun.findMany({ where: VACANT_RUN_WHERE, select: runStateSelect })).map((run) => ({
-          since: vacantSince(run),
-        })),
+    async load(now) {
+      const [vacant, blocked] = await Promise.all([
+        db.projectRun.findMany({ where: VACANT_RUN_WHERE, select: runStateSelect }),
+        db.projectRun.findMany({
+          where: BLOCKED_MENTOR_RUN_WHERE,
+          select: {
+            mentorAssignments: {
+              where: { role: "PRIMARY", unassignedAt: null },
+              select: { mentorProfile: { select: { userId: true } } },
+            },
+          },
+        }),
+      ]);
+      const mentorOf = (run: (typeof blocked)[number]) => run.mentorAssignments[0]!.mentorProfile.userId;
+      // Only the log holds the day of a block. The newest one counts.
+      const blocks = await db.auditLog.findMany({
+        where: { action: "user.blocked", entityType: "User", entityId: { in: blocked.map(mentorOf) } },
+        orderBy: { createdAt: "asc" },
+        select: { entityId: true, createdAt: true },
+      });
+      const blockedAt = new Map(blocks.map((b) => [b.entityId, b.createdAt]));
+      return tally(
+        [
+          ...vacant.map((run) => ({ since: vacantSince(run) })),
+          ...blocked.map((run) => ({ since: blockedAt.get(mentorOf(run)) ?? null })),
+        ],
         now,
-      ),
+      );
+    },
   },
   appeals: {
     label: "Appeals against a final marking",

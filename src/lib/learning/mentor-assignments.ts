@@ -3,6 +3,7 @@ import "server-only";
 import type { Prisma } from "@/generated/prisma/client";
 import type { MentorLevel, MentorStatus, ProjectTier } from "@/generated/prisma/enums";
 import { writeAudit } from "@/lib/audit";
+import { isBlocked } from "@/lib/auth/closed-account";
 import { loadMentorFeeSnapshot, MentorFeeRateMissingError } from "@/lib/commerce/mentor-fees";
 import { formatIstDate } from "@/lib/ist";
 import { callOffDefense } from "@/lib/learning/defense";
@@ -34,7 +35,13 @@ const LEVEL_RANK: Record<MentorLevel, number> = { ASSOCIATE: 0, SENIOR: 1, PRINC
 
 /** Why this mentor cannot take this run, in words for staff, or null. */
 export function mentorBlocker(input: {
-  mentor: { userId: string; status: MentorStatus; level: MentorLevel; maxActiveRuns: number };
+  mentor: {
+    userId: string;
+    status: MentorStatus;
+    level: MentorLevel;
+    maxActiveRuns: number;
+    user: { banned: boolean; banExpires: Date | null };
+  };
   activeRuns: number;
   run: { userId: string; requestedMentorLevel: MentorLevel | null };
   /** Who gave the final marking under appeal. Someone else has to mark the work again. */
@@ -42,6 +49,7 @@ export function mentorBlocker(input: {
 }): string | null {
   const { mentor, run } = input;
   if (mentor.status !== "ACTIVE") return "Mentor not available.";
+  if (isBlocked(mentor.user)) return "This mentor's account is blocked.";
   if (mentor.userId === run.userId) return "A mentor can't review their own project.";
   if (mentor.userId === input.appealedReviewerId) {
     return "This mentor gave the final marking that is under appeal.";
@@ -77,7 +85,10 @@ export async function lockMentor(tx: Tx, mentorProfileId: string) {
   await tx.$queryRaw`SELECT "id" FROM "mentor_profiles" WHERE "id" = ${mentorProfileId}::uuid FOR NO KEY UPDATE`;
   const mentor = await tx.mentorProfile.findUnique({
     where: { id: mentorProfileId },
-    include: { _count: { select: { assignments: { where: ACTIVE_ASSIGNMENT_WHERE } } } },
+    include: {
+      user: { select: { banned: true, banExpires: true } },
+      _count: { select: { assignments: { where: ACTIVE_ASSIGNMENT_WHERE } } },
+    },
   });
   if (!mentor) throw new ActionError("Mentor not available.");
   const { _count, ...profile } = mentor;

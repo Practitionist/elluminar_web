@@ -373,7 +373,7 @@ describe("looking after mentors", () => {
     expect(await db.mentorAssignment.count({ where: { mentorProfileId: profile.id, unassignedAt: null } })).toBe(1);
     await expect(db.$transaction((tx) => requireMentorOfRun(tx, mentor.id, projectRun.id))).resolves.toBeTruthy();
     expect(await loadOwedReviews(new Date(), { mentorUserId: mentor.id })).toHaveLength(1);
-    const paused = await db.mentorProfile.findUniqueOrThrow({ where: { id: profile.id } });
+    const paused = await db.mentorProfile.findUniqueOrThrow({ where: { id: profile.id }, include: { user: true } });
     expect(mentorBlocker({ mentor: paused, activeRuns: 0, run: { userId: "x", requestedMentorLevel: null } })).toBe("Mentor not available.");
     actAs(mentor);
     const desk = await read(MentorPage());
