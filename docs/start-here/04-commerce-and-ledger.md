@@ -483,7 +483,8 @@ one is always the final marking; the others are for the steps a mentor reviews, 
 first (`reviewPlan`). Work handed in after that waits for the final marking. Steps that the student checks
 alone open no review and earn no fee. A FAIL needs every step done, or a due date that passed, and no review waiting. Staff can
 allow one more review on the admin projects page (`grantReviewRound`): for a step, or after a FAIL, which
-opens the run again. `ProjectRun.extraReviews` counts them and the audit log keeps who and when. Why:
+opens the run again. A failed run whose student was enrolled again on another licence moves to that one then, if it has
+a mentored run left (`fundReopening`). `ProjectRun.extraReviews` counts them and the audit log keeps who and when. Why:
 [ADR 0021](../decisions/0021-project-reviews-and-frozen-runs.md).
 
 **When a project can be refunded.** `projectRefund` (`src/lib/commerce/project-refund.ts`) decides, for the

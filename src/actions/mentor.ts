@@ -63,7 +63,7 @@ import {
   vacancyIsOverdue,
   vacantSince,
 } from "@/lib/learning/project-runs";
-import { lockRunForExtraReview, PAYMENT_ENDED, paymentEnded } from "@/lib/learning/reopen";
+import { fundReopening, lockRunForExtraReview } from "@/lib/learning/reopen";
 import {
   isStepDone,
   loadRunProgress,
@@ -901,7 +901,7 @@ export const grantReviewRound = adminActionClient
       }
       const { steps, plan } = await loadRunProgress(tx, run);
       if (failed) {
-        if (paymentEnded(run, now)) throw new ActionError(PAYMENT_ENDED);
+        await fundReopening(tx, run, now);
         // A finished run takes no place, so opening it again needs a free one, as an assignment does.
         if (
           mentor?.profile.status === "ACTIVE" &&

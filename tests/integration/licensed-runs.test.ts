@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { grantReviewRound } from "@/actions/mentor";
 import { cancelLicense, confirmLicenseValue } from "@/actions/license";
 import { finalizeProjectRun, submitStep } from "@/actions/project-work";
 import { addProgramItem, bulkEnrollSeats, moveSeatToGroup } from "@/actions/program";
@@ -492,6 +493,77 @@ describe("a renewed licence", () => {
         licenseId: licence.id,
       }),
     ]);
+  });
+});
+
+describe("a failed run opened again after the student moved to another licence", () => {
+  const licence = (ctx: Seated, seats: number) =>
+    db.license.create({
+      data: {
+        organizationId: ctx.tenant.id,
+        kind: "PROGRAM",
+        programId: ctx.cohort.programId,
+        seats,
+        startsAt: new Date(Date.now() - DAY),
+        endsAt: new Date(Date.now() + 365 * DAY),
+        status: "ACTIVE",
+        activatedAt: new Date(),
+      },
+    });
+  /** The run did not pass, and then its licence ended. */
+  async function failedAndEnded() {
+    const ctx = await seatedLearner();
+    await kickedOff(ctx, ctx.run, -4);
+    await db.projectRun.update({
+      where: { id: ctx.run.id },
+      data: { status: "FAILED", completedAt: new Date(), finalScoreBps: 3000 },
+    });
+    actAs(ctx.owner);
+    const ended = await cancelLicense({ tenantSlug: ctx.tenant.slug, licenseId: ctx.license.id });
+    expect(ended?.serverError).toBeUndefined();
+    return { ...ctx, admin: await createUser({ role: "admin" }) };
+  }
+  const reopen = (ctx: Awaited<ReturnType<typeof failedAndEnded>>) => {
+    actAs(ctx.admin);
+    return grantReviewRound({ projectRunId: ctx.run.id, extraReviews: 0, reopen: true });
+  };
+  const runOf = (ctx: Seated) => db.projectRun.findUniqueOrThrow({ where: { id: ctx.run.id } });
+
+  it("moves to the licence that pays for the seat now, and ends with that one", async () => {
+    const ctx = await failedAndEnded();
+    expect((await reopen(ctx))?.serverError).toContain("refunded or has ended");
+
+    const renewed = await licence(ctx, 5);
+    const seat = await newSeat(ctx, renewed.id, ctx.learner.id);
+    expect((await enrolIn(ctx, ctx.cohort.id, [seat.id]))?.data?.enrolled).toBe(1);
+    // Enrolling again keeps the result and starts nothing.
+    expect(await runOf(ctx)).toMatchObject({ status: "FAILED", licenseId: ctx.license.id });
+    expect(await db.projectRun.count({ where: { userId: ctx.learner.id } })).toBe(1);
+
+    expect((await reopen(ctx))?.serverError).toBeUndefined();
+    expect(await runOf(ctx)).toMatchObject({
+      status: "CHANGES_REQUESTED",
+      extraReviews: 1,
+      licenseId: renewed.id,
+    });
+    actAs(ctx.owner);
+    await cancelLicense({ tenantSlug: ctx.tenant.slug, licenseId: renewed.id });
+    expect(await statusOf(ctx.run.id)).toBe("WITHDRAWN");
+  });
+
+  it("stays closed when the new licence has no mentored run of the project left", async () => {
+    const ctx = await failedAndEnded();
+    const renewed = await licence(ctx, 1);
+    const first = await newSeat(ctx, renewed.id);
+    await enrolIn(ctx, ctx.cohort.id, [first.id]);
+    await kickedOff(ctx, await db.projectRun.findFirstOrThrow({ where: { userId: first.userId! } }), -1);
+    actAs(ctx.owner);
+    await revokeSeat({ tenantSlug: ctx.tenant.slug, seatId: first.id });
+    const seat = await newSeat(ctx, renewed.id, ctx.learner.id);
+    expect((await enrolIn(ctx, ctx.cohort.id, [seat.id]))?.data?.enrolled).toBe(1);
+
+    expect((await reopen(ctx))?.serverError).toContain("refunded or has ended");
+    expect(await runOf(ctx)).toMatchObject({ status: "FAILED", licenseId: ctx.license.id });
   });
 });
 

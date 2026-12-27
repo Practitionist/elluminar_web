@@ -23,8 +23,8 @@ import {
 } from "@/lib/learning/mentor-assignments";
 import { hasOpenRefund, lockRun } from "@/lib/learning/project-runs";
 import {
+  fundReopening,
   lockRunForExtraReview,
-  PAYMENT_ENDED,
   paymentEnded,
   paymentSelect,
 } from "@/lib/learning/reopen";
@@ -192,7 +192,7 @@ export const decideAppeal = adminActionClient
         appealedReviewerId: verdict.reviewerId,
       });
       if (blocked) throw new ActionError(blocked);
-      if (paymentEnded(run, now)) throw new ActionError(PAYMENT_ENDED);
+      await fundReopening(tx, run, now);
       if (await hasOpenRefund(tx, run.orderItemId)) {
         throw new ActionError("The student has a refund open for this project. Decide it first.");
       }
