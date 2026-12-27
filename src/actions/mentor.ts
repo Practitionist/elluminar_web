@@ -139,7 +139,12 @@ export const vetMentor = adminActionClient
       // Holds the mentor's row, so no run can be assigned to them until this commits.
       const vetted = await tx.mentorProfile.updateMany({
         where: { id: profile.id, status: profile.status },
-        data: { status: parsedInput.decision, level, vettedById: actorId, vettedAt: now },
+        data: {
+          status: parsedInput.decision,
+          level,
+          // Pressed again it is no new answer: the email about the first one is known by its time.
+          ...(profile.status === parsedInput.decision ? {} : { vettedById: actorId, vettedAt: now }),
+        },
       });
       if (vetted.count !== 1) {
         throw new ActionError("The mentor changed meanwhile. Reload and retry.");
