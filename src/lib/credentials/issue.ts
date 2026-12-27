@@ -6,6 +6,7 @@ import { db } from "@/lib/db";
 import { Prisma, type Credential } from "@/generated/prisma/client";
 import { REFUND_REVOKE_REASON } from "@/lib/credentials/revoke";
 import { liveGrantWhere } from "@/lib/learning/enrollment";
+import { notify } from "@/lib/notices";
 
 /**
  * Issues verifiable credentials. The holder's name, the title and the issuer are copied at issue and
@@ -102,14 +103,13 @@ export async function issueCourseCredentialIfEarned(
   if (!issued?.created) return issued?.credential ?? null;
   const { credential } = issued;
 
-  await db.notification.create({
-    data: {
-      userId: enrollment.userId,
-      category: "CREDENTIAL",
-      title: "Certificate earned 🎉",
-      body: `You completed “${enrollment.course.product.title}”. Your verifiable certificate is ready.`,
-      actionUrl: `/verify/${credential.verificationCode}`,
-    },
+  await notify(db, {
+    userId: enrollment.userId,
+    kind: "review",
+    category: "CREDENTIAL",
+    title: "Certificate earned 🎉",
+    body: `You completed “${enrollment.course.product.title}”. Your verifiable certificate is ready.`,
+    actionUrl: `/verify/${credential.verificationCode}`,
   });
   return credential;
 }
@@ -177,14 +177,13 @@ export async function issueProgramCredential(
   if (!issued?.created) return issued?.credential ?? null;
   const { credential } = issued;
 
-  await db.notification.create({
-    data: {
-      userId: pe.userId,
-      category: "CREDENTIAL",
-      title: "Program certificate earned 🎓",
-      body: `You completed “${program.title}”${partnerName ? ` — co-certified with ${partnerName}` : ""}.`,
-      actionUrl: `/verify/${credential.verificationCode}`,
-    },
+  await notify(db, {
+    userId: pe.userId,
+    kind: "review",
+    category: "CREDENTIAL",
+    title: "Program certificate earned 🎓",
+    body: `You completed “${program.title}”${partnerName ? ` — co-certified with ${partnerName}` : ""}.`,
+    actionUrl: `/verify/${credential.verificationCode}`,
   });
   return credential;
 }
@@ -224,14 +223,13 @@ export async function issueProjectCredential(
   if (!issued?.created) return issued?.credential ?? null;
   const { credential } = issued;
 
-  await db.notification.create({
-    data: {
-      userId: run.userId,
-      category: "CREDENTIAL",
-      title: "Project credential earned 🏆",
-      body: `Mentor-verified: “${run.project.product.title}”. Share your proof of work.`,
-      actionUrl: `/verify/${credential.verificationCode}`,
-    },
+  await notify(db, {
+    userId: run.userId,
+    kind: "review",
+    category: "CREDENTIAL",
+    title: "Project credential earned 🏆",
+    body: `Mentor-verified: “${run.project.product.title}”. Share your proof of work.`,
+    actionUrl: `/verify/${credential.verificationCode}`,
   });
   return credential;
 }

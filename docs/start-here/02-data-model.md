@@ -13,7 +13,7 @@ from the first real customer data; until then the baseline may still be correcte
 ([ADR 0014](../decisions/0014-single-file-schema-rewrite.md)). It is one file again since 27 December 2026
 ([ADR 0035](../decisions/0035-one-clean-start.md)).
 
-The schema has 107 models and 102 enums in one file. It is applied to a new, empty Supabase project;
+The schema has 108 models and 104 enums in one file. It is applied to a new, empty Supabase project;
 no data is carried over from the old database, which held seed data only.
 
 ## Conventions
@@ -90,7 +90,7 @@ erDiagram
 | Enterprise | Program, ProgramItem, ProgramGroup, License, LicenseScopeItem, PoolRedemption, LicenseSeat, ProgramEnrollment, ReportExport |
 | Credentials and portfolio | CertificateTemplate, Credential, PortfolioProfile |
 | Community | DiscussionThread, DiscussionPost, Chat, ChatMember, ChatMessage, ChatReport, ChatBlock, ChatAccount |
-| Platform | MediaAsset, VideoAsset, WebhookEvent, Notification, OutboxEmail, ContentDecision, ContentChange, Complaint, AuditLog, AuditLogChange, AuditRequestContext, NoticeVersion, ConsentRecord, FeatureFlag, PlatformSettings, MentorFeeRate |
+| Platform | MediaAsset, VideoAsset, WebhookEvent, Notification, NoticePreference, OutboxEmail, ContentDecision, ContentChange, Complaint, AuditLog, AuditLogChange, AuditRequestContext, NoticeVersion, ConsentRecord, FeatureFlag, PlatformSettings, MentorFeeRate |
 
 ## Identity, organizations and roles
 
@@ -406,7 +406,7 @@ request that first uses it.
 | ProjectInstanceCollaborator, Waitlist | The free funnel was closed | Not planned |
 | Pod, PodMember, Announcement, PostVote, CatalogReview | Never used | Horizon 2 to 3 if the community bet is taken |
 | XpEvent, UserStreak, Badge, UserBadge | Read but never written; gamification is P2 | old#102 (gamification, P2) |
-| DeviceToken, NotificationPreference | No native app; preferences unused | Notification preferences return with the consent work |
+| DeviceToken, NotificationPreference | No native app; preferences unused | Preferences are back as NoticePreference (issue #54) |
 | AiWallet, AiCreditPack, AiUsageEvent, AiConversation, AiMessage | Horizon 2 hypothesis | Horizon 2 |
 | SandboxSession, UserProviderIdentity | Written only by the removed Fermion integration ([decision 0032](../decisions/0032-uploaded-video.md)) | Not planned |
 | DefenseSession | Defense was modelled three ways; it is now `ProjectReview(kind = DEFENSE)` plus `LiveSession(purpose = DEFENSE)` | Not needed |

@@ -145,6 +145,7 @@ export const confirmEmailChange = ownerActionClient
     // First, so that the old address hears of it whatever happens next.
     try {
       await sendEmail({
+        kind: "sign-in",
         to: oldEmail,
         subject: `Your ${BRAND.name} email address was changed`,
         text: [

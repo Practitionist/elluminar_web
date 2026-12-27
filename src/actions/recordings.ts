@@ -17,6 +17,7 @@ import {
 import { accessGrantingEnrollmentWhere } from "@/lib/learning/enrollment";
 import { joinOpensAt, JOIN_OPENS_MINUTES } from "@/lib/learning/live-class";
 import { recordingKeptUntil, recordingsOn } from "@/lib/learning/recording-rules";
+import { notify } from "@/lib/notices";
 import {
   ActionError,
   authActionClient,
@@ -95,19 +96,18 @@ export const setClassRecorded = editorClient
           },
         },
       });
-      await tx.notification.createMany({
-        data: (session.cohort?.enrollments ?? []).map(({ userId }) => ({
-          userId,
-          category: "LIVE" as const,
-          title: recorded
-            ? `This class will be recorded: ${session.title}`
-            : `This class will not be recorded: ${session.title}`,
-          body: recorded
-            ? "When you join, you choose whether you agree. You can join either way."
-            : "The studio changed its plan.",
-          actionUrl: "/learn/classes",
-        })),
-      });
+      await notify(tx, (session.cohort?.enrollments ?? []).map(({ userId }) => ({
+        userId,
+        kind: "class-change" as const,
+        category: "LIVE" as const,
+        title: recorded
+          ? `This class will be recorded: ${session.title}`
+          : `This class will not be recorded: ${session.title}`,
+        body: recorded
+          ? "When you join, you choose whether you agree. You can join either way."
+          : "The studio changed its plan.",
+        actionUrl: "/learn/classes",
+      })));
     });
     revalidatePath(`/studio/${ctx.tenant.slug}/cohorts`);
     return { ok: true };
@@ -264,14 +264,13 @@ export const withdrawRecordingConsent = ownerActionClient
         select: { title: true, hostId: true, recordingVideoAssetId: true, organization: { select: { slug: true } } },
       });
       if (session?.recordingVideoAssetId) {
-        await db.notification.create({
-          data: {
-            userId: session.hostId,
-            category: "LIVE",
-            title: `Recording hidden: ${session.title}`,
-            body: "Someone took back their agreement to be recorded. Check the recording or upload a cut version; until then students can't watch it.",
-            actionUrl: `/studio/${session.organization.slug}/cohorts`,
-          },
+        await notify(db, {
+          userId: session.hostId,
+          kind: "studio",
+          category: "LIVE",
+          title: `Recording hidden: ${session.title}`,
+          body: "Someone took back their agreement to be recorded. Check the recording or upload a cut version; until then students can't watch it.",
+          actionUrl: `/studio/${session.organization.slug}/cohorts`,
         });
       }
     }

@@ -39,6 +39,7 @@ describe("scrubText", () => {
     [`GET /api/auth/verify-email?token=${JWT}&callbackURL=%2Flearn`, "GET /api/auth/verify-email"],
     [`/accept-invitation/${INVITE}`, "/accept-invitation/[Filtered]"],
     [`/invitation-reminders/${INVITE}.${INVITE}`, "/invitation-reminders/[Filtered]"],
+    [`/unsubscribe/${INVITE}.due-soon.${INVITE}`, "/unsubscribe/[Filtered]"],
     [`/api/auth/reset-password/${RESET}`, "/api/auth/reset-password/[Filtered]"],
     [`/sign-in?next=%2Faccept-invitation%2F${INVITE}`, "/sign-in"],
     [`next=%2Faccept-invitation%2F${INVITE}`, "next=%2Faccept-invitation%2F[Filtered]"],

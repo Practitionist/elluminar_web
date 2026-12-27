@@ -6,6 +6,7 @@ import { z } from "zod";
 import { writeAudit } from "@/lib/audit";
 import { chatsChanged } from "@/lib/chat/sync";
 import { db } from "@/lib/db";
+import { queueEventEmail } from "@/lib/event-emails";
 import { formatIstDate } from "@/lib/ist";
 import {
   APPEAL_DECIDED,
@@ -30,6 +31,7 @@ import {
   reopeningFunding,
 } from "@/lib/learning/reopen";
 import { loadRunSteps } from "@/lib/learning/review-rounds";
+import { notify } from "@/lib/notices";
 import { notifyStaff } from "@/lib/observability/staff-notice";
 import { ActionError, adminActionClient, ownerActionClient } from "@/lib/safe-action";
 
@@ -165,6 +167,7 @@ export const decideAppeal = adminActionClient
         },
       });
       if (decided.count !== 1) throw new ActionError(ALREADY_DECIDED);
+      await queueEventEmail(tx, "appeal-decided", appealId);
       const audit = {
         actorId,
         actorKind: "ADMIN" as const,
@@ -176,14 +179,13 @@ export const decideAppeal = adminActionClient
       const status = { field: "status", before: "OPEN", after: parsedInput.decision };
 
       if (!accepted) {
-        await tx.notification.create({
-          data: {
-            userId: run.userId,
-            category: "PROJECT",
-            title: "Your appeal was declined",
-            body: `The final marking of “${run.project.product.title}” stands. The reason is on the project page.`,
-            actionUrl: `/learn/projects/${run.id}`,
-          },
+        await notify(tx, {
+          userId: run.userId,
+          kind: "result",
+          category: "PROJECT",
+          title: "Your appeal was declined",
+          body: `The final marking of “${run.project.product.title}” stands. The reason is on the project page.`,
+          actionUrl: `/learn/projects/${run.id}`,
         });
         await writeAudit(tx, { ...audit, changes: [status] });
         return;
@@ -238,33 +240,34 @@ export const decideAppeal = adminActionClient
         project: run.project,
         assignedById: actorId,
       });
-      await tx.notification.createMany({
-        data: [
-          {
-            userId: run.userId,
-            category: "PROJECT",
-            title: "Your appeal was accepted",
-            body: `A different mentor will mark “${run.project.product.title}” once more, as you handed it in. That result is final.`,
-            actionUrl: `/learn/projects/${run.id}`,
-          },
-          {
-            userId: mentor.profile.userId,
-            category: "MENTOR",
-            title: "A project to mark after an appeal",
-            body: `Give “${run.project.product.title}” a new final marking. The student can't change the work meanwhile. Please give it by ${formatIstDate(reviewDueAt(now))}.`,
-            actionUrl: `/mentor/instances/${run.id}`,
-          },
-          ...former
-            .filter((a) => a.mentorProfileId !== mentor.profile.id)
-            .map((a) => ({
-              userId: a.mentorProfile.userId,
-              category: "MENTOR" as const,
-              title: FORMER_MENTOR_TITLE,
-              body: `The student appealed the final marking of “${run.project.product.title}”, and a different mentor marks it once more. ${FEES_STAY}`,
-              actionUrl: "/mentor",
-            })),
-        ],
-      });
+      await notify(tx, [
+        {
+          userId: run.userId,
+          kind: "result",
+          category: "PROJECT",
+          title: "Your appeal was accepted",
+          body: `A different mentor will mark “${run.project.product.title}” once more, as you handed it in. That result is final.`,
+          actionUrl: `/learn/projects/${run.id}`,
+        },
+        {
+          userId: mentor.profile.userId,
+          kind: "mentor-work",
+          category: "MENTOR",
+          title: "A project to mark after an appeal",
+          body: `Give “${run.project.product.title}” a new final marking. The student can't change the work meanwhile. Please give it by ${formatIstDate(reviewDueAt(now))}.`,
+          actionUrl: `/mentor/instances/${run.id}`,
+        },
+        ...former
+          .filter((a) => a.mentorProfileId !== mentor.profile.id)
+          .map((a) => ({
+            userId: a.mentorProfile.userId,
+            kind: "mentor-work" as const,
+            category: "MENTOR" as const,
+            title: FORMER_MENTOR_TITLE,
+            body: `The student appealed the final marking of “${run.project.product.title}”, and a different mentor marks it once more. ${FEES_STAY}`,
+            actionUrl: "/mentor",
+          })),
+      ]);
       await writeAudit(tx, {
         ...audit,
         changes: [

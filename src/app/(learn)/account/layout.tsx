@@ -8,6 +8,7 @@ const ITEMS = [
   { href: "/account/password", label: "Password" },
   { href: "/account/email", label: "Email" },
   { href: "/account/devices", label: "Devices" },
+  { href: "/account/notifications", label: "Notifications" },
   { href: "/account/consent", label: "Consent" },
   { href: "/account/organisations", label: "College or company" },
 ];

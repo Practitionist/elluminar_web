@@ -25,6 +25,7 @@ after it. Decision:
 | Report export | `after()` in the action, with the daily job as backstop | `src/actions/reports.ts` |
 | Email | Inline, awaited, after the transaction commits; one choke point, `sendEmail` | `src/lib/email/` |
 | Reminder email | The last step of the sweeper, from the `OutboxEmail` table | `src/lib/reminders.ts`, `src/lib/email/outbox.ts` |
+| Notices in the app | Inline, with the event, through one function, `notify` | `src/lib/notices/` |
 
 There is no queue, worker or retry service. Postgres is the only durable store.
 
@@ -142,6 +143,30 @@ can each send one event per window):
 - **One report per run** (`createRunReporter`) for the refund and reconciliation sweeps: the
   failures of a run are counted and sampled into one event per operation.
 
+## Notices and choices
+
+Every notice in the app and every email has a kind from one list, `NOTICE_KINDS` in `src/lib/notices/kinds.ts`. The list
+says for each kind, separately for the app and for email, whether a person can switch it off, and if not, why. Without a kind
+the code does not compile, and `tests/unit/notices.test.ts` fails when a file goes around the module. The same test holds
+what cannot be switched off as a fixed list: codes, payments, results, changes of a project, class or access, complaints, a
+first invitation, reviews of steps, and the work of mentors, studios and staff.
+
+- **One question before anything goes out**: `whoGets` (`src/lib/notices/choices.ts`) says which people get a kind one way.
+  An erased person gets nothing. A banned person gets only what the list marks `evenBanned`: payments and complaints,
+  because their money and their rights go on. A first invitation, a proforma and an answer to a complaint sent without an
+  account go to an address, so nobody is asked.
+- **What is stored**: `NoticePreference` holds only what differs from the default. A choice about a kind that cannot be
+  switched off is refused when written, and a row about one is ignored when read.
+- **Email** that can be switched off always goes through the outbox. It is asked about when it is queued and again right
+  before it is sent, so switching off also stops what already waits. Switched on again in time, it is still sent.
+- **The link in an email** (`src/lib/notices/stop-links.ts`) is signed and names one person and one kind. It can only switch
+  that one off. Opening it does nothing, because link scanners open links; the button of the page posts to
+  `/api/unsubscribe`. The mail program's own button uses the headers `List-Unsubscribe` and `List-Unsubscribe-Post`, and acts
+  at once. A reminder of an invitation keeps its own link, see "Invitations that wait".
+- **News and offers** need a yes (`MARKETING_EMAIL`), and their link takes it back. Nothing sends any yet.
+- **The number on the bell** counts at most ten rows of an index that holds only unread notices. An open page asks again once
+  a minute while it can be seen, and that does not extend the session. Opening a notice marks it as read.
+
 ## Email delivery
 
 Every message goes through `sendEmail` (`src/lib/email/index.ts`), which applies the rules in
@@ -163,6 +188,18 @@ usual, so the person has to ask again. The
 receipt after a purchase is sent after the fulfilment transaction commits, and a failure there
 is logged and swallowed: it never undoes the purchase.
 
+## Email about results and refunds
+
+A final marking, the decision on an appeal and a refund that went out are also told by email, because the 14 days to appeal
+run from the first, and a banned buyer cannot open the site. `queueEventEmail` (`src/lib/event-emails.ts`) queues it in the
+transaction of the event, and the next sweep sends it. The key is the row and the moment, so each marking is told once. The
+email about a marking says that there is a result and until when it can be appealed, and never the score or the mentor's
+words. A review of a step stays in the app.
+
+It has its own share of `EVENT_DAILY_LIMIT` a day, taken from the reserve of receipts and codes and not from the
+reminders, so no number of reminders holds it back. If that share is used up, staff are told, and it goes out when the
+count starts anew at 5:30 am, within its 24 hours.
+
 ## Reminder email
 
 These reminders exist: a live class, 45 to 75 minutes before it starts, to every learner with live access
@@ -173,10 +210,12 @@ the daily maintenance run tells staff about such kickoffs in the next 2 days.
 
 Each run of the sweep first asks `src/lib/reminders.ts` which reminders should be out now and stores the
 missing ones, with their finished text, in `OutboxEmail`. A row's key is what it is about, the time it
-announces and the recipient, so a moved class gets a new reminder. Then it sends the waiting rows:
+announces and the recipient, so a moved class gets a new reminder. One that its person
+has switched off is not stored. Then it sends the waiting rows:
 
 1. **Still wanted?** The same query is asked again for this one person. If the class moved or was
-   cancelled, or access ended, the row waits, in case that is undone, until its time passes.
+   cancelled, access ended, or the person switched this kind off, the row waits, in case that is undone, until its time
+   passes.
 2. **Claim.** A compare-and-swap counts the attempt and sets the time of the next one, so two runs at once
    cannot both send it. Claims take turns behind a lock, which keeps the daily count exact.
 3. **Send**, outside any transaction, for at most 10 seconds. The idempotency key is made of the row's id and
@@ -233,22 +272,22 @@ link that stops them. Sending an invitation again starts its days again.
 - **Links** (`src/lib/enterprise/invitation-links.ts`) are signed and added at the moment of sending, never stored. The one that
   opens the invitation also stops working when the invitation is sent again.
 - **Stopping** needs no sign-in: the link opens a page, and only its button, a POST to
-  `/api/invitation-reminders`, acts, because link scanners open links. It covers this address and this
+  `/api/invitation-reminders`, acts, because link scanners open links; the mail program's own button acts too. It covers this address and this
   organisation for good, later invitations included: those are sent once, when the organisation makes them, without reminders. The answer never depends on whether an account exists.
 - **Bounces are not known here.** No Resend webhook is handled, so a bounced address can get the second reminder.
 
 ## Limits of reminder email
 
-**Daily limit.** Resend's free plan sends 100 emails a UTC day. The outbox uses at most
-`DAILY_EMAIL_LIMIT` less `DIRECT_MAIL_RESERVE`; the rest is for sign-up, password and receipt mail, which
-does not wait in the outbox and is not counted there. When the outbox reaches its share, staff get one
+**Daily limit.** Resend's free plan sends 100 emails a UTC day. Reminders use at most
+`DAILY_EMAIL_LIMIT` less `DIRECT_MAIL_RESERVE`; the rest is for results and refunds, and for sign-up, password and receipt
+mail, which does not wait in the outbox and is not counted there. When reminders, or results and refunds, reach their share, staff get one
 notice a day.
 
 **Adding a reminder.** Write one function in `src/lib/reminders.ts` and list it in `REMINDERS`; the comment
-there says what it returns. No migration is needed.
+there says what it returns. Give it its kind of notice in `REMINDER_EMAILS` (`src/lib/email/outbox.ts`). No migration is needed.
 
 **Personal data.** Rows are deleted 30 days after their time and with the account. Erasing a person by hand
-must delete their `outbox_emails` rows too, also those of invitations to their address,
+must delete their `outbox_emails` and `notice_preferences` rows too, also those of invitations to their address,
 and overwrite `left_name` and `left_email` in their `memberships`.
 
 ## Why Postgres is the queue

@@ -4,6 +4,7 @@ import type { Prisma } from "@/generated/prisma/client";
 import { recordDepartures } from "@/lib/enterprise/departures";
 import { revokeCourseAccess } from "@/lib/learning/access-grants";
 import { endRunWork, UNFINISHED_RUN_STATUSES } from "@/lib/learning/project-runs";
+import { notify } from "@/lib/notices";
 
 type Tx = Prisma.TransactionClient;
 
@@ -34,15 +35,14 @@ export async function endLicensedAccess(
       tx,
       withdrawn.map((run) => run.id),
     );
-    await tx.notification.createMany({
-      data: withdrawn.map((run) => ({
-        userId: run.userId,
-        category: "PROJECT" as const,
-        title: "Your project has been withdrawn",
-        body: "Your organisation's licence no longer covers it. Finished projects and certificates are not affected.",
-        actionUrl: `/learn/projects/${run.id}`,
-      })),
-    });
+    await notify(tx, withdrawn.map((run) => ({
+      userId: run.userId,
+      kind: "project-change" as const,
+      category: "PROJECT" as const,
+      title: "Your project has been withdrawn",
+      body: "Your organisation's licence no longer covers it. Finished projects and certificates are not affected.",
+      actionUrl: `/learn/projects/${run.id}`,
+    })));
   }
   // One person's seat: `revokeSeatCore` does this, once it has decided about the membership.
   if (!licence.userId) {

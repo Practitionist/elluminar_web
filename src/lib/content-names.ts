@@ -6,6 +6,7 @@ import { roleMay, rolesWith } from "@/lib/auth/permissions";
 import { SELLER } from "@/lib/auth/tenant-access";
 import { consentedUserIds, hasConsent } from "@/lib/consent";
 import { db } from "@/lib/db";
+import { notify } from "@/lib/notices";
 
 /**
  * Who teaches a course and who wrote a project. Being named is credit only: no right and no payment
@@ -190,6 +191,7 @@ export function namedNotice(input: {
   const object =
     input.as === "instructor" ? "If you don't teach this course" : "If you didn't write this project";
   return {
+    kind: "studio" as const,
     category: "CONTENT" as const,
     title: `${input.studio} named you as ${input.as} of a ${kind}`,
     body: `${input.title}: ${visibility}\n${object}, ask the studio to take your name off, or write to us on the complaints page (/complaints).`,
@@ -214,10 +216,8 @@ export async function notifyNamed(
   const told = userIds.filter((id) => id !== actorId);
   if (told.length === 0) return;
   const agreed = await consentedUserIds(told, PURPOSE, tx);
-  await tx.notification.createMany({
-    data: told.map((userId) => ({
-      userId,
-      ...namedNotice({ ...what, shown: agreed.has(userId) }),
-    })),
-  });
+  await notify(tx, told.map((userId) => ({
+    userId,
+    ...namedNotice({ ...what, shown: agreed.has(userId) }),
+  })));
 }

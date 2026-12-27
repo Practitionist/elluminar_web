@@ -23,6 +23,7 @@ import { formatIstDateTime } from "@/lib/ist";
 import { revokeCourseAccess } from "@/lib/learning/access-grants";
 import { OWED_REFUND_WHERE } from "@/lib/learning/project-runs";
 import { formatMoney } from "@/lib/money";
+import { notify } from "@/lib/notices";
 import { notifyStaff, notifyStaffDaily } from "@/lib/observability/staff-notice";
 import {
   captureExceptionThrottled,
@@ -399,14 +400,13 @@ async function reverseOrder(
     where: { id: orderId },
     select: { userId: true, orderNo: true },
   });
-  await tx.notification.create({
-    data: {
-      userId: order.userId,
-      category: "ORDER",
-      title: "Your payment was returned to you",
-      body: `Your payment for order #${order.orderNo} was returned to you after a dispute, so what it paid for has ended.`,
-      actionUrl: "/learn/orders",
-    },
+  await notify(tx, {
+    userId: order.userId,
+    kind: "payment",
+    category: "ORDER",
+    title: "Your payment was returned to you",
+    body: `Your payment for order #${order.orderNo} was returned to you after a dispute, so what it paid for has ended.`,
+    actionUrl: "/learn/orders",
   });
   return { runDecided };
 }
@@ -458,14 +458,13 @@ async function reverseSubscriptionCharge(
   await revokeCourseAccess(tx, { subscriptionId }, "SUBSCRIPTION_ENDED");
   if (!ended) return null;
   if (ended.userId) {
-    await tx.notification.create({
-      data: {
-        userId: ended.userId,
-        category: "BILLING",
-        title: "Your subscription has ended",
-        body: "Your last membership payment was returned to you after a dispute, so your membership has ended. Your purchases are untouched.",
-        actionUrl: "/billing",
-      },
+    await notify(tx, {
+      userId: ended.userId,
+      kind: "payment",
+      category: "BILLING",
+      title: "Your subscription has ended",
+      body: "Your last membership payment was returned to you after a dispute, so your membership has ended. Your purchases are untouched.",
+      actionUrl: "/billing",
     });
   }
   return { mandate: ended.providerSubRef };

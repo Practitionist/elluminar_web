@@ -240,7 +240,7 @@ export async function mailProforma(
   let id: string;
   try {
     ({ id } = await sendEmail(
-      { to: organization.billingEmail, ...message },
+      { kind: "payment", to: organization.billingEmail, ...message },
       { key: `proforma/${proformaId}/${kind}`, timeoutMs: 10_000 },
     ));
   } catch {

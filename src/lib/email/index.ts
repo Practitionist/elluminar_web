@@ -6,15 +6,18 @@ import { env } from "@/env";
 import { deployContext } from "@/lib/deploy-context";
 import { defaultDeliveryMode, parseAllowlist, planDelivery } from "@/lib/email/delivery-guard";
 import { renderEmail, type EmailContent } from "@/lib/email/layout";
+import type { FixedEmailKind, StoppableEmailKind } from "@/lib/notices/kinds";
+import type { StopLinks } from "@/lib/notices/stop-links";
 import {
   captureExceptionThrottled,
   captureMessageThrottled,
 } from "@/lib/observability/throttled-capture";
 
-type SendEmailInput = EmailContent & {
+/** Every email has a kind (`src/lib/notices/kinds.ts`), and one that can be stopped says where. */
+type SendEmailInput = Omit<EmailContent, "stopUrl"> & {
   to: string;
   subject: string;
-};
+} & ({ kind: FixedEmailKind; stop?: undefined } | { kind: StoppableEmailKind; stop: StopLinks });
 
 /** A message that should have been sent could not be: no Resend key on a deploy. */
 export class EmailNotConfiguredError extends Error {
@@ -52,6 +55,9 @@ type RetrySafety = { key: string; timeoutMs: number };
  * Transactional email — the one choke point every message goes through, so
  * the delivery rules in `./delivery-guard.ts` hold for all of them, and all of them look alike
  * (`./layout.ts`).
+ *
+ * It does not ask whether the person wants the message: the outbox does, right before it calls this, and every
+ * email that can be switched off goes through the outbox.
  *
  * Throws when a message should go out and cannot (no key on a deploy, or
  * Resend refuses). Callers that send after a committed transaction catch and
@@ -96,7 +102,18 @@ export async function sendEmail(input: SendEmailInput, retry?: RetrySafety) {
     from: env.EMAIL_FROM,
     to: input.to,
     subject,
-    ...renderEmail(subject, input, env.NEXT_PUBLIC_APP_URL),
+    ...renderEmail(
+      subject,
+      { ...input, stopUrl: input.stop?.page ?? undefined },
+      env.NEXT_PUBLIC_APP_URL,
+    ),
+    // The mail program's own "unsubscribe" button (RFC 8058).
+    ...(input.stop && {
+      headers: {
+        "List-Unsubscribe": `<${input.stop.oneClick}>`,
+        "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+      },
+    }),
   };
   const { data, error } = await resend!.emails.send(
     message,

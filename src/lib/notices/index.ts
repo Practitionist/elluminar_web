@@ -1,0 +1,74 @@
+import "server-only";
+
+import type { Prisma } from "@/generated/prisma/client";
+import { db } from "@/lib/db";
+import { isoDay, istDay } from "@/lib/ist";
+import { whoGets } from "@/lib/notices/choices";
+import type { AppKind } from "@/lib/notices/kinds";
+import { type Unread, UNREAD_SHOWN } from "@/lib/notices/unread";
+
+/**
+ * The only writer of notices in the app. Which kinds there are: `./kinds.ts`. What people switched off: `./choices.ts`.
+ * Email goes through `src/lib/email`, which asks the same two. Overview: docs/start-here/05-async-and-reliability.md,
+ * "Notices and choices".
+ */
+
+export type Notice = Pick<
+  Prisma.NotificationCreateManyInput,
+  "userId" | "category" | "title" | "body" | "actionUrl"
+> & {
+  kind: AppKind;
+  /**
+   * For a notice that a job may try to send again: what it is about, its kind, the row, and the date or stage. The database
+   * keeps one per person and key, so the words can change without anybody being told twice.
+   */
+  dedupeKey?: string;
+};
+
+/**
+ * Tells these people, except who is erased, banned (unless the kind reaches them), switched the kind off, or has a notice with the same key. Returns how
+ * many were told. Pass the transaction of the event it is about; safe in two runs at once.
+ */
+export async function notify(
+  client: Prisma.TransactionClient,
+  notices: Notice | Notice[],
+): Promise<number> {
+  const data: Prisma.NotificationCreateManyInput[] = [];
+  for (const [kind, group] of Map.groupBy([notices].flat(), (n) => n.kind)) {
+    const told = await whoGets(
+      kind,
+      "APP",
+      group.map((n) => n.userId),
+      client,
+    );
+    for (const { userId, category, title, body, actionUrl, dedupeKey } of group) {
+      if (told.has(userId)) data.push({ userId, category, title, body, actionUrl, dedupeKey });
+    }
+  }
+  if (data.length === 0) return 0;
+  const { count } = await client.notification.createMany({ data, skipDuplicates: true });
+  return count;
+}
+
+export const noticeKey = (about: string, id: string, day: Date, stage: string) =>
+  [about, id, isoDay(istDay(day)), stage].join(":");
+
+/** `notify` for a job that may run again: each notice must have its key. */
+export const notifyOnce = (
+  notices: Array<Notice & { dedupeKey: string }>,
+  client: Prisma.TransactionClient = db,
+) => notify(client, notices);
+
+/** The number in the menu. */
+export async function countUnread(userId: string): Promise<Unread> {
+  const count = await db.notification.count({
+    where: { userId, readAt: null },
+    take: UNREAD_SHOWN + 1,
+  });
+  return { count, at: Date.now() };
+}
+
+/** Marks a person's own notices as read: one, or all of them. */
+export async function markRead(userId: string, id?: string): Promise<void> {
+  await db.notification.updateMany({ where: { userId, id, readAt: null }, data: { readAt: new Date() } });
+}

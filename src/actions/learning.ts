@@ -19,6 +19,7 @@ import {
   finalizeQuizAttempt,
   saveAttemptAnswers,
 } from "@/lib/learning/quiz-attempts";
+import { notify } from "@/lib/notices";
 import { isUniqueViolationOn } from "@/lib/prisma-error";
 import { STORAGE_BUCKETS } from "@/lib/storage";
 import { ActionError, authActionClient } from "@/lib/safe-action";
@@ -404,16 +405,15 @@ export const gradeAssignmentSubmission = authActionClient
       await refreshCourseProgress(submission.enrollmentId);
     }
 
-    await db.notification.create({
-      data: {
-        userId: submission.userId,
-        category: "GRADING",
-        title: parsedInput.requestResubmission
-          ? "Changes requested on your assignment"
-          : "Your assignment was graded",
-        body: parsedInput.feedback?.slice(0, 200),
-        actionUrl: `/learn/courses/${submission.assignment.lesson.courseId}`,
-      },
+    await notify(db, {
+      userId: submission.userId,
+      kind: "review",
+      category: "GRADING",
+      title: parsedInput.requestResubmission
+        ? "Changes requested on your assignment"
+        : "Your assignment was graded",
+      body: parsedInput.feedback?.slice(0, 200),
+      actionUrl: `/learn/courses/${submission.assignment.lesson.courseId}`,
     });
     return { ok: true, resubmission: parsedInput.requestResubmission };
   });

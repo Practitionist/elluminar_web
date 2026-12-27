@@ -7,6 +7,7 @@ import type { ContentChangeKind, ContentDecisionKind } from "@/generated/prisma/
 import { rolesWith } from "@/lib/auth/permissions";
 import { db } from "@/lib/db";
 import { HERO_SHOWCASE_TAG } from "@/lib/marketing/hero-picks";
+import { notify } from "@/lib/notices";
 
 /**
  * What staff decide about courses and projects, and what they get to see afterwards.
@@ -165,15 +166,14 @@ export async function recordDecision(
   });
   const text = DECISION_TEXT[kind];
   const page = "courseId" in item ? `courses/${item.courseId}` : `projects/${item.projectId}`;
-  await tx.notification.createMany({
-    data: team.map(({ userId }) => ({
-      userId,
-      category: "CONTENT" as const,
-      title: `${title} ${text.title}`,
-      body: `${reason}\n${text.next}`,
-      actionUrl: `/studio/${organization.slug}/${page}`,
-    })),
-  });
+  await notify(tx, team.map(({ userId }) => ({
+    userId,
+    kind: "studio" as const,
+    category: "CONTENT" as const,
+    title: `${title} ${text.title}`,
+    body: `${reason}\n${text.next}`,
+    actionUrl: `/studio/${organization.slug}/${page}`,
+  })));
   return organization;
 }
 

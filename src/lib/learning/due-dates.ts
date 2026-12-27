@@ -17,6 +17,7 @@ import {
   vacantSince,
   type KickoffFacts,
 } from "@/lib/learning/project-runs";
+import { notify } from "@/lib/notices";
 
 /**
  * Due dates: how long a review may take, the student's one extension, and the days a student gets back
@@ -404,6 +405,7 @@ export const dueDateMoved = (
   dueAt: Date,
 ) => ({
   userId: run.userId,
+  kind: "project-change" as const,
   category: "PROJECT" as const,
   title: "Your due date has moved",
   body: `${why} “${run.project.product.title}” is now due on ${formatIstDate(dueAt)}.`,
@@ -477,13 +479,11 @@ export async function resumeAfterRefund(
     where: { id: run.id, status: run.status },
     data: { dueAt },
   });
-  await tx.notification.create({
-    data: dueDateMoved(
-      run,
-      `Your refund request is closed and your project goes on. You get the days you waited back: ${days}.`,
-      dueAt,
-    ),
-  });
+  await notify(tx, dueDateMoved(
+    run,
+    `Your refund request is closed and your project goes on. You get the days you waited back: ${days}.`,
+    dueAt,
+  ));
 }
 
 /**

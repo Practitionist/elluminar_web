@@ -95,6 +95,7 @@ async function sendEmailCode(user: { email: string; name: string }): Promise<voi
     body: { email: user.email, type: "email-verification" },
   });
   await sendEmail({
+    kind: "sign-in",
     to: user.email,
     // No code here: subjects are logged where mail is not delivered.
     subject: "Your code to confirm your email",
@@ -113,6 +114,7 @@ async function sendEmailCode(user: { email: string; name: string }): Promise<voi
 
 async function sendEmailChangeCode(email: string, code: string): Promise<void> {
   await sendEmail({
+    kind: "sign-in",
     to: email,
     subject: "Your code to change your email",
     text: [
@@ -168,7 +170,10 @@ export const auth = betterAuth({
     revokeSessionsOnPasswordReset: true,
     onPasswordReset: ({ user }) => recordPasswordReset(user),
     sendResetPassword: async ({ user, url }) => {
+      // A banned person gets nothing. An erased one has no address left.
+      if ((user as { banned?: boolean | null }).banned) return;
       await sendEmail({
+        kind: "sign-in",
         to: user.email,
         subject: "Reset your password",
         text: `Hi ${sanitizeName(user.name, "there")},\n\nReset your password: ${url}\n\nIf you didn't request this, ignore this email.`,

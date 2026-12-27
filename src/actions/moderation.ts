@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { writeAudit } from "@/lib/audit";
 import { db } from "@/lib/db";
 import { closeChanges, recordDecision, refreshCatalogue } from "@/lib/moderation";
+import { notify } from "@/lib/notices";
 import { ActionError, adminActionClient } from "@/lib/safe-action";
 import {
   markChangeSeenSchema,
@@ -127,14 +128,13 @@ export const removeDiscussion = adminActionClient
         entityId: id,
         changes: [{ field: "reason", after: reason }],
       });
-      await tx.notification.create({
-        data: {
-          userId: post?.authorId ?? thread.authorId,
-          category: "DISCUSSION",
-          title: post ? "We removed your reply" : "We removed your question",
-          body: `${REMOVAL_REASONS[reason]}. If you don't agree, write to us on the complaints page.`,
-          actionUrl: "/complaints",
-        },
+      await notify(tx, {
+        userId: post?.authorId ?? thread.authorId,
+        kind: "case",
+        category: "DISCUSSION",
+        title: post ? "We removed your reply" : "We removed your question",
+        body: `${REMOVAL_REASONS[reason]}. If you don't agree, write to us on the complaints page.`,
+        actionUrl: "/complaints",
       });
       return thread;
     });

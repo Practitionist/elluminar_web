@@ -65,6 +65,7 @@ export async function remindAboutDueDates(now = new Date(), pageSize = NOTICE_PA
   const today = istDay(now);
   const toStudent = (run: RunWithWorkLeft, when: "soon" | "tomorrow" | "past") => ({
     userId: run.user.id,
+    kind: when === "past" ? ("project-change" as const) : ("due-soon" as const),
     category: "PROJECT" as const,
     actionUrl: `/learn/projects/${run.id}`,
     dedupeKey: noticeKey("project-due", run.id, run.dueAt, when),
@@ -98,6 +99,7 @@ export async function remindAboutDueDates(now = new Date(), pageSize = NOTICE_PA
     dueDateNotices += await notifyOnce(
       reviews.map((owed) => ({
         userId: owed.mentor.id,
+        kind: "due-soon" as const,
         category: "MENTOR" as const,
         actionUrl: `/mentor/instances/${owed.projectRunId}`,
         dedupeKey: noticeKey("review-due", owed.projectRunId, owed.dueAt, owed.what.replace(" ", "-")),

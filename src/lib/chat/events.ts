@@ -123,6 +123,7 @@ async function handleMessage({ chatId, message }: Extract<ProviderEvent, { type:
   await notifyOnce(
     people.map(({ userId, side }) => ({
       userId,
+      kind: "chat-message",
       category: "DISCUSSION",
       ...noticeFor(chat, side),
       dedupeKey: hoursNoticeKey(chatId, message.sentAt),

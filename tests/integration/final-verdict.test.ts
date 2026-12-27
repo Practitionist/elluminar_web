@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { decideAppeal, requestAppeal } from "@/actions/appeals";
 import { chooseMentorNamePublic, chooseScoresPublic } from "@/actions/consent";
@@ -8,7 +8,12 @@ import { issueProjectCredential } from "@/lib/credentials/issue";
 import { loadPublicCredential } from "@/lib/credentials/public-view";
 import { REFUND_REVOKE_REASON } from "@/lib/credentials/revoke";
 import { db } from "@/lib/db";
+import { sendEmail } from "@/lib/email";
+import { DAILY_EMAIL_LIMIT, DIRECT_MAIL_RESERVE } from "@/lib/email/outbox";
+import { formatIstDateTime } from "@/lib/ist";
+import { appealDeadline } from "@/lib/learning/appeals";
 import { isForeignKeyViolation } from "@/lib/prisma-error";
+import { sweepReminders } from "@/lib/reminders";
 
 import { databaseMessage } from "./support/database-error";
 import { boughtProject, createUser, createVersion, handInForFinal, scoreAll, workShown } from "./support/fixtures";
@@ -121,6 +126,72 @@ describe("the final marking", () => {
     const failed = await ready();
     await mark(failed, "FAIL");
     expect(await issueProjectCredential(failed.projectRun.id)).toBeNull();
+  });
+});
+
+describe("the email about a result", () => {
+  const mail = vi.mocked(sendEmail);
+  const sweep = async () => {
+    mail.mockClear();
+    await sweepReminders();
+    await sweepReminders();
+    return mail.mock.calls.map(([m]) => m).filter((m) => m.kind === "result");
+  };
+
+  it("goes out once per marking, with the day an appeal ends, and without score or words", async () => {
+    const ctx = await ready();
+    await mark(ctx, "FAIL");
+    expect(await db.outboxEmail.count({ where: { kind: "final-marking" } })).toBe(1);
+    const verdict = await db.projectReview.findFirstOrThrow({ where: { kind: "MENTOR_FINAL" } });
+    const [message, ...more] = await sweep();
+    expect(more).toEqual([]);
+    expect(message).toMatchObject({ to: ctx.learner.email });
+    expect(message!.stop).toBeUndefined();
+    expect(message!.text).toContain(formatIstDateTime(appealDeadline(verdict.completedAt!)));
+    expect(message!.text).toContain(`/learn/projects/${ctx.projectRun.id}`);
+    expect(`${message!.subject}${message!.text}`).not.toMatch(/Private|80 ?%|score/i);
+    expect(await sweep()).toEqual([]);
+
+    actAs(ctx.learner);
+    const asked = await requestAppeal({
+      projectRunId: ctx.projectRun.id,
+      reason: "The tests do pass when they are run from the root folder.",
+    });
+    expect(asked?.serverError).toBeUndefined();
+    const { id } = await db.verdictAppeal.findFirstOrThrow();
+    actAs(await createUser({ role: "admin" }));
+    const note = "The tests were read and did not run.";
+    expect((await decideAppeal({ decision: "DECLINED", appealId: id, note }))?.serverError).toBeUndefined();
+    const [decision, ...others] = await sweep();
+    expect(others).toEqual([]);
+    expect(decision!.subject).toContain("We decided your appeal");
+    expect(decision!.text).not.toContain(note);
+  });
+
+  it("names no appeal after a pass, and is not held back when reminders have used their share", async () => {
+    const ctx = await ready();
+    const now = new Date();
+    await db.outboxEmail.createMany({
+      data: Array.from({ length: DAILY_EMAIL_LIMIT - DIRECT_MAIL_RESERVE }, () => ({
+        kind: "live-class",
+        aboutId: crypto.randomUUID(),
+        aboutAt: now,
+        userId: ctx.mentor.id,
+        subject: "Earlier today",
+        text: "",
+        dueAt: now,
+        usefulUntil: new Date(now.getTime() + 60_000),
+        nextAttemptAt: now,
+        status: "SENT" as const,
+        attempts: 1,
+        lastAttemptAt: now,
+        sentAt: now,
+      })),
+    });
+    await mark(ctx, "PASS");
+    const [message, ...more] = await sweep();
+    expect(more).toEqual([]);
+    expect(message!.text).not.toContain("appeal");
   });
 });
 

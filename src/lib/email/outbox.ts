@@ -6,20 +6,31 @@ import { BRAND } from "@/lib/brand";
 import { db } from "@/lib/db";
 import { sendEmail } from "@/lib/email";
 import { firstOwnLink } from "@/lib/email/layout";
-import { withInvitationLinks } from "@/lib/enterprise/invitation-links";
+import { invitationStopLinks, withInvitationLinks } from "@/lib/enterprise/invitation-links";
+import { whoGets } from "@/lib/notices/choices";
+import { type EmailKind, isStoppableEmail } from "@/lib/notices/kinds";
+import { stopLinks } from "@/lib/notices/stop-links";
 import { notifyStaffDaily } from "@/lib/observability/staff-notice";
 import { createRunReporter } from "@/lib/observability/throttled-capture";
 
 /**
- * Email that waits for its time in `OutboxEmail` and is sent by the 15-minute sweep. Sign-up,
- * password and receipt mail does not pass through here: it goes out at once with `sendEmail`.
+ * Email that waits for its time in `OutboxEmail` and is sent by the 15-minute sweep: reminders, and results and refunds,
+ * which are queued with the event (`src/lib/event-emails.ts`). Sign-up, password and receipt mail does not pass through
+ * here: it goes out at once with `sendEmail`.
  * How a message is sent once: docs/start-here/05-async-and-reliability.md, "Reminder email".
  */
 
 /** What Resend's free plan sends in a UTC day. */
 export const DAILY_EMAIL_LIMIT = 100;
-/** The part of it the outbox leaves for sign-up, password and receipt mail. */
+/** The part of it that reminders leave for sign-up, password and receipt mail, and for results and refunds. */
 export const DIRECT_MAIL_RESERVE = 40;
+/**
+ * Results and refunds. They take their share from the reserve, like a receipt, so no number of reminders holds them back.
+ * Half of it stays for mail that goes out at once.
+ */
+export const EVENT_KINDS = ["final-marking", "appeal-decided", "refund-sent"] as const;
+export type EventEmailKind = (typeof EVENT_KINDS)[number];
+export const EVENT_DAILY_LIMIT = DIRECT_MAIL_RESERVE / 2;
 
 /** Reminders of an invitation not accepted yet. One large roster must not use up the due dates' share. */
 export const INVITATION_KINDS = ["invitation-waiting", "invitation-last-call"];
@@ -28,7 +39,7 @@ export const INVITATION_DAILY_LIMIT = 15;
 const CHAT_KINDS = ["chat-unread"];
 export const CHAT_DAILY_LIMIT = 15;
 /**
- * Email that can wait for tomorrow's share, by its key in REMINDERS. It gets a part of the outbox's share, so that a
+ * Email that can wait for tomorrow's share, by its key in REMINDER_EMAILS. It gets a part of the outbox's share, so that a
  * busy day of due dates leaves room for a class in the evening.
  */
 export const PATIENT_KINDS = [
@@ -39,13 +50,6 @@ export const PATIENT_KINDS = [
   ...CHAT_KINDS,
 ];
 export const PATIENT_DAILY_LIMIT = 30;
-
-/** A kind may be in several shares; each must have room. */
-const SHARES = [
-  { kinds: PATIENT_KINDS, limit: PATIENT_DAILY_LIMIT },
-  { kinds: INVITATION_KINDS, limit: INVITATION_DAILY_LIMIT },
-  { kinds: CHAT_KINDS, limit: CHAT_DAILY_LIMIT },
-];
 
 const MINUTE = 60_000;
 /**
@@ -73,37 +77,89 @@ type Message = Pick<
 /** An account, or the address of an invitation, which may have no account. */
 type Recipient = { userId: string } | { invitationId: string };
 export type NewReminder = Omit<Message, "kind"> & Recipient;
-export type NewOutboxEmail = NewReminder & Pick<Message, "kind">;
 
-const reminder = (reason: string, button: string) => ({
+const reminder = (notice: EmailKind, reason: string, button: string) => ({
+  notice,
   why: `You got this email because ${reason}.`,
   button,
 });
-/** What the layout needs beyond the stored words, by the kind of email (its key in REMINDERS). */
-const INVITED = reminder("this address has an invitation that nobody has answered", "Read the invitation");
-const DUE = reminder("you have a project with a due date", "Open the project");
-const LAYOUT: Record<string, { why: string; button: string }> = {
-  "live-class": reminder("you are enrolled in this class", "Open your dashboard"),
-  kickoff: reminder("you are the student or the mentor of this project", "Open the project"),
-  "project-due": DUE,
-  "project-past-due": DUE,
-  "review-due": reminder("you are the mentor of this project", "Open the project"),
+const INVITED = reminder(
+  "invitation-reminder",
+  "this address has an invitation that nobody has answered",
+  "Read the invitation",
+);
+const DUE = ["you have a project with a due date", "Open the project"] as const;
+/**
+ * Every email the outbox sends, by the kind stored with it: its kind of notice, which says whether it can be switched off,
+ * and what the layout needs beyond the stored words.
+ */
+export const REMINDER_EMAILS = {
+  "final-marking": reminder("result", "you handed in this project", "See the result"),
+  "appeal-decided": reminder("result", "you appealed the final marking of this project", "See the decision"),
+  "refund-sent": reminder("payment", "we refunded a payment of yours", "See your orders"),
+  "live-class": reminder("class-reminder", "you are enrolled in this class", "Open your dashboard"),
+  kickoff: reminder("class-reminder", "you are the student or the mentor of this project", "Open the project"),
+  "project-due": reminder("due-soon", ...DUE),
+  "project-past-due": reminder("project-change", ...DUE),
+  "review-due": reminder("due-soon", "you are the mentor of this project", "Open the project"),
+  "chat-unread": reminder("chat-message", `you use ${BRAND.name}`, "Open"),
   "invitation-waiting": INVITED,
   "invitation-last-call": INVITED,
 };
-const OTHER = reminder(`you use ${BRAND.name}`, "Open");
+export type ReminderKind = keyof typeof REMINDER_EMAILS;
 
-/** Stores each email once: one whose kind, subject matter, time and recipient are known is skipped. */
-export async function queueEmails(emails: NewOutboxEmail[]): Promise<number> {
-  if (emails.length === 0) return 0;
-  const { count } = await db.outboxEmail.createMany({
-    data: emails.map((email) => ({ ...email, nextAttemptAt: email.dueAt })),
+/** A kind may be in several shares; each must have room. Staff hear when one of the first two is used up. */
+const SHARES: Array<{ kinds: readonly string[]; limit: number; tellStaff?: true }> = [
+  { kinds: EVENT_KINDS, limit: EVENT_DAILY_LIMIT, tellStaff: true },
+  {
+    kinds: Object.keys(REMINDER_EMAILS).filter((kind) => !(EVENT_KINDS as readonly string[]).includes(kind)),
+    limit: DAILY_EMAIL_LIMIT - DIRECT_MAIL_RESERVE,
+    tellStaff: true,
+  },
+  { kinds: PATIENT_KINDS, limit: PATIENT_DAILY_LIMIT },
+  { kinds: INVITATION_KINDS, limit: INVITATION_DAILY_LIMIT },
+  { kinds: CHAT_KINDS, limit: CHAT_DAILY_LIMIT },
+];
+
+/**
+ * Stores each email once: one whose kind, subject matter, time and recipient are known is skipped, and so is one that its
+ * person has switched off.
+ */
+export async function queueEmails(
+  kind: ReminderKind,
+  emails: NewReminder[],
+  client: Prisma.TransactionClient = db,
+): Promise<number> {
+  const told = await whoGets(
+    REMINDER_EMAILS[kind].notice,
+    "EMAIL",
+    emails.flatMap((email) => ("userId" in email ? email.userId : [])),
+    client,
+  );
+  const wanted = emails.filter((email) => !("userId" in email) || told.has(email.userId));
+  if (wanted.length === 0) return 0;
+  const { count } = await client.outboxEmail.createMany({
+    data: wanted.map((email) => ({ kind, ...email, nextAttemptAt: email.dueAt })),
     skipDuplicates: true,
   });
   return count;
 }
 
-/** Sends what is due, the most urgent first, asking `stillWanted` right before each one. */
+/** Whether its reader gets this kind by email. An invitation's address may belong to an account that has chosen. */
+async function readerWants(
+  notice: EmailKind,
+  { user, invitation }: { user: { id: string } | null; invitation: { email: string } | null },
+): Promise<boolean> {
+  const reader =
+    user ??
+    (await db.user.findUnique({ where: { email: invitation!.email }, select: { id: true } }));
+  return !reader || (await whoGets(notice, "EMAIL", [reader.id])).has(reader.id);
+}
+
+/**
+ * Sends what is due, the most urgent first. Right before each one it asks `stillWanted`, and then what the person chose, so
+ * switching a kind off also stops what already waits here.
+ */
 export async function sendDueEmails(
   stillWanted: (email: OutboxEmail, at: Date) => Promise<boolean>,
   now = new Date(),
@@ -126,12 +182,16 @@ export async function sendDueEmails(
       },
       orderBy: [{ usefulUntil: "asc" }, { id: "asc" }],
       include: {
-        user: { select: { email: true } },
+        user: { select: { id: true, email: true } },
         invitation: { select: { id: true, email: true, tokenHash: true } },
       },
     });
     if (!email) break;
-    if (!(await stillWanted(email, at))) {
+    // Undefined for a kind that a newer or older version of the site queued.
+    const layout = Object.hasOwn(REMINDER_EMAILS, email.kind)
+      ? REMINDER_EMAILS[email.kind as ReminderKind]
+      : undefined;
+    if (!layout || !(await stillWanted(email, at)) || !(await readerWants(layout.notice, email))) {
       await db.outboxEmail.updateMany({
         where: unchanged(email),
         data: { nextAttemptAt: new Date(at.getTime() + RECHECK_MS) },
@@ -142,24 +202,37 @@ export async function sendDueEmails(
     if (claim === "taken") continue;
     if (typeof claim === "object") {
       for (const kind of claim.usedUp) usedUp.add(kind);
+      if (claim.tellStaff) {
+        results.limitReached = true;
+        await reportLimit(at);
+      }
       continue;
-    }
-    if (claim === "limit") {
-      results.limitReached = true;
-      await reportLimit(at);
-      break;
     }
 
     const { invitation } = email;
     // Exactly one of the two is there (SQL CHECK).
     const to = (invitation ?? email.user!).email;
     const text = invitation ? withInvitationLinks(email.text, invitation) : email.text;
-    const { why, button } = LAYOUT[email.kind] ?? OTHER;
+    const { notice, why, button } = layout;
     const url = firstOwnLink(text, env.NEXT_PUBLIC_APP_URL);
     let id: string;
     try {
       ({ id } = await sendEmail(
-        { to, subject: email.subject, text, why, action: url ? { label: button, url } : undefined },
+        {
+          to,
+          subject: email.subject,
+          text,
+          why,
+          action: url ? { label: button, url } : undefined,
+          ...(isStoppableEmail(notice)
+            ? {
+                kind: notice,
+                stop: invitation
+                  ? invitationStopLinks(invitation.id)
+                  : stopLinks({ userId: email.user!.id, kind: notice }),
+              }
+            : { kind: notice }),
+        },
         { key: `outbox/${email.id}`, timeoutMs: SEND_TIMEOUT_MS },
       ));
     } catch {
@@ -203,7 +276,7 @@ const unchanged = (email: OutboxEmail) =>
 async function claimForSending(
   email: OutboxEmail,
   at: Date,
-): Promise<"claimed" | "taken" | "limit" | { usedUp: string[] }> {
+): Promise<"claimed" | "taken" | { usedUp: readonly string[]; tellStaff: boolean }> {
   return db.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(${CLAIM_LOCK}::bigint)`;
     const today = {
@@ -211,12 +284,10 @@ async function claimForSending(
       status: { not: "HELD" },
       lastAttemptAt: { gte: new Date(new Date(at).setUTCHours(0, 0, 0, 0)) },
     } satisfies Prisma.OutboxEmailWhereInput;
-    const usedToday = await tx.outboxEmail.count({ where: today });
-    if (usedToday >= DAILY_EMAIL_LIMIT - DIRECT_MAIL_RESERVE) return "limit";
-    for (const { kinds, limit } of SHARES) {
+    for (const { kinds, limit, tellStaff } of SHARES) {
       if (!kinds.includes(email.kind)) continue;
-      const used = await tx.outboxEmail.count({ where: { ...today, kind: { in: kinds } } });
-      if (used >= limit) return { usedUp: kinds };
+      const used = await tx.outboxEmail.count({ where: { ...today, kind: { in: [...kinds] } } });
+      if (used >= limit) return { usedUp: kinds, tellStaff: tellStaff ?? false };
     }
     const { count } = await tx.outboxEmail.updateMany({
       where: unchanged(email),
@@ -262,7 +333,7 @@ async function reportLimit(at: Date) {
     {
       category: "LIVE",
       title: "Daily email limit reached",
-      body: `Reminder emails waiting: ${waiting}. Sending goes on after 5:30 am IST; a reminder whose class or kickoff has started by then is not sent. Sign-up and password mail still goes out.`,
+      body: `Emails waiting: ${waiting}. Sending goes on after 5:30 am IST; a reminder whose class or kickoff has started by then is not sent. Sign-up and password mail still goes out.`,
       actionUrl: "/admin",
     },
     at,

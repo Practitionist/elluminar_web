@@ -1,15 +1,25 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   createMany: vi.fn(async ({ data }: { data: unknown[] }) => ({ count: data.length })),
-  findStaff: vi.fn<(query: unknown) => Promise<Array<{ id: string }>>>(async () => [{ id: "s1" }, { id: "s2" }]),
+  /** Everybody asked about, staff or not, and nobody has switched anything off. */
+  findPeople: vi.fn(async (query: { where: { id?: { in: string[] } } }) =>
+    (query.where.id?.in ?? ["s1", "s2"]).map((id) => ({ id, noticePreferences: [] })),
+  ),
 }));
 vi.mock("@/lib/db", () => ({
-  db: { notification: { createMany: mocks.createMany }, user: { findMany: mocks.findStaff } },
+  db: { notification: { createMany: mocks.createMany }, user: { findMany: mocks.findPeople } },
 }));
 vi.mock("@/lib/email", () => ({ sendEmail: vi.fn() }));
 
-import { noticeKey, notifyOnce } from "@/lib/notices";
+import { db } from "@/lib/db";
+import { REMINDER_EMAILS } from "@/lib/email/outbox";
+import { noticeKey, notify, notifyOnce } from "@/lib/notices";
+import { isOn, NOTICE_KINDS, type NoticeKind, reachesBanned, ruleOf } from "@/lib/notices/kinds";
+import { unreadLabel } from "@/lib/notices/unread";
 import { notifyStaffDaily } from "@/lib/observability/staff-notice";
 
 beforeEach(() => vi.clearAllMocks());
@@ -21,9 +31,10 @@ describe("a notice that is sent once", () => {
   });
 
   it("leaves the check to the database", async () => {
-    const notice = { userId: "u", category: "PROJECT" as const, title: "T", dedupeKey: "k" };
+    const row = { userId: "u", category: "PROJECT" as const, title: "T", dedupeKey: "k" };
+    const notice = { ...row, kind: "due-soon" as const };
     expect(await notifyOnce([notice])).toBe(1);
-    expect(mocks.createMany).toHaveBeenCalledWith({ data: [notice], skipDuplicates: true });
+    expect(mocks.createMany).toHaveBeenCalledWith({ data: [row], skipDuplicates: true });
     expect(await notifyOnce([])).toBe(0);
     expect(mocks.createMany).toHaveBeenCalledOnce();
   });
@@ -38,6 +49,102 @@ describe("a notice that is sent once", () => {
       (data as Array<{ dedupeKey: string }>).map((n) => n.dedupeKey),
     );
     expect(keys).toEqual([Array(2).fill("late-work:2027-01-10"), Array(2).fill("late-work:2027-01-10")]);
-    expect(JSON.stringify(mocks.findStaff.mock.calls)).not.toContain("words");
+    expect(JSON.stringify(mocks.findPeople.mock.calls)).not.toContain("words");
   });
+});
+
+const KINDS = Object.keys(NOTICE_KINDS) as NoticeKind[];
+
+describe("the kinds of notice", () => {
+  it("cannot all be switched off: changing this list needs the owner's yes", () => {
+    const always = (channel: "APP" | "EMAIL") => KINDS.filter((kind) => ruleOf(kind, channel) === "always");
+    expect(always("EMAIL")).toEqual([
+      "sign-in",
+      "payment",
+      "result",
+      "project-change",
+      "invitation",
+      "case",
+      "staff",
+    ]);
+    expect(always("APP")).toEqual([
+      "payment",
+      "result",
+      "review",
+      "project-change",
+      "class-change",
+      "due-soon",
+      "case",
+      "mentor-work",
+      "studio",
+      "staff",
+    ]);
+  });
+
+  it("reach a banned person only about their money and their complaints", () => {
+    expect(KINDS.filter(reachesBanned)).toEqual(["payment", "case"]);
+  });
+
+  it.each(KINDS)("%s says why, wherever it cannot be switched off", (kind) => {
+    const { why } = { why: undefined, ...NOTICE_KINDS[kind] };
+    if ([ruleOf(kind, "APP"), ruleOf(kind, "EMAIL")].includes("always")) expect(why).toBeTruthy();
+  });
+
+  it.each([
+    // rule, stored choice, agreed to marketing email, arrives
+    ["always", undefined, false, true],
+    ["always", false, false, true],
+    ["choice", undefined, false, true],
+    ["choice", true, false, true],
+    ["choice", false, true, false],
+    ["consent", undefined, false, false],
+    ["consent", true, false, false],
+    ["consent", undefined, true, true],
+    [null, true, true, false],
+  ] as const)("rule %s, stored %s, agreed %s: arrives %s", (rule, stored, agreed, arrives) => {
+    expect(isOn(rule, { stored, agreed })).toBe(arrives);
+  });
+
+  it("are given to every reminder, and a project that is past its date cannot be switched off", () => {
+    expect(Object.values(REMINDER_EMAILS).every(({ notice }) => ruleOf(notice, "EMAIL") !== null)).toBe(true);
+    expect(ruleOf(REMINDER_EMAILS["project-past-due"].notice, "EMAIL")).toBe("always");
+  });
+
+  it("are required by the compiler", () => {
+    const notice = { userId: "u", category: "PROJECT" as const, title: "T" };
+    // Never run: `tsc` fails when one of these begins to compile.
+    const wrong = () => [
+      // @ts-expect-error a notice needs a kind
+      notify(db, notice),
+      // @ts-expect-error codes are sent by email only
+      notify(db, { ...notice, kind: "sign-in" }),
+    ];
+    expect(wrong).toBeTypeOf("function");
+  });
+
+  it("cannot be passed by: one file writes notices, one sends email and one queues it", () => {
+    const files = readdirSync("src", { recursive: true, encoding: "utf8" }).filter(
+      (file) => /\.tsx?$/.test(file) && !file.startsWith("generated"),
+    );
+    const using = (pattern: RegExp) =>
+      files.filter((file) => pattern.test(readFileSync(join("src", file), "utf8")));
+    expect(using(/\bnotification\s*\.\s*(create|upsert)|\bnotifications:\s*\{\s*create/)).toEqual([
+      "lib/notices/index.ts",
+    ]);
+    expect(using(/\bemails\s*\.\s*send\b|\bbatch\s*\.\s*send\b/)).toEqual(["lib/email/index.ts"]);
+    expect(using(/\boutboxEmail\s*\.\s*(create|upsert)|\boutboxEmails:\s*\{\s*create/)).toEqual([
+      "lib/email/outbox.ts",
+    ]);
+    expect(using(/\bnoticePreference\s*\.\s*(create|upsert|update|delete)/)).toEqual([
+      "lib/notices/choices.ts",
+    ]);
+  });
+});
+
+describe("the number on the bell", () => {
+  it.each([
+    [1, "1"],
+    [9, "9"],
+    [10, "9+"],
+  ])("%i reads %s", (count, label) => expect(unreadLabel(count)).toBe(label));
 });

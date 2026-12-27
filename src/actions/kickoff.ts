@@ -26,6 +26,7 @@ import {
   runStateSelect,
 } from "@/lib/learning/project-runs";
 import { meetingLinkSchema } from "@/lib/meeting-link";
+import { notify } from "@/lib/notices";
 import { notifyStaff } from "@/lib/observability/staff-notice";
 import { ActionError, authActionClient } from "@/lib/safe-action";
 import { KICKOFF_OUTCOMES, kickoffOutcomeSchema } from "@/lib/validation/mentor";
@@ -97,14 +98,13 @@ export const setKickoffLink = authActionClient
       });
       // Someone may be waiting in the old meeting.
       if (before && run.mentorKickoffAt) {
-        await tx.notification.create({
-          data: {
-            userId: run.userId,
-            category: "PROJECT",
-            title: "Your kickoff has a new meeting link",
-            body: `The time is still ${formatIstDateTime(run.mentorKickoffAt)}. Join from your project page, not from an old meeting.`,
-            actionUrl: `/learn/projects/${run.id}`,
-          },
+        await notify(tx, {
+          userId: run.userId,
+          kind: "class-change",
+          category: "PROJECT",
+          title: "Your kickoff has a new meeting link",
+          body: `The time is still ${formatIstDateTime(run.mentorKickoffAt)}. Join from your project page, not from an old meeting.`,
+          actionUrl: `/learn/projects/${run.id}`,
         });
       }
     });
@@ -263,14 +263,13 @@ export const recordKickoffOutcome = authActionClient
       const news = earlier
         ? `${correction}${dueAt ? ` Your due date is now ${formatIstDate(dueAt)}.` : ""}`
         : whatNow;
-      await tx.notification.create({
-        data: {
-          userId: run.userId,
-          category: "PROJECT",
-          title: outcome === "HELD" ? "Your kickoff is on record" : "Your kickoff did not take place",
-          body: `On record for “${run.project.product.title}”: ${KICKOFF_OUTCOMES[outcome].toLowerCase()}.${news} If that isn't right, contact support.`,
-          actionUrl: `/learn/projects/${run.id}`,
-        },
+      await notify(tx, {
+        userId: run.userId,
+        kind: "project-change",
+        category: "PROJECT",
+        title: outcome === "HELD" ? "Your kickoff is on record" : "Your kickoff did not take place",
+        body: `On record for “${run.project.product.title}”: ${KICKOFF_OUTCOMES[outcome].toLowerCase()}.${news} If that isn't right, contact support.`,
+        actionUrl: `/learn/projects/${run.id}`,
       });
       if (outcome !== "HELD" && !isStaff) {
         await notifyStaff(tx, {

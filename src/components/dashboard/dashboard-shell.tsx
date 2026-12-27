@@ -1,14 +1,14 @@
-import { Bell } from "lucide-react";
-import Link from "next/link";
-
 import { ThemeToggle } from "@/components/theme-toggle";
+import { getSession } from "@/lib/auth/session";
 import { previewContextLabel } from "@/lib/deploy-context";
+import { countUnread } from "@/lib/notices";
 
 import { MobileNav } from "./mobile-nav";
 import { SidebarContent } from "./sidebar-content";
 import type { NavSection, ShellBrand, ShellUser, Surface } from "./types";
+import { UnreadBell } from "./unread-bell";
 
-export function DashboardShell({
+export async function DashboardShell({
   brand,
   nav,
   surfaces,
@@ -23,6 +23,9 @@ export function DashboardShell({
 }) {
   // Mark non-production deploys, so a preview is never mistaken for production.
   const previewNotice = previewContextLabel();
+  // Every layout that draws the shell has checked who is signed in.
+  const session = await getSession();
+  const unread = session && (await countUnread(session.user.id));
 
   return (
     <div className="flex min-h-screen bg-muted/30">
@@ -44,13 +47,7 @@ export function DashboardShell({
           </span>
           <div className="flex-1" />
           <ThemeToggle />
-          <Link
-            href="/learn/notifications"
-            className="inline-flex size-9 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted"
-            aria-label="Notifications"
-          >
-            <Bell className="size-4" />
-          </Link>
+          {unread ? <UnreadBell initial={unread} /> : null}
           <span className="inline-flex size-8 items-center justify-center rounded-full bg-primary-subtle text-xs font-extrabold text-primary-subtle-foreground">
             {user.initials}
           </span>
