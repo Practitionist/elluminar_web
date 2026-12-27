@@ -10,8 +10,10 @@ const nav = (messages: boolean, portfolio: boolean): NavSection[] => [
   {
     items: [
       { href: "/learn", label: "Home", icon: "home", exact: true },
+      { href: "/learn/courses", label: "My courses", icon: "courses" },
       { href: "/learn/classes", label: "Live classes", icon: "cohorts" },
       { href: "/learn/projects", label: "My projects", icon: "projects" },
+      { href: "/learn/certificates", label: "My certificates", icon: "career" },
       ...(messages ? [{ href: "/learn/messages", label: "Messages", icon: "messages" }] : []),
       { href: "/learn/programs", label: "My programs", icon: "programs" },
       ...(portfolio ? [{ href: "/learn/portfolio", label: "Your portfolio", icon: "profile" }] : []),
