@@ -6,7 +6,39 @@ import { Select as SelectPrimitive } from "@base-ui/react/select"
 import { cn } from "@/lib/utils"
 import { ChevronDownIcon, CheckIcon, ChevronUpIcon } from "lucide-react"
 
-const Select = SelectPrimitive.Root
+/**
+ * Base UI prints the stored value in a closed list unless the root knows each
+ * item's words. They are read from the SelectItem elements written inside this
+ * Select, so keep those in the same tree: one rendered by a component of your
+ * own is not seen here.
+ */
+function Select<Value, Multiple extends boolean | undefined = false>({
+  items,
+  children,
+  ...props
+}: SelectPrimitive.Root.Props<Value, Multiple>) {
+  return (
+    <SelectPrimitive.Root items={items ?? itemLabels(children)} {...props}>
+      {children}
+    </SelectPrimitive.Root>
+  )
+}
+
+function itemLabels(
+  node: React.ReactNode
+): { value: unknown; label: React.ReactNode }[] {
+  return React.Children.toArray(node).flatMap((child) => {
+    if (
+      !React.isValidElement<{ value?: unknown; children?: React.ReactNode }>(child)
+    ) {
+      return []
+    }
+    const { value, children } = child.props
+    return child.type === SelectItem
+      ? [{ value, label: children }]
+      : itemLabels(children)
+  })
+}
 
 function SelectGroup({ className, ...props }: SelectPrimitive.Group.Props) {
   return (
