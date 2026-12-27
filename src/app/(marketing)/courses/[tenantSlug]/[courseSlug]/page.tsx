@@ -20,6 +20,7 @@ import { opensAsPreview } from "@/lib/learning/lesson-fields";
 import { markdownToText } from "@/lib/markdown";
 import { courseJsonLd } from "@/lib/seo/course-json-ld";
 import { shareMetadata, shortText, unsharedMetadata } from "@/lib/seo/share";
+import { PICTURE_SELECT, pictureOf } from "@/lib/ui/picture";
 import { PRIOR_PRICE_NOTE, priceDisplay, type PriceDisplay } from "@/lib/ui/price";
 import { cn } from "@/lib/utils";
 
@@ -51,6 +52,7 @@ const loadCourse = cache(async (tenantSlug: string, courseSlug: string) => {
         include: {
           category: true,
           prices: { where: OWN_LIST_PRICE, include: { periods: true } },
+          thumbnailAsset: PICTURE_SELECT.thumbnailAsset,
         },
       },
     },
@@ -100,6 +102,7 @@ export default async function CourseDetailPage({
     ? priceDisplay(course.product.prices[0] ?? null)
     : { label: "Taught in cohorts", isFree: false };
   const description = course.description;
+  const picture = pictureOf(course.product);
   // The same rule as the page of a preview lesson. A private course has no visitors to open one.
   const lessonsOpen = preview || isPublicItem(course);
   const lessonCount = course.sections.reduce((n, s) => n + s.lessons.length, 0);
@@ -256,7 +259,11 @@ export default async function CourseDetailPage({
           {/* Off sale, every button in here is off. */}
           <fieldset disabled={preview} className="sticky top-20 min-w-0 space-y-4">
             <div className="overflow-hidden rounded-2xl border border-border bg-card">
-              <GradientThumb keyer={course.product.slug} className="h-24" />
+              <GradientThumb
+                keyer={course.product.slug}
+                picture={picture}
+                className={picture ? "aspect-video" : "h-24"}
+              />
               <div className="space-y-4 p-5">
                 <div className="flex items-baseline gap-2">
                   <span

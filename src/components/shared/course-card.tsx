@@ -1,5 +1,6 @@
 import Link from "next/link";
 
+import type { Picture } from "@/lib/ui/picture";
 import type { PriceDisplay } from "@/lib/ui/price";
 import { cn } from "@/lib/utils";
 
@@ -18,6 +19,7 @@ export type CourseCardData = {
   ratingCount?: number | null;
   price: PriceDisplay;
   gradientKey?: string;
+  picture?: Picture | null;
 };
 
 export function CourseCard({
@@ -38,6 +40,7 @@ export function CourseCard({
     >
       <GradientThumb
         keyer={key}
+        picture={course.picture}
         className="h-32"
         topLeft={
           course.metaLabel ? (

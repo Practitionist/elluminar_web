@@ -175,13 +175,14 @@ export async function deleteMediaAssetIfUnreferenced(assetId: string): Promise<b
             select: {
               lessonResources: true,
               submissionFiles: true,
+              productThumbnails: true,
+              reportExports: true,
             },
           },
         },
       });
       if (!asset) return null;
-      const references = asset._count.lessonResources + asset._count.submissionFiles;
-      if (references > 0) return null;
+      if (Object.values(asset._count).some((references) => references > 0)) return null;
       await tx.mediaAsset.delete({ where: { id: assetId } });
       return { bucket: asset.bucket, path: asset.path };
     });

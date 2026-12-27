@@ -60,6 +60,14 @@ export const RESOURCE_MIME_ALLOWLIST = [
   "image/gif",
 ] as const;
 
+/**
+ * The picture of a course or a project, in the bucket anyone can read. Only types that the picture of a shared link can
+ * show too, and small, because the catalogue loads up to 48 of them.
+ */
+export const PICTURE_MIME_ALLOWLIST = ["image/jpeg", "image/png"] as const;
+export const MAX_PICTURE_BYTES = 2 * 1024 * 1024;
+export const MAX_PICTURE_ALT = 200;
+
 export type UploadMediaKind = "IMAGE" | "DOCUMENT" | "ARCHIVE";
 
 export function mediaKindForMime(mime: string): UploadMediaKind {

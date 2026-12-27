@@ -36,7 +36,7 @@ vi.mock("@supabase/supabase-js", () => ({
 import { Prisma } from "@/generated/prisma/client";
 import { clearUnfinishedUploads, deleteMediaAssetIfUnreferenced } from "@/lib/storage";
 
-const noRefs = { lessonResources: 0, submissionFiles: 0 };
+const noRefs = { lessonResources: 0, submissionFiles: 0, productThumbnails: 0, reportExports: 0 };
 
 const asset = (counts: Partial<typeof noRefs> = {}) => ({
   bucket: "uploads",
@@ -73,7 +73,7 @@ describe("deleteMediaAssetIfUnreferenced", () => {
   });
 
   it("counts every relation, not just lesson resources", async () => {
-    for (const key of ["lessonResources", "submissionFiles"] as const) {
+    for (const key of Object.keys(noRefs) as Array<keyof typeof noRefs>) {
       vi.clearAllMocks();
       db.mediaAsset.findUnique.mockResolvedValueOnce(asset({ [key]: 1 }));
       await expect(deleteMediaAssetIfUnreferenced("asset1")).resolves.toBe(false);

@@ -8,6 +8,7 @@ import { OWN_LIST_PRICE } from "@/lib/commerce/list-price";
 import { db } from "@/lib/db";
 import { shareMetadata } from "@/lib/seo/share";
 import { toCourseCardData, toProjectCardData } from "@/lib/ui/catalog-card";
+import { PICTURE_SELECT } from "@/lib/ui/picture";
 
 function initialsOf(name: string) {
   return (
@@ -58,6 +59,7 @@ export default async function StorefrontPage({
             select: {
               title: true,
               slug: true,
+              ...PICTURE_SELECT,
               prices: { where: OWN_LIST_PRICE, include: { periods: true } },
             },
           },
@@ -71,6 +73,7 @@ export default async function StorefrontPage({
             select: {
               title: true,
               slug: true,
+              ...PICTURE_SELECT,
               prices: { where: { ...OWN_LIST_PRICE, mentorLevel: null } },
             },
           },

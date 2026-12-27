@@ -1,6 +1,6 @@
 import Link from "next/link";
 
-import { Pill } from "@/components/shared";
+import { GradientThumb, Pill } from "@/components/shared";
 import { MarkingGuide } from "@/components/shared/marking-guide";
 import {
   Table,
@@ -18,6 +18,7 @@ import { formatIstDate } from "@/lib/ist";
 import { includedReviewsText, versionChanges } from "@/lib/learning/project-content";
 import { VERSION_CONTENT } from "@/lib/learning/project-versions";
 import { formatMoney } from "@/lib/money";
+import { PICTURE_SELECT, pictureOf } from "@/lib/ui/picture";
 
 import { ChangesList } from "./changes-list";
 import { OnSaleSearch } from "./on-sale-search";
@@ -54,6 +55,7 @@ export default async function ModerationPage({
               include: {
                 publishedVersion: { include: VERSION_CONTENT },
                 prices: { where: OWN_LIST_PRICE, orderBy: { amountMinor: "asc" } },
+                thumbnailAsset: PICTURE_SELECT.thumbnailAsset,
               },
             },
           },
@@ -156,6 +158,7 @@ export default async function ModerationPage({
               const before = p.product.publishedVersion;
               const changes = before ? versionChanges(before, v) : [];
               const licences = raisedFor.get(v.id) ?? [];
+              const picture = pictureOf(p.product);
               return (
                 <article key={v.id} className="space-y-4 rounded-2xl border border-border p-5 text-sm">
                   <div className="flex flex-wrap items-start justify-between gap-3">
@@ -211,6 +214,17 @@ export default async function ModerationPage({
                           </li>
                         ))}
                       </ul>
+                    </div>
+                  ) : null}
+                  {picture ? (
+                    <div>
+                      <GradientThumb
+                        keyer={p.product.slug}
+                        picture={picture}
+                        variant="dark"
+                        className="aspect-video max-w-xs rounded-xl"
+                      />
+                      <p className="mt-1 text-muted-foreground">Described as: {picture.alt}</p>
                     </div>
                   ) : null}
                   <p>{p.product.summary}</p>
