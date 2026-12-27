@@ -404,6 +404,66 @@ async function prepareBlockedAccount() {
   );
 }
 
+const BLOCKED_MENTOR = "blocked-mentor@demo.test";
+const LEFT_ALONE = "asha-with-blocked-mentor@demo.test";
+
+/**
+ * Two blocked people who asked for a copy of their data: staff have made a link for one of them, who is also the mentor of a
+ * project in progress. All invented. Returns the request that the link in the pictures is for.
+ */
+async function prepareBlockedPeople() {
+  for (const [name, email, isBlocked] of [["Ravi Example", BLOCKED_MENTOR, true], ["Asha Example", LEFT_ALONE, false]]) {
+    await db.query(
+      `insert into users (id, name, email, email_verified, adult_confirmed_at, banned, ban_reason, updated_at)
+       values ($1, $2, $3, true, now(), $4, $5, now())`,
+      [randomUUID(), name, email, isBlocked, isBlocked ? blockWords("ABUSE", "An invented example.") : null],
+    );
+  }
+  const profileId = randomUUID();
+  await db.query(
+    `insert into mentor_profiles (id, user_id, headline, status, updated_at)
+     select $1, id, 'Backend engineer', 'ACTIVE', now() from users where email = $2`,
+    [profileId, BLOCKED_MENTOR],
+  );
+  const like = await one(
+    "project in progress",
+    `select r.id from project_runs r join mentor_assignments a on a.project_run_id = r.id and a.unassigned_at is null
+     where r.status = 'IN_PROGRESS' and a.role = 'PRIMARY' order by r.id limit 1`,
+  );
+  if (like) {
+    const runId = randomUUID();
+    await db.query(
+      `insert into project_runs (id, seller_organization_id, project_id, user_id, source, status, project_version_id,
+         mentor_kickoff_at, kickoff_outcome, started_at, due_at, updated_at)
+       select $1, r.seller_organization_id, r.project_id, u.id, 'ADMIN_GRANT', 'IN_PROGRESS', r.project_version_id,
+         now() - interval '10 days', 'HELD', now() - interval '12 days', now() + interval '20 days', now()
+       from project_runs r, users u where r.id = $2 and u.email = $3`,
+      [runId, like.id, LEFT_ALONE],
+    );
+    await db.query(
+      `insert into mentor_assignments (id, project_run_id, mentor_profile_id, checkpoint_fee_minor, final_fee_minor, defense_fee_minor, updated_at)
+       select $1, $2, $3, checkpoint_fee_minor, final_fee_minor, defense_fee_minor, now()
+       from mentor_assignments where project_run_id = $4 and unassigned_at is null and role = 'PRIMARY'`,
+      [randomUUID(), runId, profileId, like.id],
+    );
+  }
+  let requestId = "";
+  for (const email of [BLOCKED, BLOCKED_MENTOR]) {
+    requestId = randomUUID();
+    await db.query(
+      `insert into privacy_requests (id, user_id, kind, status, due_at, updated_at)
+       select $1, id, 'EXPORT', 'OPEN', now() + interval '12 days', now() from users where email = $2`,
+      [requestId, email],
+    );
+  }
+  await db.query(
+    `insert into audit_logs (id, actor_id, actor_kind, action, entity_type, entity_id)
+     select $1, id, 'ADMIN', 'privacy.copy_link_made', 'PrivacyRequest', $2 from users where email = $3`,
+    [randomUUID(), requestId, ADMIN],
+  );
+  return requestId;
+}
+
 /** An invented person with two passed projects, a finished course, and a public page that shows them. */
 async function preparePortfolio() {
   await db.query(`update feature_flags set enabled = true where key = 'portfolio'`);
@@ -894,7 +954,7 @@ async function prepareStaffTools() {
   );
 }
 
-async function buildTargets() {
+async function buildTargets(copyRequestId: string) {
   const LEARNER = SEEDED("learner1");
   const reviewed = await one("reviewed course", PUBLIC_COURSE);
 
@@ -981,6 +1041,13 @@ async function buildTargets() {
   pub("notify-me-confirmed", "/notify-me/[token]", `/notify-me/${await interest("confirm", SAID_YES)}`);
   pub("notify-me-stop", "/notify-me/stop/[token]", `/notify-me/stop/${await interest("stop", SAID_YES)}`, true);
   pub("notify-me-stopped", "/notify-me/stop/stopped");
+  // As `tokenFor` in src/lib/privacy/copy-link.ts makes it.
+  const copyEnds = Date.now() + 47 * 3_600_000;
+  const copySignature = createHmac("sha256", secret)
+    .update(`data-copy:${copyRequestId}:${copyEnds}:${BLOCKED_MENTOR}`)
+    .digest("base64url");
+  pub("data-copy", "/data-copy/[token]", `/data-copy/${copyRequestId}.${copyEnds}.${copySignature}`, true);
+  pub("data-copy-ended", "/data-copy/ended", "/data-copy/ended", true);
   add({ area: "marketing", name: "storefront", route: "/c/[tenantSlug]", path: "/c/demo-academy", mobile: true });
   const credential = await one(
     "credential",
@@ -1694,7 +1761,7 @@ const EMAILS: Array<[string, EmailContent]> = [
     "refund-refused",
     {
       text: `We looked at your request for a refund of “Example course” and refused it. You keep what you bought.\n\nYour orders: ${link("/learn/orders")}\n\nWhy: You had finished more than 30% of the course when you asked, and the refund rules end there.\n\nIf you don't agree, send us a complaint: ${link("/complaints")}. We answer it within one month.`,
-      why: "You got this email because you asked for a refund.",
+      why: "You got this email because we decided about a refund of yours.",
       action: { label: "See your orders", url: link("/learn/orders") },
     },
   ],
@@ -1815,9 +1882,26 @@ const EMAILS: Array<[string, EmailContent]> = [
     },
   ],
   [
+    // It found no place in the share of three days, so it goes out on the fourth.
+    "refund-of-an-earlier-day",
+    {
+      text: `Your refund of ₹1,000.00 for “Example course” was sent on 9 May 2027. It takes 5 to 7 business days from then.\n\nYour orders and credit notes: ${link("/learn/orders")}`,
+      why: "You got this email because we refunded a payment of yours.",
+      action: { label: "See your orders", url: link("/learn/orders") },
+    },
+  ],
+  [
+    "data-copy-link",
+    {
+      text: `Hi Ravi Example,\n\nYou asked for a copy of your data and can't sign in, so you get it with this link. We have checked that it was you who asked.\n\nThe link works once and until 14 May 2027, 3:30 pm IST: ${link("/data-copy/01a2b91b-4166-71cd-8fca-9f01a80bd70f.1810202400000.example-signature-as-long-as-a-real-one-is-0")}\n\nWhoever has the link can get the file, so don't forward this email. The file has everything we hold about you. Keep it in a safe place.\n\nIf you didn't ask for this, don't use the link, and write to us on the complaints page.`,
+      why: "You got this email because of a request about the elluminar account with this address.",
+      action: { label: "Download my data", url: link("/data-copy/example") },
+    },
+  ],
+  [
     "refund-by-us",
     {
-      text: `Your refund of ₹1,000.00 for “Example course” is on its way. It takes 5 to 7 business days.\n\nWe started this refund ourselves. The reason: The videos of this course did not play for you for a week, and you told us so. An invented example.\n\nYour orders and credit notes: ${link("/learn/orders")}`,
+      text: `Your refund of ₹1,000.00 for “Example course” was sent on 12 May 2027. It takes 5 to 7 business days from then.\n\nWe started this refund ourselves. The reason: The videos of this course did not play for you for a week, and you told us so. An invented example.\n\nYour orders and credit notes: ${link("/learn/orders")}`,
       why: "You got this email because we refunded a payment of yours.",
       action: { label: "See your orders", url: link("/learn/orders") },
     },
@@ -1894,7 +1978,7 @@ async function main() {
   await prepareNumbers();
   await prepareStudent();
   await prepareStaffTools();
-  await buildTargets();
+  await buildTargets(await prepareBlockedPeople());
 
   const browser = await chromium.launch();
   const results: Result[] = [];

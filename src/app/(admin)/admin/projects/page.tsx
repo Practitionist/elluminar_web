@@ -432,7 +432,8 @@ export default async function AdminProjectsPage({
         <p className="text-muted-foreground text-sm">No projects waiting or in progress.</p>
       ) : (
         <div className="border-border overflow-x-auto rounded-2xl border">
-          <Table>
+          {/* Everything wraps, so that the mentor and the buttons are in view on a laptop. */}
+          <Table className="min-w-[60rem] [&_td]:align-top [&_td]:whitespace-normal [&_td_span]:whitespace-normal [&_th]:whitespace-normal">
             <TableHeader>
               <TableRow>
                 <TableHead className={HEAD}>Project</TableHead>
@@ -449,7 +450,7 @@ export default async function AdminProjectsPage({
                 <TableRow key={run.id} className="border-border border-t">
                   <TableCell>
                     <div className="font-medium">{run.project.product.title}</div>
-                    <div className="flex gap-1">
+                    <div className="flex flex-wrap gap-1">
                       <Pill tone="distinction">{run.project.tier.toLowerCase()}</Pill>
                       {run.project.techStack.slice(0, 3).map((t) => (
                         <Pill key={t} tone="neutral">
@@ -459,8 +460,8 @@ export default async function AdminProjectsPage({
                     </div>
                   </TableCell>
                   <TableCell>
-                    <div>{run.user.name}</div>
-                    <div className="text-muted-foreground text-xs">{run.user.email}</div>
+                    <div className="min-w-32">{run.user.name}</div>
+                    <div className="text-muted-foreground text-xs wrap-anywhere">{run.user.email}</div>
                   </TableCell>
                   <TableCell>
                     <Pill tone={STATUS_TONE[run.status] ?? "neutral"}>
