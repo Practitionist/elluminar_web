@@ -186,6 +186,7 @@ describe("more time on a licensed project", () => {
         startsAt: inDays(-30),
         endsAt,
         status: "ACTIVE",
+        activatedAt: new Date(),
       },
     });
     await db.projectInstance.update({

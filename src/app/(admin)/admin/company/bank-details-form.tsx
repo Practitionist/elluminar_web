@@ -19,7 +19,12 @@ type Field = (typeof FIELDS)[number][0];
 
 export function BankDetailsForm({ details }: { details: Record<Field, string | null> }) {
   const { execute, isPending } = useAction(saveBankDetails, {
-    onSuccess: () => toast.success("Bank details saved"),
+    onSuccess: ({ data }) => {
+      toast.success("Bank details saved");
+      if (data.notReached > 0) {
+        toast.warning(`${data.notReached} of the staff could not be emailed. Tell them yourself.`);
+      }
+    },
     onError: showActionError,
   });
   return (

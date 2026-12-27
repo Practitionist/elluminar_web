@@ -32,7 +32,7 @@ export function ProformaButtons({
     id: string;
     number: string;
     sent: boolean;
-    /** Only a contract that has not started can lose its proforma. */
+    /** Not while the contract runs: the proforma holds its due date. */
     canWithdraw: boolean;
     paid: boolean;
   } | null;

@@ -56,6 +56,7 @@ const licence = (organizationId: string, data: Record<string, unknown> = {}) =>
       startsAt: new Date(Date.now() - DAY),
       endsAt: new Date(Date.now() + 30 * DAY),
       status: "ACTIVE",
+      activatedAt: new Date(),
       ...data,
     },
   });

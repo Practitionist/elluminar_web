@@ -39,6 +39,7 @@ export const ledgerKeys = {
   payout: (payoutId: string) => `payout:${payoutId}`,
   subscriptionSale: (paymentId: string) => `subscription-sale:${paymentId}`,
   licensePayment: (paymentId: string) => `license-payment:${paymentId}`,
+  licensePaymentReversed: (paymentId: string) => `license-payment-reversed:${paymentId}`,
   poolRedemption: (consumptionId: string) => `pool-redemption:${consumptionId}`,
 };
 

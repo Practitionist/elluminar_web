@@ -122,7 +122,7 @@ it("a college, from the contract to the end of its licence", { timeout: JOURNEY_
   const secondMarker = await hireMentor(staff, "Zara Mentor", "zara@mentors.test");
   const params = Promise.resolve({ tenantSlug: SLUG });
 
-  // ── Day 1: the college, its programme, its licence and the money ──
+  // ── Day 1: the college, its programme and its licence ──────────
   await does(staff, "create the college", () =>
     adminCreateEnterpriseTenant({
       name: "Riverside College",
@@ -181,6 +181,12 @@ it("a college, from the contract to the end of its licence", { timeout: JOURNEY_
       bankIfsc: "TEST0000000",
     }),
   );
+  // Nobody can change the account and ask for money in one go.
+  expect(await isRefused(staff, "a proforma on the day of the new account", issue(null))).toContain("For safety");
+  expect(mailTo(staff.email).at(-1)!.text).toContain("ending in …0000");
+
+  // ── Day 2: the request for payment and the money ─────────────────
+  await liveUntil(2);
   expect(await isRefused(staff, "a proforma to nobody in particular", issue(null))).toContain("legal name and address");
   await does(admin, "enter the college's billing details", () =>
     saveBillingDetails({
@@ -208,7 +214,7 @@ it("a college, from the contract to the end of its licence", { timeout: JOURNEY_
   actAs(admin);
   const proforma = await paper(second.proformaId);
   for (const line of [
-    "Not a tax invoice. No payment has been received.",
+    "Not a tax invoice. No payment had been received when this was issued.",
     "Riverside Education Trust",
     "RET/26/118",
     "Programme “Backend Foundations” for 25 students",
@@ -228,7 +234,11 @@ it("a college, from the contract to the end of its licence", { timeout: JOURNEY_
   expect((await does(staff, "record a part payment", pay(20_000, "UTR-0001"))).activated).toBe(false);
   expect(await isRefused(staff, "the same transfer twice", pay(20_000, "UTR-0001"))).toContain("already been recorded");
   // The college keeps back 3,000 as income tax and transfers the rest.
+  expect(await (actAs(admin), paper(second.proformaId))).toContain("Left to pay today: ₹30,000");
   expect((await does(staff, "record the rest", pay(27_000, "UTR-0002", 3_000))).activated).toBe(true);
+  const settledPaper = await (actAs(admin), paper(second.proformaId));
+  expect(settledPaper).toContain("Paid in full");
+  expect(settledPaper).not.toContain("000000000000");
   expect(await checkBooks("the contract is paid")).toEqual({ captured: 4_700_000n, refunded: 0n, fees: 0 });
   expect(await db.invoice.findMany({ orderBy: { number: "asc" } })).toMatchObject(
     [2_000_000n, 3_000_000n].map((totalMinor) => ({
@@ -249,7 +259,7 @@ it("a college, from the contract to the end of its licence", { timeout: JOURNEY_
     await isRefused(admin, "one more course after the deal", addItem({ itemType: "COURSE", courseId: shop.freeCourse.id })),
   ).toContain("licensed");
 
-  // ── Still day 1: the roster ──────────────────────────────────────
+  // ── Still day 2: the roster ──────────────────────────────────────
   // One student has an account already. A stranger's address differs from Asha's by one sign, and an
   // underscore matches any sign in a careless database query.
   const early = await join("Bhavna Pillai", emailOf("Bhavna Pillai"));
@@ -269,8 +279,8 @@ it("a college, from the contract to the end of its licence", { timeout: JOURNEY_
   // The account that was there before got a seat to accept, not access.
   expect(await db.licenseSeat.count({ where: { userId: early.id } })).toBe(0);
 
-  // ── Day 2: they read, and answer ─────────────────────────────────
-  await liveUntil(2);
+  // ── That evening: they read, and answer ─────────────────────────────────
+  await liveUntil(2, 18);
   const answer = (email: string) => ({ token: invitationToken(email), notice: ORGANIZATION_NOTICE_KEY });
   expect(
     await isRefused(stranger, "Asha's invitation", () => acceptInvitation(answer(emailOf("Asha Rao")))),

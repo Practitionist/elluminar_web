@@ -66,6 +66,8 @@ export const createLicenseSchema = z
     message: "End date must be after the start date.",
   });
 
+const staffReason = z.string().trim().min(10, "Say why, in a sentence.").max(500);
+
 export const recordLicensePaymentSchema = z
   .object({
     licenseId: z.uuid(),
@@ -74,7 +76,14 @@ export const recordLicensePaymentSchema = z
     /** Income tax the buyer kept back (TDS). */
     taxDeductedRupees: z.number().min(0).max(100_000_000).default(0),
     // Required: it is the idempotency key for the payment (unique per provider).
-    reference: z.string().trim().min(1).max(120),
+    // One spelling, so that the same transfer typed in another way is still recognised.
+    reference: z
+      .string()
+      .trim()
+      .min(1)
+      .max(120)
+      .toUpperCase()
+      .transform((v) => v.replace(/\s+/g, "")),
     /** Staff checked that more than the contract's value really arrived. */
     acceptExcess: z.boolean().default(false),
   })
@@ -82,6 +91,34 @@ export const recordLicensePaymentSchema = z
     message: "Enter the amount received.",
     path: ["amountRupees"],
   });
+
+export const reversePaymentSchema = z.object({ paymentId: z.uuid(), reason: staffReason });
+
+export const createTrialSchema = z
+  .object({
+    organizationId: z.uuid(),
+    kind: z.enum(["CATALOG", "PROGRAM"]),
+    programId: z.uuid().optional(),
+    courseIds: z.array(z.uuid()).max(100).default([]),
+    seats: z.number().int().min(1).max(500),
+    endsAt: z.coerce.date(),
+  })
+  .refine((v) => v.kind !== "PROGRAM" || v.programId, {
+    message: "Pick a program.",
+    path: ["programId"],
+  })
+  .refine((v) => v.kind !== "CATALOG" || v.courseIds.length > 0, {
+    message: "Pick at least one course.",
+    path: ["courseIds"],
+  });
+
+export const moveTrialStudentsSchema = z.object({ trialId: z.uuid(), licenseId: z.uuid() });
+
+/** The outer limits are also in the database (`platform_settings_trial_limits`). */
+export const trialLimitsSchema = z.object({
+  trialMaxStudents: z.number().int().min(1).max(500),
+  trialMaxDays: z.number().int().min(1).max(366),
+});
 
 export const issueProformaSchema = z.object({
   licenseId: z.uuid(),
@@ -143,8 +180,6 @@ export const confirmLicenseValueSchema = z.object({
   licenseId: z.uuid(),
   valueRupees: z.number().min(0.01).max(100_000_000),
 });
-
-const staffReason = z.string().trim().min(10, "Say why, in a sentence.").max(500);
 
 export const setCreditAllowanceSchema = z.object({
   licenseId: z.uuid(),

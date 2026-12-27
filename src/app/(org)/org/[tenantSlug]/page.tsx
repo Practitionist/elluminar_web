@@ -45,7 +45,10 @@ export default async function OrgOverviewPage({
       }),
     ]);
 
-  const seatLicenses = licenses.filter((l) => l.kind !== "CREDIT_POOL");
+  // A free trial is counted apart: its seats were not bought.
+  const contracts = licenses.filter((l) => l.basis === "PAID");
+  const trialSeats = licenses.filter((l) => l.basis === "TRIAL");
+  const seatLicenses = contracts.filter((l) => l.kind !== "CREDIT_POOL");
   const seatsLicensed = seatLicenses.reduce((s, l) => s + l.seats, 0);
   const seatsUsed = seatLicenses.reduce((s, l) => s + l.seatsAssigned.length, 0);
   const pools = licenses.filter((l) => l.kind === "CREDIT_POOL");
@@ -67,7 +70,7 @@ export default async function OrgOverviewPage({
   }[] = [
     {
       label: "Active contracts",
-      value: String(licenses.length),
+      value: String(contracts.length),
       icon: "licenses",
       tone: "primary",
     },
@@ -77,6 +80,16 @@ export default async function OrgOverviewPage({
       icon: "roster",
       tone: "info",
     },
+    ...(trialSeats.length > 0
+      ? [
+          {
+            label: "Free trial seats",
+            value: `${trialSeats.reduce((n, l) => n + l.seatsAssigned.length, 0)} / ${trialSeats.reduce((n, l) => n + l.seats, 0)}`,
+            icon: "roster",
+            tone: "neutral" as PillTone,
+          },
+        ]
+      : []),
     ...(pools.length > 0
       ? [
           {

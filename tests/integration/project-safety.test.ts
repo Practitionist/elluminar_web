@@ -178,6 +178,7 @@ describe("a project that needs a live defense", () => {
         startsAt: daysAgo(1),
         endsAt: daysAhead(30),
         status: "ACTIVE",
+        activatedAt: new Date(),
         creditAllowanceMinor: 1_000_000n,
       },
     });
@@ -233,6 +234,7 @@ describe("a project that needs a live defense", () => {
         startsAt: daysAgo(1),
         endsAt: daysAhead(30),
         status: "ACTIVE",
+        activatedAt: new Date(),
       },
     });
     const learner = await createUser();

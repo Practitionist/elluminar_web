@@ -173,7 +173,10 @@ session or a user to the local database; nothing else is written by hand.
 - **Billing a college** (`contract-billing.test.ts`): a proforma is final, has one open version also when two people issue at
   once, and is read by staff and the college's owner and admins only; emails go once and never by themselves; nobody gets
   in before the contract starts; an early start needs a date, is reminded of and still takes its money after it ended; deducted
-  tax is never cash; a payment waits for the state once we are registered for GST.
+  tax is never cash; no payment without an invoice; a payment taken back leaves every account at zero; no proforma goes out
+  for a day after our bank account changed.
+- **Free trials** (`free-trial.test.ts`): limits, one at a time, nothing billed, shown apart, told before the end, and the
+  students moved to the contract that follows with their unfinished projects.
 - **Disputes and payouts** (`disputes.test.ts`): events that repeat, come late or come first; the hold on
   refunds and payouts; a loss reversed once, also after the seller was paid; a refund asked for, unsent or
   already sent when the dispute arrives; partial, unknown, subscription and licence payments; what staff can

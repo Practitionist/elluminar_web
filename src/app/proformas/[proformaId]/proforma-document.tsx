@@ -2,7 +2,10 @@ import type { ProformaDocumentData } from "@/lib/commerce/proforma-access";
 import { formatIstDate } from "@/lib/ist";
 import { formatMoney } from "@/lib/money";
 
-/** The printed proforma, from the stored row alone. Nothing on it may be read as an invoice or a receipt. */
+/**
+ * The printed proforma: the stored row, which never changes, and above it what is left to pay today. Nothing on it
+ * may be read as an invoice or a receipt. Once all is paid it no longer says where to pay.
+ */
 export function ProformaDocument({ proforma: p }: { proforma: ProformaDocumentData }) {
   const money = (minor: bigint) => formatMoney(minor, p.currency);
   const bank: Array<[string, string]> = [
@@ -12,6 +15,14 @@ export function ProformaDocument({ proforma: p }: { proforma: ProformaDocumentDa
     ["IFSC", p.bankIfsc],
     ["Payment reference", p.number],
   ];
+  const paid = p.owedMinor === 0n;
+  const standing = p.cancelledAt
+    ? null
+    : paid
+      ? "Paid in full. Please do not pay it again."
+      : p.owedMinor !== p.totalMinor
+        ? `Left to pay today: ${money(p.owedMinor)}.`
+        : null;
   return (
     <article className="border-border bg-card rounded-2xl border p-6 text-sm sm:p-10 print:rounded-none print:border-0 print:p-0">
       {p.cancelledAt ? (
@@ -21,6 +32,7 @@ export function ProformaDocument({ proforma: p }: { proforma: ProformaDocumentDa
             : `Withdrawn on ${formatIstDate(p.cancelledAt)}. Do not pay it.`}
         </div>
       ) : null}
+      {standing ? <div className="mb-6 text-base font-bold">{standing}</div> : null}
       <header className="flex flex-wrap items-start justify-between gap-6">
         <div>
           <div className="text-base font-extrabold">{p.sellerLegalName}</div>
@@ -35,7 +47,9 @@ export function ProformaDocument({ proforma: p }: { proforma: ProformaDocumentDa
         </div>
         <div className="sm:text-right">
           <h1 className="font-display text-3xl font-medium tracking-tight">Proforma invoice</h1>
-          <div className="mt-1 font-bold">Not a tax invoice. No payment has been received.</div>
+          <div className="mt-1 font-bold">
+            Not a tax invoice. No payment had been received when this was issued.
+          </div>
           <div className="mt-2 font-bold">{p.number}</div>
           <div className="text-muted-foreground">Issued {formatIstDate(p.issuedAt)}</div>
           {p.replaces ? (
@@ -79,7 +93,7 @@ export function ProformaDocument({ proforma: p }: { proforma: ProformaDocumentDa
       </table>
       <dl className="mt-4 ml-auto w-full max-w-xs space-y-1">
         <div className="flex justify-between text-base font-extrabold">
-          <dt>Amount to pay</dt>
+          <dt>{standing ? "Amount asked for" : "Amount to pay"}</dt>
           <dd className="tabular-nums">{money(p.totalMinor)}</dd>
         </div>
         {p.taxMinor > 0n ? (
@@ -90,17 +104,19 @@ export function ProformaDocument({ proforma: p }: { proforma: ProformaDocumentDa
         ) : null}
       </dl>
 
-      <section className="mt-8">
-        <div className="text-muted-foreground text-xs font-bold">Pay by bank transfer to</div>
-        <dl className="mt-2 grid max-w-md grid-cols-2 gap-1">
-          {bank.map(([label, value]) => (
-            <div key={label} className="contents">
-              <dt className="text-muted-foreground">{label}</dt>
-              <dd className="font-bold">{value}</dd>
-            </div>
-          ))}
-        </dl>
-      </section>
+      {paid ? null : (
+        <section className="mt-8">
+          <div className="text-muted-foreground text-xs font-bold">Pay by bank transfer to</div>
+          <dl className="mt-2 grid max-w-md grid-cols-2 gap-1">
+            {bank.map(([label, value]) => (
+              <div key={label} className="contents">
+                <dt className="text-muted-foreground">{label}</dt>
+                <dd className="font-bold">{value}</dd>
+              </div>
+            ))}
+          </dl>
+        </section>
+      )}
 
       <p className="text-muted-foreground mt-8 text-xs">
         This is a request for payment, not an invoice or a receipt. An invoice is issued when the

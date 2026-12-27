@@ -1,6 +1,7 @@
 import "server-only";
 
 import type { Prisma } from "@/generated/prisma/client";
+import type { OrgStatus } from "@/generated/prisma/enums";
 import { db } from "@/lib/db";
 
 /** Everything the printed document shows, all of it stored when the document was issued. */
@@ -13,10 +14,10 @@ export type InvoiceDocumentData = Prisma.InvoiceGetPayload<{
   include: typeof invoiceDocumentInclude;
 }>;
 
-/** Organizations whose papers this person may read: an owner or admin, while it is not switched off. */
-export const managedBy = (userId: string) =>
+/** Organizations whose papers this person may read: an owner or admin, while it is in none of these states. */
+export const managedBy = (userId: string, except: OrgStatus[] = ["SUSPENDED", "CLOSED"]) =>
   ({
-    status: { notIn: ["SUSPENDED", "CLOSED"] },
+    status: { notIn: except },
     memberships: { some: { userId, status: "ACTIVE", role: { in: ["OWNER", "ADMIN"] } } },
   }) satisfies Prisma.OrganizationWhereInput;
 

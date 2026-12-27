@@ -125,7 +125,8 @@ export async function issueCreditNote(
     /** Finds the invoice it corrects. */
     original: { orderId: string } | { paymentId: string };
     paymentId: string;
-    cause: { refundId: string } | { disputeId: string };
+    /** `isReversal`: staff took back a payment they had recorded by mistake. */
+    cause: { refundId: string } | { disputeId: string } | { isReversal: true };
     currency: string;
     /** Left out, it credits every line of the invoice. */
     lines?: InvoiceLineInput[];

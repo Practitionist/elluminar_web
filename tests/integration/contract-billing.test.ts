@@ -6,6 +6,7 @@ import {
   cancelLicense,
   confirmLicenseValue,
   recordLicensePayment,
+  reverseLicensePayment,
 } from "@/actions/license";
 import {
   cancelContractProforma,
@@ -14,6 +15,7 @@ import {
   sendContractProforma,
 } from "@/actions/proforma";
 import { importRoster } from "@/actions/roster";
+import { reviewTenant } from "@/actions/tenant";
 import AdminContractPage from "@/app/(admin)/admin/licenses/[licenseId]/page";
 import LicensePage from "@/app/(org)/org/[tenantSlug]/licenses/[licenseId]/page";
 import SettingsPage from "@/app/(org)/org/[tenantSlug]/settings/page";
@@ -334,15 +336,49 @@ describe("a contract that starts before it is paid", () => {
     }
   });
 
-  it("cancelling it by staff withdraws an unpaid proforma and is audited as theirs", async () => {
-    const { license, slug, now } = await started();
-    expect(
-      (await cancelLicense({ tenantSlug: slug, licenseId: license.id }))?.serverError,
-    ).toBeUndefined();
+  it("only staff can cancel it, and its debt stays until they give it up", async () => {
+    const { license, slug, now, owner, staff, proforma } = await started();
+    const cancel = () => cancelLicense({ tenantSlug: slug, licenseId: license.id });
+    actAs(owner);
+    expect((await cancel())?.serverError).toContain("only we can cancel it");
+    expect((await now()).status).toBe("ACTIVE");
+
+    actAs(staff);
+    expect((await cancel())?.serverError).toBeUndefined();
     expect((await now()).status).toBe("CANCELLED");
-    expect(await open(license.id)).toBeNull();
+    expect((await open(license.id))?.id).toBe(proforma.id);
+    expect(await remindAboutContractPayments(inDays(12))).toMatchObject({
+      contractPaymentsLate: 1,
+    });
+    // An old debt is mentioned weekly and not daily.
+    const told = () =>
+      db.notification.count({
+        where: { userId: staff.id, title: "Contract payments are late" },
+      });
+    await db.notification.deleteMany();
+    await remindAboutContractPayments(inDays(60));
+    await db.notification.updateMany({ data: { createdAt: inDays(60) } });
+    await remindAboutContractPayments(inDays(62));
+    expect(await told()).toBe(1);
+    await remindAboutContractPayments(inDays(67));
+    expect(await told()).toBe(2);
+
+    const givenUp = await cancelContractProforma({ proformaId: proforma.id });
+    expect(givenUp?.serverError).toBeUndefined();
+    expect(await remindAboutContractPayments(inDays(70))).toMatchObject({
+      contractPaymentsLate: 0,
+    });
     const entry = await db.auditLog.findFirstOrThrow({ where: { action: "license.cancelled" } });
     expect(entry.actorKind).toBe("ADMIN");
+  });
+
+  it("cancelling one that never started withdraws its proforma, by the college too", async () => {
+    const { license, slug, owner } = await contract();
+    await proformaFor(license.id);
+    actAs(owner);
+    const cancelled = await cancelLicense({ tenantSlug: slug, licenseId: license.id });
+    expect(cancelled?.serverError).toBeUndefined();
+    expect(await open(license.id)).toBeNull();
   });
 
   it("cancelling a paid one leaves its proforma as it was", async () => {
@@ -480,12 +516,199 @@ describe("billing details", () => {
     const staff = await createUser({ role: "admin" });
     const colleague = await createUser({ role: "admin" });
     actAs(staff);
+    vi.mocked(sendEmail).mockClear();
     await saveBankDetails(TEST_BANK);
     await saveBankDetails(TEST_BANK); // nothing changed
-    expect(await db.notification.count({ where: { userId: colleague.id } })).toBe(1);
-    expect(JSON.stringify(await db.auditLogChange.findMany())).not.toContain(
-      TEST_BANK.bankAccountNumber,
+    await saveBankDetails({ ...TEST_BANK, bankAccountNumber: "111111112222" });
+    const notices = await db.notification.findMany({
+      where: { userId: colleague.id },
+      orderBy: { createdAt: "asc" },
+    });
+    expect(notices.map((n) => n.body)).toEqual([
+      expect.stringContaining("was not set and is now ending in …0000"),
+      expect.stringContaining("was ending in …0000 and is now ending in …2222"),
+    ]);
+    const mails = vi.mocked(sendEmail).mock.calls.map(([m]) => m);
+    expect(mails.map((m) => m.to).sort()).toEqual(
+      [staff.email, staff.email, colleague.email, colleague.email].sort(),
     );
+    const log = await db.auditLogChange.findMany();
+    const everything = JSON.stringify([mails, notices.map((n) => n.body), log]);
+    expect(everything).not.toContain(TEST_BANK.bankAccountNumber);
+    expect(everything).not.toContain("111111112222");
+    const endings = log.filter((c) => c.field === "bankAccountEnding");
+    expect(endings.map((c) => [c.before, c.after]).sort()).toEqual([
+      [null, "…0000"],
+      ["…0000", "…2222"],
+    ]);
+  });
+});
+
+describe("after our bank account changed", () => {
+  const OTHER = { ...TEST_BANK, bankAccountNumber: "999999999999" };
+
+  it("nothing is issued or emailed for a day, and an older proforma never again", async () => {
+    const { license, staff } = await contract();
+    const first = await proformaFor(license.id);
+    actAs(staff);
+    vi.mocked(sendEmail).mockClear();
+    await saveBankDetails(OTHER);
+    const issue = () =>
+      issueContractProforma({ licenseId: license.id, dueAt: inDays(9), replacesId: first.id });
+    const toBuyer = () =>
+      vi.mocked(sendEmail).mock.calls.filter(([m]) => m.to === "accounts@buyer.test").length;
+    for (const refused of [await issue(), await sendContractProforma({ proformaId: first.id })]) {
+      expect(refused?.serverError).toMatch(/For safety no proforma .* until .* IST/);
+    }
+    // Changing it back starts the day again.
+    await saveBankDetails(TEST_BANK);
+    expect((await issue())?.serverError).toContain("For safety");
+
+    await saveBankDetails(OTHER);
+    await db.platformSettings.update({ where: { id: 1 }, data: { bankChangedAt: inDays(-1) } });
+    expect((await sendContractProforma({ proformaId: first.id }))?.serverError).toContain(
+      "another bank account",
+    );
+    expect(toBuyer()).toBe(0);
+    const second = await issue();
+    expect(second?.serverError).toBeUndefined();
+    await sendContractProforma({ proformaId: second!.data!.proformaId });
+    expect(toBuyer()).toBe(1);
+  });
+
+  it("a corrected address gets the email at once", async () => {
+    const { license, staff, slug } = await contract();
+    const { id: proformaId } = await proformaFor(license.id);
+    actAs(staff);
+    await sendContractProforma({ proformaId });
+    await saveBillingDetails({
+      tenantSlug: slug,
+      legalName: "Test Buyer Trust",
+      billingAddress: "2 Buyer Road, Test City 000000",
+      stateCode: "27",
+      gstin: "",
+      billingEmail: "right@buyer.test",
+    });
+    vi.mocked(sendEmail).mockClear();
+    expect((await sendContractProforma({ proformaId }))?.serverError).toBeUndefined();
+    expect(vi.mocked(sendEmail).mock.calls.map(([m]) => m.to)).toEqual(["right@buyer.test"]);
+    expect((await sendContractProforma({ proformaId }))?.serverError).toContain("Already sent");
+  });
+});
+
+describe("a college that is suspended", () => {
+  it("reads its proforma and can pay, and starts only when it is approved again", async () => {
+    const { tenant, owner, staff, license, now, pay } = await contract();
+    const { id } = await proformaFor(license.id);
+    actAs(staff);
+    await reviewTenant({ tenantId: tenant.id, decision: "SUSPENDED" });
+    expect(await findReadableProforma(id, { userId: owner.id, isStaff: false })).toMatchObject({
+      owedMinor: 100_000n,
+    });
+    expect((await pay(1_000, "UTR-1"))?.data?.activated).toBe(false);
+    expect((await now()).status).toBe("DRAFT");
+    expect(await db.invoice.count()).toBe(1);
+    await reviewTenant({ tenantId: tenant.id, decision: "APPROVED" });
+    expect((await now()).status).toBe("ACTIVE");
+  });
+});
+
+describe("a payment recorded by mistake", () => {
+  const WHY = "Typed on the wrong contract.";
+  /** Debits less credits of every account. */
+  const balances = async () => {
+    const entries = await db.ledgerEntry.findMany({ include: { account: true } });
+    const sums: Record<string, bigint> = {};
+    for (const { account, direction, amountMinor } of entries) {
+      const signed = direction === "DEBIT" ? amountMinor : -amountMinor;
+      sums[account.kind] = (sums[account.kind] ?? 0n) + signed;
+    }
+    return sums;
+  };
+
+  it("is reversed once, with a credit note, and its reference can be used again", async () => {
+    const { license, staff, now, pay } = await contract();
+    await proformaFor(license.id);
+    actAs(staff);
+    expect((await pay(900, "utr 77", { taxDeductedRupees: 100 }))?.data?.activated).toBe(true);
+    const payment = await db.payment.findFirstOrThrow();
+    expect(payment.providerPaymentRef).toBe("UTR77");
+    const undo = () => reverseLicensePayment({ paymentId: payment.id, reason: WHY });
+    const both = await Promise.all([undo(), undo()]);
+    expect(both.filter((r) => r?.data?.outcome === "WAITS_FOR_PAYMENT")).toHaveLength(1);
+    expect(both.find((r) => r?.serverError)?.serverError).toContain("already taken back");
+
+    expect(Object.values(await balances()).every((sum) => sum === 0n)).toBe(true);
+    const [invoice, note] = await db.invoice.findMany({ orderBy: { createdAt: "asc" } });
+    expect(note).toMatchObject({
+      kind: "CREDIT_NOTE",
+      isReversal: true,
+      correctsInvoiceId: invoice!.id,
+      totalMinor: 100_000n,
+    });
+    expect(await now()).toMatchObject({ status: "DRAFT", activatedAt: null });
+    expect(await financialYearTurnoverMinor(new Date())).toBe(0n);
+    const log = await db.auditLogChange.findMany({
+      where: { auditLog: { action: "license.payment.reversed" } },
+    });
+    expect(log.length).toBeGreaterThan(0);
+    expect(JSON.stringify(log)).not.toContain(WHY);
+    expect(await db.payment.findFirstOrThrow()).toMatchObject({
+      status: "REVERSED",
+      reversalReason: WHY,
+    });
+
+    expect((await pay(1_000, "UTR 77"))?.data?.activated).toBe(true);
+    expect(await balances()).toMatchObject({ GATEWAY_CLEARING: 100_000n });
+  });
+
+  it("does not throw out students who started: the money is owed instead", async () => {
+    const { license, tenant, staff, now, pay } = await contract();
+    await proformaFor(license.id);
+    actAs(staff);
+    await pay(1_000, "UTR-1");
+    const student = await createUser();
+    await db.licenseSeat.create({
+      data: {
+        organizationId: tenant.id,
+        licenseId: license.id,
+        userId: student.id,
+        status: "ACTIVATED",
+        activatedAt: new Date(),
+      },
+    });
+    const { id: paymentId } = await db.payment.findFirstOrThrow();
+    const undone = await reverseLicensePayment({ paymentId, reason: WHY });
+    expect(undone?.data?.outcome).toBe("OWED");
+    expect((await now()).status).toBe("ACTIVE");
+    expect(await remindAboutContractPayments(inDays(12))).toMatchObject({
+      contractPaymentsLate: 1,
+    });
+  });
+
+  it("is for staff, and the database wants to know who, when and why", async () => {
+    const { license, owner, staff, pay } = await contract();
+    await proformaFor(license.id);
+    actAs(staff);
+    await pay(10, "UTR-1");
+    const { id: paymentId } = await db.payment.findFirstOrThrow();
+    actAs(owner);
+    expect((await reverseLicensePayment({ paymentId, reason: WHY }))?.serverError).toBe(
+      "Admin access required.",
+    );
+    await expect(
+      db.payment.update({ where: { id: paymentId }, data: { status: "REVERSED" } }),
+    ).rejects.toThrow(/payments_reversal_complete/);
+  });
+
+  it("one that could have no invoice is not booked at all", async () => {
+    const { license, staff, pay } = await contract();
+    await proformaFor(license.id);
+    await db.platformSettings.update({ where: { id: 1 }, data: { sellerPhone: null } });
+    actAs(staff);
+    expect((await pay(1_000, "UTR-1"))?.serverError).toContain("company details");
+    expect(await db.payment.count()).toBe(0);
+    expect(await db.ledgerTransaction.count()).toBe(0);
   });
 });
 

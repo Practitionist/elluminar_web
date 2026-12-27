@@ -307,7 +307,7 @@ Each is held by a case in `tests/integration/state-gaps.test.ts`.
    `startQuizAttempt` and the quiz page now enforce it too.
 5. `recordLicensePayment` took a payment on a CANCELLED or EXPIRED licence. Its first statement
    is now a compare-and-swap that accepts only DRAFT or ACTIVE and holds the licence's row lock.
-   A contract that started before it was paid is the one exception, because its money is owed ([ADR 0025](../decisions/0025-billing-a-college.md)).
+   Since then, money for a contract that is over is recorded when staff confirm that it arrived, and changes nothing else ([ADR 0025](../decisions/0025-billing-a-college.md)).
 6. `bulkEnrollSeats` accepted any activated seat of the organisation. A seat must now be on an
    ACTIVE PROGRAM licence for the cohort's programme, the same set the cohort panel offers.
 7. `acceptAnswer` could accept a removed or flagged post and worked on LOCKED or REMOVED

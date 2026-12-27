@@ -1,6 +1,6 @@
 import type { LicenseKind, OrgType } from "@/generated/prisma/enums";
 import { tenantLabels } from "@/lib/enterprise/labels";
-import { formatIstDate } from "@/lib/ist";
+import { formatIstDate, formatIstDateTime } from "@/lib/ist";
 import { GST_STATES } from "@/lib/validation/gst";
 
 /** What a college's or company's documents say, for the proforma and the invoice alike. */
@@ -73,6 +73,25 @@ export function bankAccountFrom(settings: {
   return { bankAccountName, bankName, bankAccountNumber, bankIfsc };
 }
 
+const DAY_MS = 86_400_000;
+
+/**
+ * Until when no proforma goes out after our bank account was entered or changed, or null. A stolen staff account
+ * could otherwise send colleges a false account at once; in a day somebody reads the warning.
+ */
+export function bankHoldUntil(settings: { bankChangedAt: Date | null }, now: Date): Date | null {
+  if (!settings.bankChangedAt) return null;
+  const until = new Date(settings.bankChangedAt.getTime() + DAY_MS);
+  return until > now ? until : null;
+}
+
+export const bankHoldMessage = (until: Date) =>
+  `Our bank account was changed. For safety no proforma can be issued or emailed until ${formatIstDateTime(until)}.`;
+
+/** "ends in 1234", for people who must recognise an account and not copy it. */
+export const accountEnding = (accountNumber: string | null) =>
+  accountNumber ? `…${accountNumber.slice(-4)}` : null;
+
 /** Shown before a payment or a proforma that needs the state for its tax. */
 export const STATE_NEEDED_MESSAGE =
   "Add the state under Billing details first. We are registered for GST, and a tax invoice needs the buyer's state.";
@@ -83,6 +102,7 @@ export function proformaBlockers(input: {
   owedMinor: bigint;
   supplierKnown: boolean;
   bankKnown: boolean;
+  bankHeldUntil: Date | null;
   gstRegistered: boolean;
   buyer: { address: string | null; stateCode: string | null };
   legalName: string | null;
@@ -94,6 +114,7 @@ export function proformaBlockers(input: {
   if (!input.bankKnown) {
     blockers.push("Our bank details are not set yet. Enter them under Company details.");
   }
+  if (input.bankHeldUntil) blockers.push(bankHoldMessage(input.bankHeldUntil));
   if (!input.legalName || !input.buyer.address) {
     blockers.push("Add the legal name and address under Billing details first.");
   } else if (input.gstRegistered && !input.buyer.stateCode) {

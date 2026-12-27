@@ -5,6 +5,8 @@ import type { Prisma } from "@/generated/prisma/client";
 import { writeAudit } from "@/lib/audit";
 import {
   bankAccountFrom,
+  bankHoldMessage,
+  bankHoldUntil,
   buyerFrom,
   contractDescription,
   proformaBlockers,
@@ -13,7 +15,7 @@ import { effectiveGstRateBps, supplierFrom } from "@/lib/commerce/gst";
 import { nextInvoiceNumber } from "@/lib/commerce/ledger";
 import { db } from "@/lib/db";
 import { sendEmail } from "@/lib/email";
-import { owedMinor, startedEarly } from "@/lib/enterprise/contract-state";
+import { owedMinor, takesMoney } from "@/lib/enterprise/contract-state";
 import { settledMinor } from "@/lib/enterprise/credit-math";
 import { lockLicenses } from "@/lib/enterprise/fanout";
 import { formatIstDate, formatIstDateTime } from "@/lib/ist";
@@ -66,12 +68,13 @@ export async function issueProforma(
 ) {
   const contract = await lockContract(tx, input.licenseId);
   const { organization, openProforma } = contract;
-  if (organization.status !== "APPROVED") throw new ActionError("Approve the organisation first.");
-  const takesMoney =
-    contract.status === "DRAFT" ||
-    contract.status === "ACTIVE" ||
-    (contract.status === "EXPIRED" && startedEarly(contract));
-  if (!takesMoney) throw new ActionError("This contract is over, so nothing can be asked for it.");
+  // A suspended college still owes what it owes.
+  if (organization.status !== "APPROVED" && organization.status !== "SUSPENDED") {
+    throw new ActionError("Approve the organisation first.");
+  }
+  if (!takesMoney(contract)) {
+    throw new ActionError("Nothing can be asked for this contract: it is over, or a free trial.");
+  }
   if (input.dueAt <= now) throw new ActionError("Pick a due date that is not in the past.");
   if ((openProforma?.id ?? null) !== input.replacesId) {
     throw new ActionError("The proforma changed meanwhile. Reload and retry.");
@@ -86,6 +89,7 @@ export async function issueProforma(
     owedMinor: contract.owedMinor,
     supplierKnown: supplier !== null,
     bankKnown: bank !== null,
+    bankHeldUntil: bankHoldUntil(settings, now),
     gstRegistered: settings.gstRegistered,
     buyer,
     legalName: organization.legalName,
@@ -132,7 +136,10 @@ export async function issueProforma(
   });
 }
 
-/** Withdraws the open proforma of a contract that has not started. */
+/**
+ * Withdraws the open proforma of a contract that is not running: one that has not started, or one that is over and
+ * whose money staff no longer ask for.
+ */
 export async function cancelProforma(tx: Tx, proformaId: string, now = new Date()) {
   const found = await tx.proforma.findUnique({
     where: { id: proformaId },
@@ -140,10 +147,10 @@ export async function cancelProforma(tx: Tx, proformaId: string, now = new Date(
   });
   if (!found) throw new ActionError("Proforma not found.");
   const contract = await lockContract(tx, found.orgLicenseId);
-  // A started contract always has a due date, and that date is the proforma's.
-  if (contract.status !== "DRAFT") {
+  // A running contract always has a due date, and that date is the proforma's.
+  if (contract.status === "ACTIVE") {
     throw new ActionError(
-      "This contract has started, so its proforma can't be withdrawn. Issue a new version instead.",
+      "This contract is running, so its proforma can't be withdrawn. Issue a new version instead.",
     );
   }
   const { count } = await tx.proforma.updateMany({
@@ -152,6 +159,21 @@ export async function cancelProforma(tx: Tx, proformaId: string, now = new Date(
   });
   if (count !== 1) throw new ActionError("This proforma is already cancelled.");
   return contract;
+}
+
+/** Whether the address was corrected after an email went out. The new one has had nothing yet. */
+async function billingEmailChangedSince(organizationId: string, since: Date): Promise<boolean> {
+  const corrected = await db.auditLogChange.count({
+    where: {
+      field: "billingEmail",
+      auditLog: {
+        action: "tenant.billing_details.saved",
+        organizationId,
+        createdAt: { gt: since },
+      },
+    },
+  });
+  return corrected > 0;
 }
 
 export type ProformaMail = "document" | "reminder";
@@ -188,8 +210,23 @@ export async function mailProforma(
     throw new ActionError("Add the billing contact's email under Billing details first.");
   }
   if (kind === "reminder" && !proforma.sentAt) throw new ActionError("Send the proforma first.");
+  const settings = await db.platformSettings.findUniqueOrThrow({ where: { id: 1 } });
+  const heldUntil = bankHoldUntil(settings, now);
+  if (heldUntil) throw new ActionError(bankHoldMessage(heldUntil));
+  if (
+    proforma.bankAccountNumber !== settings.bankAccountNumber ||
+    proforma.bankIfsc !== settings.bankIfsc
+  ) {
+    throw new ActionError(
+      "This proforma shows another bank account than ours today. Issue a new version and send that.",
+    );
+  }
   const last = proforma[column];
-  if (last && now.getTime() - last.getTime() < SEND_AGAIN_AFTER_MS) {
+  if (
+    last &&
+    now.getTime() - last.getTime() < SEND_AGAIN_AFTER_MS &&
+    !(await billingEmailChangedSince(organization.id, last))
+  ) {
     throw new ActionError(
       `Already sent on ${formatIstDateTime(last)}. You can send it again a day later.`,
     );
@@ -286,7 +323,7 @@ export function proformaEmail(
       `This is our request for payment for your contract with us.${p.replacesNumber ? ` It replaces ${p.replacesNumber}, which is no longer valid.` : ""}`,
       facts.join("\n"),
       open.join("\n"),
-      "It is not a tax invoice, and no payment has been received for it. We issue the invoice when the payment arrives.",
+      "It is not a tax invoice, and no payment had been received when it was issued. We issue the invoice when the payment arrives.",
       p.sellerLegalName,
     ].join("\n\n"),
   };

@@ -1,5 +1,5 @@
 import type { PillTone } from "@/components/shared/pill";
-import type { LicenseStatus } from "@/generated/prisma/enums";
+import type { LicenseBasis, LicenseStatus } from "@/generated/prisma/enums";
 import { formatIstDate } from "@/lib/ist";
 
 /**
@@ -7,6 +7,8 @@ import { formatIstDate } from "@/lib/ist";
  * proforma. Nothing here is stored: `LicenseStatus` decides access, and money and dates say the rest.
  */
 export type ContractFacts = {
+  basis: LicenseBasis;
+  endsAt: Date;
   status: LicenseStatus;
   confirmedValueMinor: bigint | null;
   /** Why staff let it start before it was paid; null for every other contract. */
@@ -26,8 +28,21 @@ export function owedMinor(c: Pick<ContractFacts, "confirmedValueMinor" | "settle
 export const startedEarly = (c: Pick<ContractFacts, "activationOverrideReason">) =>
   c.activationOverrideReason !== null;
 
+/** A contract that may still be asked to pay: a running one, or one that started before it was paid. Never a trial. */
+export const takesMoney = (
+  c: Pick<ContractFacts, "basis" | "status" | "activationOverrideReason">,
+) => c.basis === "PAID" && (c.status === "DRAFT" || c.status === "ACTIVE" || startedEarly(c));
+
 export function contractState(c: ContractFacts, now: Date): { label: string; tone: PillTone } {
-  if (c.status === "CANCELLED") return { label: "cancelled", tone: "destructive" };
+  if (c.basis === "TRIAL") {
+    if (c.status === "ACTIVE") {
+      return { label: `free trial until ${formatIstDate(c.endsAt)}`, tone: "info" };
+    }
+    return {
+      label: c.status === "CANCELLED" ? "free trial, cancelled" : "free trial, ended",
+      tone: "neutral",
+    };
+  }
   const unpaid = owedMinor(c) > 0n;
   const late = c.dueAt !== null && c.dueAt < now;
   const due = c.dueAt && `${late ? "overdue since" : "payment due"} ${formatIstDate(c.dueAt)}`;
@@ -38,12 +53,13 @@ export function contractState(c: ContractFacts, now: Date): { label: string; ton
       ? { label: `waiting for payment, ${due}`, tone: "destructive" }
       : { label: "waiting for payment", tone: "distinction" };
   }
-  const word = c.status === "ACTIVE" ? "active" : "ended";
+  const word = { ACTIVE: "active", EXPIRED: "ended", CANCELLED: "cancelled" }[c.status];
   if (unpaid && startedEarly(c)) {
     return {
       label: `${word}, ${due ?? "not paid"}`,
       tone: late ? "destructive" : "distinction",
     };
   }
-  return { label: word, tone: c.status === "ACTIVE" ? "success" : "neutral" };
+  const tone = { ACTIVE: "success", EXPIRED: "neutral", CANCELLED: "destructive" } as const;
+  return { label: word, tone: tone[c.status] };
 }

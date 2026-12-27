@@ -69,6 +69,7 @@ export default async function LicenseDetailPage({
     },
     new Date(),
   );
+  const trial = license.basis === "TRIAL";
   const value = license.confirmedValueMinor ?? license.contractValueMinor;
   // No membership here means platform staff.
   const mayEditBilling = !membership || hasOrgRole(membership.role, ["OWNER"]);
@@ -140,12 +141,12 @@ export default async function LicenseDetailPage({
             )}
           </>
         )}
-        <StatCard
+        {!trial && <StatCard
           icon="earnings"
           label="Contract value"
           value={value ? formatMoney(value) : "—"}
           tone="primary"
-        />
+        />}
       </div>
 
       {license.kind === "CREDIT_POOL" && (
@@ -178,6 +179,13 @@ export default async function LicenseDetailPage({
         </div>
       )}
 
+      {trial ? (
+        <p className="text-sm text-muted-foreground">
+          This free trial costs nothing and turns into nothing by itself. To go on after it, ask us for a
+          contract.
+        </p>
+      ) : (
+        <>
       <div className="space-y-4 rounded-2xl border border-border bg-card p-5">
         <div>
           <div className="text-base font-extrabold">Proforma invoices</div>
@@ -229,6 +237,7 @@ export default async function LicenseDetailPage({
                     {formatMoney(p.amountMinor)}
                     {p.taxDeductedMinor > 0n &&
                       ` and ${formatMoney(p.taxDeductedMinor)} tax you deducted`}
+                    {p.status === "REVERSED" && " (recorded by mistake, taken back)"}
                   </span>
                 </span>
               </div>
@@ -236,6 +245,8 @@ export default async function LicenseDetailPage({
           )}
         </div>
       </div>
+        </>
+      )}
     </div>
   );
 }

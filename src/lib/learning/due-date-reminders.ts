@@ -168,7 +168,7 @@ export const daysText = (days: number) => `${days} ${days === 1 ? "day" : "days"
  * Sends each notice once. The body names the date, so a date that moved is a new notice and a job that
  * runs twice is not.
  */
-async function notifyOnce(notices: Prisma.NotificationCreateManyInput[]): Promise<number> {
+export async function notifyOnce(notices: Prisma.NotificationCreateManyInput[]): Promise<number> {
   if (notices.length === 0) return 0;
   const key = (n: { userId: string; title: string; body?: string | null; actionUrl?: string | null }) =>
     [n.userId, n.title, n.actionUrl, n.body].join("\n");

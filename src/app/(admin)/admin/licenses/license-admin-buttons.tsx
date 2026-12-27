@@ -38,7 +38,7 @@ export function LicenseAdminButtons({
   tenantSlug: string;
   licenseId: string;
   status: string;
-  /** An ended contract that started before it was paid still owes its money. */
+  /** Money can arrive for any contract, also one that is over. Never for a free trial. */
   takesPayment: boolean;
   isPool: boolean;
   /** The confirmed value, or the buyer's proposal while there is none. */
@@ -157,8 +157,8 @@ export function LicenseAdminButtons({
             <Input id="reference" name="reference" maxLength={120} required />
           </div>
           <label className="flex items-start gap-2 text-sm">
-            <input type="checkbox" name="excess" className="mt-1" />
-            More than what is left to pay really arrived
+            <input type="checkbox" name="excess" className="mt-1" />I checked: this money arrived,
+            although it is more than what is left to pay
           </label>
         </FormDialog>
       )}
@@ -208,16 +208,17 @@ export function LicenseAdminButtons({
       {running && (
         <FormDialog
           {...dialog("cancel")}
-          trigger="Cancel contract"
-          title="Cancel this contract"
-          submit="Cancel the contract"
+          trigger={takesPayment ? "Cancel contract" : "End the trial now"}
+          title={takesPayment ? "Cancel this contract" : "End this free trial now"}
+          submit={takesPayment ? "Cancel the contract" : "End the trial"}
           pending={cancel.isPending}
           onSubmit={() => cancel.execute({ tenantSlug, licenseId })}
         >
           <p className="text-muted-foreground text-sm">
-            This can&apos;t be undone. Students lose the courses this contract paid for. Unfinished
+            This can&apos;t be undone. Students lose the courses they had from it. Unfinished
             projects are withdrawn, and their students are told. Finished projects and certificates
-            stay. Money already received is not refunded by this.
+            stay. Money already received is not refunded by this. If students started before the
+            payment, what is left to pay is still owed.
           </p>
         </FormDialog>
       )}

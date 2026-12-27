@@ -275,22 +275,23 @@ describe("licences and seats", () => {
         startsAt: new Date(Date.now() - 86_400_000),
         endsAt: new Date(Date.now() + 30 * 86_400_000),
         status: "ACTIVE",
+        activatedAt: new Date(),
         ...data,
       },
     });
 
-  it("a cancelled or expired licence takes no payment", async () => {
+  it("a cancelled or expired licence takes money only when staff say that it arrived, and stays over", async () => {
     const { tenant, admin } = await enterprise();
     for (const status of ["CANCELLED", "EXPIRED"] as const) {
       const l = await licence(tenant.id, { status });
       actAs(admin);
-      const result = await recordLicensePayment({
-        licenseId: l.id,
-        amountRupees: 1000,
-        reference: `UTR-${status}`,
-      });
-      expect(result?.serverError).toContain("can't take a payment");
+      await db.organization.update({ where: { id: tenant.id }, data: { stateCode: "27" } });
+      const payment = { licenseId: l.id, amountRupees: 1000, reference: `UTR-${status}` };
+      expect((await recordLicensePayment(payment))?.serverError).toContain("nothing is owed on it");
       expect(await db.payment.count({ where: { orgLicenseId: l.id } })).toBe(0);
+      const arrived = await recordLicensePayment({ ...payment, acceptExcess: true });
+      expect(arrived?.data?.activated).toBe(false);
+      expect(await db.invoice.count({ where: { orgLicenseId: l.id } })).toBe(1);
       expect((await db.orgLicense.findUniqueOrThrow({ where: { id: l.id } })).status).toBe(status);
     }
   });
@@ -348,7 +349,7 @@ describe("licences and seats", () => {
     expect(refused?.serverError).toBe("No activated seats selected.");
     expect(await db.programEnrollment.count()).toBe(0);
 
-    const programmeLicence = await licence(tenant.id, { kind: "PROGRAM", programId: program.id });
+    const programmeLicence = await licence(tenant.id, { kind: "PROGRAM", programId: program.id, scopeAll: false });
     const programmeSeat = await db.licenseSeat.create({
       data: {
         organizationId: tenant.id,

@@ -77,6 +77,7 @@ const licence = (organizationId: string, data: Record<string, unknown> = {}) =>
       startsAt: new Date(Date.now() - DAY),
       endsAt: new Date(Date.now() + 30 * DAY),
       status: "ACTIVE",
+      activatedAt: new Date(),
       ...data,
     },
   });
@@ -375,6 +376,7 @@ describe("seats, membership and credit pools", () => {
     const { tenant } = await enterprise();
     const pool = await licence(tenant.id, {
       kind: "CREDIT_POOL",
+      scopeAll: false,
       seats: 0,
       contractValueMinor: 1n,
     });

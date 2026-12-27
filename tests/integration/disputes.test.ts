@@ -714,6 +714,7 @@ describe("a dispute of another kind of payment", () => {
         scopeAll: true,
         seats: 1,
         status: "ACTIVE",
+        activatedAt: new Date(),
         startsAt: new Date(),
         endsAt: inDays(30),
       },

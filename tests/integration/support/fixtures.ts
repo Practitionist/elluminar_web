@@ -120,7 +120,11 @@ export async function proformaFor(
       billingEmail: "accounts@buyer.test",
     },
   });
-  await db.platformSettings.update({ where: { id: 1 }, data: TEST_BANK });
+  // Long enough ago that proformas can go out.
+  await db.platformSettings.update({
+    where: { id: 1 },
+    data: { ...TEST_BANK, bankChangedAt: new Date(Date.now() - 2 * 86_400_000) },
+  });
   return db.$transaction((tx) =>
     issueProforma(tx, {
       licenseId,

@@ -7,6 +7,7 @@ import { Pill } from "@/components/shared";
 import { requirePlatformAdmin } from "@/lib/auth/session";
 import {
   bankAccountFrom,
+  bankHoldUntil,
   billingDetailsOf,
   buyerFrom,
   contractDescription,
@@ -15,7 +16,7 @@ import {
 import { supplierFrom } from "@/lib/commerce/gst";
 import { getPlatformSettings } from "@/lib/commerce/pricing";
 import { db } from "@/lib/db";
-import { contractState, owedMinor, startedEarly } from "@/lib/enterprise/contract-state";
+import { contractState, owedMinor, takesMoney } from "@/lib/enterprise/contract-state";
 import { settledMinor } from "@/lib/enterprise/credit-math";
 import { formatIstDate, formatIstDateTime } from "@/lib/ist";
 import { formatMoney } from "@/lib/money";
@@ -23,7 +24,9 @@ import { parseUuidParam } from "@/lib/route-params";
 
 import { TenantReviewButtons } from "../../tenants/tenant-review-buttons";
 import { LicenseAdminButtons } from "../license-admin-buttons";
+import { MoveStudentsForm } from "./move-students-form";
 import { ProformaButtons } from "./proforma-buttons";
+import { TakeBackPayment } from "./take-back-payment";
 
 export const metadata = { title: "Contract" };
 
@@ -44,7 +47,7 @@ export default async function AdminContractPage({
         organization: true,
         program: { select: { title: true } },
         payments: {
-          where: { status: "CAPTURED" },
+          where: { status: { in: ["CAPTURED", "REVERSED"] } },
           orderBy: { capturedAt: "desc" },
           include: { invoices: { select: { number: true } } },
         },
@@ -61,23 +64,41 @@ export default async function AdminContractPage({
   const now = new Date();
   const { organization } = contract;
   const open = contract.proformas.find((p) => !p.cancelledAt) ?? null;
-  const settled = settledMinor(contract.payments);
+  const settled = settledMinor(contract.payments.filter((p) => p.status === "CAPTURED"));
   const facts = { ...contract, settledMinor: settled, dueAt: open?.dueAt ?? null };
   const owed = owedMinor(facts);
   const state = contractState(facts, now);
-  const running = contract.status === "DRAFT" || contract.status === "ACTIVE";
-  const blockers =
-    running || (contract.status === "EXPIRED" && startedEarly(contract))
-      ? proformaBlockers({
-          valueConfirmed: contract.confirmedValueMinor !== null,
-          owedMinor: owed,
-          supplierKnown: supplierFrom(settings) !== null,
-          bankKnown: bankAccountFrom(settings) !== null,
-          gstRegistered: settings.gstRegistered,
-          buyer: buyerFrom(organization),
-          legalName: organization.legalName,
-        })
-      : ["This contract is over, so nothing can be asked for it."];
+  const trial = contract.basis === "TRIAL";
+  const blockers = takesMoney(contract)
+    ? proformaBlockers({
+        valueConfirmed: contract.confirmedValueMinor !== null,
+        owedMinor: owed,
+        supplierKnown: supplierFrom(settings) !== null,
+        bankKnown: bankAccountFrom(settings) !== null,
+        bankHeldUntil: bankHoldUntil(settings, now),
+        gstRegistered: settings.gstRegistered,
+        buyer: buyerFrom(organization),
+        legalName: organization.legalName,
+      })
+    : ["This contract is over, so nothing can be asked for it."];
+
+  const next = trial
+    ? await db.orgLicense.findMany({
+        where: {
+          organizationId: contract.organizationId,
+          basis: "PAID",
+          status: "ACTIVE",
+          kind: contract.kind,
+          programId: contract.programId,
+          endsAt: { gt: contract.endsAt },
+        },
+        include: {
+          program: { select: { title: true } },
+          organization: { select: { type: true } },
+        },
+      })
+    : [];
+  const followers = next.map((l) => ({ id: l.id, label: contractDescription(l) }));
 
   return (
     <div className="space-y-6">
@@ -99,11 +120,13 @@ export default async function AdminContractPage({
           {contract.contractRef ? ` · ${contract.contractRef}` : ""}
         </p>
         <p className="mt-2 text-sm">
-          {contract.confirmedValueMinor !== null
-            ? `Worth ${formatMoney(contract.confirmedValueMinor)}, settled ${formatMoney(settled)}, left to pay ${formatMoney(owed)}.`
-            : contract.contractValueMinor
-              ? `They proposed ${formatMoney(contract.contractValueMinor)}. Confirm the value first.`
-              : "Confirm what it is worth first."}
+          {trial
+            ? "Free. Nothing is billed for it, and we pay the mentors of its projects."
+            : contract.confirmedValueMinor !== null
+              ? `Worth ${formatMoney(contract.confirmedValueMinor)}, settled ${formatMoney(settled)}, left to pay ${formatMoney(owed)}.`
+              : contract.contractValueMinor
+                ? `They proposed ${formatMoney(contract.contractValueMinor)}. Confirm the value first.`
+                : "Confirm what it is worth first."}
         </p>
         {[contract.activationOverrideReason, contract.notes].map((text, i) =>
           text ? (
@@ -118,7 +141,7 @@ export default async function AdminContractPage({
         tenantSlug={organization.slug}
         licenseId={contract.id}
         status={contract.status}
-        takesPayment={running || startedEarly(contract)}
+        takesPayment={!trial}
         isPool={contract.kind === "CREDIT_POOL"}
         valueRupees={rupees(contract.confirmedValueMinor ?? contract.contractValueMinor)}
         owedRupees={rupees(owed)}
@@ -126,71 +149,100 @@ export default async function AdminContractPage({
         dueOn={open && open.dueAt > now ? formatIstDate(open.dueAt) : null}
       />
 
-      <section className={CARD}>
-        <div>
-          <h2 className="text-base font-extrabold">Proforma invoices</h2>
-          <p className="text-muted-foreground mt-1 text-sm">
-            The request for payment they need before they can pay. The invoice follows by itself
-            when you record the payment.
-          </p>
-        </div>
-        <ProformaList proformas={contract.proformas} />
-        {open?.sentAt && (
-          <p className="text-muted-foreground text-sm">
-            {open.number} was emailed on {formatIstDateTime(open.sentAt)}
-            {open.remindedAt ? `, with a reminder on ${formatIstDateTime(open.remindedAt)}` : ""}.
-          </p>
-        )}
-        <ProformaButtons
-          licenseId={contract.id}
-          blockers={blockers}
-          open={
-            open && {
-              id: open.id,
-              number: open.number,
-              sent: open.sentAt !== null,
-              canWithdraw: contract.status === "DRAFT",
-              paid: owed === 0n,
-            }
-          }
-        />
-      </section>
+      {trial && contract.status === "ACTIVE" && (
+        <section className={CARD}>
+          <div>
+            <h2 className="text-base font-extrabold">When they buy</h2>
+            <p className="text-muted-foreground mt-1 text-sm">
+              A sale is a new contract. Once it is active, give everyone here a seat on it before
+              the trial ends: they keep their courses, groups and unfinished projects.
+            </p>
+          </div>
+          <MoveStudentsForm trialId={contract.id} contracts={followers} />
+        </section>
+      )}
 
-      <section className={CARD}>
-        <h2 className="text-base font-extrabold">Payments</h2>
-        {contract.payments.length === 0 ? (
-          <p className="text-muted-foreground text-sm">None recorded yet.</p>
-        ) : (
-          <ul className="space-y-2 text-sm">
-            {contract.payments.map((p) => (
-              <li key={p.id} className="flex flex-wrap justify-between gap-2">
-                <span className="text-muted-foreground">
-                  {p.capturedAt && formatIstDate(p.capturedAt)} · {p.providerPaymentRef} ·{" "}
-                  {p.invoices.map((i) => i.number).join(", ") || "no invoice"}
-                </span>
-                <span className="font-bold">
-                  {formatMoney(p.amountMinor)}
-                  {p.taxDeductedMinor > 0n &&
-                    ` received, ${formatMoney(p.taxDeductedMinor)} tax deducted`}
-                </span>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
+      {!trial && (
+        <>
+          <section className={CARD}>
+            <div>
+              <h2 className="text-base font-extrabold">Proforma invoices</h2>
+              <p className="text-muted-foreground mt-1 text-sm">
+                The request for payment they need before they can pay. The invoice follows by itself
+                when you record the payment.
+              </p>
+            </div>
+            <ProformaList proformas={contract.proformas} />
+            {open?.sentAt && (
+              <p className="text-muted-foreground text-sm">
+                {open.number} was emailed on {formatIstDateTime(open.sentAt)}
+                {open.remindedAt
+                  ? `, with a reminder on ${formatIstDateTime(open.remindedAt)}`
+                  : ""}
+                .
+              </p>
+            )}
+            <ProformaButtons
+              licenseId={contract.id}
+              blockers={blockers}
+              open={
+                open && {
+                  id: open.id,
+                  number: open.number,
+                  sent: open.sentAt !== null,
+                  canWithdraw: contract.status !== "ACTIVE",
+                  paid: owed === 0n,
+                }
+              }
+            />
+          </section>
 
-      <section className={CARD}>
-        <h2 className="text-base font-extrabold">Billing details</h2>
-        <PurchaseOrderForm
-          tenantSlug={organization.slug}
-          licenseId={contract.id}
-          purchaseOrderRef={contract.purchaseOrderRef}
-        />
-        <BillingDetailsForm
-          tenantSlug={organization.slug}
-          details={billingDetailsOf(organization)}
-        />
-      </section>
+          <section className={CARD}>
+            <h2 className="text-base font-extrabold">Payments</h2>
+            {contract.payments.length === 0 ? (
+              <p className="text-muted-foreground text-sm">None recorded yet.</p>
+            ) : (
+              <ul className="space-y-2 text-sm">
+                {contract.payments.map((p) => (
+                  <li key={p.id} className="flex flex-wrap justify-between gap-2">
+                    <span className="text-muted-foreground">
+                      {p.capturedAt && formatIstDate(p.capturedAt)} · {p.providerPaymentRef} ·{" "}
+                      {p.invoices.map((i) => i.number).join(", ") || "no invoice"}
+                    </span>
+                    <span className="flex items-center gap-2 font-bold">
+                      {formatMoney(p.amountMinor)}
+                      {p.taxDeductedMinor > 0n &&
+                        ` received, ${formatMoney(p.taxDeductedMinor)} tax deducted`}
+                      {p.status === "REVERSED" ? (
+                        <Pill tone="neutral">taken back: {p.reversalReason}</Pill>
+                      ) : (
+                        <TakeBackPayment
+                          paymentId={p.id}
+                          amount={formatMoney(p.amountMinor + p.taxDeductedMinor)}
+                          organization={organization.displayName}
+                        />
+                      )}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+
+          <section className={CARD}>
+            <h2 className="text-base font-extrabold">Billing details</h2>
+            <PurchaseOrderForm
+              tenantSlug={organization.slug}
+              licenseId={contract.id}
+              purchaseOrderRef={contract.purchaseOrderRef}
+            />
+            <BillingDetailsForm
+              tenantSlug={organization.slug}
+              details={billingDetailsOf(organization)}
+            />
+          </section>
+        </>
+      )}
 
       <section className={CARD}>
         <div>
@@ -198,8 +250,9 @@ export default async function AdminContractPage({
             Suspend {organization.displayName} ({organization.status.toLowerCase()})
           </h2>
           <p className="text-muted-foreground mt-1 text-sm">
-            Suspending closes their portal and stops new students and payments on all their
-            contracts. Students who have started keep going; to end that, cancel the contract.
+            Suspending closes their portal and stops new students on all their contracts. They can
+            still open their proformas, and you can still record what they pay. Students who have
+            started keep going; to end that, cancel the contract.
           </p>
         </div>
         <TenantReviewButtons tenantId={organization.id} />

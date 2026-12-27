@@ -8,19 +8,21 @@ import { notifyStaffDaily } from "@/lib/observability/staff-notice";
 
 /** Staff first hear of a payment this many days before it is due. */
 export const DUE_SOON_DAYS = 7;
-/** "Due soon" repeats weekly, "late" daily. A little under, as the schedule drifts. */
-const SOON_AGAIN_AFTER_MS = 7 * 86_400_000 - 4 * 3_600_000;
+/** "Late" repeats daily for this long after a due date, then weekly, so that an old debt does not become noise. */
+export const DAILY_FOR_DAYS = 30;
+/** "Due soon" repeats weekly. A little under, as the schedule drifts. */
+const WEEKLY_MS = 7 * 86_400_000 - 4 * 3_600_000;
 
 /**
  * The daily look at contracts that are not paid in full: one notice to staff for all of them. The college hears
- * nothing from here, and nothing stops by itself: staff remind it, or cancel the contract.
+ * nothing from here, and nothing stops by itself: staff remind it, or cancel the contract. A contract that is over stays here while its proforma
+ * is open: students had started before it was paid.
  */
 export async function remindAboutContractPayments(now = new Date()) {
   const open = await db.proforma.findMany({
     where: {
       cancelledAt: null,
       dueAt: { lt: istDayStart(istDay(now) + DUE_SOON_DAYS + 1) },
-      orgLicense: { status: { not: "CANCELLED" } },
     },
     orderBy: { dueAt: "asc" },
     select: {
@@ -55,10 +57,11 @@ export async function remindAboutContractPayments(now = new Date()) {
         actionUrl: "/admin/licenses",
       },
       now,
-      SOON_AGAIN_AFTER_MS,
+      WEEKLY_MS,
     );
     return counts;
   }
+  const recent = late.some((p) => now.getTime() - p.dueAt.getTime() < DAILY_FOR_DAYS * 86_400_000);
   const started = late.filter((p) => startedEarly(p.orgLicense)).length;
   await notifyStaffDaily(
     {
@@ -68,11 +71,12 @@ export async function remindAboutContractPayments(now = new Date()) {
         `Late: ${late.length}. The oldest was due on ${formatIstDate(late[0]!.dueAt)}.`,
         ...(started > 0 ? [`Started before payment: ${started}.`] : []),
         ...(soon > 0 ? [soonText] : []),
-        "Nothing stops by itself: send a reminder from the contract, or cancel it.",
+        "Nothing stops by itself: send a reminder from the contract, cancel it, or withdraw the proforma of one that is over.",
       ].join(" "),
       actionUrl: "/admin/licenses",
     },
     now,
+    ...(recent ? [] : [WEEKLY_MS]),
   );
   return counts;
 }

@@ -55,6 +55,7 @@ async function seatedLearner() {
       startsAt: new Date(Date.now() - DAY),
       endsAt: new Date(Date.now() + 30 * DAY),
       status: "ACTIVE",
+      activatedAt: new Date(),
     },
   });
   const learner = await createUser();
@@ -448,6 +449,7 @@ describe("a renewed licence", () => {
         startsAt: new Date(Date.now() - DAY),
         endsAt: new Date(Date.now() + 365 * DAY),
         status: "ACTIVE",
+        activatedAt: new Date(),
       },
     });
 

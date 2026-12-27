@@ -66,7 +66,8 @@ data. At launch, repeat these steps for a separate production project.
    empty until the company is registered for GST; setting them switches tax on
    ([Invoices and GST](../start-here/04-commerce-and-ledger.md#invoices-and-gst)). A later seed without
    them does not switch it off. The bank account for proformas is not seeded: staff enter it at `/admin/company`
-   before the first college contract.
+   at least a day
+   before the first college contract, because no proforma goes out for 24 hours after a change.
 
    ```bash
    SEED_SCOPE=reference \

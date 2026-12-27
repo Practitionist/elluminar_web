@@ -6,14 +6,17 @@ vi.mock("@/lib/safe-action", () => ({ ActionError: class ActionError extends Err
 
 import { ProformaDocument } from "@/app/proformas/[proformaId]/proforma-document";
 import {
+  accountEnding,
   bankAccountFrom,
+  bankHoldUntil,
   buyerFrom,
   contractDescription,
   proformaBlockers,
 } from "@/lib/commerce/billing-details";
 import type { ProformaDocumentData } from "@/lib/commerce/proforma-access";
 import { proformaEmail } from "@/lib/commerce/proformas";
-import { contractState, owedMinor } from "@/lib/enterprise/contract-state";
+import { trialLimitBlocker } from "@/lib/enterprise/trials";
+import { contractState, owedMinor, takesMoney } from "@/lib/enterprise/contract-state";
 import {
   bankDetailsSchema,
   billingDetailsSchema,
@@ -29,6 +32,8 @@ const noonOf = (day: number) => new Date(endOf(day).getTime() - 12 * 3_600_000);
 
 describe("where a contract stands", () => {
   const contract = {
+    basis: "PAID" as const,
+    endsAt: endOf(31),
     status: "DRAFT" as const,
     confirmedValueMinor: 100_000n as bigint | null,
     activationOverrideReason: null as string | null,
@@ -57,11 +62,23 @@ describe("where a contract stands", () => {
     expect(label({ ...early, status: "EXPIRED" }, 21)).toBe("ended, overdue since 20 Jan 2027");
   });
 
-  it("a paid contract is active or ended, and a cancelled one is only that", () => {
+  it("a free trial says so and never asks for money", () => {
+    const trial = { ...contract, basis: "TRIAL" as const, confirmedValueMinor: null, dueAt: null };
+    expect(label({ ...trial, status: "ACTIVE" })).toBe("free trial until 31 Jan 2027");
+    expect(label({ ...trial, status: "EXPIRED" })).toBe("free trial, ended");
+    expect(takesMoney({ ...trial, status: "ACTIVE" })).toBe(false);
+  });
+
+  it("a paid contract is active or ended; a cancelled one still shows what is owed", () => {
     const paid = { ...contract, settledMinor: 100_000n };
     expect(label({ ...paid, status: "ACTIVE" }, 21)).toBe("active");
     expect(label({ ...paid, status: "EXPIRED" }, 21)).toBe("ended");
-    expect(label({ ...early, status: "CANCELLED" }, 21)).toBe("cancelled");
+    expect(label({ ...early, status: "CANCELLED" }, 21)).toBe(
+      "cancelled, overdue since 20 Jan 2027",
+    );
+    expect(label({ ...contract, status: "CANCELLED", dueAt: null }, 21)).toBe("cancelled");
+    expect(takesMoney({ ...early, status: "CANCELLED" })).toBe(true);
+    expect(takesMoney({ ...contract, status: "CANCELLED" })).toBe(false);
   });
 
   it("nothing is owed without an agreed value, nor after paying too much", () => {
@@ -128,6 +145,7 @@ describe("what stops a proforma", () => {
     owedMinor: 1n,
     supplierKnown: true,
     bankKnown: true,
+    bankHeldUntil: null as Date | null,
     gstRegistered: false,
     buyer: { address: "1 Road", stateCode: null as string | null },
     legalName: "Riverside Trust" as string | null,
@@ -154,6 +172,17 @@ describe("what stops a proforma", () => {
     expect(proformaBlockers({ ...ready, owedMinor: 0n })).toEqual([
       "This contract is paid in full.",
     ]);
+  });
+
+  it("a bank account changed less than a day ago", () => {
+    const bankChangedAt = noonOf(5);
+    const heldUntil = bankHoldUntil({ bankChangedAt }, new Date(noonOf(6).getTime() - 1));
+    expect(heldUntil).toEqual(noonOf(6));
+    expect(bankHoldUntil({ bankChangedAt }, noonOf(6))).toBeNull();
+    expect(proformaBlockers({ ...ready, bankHeldUntil: heldUntil }).join()).toMatch(
+      /until 6 Jan 2027/,
+    );
+    expect(accountEnding("000011112222")).toBe("…2222");
   });
 
   it("half a bank account is none", () => {
@@ -218,6 +247,35 @@ describe("what the forms accept", () => {
   });
 });
 
+describe("a bank reference", () => {
+  it("is the same however it is typed", () => {
+    const typed = (reference: string) =>
+      recordLicensePaymentSchema.parse({
+        licenseId: "0190a000-0000-7000-8000-000000000001",
+        amountRupees: 1,
+        reference,
+      }).reference;
+    expect([typed(" utr 12  34 "), typed("UTR1234")]).toEqual(["UTR1234", "UTR1234"]);
+  });
+});
+
+describe("the limits of a free trial", () => {
+  const blocker = (seats: number, days: number) =>
+    trialLimitBlocker(
+      { seats, endsAt: new Date(endOf(5).getTime() + days * 86_400_000) },
+      { trialMaxStudents: 30, trialMaxDays: 60 },
+      noonOf(5),
+    );
+
+  it("are inclusive, and a trial lasts at least until tomorrow", () => {
+    expect(blocker(30, 60)).toBeNull();
+    expect(blocker(31, 60)).toContain("at most 30 students");
+    expect(blocker(30, 61)).toContain("at most 60 days");
+    expect(blocker(1, 1)).toBeNull();
+    expect(blocker(1, 0)).toContain("after today");
+  });
+});
+
 const PROFORMA = {
   id: "p1",
   number: "PRO-2627-000002",
@@ -243,6 +301,7 @@ const PROFORMA = {
   taxRateBps: 0,
   taxMinor: 0n,
   totalMinor: 5_000_000n,
+  owedMinor: 5_000_000n,
   cancelledAt: null,
   replaces: null,
   replacedBy: null,
@@ -256,7 +315,7 @@ describe("the proforma on paper", () => {
     const text = await page();
     for (const shown of [
       "Proforma invoice",
-      "Not a tax invoice. No payment has been received.",
+      "Not a tax invoice. No payment had been received when this was issued.",
       "PRO-2627-000002",
       "Riverside Trust",
       "2 College Road",
@@ -279,6 +338,17 @@ describe("the proforma on paper", () => {
       "replaced by PRO-2627-000003 on 9 Jan 2027. Do not pay this one.",
     );
     expect(await page({ cancelledAt })).toContain("Withdrawn on 9 Jan 2027. Do not pay it.");
+  });
+
+  it("stays true after money arrives: what is left, then paid and no account to pay into", async () => {
+    expect(await page()).not.toMatch(/left to pay|paid in full/i);
+    const part = await page({ owedMinor: 2_000_000n });
+    expect(part).toContain("Left to pay today: ₹20,000");
+    expect(part).toContain("000000000000");
+    const paid = await page({ owedMinor: 0n });
+    expect(paid).toContain("Paid in full");
+    expect(paid).not.toContain("000000000000");
+    expect(paid).not.toContain("Pay by bank transfer");
   });
 
   it("names the GST inside the amount once we are registered", async () => {
@@ -309,7 +379,9 @@ describe("the emails to the billing contact", () => {
   });
 
   it("the first says that it is not a tax invoice; a new version names the old one", () => {
-    expect(mail("document").text).toContain("not a tax invoice, and no payment has been received");
+    expect(mail("document").text).toContain(
+      "not a tax invoice, and no payment had been received when it was issued",
+    );
     expect(
       proformaEmail(
         { ...PROFORMA, replacesNumber: "PRO-2627-000001" },

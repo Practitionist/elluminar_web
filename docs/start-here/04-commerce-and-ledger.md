@@ -26,6 +26,8 @@ Every number in the worked example below is invented for illustration.
 | Invoices and credit notes; their numbers; who may read them | `src/lib/commerce/invoices.ts`, `src/lib/commerce/gst.ts`, `src/lib/commerce/invoice-number.ts`, `src/lib/commerce/invoice-access.ts` |
 | Proformas: issuing, withdrawing, emailing; who may read them | `src/actions/proforma.ts`, `src/lib/commerce/proformas.ts`, `src/lib/commerce/proforma-access.ts` |
 | Billing details, purchase orders and our bank account | `src/actions/billing.ts`, `src/lib/commerce/billing-details.ts` |
+| Taking back a contract payment recorded by mistake | `src/lib/commerce/contract-reversal.ts` |
+| Free trials | `src/actions/trial.ts`, `src/lib/enterprise/trials.ts` |
 | Where a contract stands, and the notice of late payments | `src/lib/enterprise/contract-state.ts`, `src/lib/enterprise/contract-payments.ts` |
 | Yearly sales against the GST registration limit | `src/lib/commerce/turnover.ts` |
 | Course access: who holds it, from what, until when | `src/lib/learning/access-grants.ts` |
@@ -164,6 +166,7 @@ Each row is a recipe in `src/lib/commerce/ledger-recipes.ts`. Keys come from `le
 | Credit-pool redemption (`redeemFromCreditPool`) | SALE | `pool-redemption:<consumptionId>` | Dr PLATFORM_REVENUE seller earnings; Cr seller EARNINGS_PAYABLE seller earnings |
 | Review completed, whatever its decision (`postMentorFee`) | MENTOR_FEE | `mentor-fee:<projectReviewId>` | Dr PLATFORM_REVENUE fee; Cr mentor EARNINGS_PAYABLE fee |
 | Payout recorded (`recordPayout`) | PAYOUT | `payout:<payoutId>` | Dr EARNINGS_PAYABLE amount; Cr GATEWAY_CLEARING amount |
+| Licence payment taken back (`reverseLicensePayment`) | ADJUSTMENT | `license-payment-reversed:<paymentId>` | The payment's posted entries with every direction flipped |
 
 `MENTOR_FEE_REVERSAL` and `PAYOUT_REVERSAL` exist in the `LedgerTransactionKind` enum; no code posts them yet.
 
@@ -252,11 +255,11 @@ ends, so numbers have no gaps. A number over 16 characters is refused.
 **Nothing is guessed.** The sale completes, no invoice is issued and Sentry is told when a supplier detail
 is missing, when a registered supplier does not know the buyer's state, or when the order was priced before
 the switch changed (its lines and the supplier would disagree about tax). Nothing issues these later, so
-set the supplier's details before the first sale. A contract payment is the exception: once we are registered it is
-refused until the college's state is entered. Checkout and subscribe accept a state or a GSTIN, but no
+set the supplier's details before the first sale. A contract payment is the exception: it is
+refused until its invoice can be issued. Checkout and subscribe accept a state or a GSTIN, but no
 screen asks for them yet, so GST cannot be switched on in practice until one does (issue #24).
 
-**Credit notes.** A refund of an invoiced item, or a lost dispute, issues one that copies the parties, states
+**Credit notes.** A refund of an invoiced item, a lost dispute or a contract payment taken back issues one that copies the parties, states
 and tax of the invoice it corrects and points at it (`correctsInvoiceId`). Razorpay can accept a refund and
 report later that it failed. The sale is then posted again and the credit note is marked void (`voidedAt`): it
 keeps its number and row, the document says that it is void, and a later refund issues a new one. A sale that was never invoiced gets none.
@@ -613,8 +616,8 @@ A licence activates in one of two ways. Staff confirm what the contract is worth
 deducted from them, reach that value; a part payment does not. Or staff let it start early with a reason
 (`activateLicense`), which needs an open proforma whose due date is ahead. The reason is
 kept on the licence; the audit log is permanent, so it says only where the words are. Both need an approved organisation. A manual licence payment
-requires a reference, so a double submit is rejected by the unique index. It is refused on a CANCELLED
-or EXPIRED licence, unless that started before it was paid, and above what is left to pay unless staff confirm it.
+requires a reference, so a double submit is rejected by the unique index. A licence that is over and
+owes nothing, and an amount above what is left to pay, need staff to confirm that the money arrived. A free trial (`basis` TRIAL) takes none.
 When a payment is near its date or late, staff are told by the daily job; nothing stops by itself. Seats enrol into a programme cohort only when they sit on an active PROGRAM licence
 for that programme, and within the cohort's capacity, counted under its row lock (`bulkEnrollSeats`). The
 programme's items cannot change from the moment staff confirm the licence's value.

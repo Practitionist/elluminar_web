@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 
+import { isPlatformAdmin } from "@/lib/auth/roles";
 import { writeAudit } from "@/lib/audit";
 import { LISTED_WHERE } from "@/lib/catalog-visibility";
 import { amountInputToMinor } from "@/lib/commerce/amounts";
@@ -10,13 +11,16 @@ import {
   contractDescription,
   STATE_NEEDED_MESSAGE,
 } from "@/lib/commerce/billing-details";
+import { reverseContractPayment } from "@/lib/commerce/contract-reversal";
+import type { InvoiceBlock } from "@/lib/commerce/gst";
 import { chargeLine, issueInvoice } from "@/lib/commerce/invoices";
 import { db } from "@/lib/db";
 import { postLedgerTransaction } from "@/lib/commerce/ledger";
 import { ledgerKeys, platformChargeRecipe } from "@/lib/commerce/ledger-recipes";
-import { getPlatformSettings } from "@/lib/commerce/pricing";
+import { getGstRateBps } from "@/lib/commerce/pricing";
 import { lockContract } from "@/lib/commerce/proformas";
 import { activateLicenseIfPaid } from "@/lib/enterprise/license-funding";
+import { startedEarly, takesMoney } from "@/lib/enterprise/contract-state";
 import { endLicensedAccess } from "@/lib/enterprise/licensed-access";
 import { activateSeatsOnLicense } from "@/lib/enterprise/roster";
 import { formatIstDate } from "@/lib/ist";
@@ -29,6 +33,7 @@ import {
   createLicenseSchema,
   licenseIdInput,
   recordLicensePaymentSchema,
+  reversePaymentSchema,
   setCreditAllowanceSchema,
 } from "@/lib/validation/enterprise";
 
@@ -36,6 +41,19 @@ const orgAdminClient = orgActionClient(["OWNER", "ADMIN"], { requireApproved: tr
 
 /** Only an approved organization's licence can become active, whoever activates it. */
 const APPROVED_ORG = { organization: { status: "APPROVED" as const } };
+
+/** Money that arrives is recorded also for a college that is switched off. Only `APPROVED_ORG` starts anything. */
+const PAYING_ORG = {
+  basis: "PAID" as const,
+  organization: { status: { in: ["APPROVED" as const, "SUSPENDED" as const, "CLOSED" as const] } },
+};
+
+/** Why a payment has no invoice, for staff who can put it right and record it again. */
+const NO_INVOICE: Record<InvoiceBlock, string> = {
+  "supplier-unknown": "Our company details for invoices are not set yet, so this payment would have no invoice.",
+  "place-of-supply-unknown": STATE_NEEDED_MESSAGE,
+  "tax-setting-changed": "Our GST setting changed just now. Record the payment again.",
+};
 
 /** People who accepted before the licence was active get their seats now. Best effort: `/learn` retries. */
 async function activateWaitingSeats(licenseId: string) {
@@ -140,7 +158,8 @@ export const createLicense = orgAdminClient
 
 /**
  * Ends a contract at once, by the organization or by platform staff: nobody new can start, and what it paid for
- * ends (`endLicensedAccess`). A proforma that is not paid in full is withdrawn with it.
+ * ends (`endLicensedAccess`). An unpaid proforma is withdrawn with it, unless students had
+ * started before the payment: that debt stays, and only platform staff can cancel such a contract.
  */
 export const cancelLicense = orgAdminClient
   .inputSchema(licenseIdInput)
@@ -157,8 +176,15 @@ export const cancelLicense = orgAdminClient
       if (cancelled.count !== 1) {
         throw new ActionError("License not found, or already cancelled or expired.");
       }
-      const { owedMinor } = await lockContract(tx, parsedInput.licenseId);
-      if (owedMinor > 0n) {
+      const contract = await lockContract(tx, parsedInput.licenseId);
+      const debt = startedEarly(contract) && contract.owedMinor > 0n;
+      if (debt && !isPlatformAdmin(ctx.session.user.role)) {
+        throw new ActionError(
+          "People started on this contract before it was paid, so only we can cancel it. Please contact us.",
+        );
+      }
+      // What was used before it was paid is still owed, so its proforma stays open and staff keep hearing of it.
+      if (!debt && contract.owedMinor > 0n) {
         await tx.proforma.updateMany({
           where: { orgLicenseId: parsedInput.licenseId, cancelledAt: null },
           data: { cancelledAt: new Date() },
@@ -201,36 +227,24 @@ export const recordLicensePayment = adminActionClient
     // (provider, providerPaymentRef), so a double submit is rejected instead of
     // booking the contract revenue twice.
     const ref = parsedInput.reference;
-    const { gstRateBps, gstRegistered } = await getPlatformSettings();
+    const gstRateBps = await getGstRateBps();
 
     const activated = await db.$transaction(async (tx) => {
       // First statement on purpose: it takes the licence's row lock, so a
-      // cancellation racing this payment waits for it, and a licence already
-      // cancelled or expired takes no money, unless it started before it was
-      // paid: that money is owed for what was given.
+      // cancellation racing this payment waits for it.
       const open = await tx.orgLicense.updateMany({
-        where: {
-          id: license.id,
-          OR: [
-            { status: { in: ["DRAFT", "ACTIVE"] } },
-            { activationOverrideReason: { not: null } },
-          ],
-          ...APPROVED_ORG,
-        },
+        where: { id: license.id, ...PAYING_ORG },
         data: { updatedAt: new Date() },
       });
       if (open.count !== 1) {
         throw new ActionError(
-          license.organization.status === "APPROVED"
-            ? "This license is cancelled or expired; it can't take a payment."
+          license.basis === "TRIAL"
+            ? "A free trial takes no payment. Make a contract for what they buy."
             : "Approve the organisation first; its license can't take a payment.",
         );
       }
       // Read again under the lock: the value, the billing details or another payment may have changed.
       const contract = await lockContract(tx, license.id);
-      const buyer = buyerFrom(contract.organization);
-      // Recorded without it, the payment would never get an invoice.
-      if (gstRegistered && !buyer.stateCode) throw new ActionError(STATE_NEEDED_MESSAGE);
       const payment = await tx.payment
         .create({
           data: {
@@ -251,6 +265,12 @@ export const recordLicensePayment = adminActionClient
           throw err;
         });
       // After the row, so that a transfer recorded twice is called that. Throwing takes the row back.
+      const over = !takesMoney(contract);
+      if (over && !parsedInput.acceptExcess) {
+        throw new ActionError(
+          "This contract is over and nothing is owed on it, so it takes no payment by itself. If the money really arrived, tick the box and record it again.",
+        );
+      }
       if (
         contract.confirmedValueMinor !== null &&
         settledNow > contract.owedMinor &&
@@ -270,14 +290,16 @@ export const recordLicensePayment = adminActionClient
         createdById: ctx.session.user.id,
         memo: `Organisation contract: ${license.organization.displayName} (${license.kind})`,
       });
-      await issueInvoice(tx, {
+      const invoice = await issueInvoice(tx, {
         target: { orgLicenseId: license.id },
         paymentId: payment.id,
         currency: license.currency,
-        buyer,
+        buyer: buyerFrom(contract.organization),
         purchaseOrderRef: contract.purchaseOrderRef,
         lines: [chargeLine(contractDescription(contract), settledNow, gstRateBps)],
       });
+      // Nothing issues it later, so a payment without its invoice is not booked at all.
+      if ("blocked" in invoice) throw new ActionError(NO_INVOICE[invoice.blocked]);
       const becameActive = await activateLicenseIfPaid(tx, license.id);
       await writeAudit(tx, {
         actorUserId: ctx.session.user.id,
@@ -301,6 +323,39 @@ export const recordLicensePayment = adminActionClient
 
     revalidatePath("/admin/licenses", "layout");
     return { ok: true, activated };
+  });
+
+/**
+ * Platform admin: take back a payment recorded by mistake (a wrong amount or contract, or money that never came).
+ * The row stays, marked and with the reason; the books and the invoice are reversed, and the contract stands as if it
+ * had not been paid. Its bank reference can be used again.
+ */
+export const reverseLicensePayment = adminActionClient
+  .inputSchema(reversePaymentSchema)
+  .action(async ({ parsedInput, ctx }) => {
+    const { outcome } = await db.$transaction(async (tx) => {
+      const reversed = await reverseContractPayment(tx, {
+        ...parsedInput,
+        staffUserId: ctx.session.user.id,
+      });
+      await writeAudit(tx, {
+        actorUserId: ctx.session.user.id,
+        actorKind: "ADMIN",
+        organizationId: reversed.organizationId,
+        action: "license.payment.reversed",
+        entityType: "OrgLicense",
+        entityId: reversed.licenseId,
+        changes: [
+          { field: "paymentId", after: parsedInput.paymentId },
+          { field: "amountMinor", before: reversed.amountMinor.toString() },
+          { field: "contract", after: reversed.outcome },
+          { field: "reason", after: "IN_REVERSAL_REASON" },
+        ],
+      });
+      return reversed;
+    }, LICENSE_TX_OPTIONS);
+    revalidatePath("/admin/licenses", "layout");
+    return { outcome };
   });
 
 /**
