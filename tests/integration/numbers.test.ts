@@ -282,6 +282,8 @@ describe("from sign-up to the first purchase", () => {
     expect(byPeriod).toHaveLength(52);
     const accounts = Object.fromEntries(byPeriod.filter((w) => w.accounts > 0).map((w) => [w.firstDay, w.accounts]));
     expect(accounts).toEqual({
+      // The last day of March: before the 12 months of the other view, and within these 52 weeks.
+      "2026-03-30": 1,
       "2027-01-04": 1,
       "2027-01-11": 1,
       "2027-01-18": 1,
