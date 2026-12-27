@@ -18,6 +18,7 @@ import {
   createUser,
   type TestUser,
 } from "./support/fixtures";
+import { someoneWaits } from "./support/overlap";
 import { actAs } from "./support/session";
 
 /** Who teaches a course and who wrote a project: who may be named, by whom, and what the public sees. */
@@ -355,6 +356,32 @@ describe("the notice to a named person", () => {
 });
 
 describe("agreeing", () => {
+  it("a no that arrives while a yes is still being written counts", async () => {
+    const { owner } = await createTenant();
+    await agree(owner);
+    await agree(owner, false);
+    const given = await db.consentRecord.findFirstOrThrow({ where: { decision: "GRANTED" } });
+    const no = await db.$transaction(async (tx) => {
+      // The other tab: it holds the person's row, and has not committed its yes.
+      await tx.$queryRaw`SELECT "id" FROM "users" WHERE "id" = ${owner.id}::uuid FOR NO KEY UPDATE`;
+      await tx.consentRecord.create({
+        data: {
+          userId: owner.id,
+          purpose: given.purpose,
+          noticeVersionId: given.noticeVersionId,
+          decision: "GRANTED",
+          // The clock of another server can be a little ahead.
+          recordedAt: new Date(Date.now() + 2000),
+        },
+      });
+      const answer = agree(owner, false);
+      await someoneWaits();
+      return { answer };
+    });
+    expect((await no.answer)?.serverError).toBeUndefined();
+    expect((await loadOwnNaming(owner.id))?.shown).toBe(false);
+  });
+
   it("is for people who teach in a studio or are named", async () => {
     const outsider = await createUser();
     expect((await agree(outsider))?.serverError).toContain("Only an instructor or author");
