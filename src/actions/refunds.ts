@@ -73,7 +73,7 @@ export const requestRefund = authActionClient
       where: { id: parsedInput.orderItemId },
       include: {
         order: true,
-        projectRuns: true,
+        projectRun: true,
         refunds: true,
       },
     });
@@ -118,7 +118,7 @@ export const requestRefund = authActionClient
         let reason: RefundReason = "WITHIN_WINDOW";
         let note = parsedInput.note;
         let amountMinor = item.totalMinor;
-        const run = item.projectRuns[0];
+        const run = item.projectRun;
         // Under the run's lock, so a mentor assigned, a review given or a kickoff reported at the same
         // moment sees this request or is seen by it.
         if (item.itemType === "PROJECT" && run) await lockRun(tx, run.id);
@@ -183,8 +183,8 @@ export const requestRefund = authActionClient
     });
 
     revalidatePath("/learn/orders");
-    if (item.projectRuns[0]) {
-      revalidatePath(`/learn/projects/${item.projectRuns[0].id}`);
+    if (item.projectRun) {
+      revalidatePath(`/learn/projects/${item.projectRun.id}`);
     }
     return { ok: true };
   });
@@ -211,10 +211,10 @@ export const decideRefund = adminActionClient
           where: { id: parsedInput.refundId },
           select: {
             createdAt: true,
-            orderItem: { select: { projectRuns: { select: { id: true } } } },
+            orderItem: { select: { projectRun: { select: { id: true } } } },
           },
         });
-        const run = asked?.orderItem?.projectRuns[0];
+        const run = asked?.orderItem?.projectRun;
         if (run) await lockRun(tx, run.id);
         const { count } = await tx.refund.updateMany({
           // A payment held by fulfilment bought nothing, so rejecting it would keep money for nothing.

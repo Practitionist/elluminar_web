@@ -255,6 +255,7 @@ describe("a project that needs a live defense", () => {
         licenseId: license.id,
         userId: learner.id,
         status: "ACTIVATED",
+        activatedAt: new Date(),
       },
     });
     const enrolled = await bulkEnrollSeats({

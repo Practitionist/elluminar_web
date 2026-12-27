@@ -252,8 +252,8 @@ organisation's course, and a credit-pool licence spent on another organisation's
 This is a backstop, not the decision. The key stops a cross-tenant reference; it does not say who
 may act. The ownership predicate in every statement stays mandatory. The earlier rejection of
 adding `organizationId` to every child table (ADR 0004) was written for a frozen schema and no
-longer applies. `tests/integration/schema.test.ts` holds one case: a course section cannot point at
-another organisation's course.
+longer applies. `tests/integration/schema.test.ts` and `schema-rules.test.ts` hold the cases, for example that a
+course section cannot point at another organisation's course.
 
 We still reject per-request row-level security with a tenant setting: it means wrapping every
 Prisma query in a transaction, which conflicts with the existing transactions and the

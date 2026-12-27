@@ -25,6 +25,7 @@ import {
   createTenant,
   createUser,
   enrol,
+  TEST_FEES,
 } from "./support/fixtures";
 import { actAs } from "./support/session";
 
@@ -85,6 +86,23 @@ describe("review verdicts", () => {
     return { ...ctx, verdict };
   }
 
+  /** A second mentor on the run, as the reviewer of a marking. */
+  async function anotherMentor(projectRunId: string) {
+    const { id: userId } = await createUser();
+    const profile = await db.mentorProfile.create({
+      data: { userId, headline: "Mentor", status: "ACTIVE" },
+    });
+    const assignment = await db.mentorAssignment.create({
+      data: {
+        projectRunId,
+        mentorProfileId: profile.id,
+        role: "SECONDARY",
+        ...TEST_FEES,
+      },
+    });
+    return { reviewerId: userId, mentorAssignmentId: assignment.id };
+  }
+
   it("match their kind and status", async () => {
     const { projectRun, verdict } = await run();
     await expect(verdict("APPROVED")).rejects.toThrow(/decision_matches_kind_and_status/);
@@ -100,7 +118,7 @@ describe("review verdicts", () => {
   });
 
   it("are final; an appeal supersedes once and a second mark is someone else's", async () => {
-    const { rubric, verdict } = await run();
+    const { rubric, projectRun, verdict } = await run();
     const criterion = await db.rubricCriterion.findFirstOrThrow({ where: { rubricId: rubric.id } });
     const original = await verdict("FAIL");
     await expect(
@@ -121,10 +139,8 @@ describe("review verdicts", () => {
     await expect(verdict("PASS", { secondMarkOfId: appeal.id })).rejects.toThrow(
       /different reviewer/,
     );
-    const other = await createUser();
-    await expect(
-      verdict("PASS", { secondMarkOfId: appeal.id, reviewerId: other.id }),
-    ).resolves.toBeTruthy();
+    const other = await anotherMentor(projectRun.id);
+    await expect(verdict("PASS", { secondMarkOfId: appeal.id, ...other })).resolves.toBeTruthy();
   });
 });
 
@@ -473,6 +489,7 @@ describe("invoices", () => {
         providerPaymentRef: "UTR-1",
         amountMinor: 118_000n,
         status: "CAPTURED",
+        capturedAt: new Date(),
       },
     });
     const paid = await db.$transaction((tx) =>

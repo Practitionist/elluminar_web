@@ -173,6 +173,7 @@ describe("step reviews", () => {
         userId: learner.id,
         source: "ADMIN_GRANT",
         status: runStatus,
+        ...(runStatus === "PASSED" ? { completedAt: new Date(), finalScoreBps: 8000 } : {}),
         projectVersionId: version.id,
         mentorKickoffAt: new Date(Date.now() - 86_400_000),
       },
@@ -330,6 +331,7 @@ describe("licences and seats", () => {
         licenseId: catalogue.id,
         userId: learner.id,
         status: "ACTIVATED",
+        activatedAt: new Date(),
       },
     });
 
@@ -349,6 +351,7 @@ describe("licences and seats", () => {
         licenseId: programmeLicence.id,
         userId: learner.id,
         status: "ACTIVATED",
+        activatedAt: new Date(),
       },
     });
     const enrolled = await bulkEnrollSeats({

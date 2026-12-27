@@ -231,7 +231,10 @@ describe("a running trial", () => {
   it("ends as every licence does: unfinished projects are withdrawn, finished ones stay", async () => {
     const { trialId, run } = await onTrial();
     const passed = await db.projectRun.findFirstOrThrow({ where: { licenseId: null } });
-    await db.projectRun.update({ where: { id: passed.id }, data: { status: "PASSED" } });
+    await db.projectRun.update({
+      where: { id: passed.id },
+      data: { status: "PASSED", completedAt: new Date(), finalScoreBps: 8000 },
+    });
     await runDailyMaintenance(inDays(21));
     expect((await db.license.findUniqueOrThrow({ where: { id: trialId } })).status).toBe(
       "EXPIRED",

@@ -432,6 +432,7 @@ describe("programme items are frozen once licensed", () => {
         amountMinor: 100n,
         currency: "INR",
         status: "CAPTURED",
+        capturedAt: new Date(),
       },
     });
     actAs(owner);
@@ -653,7 +654,7 @@ describe("employer exports", () => {
     });
     const learner = await createUser();
     const seat = await db.licenseSeat.create({
-      data: { organizationId: tenant.id, licenseId: l.id, userId: learner.id, status: "ACTIVATED" },
+      data: { organizationId: tenant.id, licenseId: l.id, userId: learner.id, status: "ACTIVATED", activatedAt: new Date() },
     });
     const cohort = await db.programGroup.create({
       data: { organizationId: tenant.id, programId: program.id, name: "Cohort 1" },

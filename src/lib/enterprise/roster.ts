@@ -68,7 +68,7 @@ export type SeatClaimOutcome = "invited" | "already-seated";
  *
  * Reuses a REVOKED seat row when this identity held one before —
  * `@@unique([licenseId, userId])` and the partial unique on
- * (licenseId, lower(inviteEmail)) make a blind create crash on re-invites. A
+ * (licenseId, inviteEmail) make a blind create crash on re-invites. A
  * reused row keeps its `userId` for the same reason, so a reader must check
  * `status`, never `userId`, to know whether a seat has been taken up.
  *

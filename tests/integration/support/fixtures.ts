@@ -288,7 +288,7 @@ export async function withoutGuards(write: (tx: Prisma.TransactionClient) => Pro
  * A published project with one step that a mentor reviews, two included reviews and a marking guide of
  * two criteria (60% and 40%), a run of it, and a
  * mentor assigned at the test fees. Unless it is still waiting for its kickoff, the run was kicked off
- * ten days ago and was due yesterday.
+ * ten days ago and was due yesterday. A finished one has a date and a result.
  */
 export async function createProjectRun(opts: {
   organizationId: string;
@@ -362,6 +362,9 @@ export async function createProjectRun(opts: {
             mentorKickoffAt: daysFromNow(-10),
             dueAt: daysFromNow(-1),
           }),
+      ...(status === "PASSED" || status === "FAILED"
+        ? { completedAt: new Date(), finalScoreBps: status === "PASSED" ? 8000 : 4000 }
+        : {}),
       ...opts.run,
     },
   });

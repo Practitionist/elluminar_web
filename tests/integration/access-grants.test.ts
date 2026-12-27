@@ -112,7 +112,7 @@ describe("lazy course access over an existing enrollment", () => {
     const old = await enrol(learner, course.id, { progressBps: 4000, grant: lapsedGrant });
     const l = await licence(tenant.id);
     await db.licenseSeat.create({
-      data: { organizationId: tenant.id, licenseId: l.id, userId: learner.id, status: "ACTIVATED" },
+      data: { organizationId: tenant.id, licenseId: l.id, userId: learner.id, status: "ACTIVATED", activatedAt: new Date() },
     });
 
     const result = await resolveCourseAccess(learner.id, course.id);
@@ -262,6 +262,7 @@ describe("seats, membership and credit pools", () => {
         providerPaymentRef: "UTR-POOL",
         amountMinor: 49_999n,
         status: "CAPTURED",
+        capturedAt: new Date(),
       },
     });
     await expect(redeem()).rejects.toThrow("Insufficient pool balance"); // one paisa short
@@ -418,7 +419,10 @@ describe("project refunds and final verdicts", () => {
     actAs(ctx.learner);
     expect((await requestRefund({ orderItemId: ctx.item.id }))?.serverError).toBeUndefined();
     // The verdict raced the request (it read no refund yet).
-    await db.projectRun.update({ where: { id: ctx.projectRun.id }, data: { status: "PASSED" } });
+    await db.projectRun.update({
+      where: { id: ctx.projectRun.id },
+      data: { status: "PASSED", completedAt: new Date(), finalScoreBps: 8000 },
+    });
     const refund = await db.refund.findFirstOrThrow({ where: { orderItemId: ctx.item.id } });
 
     actAs(ctx.admin);
@@ -432,7 +436,10 @@ describe("project refunds and final verdicts", () => {
 
   it("finalising a refund never overwrites a passed run", async () => {
     const ctx = await boughtProject();
-    await db.projectRun.update({ where: { id: ctx.projectRun.id }, data: { status: "PASSED" } });
+    await db.projectRun.update({
+      where: { id: ctx.projectRun.id },
+      data: { status: "PASSED", completedAt: new Date(), finalScoreBps: 8000 },
+    });
     const payment = await db.payment.findFirstOrThrow({ where: { orderId: ctx.item.orderId } });
     const refund = await db.refund.create({
       data: {

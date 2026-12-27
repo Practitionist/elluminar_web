@@ -99,6 +99,7 @@ enum ProviderMode {
 model User {
   id               String       @id @default(uuid(7)) @db.Uuid
   name             String
+  /// Always lower case (SQL CHECK).
   email            String       @unique
   emailVerified    Boolean      @default(false) @map("email_verified")
   image            String?
@@ -404,11 +405,12 @@ enum MemberStatus {
   REMOVED
 }
 
-/// The token is never stored; tokenHash is SHA-256 of it. One PENDING invitation per (organization, lower(email)) — SQL.
+/// The token is never stored; tokenHash is SHA-256 of it. One PENDING invitation per organization and email.
 model Invitation {
   id                 String           @id @default(uuid(7)) @db.Uuid
   organizationId     String           @map("organization_id") @db.Uuid
   organization       Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  /// Always lower case (SQL CHECK).
   email              String
   role               MemberRole       @default(MEMBER)
   tokenHash          String           @unique @map("token_hash")
@@ -429,6 +431,7 @@ model Invitation {
 
   outboxEmails OutboxEmail[]
 
+  @@unique([organizationId, email], map: "invitations_pending_per_org_email_key", where: raw("status = 'PENDING'"))
   @@index([organizationId, status])
   @@index([email])
   @@index([movedToUserId])
@@ -480,7 +483,7 @@ model Course {
   category              Category?            @relation(fields: [categoryId], references: [id], onDelete: SetNull)
   tags                  String[]             @default([])
   thumbnailAssetId      String?              @map("thumbnail_asset_id") @db.Uuid
-  thumbnailAsset        MediaAsset?          @relation("CourseThumbnail", fields: [thumbnailAssetId], references: [id], onDelete: SetNull)
+  thumbnailAsset        MediaAsset?          @relation("CourseThumbnail", fields: [organizationId, thumbnailAssetId], references: [organizationId, id], onDelete: Restrict)
   status                PublishStatus        @default(DRAFT)
   visibility            CatalogVisibility    @default(MARKETPLACE)
   selfPacedEnabled      Boolean              @default(true) @map("self_paced_enabled")
@@ -621,7 +624,7 @@ model LessonResource {
   lessonId       String       @map("lesson_id") @db.Uuid
   lesson         Lesson       @relation(fields: [organizationId, lessonId], references: [organizationId, id], onDelete: Cascade)
   mediaAssetId   String       @map("media_asset_id") @db.Uuid
-  mediaAsset     MediaAsset   @relation(fields: [mediaAssetId], references: [id], onDelete: Restrict)
+  mediaAsset     MediaAsset   @relation(fields: [organizationId, mediaAssetId], references: [organizationId, id], onDelete: Restrict)
   title          String?
   createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
 
@@ -658,6 +661,7 @@ model Cohort {
   @@unique([courseId, slug])
   @@unique([courseId, id])
   @@index([courseId, status])
+  @@index([organizationId, startsAt])
   @@map("cohorts")
 }
 
@@ -812,9 +816,9 @@ model LiveSession {
   startedAt             DateTime?          @map("started_at") @db.Timestamptz(3)
   endedAt               DateTime?          @map("ended_at") @db.Timestamptz(3)
   recordingVideoAssetId String?            @map("recording_video_asset_id") @db.Uuid
-  recordingVideoAsset   VideoAsset?        @relation("LiveSessionRecording", fields: [recordingVideoAssetId], references: [id], onDelete: SetNull)
+  recordingVideoAsset   VideoAsset?        @relation("LiveSessionRecording", fields: [organizationId, recordingVideoAssetId], references: [organizationId, id], onDelete: Restrict)
   recordingLessonId     String?            @map("recording_lesson_id") @db.Uuid
-  recordingLesson       Lesson?            @relation("RecordingLesson", fields: [recordingLessonId], references: [id], onDelete: SetNull)
+  recordingLesson       Lesson?            @relation("RecordingLesson", fields: [organizationId, recordingLessonId], references: [organizationId, id], onDelete: Restrict)
   createdAt             DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt             DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
 
@@ -824,7 +828,6 @@ model LiveSession {
   @@unique([projectRunId, id])
   @@index([cohortId, scheduledStartAt])
   @@index([organizationId, status, scheduledStartAt])
-  @@index([projectRunId])
   @@index([courseId])
   @@index([programGroupId])
   @@index([hostId])
@@ -956,6 +959,7 @@ model QuizAttempt {
 
   @@unique([quizId, userId, attemptNo])
   @@index([userId])
+  @@index([dueAt], where: raw("submitted_at IS NULL"))
   @@index([enrollmentId])
   @@map("quiz_attempts")
 }
@@ -1103,7 +1107,7 @@ model Project {
   category               Category?            @relation(fields: [categoryId], references: [id], onDelete: SetNull)
   tags                   String[]             @default([])
   thumbnailAssetId       String?              @map("thumbnail_asset_id") @db.Uuid
-  thumbnailAsset         MediaAsset?          @relation("ProjectThumbnail", fields: [thumbnailAssetId], references: [id], onDelete: SetNull)
+  thumbnailAsset         MediaAsset?          @relation("ProjectThumbnail", fields: [organizationId, thumbnailAssetId], references: [organizationId, id], onDelete: Restrict)
   durationWeeksMin       Int                  @map("duration_weeks_min")
   durationWeeksMax       Int                  @map("duration_weeks_max")
   /// Mentor time budget in minutes.
@@ -1215,7 +1219,7 @@ model ProjectRun {
   userId                 String              @map("user_id") @db.Uuid
   user                   User                @relation(fields: [userId], references: [id], onDelete: Restrict)
   source                 ProjectRunSource
-  orderItemId            String?             @map("order_item_id") @db.Uuid
+  orderItemId            String?             @unique @map("order_item_id") @db.Uuid
   orderItem              OrderItem?          @relation(fields: [orderItemId], references: [id], onDelete: Restrict)
   subscriptionCreditId   String?             @map("subscription_credit_id") @db.Uuid
   subscriptionCredit     SubscriptionCredit? @relation(fields: [subscriptionCreditId], references: [id], onDelete: Restrict)
@@ -1259,7 +1263,6 @@ model ProjectRun {
   ledgerTransactions LedgerTransaction[]
   poolRedemptions    PoolRedemption[]
 
-  @@unique([orderItemId], map: "project_runs_one_per_order_item_key", where: raw("order_item_id IS NOT NULL"))
   @@unique([programEnrollmentId, projectId], map: "project_runs_one_per_program_project_key", where: raw("program_enrollment_id IS NOT NULL AND status <> 'WITHDRAWN'"))
   @@unique([sellerOrganizationId, id])
   @@unique([projectVersionId, id])
@@ -1267,6 +1270,7 @@ model ProjectRun {
   @@index([projectId, status])
   @@index([userId, status])
   @@index([status, dueAt])
+  @@index([finalMarkingDueAt], where: raw("final_marking_due_at IS NOT NULL"))
   @@index([licenseId])
   @@index([subscriptionCreditId])
   @@index([programEnrollmentId])
@@ -1300,7 +1304,7 @@ enum ProjectRunSource {
 }
 
 /// Mentor assignment history; reassignments keep the old row with unassignedAt set.
-/// At most one active PRIMARY per run.
+/// At most one active PRIMARY per run, and never its student — trigger.
 model MentorAssignment {
   id                 String               @id @default(uuid(7)) @db.Uuid
   projectRunId       String               @map("project_run_id") @db.Uuid
@@ -1327,7 +1331,6 @@ model MentorAssignment {
 
   @@unique([projectRunId, id])
   @@unique([projectRunId], map: "mentor_assignments_one_active_primary_key", where: raw("role = 'PRIMARY' AND unassigned_at IS NULL"))
-  @@index([projectRunId])
   @@index([mentorProfileId, unassignedAt])
   @@map("mentor_assignments")
 }
@@ -1428,7 +1431,8 @@ model RubricLevel {
 /// human one names the mentor assignment it was done under, which carries the fee it earned.
 /// The verdict of a MENTOR_FINAL or DEFENSE is one original review; an appeal is a new review that supersedes it
 /// (each review superseded at most once), so the current verdict is the one nothing supersedes. A second mark is an
-/// independent opinion on a review and is never the verdict itself.
+/// independent opinion on a review and is never the verdict itself. The reviewer is the mentor of the assignment, and
+/// after an accepted appeal someone else than before — trigger.
 model ProjectReview {
   id                 String              @id @default(uuid(7)) @db.Uuid
   projectRunId       String              @map("project_run_id") @db.Uuid
@@ -1470,7 +1474,6 @@ model ProjectReview {
   @@unique([projectRunId, kind, id])
   @@unique([projectRunId, kind, supersedesReviewId], map: "project_reviews_superseded_once_key")
   @@unique([projectRunId, kind, secondMarkOfId], map: "project_reviews_second_marked_once_key")
-  @@index([projectRunId, kind])
   @@index([status, dueAt])
   @@index([reviewerId])
   @@index([stepSubmissionId])
@@ -1871,7 +1874,7 @@ model OrderItem {
   updatedAt            DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   enrollmentGrants   EnrollmentGrant[]
-  projectRuns        ProjectRun[]
+  projectRun         ProjectRun?
   refunds            Refund[]
   ledgerTransactions LedgerTransaction[]
   invoiceLines       InvoiceLine[]
@@ -1940,6 +1943,7 @@ model Payment {
   @@index([subscriptionId])
   @@index([licenseId])
   @@index([status, createdAt])
+  @@index([capturedAt])
   @@index([reversedById])
   @@map("payments")
 }
@@ -1991,7 +1995,7 @@ model Refund {
   createdAt         DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt         DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  creditNotes        Invoice[]
+  creditNote         Invoice?
   ledgerTransactions LedgerTransaction[]
 
   @@unique([orderItemId], map: "refunds_open_per_order_item_key", where: raw("order_item_id IS NOT NULL AND (status = 'REQUESTED' OR status = 'APPROVED' OR status = 'PROCESSING' OR status = 'PROCESSED')"))
@@ -2090,7 +2094,7 @@ model PaymentDispute {
   createdAt           DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt           DateTime              @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  creditNotes        Invoice[]
+  creditNote         Invoice?
   ledgerTransactions LedgerTransaction[]
 
   @@unique([provider, providerDisputeRef])
@@ -2266,11 +2270,11 @@ model Invoice {
   license                License?        @relation(fields: [licenseId], references: [id], onDelete: Restrict)
   paymentId              String?         @map("payment_id") @db.Uuid
   payment                Payment?        @relation(fields: [paymentId], references: [id], onDelete: Restrict)
-  refundId               String?         @map("refund_id") @db.Uuid
+  refundId               String?         @unique @map("refund_id") @db.Uuid
   refund                 Refund?         @relation(fields: [refundId], references: [id], onDelete: Restrict)
   /// The lost dispute a credit note answers. A credit note answers one of a refund, a dispute or a
   /// reversal — SQL CHECK.
-  disputeId              String?         @map("dispute_id") @db.Uuid
+  disputeId              String?         @unique @map("dispute_id") @db.Uuid
   dispute                PaymentDispute? @relation(fields: [disputeId], references: [id], onDelete: Restrict)
   /// A credit note for a payment that staff had recorded by mistake.
   isReversal             Boolean         @default(false) @map("is_reversal")
@@ -2310,8 +2314,6 @@ model Invoice {
 
   @@unique([paymentId], map: "invoices_one_per_payment_key", where: raw("payment_id IS NOT NULL AND (kind = 'INVOICE' OR kind = 'TAX_INVOICE')"))
   @@unique([orderId], map: "invoices_one_per_order_key", where: raw("order_id IS NOT NULL AND (kind = 'INVOICE' OR kind = 'TAX_INVOICE')"))
-  @@unique([refundId], map: "invoices_credit_per_refund_key", where: raw("kind = 'CREDIT_NOTE'"))
-  @@unique([disputeId], map: "invoices_credit_per_dispute_key", where: raw("dispute_id IS NOT NULL"))
   @@unique([paymentId], map: "invoices_credit_per_reversal_key", where: raw("is_reversal"))
   @@index([paymentId])
   @@index([orderId])
@@ -2717,6 +2719,7 @@ model License {
   @@unique([organizationId, id])
   @@unique([organizationId], map: "licenses_one_running_trial_key", where: raw("basis = 'TRIAL' AND status = 'ACTIVE'"))
   @@index([organizationId, status])
+  @@index([status, endsAt])
   @@index([organizationId, programId])
   @@map("licenses")
 }
@@ -2807,8 +2810,10 @@ model LicenseSeat {
   programEnrollments ProgramEnrollment[]
 
   @@unique([licenseId, userId])
+  @@unique([licenseId, inviteEmail], map: "license_seats_invited_email_key", where: raw("user_id IS NULL AND invite_email IS NOT NULL"))
   @@index([licenseId, status])
   @@index([userId])
+  @@index([inviteEmail])
   @@map("license_seats")
 }
 
@@ -2842,7 +2847,7 @@ model ProgramEnrollment {
 
   @@unique([programGroupId, userId])
   @@unique([userId, id])
-  @@index([userId])
+  @@index([organizationId])
   @@index([licenseSeatId])
   @@map("program_enrollments")
 }
@@ -2867,7 +2872,7 @@ model ReportExport {
   organization   Organization  @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   kind           ReportKind
   programGroupId String?       @map("program_group_id") @db.Uuid
-  programGroup   ProgramGroup? @relation(fields: [programGroupId], references: [id], onDelete: Restrict)
+  programGroup   ProgramGroup? @relation(fields: [organizationId, programGroupId], references: [organizationId, id], onDelete: Restrict)
   status         ReportStatus  @default(QUEUED)
   rowCount       Int?          @map("row_count")
   inlineCsv      String?       @map("inline_csv") @db.Text
@@ -3032,8 +3037,9 @@ model DiscussionThread {
   kind           ThreadKind      @default(QUESTION)
   status         ThreadStatus    @default(OPEN)
   pinned         Boolean         @default(false)
-  acceptedPostId String?         @unique @map("accepted_post_id") @db.Uuid
-  acceptedPost   DiscussionPost? @relation("ThreadAcceptedPost", fields: [acceptedPostId], references: [id], onDelete: SetNull)
+  /// A post of this thread: the key goes through both ids.
+  acceptedPostId String?         @map("accepted_post_id") @db.Uuid
+  acceptedPost   DiscussionPost? @relation("ThreadAcceptedPost", fields: [id, acceptedPostId], references: [threadId, id], onDelete: NoAction, onUpdate: NoAction)
   replyCount     Int             @default(0) @map("reply_count")
   lastActivityAt DateTime        @default(now()) @map("last_activity_at") @db.Timestamptz(3)
   createdAt      DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
@@ -3041,6 +3047,7 @@ model DiscussionThread {
 
   posts DiscussionPost[]
 
+  @@unique([id, acceptedPostId])
   @@index([courseId, lastActivityAt])
   @@index([cohortId, lastActivityAt])
   @@index([lessonId])
@@ -3084,6 +3091,7 @@ model DiscussionPost {
 
   acceptedIn DiscussionThread? @relation("ThreadAcceptedPost")
 
+  @@unique([threadId, id])
   @@index([threadId, createdAt])
   @@index([authorId])
   @@map("discussion_posts")
@@ -3122,6 +3130,7 @@ model MediaAsset {
   submissionFiles   SubmissionFile[]
   reportExports     ReportExport[]
 
+  @@unique([organizationId, id])
   @@index([organizationId, kind])
   @@index([uploadedById])
   @@map("media_assets")
@@ -3284,7 +3293,7 @@ model Notification {
   readAt    DateTime?            @map("read_at") @db.Timestamptz(3)
   createdAt DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
 
-  @@index([userId, readAt, createdAt])
+  @@index([userId, createdAt(sort: Desc)])
   @@map("notifications")
 }
 
