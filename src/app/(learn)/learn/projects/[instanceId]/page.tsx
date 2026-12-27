@@ -25,7 +25,6 @@ import {
   extensionSelect,
   extensionUsed,
   fundingLicense,
-  fundingSelect,
   REVIEW_DUE_DAYS,
 } from "@/lib/learning/due-dates";
 import { kickoffState } from "@/lib/learning/kickoff-call";
@@ -41,7 +40,7 @@ import {
   vacantSince,
   workNotOpenReason,
 } from "@/lib/learning/project-runs";
-import { paymentEnded, paymentSelect } from "@/lib/learning/reopen";
+import { paymentSelect, reopeningFunding } from "@/lib/learning/reopen";
 import { GUIDE_CRITERIA } from "@/lib/learning/project-versions";
 import {
   attemptsAllowed,
@@ -125,21 +124,11 @@ export default async function ProjectWorkspacePage({
         },
       },
       projectVersion: { include: { rubric: { include: GUIDE_CRITERIA } } },
-      ...paymentSelect,
+      license: paymentSelect.license,
       ...extensionSelect,
       orderItem: { select: { id: true, totalMinor: true, fulfillmentStatus: true } },
-      // What `paymentEnded` and `capToFunding` read, together: a second spread would replace the first.
-      programEnrollment: {
-        select: {
-          ...paymentSelect.programEnrollment.select,
-          licenseSeat: {
-            select: {
-              ...paymentSelect.programEnrollment.select.licenseSeat.select,
-              ...fundingSelect.programEnrollment.select.licenseSeat.select,
-            },
-          },
-        },
-      },
+      // Holds what `capToFunding` reads too.
+      programEnrollment: paymentSelect.programEnrollment,
       mentorAssignments: {
         include: { mentorProfile: { include: { user: { select: { name: true } } } } },
       },
@@ -178,7 +167,8 @@ export default async function ProjectWorkspacePage({
   const appealUntil =
     verdict?.completedAt &&
     appealBlocker(run, verdict, now) === null &&
-    !paymentEnded(run, now)
+    // The same rule `requestAppeal` and `decideAppeal` apply.
+    (await reopeningFunding(db, run, now)) !== null
       ? appealDeadline(verdict.completedAt)
       : null;
   const missingSteps = neverHandedIn(steps);

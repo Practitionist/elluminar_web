@@ -681,7 +681,8 @@ usual fee of a final marking and the first one keeps theirs. Staff choose the ne
 and the mentor who gave the FAIL is refused. A member of staff who gave it can accept its appeal, but not
 decline it. Work with a reviewed step never handed in cannot be appealed: staff can allow another review
 instead. The work is marked as it was handed in; nothing can be added
-meanwhile. While an appeal is open, no other extra review can be allowed.
+meanwhile. While an appeal is open, no other extra review can be allowed. A student who moved to another licence can appeal
+while that one pays for a mentored run of the project (`reopeningFunding`, also asked when it is accepted).
 
 **Recovery.** A sweeper (`/api/cron/sweep`) retries failed webhook events, finishes refunds left
 in PROCESSING, and asks Razorpay about orders about to expire
