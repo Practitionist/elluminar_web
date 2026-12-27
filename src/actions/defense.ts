@@ -125,11 +125,17 @@ export const planDefense = authActionClient
           entityId: run.id,
           changes: [{ field, before, after }],
         });
+      // Whoever would come at the old time must hear of it before that.
+      const first =
+        planned && planned.scheduledStartAt > now && planned.scheduledStartAt < startsAt
+          ? planned.scheduledStartAt
+          : startsAt;
       const tell = (words: { title: string; body: string }) =>
         notify(tx, [
           {
             userId: run.userId,
             kind: "class-change",
+            startsAt: first,
             category: "PROJECT",
             ...words,
             actionUrl: `/learn/projects/${run.id}`,
@@ -140,6 +146,7 @@ export const planDefense = authActionClient
             .map((a) => ({
               userId: a.mentorProfile.userId,
               kind: "class-change" as const,
+              startsAt: first,
               category: "MENTOR" as const,
               ...words,
               actionUrl: `/mentor/instances/${run.id}`,

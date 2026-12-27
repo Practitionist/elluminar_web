@@ -64,6 +64,11 @@ vi.mock("@sentry/nextjs", () => ({
 
 vi.mock("@/lib/email", () => ({ sendEmail: vi.fn(async () => ({ id: "test" })) }));
 
+vi.mock("@/lib/browser-messages/push", async () => {
+  const { fakePush } = await import("./support/fake-push");
+  return { push: fakePush.push };
+});
+
 // CI runs at any hour, so nobody has quiet hours unless the test is about them (quiet-hours.test.ts).
 vi.mock("@/lib/notices/quiet-hours", async (original) => ({
   ...(await original<typeof import("@/lib/notices/quiet-hours")>()),
@@ -98,6 +103,7 @@ beforeEach(async () => {
   // Business settings are seeded in real databases; tests start from fixed, non-production values.
   await seedTestSettings();
 
+  (await import("./support/fake-push")).fakePush.reset();
   fakeProvider.reset();
   cookieJar.clear();
   actAs(null);

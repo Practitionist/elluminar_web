@@ -1,6 +1,7 @@
 import "server-only";
 
 import type { Prisma } from "@/generated/prisma/client";
+import { browserUsefulUntil, queueBrowserMessages } from "@/lib/browser-messages/outbox";
 import { db } from "@/lib/db";
 import { isoDay, istDay } from "@/lib/ist";
 import { whoGets } from "@/lib/notices/choices";
@@ -10,15 +11,18 @@ import { keptSince } from "@/lib/retention";
 
 /**
  * The only writer of notices in the app. Which kinds there are: `./kinds.ts`. What people switched off: `./choices.ts`.
- * Email goes through `src/lib/email`, which asks the same two. Overview: docs/start-here/05-async-and-reliability.md,
+ * Email goes through `src/lib/email`, which asks the same two, and messages in the browser go with the notice. Overview: docs/start-here/05-async-and-reliability.md,
  * "Notices and choices".
  */
+
+/** A class or call that is set, moved or cancelled: when it begins, or began before, whichever is first. Near ones don't wait at night. */
+type NoticeAbout = { kind: Exclude<AppKind, "class-change">; startsAt?: undefined } | { kind: "class-change"; startsAt: Date };
 
 export type Notice = Pick<
   Prisma.NotificationCreateManyInput,
   "userId" | "category" | "title" | "body" | "actionUrl"
-> & {
-  kind: AppKind;
+> &
+  NoticeAbout & {
   /**
    * For a notice that a job may try to send again: what it is about, its kind, the row, and the date or stage. The database
    * keeps one per person and key, so the words can change without anybody being told twice.
@@ -34,7 +38,7 @@ export async function notify(
   client: Prisma.TransactionClient,
   notices: Notice | Notice[],
 ): Promise<number> {
-  const data: Prisma.NotificationCreateManyInput[] = [];
+  let written = 0;
   for (const [kind, group] of Map.groupBy([notices].flat(), (n) => n.kind)) {
     const told = await whoGets(
       kind,
@@ -42,13 +46,35 @@ export async function notify(
       group.map((n) => n.userId),
       client,
     );
-    for (const { userId, category, title, body, actionUrl, dedupeKey } of group) {
-      if (told.has(userId)) data.push({ userId, category, title, body, actionUrl, dedupeKey });
-    }
+    const data = group
+      .filter(({ userId }) => told.has(userId))
+      .map(({ userId, category, title, body, actionUrl, dedupeKey }) => ({ userId, category, title, body, actionUrl, dedupeKey }));
+    const rows =
+      data.length === 0
+        ? []
+        : await client.notification.createManyAndReturn({
+            data,
+            skipDuplicates: true,
+            select: { id: true, userId: true, dedupeKey: true, actionUrl: true },
+          });
+    written += rows.length;
+
+    const starts = group.flatMap(({ startsAt }) => startsAt?.getTime() ?? []);
+    const usefulUntil = browserUsefulUntil(starts.length > 0 ? new Date(Math.min(...starts)) : undefined);
+    await queueBrowserMessages(
+      kind,
+      [
+        // Only with a notice that is new, so that a job that runs again tells nobody twice.
+        ...rows.map((n) => ({ userId: n.userId, key: n.dedupeKey ?? n.id, path: n.actionUrl, noticeId: n.id, usefulUntil })),
+        // Who switched the notice off can still want the message.
+        ...group
+          .filter(({ userId }) => !told.has(userId))
+          .map((n) => ({ userId: n.userId, key: n.dedupeKey, path: n.actionUrl, usefulUntil })),
+      ],
+      client,
+    );
   }
-  if (data.length === 0) return 0;
-  const { count } = await client.notification.createMany({ data, skipDuplicates: true });
-  return count;
+  return written;
 }
 
 export const noticeKey = (about: string, id: string, day: Date, stage: string) =>

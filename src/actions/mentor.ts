@@ -607,6 +607,7 @@ async function runAwaitingKickoff(
 function kickoffNotices(
   run: { id: string; userId: string },
   mentorUserId: string | undefined,
+  startsAt: Date,
   title: string,
   learnerBody: string,
   mentorBody: string,
@@ -615,6 +616,7 @@ function kickoffNotices(
     {
       userId: run.userId,
       kind: "class-change" as const,
+      startsAt,
       category: "PROJECT" as const,
       title,
       body: learnerBody,
@@ -625,6 +627,7 @@ function kickoffNotices(
           {
             userId: mentorUserId,
             kind: "class-change" as const,
+            startsAt,
             category: "MENTOR" as const,
             title,
             body: mentorBody,
@@ -724,6 +727,8 @@ export const rescheduleKickoff = authActionClient
         run,
         // Whoever moved it knows.
         mentorUserId === actorId ? undefined : mentorUserId,
+        // Whoever would come at the old time must hear of it before that.
+        run.mentorKickoffAt && run.mentorKickoffAt > now && run.mentorKickoffAt < kickoffAt ? run.mentorKickoffAt : kickoffAt,
         "Kickoff rescheduled",
         `${news}${rights}`,
         news,
@@ -805,6 +810,7 @@ export const cancelKickoff = adminActionClient
       await notify(tx, kickoffNotices(
         run,
         mentorUserId,
+        cancelledAt,
         "Kickoff cancelled",
         `${news} We'll send you a new time.${paid && isBeforeKickoff(run, now) ? " You can ask for a full refund until the new kickoff." : ""}`,
         news,

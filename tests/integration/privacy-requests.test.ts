@@ -450,7 +450,24 @@ async function fullLife() {
     data: { userId: person.id, providerId: "google", accountId: "google-1", accessToken: "secret-token" },
   });
   await db.session.create({
-    data: { userId: person.id, token: "secret-session", expiresAt: later(5), ipAddress: "203.0.113.7", userAgent: "Firefox" },
+    data: {
+      userId: person.id,
+      token: "secret-session",
+      expiresAt: later(5),
+      ipAddress: "203.0.113.7",
+      userAgent: "Firefox",
+      browserSubscription: {
+        create: {
+          userId: person.id,
+          endpoint: "https://updates.push.services.mozilla.com/wpush/v2/theirs",
+          p256dh: "secret-push-key",
+          auth: "secret-push-key",
+          messages: {
+            create: { kind: "result", key: "k", path: "/learn", usefulUntil: later(1), nextAttemptAt: new Date() },
+          },
+        },
+      },
+    },
   });
   await db.verification.createMany({
     data: [
@@ -529,7 +546,7 @@ describe("a person with everything: copy, erasure, search", () => {
     expect(text).toContain("The marking follows the guide.");
     for (const secret of [
       other.name, other.email, mentor.name, mentor.email, admin.name,
-      STAFF_NOTE, "The mentor's own words", "The answer of somebody else", "a secret answer", "secret-token", "secret-session",
+      STAFF_NOTE, "The mentor's own words", "The answer of somebody else", "a secret answer", "secret-token", "secret-session", "secret-push-key",
     ]) {
       expect(text, secret).not.toContain(secret);
     }
@@ -576,6 +593,7 @@ describe("a person with everything: copy, erasure, search", () => {
       db.session.count({ where: { userId } }), db.account.count({ where: { userId } }), db.cart.count({ where: { userId } }),
       db.notification.count({ where: { userId } }), db.outboxEmail.count({ where: { userId } }),
       db.noticePreference.count({ where: { userId } }), db.noticeSettings.count({ where: { userId } }),
+      db.browserSubscription.count(), db.browserMessage.count(),
       db.portfolioProfile.count({ where: { userId } }), db.portfolioLink.count(), db.portfolioItem.count(), db.submissionFile.count(), db.chatBlock.count(),
       db.mediaAsset.count({ where: { uploadedById: userId } }), db.productReview.count(), db.productReviewVersion.count(),
       db.productReviewReport.count(), db.productInterest.count(),

@@ -111,6 +111,7 @@ export const setKickoffLink = authActionClient
         await notify(tx, {
           userId: run.userId,
           kind: "class-change",
+          startsAt: run.mentorKickoffAt,
           category: "PROJECT",
           title: "Your kickoff has a new meeting link",
           body: `The time is still ${formatIstDateTime(run.mentorKickoffAt)}. Join from your project page, not from an old meeting.`,

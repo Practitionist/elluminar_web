@@ -89,6 +89,7 @@ export const setClassRecorded = editorClient
         where: { id },
         select: {
           title: true,
+          scheduledStartAt: true,
           cohort: {
             select: {
               enrollments: { where: accessGrantingEnrollmentWhere(), select: { userId: true } },
@@ -99,6 +100,7 @@ export const setClassRecorded = editorClient
       await notify(tx, (session.cohort?.enrollments ?? []).map(({ userId }) => ({
         userId,
         kind: "class-change" as const,
+        startsAt: session.scheduledStartAt,
         category: "LIVE" as const,
         title: recorded
           ? `This class will be recorded: ${session.title}`
