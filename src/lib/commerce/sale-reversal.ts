@@ -36,7 +36,7 @@ export async function reverseOrderItem(
   let endedRuns = 0;
   // Only an unfinished run ends. A PASSED run must never be overwritten (its credential stands).
   // Completed reviews and the mentor fees they earned stay: the platform bears them.
-  if (item.itemType === "PROJECT") {
+  if (item.productType === "PROJECT") {
     const ended = await tx.projectRun.updateManyAndReturn({
       where: { orderItemId: item.id, status: { in: UNFINISHED_RUN_STATUSES } },
       data: { status: "REFUNDED" },
@@ -54,7 +54,7 @@ export async function reverseOrderItem(
     await revokeCredentialsEarnedThrough(tx, item.id);
   }
   await postLedgerTransaction(tx, posted);
-  return { runAlreadyDecided: item.itemType === "PROJECT" && endedRuns !== 1 };
+  return { runAlreadyDecided: item.productType === "PROJECT" && endedRuns !== 1 };
 }
 
 /**

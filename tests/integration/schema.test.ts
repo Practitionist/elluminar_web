@@ -383,7 +383,7 @@ describe("commercial invariants", () => {
     const cart = await db.cart.create({ data: { userId: user.id } });
     await expect(
       db.cartItem.create({
-        data: { cartId: cart.id, itemType: "COURSE", courseId: course.id, quantity: 0 },
+        data: { cartId: cart.id, productType: "COURSE", productId: course.id, quantity: 0 },
       }),
     ).rejects.toThrow(/cart_items_quantity_positive/);
     await expect(

@@ -105,7 +105,7 @@ describe("enrolling for free", () => {
       where: { userId: student.id, status: "ACTIVE" },
       include: { items: true },
     });
-    expect(cart.items.map((i) => i.courseId)).toEqual([paid.id]);
+    expect(cart.items.map((i) => i.productId)).toEqual([paid.id]);
   });
 
   it("repeat clicks and two tabs enrol once, and each is told so", async () => {
@@ -226,8 +226,9 @@ describe("enrolling for free", () => {
         billingEmail: other.email,
         items: {
           create: {
-            itemType: "COURSE",
-            courseId: free.id,
+            productType: "COURSE",
+            productId: free.id,
+            sellerOrganizationId: free.organizationId,
             title: "Free",
             unitAmountMinor: 0n,
             totalMinor: 0n,
@@ -295,7 +296,7 @@ describe("enrolling for free", () => {
       enrollments: 2,
       ledgerTransactions: 1,
     });
-    const item = await db.orderItem.findFirstOrThrow({ where: { courseId: course.id } });
+    const item = await db.orderItem.findFirstOrThrow({ where: { productId: course.id } });
     expect(item.refundableUntil).toBeNull();
     actAs(student);
     expect((await requestRefund({ orderItemId: item.id }))?.serverError).toContain(
@@ -477,7 +478,7 @@ describe("the coupon preview", () => {
     await db.cart.create({
       data: {
         userId: student.id,
-        items: { create: { itemType: "PROJECT", projectId: project.id } },
+        items: { create: { productType: "PROJECT", productId: project.id } },
       },
     });
     actAs(student);

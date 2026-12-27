@@ -18,9 +18,8 @@ export type PricedLineInput = {
   unitAmountMinor: bigint;
   /** null/undefined = a platform SKU with no seller. */
   sellerOrganizationId?: string | null;
-  courseId?: string;
-  projectId?: string;
-  planId?: string;
+  /** A seat in a cohort has the product of its course. */
+  productId?: string;
 };
 
 export type CouponInput = {
@@ -35,8 +34,8 @@ export type CouponInput = {
    * line — the discount would come out of someone else's earnings.
    */
   sellerOrganizationIds?: string[];
-  /** Courses, projects or plans the coupon is limited to; empty = any. A course id also matches its cohort seats. */
-  targetIds?: string[];
+  /** The products the coupon is limited to; empty = any. A course includes the seats of its cohorts. */
+  productIds?: string[];
   minSubtotalMinor?: bigint | null;
 };
 
@@ -76,10 +75,8 @@ export function computeCartTotals(input: {
     (!input.coupon?.sellerOrganizationIds?.length ||
       (line.sellerOrganizationId != null &&
         input.coupon.sellerOrganizationIds.includes(line.sellerOrganizationId))) &&
-    (!input.coupon?.targetIds?.length ||
-      [line.courseId, line.projectId, line.planId].some(
-        (id) => id != null && input.coupon!.targetIds!.includes(id),
-      ));
+    (!input.coupon?.productIds?.length ||
+      (line.productId != null && input.coupon.productIds.includes(line.productId)));
 
   const couponBase = withEntitlement
     .filter(eligible)

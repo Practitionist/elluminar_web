@@ -465,7 +465,7 @@ export async function setCartToCourses(userId: string, courseIds: string[]) {
     data: {
       userId,
       status: "ACTIVE",
-      items: { create: courseIds.map((courseId) => ({ itemType: "COURSE" as const, courseId })) },
+      items: { create: courseIds.map((productId) => ({ productType: "COURSE" as const, productId })) },
     },
   });
 }
@@ -542,8 +542,8 @@ export async function boughtProject(
   const item = await db.orderItem.create({
     data: {
       orderId: order.id,
-      itemType: "PROJECT",
-      projectId: ctx.project.id,
+      productType: "PROJECT",
+      productId: ctx.project.id,
       projectVersionId: ctx.version.id,
       sellerOrganizationId: tenant.id,
       title: ctx.project.title,

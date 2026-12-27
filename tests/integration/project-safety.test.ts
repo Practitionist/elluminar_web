@@ -164,7 +164,7 @@ describe("a project that needs a live defense", () => {
     await db.cart.create({
       data: {
         userId: buyer.id,
-        items: { create: { itemType: "PROJECT", projectId: project.id } },
+        items: { create: { productType: "PROJECT", productId: project.id } },
       },
     });
     const checkout = await createCheckout({ billingStateCode: TEST_SETTINGS.sellerStateCode });
@@ -285,7 +285,7 @@ describe("a mentor level without a price", () => {
     const line = { itemType: "PROJECT", projectId: project.id, mentorLevel: "PRINCIPAL" } as const;
     expect((await addToCart(line))?.serverError).toContain("no price at that mentor level");
 
-    await db.cart.create({ data: { userId: buyer.id, items: { create: line } } });
+    await db.cart.create({ data: { userId: buyer.id, items: { create: { productType: "PROJECT", productId: project.id, mentorLevel: "PRINCIPAL" } } } });
     const refused = await createCheckout({ billingStateCode: TEST_SETTINGS.sellerStateCode });
     expect(refused?.serverError).toContain("no price at that mentor level");
     expect(await db.order.count()).toBe(0);
@@ -310,7 +310,7 @@ describe("a price below what the project's reviews can cost", () => {
   async function holding(projectId: string) {
     const buyer = await createUser();
     await db.cart.create({
-      data: { userId: buyer.id, items: { create: { itemType: "PROJECT", projectId } } },
+      data: { userId: buyer.id, items: { create: { productType: "PROJECT", productId: projectId } } },
     });
     actAs(buyer);
     return buyer;

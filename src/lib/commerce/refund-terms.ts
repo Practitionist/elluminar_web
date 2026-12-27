@@ -8,7 +8,7 @@ export const PROJECT_REFUND_TERMS =
 export const COURSE_REFUND_TERMS = "Courses have a refund window, shown on the course page.";
 
 /** The refund rules of what an order holds, for its receipt. */
-export const refundTermsFor = (items: Array<{ itemType: string }>): string[] => [
-  ...(items.some((i) => i.itemType !== "PROJECT") ? [COURSE_REFUND_TERMS] : []),
-  ...(items.some((i) => i.itemType === "PROJECT") ? [PROJECT_REFUND_TERMS] : []),
+export const refundTermsFor = (items: Array<{ productType: string }>): string[] => [
+  ...(items.some((i) => i.productType !== "PROJECT") ? [COURSE_REFUND_TERMS] : []),
+  ...(items.some((i) => i.productType === "PROJECT") ? [PROJECT_REFUND_TERMS] : []),
 ];

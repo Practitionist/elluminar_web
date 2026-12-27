@@ -1,12 +1,13 @@
 import "server-only";
 
 import type { Prisma } from "@/generated/prisma/client";
-import type { MentorLevel } from "@/generated/prisma/enums";
+import type { MentorLevel, ProductType } from "@/generated/prisma/enums";
 import { canSell } from "@/lib/auth/tenant-access";
 import { db } from "@/lib/db";
 import { sellerCommissionBps } from "@/lib/commerce/commission";
 import { COUPON_NOT_FOR_THIS_CART, couponProblem } from "@/lib/commerce/coupon-problem";
 import { effectiveGstRateBps } from "@/lib/commerce/gst";
+import { itemTypeOf } from "@/lib/commerce/item-type";
 import { OWN_LIST_PRICE } from "@/lib/commerce/list-price";
 import {
   isProjectComingSoon,
@@ -79,15 +80,16 @@ export async function getActiveLearnerEntitlements(
  * from an organization the platform has approved to sell. Listing pages filter on the same
  * facts, but an id can be posted without ever loading a listing.
  */
-function isPurchasable(item: {
+function isPurchasable(product: {
   status: string;
   visibility: string;
-  organization: Parameters<typeof canSell>[0];
+  organization: Parameters<typeof canSell>[0] | null;
 }) {
   return (
-    item.status === "PUBLISHED" &&
-    item.visibility !== "PRIVATE" &&
-    canSell(item.organization)
+    product.status === "PUBLISHED" &&
+    product.visibility !== "PRIVATE" &&
+    product.organization !== null &&
+    canSell(product.organization)
   );
 }
 
@@ -109,40 +111,29 @@ export async function assertPurchasable(target: {
   projectId?: string;
   mentorLevel?: MentorLevel;
 }): Promise<string | null> {
-  const select = {
-    status: true,
-    visibility: true,
-    organization: { select: { status: true, sellStatus: true } },
-  } as const;
+  const load = (id: string, type: ProductType) =>
+    db.product.findUnique({ where: { id, type }, include: PRICED_PRODUCT });
   if (target.cohortId) {
     const cohort = await db.cohort.findUnique({
       where: { id: target.cohortId },
-      select: { course: { select } },
+      select: { courseId: true },
     });
-    if (!cohort || !isPurchasable(cohort.course)) return "That cohort isn't available.";
+    const product = cohort && (await load(cohort.courseId, "COURSE"));
+    if (!product || !isPurchasable(product)) return "That cohort isn't available.";
   } else if (target.courseId) {
-    const course = await db.course.findUnique({
-      where: { id: target.courseId },
-      select: { ...select, selfPacedEnabled: true },
-    });
-    if (!course || !isPurchasable(course)) return "That course isn't available.";
-    if (!course.selfPacedEnabled) return COHORT_ONLY;
+    const product = await load(target.courseId, "COURSE");
+    if (!product || !isPurchasable(product)) return "That course isn't available.";
+    if (!product.course?.selfPacedEnabled) return COHORT_ONLY;
   } else if (target.projectId) {
-    const project = await db.project.findUnique({
-      where: { id: target.projectId },
-      select: {
-        ...select,
-        tier: true,
-        defenseRequired: true,
-        publishedVersion: { select: { includedReviews: true } },
-      },
-    });
-    if (!project?.publishedVersion || !isPurchasable(project)) return "That project isn't available.";
-    if (isProjectComingSoon(project)) return PROJECT_COMING_SOON_MESSAGE;
-    const price = await findProjectPrice(target.projectId, target.mentorLevel ?? null);
+    const product = await load(target.projectId, "PROJECT");
+    if (!product?.project || !product.publishedVersion || !isPurchasable(product)) {
+      return "That project isn't available.";
+    }
+    if (isProjectComingSoon(product.project)) return PROJECT_COMING_SOON_MESSAGE;
+    const price = await findProjectPrice(product.id, target.mentorLevel ?? null);
     if (!price) return NO_PROJECT_PRICE;
     const { taxableMinor } = taxFromInclusive(price.amountMinor, await getGstRateBps());
-    if (await projectNetBlocker(db, project, project.publishedVersion, taxableMinor)) {
+    if (await projectNetBlocker(db, product.project, product.publishedVersion, taxableMinor)) {
       return PROJECT_PRICE_REFUSED;
     }
   }
@@ -158,9 +149,9 @@ type ResolvedLine = PricedLineInput & {
   commissionBps: number | null;
   refundWindowDays: number;
   refundableUntilKickoff: boolean;
-  courseId?: string;
-  cohortId?: string;
-  projectId?: string;
+  productId: string;
+  productType: ProductType;
+  cohortId: string | null;
   mentorLevel?: MentorLevel | null;
   /** What the project is sold with; the price is judged against the same version. */
   projectVersionId?: string;
@@ -177,23 +168,21 @@ export type UnavailableLine = {
 /** Taken off sale, sent back for approval, or without a price since it was put in the cart. */
 const NOT_FOR_SALE = "This isn't for sale at the moment.";
 
+const PRICED_PRODUCT = {
+  organization: true,
+  publishedVersion: true,
+  course: { select: { selfPacedEnabled: true, refundWindowDays: true } },
+  project: { select: { tier: true, defenseRequired: true, refundableUntilKickoff: true } },
+} satisfies Prisma.ProductInclude;
+
 const PRICED_ITEM = {
-  course: { include: { organization: true } },
-  cohort: { include: { course: { include: { organization: true } } } },
-  project: { include: { organization: true, publishedVersion: true } },
+  product: { include: PRICED_PRODUCT },
+  cohort: { select: { id: true, name: true, startsAt: true } },
 } satisfies Prisma.CartItemInclude;
 
 type PricedItem = Pick<
   Prisma.CartItemGetPayload<{ include: typeof PRICED_ITEM }>,
-  | "id"
-  | "itemType"
-  | "courseId"
-  | "course"
-  | "cohortId"
-  | "cohort"
-  | "projectId"
-  | "project"
-  | "mentorLevel"
+  "id" | "product" | "cohort" | "mentorLevel"
 >;
 
 type PricingOptions = { userId?: string; couponCode?: string };
@@ -213,23 +202,21 @@ export type SingleItem = { courseId: string } | { cohortId: string };
 
 /** Prices one course or cohort by the same rules as a cart that holds only that. */
 export async function resolveItemPricing(target: SingleItem, opts: PricingOptions) {
-  const none = { projectId: null, project: null, mentorLevel: null };
-  const [courseId, cohortId] =
-    "courseId" in target ? [target.courseId, null] : [null, target.cohortId];
-  const item: PricedItem = {
-    ...none,
-    id: courseId ?? cohortId,
-    itemType: courseId ? "COURSE" : "COHORT_SEAT",
-    courseId,
-    course: courseId
-      ? await db.course.findUnique({ where: { id: courseId }, ...PRICED_ITEM.course })
-      : null,
-    cohortId,
-    cohort: cohortId
-      ? await db.cohort.findUnique({ where: { id: cohortId }, ...PRICED_ITEM.cohort })
-      : null,
-  };
-  return resolvePricing([item], opts);
+  const cohort =
+    "cohortId" in target
+      ? await db.cohort.findUnique({ where: { id: target.cohortId } })
+      : null;
+  const courseId = "courseId" in target ? target.courseId : cohort?.courseId;
+  const product = courseId
+    ? await db.product.findUnique({
+        where: { id: courseId, type: "COURSE" },
+        include: PRICED_PRODUCT,
+      })
+    : null;
+  const items = product
+    ? [{ id: cohort?.id ?? product.id, product, cohort, mentorLevel: null }]
+    : [];
+  return resolvePricing(items, opts);
 }
 
 /**
@@ -239,90 +226,73 @@ export async function resolveItemPricing(target: SingleItem, opts: PricingOption
 async function resolvePricing(items: PricedItem[], opts: PricingOptions) {
   const resolved: ResolvedLine[] = [];
   const unavailable: UnavailableLine[] = [];
-  for (const item of items) {
-    const refuse = (title: string, reason = NOT_FOR_SALE) =>
-      unavailable.push({ cartItemId: item.id, itemType: item.itemType, title, reason });
-    if (item.itemType === "COURSE" && item.course) {
-      if (!item.course.selfPacedEnabled) {
-        refuse(item.course.title, COHORT_ONLY);
+  for (const { id: cartItemId, product, cohort, mentorLevel } of items) {
+    const itemType = itemTypeOf({ productType: product.type, cohortId: cohort?.id });
+    // As the buyer sees it, and as it is printed: a seat names its cohort.
+    const title = cohort ? `${product.title} — ${cohort.name}` : product.title;
+    const refuse = (reason = NOT_FOR_SALE) =>
+      unavailable.push({ cartItemId, itemType, title, reason });
+    // A PLAN is activated by subscribing on the pricing page, never by a cart checkout.
+    if (product.type === "PLAN" || !product.organization) continue;
+    const { course, project, publishedVersion, organization } = product;
+    const sold = {
+      cartItemId,
+      itemType,
+      title,
+      productId: product.id,
+      productType: product.type,
+      cohortId: cohort?.id ?? null,
+      sellerOrganizationId: product.organizationId,
+      commissionBps: sellerCommissionBps(organization),
+    };
+    if (course) {
+      if (!cohort && !course.selfPacedEnabled) {
+        refuse(COHORT_ONLY);
         continue;
       }
-      const price = isPurchasable(item.course)
+      // Exactly the cohort's price for a seat, and exactly the course's own without one.
+      const price = isPurchasable(product)
         ? await db.price.findFirst({
-            where: { productId: item.course.id, ...OWN_LIST_PRICE },
+            where: { ...OWN_LIST_PRICE, productId: product.id, cohortId: cohort?.id ?? null },
           })
         : null;
       if (!price) {
-        refuse(item.course.title);
+        refuse();
         continue;
       }
       resolved.push({
-        cartItemId: item.id,
-        itemType: "COURSE",
+        ...sold,
         unitAmountMinor: price.amountMinor,
-        title: item.course.title,
-        detail: `Self-paced course · ${item.course.organization.displayName}`,
-        sellerOrganizationId: item.course.organizationId,
+        detail: cohort
+          ? `Live cohort seat · starts ${formatIstDate(cohort.startsAt)}`
+          : `Self-paced course · ${organization.displayName}`,
         priceId: price.id,
-        commissionBps: sellerCommissionBps(item.course.organization),
-        refundWindowDays: item.course.refundWindowDays,
+        refundWindowDays: course.refundWindowDays,
         refundableUntilKickoff: false,
-        courseId: item.courseId!,
       });
-    } else if (item.itemType === "COHORT_SEAT" && item.cohort) {
-      const price = isPurchasable(item.cohort.course)
-        ? await db.price.findFirst({
-            where: { ...OWN_LIST_PRICE, productId: item.cohort.courseId, cohortId: item.cohort.id },
-          })
-        : null;
+    } else if (project) {
+      if (!publishedVersion || !isPurchasable(product)) {
+        refuse();
+        continue;
+      }
+      const comingSoon = isProjectComingSoon(project);
+      const price = comingSoon ? null : await findProjectPrice(product.id, mentorLevel);
       if (!price) {
-        refuse(`${item.cohort.course.title} — ${item.cohort.name}`);
+        refuse(comingSoon ? PROJECT_COMING_SOON_MESSAGE : NO_PROJECT_PRICE);
         continue;
       }
       resolved.push({
-        cartItemId: item.id,
-        itemType: "COHORT_SEAT",
+        ...sold,
+        projectTier: project.tier,
         unitAmountMinor: price.amountMinor,
-        title: `${item.cohort.course.title} — ${item.cohort.name}`,
-        detail: `Live cohort seat · starts ${formatIstDate(item.cohort.startsAt)}`,
-        sellerOrganizationId: item.cohort.course.organizationId,
+        detail: `${project.tier.toLowerCase()} project · mentor-reviewed${mentorLevel ? ` · ${mentorLevel.toLowerCase()} mentor` : ""}`,
         priceId: price.id,
-        commissionBps: sellerCommissionBps(item.cohort.course.organization),
-        refundWindowDays: item.cohort.course.refundWindowDays,
-        refundableUntilKickoff: false,
-        cohortId: item.cohortId!,
-        courseId: item.cohort.courseId,
-      });
-    } else if (item.itemType === "PROJECT" && item.project) {
-      if (!item.project.publishedVersion || !isPurchasable(item.project)) {
-        refuse(item.project.title);
-        continue;
-      }
-      const { mentorLevel } = item;
-      const comingSoon = isProjectComingSoon(item.project);
-      const price = comingSoon ? null : await findProjectPrice(item.project.id, mentorLevel);
-      if (!price) {
-        refuse(item.project.title, comingSoon ? PROJECT_COMING_SOON_MESSAGE : NO_PROJECT_PRICE);
-        continue;
-      }
-      resolved.push({
-        cartItemId: item.id,
-        itemType: "PROJECT",
-        projectTier: item.project.tier,
-        unitAmountMinor: price.amountMinor,
-        title: item.project.title,
-        detail: `${item.project.tier.toLowerCase()} project · mentor-reviewed${mentorLevel ? ` · ${mentorLevel.toLowerCase()} mentor` : ""}`,
-        sellerOrganizationId: item.project.organizationId,
-        priceId: price.id,
-        commissionBps: sellerCommissionBps(item.project.organization),
         refundWindowDays: 0,
-        refundableUntilKickoff: item.project.refundableUntilKickoff,
-        projectId: item.projectId!,
+        refundableUntilKickoff: project.refundableUntilKickoff,
         mentorLevel,
-        projectVersionId: item.project.publishedVersion.id,
+        projectVersionId: publishedVersion.id,
       });
     }
-    // PLAN items are activated via the pricing page subscribe flow, not cart checkout.
   }
 
   const found = opts.couponCode ? await loadCoupon(opts.couponCode, opts.userId) : null;
@@ -358,9 +328,9 @@ async function resolvePricing(items: PricedItem[], opts: PricingOptions) {
   // Judged on what is really paid, so a discount cannot take a project below its reviews' cost.
   const refused = new Set<string>();
   for (const line of totals.lines) {
-    const project = items.find((i) => i.id === line.cartItemId)?.project;
-    if (line.itemType !== "PROJECT" || !project?.publishedVersion) continue;
-    const version = project.publishedVersion;
+    const product = items.find((i) => i.id === line.cartItemId)?.product;
+    if (!product?.project || !product.publishedVersion) continue;
+    const { project, publishedVersion: version } = product;
     if (!(await projectNetBlocker(db, project, version, line.taxableMinor))) continue;
     refused.add(line.cartItemId);
     const withoutCoupon = taxFromInclusive(line.netMinor + line.couponDiscountMinor, gstRateBps);
@@ -370,7 +340,7 @@ async function resolvePricing(items: PricedItem[], opts: PricingOptions) {
     unavailable.push({
       cartItemId: line.cartItemId,
       itemType: line.itemType,
-      title: project.title,
+      title: product.title,
       reason: couponIsWhy ? PROJECT_COUPON_REFUSED : PROJECT_PRICE_REFUSED,
     });
   }
@@ -440,14 +410,8 @@ async function loadCoupon(code: string, userId: string | undefined) {
       : scope.flatMap((s) =>
           s.kind === "ORGANIZATION" && s.organizationId ? [s.organizationId] : [],
         ),
-    targetIds: scope.flatMap((s) =>
-      s.kind === "COURSE" && s.courseId
-        ? [s.courseId]
-        : s.kind === "PROJECT" && s.projectId
-          ? [s.projectId]
-          : s.kind === "PLAN" && s.planId
-            ? [s.planId]
-            : [],
+    productIds: scope.flatMap(
+      (s) => (s.kind === "ITEM_TYPE" || s.kind === "ORGANIZATION" ? [] : (s.courseId ?? s.projectId ?? s.planId ?? [])),
     ),
     minSubtotalMinor: row.minSubtotalMinor,
   };

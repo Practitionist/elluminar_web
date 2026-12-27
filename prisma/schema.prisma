@@ -513,10 +513,13 @@ model Product {
   createdAt          DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt          DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  course  Course?
-  project Project?
-  plan    SubscriptionPlan?
-  prices  Price[]
+  course     Course?
+  project    Project?
+  plan       SubscriptionPlan?
+  prices     Price[]
+  cartItems  CartItem[]
+  orderItems OrderItem[]       @relation("OrderItemProduct")
+  sales      OrderItem[]       @relation("OrderItemSeller")
 
   @@unique([organizationId, type, slug])
   @@unique([organizationId, id, type])
@@ -575,8 +578,6 @@ model Course {
   lessons           Lesson[]
   cohorts           Cohort[]
   enrollments       Enrollment[]
-  cartItems         CartItem[]
-  orderItems        OrderItem[]
   programItems      ProgramItem[]
   credentials       Credential[]
   discussionThreads DiscussionThread[]
@@ -1207,8 +1208,6 @@ model Project {
 
   versions          ProjectVersion[]   @relation("ProjectVersions")
   runs              ProjectRun[]
-  cartItems         CartItem[]
-  orderItems        OrderItem[]
   programItems      ProgramItem[]
   discussionThreads DiscussionThread[]
   poolRedemptions   PoolRedemption[]
@@ -1730,6 +1729,7 @@ model Price {
   periods    PricePeriod[]
 
   @@unique([productId, cohortId, currency, region, interval, mentorLevel], map: "prices_one_active_key", where: raw("active"))
+  @@unique([productId, id])
   @@index([productId, cohortId])
   @@map("prices")
 }
@@ -1782,28 +1782,22 @@ enum CartStatus {
 }
 
 model CartItem {
-  id          String            @id @default(uuid(7)) @db.Uuid
-  cartId      String            @map("cart_id") @db.Uuid
-  cart        Cart              @relation(fields: [cartId], references: [id], onDelete: Cascade)
-  itemType    CommerceItemType  @map("item_type")
-  courseId    String?           @map("course_id") @db.Uuid
-  course      Course?           @relation(fields: [courseId], references: [id], onDelete: Cascade)
-  cohortId    String?           @map("cohort_id") @db.Uuid
-  cohort      Cohort?           @relation(fields: [cohortId], references: [id], onDelete: Cascade)
-  projectId   String?           @map("project_id") @db.Uuid
-  project     Project?          @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  planId      String?           @map("plan_id") @db.Uuid
-  plan        SubscriptionPlan? @relation(fields: [planId], references: [id], onDelete: Cascade)
-  quantity    Int               @default(1)
+  id          String       @id @default(uuid(7)) @db.Uuid
+  cartId      String       @map("cart_id") @db.Uuid
+  cart        Cart         @relation(fields: [cartId], references: [id], onDelete: Cascade)
+  productId   String       @map("product_id") @db.Uuid
+  productType ProductType  @map("product_type")
+  product     Product      @relation(fields: [productId, productType], references: [id, type], onDelete: Cascade)
+  /// A seat in that cohort of the course, not the course itself.
+  cohortId    String?      @map("cohort_id") @db.Uuid
+  cohort      Cohort?      @relation(fields: [productId, cohortId], references: [courseId, id], onDelete: Cascade)
+  quantity    Int          @default(1)
   /// Project lines: the reviewer seniority the learner chose.
-  mentorLevel MentorLevel?      @map("mentor_level")
-  addedAt     DateTime          @default(now()) @map("added_at") @db.Timestamptz(3)
+  mentorLevel MentorLevel? @map("mentor_level")
+  addedAt     DateTime     @default(now()) @map("added_at") @db.Timestamptz(3)
 
   @@index([cartId])
-  @@index([courseId])
-  @@index([cohortId])
-  @@index([projectId])
-  @@index([planId])
+  @@index([productId, cohortId])
   @@map("cart_items")
 }
 
@@ -1949,32 +1943,32 @@ enum OrderStatus {
   EXPIRED
 }
 
-/// One purchased line with its money snapshot. The target FK matches itemType — SQL CHECK.
+/// One purchased line with its money snapshot: a product, and the cohort of a course when a seat was sold.
 /// Fulfilment rows point back here (Enrollment, ProjectRun, Subscription).
 model OrderItem {
   id                   String            @id @default(uuid(7)) @db.Uuid
   orderId              String            @map("order_id") @db.Uuid
   order                Order             @relation(fields: [orderId], references: [id], onDelete: Restrict)
-  itemType             CommerceItemType  @map("item_type")
-  courseId             String?           @map("course_id") @db.Uuid
-  course               Course?           @relation(fields: [courseId], references: [id], onDelete: Restrict)
+  productId            String            @map("product_id") @db.Uuid
+  productType          ProductType       @map("product_type")
+  product              Product           @relation("OrderItemProduct", fields: [productId, productType], references: [id, type], onDelete: Restrict)
+  /// A seat in that cohort of the course, not the course itself.
   cohortId             String?           @map("cohort_id") @db.Uuid
-  cohort               Cohort?           @relation(fields: [cohortId], references: [id], onDelete: Restrict)
-  projectId            String?           @map("project_id") @db.Uuid
-  project              Project?          @relation(fields: [projectId], references: [id], onDelete: Restrict)
-  planId               String?           @map("plan_id") @db.Uuid
-  plan                 SubscriptionPlan? @relation(fields: [planId], references: [id], onDelete: Restrict)
-  /// Null for platform SKUs (plans).
+  cohort               Cohort?           @relation(fields: [productId, cohortId], references: [courseId, id], onDelete: Restrict)
+  /// The product's seller, so null for a plan: SQL CHECK.
   sellerOrganizationId String?           @map("seller_organization_id") @db.Uuid
   sellerOrganization   Organization?     @relation(fields: [sellerOrganizationId], references: [id], onDelete: Restrict)
-  /// As it was when sold; the course or project may be renamed since.
+  /// Only for its key: the seller is the one of the product. Read `product` instead.
+  sellerProduct        Product?          @relation("OrderItemSeller", fields: [sellerOrganizationId, productId, productType], references: [organizationId, id, type], onDelete: Restrict)
+  /// As it was when sold; the product may be renamed since.
   title                String
   priceId              String?           @map("price_id") @db.Uuid
-  price                Price?            @relation(fields: [priceId], references: [id], onDelete: Restrict)
+  /// A price of this product and this cohort: key and trigger.
+  price                Price?            @relation(fields: [productId, priceId], references: [productId, id], onDelete: Restrict)
   mentorLevel          MentorLevel?      @map("mentor_level")
   /// What a project line was sold with, and what the run it starts gets. Always for a project, else never — SQL CHECK.
   projectVersionId     String?           @map("project_version_id") @db.Uuid
-  projectVersion       ProjectVersion?   @relation(fields: [projectId, projectVersionId], references: [projectId, id], onDelete: Restrict)
+  projectVersion       ProjectVersion?   @relation(fields: [productId, projectVersionId], references: [projectId, id], onDelete: Restrict)
   unitAmountMinor      BigInt            @map("unit_amount_minor")
   quantity             Int               @default(1)
   discountMinor        BigInt            @default(0) @map("discount_minor")
@@ -1998,9 +1992,7 @@ model OrderItem {
 
   @@index([orderId])
   @@index([sellerOrganizationId, createdAt])
-  @@index([courseId])
-  @@index([cohortId])
-  @@index([projectId])
+  @@index([productId, cohortId])
   @@index([fulfillmentStatus])
   @@map("order_items")
 }
@@ -2269,8 +2261,6 @@ model SubscriptionPlan {
 
   providerRefs     PlanProviderRef[]
   subscriptions    Subscription[]
-  cartItems        CartItem[]
-  orderItems       OrderItem[]
   couponScopeItems CouponScopeItem[]
 
   @@unique([id, productType])

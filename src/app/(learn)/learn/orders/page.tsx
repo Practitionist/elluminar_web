@@ -112,7 +112,7 @@ export default async function OrdersPage() {
                 order.status !== "REFUNDED" &&
                 item.fulfillmentStatus === "FULFILLED" &&
                 !openRefund &&
-                (item.itemType === "PROJECT"
+                (item.productType === "PROJECT"
                   ? !owedRefund && refund !== null && refund.share !== "NONE"
                   : Boolean(item.refundableUntil && item.refundableUntil > now));
 
@@ -126,7 +126,7 @@ export default async function OrdersPage() {
                     <div className="text-muted-foreground text-xs">
                       {item.totalMinor === 0n
                         ? "Free: nothing to refund"
-                        : item.itemType === "PROJECT"
+                        : item.productType === "PROJECT"
                           ? // Said only while it can still be acted on.
                             item.fulfillmentStatus === "FULFILLED" && !openRefund && !owedRefund
                             ? terms

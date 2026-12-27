@@ -34,6 +34,10 @@ ALTER TABLE "subscription_plans" ADD COLUMN     "product_type" "ProductType" NOT
 
 ALTER TABLE "prices" ADD COLUMN     "product_id" UUID,
 ADD COLUMN     "product_type" "ProductType";
+ALTER TABLE "cart_items" ADD COLUMN     "product_id" UUID,
+ADD COLUMN     "product_type" "ProductType";
+ALTER TABLE "order_items" ADD COLUMN     "product_id" UUID,
+ADD COLUMN     "product_type" "ProductType";
 
 -- ─── Part 2: filling it ──────────────────────────────────────────────────────────────────────────
 
@@ -56,8 +60,16 @@ SELECT "id", 'PLAN', "name", "code", CASE WHEN "active" THEN 'PUBLISHED' ELSE 'A
   "created_at", "updated_at"
   FROM "subscription_plans";
 
--- A price of a cohort becomes a price of its course with that cohort named beside it.
+-- What was for a cohort is now for its course, with that cohort named beside it.
 UPDATE "prices" p SET
+  "product_id" = coalesce(p."course_id", p."project_id", p."plan_id",
+    (SELECT c."course_id" FROM "cohorts" c WHERE c."id" = p."cohort_id")),
+  "product_type" = (CASE WHEN p."item_type" = 'COHORT_SEAT' THEN 'COURSE' ELSE p."item_type"::text END)::"ProductType";
+UPDATE "cart_items" p SET
+  "product_id" = coalesce(p."course_id", p."project_id", p."plan_id",
+    (SELECT c."course_id" FROM "cohorts" c WHERE c."id" = p."cohort_id")),
+  "product_type" = (CASE WHEN p."item_type" = 'COHORT_SEAT' THEN 'COURSE' ELSE p."item_type"::text END)::"ProductType";
+UPDATE "order_items" p SET
   "product_id" = coalesce(p."course_id", p."project_id", p."plan_id",
     (SELECT c."course_id" FROM "cohorts" c WHERE c."id" = p."cohort_id")),
   "product_type" = (CASE WHEN p."item_type" = 'COHORT_SEAT' THEN 'COURSE' ELSE p."item_type"::text END)::"ProductType";
@@ -71,6 +83,23 @@ DROP COLUMN "project_id",
 DROP COLUMN "plan_id",
 DROP CONSTRAINT "prices_cohort_id_fkey";
 DROP INDEX "prices_cohort_id_idx";
+ALTER TABLE "cart_items" ALTER COLUMN "product_id" SET NOT NULL,
+ALTER COLUMN "product_type" SET NOT NULL,
+DROP COLUMN "item_type",
+DROP COLUMN "course_id",
+DROP COLUMN "project_id",
+DROP COLUMN "plan_id",
+DROP CONSTRAINT "cart_items_cohort_id_fkey";
+DROP INDEX "cart_items_cohort_id_idx";
+ALTER TABLE "order_items" ALTER COLUMN "product_id" SET NOT NULL,
+ALTER COLUMN "product_type" SET NOT NULL,
+DROP COLUMN "item_type",
+DROP COLUMN "course_id",
+DROP COLUMN "project_id",
+DROP COLUMN "plan_id",
+DROP CONSTRAINT "order_items_price_id_fkey",
+DROP CONSTRAINT "order_items_cohort_id_fkey";
+DROP INDEX "order_items_cohort_id_idx";
 
 -- ─── Part 3: keys and indexes ────────────────────────────────────────────────────────────────────
 
@@ -101,6 +130,24 @@ CREATE UNIQUE INDEX "prices_one_active_key"
 ALTER TABLE "prices" ADD CONSTRAINT "prices_product_id_product_type_fkey" FOREIGN KEY ("product_id", "product_type") REFERENCES "products"("id", "type") ON DELETE RESTRICT ON UPDATE CASCADE;
 ALTER TABLE "prices" ADD CONSTRAINT "prices_product_id_cohort_id_fkey" FOREIGN KEY ("product_id", "cohort_id") REFERENCES "cohorts"("course_id", "id") ON DELETE RESTRICT ON UPDATE CASCADE;
 ALTER TABLE "prices" ADD CONSTRAINT "prices_cohort_only_on_course" CHECK ("cohort_id" IS NULL OR "product_type" = 'COURSE');
+
+-- The same for what is in a cart and what was sold.
+CREATE INDEX "cart_items_product_id_cohort_id_idx" ON "cart_items"("product_id", "cohort_id");
+ALTER TABLE "cart_items" ADD CONSTRAINT "cart_items_product_id_product_type_fkey" FOREIGN KEY ("product_id", "product_type") REFERENCES "products"("id", "type") ON DELETE CASCADE ON UPDATE CASCADE;
+ALTER TABLE "cart_items" ADD CONSTRAINT "cart_items_product_id_cohort_id_fkey" FOREIGN KEY ("product_id", "cohort_id") REFERENCES "cohorts"("course_id", "id") ON DELETE CASCADE ON UPDATE CASCADE;
+ALTER TABLE "cart_items" ADD CONSTRAINT "cart_items_cohort_only_on_course" CHECK ("cohort_id" IS NULL OR "product_type" = 'COURSE');
+
+-- An order line also proves that its seller sells the product, and that its price and its version are the product's.
+CREATE UNIQUE INDEX "prices_product_id_id_key" ON "prices"("product_id", "id");
+CREATE INDEX "order_items_product_id_cohort_id_idx" ON "order_items"("product_id", "cohort_id");
+ALTER TABLE "order_items" ADD CONSTRAINT "order_items_product_id_product_type_fkey" FOREIGN KEY ("product_id", "product_type") REFERENCES "products"("id", "type") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "order_items" ADD CONSTRAINT "order_items_product_id_cohort_id_fkey" FOREIGN KEY ("product_id", "cohort_id") REFERENCES "cohorts"("course_id", "id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "order_items" ADD CONSTRAINT "order_items_seller_organization_id_product_id_product_type_fkey" FOREIGN KEY ("seller_organization_id", "product_id", "product_type") REFERENCES "products"("organization_id", "id", "type") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "order_items" ADD CONSTRAINT "order_items_product_id_price_id_fkey" FOREIGN KEY ("product_id", "price_id") REFERENCES "prices"("product_id", "id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "order_items" ADD CONSTRAINT "order_items_product_id_project_version_id_fkey" FOREIGN KEY ("product_id", "project_version_id") REFERENCES "project_versions"("project_id", "id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "order_items" ADD CONSTRAINT "order_items_cohort_only_on_course" CHECK ("cohort_id" IS NULL OR "product_type" = 'COURSE');
+ALTER TABLE "order_items" ADD CONSTRAINT "order_items_version_matches_type" CHECK (("product_type" = 'PROJECT') = ("project_version_id" IS NOT NULL));
+ALTER TABLE "order_items" ADD CONSTRAINT "order_items_seller_matches_type" CHECK (("product_type" = 'PLAN') = ("seller_organization_id" IS NULL));
 
 -- Each table holds one type, so with the keys above a product can't be two things, or have a row of another type.
 ALTER TABLE "courses" ADD CONSTRAINT "courses_product_type_fixed" CHECK ("product_type" = 'COURSE');
@@ -162,6 +209,20 @@ CREATE TRIGGER "prices_target_immutable"
   WHEN ((OLD."product_id", OLD."product_type", OLD."cohort_id")
         IS DISTINCT FROM (NEW."product_id", NEW."product_type", NEW."cohort_id"))
   EXECUTE FUNCTION reject_mutation();
+
+-- A line for a seat was priced as that seat, and a line for the course as the course. The key above can't say "or null".
+CREATE FUNCTION order_item_price_matches_cohort() RETURNS trigger
+LANGUAGE plpgsql SET search_path = public, pg_temp AS $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM "prices" p WHERE p."id" = NEW."price_id" AND p."cohort_id" IS DISTINCT FROM NEW."cohort_id"
+  ) THEN
+    RAISE EXCEPTION 'price % is for another cohort, or for the course itself', NEW."price_id" USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER "order_items_price_matches_cohort" BEFORE INSERT OR UPDATE OF "price_id", "cohort_id" ON "order_items"
+  FOR EACH ROW EXECUTE FUNCTION order_item_price_matches_cohort();
 
 -- ─── Part 5: price history ───────────────────────────────────────────────────────────────────────
 
@@ -289,14 +350,15 @@ CREATE TRIGGER "MIRROR_product" AFTER INSERT OR UPDATE ON "subscription_plans" F
 
 -- Close the new table and functions to Supabase's Data API: row-level security with no policies, and no privileges.
 ALTER TABLE "products" ENABLE ROW LEVEL SECURITY;
-REVOKE EXECUTE ON FUNCTION product_has_its_row(), mirror_product() FROM PUBLIC;
+REVOKE EXECUTE ON FUNCTION product_has_its_row(), order_item_price_matches_cohort(), mirror_product() FROM PUBLIC;
 DO $$
 DECLARE role_name text;
 BEGIN
   FOREACH role_name IN ARRAY ARRAY['anon', 'authenticated', 'service_role'] LOOP
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = role_name) THEN
       EXECUTE format('REVOKE ALL ON TABLE public."products" FROM %I', role_name);
-      EXECUTE format('REVOKE ALL ON FUNCTION public.product_has_its_row(), public.mirror_product() FROM %I', role_name);
+      EXECUTE format('REVOKE ALL ON FUNCTION public.product_has_its_row(), public.order_item_price_matches_cohort(), '
+        'public.mirror_product() FROM %I', role_name);
     END IF;
   END LOOP;
 END $$;

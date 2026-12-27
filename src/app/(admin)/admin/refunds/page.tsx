@@ -40,7 +40,7 @@ export default async function AdminRefundsPage() {
       orderItem: {
         select: {
           title: true,
-          itemType: true,
+          productType: true,
           totalMinor: true,
           projectRun: { select: { mentorKickoffAt: true, kickoffOutcome: true } },
         },
@@ -143,7 +143,7 @@ export default async function AdminRefundsPage() {
                   </TableCell>
                   <TableCell>
                     <Pill tone="neutral">{r.reason.toLowerCase().replace(/_/g, " ")}</Pill>
-                    {r.orderItem?.itemType === "PROJECT" ? (
+                    {r.orderItem?.productType === "PROJECT" ? (
                       <p className="mt-1 max-w-xs text-xs text-muted-foreground">
                         {PROJECT_REASON[r.reason]}.{" "}
                         {r.orderItem.projectRun?.kickoffOutcome

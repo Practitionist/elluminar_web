@@ -126,7 +126,7 @@ export const createCheckout = authActionClient
     // Paying again after closing the payment window returns to the same order: a second one would be
     // refused, because the first still holds the coupon or the seat.
     const holdsSomething =
-      pricing.coupon !== null || pricing.lines.some((l) => l.itemType === "COHORT_SEAT");
+      pricing.coupon !== null || pricing.lines.some((l) => l.cohortId);
     const reusable = holdsSomething && !free
       ? await db.order.findFirst({
           where: {
@@ -195,7 +195,7 @@ export const createCheckout = authActionClient
       // Cohort seats are finite, and refusing after payment would strand a paid learner. In id order,
       // so two carts holding the same two cohorts cannot deadlock.
       const cohortIds = pricing.lines
-        .flatMap((l) => (l.itemType === "COHORT_SEAT" && l.cohortId ? [l.cohortId] : []))
+        .flatMap((l) => l.cohortId ?? [])
         .sort();
       for (const cohortId of cohortIds) {
         const cohort = await lockCohortSeats(tx, cohortId, user.id);
@@ -252,13 +252,9 @@ export const createCheckout = authActionClient
         await tx.orderItem.create({
           data: {
             orderId: order.id,
-            itemType: line.itemType,
-            // Exactly one target (`order_item_exactly_one_target`). A cohort
-            // line also knows its course, but writing both violates the
-            // constraint and fails the whole checkout.
-            courseId: line.itemType === "COURSE" ? line.courseId : undefined,
-            cohortId: line.itemType === "COHORT_SEAT" ? line.cohortId : undefined,
-            projectId: line.itemType === "PROJECT" ? line.projectId : undefined,
+            productId: line.productId,
+            productType: line.productType,
+            cohortId: line.cohortId,
             sellerOrganizationId: line.sellerOrganizationId,
             title: line.title,
             priceId: line.priceId,
@@ -321,7 +317,13 @@ export const createCheckout = authActionClient
           }
         } else if (freeItem) {
           await tx.cartItem.deleteMany({
-            where: { ...freeItem, cart: { userId: user.id, status: "ACTIVE" } },
+            where: {
+              // The course itself is another line than a seat in one of its cohorts.
+              ...("courseId" in freeItem
+                ? { productId: freeItem.courseId, cohortId: null }
+                : { cohortId: freeItem.cohortId }),
+              cart: { userId: user.id, status: "ACTIVE" },
+            },
           });
         }
         return { placedOrderId: order.id };
@@ -388,17 +390,17 @@ async function completedFreeOrderId(
 async function owningOrderId(
   client: Pick<Prisma.TransactionClient, "enrollmentGrant">,
   userId: string,
-  line: { itemType: string; courseId?: string; cohortId?: string },
+  line: { productType: string; productId: string; cohortId: string | null },
 ): Promise<string | null> {
-  if (!line.courseId || line.itemType === "PROJECT") return null;
+  if (line.productType !== "COURSE") return null;
   const grant = await client.enrollmentGrant.findFirst({
     where: {
       source: "PURCHASE",
       ...liveGrantWhere(),
       enrollment: {
         userId,
-        courseId: line.courseId,
-        cohortId: line.itemType === "COHORT_SEAT" ? (line.cohortId ?? null) : null,
+        courseId: line.productId,
+        cohortId: line.cohortId,
       },
     },
     select: { orderItem: { select: { orderId: true } } },

@@ -937,7 +937,7 @@ describe("a project of the platform's own organization", () => {
     });
     const buyer = await createUser();
     await db.cart.create({
-      data: { userId: buyer.id, items: { create: { itemType: "PROJECT", projectId: project.id } } },
+      data: { userId: buyer.id, items: { create: { productType: "PROJECT", productId: project.id } } },
     });
     actAs(buyer);
     const checkout = await createCheckout({ billingStateCode: TEST_SETTINGS.sellerStateCode });
@@ -1115,7 +1115,7 @@ describe("an unpaid order of an older version", () => {
     });
     const buyer = await createUser();
     await db.cart.create({
-      data: { userId: buyer.id, items: { create: { itemType: "PROJECT", projectId: project.id } } },
+      data: { userId: buyer.id, items: { create: { productType: "PROJECT", productId: project.id } } },
     });
     const checkout = () => {
       actAs(buyer);

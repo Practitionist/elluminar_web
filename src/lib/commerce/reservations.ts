@@ -104,7 +104,7 @@ export async function outdatedOpenOrders(
       items: {
         select: {
           projectVersionId: true,
-          project: { select: { status: true, publishedVersionId: true } },
+          product: { select: { type: true, status: true, publishedVersionId: true } },
         },
       },
     },
@@ -112,8 +112,8 @@ export async function outdatedOpenOrders(
   return orders.filter((o) =>
     o.items.some(
       (i) =>
-        i.project &&
-        (i.project.status !== "PUBLISHED" || i.project.publishedVersionId !== i.projectVersionId),
+        i.product.type === "PROJECT" &&
+        (i.product.status !== "PUBLISHED" || i.product.publishedVersionId !== i.projectVersionId),
     ),
   );
 }

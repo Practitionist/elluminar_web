@@ -1,7 +1,7 @@
 import "server-only";
 
 import type { Prisma } from "@/generated/prisma/client";
-import type { CommerceItemType, MentorLevel } from "@/generated/prisma/enums";
+import type { MentorLevel, ProductType } from "@/generated/prisma/enums";
 
 /**
  * What a cart holds, compared with what an order sells. Whoever adds, removes or closes takes the cart's row
@@ -13,21 +13,20 @@ type Tx = Prisma.TransactionClient;
 export const CART_CHANGED = "Your cart has changed. Reload the page and try again.";
 
 type CartLine = {
-  itemType: CommerceItemType;
-  courseId?: string | null;
-  cohortId?: string | null;
-  projectId?: string | null;
+  productType: ProductType;
+  productId: string;
+  cohortId: string | null;
   mentorLevel?: MentorLevel | null;
 };
 
-/** Names what a line sells. A cohort line can also carry its course; an order item names only the cohort. */
+/** Names what a line sells: a seat in a cohort is not the course, and neither is one in another cohort. */
 export const cartLineKey = (l: CartLine) =>
-  `${l.itemType}:${l.projectId ?? l.cohortId ?? l.courseId}:${l.mentorLevel ?? ""}`;
+  `${l.productId}:${l.cohortId ?? ""}:${l.mentorLevel ?? ""}`;
 
 /** Whether both sell the same things. A PLAN is subscribed to on its own page and is no part of a checkout. */
 export function sameCartLines(a: CartLine[], b: CartLine[]): boolean {
   const keys = (lines: CartLine[]) =>
-    lines.filter((l) => l.itemType !== "PLAN").map(cartLineKey).sort();
+    lines.filter((l) => l.productType !== "PLAN").map(cartLineKey).sort();
   return keys(a).join() === keys(b).join();
 }
 

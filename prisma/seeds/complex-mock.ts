@@ -423,10 +423,9 @@ export async function seedComplexMockData(db: PrismaClient, commercials: SeedCom
     const item = await db.orderItem.create({
       data: {
         orderId: order.id,
-        itemType: target.kind,
-        ...(target.kind === "COURSE"
-          ? { courseId: target.id }
-          : { projectId: target.id, projectVersionId: sprintVersion.id }),
+        productType: target.kind,
+        productId: target.id,
+        projectVersionId: target.kind === "PROJECT" ? sprintVersion.id : null,
         sellerOrganizationId: target.orgId,
         title: target.title,
         priceId: target.priceId,
@@ -791,7 +790,7 @@ export async function seedComplexMockData(db: PrismaClient, commercials: SeedCom
     await db.cart.create({
       data: {
         userId: learners[0].id,
-        items: { create: [{ itemType: "COURSE", courseId: pipes.id }] },
+        items: { create: [{ productType: "COURSE", productId: pipes.id }] },
       },
     });
   }

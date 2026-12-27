@@ -349,7 +349,7 @@ async function claimFreeOrder(
       status: "PENDING_PAYMENT",
       totalMinor: 0n,
       payments: { none: {} },
-      items: { some: {}, none: { OR: [{ totalMinor: { gt: 0n } }, { itemType: "PROJECT" }] } },
+      items: { some: {}, none: { OR: [{ totalMinor: { gt: 0n } }, { productType: "PROJECT" }] } },
     },
     data: { status: "PAID", paidAt: new Date() },
   });
@@ -433,24 +433,11 @@ async function fulfillTx(
       // A purchase is access for life beside whatever else the learner holds, so a licence or a
       // subscription ending later cannot take it away.
       const grant = { source: "PURCHASE", orderItemId: item.id } as const;
-      if (item.itemType === "COURSE" && item.courseId) {
+      if (item.productType === "COURSE") {
+        // A seat opens its cohort and nothing else; without one the self-paced course opens.
         const enrollment = await grantCourseAccess(tx, {
           userId: order.userId,
-          courseId: item.courseId,
-          grant,
-          expiresAt: null,
-        });
-        courseEnrollmentIds.push(enrollment.id);
-      }
-
-      if (item.itemType === "COHORT_SEAT" && item.cohortId) {
-        const cohort = await tx.cohort.findUniqueOrThrow({
-          where: { id: item.cohortId },
-          select: { courseId: true },
-        });
-        const enrollment = await grantCourseAccess(tx, {
-          userId: order.userId,
-          courseId: cohort.courseId,
+          courseId: item.productId,
           cohortId: item.cohortId,
           grant,
           expiresAt: null,
@@ -458,16 +445,14 @@ async function fulfillTx(
         courseEnrollmentIds.push(enrollment.id);
       }
 
-      if (item.itemType === "PROJECT" && item.projectId) {
-        if (!item.projectVersionId) throw new Error(`Order item ${item.id} names no project version.`);
-        const project = await tx.project.findUniqueOrThrow({
-          where: { id: item.projectId },
-          select: { organizationId: true },
-        });
+      if (item.productType === "PROJECT") {
+        if (!item.projectVersionId || !item.sellerOrganizationId) {
+          throw new Error(`Order item ${item.id} names no project version or no seller.`);
+        }
         await tx.projectRun.create({
           data: {
-            sellerOrganizationId: project.organizationId,
-            projectId: item.projectId,
+            sellerOrganizationId: item.sellerOrganizationId,
+            projectId: item.productId,
             userId: order.userId,
             orderItemId: item.id,
             source: "PURCHASE",
