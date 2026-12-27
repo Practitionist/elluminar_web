@@ -7,10 +7,10 @@ import { z } from "zod";
 
 import { db } from "@/lib/db";
 import { generateReport } from "@/lib/enterprise/reports";
-import { ActionError, orgActionClient } from "@/lib/safe-action";
+import { ActionError, tenantActionClient } from "@/lib/safe-action";
 import { requestReportSchema } from "@/lib/validation/enterprise";
 
-export const requestReport = orgActionClient(["OWNER", "ADMIN"])
+export const requestReport = tenantActionClient("reports.view")
   .inputSchema(requestReportSchema)
   .action(async ({ parsedInput, ctx }) => {
     let programGroupId: string | null = null;

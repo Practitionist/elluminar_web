@@ -68,7 +68,7 @@ async function onTrial() {
   const trialId = (await c.give())!.data!.licenseId;
   const student = await createUser();
   await db.membership.create({
-    data: { organizationId: c.tenant.id, userId: student.id, role: "MEMBER" },
+    data: { organizationId: c.tenant.id, userId: student.id, role: "ORG_STUDENT" },
   });
   actAs(c.owner);
   const imported = await importRoster({
@@ -307,7 +307,7 @@ describe("when they buy", () => {
     const contract = await contractFor(c);
     const other = await createUser();
     await db.membership.create({
-      data: { organizationId: c.tenant.id, userId: other.id, role: "MEMBER" },
+      data: { organizationId: c.tenant.id, userId: other.id, role: "ORG_STUDENT" },
     });
     const seat = (licenseId: string) =>
       db.licenseSeat.create({

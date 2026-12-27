@@ -1,4 +1,4 @@
-import { isPlatformAdmin as isAdminRole } from "@/lib/auth/roles";
+import { isPlatformAdmin as isAdminRole, ORGANIZATION_ROLE_LABEL } from "@/lib/auth/roles";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 
@@ -54,7 +54,7 @@ export default async function StudioIndexPage() {
               </div>
             </div>
             <div className="flex gap-2">
-              <Pill tone="neutral">{role.toLowerCase()}</Pill>
+              <Pill tone="neutral">{ORGANIZATION_ROLE_LABEL[role]}</Pill>
               <Pill tone={canSell(tenant) ? "success" : "distinction"}>
                 {sellingStatus(tenant).toLowerCase()}
               </Pill>

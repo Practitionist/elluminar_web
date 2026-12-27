@@ -33,7 +33,7 @@ export default async function GradingQueuePage({
   searchParams: Promise<{ after?: string }>;
 }) {
   const { tenantSlug } = await params;
-  const { tenant, session } = await requireStudioTenant(tenantSlug, ["OWNER", "ADMIN", "INSTRUCTOR"]);
+  const { tenant, session } = await requireStudioTenant(tenantSlug, "work.grade");
 
   // Bounded window: one signed-URL call per visible file, never unbounded.
   // Keyset, not offset — this queue shrinks as rows are graded, so an offset

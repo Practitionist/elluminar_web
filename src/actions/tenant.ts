@@ -15,6 +15,7 @@ import {
   sendInvitationEmail,
 } from "@/lib/auth/organizations";
 import { writeAudit } from "@/lib/audit";
+import { invitableRoles, roleMay } from "@/lib/auth/permissions";
 import { isPlatformAdmin } from "@/lib/auth/roles";
 import { accountStatusFor } from "@/lib/auth/tenant-access";
 import { db } from "@/lib/db";
@@ -25,8 +26,8 @@ import {
   ActionError,
   adminActionClient,
   authActionClient,
-  studioActionClient,
   rateLimit,
+  tenantActionClient,
 } from "@/lib/safe-action";
 import {
   acceptInvitationSchema,
@@ -72,7 +73,7 @@ const SOCIAL_KINDS = {
   linkedin: "LINKEDIN",
 } as const satisfies Record<string, SocialLinkKind>;
 
-export const updateTenantSettings = studioActionClient(["OWNER", "ADMIN"])
+export const updateTenantSettings = tenantActionClient("studio.edit")
   .inputSchema(updateTenantSettingsSchema)
   .action(async ({ parsedInput, ctx }) => {
     const organizationId = ctx.tenant.id;
@@ -102,11 +103,16 @@ export const updateTenantSettings = studioActionClient(["OWNER", "ADMIN"])
     return { ok: true };
   });
 
-/** Studio team invitation; owners and admins invite, nobody invites an owner. */
-export const inviteMember = studioActionClient(["OWNER", "ADMIN"], { requireApproved: true })
+/** Studio team invitation: owners and admins invite, but only an owner invites an admin, and nobody an owner. */
+export const inviteMember = tenantActionClient("team.invite")
   .use(rateLimit("member-invite", { perOrganization: true }))
   .inputSchema(inviteMemberSchema)
   .action(async ({ parsedInput, ctx }) => {
+    const allowed = invitableRoles({
+      membershipRole: ctx.membership?.role,
+      isPlatformAdmin: isPlatformAdmin(ctx.session.user.role),
+    });
+    if (!allowed.includes(parsedInput.role)) throw new ActionError("Only an owner can invite an admin.");
     const withinQuota = await invitationQuotaAllows({
       organizationId: ctx.tenant.id,
       inviterId: ctx.session.user.id,
@@ -172,7 +178,7 @@ export const acceptInvitation = authActionClient
     const destination =
       result.organizationSells
         ? "/studio"
-        : result.role === "OWNER" || result.role === "ADMIN"
+        : roleMay(result.role, "portal.view")
           ? `/org/${result.organizationSlug}`
           : "/learn/org";
     return { ok: true, destination };

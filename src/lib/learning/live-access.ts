@@ -2,7 +2,7 @@ import "server-only";
 
 import { env } from "@/env";
 import type { Prisma } from "@/generated/prisma/client";
-import { CONTENT_TEAM_ROLES } from "@/lib/auth/roles";
+import { rolesWith } from "@/lib/auth/permissions";
 import { db } from "@/lib/db";
 import { accessGrantingEnrollmentWhere } from "@/lib/learning/enrollment";
 import { classState, JOIN_OPENS_MINUTES, joinPath } from "@/lib/learning/live-class";
@@ -34,7 +34,7 @@ export function teamClassWhere(
       sellStatus: { in: ["PENDING", "APPROVED"] },
       status: { notIn: ["SUSPENDED", "CLOSED"] },
       memberships: {
-        some: { userId, status: "ACTIVE", role: { in: [...CONTENT_TEAM_ROLES] } },
+        some: { userId, status: "ACTIVE", role: { in: rolesWith("students.teach") } },
       },
     },
   };

@@ -185,9 +185,10 @@ model User {
   @@map("users")
 }
 
+/// The platform's own people. What someone may do in an organization is OrganizationRole. STAFF has no powers yet.
 enum PlatformRole {
   USER
-  SUPPORT
+  STAFF
   ADMIN
 }
 
@@ -306,7 +307,7 @@ model Organization {
   cohorts              Cohort[]
   quizzes              Quiz[]
   quizQuestions        QuizQuestion[]
-  assignments          Assignment[]
+  assignments          CourseAssignment[]
   enrollments          Enrollment[]
   liveSessions         LiveSession[]
   projects             Project[]
@@ -385,18 +386,18 @@ enum SocialLinkKind {
 }
 
 model Membership {
-  id             String       @id @default(uuid(7)) @db.Uuid
-  organizationId String       @map("organization_id") @db.Uuid
-  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  userId         String       @map("user_id") @db.Uuid
-  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
-  role           MemberRole
-  status         MemberStatus @default(ACTIVE)
+  id             String           @id @default(uuid(7)) @db.Uuid
+  organizationId String           @map("organization_id") @db.Uuid
+  organization   Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  userId         String           @map("user_id") @db.Uuid
+  user           User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role           OrganizationRole
+  status         MemberStatus     @default(ACTIVE)
   /// Name and email on the day the person left, which is what the organization keeps seeing. Both or neither (SQL CHECK).
-  leftName       String?      @map("left_name")
-  leftEmail      String?      @map("left_email")
-  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt      DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+  leftName       String?          @map("left_name")
+  leftEmail      String?          @map("left_email")
+  createdAt      DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   coursesTaught   CourseInstructor[]
   projectsWritten Project[]
@@ -407,12 +408,13 @@ model Membership {
   @@map("memberships")
 }
 
-/// One role per membership. OWNER and ADMIN can teach; what each role may do is the permission matrix in src/lib/auth.
-enum MemberRole {
-  OWNER
-  ADMIN
-  INSTRUCTOR
-  MEMBER
+/// One role per membership. ORG_OWNER and ORG_ADMIN can teach; what each role may do is the table in src/lib/auth/permissions.ts.
+enum OrganizationRole {
+  ORG_OWNER
+  ORG_ADMIN
+  ORG_INSTRUCTOR
+  /// Someone the organization brings in to learn. A studio no longer invites one; older rows there stay valid.
+  ORG_STUDENT
 }
 
 enum MemberStatus {
@@ -428,7 +430,7 @@ model Invitation {
   organization       Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   /// Always lower case (SQL CHECK).
   email              String
-  role               MemberRole       @default(MEMBER)
+  role               OrganizationRole @default(ORG_STUDENT)
   tokenHash          String           @unique @map("token_hash")
   status             InvitationStatus @default(PENDING)
   expiresAt          DateTime         @map("expires_at") @db.Timestamptz(3)
@@ -610,7 +612,7 @@ model Lesson {
   resources         LessonResource[]
   progress          LessonProgress[]
   quiz              Quiz?
-  assignment        Assignment?
+  assignment        CourseAssignment?
   discussionThreads DiscussionThread[]
   recordingSources  LiveSession[]      @relation("RecordingLesson")
 
@@ -1005,7 +1007,7 @@ model QuizAnswerSelection {
   @@map("quiz_answer_selections")
 }
 
-model Assignment {
+model CourseAssignment {
   id                String           @id @default(uuid(7)) @db.Uuid
   organizationId    String           @map("organization_id") @db.Uuid
   organization      Organization     @relation(fields: [organizationId], references: [id], onDelete: Restrict)
@@ -1027,7 +1029,7 @@ model Assignment {
   submissions AssignmentSubmission[]
 
   @@unique([organizationId, lessonId])
-  @@map("assignments")
+  @@map("course_assignments")
 }
 
 enum GradingType {
@@ -1046,7 +1048,7 @@ enum SubmissionKind {
 model AssignmentSubmission {
   id           String           @id @default(uuid(7)) @db.Uuid
   assignmentId String           @map("assignment_id") @db.Uuid
-  assignment   Assignment       @relation(fields: [assignmentId], references: [id], onDelete: Restrict)
+  assignment   CourseAssignment @relation(fields: [assignmentId], references: [id], onDelete: Restrict)
   userId       String           @map("user_id") @db.Uuid
   user         User             @relation(fields: [userId], references: [id], onDelete: Restrict)
   enrollmentId String           @map("enrollment_id") @db.Uuid
@@ -1451,7 +1453,7 @@ model Rubric {
 
   criteria    RubricCriterion[]
   versions    ProjectVersion[]
-  assignments Assignment[]
+  assignments CourseAssignment[]
 
   @@map("rubrics")
 }
@@ -3487,6 +3489,7 @@ model AuditLog {
 
 enum ActorKind {
   USER
+  /// Platform staff acting as staff, whichever PlatformRole they have. An organization's own admin is USER.
   ADMIN
   SYSTEM
   AI

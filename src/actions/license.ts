@@ -28,7 +28,7 @@ import { activateSeatsOnLicense } from "@/lib/enterprise/roster";
 import { formatIstDate } from "@/lib/ist";
 import { formatMoney } from "@/lib/money";
 import { isUniqueViolationOn } from "@/lib/prisma-error";
-import { ActionError, adminActionClient, orgActionClient } from "@/lib/safe-action";
+import { ActionError, adminActionClient, tenantActionClient } from "@/lib/safe-action";
 import {
   activateLicenseSchema,
   confirmLicenseValueSchema,
@@ -39,7 +39,7 @@ import {
   setCreditAllowanceSchema,
 } from "@/lib/validation/enterprise";
 
-const orgAdminClient = orgActionClient(["OWNER", "ADMIN"], { requireApproved: true });
+const orgAdminClient = tenantActionClient("contracts.request");
 
 /** Only an approved organization's licence can become active, whoever activates it. */
 const APPROVED_ORG = { organization: APPROVED_BUYER };

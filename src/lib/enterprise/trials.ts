@@ -1,5 +1,6 @@
 import "server-only";
 
+import { rolesWith } from "@/lib/auth/permissions";
 import { LISTED_WHERE } from "@/lib/catalog-visibility";
 import { getPlatformSettings } from "@/lib/commerce/pricing";
 import { db } from "@/lib/db";
@@ -204,7 +205,7 @@ export async function remindAboutTrialEnds(now = new Date()) {
           slug: true,
           displayName: true,
           memberships: {
-            where: { status: "ACTIVE", role: { in: ["OWNER", "ADMIN"] } },
+            where: { status: "ACTIVE", role: { in: rolesWith("contracts.request") } },
             select: { userId: true },
           },
         },

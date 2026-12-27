@@ -28,7 +28,7 @@ export default async function OrgLicensesPage({
   params: Promise<{ tenantSlug: string }>;
 }) {
   const { tenantSlug } = await params;
-  const { tenant } = await requireOrgTenant(tenantSlug, ["OWNER", "ADMIN"]);
+  const { tenant } = await requireOrgTenant(tenantSlug, "portal.view");
 
   const [licenses, programs, courses] = await Promise.all([
     db.license.findMany({

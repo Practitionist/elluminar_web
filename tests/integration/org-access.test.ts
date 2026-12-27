@@ -120,7 +120,7 @@ describe("an organization that is not approved", () => {
       await inviteMember({
         tenantSlug: creator.tenant.slug,
         email: "a@example.test",
-        role: "INSTRUCTOR",
+        role: "ORG_INSTRUCTOR",
       }),
     );
     for (const r of refused) {
@@ -202,7 +202,7 @@ describe("a seat needs the person's consent", () => {
     await db.organization.update({ where: { id: tenant.id }, data: { stateCode: "27" } });
     const person = await createUser();
     await db.membership.create({
-      data: { organizationId: tenant.id, userId: person.id, role: "MEMBER" },
+      data: { organizationId: tenant.id, userId: person.id, role: "ORG_STUDENT" },
     });
     await db.licenseSeat.create({
       data: { organizationId: tenant.id, licenseId: l.id, inviteEmail: person.email },
@@ -220,7 +220,7 @@ describe("a seat needs the person's consent", () => {
     const l = await licence(tenant.id);
     const person = await createUser();
     await db.membership.create({
-      data: { organizationId: tenant.id, userId: person.id, role: "MEMBER" },
+      data: { organizationId: tenant.id, userId: person.id, role: "ORG_STUDENT" },
     });
     actAs(owner);
     await importRoster({ tenantSlug: slug, licenseId: l.id, csv: person.email, allAdults: true });
@@ -468,7 +468,7 @@ describe("team management", () => {
     const ctx = await enterprise();
     const other = await createUser();
     const row = await db.membership.create({
-      data: { organizationId: ctx.tenant.id, userId: other.id, role: "ADMIN" },
+      data: { organizationId: ctx.tenant.id, userId: other.id, role: "ORG_ADMIN" },
     });
     const ownerRow = (await membership(ctx.tenant.id, ctx.owner.id))!;
     return { ...ctx, other, row, ownerRow };
@@ -477,22 +477,42 @@ describe("team management", () => {
   it("only an owner changes roles or removes people, and only in their own organization", async () => {
     const t = await team();
     const outsider = await enterprise();
-    actAs(t.other); // an ADMIN
+    actAs(t.other); // an ORG_ADMIN
     const own = { tenantSlug: t.slug, membershipId: t.row.id };
-    expect((await changeMemberRole({ ...own, role: "OWNER" }))?.serverError).toContain("permission");
+    expect((await changeMemberRole({ ...own, role: "ORG_OWNER" }))?.serverError).toContain("permission");
     expect((await removeMember({ ...own, membershipId: t.ownerRow.id }))?.serverError).toContain(
       "permission",
     );
     actAs(outsider.owner);
     const foreign = { tenantSlug: outsider.slug, membershipId: t.row.id };
     expect((await removeMember(foreign))?.serverError).toBe("Member not found.");
-    expect((await changeMemberRole({ ...foreign, role: "MEMBER" }))?.serverError).toBe(
+    expect((await changeMemberRole({ ...foreign, role: "ORG_STUDENT" }))?.serverError).toBe(
       "Member not found.",
     );
     expect(await membership(t.tenant.id, t.other.id)).toMatchObject({
-      role: "ADMIN",
+      role: "ORG_ADMIN",
       status: "ACTIVE",
     });
+  });
+
+  it("only an owner invites an admin of a studio; an admin invites instructors", async () => {
+    const { tenant, owner } = await createTenant();
+    const admin = await createUser();
+    await db.membership.create({
+      data: { organizationId: tenant.id, userId: admin.id, role: "ORG_ADMIN" },
+    });
+    const invite = (email: string, role: "ORG_ADMIN" | "ORG_INSTRUCTOR") =>
+      inviteMember({ tenantSlug: tenant.slug, email, role });
+    actAs(admin);
+    expect((await invite("one@example.test", "ORG_ADMIN"))?.serverError).toBe(
+      "Only an owner can invite an admin.",
+    );
+    expect(await db.invitation.count()).toBe(0);
+    expect((await invite("two@example.test", "ORG_INSTRUCTOR"))?.data).toEqual({ ok: true });
+    actAs(owner);
+    expect((await invite("three@example.test", "ORG_ADMIN"))?.data).toEqual({ ok: true });
+    actAs(await createUser({ role: "ADMIN" }));
+    expect((await invite("four@example.test", "ORG_ADMIN"))?.data).toEqual({ ok: true });
   });
 
   it("never loses the last owner, also when two owners remove each other at once", async () => {
@@ -500,18 +520,18 @@ describe("team management", () => {
     actAs(t.owner);
     const self = { tenantSlug: t.slug, membershipId: t.ownerRow.id };
     expect((await removeMember(self))?.serverError).toContain("at least one owner");
-    expect((await changeMemberRole({ ...self, role: "ADMIN" }))?.serverError).toContain(
+    expect((await changeMemberRole({ ...self, role: "ORG_ADMIN" }))?.serverError).toContain(
       "at least one owner",
     );
 
-    await changeMemberRole({ tenantSlug: t.slug, membershipId: t.row.id, role: "OWNER" });
+    await changeMemberRole({ tenantSlug: t.slug, membershipId: t.row.id, role: "ORG_OWNER" });
     await Promise.all([
       removeMember(self),
       removeMember({ tenantSlug: t.slug, membershipId: t.row.id }),
     ]);
     expect(
       await db.membership.count({
-        where: { organizationId: t.tenant.id, role: "OWNER", status: "ACTIVE" },
+        where: { organizationId: t.tenant.id, role: "ORG_OWNER", status: "ACTIVE" },
       }),
     ).toBe(1);
     expect(await audits("member.removed")).toBe(1);
@@ -598,7 +618,7 @@ describe("late grading", () => {
     const { tenant, owner } = await createTenant();
     const { course, lesson } = await createCourse(tenant.id);
     await db.lesson.update({ where: { id: lesson.id }, data: { type: "ASSIGNMENT" } });
-    const assignment = await db.assignment.create({
+    const assignment = await db.courseAssignment.create({
       data: { organizationId: tenant.id, lessonId: lesson.id, title: "Work", instructions: "Do" },
     });
     const enrollment = await enrol(user, course.id, {
@@ -636,7 +656,7 @@ describe("late grading", () => {
   it("nobody grades their own work, not even as owner or by a direct write", async () => {
     const author = await createUser();
     const { submission, organizationId, owner } = await submitted(author);
-    await db.membership.create({ data: { organizationId, userId: author.id, role: "OWNER" } });
+    await db.membership.create({ data: { organizationId, userId: author.id, role: "ORG_OWNER" } });
     actAs(author);
     const own = await gradeAssignmentSubmission({ submissionId: submission.id, scorePoints: 100 });
     expect(own?.serverError).toBe("This is your own work, so someone else has to grade it.");

@@ -8,13 +8,13 @@ import { canSell } from "@/lib/auth/tenant-access";
 import { isPublicItem } from "@/lib/catalog-visibility";
 import { amountInputToMinor } from "@/lib/commerce/amounts";
 import { saveListPrice } from "@/lib/commerce/list-price";
-import { lockNameable, NAMING_ROLES, notifyNamed } from "@/lib/content-names";
+import { lockNameable, notifyNamed } from "@/lib/content-names";
 import { db } from "@/lib/db";
 import { lessonBodyForType, videoAssetIdForLessonType } from "@/lib/learning/lesson-fields";
 import { findEmptyQuizLesson } from "@/lib/learning/quiz";
 import { answerKeyChanged, correctIndexesProblem } from "@/lib/learning/quiz-authoring";
 import { isForeignKeyViolation } from "@/lib/prisma-error";
-import { ActionError, adminActionClient, studioActionClient } from "@/lib/safe-action";
+import { ActionError, adminActionClient, tenantActionClient } from "@/lib/safe-action";
 import {
   createCourseSchema,
   deleteEntitySchema,
@@ -33,7 +33,7 @@ import {
   upsertSectionSchema,
 } from "@/lib/validation/course";
 
-const editorClient = studioActionClient(["OWNER", "ADMIN", "INSTRUCTOR"]);
+const editorClient = tenantActionClient("content.edit");
 
 async function assertCourseInTenant(courseId: string, organizationId: string) {
   const course = await db.course.findFirst({ where: { id: courseId, organizationId } });
@@ -127,7 +127,7 @@ export const updateCourseSettings = editorClient
  * Replaces the names on the course's page. Like the title, it takes effect at once, without another
  * staff review.
  */
-export const setCourseInstructors = studioActionClient(NAMING_ROLES)
+export const setCourseInstructors = tenantActionClient("names.choose")
   .inputSchema(setCourseInstructorsSchema)
   .action(async ({ parsedInput, ctx }) => {
     const { courseId, userIds } = parsedInput;
@@ -290,7 +290,7 @@ export const upsertLesson = editorClient
         });
       }
       if (parsedInput.type === "ASSIGNMENT") {
-        await db.assignment.create({
+        await db.courseAssignment.create({
           data: {
             organizationId: ctx.tenant.id,
             lessonId,
@@ -432,7 +432,7 @@ export const deleteEntity = editorClient
     return { ok: true };
   });
 
-export const setCoursePrice = editorClient
+export const setCoursePrice = tenantActionClient("prices.set")
   .inputSchema(setCoursePriceSchema)
   .action(async ({ parsedInput, ctx }) => {
     await assertCourseInTenant(parsedInput.courseId, ctx.tenant.id);
@@ -754,7 +754,7 @@ export const upsertAssignment = editorClient
       select: { id: true },
     });
     if (!lesson) throw new ActionError("Lesson not found.");
-    await db.assignment.upsert({
+    await db.courseAssignment.upsert({
       where: { lessonId: lesson.id },
       update: {
         title: parsedInput.title,

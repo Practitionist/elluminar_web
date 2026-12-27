@@ -17,7 +17,7 @@ export default async function AssignmentEditorPage({
   const { tenantSlug, courseId: rawCourseId, lessonId: rawLessonId } = await params;
   const courseId = parseUuidParam(rawCourseId);
   const lessonId = parseUuidParam(rawLessonId);
-  const { tenant } = await requireStudioTenant(tenantSlug, ["OWNER", "ADMIN", "INSTRUCTOR"]);
+  const { tenant } = await requireStudioTenant(tenantSlug, "content.edit");
 
   const lesson = await db.lesson.findFirst({
     where: { id: lessonId, courseId, organizationId: tenant.id, archivedAt: null },

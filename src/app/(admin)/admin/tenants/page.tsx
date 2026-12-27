@@ -23,7 +23,7 @@ export default async function AdminTenantsPage() {
     orderBy: { appliedAt: "asc" },
     include: {
       memberships: {
-        where: { role: "OWNER", status: "ACTIVE" },
+        where: { role: "ORG_OWNER", status: "ACTIVE" },
         select: { user: { select: { name: true, email: true } } },
       },
     },

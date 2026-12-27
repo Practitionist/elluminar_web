@@ -151,7 +151,7 @@ describe("each guard asks for the side", () => {
       const invited = await createOrgInvitation({
         organizationId: tenant.id,
         email: person.email,
-        role: "MEMBER",
+        role: "ORG_STUDENT",
         inviterId: owner.id,
       });
       if (!invited.ok) throw new Error(invited.reason);
@@ -260,7 +260,7 @@ describe("opening an organization of one's own", () => {
     const { tenant: college } = await createTenant({ type: "COLLEGE" });
     const student = await createUser();
     await db.membership.create({
-      data: { organizationId: college.id, userId: student.id, role: "MEMBER" },
+      data: { organizationId: college.id, userId: student.id, role: "ORG_STUDENT" },
     });
     actAs(student);
     const apply = (n: number) =>

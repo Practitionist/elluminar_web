@@ -11,7 +11,7 @@ import { amountInputToMinor } from "@/lib/commerce/amounts";
 import { saveListPrice } from "@/lib/commerce/list-price";
 import { getGstRateBps } from "@/lib/commerce/pricing";
 import { PRICE_FLOOR_SELLER_MESSAGE, projectNetBlocker } from "@/lib/commerce/project-price-floor";
-import { lockNameable, NAMING_ROLES, notifyNamed } from "@/lib/content-names";
+import { lockNameable, notifyNamed } from "@/lib/content-names";
 import { db } from "@/lib/db";
 import { licencesFacingMoreReviews } from "@/lib/enterprise/project-licences";
 import { projectGaps } from "@/lib/learning/project-content";
@@ -23,7 +23,7 @@ import {
   versionToPrice,
 } from "@/lib/learning/project-versions";
 import { formatMoney, taxFromInclusive } from "@/lib/money";
-import { ActionError, adminActionClient, studioActionClient } from "@/lib/safe-action";
+import { ActionError, adminActionClient, tenantActionClient } from "@/lib/safe-action";
 import {
   saveMarkingGuideSchema,
   saveProjectBriefSchema,
@@ -31,7 +31,7 @@ import {
 } from "@/lib/validation/project";
 import { personIdSchema, slugSchema } from "@/lib/validation/tenant";
 
-const editorClient = studioActionClient(["OWNER", "ADMIN", "INSTRUCTOR"]);
+const editorClient = tenantActionClient("content.edit");
 
 async function assertProjectInTenant(projectId: string, organizationId: string) {
   const project = await db.project.findFirst({ where: { id: projectId, organizationId } });
@@ -142,7 +142,7 @@ export const updateProjectBasics = editorClient
  * Sets the name on the project's page. Like the title and summary, it takes effect at once, without
  * another staff review.
  */
-export const setProjectAuthor = studioActionClient(NAMING_ROLES)
+export const setProjectAuthor = tenantActionClient("names.choose")
   .inputSchema(
     z.object({ tenantSlug: slugSchema, projectId: z.uuid(), userId: personIdSchema.nullable() }),
   )
@@ -303,7 +303,7 @@ export const saveMarkingGuide = editorClient
     }),
   );
 
-export const setProjectPrice = editorClient
+export const setProjectPrice = tenantActionClient("prices.set")
   .inputSchema(
     z.object({
       tenantSlug: slugSchema,

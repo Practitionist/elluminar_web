@@ -26,7 +26,7 @@ import {
 } from "@/lib/enterprise/fanout";
 import { lockAndCheckProgramFrozen, PROGRAM_FROZEN_MESSAGE } from "@/lib/enterprise/program-freeze";
 import { validateUnlockEdge } from "@/lib/enterprise/unlock";
-import { ActionError, orgActionClient } from "@/lib/safe-action";
+import { ActionError, tenantActionClient } from "@/lib/safe-action";
 import {
   bulkEnrollSchema,
   moveSeatSchema,
@@ -37,7 +37,7 @@ import {
 } from "@/lib/validation/enterprise";
 import { slugSchema } from "@/lib/validation/tenant";
 
-const orgAdminClient = orgActionClient(["OWNER", "ADMIN"], { requireApproved: true });
+const orgAdminClient = tenantActionClient("programs.edit");
 
 async function assertProgramInTenant(programId: string, organizationId: string) {
   const program = await db.program.findFirst({ where: { id: programId, organizationId } });

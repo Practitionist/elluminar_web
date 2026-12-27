@@ -40,7 +40,7 @@ async function college() {
   const staff = await createUser({ role: "admin" });
   const student = await createUser();
   await db.membership.create({
-    data: { organizationId: tenant.id, userId: student.id, role: "MEMBER" },
+    data: { organizationId: tenant.id, userId: student.id, role: "ORG_STUDENT" },
   });
   const program = await db.program.create({
     data: { organizationId: tenant.id, title: "Backend", slug: "backend" },
