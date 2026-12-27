@@ -192,6 +192,8 @@ const ROLE_FACTS = [
   "src/lib/auth/organizations.ts",
   "src/actions/enterprise-tenant.ts",
   "src/app/(admin)/admin/tenants/page.tsx",
+  // Who is counted: a team is not, the people an organization brings in to learn are.
+  "src/lib/numbers/people.ts",
   // Learners come and go with their seats.
   "src/actions/roster.ts",
   "src/lib/enterprise/departures.ts",
