@@ -14,11 +14,16 @@ overage at $0.90 per 1,000.
 
 ## Exposure here
 
-- Every send goes through `src/lib/email/index.ts`. Without `RESEND_API_KEY` nothing is sent and
-  the text is written to the console; a failed send is captured to Sentry.
-- Senders today are `src/lib/auth/index.ts` (verification, password reset) and
-  `src/lib/commerce/fulfillment.ts` (order mail). They share one allowance, so a bulk send could
-  block verification mail for the rest of the day.
+- Every send goes through `src/lib/email/index.ts`. Without `RESEND_API_KEY` a deploy throws and
+  reports to Sentry; only a developer's machine writes the message to the console. A failed send is
+  reported to Sentry.
+- Sent at once: sign-up and email-change codes and password reset (`src/lib/auth/index.ts`),
+  account mail (`src/actions/account.ts`), invitations (`src/lib/auth/organizations.ts`), order mail
+  (`src/lib/commerce/fulfillment.ts`), proformas (`src/lib/commerce/proformas.ts`), complaints
+  (`src/lib/complaints/mail.ts`) and staff notices (`src/lib/observability/staff-notice.ts`).
+- Reminders wait in an outbox that the sweep sends (`src/lib/email/outbox.ts`). It limits itself and
+  leaves `DIRECT_MAIL_RESERVE` of the daily allowance to other mail. Mail sent at once has no such
+  limit, so a large roster import can still use up the day.
 
 ## Guardrails
 
