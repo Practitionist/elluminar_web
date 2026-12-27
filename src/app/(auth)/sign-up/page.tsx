@@ -20,7 +20,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { authClient } from "@/lib/auth/client";
 import { MIN_PASSWORD_LENGTH, PASSWORD_TOO_SHORT_MESSAGE } from "@/lib/auth/password-rules";
-import { safeNextPath } from "@/lib/auth/safe-redirect";
+import { safeNextPath, withNext } from "@/lib/auth/safe-redirect";
 import { ACCEPT_REQUIRED_MESSAGE, UNDER_AGE_MESSAGE } from "@/lib/consent/notices";
 
 const signUpSchema = z.object({
@@ -33,7 +33,7 @@ const signUpSchema = z.object({
 const ANSWERS = { isAdult: true, acceptTerms: true } as const;
 
 function SignUpForm() {
-  // Someone invited to a college or company comes from its invitation and goes back to it.
+  // The course, project or invitation this person came from; they go back to it.
   const next = safeNextPath(useSearchParams().get("next"));
   const [loading, setLoading] = useState(false);
   const [underAge, setUnderAge] = useState(false);
@@ -117,7 +117,7 @@ function SignUpForm() {
         <p className="text-center text-sm text-muted-foreground">
           Already have an account?{" "}
           <Link
-            href={`/sign-in?next=${encodeURIComponent(next)}`}
+            href={withNext("/sign-in", next)}
             className="font-semibold text-primary hover:underline"
           >
             Sign in

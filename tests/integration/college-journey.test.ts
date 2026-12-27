@@ -289,7 +289,12 @@ it("a college, from the contract to the end of its licence", { timeout: JOURNEY_
 
   actAs(early);
   const invitationPage = textOf(
-    await renderPage(AcceptInvitationPage({ params: Promise.resolve({ id: invitationToken(early.email) }) })),
+    await renderPage(
+      AcceptInvitationPage({
+        params: Promise.resolve({ id: invitationToken(early.email) }),
+        searchParams: Promise.resolve({}),
+      }),
+    ),
   );
   for (const line of [...ORGANIZATION_NOTICE.sees, ...ORGANIZATION_NOTICE.hidden]) {
     expect(invitationPage).toContain(line);

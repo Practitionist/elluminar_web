@@ -15,10 +15,16 @@ import {
   ORGANIZATION_NOTICE_BODY,
   ORGANIZATION_NOTICE_KEY,
 } from "@/lib/consent/organization-notice";
-import { isAcceptLinkFor, linkedInvitationId } from "@/lib/enterprise/invitation-links";
+import {
+  isAcceptLinkFor,
+  isOpenLinkFor,
+  linkedInvitationId,
+  openLinkToken,
+} from "@/lib/enterprise/invitation-links";
 import { closeInvitationsOf } from "@/lib/enterprise/person-invitations";
 import { activateSeatsForUser } from "@/lib/enterprise/roster";
 import { MAX_ORG_NAME, sanitizeName } from "@/lib/names";
+import { isUuid } from "@/lib/route-params";
 
 /** Organizations a non-staff user may own at once. */
 export const OWNED_ORGANIZATION_LIMIT = 3;
@@ -242,7 +248,8 @@ const CLOSED_ORG_STATUSES = ["SUSPENDED", "CLOSED"] satisfies OrgStatus[];
  * The open invitation an emailed link is for, if this person may answer it. Two things are needed:
  * the link, and an account whose confirmed address is the invited one, or was when that account
  * changed its address (`movedToUserId`). The link goes only to the address the organization typed,
- * so an old address that belongs to someone else by now gives its former holder nothing.
+ * so an old address that belongs to someone else by now gives its former holder nothing. A link that the app made
+ * (`waitingInvitationPath`) shows nothing about the mailbox, so it takes the invited address itself, as it is now.
  */
 export async function openInvitation(input: { token: string; userId: string; userEmail: string }) {
   const linkedId = linkedInvitationId(input.token);
@@ -256,20 +263,20 @@ export async function openInvitation(input: { token: string; userId: string; use
       },
     }),
     // Read from the row, not the (cookie-cached) session.
-    db.user.findUnique({ where: { id: input.userId }, select: { emailVerified: true } }),
+    db.user.findUnique({ where: { id: input.userId }, select: { email: true, emailVerified: true } }),
   ]);
+  const madeInApp = !!linkedId && !!invitation && isOpenLinkFor(input.token, invitation);
   if (
     !invitation ||
-    (linkedId && !isAcceptLinkFor(input.token, invitation)) ||
+    (linkedId && !madeInApp && !isAcceptLinkFor(input.token, invitation)) ||
     invitation.status !== "PENDING" ||
     invitation.expiresAt <= new Date()
   ) {
     return { ok: false as const, reason: "invalid" as const };
   }
-  if (
-    invitation.email.toLowerCase() !== input.userEmail.toLowerCase() &&
-    !(invitation.role === "ORG_STUDENT" && invitation.movedToUserId === input.userId)
-  ) {
+  const movedAway = invitation.role === "ORG_STUDENT" && invitation.movedToUserId === input.userId;
+  const address = madeInApp ? user?.email : input.userEmail;
+  if (invitation.email.toLowerCase() !== address?.toLowerCase() && (madeInApp || !movedAway)) {
     return { ok: false as const, reason: "wrong-recipient" as const };
   }
   // The address is the whole proof of identity, so it must be verified.
@@ -278,6 +285,54 @@ export async function openInvitation(input: { token: string; userId: string; use
     return { ok: false as const, reason: "org-unavailable" as const };
   }
   return { ok: true as const, invitation };
+}
+
+/**
+ * The invitations a person can answer now: open, sent to the address their account has and has
+ * confirmed, from an organization that takes members and that they are not in. One that waits for an
+ * address they gave up is left out: that still takes the emailed link. Null without such an address.
+ */
+async function waitingWhere(userId: string): Promise<Prisma.InvitationWhereInput | null> {
+  // From the row, as in `openInvitation`.
+  const user = await db.user.findUnique({
+    where: { id: userId },
+    select: { email: true, emailVerified: true },
+  });
+  if (!user?.emailVerified) return null;
+  return {
+    email: user.email.toLowerCase(),
+    status: "PENDING",
+    expiresAt: { gt: new Date() },
+    organization: {
+      status: { notIn: CLOSED_ORG_STATUSES },
+      memberships: { none: { userId, status: { not: "REMOVED" } } },
+    },
+  };
+}
+
+/** A person's waiting invitations, the one that lapses first at the top. */
+export async function waitingInvitations(userId: string) {
+  const where = await waitingWhere(userId);
+  if (!where) return [];
+  return db.invitation.findMany({
+    where,
+    orderBy: { expiresAt: "asc" },
+    select: {
+      id: true,
+      role: true,
+      expiresAt: true,
+      organization: { select: { displayName: true } },
+    },
+  });
+}
+
+/** The page of one of a person's waiting invitations, or null when it is not theirs or no longer open. */
+export async function waitingInvitationPath(userId: string, id: string): Promise<string | null> {
+  const where = isUuid(id) ? await waitingWhere(userId) : null;
+  const invitation =
+    where &&
+    (await db.invitation.findFirst({ where: { ...where, id }, select: { id: true, tokenHash: true } }));
+  return invitation && `/accept-invitation/${openLinkToken(invitation)}`;
 }
 
 /** The published notice to record an answer against, or null when none is needed or none was shown. */

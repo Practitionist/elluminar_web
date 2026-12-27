@@ -43,6 +43,8 @@ export const RIGHTS = {
   "team.manage": { side: "whole", roles: OWNER, approval: false },
   /** Send an open or declined invitation again, whatever role it gives. */
   "team.resend": { side: "whole", roles: OWNER, approval: true },
+  /** Read how staff decided on it: whoever opened it did so by applying. */
+  "application.view": { side: "whole", roles: OWNER, approval: false },
   "admins.invite": { side: "whole", roles: OWNER, approval: true },
 
   /** The portal of an organization that buys: its contracts, people and programmes. */

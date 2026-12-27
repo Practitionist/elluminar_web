@@ -5,6 +5,7 @@ import { OrganizationNotice } from "@/components/learning/organization-notice";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { openInvitation } from "@/lib/auth/organizations";
+import { invitationsNextPath, withNext } from "@/lib/auth/safe-redirect";
 import { getSession } from "@/lib/auth/session";
 import { hasOrganizationNotice, ORGANIZATION_NOTICE_KEY } from "@/lib/consent/organization-notice";
 
@@ -24,11 +25,20 @@ const REFUSED: Record<Refusal, string> = {
 };
 
 /** Opening the page changes nothing: mail programs and link scanners open it too. */
-export default async function AcceptInvitationPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function AcceptInvitationPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<{ next?: string | string[] }>;
+}) {
   const { id: token } = await params;
+  const query = await searchParams;
+  const next = typeof query.next === "string" ? invitationsNextPath(query.next) : undefined;
   const session = await getSession();
   if (!session) {
-    redirect(`/sign-in?next=${encodeURIComponent(`/accept-invitation/${token}`)}`);
+    const here = `/accept-invitation/${token}`;
+    redirect(withNext("/sign-in", next ? withNext(here, next) : here));
   }
   const opened = await openInvitation({
     token,
@@ -58,7 +68,11 @@ export default async function AcceptInvitationPage({ params }: { params: Promise
       }
     >
       {withNotice ? <OrganizationNotice /> : null}
-      <AnswerButtons token={token} notice={withNotice ? ORGANIZATION_NOTICE_KEY : undefined} />
+      <AnswerButtons
+        token={token}
+        notice={withNotice ? ORGANIZATION_NOTICE_KEY : undefined}
+        next={next}
+      />
     </InvitationCard>
   );
 }

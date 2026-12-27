@@ -10,7 +10,6 @@ import {
   declineOrgInvitation,
   invitationQuotaAllows,
   INVITATIONS_PER_DAY,
-  createOrganizationWithOwner,
   createOrgInvitation,
   sendInvitationEmail,
 } from "@/lib/auth/organizations";
@@ -33,40 +32,10 @@ import {
 } from "@/lib/safe-action";
 import {
   acceptInvitationSchema,
-  createCreatorApplicationSchema,
   inviteMemberSchema,
   reviewTenantSchema,
   updateTenantSettingsSchema,
 } from "@/lib/validation/tenant";
-
-const ORG_LIMIT_MESSAGE = "You already own the maximum number of organisations.";
-
-/** Creator application: an APPLIED STUDIO organization owned by the caller. */
-export const applyAsCreator = authActionClient
-  .use(rateLimit("tenant-application"))
-  .inputSchema(createCreatorApplicationSchema)
-  .action(async ({ parsedInput, ctx }) => {
-    const created = await createOrganizationWithOwner({
-      ownerId: ctx.session.user.id,
-      ownerIsPlatformAdmin: isPlatformAdmin(ctx.session.user.role),
-      slug: parsedInput.slug,
-      displayName: parsedInput.name,
-      type: "STUDIO",
-      status: "APPLIED",
-      about: parsedInput.about,
-      supportEmail: parsedInput.supportEmail,
-      audit: { action: "tenant.applied", actorKind: "USER" },
-    });
-    if (!created.ok) {
-      throw new ActionError(
-        created.reason === "slug-taken" ? "That handle is already taken." : ORG_LIMIT_MESSAGE,
-      );
-    }
-    const tenant = created.organization;
-
-    revalidatePath("/studio");
-    return { tenantSlug: tenant.slug };
-  });
 
 const SOCIAL_KINDS = {
   website: "WEBSITE",

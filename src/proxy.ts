@@ -40,7 +40,7 @@ export default function proxy(request: NextRequest) {
   const sessionCookie = getSessionCookie(request);
   if (!sessionCookie) {
     const url = new URL("/sign-in", request.url);
-    url.searchParams.set("next", pathname);
+    url.searchParams.set("next", `${pathname}${request.nextUrl.search}`);
     return NextResponse.redirect(url);
   }
   // Layouts and pages do not know their own URL; the age gate needs it to send people back.

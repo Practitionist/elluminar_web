@@ -17,7 +17,7 @@ const uuidSchema = z.uuid();
  * Each works for its own purpose alone. The accept link also covers the token's hash, so sending an
  * invitation again ends earlier reminders' links together with the old one.
  */
-type Purpose = "accept" | "stop";
+type Purpose = "accept" | "open" | "stop";
 type Subject = { id: string; tokenHash: string };
 
 function sign(purpose: Purpose, id: string, tokenHash = ""): string {
@@ -37,6 +37,15 @@ export const acceptLinkToken = ({ id, tokenHash }: Subject) =>
 
 export const isAcceptLinkFor = (token: string, { id, tokenHash }: Subject) =>
   constantTimeEqual(token, acceptLinkToken({ id, tokenHash }));
+
+/**
+ * The link the app itself makes for someone whose confirmed address is the invited one. It proves nothing about the
+ * mailbox, so unlike an emailed link it ends for that account when its address changes.
+ */
+export const openLinkToken = ({ id, tokenHash }: Subject) => `${id}.${sign("open", id, tokenHash)}`;
+
+export const isOpenLinkFor = (token: string, { id, tokenHash }: Subject) =>
+  constantTimeEqual(token, openLinkToken({ id, tokenHash }));
 
 export const stopLinkToken = (id: string) => `${id}.${sign("stop", id)}`;
 

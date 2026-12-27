@@ -16,6 +16,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { authClient } from "@/lib/auth/client";
+import { afterSignInPath, withNext } from "@/lib/auth/safe-redirect";
 
 const CODE_MESSAGES: Record<string, string> = {
   INVALID_OTP: "That code isn't right. Use the newest email, or ask for a new code.",
@@ -53,7 +54,7 @@ export function EmailCodeForm({
       toast.error(CODE_MESSAGES[error.code ?? ""] ?? error.message ?? "Could not check the code");
       return;
     }
-    router.push(next);
+    router.push(afterSignInPath(next));
     router.refresh();
   }
 
@@ -105,11 +106,17 @@ export function EmailCodeForm({
         </Button>
         <p className="text-center text-sm text-muted-foreground">
           No code after a few minutes? The address may already have an account.{" "}
-          <Link href="/sign-in" className="font-semibold text-primary hover:underline">
+          <Link
+            href={withNext("/sign-in", next)}
+            className="font-semibold text-primary hover:underline"
+          >
             Sign in
           </Link>{" "}
           or{" "}
-          <Link href="/forgot-password" className="font-semibold text-primary hover:underline">
+          <Link
+            href={withNext("/forgot-password", next)}
+            className="font-semibold text-primary hover:underline"
+          >
             reset your password
           </Link>
           .
