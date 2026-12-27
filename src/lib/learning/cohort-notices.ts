@@ -2,6 +2,7 @@ import "server-only";
 
 import { env } from "@/env";
 import type { Prisma } from "@/generated/prisma/client";
+import { finishedInWords, MOVE_NOTICE_MS, movedSeatInWords, type SeatRefund, seatRefunds } from "@/lib/commerce/course-refund";
 import { db } from "@/lib/db";
 import type { NewReminder } from "@/lib/email/outbox";
 import { formatIstDate } from "@/lib/ist";
@@ -27,13 +28,19 @@ const liveAt = (at: Date) =>
     ],
   }) satisfies Prisma.EnrollmentGrantWhereInput;
 
-/** Everybody who was in the cohort at that moment, and whether they paid for their seat themselves. */
+type InCohort = {
+  userId: string;
+  /** The order line of a seat they paid for themselves, or null. */
+  seatId: string | null;
+};
+
+/** Everybody who was in the cohort at that moment. */
 export async function peopleInCohort(
   client: Pick<Prisma.TransactionClient, "enrollment">,
   cohortId: string,
   at: Date,
   only?: { userId?: string },
-): Promise<Array<{ userId: string; paid: boolean }>> {
+): Promise<InCohort[]> {
   const rows = await client.enrollment.findMany({
     where: { cohortId, userId: only?.userId, grants: { some: liveAt(at) } },
     orderBy: { id: "asc" },
@@ -41,26 +48,45 @@ export async function peopleInCohort(
       userId: true,
       grants: {
         where: { ...liveAt(at), source: "PURCHASE", orderItem: { totalMinor: { gt: 0n } } },
-        select: { id: true },
+        orderBy: { createdAt: "desc" },
+        take: 1,
+        select: { orderItemId: true },
       },
     },
   });
-  return rows.map(({ userId, grants }) => ({ userId, paid: grants.length > 0 }));
+  return rows.map(({ userId, grants }) => ({ userId, seatId: grants[0]?.orderItemId ?? null }));
 }
 
-export const movedWords = (move: { fromStartsAt: Date; toStartsAt: Date }, paid: boolean) => [
-  `It now starts on ${formatIstDate(move.toStartsAt)}, not on ${formatIstDate(move.fromStartsAt)}. The times of the classes are under Live classes; you are told when one of them changes.`,
-  paid
-    ? "If the new date doesn't suit you, you can ask for a full refund on your Orders page until the cohort starts, as long as you have completed no more than 30% of the lessons."
-    : "You keep your seat and don't have to do anything.",
+/** The same people, each with what a refund of their seat stands on at `now`. Null for who paid nothing. */
+export async function withRefunds(
+  client: Pick<Prisma.TransactionClient, "orderItem">,
+  people: InCohort[],
+  now: Date,
+): Promise<Array<{ userId: string; refund: SeatRefund | null }>> {
+  const refunds = await seatRefunds(client, people.flatMap((p) => p.seatId ?? []), now);
+  return people.map(({ userId, seatId }) => ({ userId, refund: seatId ? refunds.get(seatId)! : null }));
+}
+
+export const movedWords = (move: { fromStartsAt: Date; toStartsAt: Date }, refund: SeatRefund | null) => [
+  `The start is now ${formatIstDate(move.toStartsAt)}, not ${formatIstDate(move.fromStartsAt)}. The times of the classes are under Live classes; you are told when one of them changes.`,
+  refund ? movedSeatInWords(refund) : "You keep your seat and don't have to do anything.",
 ];
 
-export const cancelledWords = (reason: string, paid: boolean) => [
+/** Whether the refund of a cancelled cohort's seat is left to its buyer, who has completed the course. */
+export const isLeftToBuyer = (refund: SeatRefund | null) => Boolean(refund?.terms.finished && !refund.asked);
+
+export const cancelledWords = (reason: string, refund: SeatRefund | null) => [
   "This cohort won't take place, and its planned classes are called off.",
   `The reason: ${reason}`,
-  paid
-    ? "You get back everything you paid for your seat. You don't have to ask: the refund is prepared, and a person on our team confirms it. Your access to the lessons ends when the refund is sent."
-    : "You paid nothing for your seat, so there is nothing to refund. You keep the lessons of the course.",
+  !refund
+    ? "You paid nothing for your seat, so there is nothing to refund. You keep the lessons of the course."
+    : isLeftToBuyer(refund)
+      ? finishedInWords(refund.terms.finished!)
+      : `You get back everything you paid for your seat. You don't have to ask: the refund is prepared, and a person on our team confirms it. Your access to the lessons ends when the refund is sent.${
+          refund.asked
+            ? ""
+            : " If you finish the course before that, we send nothing by itself, because a refund also ends your certificate. You can then choose."
+        }`,
 ];
 
 const firstAfter = (at: Date, dates: Date[]) =>
@@ -113,28 +139,28 @@ async function emailsAbout(
   kind: "cohort-moved" | "cohort-cancelled",
   aboutId: string,
   window: { dueAt: Date; usefulUntil: Date },
-  people: Array<{ userId: string; paid: boolean }>,
-  words: (paid: boolean) => { subject: string; paragraphs: string[] },
+  people: InCohort[],
+  now: Date,
+  words: (refund: SeatRefund | null) => { subject: string; paragraphs: string[] },
 ): Promise<NewReminder[]> {
   const tried = await db.outboxEmail.findMany({
     where: { kind, aboutId, attempts: { gt: 0 }, aboutAt: { lt: window.dueAt } },
     select: { userId: true },
   });
   const done = new Set(tried.map((t) => t.userId));
-  return people
-    .filter(({ userId }) => !done.has(userId))
-    .map(({ userId, paid }) => {
-      const { subject, paragraphs } = words(paid);
-      const page = `${env.NEXT_PUBLIC_APP_URL}${paid ? "/learn/orders" : "/learn"}`;
-      return {
-        aboutId,
-        aboutAt: window.dueAt,
-        userId,
-        ...window,
-        subject,
-        text: [...paragraphs, `${paid ? "Your orders" : "Your dashboard"}: ${page}`].join("\n\n"),
-      };
-    });
+  const waiting = await withRefunds(db, people.filter(({ userId }) => !done.has(userId)), now);
+  return waiting.map(({ userId, refund }) => {
+    const { subject, paragraphs } = words(refund);
+    const page = `${env.NEXT_PUBLIC_APP_URL}${refund ? "/learn/orders" : "/learn"}`;
+    return {
+      aboutId,
+      aboutAt: window.dueAt,
+      userId,
+      ...window,
+      subject,
+      text: [...paragraphs, `${refund ? "Your orders" : "Your dashboard"}: ${page}`].join("\n\n"),
+    };
+  });
 }
 
 const COHORT = {
@@ -145,13 +171,16 @@ const COHORT = {
 const nameForEmail = (cohort: Prisma.CohortGetPayload<{ select: typeof COHORT }>) =>
   `${titleForEmail(cohort.course.product.title)}, ${titleForEmail(cohort.name)}`;
 
-/** The newest move of a cohort that has not started, to everybody who was in it then and still is. */
+/**
+ * The newest move of a cohort, to everybody who was in it then and still is. Until it starts, and for the 7 days in which
+ * each of them can ask for a refund, also when it has started by then.
+ */
 export async function cohortMovedEmails(now: Date, only?: Only): Promise<NewReminder[]> {
   const moves = await db.cohortMove.findMany({
     where: {
       id: only?.aboutId,
       createdAt: since(now),
-      toStartsAt: { gt: now },
+      OR: [{ toStartsAt: { gt: now } }, { createdAt: { gt: new Date(now.getTime() - MOVE_NOTICE_MS) } }],
       cohort: { status: { not: "CANCELLED" } },
     },
     include: { cohort: { select: { ...COHORT, moves: { orderBy: { createdAt: "desc" }, take: 1 } } } },
@@ -163,11 +192,11 @@ export async function cohortMovedEmails(now: Date, only?: Only): Promise<NewRemi
     const still = new Set((await peopleInCohort(db, move.cohortId, now, only)).map((p) => p.userId));
     const then = await peopleInCohort(db, move.cohortId, move.createdAt, only);
     found.push(
-      ...(await emailsAbout("cohort-moved", move.id, window, then.filter((p) => still.has(p.userId)), (paid) => ({
+      ...(await emailsAbout("cohort-moved", move.id, window, then.filter((p) => still.has(p.userId)), now, (refund) => ({
         subject: `New start on ${formatIstDate(move.toStartsAt)}: ${nameForEmail(move.cohort)}`,
         paragraphs: [
           `The start of “${nameForEmail(move.cohort)}” was moved.`,
-          ...movedWords(move, paid),
+          ...movedWords(move, refund),
         ],
       }))),
     );
@@ -192,9 +221,10 @@ export async function cohortCancelledEmails(now: Date, only?: Only): Promise<New
         cohort.id,
         window,
         await peopleInCohort(db, cohort.id, cohort.cancelledAt!, only),
-        (paid) => ({
+        now,
+        (refund) => ({
           subject: `Cancelled: ${nameForEmail(cohort)}`,
-          paragraphs: [`“${nameForEmail(cohort)}” was cancelled.`, ...cancelledWords(reason, paid)],
+          paragraphs: [`“${nameForEmail(cohort)}” was cancelled.`, ...cancelledWords(reason, refund)],
         }),
       )),
     );

@@ -114,7 +114,8 @@ export default async function EarningsPage({
           Commission: {(commissionBps / 100).toFixed(0)}%. Balance {formatMoney(position?.balanceMinor ?? 0n)}, of which{" "}
           {formatMoney(position?.waitingMinor ?? 0n)} is waiting: a sale can be paid out once it is{" "}
           {SELLER_PAYOUT_WAIT_DAYS} days old, unless the buyer&apos;s bank disputes it or it is being
-          refunded. A refund or a lost dispute is taken from your next payout.
+          refunded. A seat in a cohort also waits until the cohort has started and its buyer can&apos;t ask for a refund
+          any more. A refund or a lost dispute is taken from your next payout.
         </p>
         <div className="mt-4 space-y-2">
           {!account || account.entries.length === 0 ? (

@@ -237,7 +237,7 @@ export const PERSONAL_DATA = {
   },
   Refund: {
     rows: "EMPTIED",
-    why: `${LAW} What the person wrote with the request goes, and what we answered.`,
+    why: `${LAW} What the person wrote with the request goes, and the reasons we wrote.`,
     people: ["decidedById", "requestedById"],
     emptied: ["note", "refusalReason"],
     other: ["currency", "providerRefundRef", "failureReason"],

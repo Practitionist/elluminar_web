@@ -407,7 +407,8 @@ the instant between the check and the send is still announced.
 reminders. Neither the email nor the message in the browser waits for the morning when the next moment somebody would come for
 is near: the first class that was called off, or the old or new start. Whoever finds no place gets theirs on one of the next days, for 14 days: each day is a new key, and nobody whose
 email was tried before gets another one. A cancelled cohort's email goes to everybody who was in it at that moment, also when
-the refund has ended their access since.
+the refund has ended their access since. An email about a move still goes out after the new start, while its reader can ask for a
+refund because of it (7 days). What it says about the refund is read when it is queued.
 
 ## Due dates
 

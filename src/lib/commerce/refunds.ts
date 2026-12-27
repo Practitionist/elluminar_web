@@ -4,11 +4,13 @@ import * as Sentry from "@sentry/nextjs";
 
 import type { Prisma } from "@/generated/prisma/client";
 import { writeAudit } from "@/lib/audit";
+import { leaveToFinished } from "@/lib/commerce/cohort-refunds";
 import { lockPayment, refundHold } from "@/lib/commerce/dispute-hold";
 import { stopLostDisputeForStaff } from "@/lib/commerce/disputes";
 import { issueCreditNote } from "@/lib/commerce/invoices";
 import { ledgerKeys, splitSale } from "@/lib/commerce/ledger-recipes";
 import { halfRefundMinor } from "@/lib/commerce/project-refund";
+import { isStartedByStaff } from "@/lib/commerce/refund-terms";
 import { itemLine, restateOrder, reverseOrderItem } from "@/lib/commerce/sale-reversal";
 import { chatsChanged } from "@/lib/chat/sync";
 import { db } from "@/lib/db";
@@ -20,7 +22,7 @@ import {
   runStateSelect,
 } from "@/lib/learning/project-runs";
 import { formatMoney } from "@/lib/money";
-import { eventNoticeKey, queueEventEmail } from "@/lib/event-emails";
+import { eventNoticeKey, queueEventEmail, refundSentWords } from "@/lib/event-emails";
 import { notify } from "@/lib/notices";
 import { notifyStaff } from "@/lib/observability/staff-notice";
 import { createRunReporter } from "@/lib/observability/throttled-capture";
@@ -453,6 +455,13 @@ export async function retryFailedRefund(refundId: string, staffUserId: string): 
         reason: "The customer's bank has disputed this payment. Wait for its decision.",
       };
     }
+    if (await leaveToFinished(tx, refundId, new Date())) {
+      return {
+        status: "refused" as const,
+        reason:
+          "The student has finished the course since, and a refund would end the certificate. We told them that they can ask for it, so nothing is owed here now.",
+      };
+    }
     const id = await nextAttempt(tx, current, staffUserId);
     await writeAudit(tx, {
       actorId: staffUserId,
@@ -719,12 +728,14 @@ async function finalizeInTx(
     kind: "payment",
     category: "REFUND",
     title: "Refund processed",
-    body: `Your refund of ${formatMoney(refund.amountMinor, refund.currency)} for "${item.title}" is on its way (5–7 business days).`,
+    body: `Your refund of ${formatMoney(refund.amountMinor, refund.currency)} for "${item.title}" is on its way (5–7 business days). ${(await refundSentWords(tx, refund.id)).join(" ")}`.trim(),
     actionUrl: "/learn/orders",
     dedupeKey: eventNoticeKey("refund-sent", refund.id),
   });
   await queueEventEmail(tx, "refund-sent", refund.id);
-  return { finalized: true, runUntouched: reversed.runAlreadyDecided };
+  // Staff may give back a project that has its result: that is meant, and nobody has to look.
+  const meant = isStartedByStaff(refund, item.order.userId);
+  return { finalized: true, runUntouched: reversed.runAlreadyDecided && !meant };
 }
 
 function reportFinalized(refundId: string, { finalized, runUntouched }: Finalized) {

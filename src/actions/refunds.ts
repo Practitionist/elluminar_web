@@ -4,16 +4,16 @@ import * as Sentry from "@sentry/nextjs";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
-import type { RefundReason } from "@/generated/prisma/enums";
-import { courseRefundBlocker, courseRefundTerms, loadCourseRefundState } from "@/lib/commerce/course-refund";
+import { leaveToFinished } from "@/lib/commerce/cohort-refunds";
+import { courseRefundBlocker, loadCourseRefundState } from "@/lib/commerce/course-refund";
 import { lockPayment, refundHold } from "@/lib/commerce/dispute-hold";
 import {
   projectRefund,
-  refundInWords,
   refundMinor,
   refundStateSelect,
-  type ProjectRefund,
 } from "@/lib/commerce/project-refund";
+import { askForRefund } from "@/lib/commerce/refund-request";
+import { isStartedByStaff } from "@/lib/commerce/refund-terms";
 import {
   closeFailedRefund,
   executeRefund,
@@ -23,39 +23,17 @@ import {
 import { db } from "@/lib/db";
 import { eventNoticeKey, queueEventEmail } from "@/lib/event-emails";
 import { resumeAfterRefund } from "@/lib/learning/due-dates";
-import {
-  hasOpenRefund,
-  lockRun,
-  MENTOR_VACANCY_REFUND_DAYS,
-  OWED_REFUND_WHERE,
-} from "@/lib/learning/project-runs";
-import { formatMoney } from "@/lib/money";
+import { lockRun } from "@/lib/learning/project-runs";
 import { notify } from "@/lib/notices";
-import { notifyStaff } from "@/lib/observability/staff-notice";
 import { getPaymentProvider } from "@/lib/payments";
-import { isUniqueViolationOn } from "@/lib/prisma-error";
 import { ActionError, adminActionClient, authActionClient, rateLimit } from "@/lib/safe-action";
 import { refundRefusalSchema } from "@/lib/validation/refund";
 
 /** Not a payment that fulfilment held back whole (`holdForRefund`), which names no order item. */
 const REFUND_OF_APPLIED_PAYMENT = { orderItemId: { not: null } };
 
-/** Staff read this on the request, before anything the learner wrote. */
-const NO_MENTOR_NOTE = `No mentor for ${MENTOR_VACANCY_REFUND_DAYS} days or more.`;
-
-/** Likewise, for a seat whose window is longer than it was sold with. */
-const MOVED_NOTE = "The cohort was moved after this seat was ordered.";
-
-/** The reason kept on a project's refund. Losing the mentor has no value of its own: the note says it. */
-const PROJECT_REFUND_REASON: Record<Exclude<ProjectRefund, { share: "NONE" }>["why"], RefundReason> = {
-  NOT_STARTED: "PRE_KICKOFF",
-  MENTOR_MISSED_KICKOFF: "MENTOR_MISSED_KICKOFF",
-  NO_MENTOR: "OTHER",
-  NOT_REVIEWED: "STARTED_NOT_REVIEWED",
-};
-
 /**
- * 14-day guarded refunds (user decision):
+ * A buyer asks (`askForRefund`). 14-day guarded refunds (user decision):
  * - Courses/cohort seats: within OrderItem.refundableUntil, void once >30% of
  *   content is consumed or the course is completed. Cohort seats additionally
  *   only until the cohort starts, and always when it was cancelled (`courseRefundTerms`).
@@ -75,136 +53,27 @@ export const requestRefund = authActionClient
         .optional(),
     }),
   )
-  .action(async ({ parsedInput, ctx }) => {
-    const item = await db.orderItem.findUnique({
-      where: { id: parsedInput.orderItemId },
-      include: {
-        order: true,
-        projectRun: true,
-        refunds: true,
-      },
+  .action(async ({ parsedInput: { expectedMinor, ...input }, ctx }) => {
+    const { projectRunId } = await askForRefund({
+      ...input,
+      buyerId: ctx.session.user.id,
+      expectedMinor: expectedMinor === undefined ? undefined : BigInt(expectedMinor),
     });
-    if (!item || item.order.userId !== ctx.session.user.id) {
-      throw new ActionError("Order item not found.");
-    }
-    if (item.order.status !== "PAID" && item.order.status !== "PARTIALLY_REFUNDED") {
-      throw new ActionError("This order isn't refundable.");
-    }
-    if (item.fulfillmentStatus === "REFUNDED") {
-      throw new ActionError("Already refunded.");
-    }
-    // A line discounted to zero has nothing to give back (and a zero refund
-    // would break `refunds_amount_positive`).
-    if (item.totalMinor <= 0n) {
-      throw new ActionError("Nothing was paid for this item, so there is nothing to refund.");
-    }
-    if (item.refunds.some((r) => ["REQUESTED", "APPROVED", "PROCESSING"].includes(r.status))) {
-      throw new ActionError("A refund request is already open for this item.");
-    }
-
-    const payment = await db.payment.findFirst({
-      where: { orderId: item.orderId, status: "CAPTURED" },
-    });
-    if (!payment) throw new ActionError("No captured payment found for this order.");
-
-    // Two tabs can both pass the "already open" check above; the partial unique
-    // index on live refunds per order item is what actually stops the second.
-    const refund = await db
-      .$transaction(async (tx) => {
-        // First, so a dispute that arrives now either is seen here or sees this request.
-        await lockPayment(tx, { id: payment.id });
-        if (await refundHold(tx, payment.id)) {
-          throw new ActionError(
-            "Your bank has a dispute open on this payment, so it can't be refunded until the bank decides.",
-          );
-        }
-        const reversed = await tx.orderItem.count({
-          where: { id: item.id, fulfillmentStatus: "REFUNDED" },
-        });
-        if (reversed > 0) throw new ActionError("Already refunded.");
-        let reason: RefundReason = "WITHIN_WINDOW";
-        let note = parsedInput.note;
-        let amountMinor = item.totalMinor;
-        const run = item.projectRun;
-        // Under the run's lock, so a mentor assigned, a review given or a kickoff reported at the same
-        // moment sees this request or is seen by it.
-        if (item.productType === "PROJECT" && run) await lockRun(tx, run.id);
-        const askedAt = new Date();
-        if (item.productType === "PROJECT") {
-          // One that failed is still owed for the amount and moment it was asked for: staff send it again.
-          if (await hasOpenRefund(tx, item.id)) {
-            throw new ActionError("A refund request is already open for this item.");
-          }
-          if (!run) throw new ActionError("This project can't be refunded here. Contact support.");
-          const state = await tx.projectRun.findUniqueOrThrow({
-            where: { id: run.id },
-            select: refundStateSelect,
-          });
-          const refund = projectRefund(state, askedAt);
-          if (refund.share === "NONE") {
-            throw new ActionError(refundInWords(refund, state, item, askedAt));
-          }
-          reason = PROJECT_REFUND_REASON[refund.why];
-          amountMinor = refundMinor(refund, item.totalMinor);
-          if (refund.why === "NO_MENTOR") note = [NO_MENTOR_NOTE, note].filter(Boolean).join(" ");
-        } else {
-          const terms = courseRefundTerms(await loadCourseRefundState(tx, item.id), askedAt);
-          if (terms.blocked) throw new ActionError(terms.blocked);
-          if (terms.why === "COHORT_CANCELLED") reason = "COHORT_CANCELLED";
-          if (terms.why === "COHORT_MOVED") {
-            reason = "OTHER";
-            note = [MOVED_NOTE, note].filter(Boolean).join(" ");
-          }
-          // This request takes the place of one that failed.
-          await tx.refund.updateMany({
-            where: { orderItemId: item.id, ...OWED_REFUND_WHERE },
-            data: { failureClosedAt: askedAt },
-          });
-        }
-        if (parsedInput.expectedMinor && BigInt(parsedInput.expectedMinor) !== amountMinor) {
-          throw new ActionError(
-            `What you would get back has changed to ${formatMoney(amountMinor, item.order.currency)}. Nothing was requested. Reload the page and read it again.`,
-          );
-        }
-        const request = await tx.refund.create({
-          data: {
-            paymentId: payment.id,
-            orderItemId: item.id,
-            kind: amountMinor < item.totalMinor ? "PARTIAL" : "ITEM",
-            amountMinor,
-            currency: item.order.currency,
-            reason,
-            note,
-            status: "REQUESTED",
-            requestedById: ctx.session.user.id,
-            // Approval judges the request as of this moment.
-            createdAt: askedAt,
-          },
-        });
-        await notifyStaff(tx, {
-          category: "REFUND",
-          title: "A refund request waits for you",
-          body: `“${item.title}”, order #${item.order.orderNo}. Work on a project stops until you decide.`,
-          actionUrl: "/admin/refunds",
-        });
-        return request;
-      })
-      .catch((err) => {
-        if (isUniqueViolationOn(err, "orderItemId")) {
-          throw new ActionError("A refund request is already open for this item.");
-        }
-        throw err;
-      });
-    Sentry.logger.info("refund requested", {
-      refundId: refund.id,
-      orderItemId: item.id,
-      orderId: item.orderId,
-    });
-
     revalidatePath("/learn/orders");
-    if (item.projectRun) {
-      revalidatePath(`/learn/projects/${item.projectRun.id}`);
-    }
+    if (projectRunId) revalidatePath(`/learn/projects/${projectRunId}`);
+    return { ok: true };
+  });
+
+/**
+ * Staff start the refund of one item for its buyer, also where the rules give nothing back. It waits on the Refunds page
+ * like any other. Never of an order of their own.
+ */
+export const startRefund = adminActionClient
+  .inputSchema(z.object({ orderItemId: z.uuid(), reason: refundRefusalSchema }))
+  .action(async ({ parsedInput, ctx }) => {
+    const { projectRunId } = await askForRefund({ ...parsedInput, staffId: ctx.session.user.id });
+    for (const path of ["/admin/refunds", "/admin/orders", "/admin/accounts", "/learn/orders"]) revalidatePath(path);
+    if (projectRunId) revalidatePath(`/learn/projects/${projectRunId}`);
     return { ok: true };
   });
 
@@ -232,6 +101,7 @@ export const decideRefund = adminActionClient
             id: true,
             createdAt: true,
             reason: true,
+            requestedById: true,
             orderItem: {
               select: {
                 title: true,
@@ -254,17 +124,25 @@ export const decideRefund = adminActionClient
         });
         if (count !== 1 || !asked?.orderItem) return null;
         const { title, order } = asked.orderItem;
+        const byStaff = isStartedByStaff(asked, order.userId);
         await notify(tx, {
           userId: order.userId,
           kind: "payment",
           category: "REFUND",
-          // For a cancelled cohort we asked for them.
-          title: asked.reason === "COHORT_CANCELLED" ? "Your refund was refused" : "Your refund request was refused",
-          body: `“${title}”: ${reason}\nIf you don't agree, your orders page says what you can do.`,
+          title: byStaff
+            ? "We are not refunding this after all"
+            : // For a cancelled cohort we asked for them.
+              asked.reason === "COHORT_CANCELLED"
+              ? "Your refund was refused"
+              : "Your refund request was refused",
+          body: byStaff
+            ? `We had started a refund of “${title}” and stopped it. You keep what you bought. Why: ${reason}`
+            : `“${title}”: ${reason}\nIf you don't agree, your orders page says what you can do.`,
           actionUrl: "/learn/orders",
           dedupeKey: eventNoticeKey("refund-refused", asked.id),
         });
-        await queueEventEmail(tx, "refund-refused", asked.id);
+        // Nobody wrote to the buyer when staff started it, so nobody writes when they stop it.
+        if (!byStaff) await queueEventEmail(tx, "refund-refused", asked.id);
         if (run) {
           const actor = { userId: ctx.session.user.id, kind: "ADMIN" as const };
           await resumeAfterRefund(tx, run.id, asked, actor, decided.decidedAt);
@@ -299,7 +177,10 @@ export const decideRefund = adminActionClient
           createdAt: true,
           paymentId: true,
           amountMinor: true,
-          orderItem: { select: { id: true, productType: true, totalMinor: true } },
+          requestedById: true,
+          orderItem: {
+            select: { id: true, productType: true, totalMinor: true, order: { select: { userId: true } } },
+          },
           payment: { select: { provider: true, mode: true } },
         },
       });
@@ -313,13 +194,19 @@ export const decideRefund = adminActionClient
       }
       await lockPayment(tx, { id: refund.paymentId });
       if (await refundHold(tx, refund.paymentId)) return "disputed" as const;
-      if (refund.orderItem?.productType === "PROJECT") {
-        const run = await tx.projectRun.findFirst({
-          where: { orderItemId: refund.orderItem.id },
-          select: { id: true },
-        });
+      const buyerId = refund.orderItem?.order.userId;
+      const byStaff = buyerId !== undefined && isStartedByStaff(refund, buyerId);
+      if (byStaff && buyerId === ctx.session.user.id) return "own" as const;
+      const run =
+        refund.orderItem?.productType === "PROJECT"
+          ? await tx.projectRun.findFirst({ where: { orderItemId: refund.orderItem.id }, select: { id: true } })
+          : null;
+      if (run) await lockRun(tx, run.id);
+      if (byStaff) {
+        // Beyond the buyer's own rules, and always the whole item.
+        if (refund.amountMinor !== refund.orderItem!.totalMinor) return "ineligible" as const;
+      } else if (refund.orderItem?.productType === "PROJECT") {
         if (!run) return "ineligible" as const;
-        await lockRun(tx, run.id);
         const state = await tx.projectRun.findUniqueOrThrow({
           where: { id: run.id },
           select: refundStateSelect,
@@ -332,6 +219,7 @@ export const decideRefund = adminActionClient
         );
         if (due !== refund.amountMinor) return "ineligible" as const;
       } else if (refund.orderItem) {
+        if (await leaveToFinished(tx, parsedInput.refundId, decided.decidedAt)) return "left-to-buyer" as const;
         const state = await loadCourseRefundState(tx, refund.orderItem.id);
         const blocked = courseRefundBlocker(state, refund.createdAt);
         if (blocked) return { courseBlocked: blocked };
@@ -343,6 +231,14 @@ export const decideRefund = adminActionClient
       return moved.count === 1 ? ("claimed" as const) : ("not-found" as const);
     });
     if (claimed === "not-found") throw new ActionError("Refund not found or already decided.");
+    if (claimed === "own") {
+      throw new ActionError("This refund goes to you, so somebody else on the team has to approve it.");
+    }
+    if (claimed === "left-to-buyer") {
+      revalidatePath("/admin/refunds");
+      revalidatePath("/learn/orders");
+      return { ok: true, status: "left-to-buyer" as const };
+    }
     if (claimed === "wrong-mode") {
       throw new ActionError(
         "This payment was taken with the other Razorpay account (test or live), so it can't be refunded here.",

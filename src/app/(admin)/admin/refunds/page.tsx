@@ -9,6 +9,7 @@ import {
 } from "@/components/ui/table";
 import type { RefundReason } from "@/generated/prisma/enums";
 import { requirePlatformAdmin } from "@/lib/auth/session";
+import { isStartedByStaff } from "@/lib/commerce/refund-terms";
 import { db } from "@/lib/db";
 import { formatIstDate } from "@/lib/ist";
 import { OWED_REFUND_WHERE } from "@/lib/learning/project-runs";
@@ -45,7 +46,8 @@ export default async function AdminRefundsPage() {
           projectRun: { select: { mentorKickoffAt: true, kickoffOutcome: true } },
         },
       },
-      payment: { select: { order: { select: { orderNo: true, user: true } } } },
+      payment: { select: { order: { select: { orderNo: true, userId: true, user: true } } } },
+      requestedBy: { select: { name: true } },
     },
   });
 
@@ -123,7 +125,9 @@ export default async function AdminRefundsPage() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {refunds.map((r) => (
+              {refunds.map((r) => {
+                const byStaff = isStartedByStaff(r, r.payment.order?.userId ?? "");
+                return (
                 <TableRow key={r.id} className="border-t border-border">
                   <TableCell>
                     <div className="font-medium">
@@ -133,6 +137,9 @@ export default async function AdminRefundsPage() {
                       Order #{r.payment.order?.orderNo} ·{" "}
                       {formatIstDate(r.createdAt)}
                     </div>
+                    {byStaff ? (
+                      <p className="mt-1 text-xs">Started by {r.requestedBy?.name}. What the student reads:</p>
+                    ) : null}
                     {r.note && <p className="mt-1 text-xs text-muted-foreground">“{r.note}”</p>}
                   </TableCell>
                   <TableCell>
@@ -142,8 +149,10 @@ export default async function AdminRefundsPage() {
                     </div>
                   </TableCell>
                   <TableCell>
-                    <Pill tone="neutral">{r.reason.toLowerCase().replace(/_/g, " ")}</Pill>
-                    {r.orderItem?.productType === "PROJECT" ? (
+                    <Pill tone="neutral">
+                      {byStaff ? "started by our team" : r.reason.toLowerCase().replace(/_/g, " ")}
+                    </Pill>
+                    {!byStaff && r.orderItem?.productType === "PROJECT" ? (
                       <p className="mt-1 max-w-xs text-xs text-muted-foreground">
                         {PROJECT_REASON[r.reason]}.{" "}
                         {r.orderItem.projectRun?.kickoffOutcome
@@ -161,10 +170,11 @@ export default async function AdminRefundsPage() {
                     ) : null}
                   </TableCell>
                   <TableCell className="text-right">
-                    <RefundDecisionButtons refundId={r.id} canReject={r.orderItem !== null} />
+                    <RefundDecisionButtons refundId={r.id} canReject={r.orderItem !== null} byStaff={byStaff} />
                   </TableCell>
                 </TableRow>
-              ))}
+                );
+              })}
             </TableBody>
           </Table>
         </div>

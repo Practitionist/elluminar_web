@@ -125,7 +125,7 @@ export const REMINDER_EMAILS = {
   "final-marking": reminder("result", "you handed in this project", "See the result"),
   "appeal-decided": reminder("result", "you appealed the final marking of this project", "See the decision"),
   "refund-sent": reminder("payment", "we refunded a payment of yours", "See your orders"),
-  "refund-refused": reminder("payment", "you asked for a refund", "See your orders"),
+  "refund-refused": reminder("payment", "we decided about a refund of yours", "See your orders"),
   "organization-decided": reminder("application", "you are an owner of this organisation", "See where it stands"),
   "mentor-decided": reminder("application", "you applied to be a mentor", "See where it stands"),
   "class-change": reminder("class-change", "you take part in this class or call", "Open the page"),

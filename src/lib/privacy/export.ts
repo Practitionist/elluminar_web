@@ -4,6 +4,7 @@ import { env } from "@/env";
 import type { Prisma } from "@/generated/prisma/client";
 import { deriveDeviceLabel } from "@/lib/auth/device-label";
 import { BRAND } from "@/lib/brand";
+import { isStartedByStaff } from "@/lib/commerce/refund-terms";
 import { db } from "@/lib/db";
 import { formatMoney } from "@/lib/money";
 import type { CopyPart } from "@/lib/privacy/personal-data";
@@ -309,9 +310,11 @@ const paymentFor = (userId: string) => ({ amountMinor, currency, refunds, ...p }
     askedAt: r.createdAt,
     processedAt: r.processedAt,
     amount: formatMoney(r.amountMinor, r.currency),
-    // Their own words. Staff write into the same column when they open a refund, and did when they refused one, before
+    // Their own words. Staff write into the same column when they start a refund, and did when they refused one, before
     // the reason had its own.
     youWrote: requestedById === userId && (r.status !== "REJECTED" || refusalReason) ? note : null,
+    // Of a refund that staff started: the person was told this.
+    ourReason: isStartedByStaff({ requestedById }, userId) ? note : null,
     whyRefused: refusalReason,
   })),
 });

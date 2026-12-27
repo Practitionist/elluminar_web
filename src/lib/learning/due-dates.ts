@@ -488,7 +488,7 @@ export async function resumeAfterRefund(
   });
   await notify(tx, dueDateMoved(
     run,
-    `Your refund request is closed and your project goes on. You get the days you waited back: ${days}.`,
+    `The refund of your project is off, and your project goes on. You get the days you waited back: ${days}.`,
     dueAt,
   ));
 }

@@ -67,6 +67,7 @@ import { activateSeatsForUser } from "@/lib/enterprise/roster";
 import { addressHash } from "@/lib/portfolio/address";
 import { findBlockers } from "@/lib/privacy/blockers";
 import { eraseInDatabase, erasedAddress, runErasures } from "@/lib/privacy/erase";
+import { buildCopy, copyAsText } from "@/lib/privacy/export";
 import { PERSONAL_DATA, TABLE_RULES } from "@/lib/privacy/personal-data";
 import { COPIES_PER_DAY } from "@/lib/privacy/requests";
 import { BLOCKER_TEXT, ERASED, KEPT } from "@/lib/privacy/words";
@@ -937,6 +938,28 @@ describe("staff", () => {
   });
 });
 
+describe("a refund that staff started", () => {
+  it("is in the copy with our reason, not as the person's words, and the reason goes with the erasure", async () => {
+    const { learner: person, admin, item, projectRun } = await boughtProject();
+    const payment = await db.payment.findFirstOrThrow();
+    const note = `${person.name} was charged for the wrong project.`;
+    const { id } = await db.refund.create({
+      data: {
+        paymentId: payment.id, orderItemId: item.id, amountMinor: 100n, currency: "INR", reason: "GOODWILL", note,
+        status: "REJECTED", requestedById: admin.id, decidedById: admin.id, decidedAt: new Date(),
+      },
+    });
+    await db.projectRun.update({ where: { id: projectRun.id }, data: { status: "WITHDRAWN" } });
+    const copy = copyAsText(await buildCopy(person.id));
+    expect(copy).toContain(`"ourReason": "${note}"`);
+    expect(copy).toContain('"youWrote": null');
+
+    const request = await askErasure(person);
+    expect(await eraseInDatabase(request.id, later(8))).toHaveProperty("note");
+    expect((await db.refund.findUniqueOrThrow({ where: { id } })).note).toBeNull();
+  });
+});
+
 describe("somebody who can't sign in", () => {
   /** Blocked, and asked for a copy on the complaints page without signing in. */
   async function blockedAndAsking() {
@@ -950,7 +973,7 @@ describe("somebody who can't sign in", () => {
     actAs(admin);
     mail.mockClear();
     ok(await openPrivacyRequest({ complaintId, kind: "EXPORT", checkedWhoItIs: true }));
-    const answer = mail.mock.calls[0]![0].text;
+    const { answer } = await db.complaint.findUniqueOrThrow({ where: { id: complaintId } });
     const { id: requestId } = await db.privacyRequest.findFirstOrThrow({ where: { userId: person.id } });
     const send = async () => {
       mail.mockClear();

@@ -290,7 +290,8 @@ async function clearRecords(tx: Tx, user: { id: string }, addresses: string[], n
   await forgetChoices(tx, userId);
   await forgetBrowsers(tx, userId);
   await tx.refund.updateMany({
-    where: { requestedById: userId, note: { not: null } },
+    // What they wrote with their request, and the reason of a refund that staff started for them.
+    where: { payment: { order: { userId } }, requestedById: { not: null }, note: { not: null } },
     data: { note: null },
   });
   // Also of a refund that we asked for ourselves, such as for a cancelled cohort.

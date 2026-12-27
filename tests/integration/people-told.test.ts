@@ -128,7 +128,7 @@ describe("a refund that is refused", () => {
     const { student, refuse } = await askedForRefund();
     const now = new Date();
     const refusals = () => mailsTo(student).filter((m) => m.subject.includes("was refused")).length;
-    const useUp = (at: Date) =>
+    const fillShare = (at: Date) =>
       db.outboxEmail.createMany({
         data: Array.from({ length: REFUND_DAILY_LIMIT }, () => ({
           kind: "refund-sent",
@@ -146,7 +146,7 @@ describe("a refund that is refused", () => {
           sentAt: at,
         })),
       });
-    for (const day of [0, 1, 2]) await useUp(new Date(now.getTime() + day * 24 * HOUR));
+    for (const day of [0, 1, 2]) await fillShare(new Date(now.getTime() + day * 24 * HOUR));
     expect((await refuse())?.serverError).toBeUndefined();
     const sweepOnDay = async (day: number, minutes = 5) => {
       await sweepReminders(new Date(now.getTime() + day * 24 * HOUR + minutes * MINUTE));

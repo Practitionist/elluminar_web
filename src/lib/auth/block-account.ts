@@ -74,7 +74,7 @@ export async function runningOf(userId: string) {
   return [
     {
       what: "Projects they work on",
-      todo: "Their time runs on, and their mentor waits. Refund the project, or tell the mentor what happens.",
+      todo: "Their time runs on, and their mentor waits. Refund the project (under Orders), or tell the mentor what happens. Without an order there is nothing to refund.",
       items: runs.map((r) => ({ id: r.id, text: r.project.product.title, href: "/admin/projects" })),
     },
     {

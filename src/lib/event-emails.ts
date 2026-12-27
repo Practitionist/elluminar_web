@@ -2,6 +2,8 @@ import "server-only";
 
 import { env } from "@/env";
 import type { Prisma } from "@/generated/prisma/client";
+import { isLeftToBuyerRefund, isStartedByStaff, leftToBuyerWhere } from "@/lib/commerce/refund-terms";
+import { REFUND_REVOKE_REASON } from "@/lib/credentials/revoke";
 import { db } from "@/lib/db";
 import { type EventEmailKind, type NewReminder, queueEmails } from "@/lib/email/outbox";
 import { formatIstDate, formatIstDateTime } from "@/lib/ist";
@@ -30,7 +32,14 @@ const lately = (now: Date) => ({ gt: new Date(now.getTime() - TRIED_FOR_DAYS * D
 export const eventNoticeKey = (kind: EventEmailKind, aboutId: string) => `${kind}:${aboutId}`;
 
 /** An event, its moment, who hears of it, and the words. */
-type Told = { aboutId: string; userId: string; at: Date; subject: string; text: string };
+type Told = {
+  aboutId: string;
+  userId: string;
+  at: Date;
+  subject: string;
+  /** A function when it has to be looked up, which happens only for an email that is still to be sent. */
+  text: string | (() => Promise<string>);
+};
 type FindTold = (now: Date, only: { aboutId: string } | undefined, client: Prisma.TransactionClient) => Promise<Told[]>;
 
 /**
@@ -63,25 +72,28 @@ const onLaterDays =
             },
             select: { aboutId: true, userId: true, aboutAt: true },
           });
-    return told
-      .filter(
-        ({ at, isLater, email }) =>
-          !isLater ||
-          !over.some(
-            (row) =>
-              row.aboutId === email.aboutId &&
-              row.userId === email.userId &&
-              // About this event, and not about an earlier one of the same row.
-              row.aboutAt >= at &&
-              row.aboutAt < email.dueAt,
-          ),
-      )
-      .map(({ email }) => ({
+    const due: NewReminder[] = [];
+    for (const { at, isLater, email } of told) {
+      const isOver =
+        isLater &&
+        over.some(
+          (row) =>
+            row.aboutId === email.aboutId &&
+            row.userId === email.userId &&
+            // About this event, and not about an earlier one of the same row.
+            row.aboutAt >= at &&
+            row.aboutAt < email.dueAt,
+        );
+      if (isOver) continue;
+      due.push({
         ...email,
+        text: typeof email.text === "string" ? email.text : await email.text(),
         noticeKey: eventNoticeKey(kind, email.aboutId),
         aboutAt: email.dueAt,
         usefulUntil: new Date(email.dueAt.getTime() + DAY),
-      }));
+      });
+    }
+    return due;
   };
 
 /** Says that there is a result and until when it can be appealed; never the score or the mentor's words. */
@@ -162,6 +174,50 @@ const appealDecided: FindTold = async (now, only, client) => {
   });
 };
 
+/**
+ * What the buyer reads about a refund that was sent, beside its amount: why, when staff started it, and that a certificate
+ * ended with it.
+ */
+export async function refundSentWords(client: Prisma.TransactionClient, refundId: string): Promise<string[]> {
+  const { note, requestedById, processedAt, orderItem } = await client.refund.findUniqueOrThrow({
+    where: { id: refundId },
+    select: {
+      note: true,
+      requestedById: true,
+      processedAt: true,
+      orderItem: {
+        select: {
+          order: { select: { userId: true } },
+          enrollmentGrants: {
+            select: {
+              enrollment: {
+                select: {
+                  credentials: {
+                    where: { revokeReason: REFUND_REVOKE_REASON },
+                    select: { revokedAt: true },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+  });
+  if (!orderItem) return [];
+  const certificateEnded = orderItem.enrollmentGrants.some((g) =>
+    g.enrollment.credentials.some((c) => c.revokedAt! >= processedAt!),
+  );
+  return [
+    ...(isStartedByStaff({ requestedById }, orderItem.order.userId) && note
+      ? [`We started this refund ourselves. The reason: ${note}`]
+      : []),
+    ...(certificateEnded
+      ? ["Your certificate for it ended with the refund. Its public page says that the purchase was refunded."]
+      : []),
+  ];
+}
+
 const refundSent: FindTold = async (now, only, client) => {
   const refunds = await client.refund.findMany({
     where: {
@@ -185,15 +241,19 @@ const refundSent: FindTold = async (now, only, client) => {
       userId: order.userId,
       at: processedAt!,
       subject: `Your refund: order #${order.orderNo}`,
-      text: [
+      text: async () => [
         `Your refund of ${formatMoney(amountMinor, currency)} for “${titleForEmail(title)}” was sent on ${formatIstDate(processedAt!)}. It takes 5 to 7 business days from then.`,
+        ...(await refundSentWords(client, id)),
         `Your orders and credit notes: ${page("/learn/orders")}`,
       ].join("\n\n"),
     };
   });
 };
 
-/** Has the reason and the way to object in it, because a banned buyer cannot open the orders page. */
+/**
+ * Has the reason and the way to object in it, because a banned buyer cannot open the orders page. Also what a buyer reads
+ * whose refund was left to them (`leaveToFinished`).
+ */
 const refundRefused: FindTold = async (now, only, client) => {
   const refunds = await client.refund.findMany({
     where: {
@@ -201,20 +261,32 @@ const refundRefused: FindTold = async (now, only, client) => {
       status: "REJECTED",
       decidedAt: lately(now),
       // Not one that a dispute closed: the buyer has that money.
-      decidedById: { not: null },
-      refusalReason: { not: null },
+      OR: [{ decidedById: { not: null }, refusalReason: { not: null } }, leftToBuyerWhere],
       orderItemId: { not: null },
     },
     select: {
       id: true,
       decidedAt: true,
       refusalReason: true,
+      decidedById: true,
       reason: true,
       orderItem: { select: { title: true, order: { select: { userId: true, orderNo: true } } } },
     },
   });
-  return refunds.map(({ id, decidedAt, refusalReason, reason, orderItem }) => {
+  return refunds.map(({ id, decidedAt, decidedById, refusalReason, reason, orderItem }) => {
     const { title, order } = orderItem!;
+    if (isLeftToBuyerRefund({ decidedById, refusalReason })) {
+      return {
+        aboutId: id,
+        userId: order.userId,
+        at: decidedAt!,
+        subject: `Your refund is your choice: order #${order.orderNo}`,
+        text: [
+          `The cohort of “${titleForEmail(title)}” was cancelled. ${refusalReason}`,
+          `Your orders: ${page("/learn/orders")}`,
+        ].join("\n\n"),
+      };
+    }
     return {
       aboutId: id,
       userId: order.userId,
