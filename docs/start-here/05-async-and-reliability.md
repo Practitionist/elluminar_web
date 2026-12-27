@@ -185,7 +185,7 @@ queue there and nowhere else.
 
 - **At once**, as a notice in the app: what somebody paid for (a refund request, a payment to return, a project without its first
   mentor) and what has a deadline (complaints, requests about personal data, disputes, appeals). Projects that a college's programme
-  starts come many at a time, so they are left to the daily notice.
+  starts come many at a time, so they are left to the daily notice. The refunds of a cancelled cohort come with one notice for all.
 - **Once a day**, one notice about all of it, with what is new and the next deadline, and none when nothing waits. It took the place of
   four daily notices about single queues. Staff who have not read it by 9 am get the same by email, in the share of mail that
   can wait.
@@ -202,8 +202,8 @@ course, about what came in the day before and still waits, at most `COURSE_NEWS_
 Its notice and its message in the browser are queued with the change, as before. When it begins within 24 hours, at its old time
 or its new one, an email is queued too, because a reminder with the old time may be out. Both leave right after the answer to
 whoever changed it, not with the next sweep. They are the rows that the sweep would send, and each is claimed before it is sent,
-so none goes out twice. The key holds the class and the moment of the change, and an email whose change is not the newest any more
-is not sent. A class of 60 uses up the day's share of reminders.
+so none goes out twice. The key holds the class and the moment of the change, and an email or message whose change is not the
+newest any more is not sent. A cancelled cohort has one notice for all its classes, and what still waits about one of them is dropped. A class of 60 uses up the day's share of reminders.
 
 ## Quiet hours and the daily summary
 

@@ -158,7 +158,8 @@ export default async function OrdersPage() {
                           ? isOpenSale && !owedRefund
                             ? terms
                             : null
-                          : isOpenSale
+                          : // Not "you get back everything" above a refusal.
+                            isOpenSale && !(refused && course!.why === "COHORT_CANCELLED")
                             ? courseRefundInWords(course!)
                             : null}
                     </div>

@@ -231,6 +231,7 @@ export const decideRefund = adminActionClient
           select: {
             id: true,
             createdAt: true,
+            reason: true,
             orderItem: {
               select: {
                 title: true,
@@ -257,7 +258,8 @@ export const decideRefund = adminActionClient
           userId: order.userId,
           kind: "payment",
           category: "REFUND",
-          title: "Your refund request was refused",
+          // For a cancelled cohort we asked for them.
+          title: asked.reason === "COHORT_CANCELLED" ? "Your refund was refused" : "Your refund request was refused",
           body: `“${title}”: ${reason}\nIf you don't agree, your orders page says what you can do.`,
           actionUrl: "/learn/orders",
           dedupeKey: eventNoticeKey("refund-refused", asked.id),

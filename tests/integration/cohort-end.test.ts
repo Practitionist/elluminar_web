@@ -4,7 +4,7 @@ import { addToCart } from "@/actions/cart";
 import { confirmCheckout, createCheckout } from "@/actions/checkout";
 import { cancelCohort, upsertCohort } from "@/actions/course";
 import { notifyMe } from "@/actions/interests";
-import { scheduleLiveSession } from "@/actions/live";
+import { rescheduleLiveSession, scheduleLiveSession } from "@/actions/live";
 import { decideRefund, requestRefund } from "@/actions/refunds";
 import OrdersPage from "@/app/(learn)/learn/orders/page";
 import CoursePage from "@/app/(marketing)/courses/[tenantSlug]/[courseSlug]/page";
@@ -14,6 +14,7 @@ import { db } from "@/lib/db";
 import { sendEmail } from "@/lib/email";
 import { formatIstDate, istDay, istDayStart } from "@/lib/ist";
 import { sweepReminders } from "@/lib/reminders";
+import { loadStaffWork } from "@/lib/staff-work";
 
 import { renderPage, textOf } from "../support/render";
 import { deliverWebhook } from "./support/checkout";
@@ -318,6 +319,62 @@ describe("cancelling", () => {
     expect(await requestCohortRefunds()).toEqual({ refundsRequested: 0 });
   });
 
+  it("tells of its classes only with the cohort's own notice, also of one that begins soon or was just moved", async () => {
+    const place = await shop();
+    const { cohort, tenant, owner } = place;
+    const student = await createUser();
+    await enrol(student, place.course.id, { cohortId: cohort.id });
+    const planClass = (title: string, hours: number) =>
+      db.liveSession.create({
+        data: {
+          organizationId: tenant.id,
+          purpose: "COHORT_CLASS",
+          courseId: place.course.id,
+          cohortId: cohort.id,
+          title,
+          scheduledStartAt: inDays(hours / 24),
+          scheduledEndAt: inDays((hours + 1) / 24),
+          hostId: owner.id,
+          joinUrl: "https://meet.google.com/abc-defg-hij",
+        },
+      });
+    await planClass("Soon", 3);
+    const moved = await planClass("Moved", 5);
+    // The email about the move doesn't get through at first, so it still waits when the cohort is cancelled.
+    mail.mockRejectedValueOnce(new Error("timed out"));
+    const later = await runAs(owner, () =>
+      rescheduleLiveSession({ tenantSlug: tenant.slug, liveSessionId: moved.id, scheduledStartAt: inDays(6 / 24) }),
+    );
+    expect(later?.serverError).toBeUndefined();
+    await vi.waitFor(async () =>
+      expect(await db.outboxEmail.count({ where: { kind: "class-change", attempts: 1 } })).toBe(1),
+    );
+    mail.mockClear();
+
+    expect((await cancel(place, owner))?.data).toEqual({ ok: true });
+    await sweepReminders();
+    await sweepReminders(inDays(1 / 24));
+    expect(mail.mock.calls.map(([m]) => m).filter((m) => m.to === student.email)).toMatchObject([
+      { kind: "cohort-change", subject: expect.stringMatching(/^Cancelled: /) },
+    ]);
+    const told = await db.notification.findMany({ where: { userId: student.id }, orderBy: { createdAt: "asc" } });
+    expect(told.map((n) => n.title.split(":")[0])).toEqual(["Live class moved", "Cancelled"]);
+    expect(await db.outboxEmail.count({ where: { kind: "class-change" } })).toBe(1);
+  });
+
+  it("puts every buyer's refund on the list of staff, who hear of all of them once", async () => {
+    const place = await shop();
+    const buyers = [await createUser(), await createUser(), await createUser()];
+    for (const buyer of buyers) await buySeat(buyer, place.cohort);
+    const staff = await createUser({ role: "ADMIN" });
+    await Promise.all([cancel(place, place.owner), cancel(place, place.owner)]);
+    await requestCohortRefunds();
+    const waiting = (await loadStaffWork()).filter((w) => w.count > 0);
+    expect(waiting.map((w) => [w.key, w.count, w.href])).toEqual([["refunds", 3, "/admin/refunds"]]);
+    const told = await db.notification.findMany({ where: { userId: staff.id } });
+    expect(told.map((n) => n.title)).toEqual([expect.stringMatching(/^A cohort was cancelled/)]);
+  });
+
   it("gives back what was paid for the seat after a coupon, and leaves the rest of the order", async () => {
     const place = await shop();
     const { course: other } = await createCourse(place.tenant.id);
@@ -366,7 +423,15 @@ describe("cancelling", () => {
 
     actAs(await createUser({ role: "ADMIN" }));
     const first = await db.refund.findFirstOrThrow({ where: { orderItemId: items[0]!.id } });
-    await decideRefund({ refundId: first.id, decision: "REJECTED" });
+    await decideRefund({ refundId: first.id, decision: "REJECTED", reason: "The bank has returned the money already." });
+    await sweepReminders();
+    const [email, ...others] = mailTo(refused, "Your refund was refused");
+    expect(others).toEqual([]);
+    expect(email!.text).toContain("Why: The bank has returned the money already.");
+    expect(email!.text).not.toContain("You keep");
+    const page = await ordersPage(refused);
+    expect(page).toContain("refund refused");
+    expect(page).not.toContain("You get back everything");
     await db.paymentDispute.update({
       where: { id: dispute.id },
       data: { status: "WON", decidedAt: new Date() },

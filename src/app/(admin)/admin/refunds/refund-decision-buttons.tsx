@@ -42,7 +42,7 @@ export function RefundDecisionButtons({
         <ReasonDialog
           label="Refuse"
           title="Refuse this refund"
-          effect="The student gets a notice and an email with your reason and how to object, and keeps what they bought."
+          effect="The student gets a notice and an email with your reason and how to object."
           reader="The student"
           max={REFUSAL_MAX}
           disabled={isPending}

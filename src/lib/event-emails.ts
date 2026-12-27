@@ -155,16 +155,20 @@ const refundRefused: FindEvents = async (now, only, client = db) => {
       id: true,
       decidedAt: true,
       refusalReason: true,
+      reason: true,
       orderItem: { select: { title: true, order: { select: { userId: true, orderNo: true } } } },
     },
   });
-  return refunds.map(({ id, decidedAt, refusalReason, orderItem }) => {
+  return refunds.map(({ id, decidedAt, refusalReason, reason, orderItem }) => {
     const { title, order } = orderItem!;
     return {
       ...about("refund-refused", id, order.userId, decidedAt!),
-      subject: `Your refund request was refused: order #${order.orderNo}`,
+      // A seat in a cancelled cohort: we asked for the refund ourselves, and there is nothing to keep.
+      subject: `${reason === "COHORT_CANCELLED" ? "Your refund" : "Your refund request"} was refused: order #${order.orderNo}`,
       text: [
-        `We looked at your request for a refund of “${titleForEmail(title)}” and refused it. You keep what you bought.`,
+        reason === "COHORT_CANCELLED"
+          ? `We looked at the refund for “${titleForEmail(title)}”, whose cohort was cancelled, and refused it.`
+          : `We looked at your request for a refund of “${titleForEmail(title)}” and refused it. You keep what you bought.`,
         `Your orders: ${page("/learn/orders")}`,
         `Why: ${refusalReason}`,
         `If you don't agree, send us a complaint: ${page("/complaints")}. We answer it within one month.`,

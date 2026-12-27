@@ -36,7 +36,8 @@ export async function tellClassChange(
   const at = new Date();
   const { id: aboutId, startsAt } = about;
   const key = keyOf(aboutId, at.toISOString());
-  await notify(tx, people.map((p) => ({ ...p, kind: "class-change" as const, startsAt, dedupeKey: key })));
+  const recheck = { reminder: "class-change", aboutId, aboutAt: at } as const;
+  await notify(tx, people.map((p) => ({ ...p, kind: "class-change" as const, startsAt, dedupeKey: key, recheck })));
   if (people.length === 0 || startsAt <= at || startsAt.getTime() - at.getTime() > NEAR_MS) return null;
   await queueEmails(
     "class-change",
@@ -55,10 +56,15 @@ export async function tellClassChange(
   return { aboutId, key };
 }
 
-/** Whether an email still says how things are: only the newest change does. Nothing is found here that was not queued above. */
+/**
+ * Whether an email or a message in the browser still says how things are: only the newest change does, and none once the whole
+ * cohort was cancelled, because that has its own notice for all its classes (`cancelCohort`). Nothing is found here that was not
+ * queued above.
+ */
 export async function classChangeEmails(_now: Date, only?: { aboutId: string; userId?: string }): Promise<NewReminder[]> {
   if (!only?.userId) return [];
   const { aboutId, userId } = only;
+  if ((await db.liveSession.count({ where: { id: aboutId, cohort: { status: "CANCELLED" } } })) > 0) return [];
   const newest = await db.notification.findFirst({
     where: { userId, dedupeKey: { startsWith: keyOf(aboutId) } },
     orderBy: { dedupeKey: "desc" },

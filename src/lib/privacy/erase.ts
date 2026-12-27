@@ -290,8 +290,13 @@ async function clearRecords(tx: Tx, user: { id: string }, addresses: string[], n
   await forgetChoices(tx, userId);
   await forgetBrowsers(tx, userId);
   await tx.refund.updateMany({
-    where: { requestedById: userId, OR: [{ note: { not: null } }, { refusalReason: { not: null } }] },
-    data: { note: null, refusalReason: null },
+    where: { requestedById: userId, note: { not: null } },
+    data: { note: null },
+  });
+  // Also of a refund that we asked for ourselves, such as for a cancelled cohort.
+  await tx.refund.updateMany({
+    where: { payment: { order: { userId } }, refusalReason: { not: null } },
+    data: { refusalReason: null },
   });
   await tx.complaint.updateMany({
     where: { OR: [{ userId }, { email: { in: addresses } }] },
