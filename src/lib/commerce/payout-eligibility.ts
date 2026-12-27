@@ -26,6 +26,8 @@ export type UnpaidEntry = {
   waiting: boolean;
   /** The prepared payout that lists it, if any. */
   payoutId: string | null;
+  /** The sale it belongs to: everything of one order item has the same. */
+  saleId: string;
 };
 
 export type PayoutPosition = {
@@ -56,6 +58,20 @@ export function payoutPosition(entries: UnpaidEntry[]): PayoutPosition {
     eligibleMinor,
     waitingMinor: atLeastZero(balanceMinor - preparedMinor - eligibleMinor),
   };
+}
+
+/**
+ * Whether a prepared payout pays for a sale that is on hold now, or that was given back since. Said until the entry that
+ * took it back is in a paid payout, because until then the money should not leave the bank if it has not yet.
+ */
+export function hasSaleInDoubt(entries: UnpaidEntry[], payoutId: string): boolean {
+  return entries
+    .filter((e) => e.payoutId === payoutId)
+    .some(
+      (listed) =>
+        listed.waiting ||
+        entries.some((e) => e.payoutId === null && e.amountMinor < 0n && e.saleId === listed.saleId),
+    );
 }
 
 const sum = (entries: UnpaidEntry[]) => entries.reduce((total, e) => total + e.amountMinor, 0n);
@@ -106,6 +122,7 @@ export async function unpaidEntries(
       )
     )
     SELECT e."id"::text AS "id", e."account_id"::text AS "accountId", line."payout_id"::text AS "payoutId",
+           coalesce(t."order_item_id", t."id")::text AS "saleId",
            CASE e."direction" WHEN 'CREDIT' THEN e."amount_minor" ELSE -e."amount_minor" END AS "amountMinor",
            e."direction" = 'CREDIT' AND (
              t."kind"::text <> ALL(${PAYABLE_KINDS}::text[])
