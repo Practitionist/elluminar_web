@@ -71,7 +71,7 @@ describe("months and weeks of the Indian calendar", () => {
 });
 
 it("the doc repeats every definition of the page word for word", () => {
-  const doc = readFileSync(join(process.cwd(), "docs/product/04-numbers.md"), "utf8").replace(/\s+/g, " ");
+  const doc = readFileSync(join(process.cwd(), "docs/product/05-numbers.md"), "utf8").replace(/\s+/g, " ");
   const { STEPS, OTHER_WAYS, MONEY, TYPICAL_TIME, LEFT_OUT, MONEY_IS_WHOLE, NOT_COUNTED } = words;
   const sentences = [
     ...[STEPS, OTHER_WAYS, MONEY].flatMap((group) => Object.values(group).flatMap((d) => [d.label, d.means])),

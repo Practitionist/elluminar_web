@@ -6,12 +6,14 @@ import { HeaderAuth } from "@/components/marketing/header-auth";
 import { MobileNav } from "@/components/marketing/mobile-nav";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { Button } from "@/components/ui/button";
+import { publishedArticles } from "@/lib/blog/articles";
 import { BRAND } from "@/lib/brand";
 
 const NAV = [
   { href: "/courses", label: "Courses" },
   { href: "/projects", label: "Projects" },
   { href: "/pricing", label: "Pricing" },
+  { href: "/blog", label: "Blog" },
   { href: "/verify", label: "Verify", accent: true },
   { href: "/onboarding", label: "Teach" },
 ];
@@ -28,12 +30,15 @@ export default function MarketingLayout({
 }: {
   children: React.ReactNode;
 }) {
+  // Without an article there is no blog to link to.
+  const nav = publishedArticles().length > 0 ? NAV : NAV.filter((item) => item.href !== "/blog");
+
   return (
     <div className="flex min-h-screen flex-col">
       <header className="sticky top-0 z-40 border-b border-border/60 bg-background/80 backdrop-blur-md">
         <div className="mx-auto flex h-14 w-full max-w-6xl items-center justify-between px-4">
           <div className="flex items-center gap-2 md:gap-6">
-            <MobileNav items={NAV} />
+            <MobileNav items={nav} />
             <Link
               href="/"
               className="text-gradient text-lg font-extrabold tracking-tight"
@@ -41,7 +46,7 @@ export default function MarketingLayout({
               {BRAND.name}
             </Link>
             <nav className="hidden items-center gap-4 text-sm font-semibold text-muted-foreground md:flex">
-              {NAV.map((item) => (
+              {nav.map((item) => (
                 <Link
                   key={item.href}
                   href={item.href}

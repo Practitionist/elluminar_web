@@ -89,6 +89,17 @@ export function safeHref(href: string): string | null {
   return ["http:", "https:", "mailto:"].includes(url.protocol) ? url.href : null;
 }
 
+/**
+ * A path on our own site, or null. Only a text that we write ourselves may use one (`ownSite` of `FormattedText`).
+ * `//host` and `/\\host` lead elsewhere, so the address is read as a browser would read it.
+ */
+export function sitePath(href: string): string | null {
+  const base = "https://site.invalid";
+  if (!href.startsWith("/") || !URL.canParse(href, base)) return null;
+  const url = new URL(href, base);
+  return url.origin === base ? `${url.pathname}${url.search}${url.hash}` : null;
+}
+
 const childrenOf = (token: Token): Token[] =>
   token.type === "list" ? token.items : "tokens" in token && token.tokens ? token.tokens : [];
 

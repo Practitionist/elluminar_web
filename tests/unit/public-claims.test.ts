@@ -33,13 +33,15 @@ const ROOTS = [
   "src/app/(storefront)",
   "src/components/marketing",
   "src/components/shared",
+  // The blog's articles, drafts too.
+  "content/blog",
 ];
 
 function sources(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
     const path = join(dir, name);
     if (statSync(path).isDirectory()) return sources(path);
-    return /\.tsx?$/.test(name) ? [path] : [];
+    return /\.(tsx?|md)$/.test(name) ? [path] : [];
   });
 }
 
@@ -47,13 +49,19 @@ function sources(dir: string): string[] {
 const withoutComments = (source: string) =>
   source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
 
+/** An article has no comments: all of it is read, addresses with `/*` included. */
+const textOf = (file: string) => {
+  const source = readFileSync(file, "utf8");
+  return file.endsWith(".md") ? source : withoutComments(source);
+};
+
 describe("public pages claim only what exists", () => {
   const files = ROOTS.flatMap((root) => sources(join(process.cwd(), root)));
 
   it.each(NOT_TRUE_TODAY)("none promises %s", (_what, phrase) => {
     const offenders = files.filter((f) =>
       // Copy wraps across lines, so whitespace is collapsed before matching.
-      phrase.test(withoutComments(readFileSync(f, "utf8")).replace(/\s+/g, " ")),
+      phrase.test(textOf(f).replace(/\s+/g, " ")),
     );
     expect(offenders.map((f) => relative(process.cwd(), f))).toEqual([]);
   });

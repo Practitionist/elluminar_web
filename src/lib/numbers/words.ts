@@ -1,5 +1,5 @@
 /**
- * What each number means, in one sentence. The page "Numbers" shows these, and docs/product/04-numbers.md repeats them
+ * What each number means, in one sentence. The page "Numbers" shows these, and docs/product/05-numbers.md repeats them
  * word for word (`tests/unit/numbers.test.ts` compares the two).
  */
 

@@ -2,6 +2,7 @@ import { withSentryConfig } from "@sentry/nextjs";
 import type { NextConfig } from "next";
 
 import { EMBED_FRAME_SOURCES } from "./src/lib/learning/embed-hosts";
+import { isoDay, istDay } from "./src/lib/ist";
 import { noindexRules, vercelBuildEnv } from "./src/lib/vercel-build-env";
 
 // Content-Security-Policy (issue old#35). External origins with a reason to exist:
@@ -47,7 +48,13 @@ const securityHeaders = [
 
 const nextConfig: NextConfig = {
   // On Vercel: the environment name and this deployment's own URL. Empty anywhere else.
-  env: vercelBuildEnv(process.env),
+  // The day of the build, which decides the dated articles of the blog (src/lib/blog/articles.ts).
+  env: { ...vercelBuildEnv(process.env), BLOG_AS_OF: isoDay(istDay(new Date())) },
+  // The blog reads its files again when a page is made anew on the host, so they go along.
+  outputFileTracingIncludes: {
+    "/*": ["./content/blog/*.md"],
+    "/blog/**": ["./public/blog/*"],
+  },
   async headers() {
     return [
       {

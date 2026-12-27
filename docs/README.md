@@ -58,7 +58,8 @@ and why. Business decisions are kept in Notion (Elluminar / Decision Log).
 | [01 Product direction](product/01-product-direction.md) | What Elluminar is, the dual-engine model, horizons and gates, the boundary with Familiarise |
 | [02 Requirements](product/02-requirements.md) | Actors, functional and non-functional requirements by horizon |
 | [03 Dark-pattern self-check](product/03-dark-pattern-self-check.md) | The 13 listed patterns, what our screens do, and the evidence |
-| [04 Numbers](product/04-numbers.md) | What we count for the owner and for studios, what each number means, and who is left out |
+| [04 Blog articles](product/04-blog.md) | How an article is written and published |
+| [05 Numbers](product/05-numbers.md) | What we count for the owner and for studios, what each number means, and who is left out |
 | [Legal wording to review](product/legal-wording-review.md) | Every changed sentence of the legal pages, old and new, for the owner and the lawyer |
 
 ## Deployment
