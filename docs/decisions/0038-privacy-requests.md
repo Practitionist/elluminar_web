@@ -28,6 +28,14 @@ From 13 May 2027 people in India have the right to get their data and to have it
 1. **Certificates stay valid without the name.** The person can ask to have them deleted too.
 2. **7 days of waiting.**
 
+## Reviews and "Notify me"
+
+The person chooses before they confirm, and the choice is stored on the request, because the erasure comes 7 days later. **Deleted**
+is chosen from the start: the review goes with its earlier texts, the studio's answer and the reports about it, and the average of the item is
+worked out anew. **Kept** means that the text stays as written, without the name and without "Passed"; the page says so, because a text can tell
+who wrote it. A review that was taken down goes either way. What the person did to reviews of others, as staff or for a studio, goes on
+pointing to the emptied account. Entries under "Notify me" go by account and by address.
+
 ## Decided by engineering, waiting for the owner
 
 1. **What is left of a paid membership or course is lost** and not paid back. The page says so before the person confirms.

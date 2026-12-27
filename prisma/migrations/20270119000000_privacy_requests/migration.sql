@@ -20,6 +20,7 @@ CREATE TABLE "privacy_requests" (
     "starts_at" TIMESTAMPTZ(3),
     "blocked_by" "PrivacyBlocker"[],
     "remove_certificates" BOOLEAN NOT NULL DEFAULT false,
+    "keep_reviews" BOOLEAN NOT NULL DEFAULT false,
     "erased_at" TIMESTAMPTZ(3),
     "outcome_note" TEXT,
     "complaint_id" UUID,
@@ -60,10 +61,10 @@ ALTER TABLE "privacy_requests" ADD CONSTRAINT "privacy_requests_handled_by_id_fk
 -- Hand-written invariants
 -- ═════════════════════════════════════════════════════════════════════════════
 
--- Only an erasure waits, can be held up, takes certificates along or empties the database, and it always says when it may start.
+-- Only an erasure waits, can be held up, takes certificates along, keeps reviews or empties the database, and it always says when it may start.
 ALTER TABLE "privacy_requests" ADD CONSTRAINT "privacy_requests_fields_match_kind" CHECK (
   ("kind" = 'ERASE') = ("starts_at" IS NOT NULL) AND
-  ("kind" = 'ERASE' OR ("status" NOT IN ('WAITING_PERIOD', 'BLOCKED') AND "erased_at" IS NULL AND NOT "remove_certificates"))
+  ("kind" = 'ERASE' OR ("status" NOT IN ('WAITING_PERIOD', 'BLOCKED') AND "erased_at" IS NULL AND NOT "remove_certificates" AND NOT "keep_reviews"))
 );
 ALTER TABLE "privacy_requests" ADD CONSTRAINT "privacy_requests_blocked_says_why"
   CHECK (("status" = 'BLOCKED') = (coalesce(cardinality("blocked_by"), 0) > 0));

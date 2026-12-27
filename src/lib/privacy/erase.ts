@@ -16,6 +16,8 @@ import { cancelRazorpaySubscription, fetchRazorpaySubscription } from "@/lib/pay
 import { findBlockers } from "@/lib/privacy/blockers";
 import { mailBlocked, mailErased, OPEN_REQUESTS } from "@/lib/privacy/requests";
 import { GONE, OUTCOME } from "@/lib/privacy/words";
+import { refreshReviews } from "@/lib/reviews/public";
+import { REVIEWED_PRODUCT, type ReviewedProduct } from "@/lib/reviews/standing";
 import { removeFilesOf } from "@/lib/storage";
 
 /**
@@ -53,7 +55,11 @@ export async function runErasures(now = new Date()) {
         if (outcome.isNew) await mailBlocked(id, outcome.person, outcome.blockers);
         continue;
       }
-      if (outcome) result.accountsErased += 1;
+      if (outcome) {
+        result.accountsErased += 1;
+        // After the commit: the average has changed, or a name is gone.
+        outcome.reviewed.forEach(refreshReviews);
+      }
       const { finished, errors } = await finishAtSuppliers(id, now);
       if (!finished) result.erasuresUnfinished += 1;
       for (const err of errors) failures.add("supplier-not-finished", err, { privacyRequestId: id });
@@ -68,7 +74,7 @@ export async function runErasures(now = new Date()) {
 }
 
 type Person = { name: string; email: string };
-type Outcome = "changed" | { blockers: PrivacyBlocker[]; isNew: boolean; person: Person } | { person: Person; note: string };
+type Outcome = "changed" | { blockers: PrivacyBlocker[]; isNew: boolean; person: Person } | { person: Person; note: string; reviewed: ReviewedProduct[] };
 
 const noteFor = (request: { removeCertificates: boolean }) =>
   request.removeCertificates ? OUTCOME.erasedWithCertificates : OUTCOME.erased;
@@ -98,6 +104,7 @@ export async function eraseInDatabase(requestId: string, now = new Date()): Prom
       }
 
       const addresses = await addressesOf(tx, user);
+      const reviewed = await clearReviews(tx, userId, request.keepReviews);
       await endWhatTheyHold(tx, user, now);
       await clearAddresses(tx, user, addresses);
       await clearWork(tx, userId);
@@ -134,7 +141,7 @@ export async function eraseInDatabase(requestId: string, now = new Date()): Prom
           changes: { create: [{ field: "removeCertificates", after: String(request.removeCertificates) }] },
         },
       });
-      return { person: user, note: noteFor(request) };
+      return { person: user, note: noteFor(request), reviewed };
     },
     { timeout: 60_000, maxWait: 10_000 },
   );
@@ -187,7 +194,7 @@ async function endWhatTheyHold(tx: Tx, user: { id: string; email: string }, now:
 
   // Being recorded, being named, marketing email. Taking back a recording hides it until the studio has cut the person out.
   const answers = await tx.consentRecord.findMany({
-    where: { userId, purpose: { in: ["SESSION_RECORDING", "MARKETING_EMAIL", "MENTOR_NAME_PUBLIC", "CONTENT_NAME_PUBLIC"] } },
+    where: { userId, purpose: { in: ["SESSION_RECORDING", "MARKETING_EMAIL", "MENTOR_NAME_PUBLIC", "CONTENT_NAME_PUBLIC", "REVIEW_NAME_PUBLIC"] } },
     orderBy: { recordedAt: "desc" },
   });
   for (const given of Map.groupBy(answers, (a) => `${a.purpose}:${a.liveSessionId}`).values()) {
@@ -212,6 +219,8 @@ async function clearAddresses(tx: Tx, user: { id: string; email: string }, addre
   await tx.outboxEmail.deleteMany({ where: { OR: [{ userId: user.id }, { invitation: theirs }] } });
   await tx.invitation.updateMany({ where: { ...theirs, status: "PENDING" }, data: { status: "CANCELLED" } });
   await tx.invitation.updateMany({ where: theirs, data: { email: erasedAddress(user.id) } });
+  // "Notify me", with the account or by an address alone. The email that waits for it goes too (cascade).
+  await tx.productInterest.deleteMany({ where: { OR: [{ userId: user.id }, { email: { in: addresses } }] } });
   // One that nobody ever took up has only the address.
   await tx.licenseSeat.deleteMany({ where: { userId: null, inviteEmail: { in: addresses } } });
   await tx.licenseSeat.updateMany({ where: { userId: user.id }, data: { inviteEmail: null } });
@@ -248,6 +257,20 @@ async function clearWork(tx: Tx, userId: string) {
   });
   await tx.projectRun.updateMany({ where: { userId }, data: { repoUrl: null } });
   await tx.verdictAppeal.updateMany({ where: { projectReview: { projectRun: { userId } } }, data: { reason: GONE.words } });
+}
+
+/**
+ * Reviews go, with their earlier texts and the reports about them (cascade), or stay without a name. One that nobody can read
+ * any more, taken down or deleted by its writer, goes either way. Returns the items whose pages show something else now.
+ */
+async function clearReviews(tx: Tx, userId: string, keep: boolean): Promise<ReviewedProduct[]> {
+  const reviews = await tx.productReview.findMany({ where: { userId }, select: { product: { select: REVIEWED_PRODUCT } } });
+  await tx.productReview.deleteMany({
+    where: { userId, ...(keep ? { status: { in: ["TAKEN_DOWN", "DELETED"] } } : {}) },
+  });
+  await tx.productReviewVersion.deleteMany({ where: { review: { userId } } });
+  await tx.productReview.updateMany({ where: { userId }, data: { showName: false, saysPassed: false } });
+  return reviews.map((r) => r.product);
 }
 
 async function clearConversations(tx: Tx, userId: string, now: Date) {

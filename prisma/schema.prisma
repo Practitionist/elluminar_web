@@ -3988,6 +3988,8 @@ model PrivacyRequest {
   blockedBy          PrivacyBlocker[]     @map("blocked_by")
   /// The person also wants their certificates gone. Otherwise these stay valid without the name.
   removeCertificates Boolean              @default(false) @map("remove_certificates")
+  /// The person's reviews stay, without their name. Otherwise they are deleted.
+  keepReviews        Boolean              @default(false) @map("keep_reviews")
   /// When our own database was done. The request stays OPEN until the suppliers have done the same.
   erasedAt           DateTime?            @map("erased_at") @db.Timestamptz(3)
   /// What was done and what the law made us keep, or why it was refused. The person reads it. No personal data.

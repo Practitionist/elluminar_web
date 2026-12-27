@@ -354,6 +354,29 @@ export const PERSONAL_DATA = {
     copy: "discussions",
   },
   DiscussionPost: { rows: "EMPTIED", why: "The words go.", people: ["authorId"], emptied: ["body"], copy: "discussions" },
+  ProductReview: {
+    rows: "DELETED",
+    why:
+      "Unless the person chose to keep them: then what everyone can read stays as written, without the name and without " +
+      "“Passed”. One that was taken down or deleted before goes either way. What a studio answered stays or goes with it.",
+    people: ["answeredById", "takenDownById", "userId"],
+    mayHold: ["body", "answer"],
+    copy: "reviews",
+  },
+  ProductReviewVersion: { rows: "DELETED", why: "Earlier texts go, whatever the person chose.", other: ["body"], copy: "reviews" },
+  ProductReviewReport: {
+    rows: "STAYS",
+    why: "Reports about a deleted review go with it. One that the person made about somebody else's review holds no words.",
+    people: ["handledById", "reporterId"],
+    copy: "reviews",
+  },
+  ProductInterest: {
+    rows: "DELETED",
+    why: "By account and by address, with the email that waits for it.",
+    people: ["userId"],
+    other: ["email"],
+    copy: "waitingFor",
+  },
   Chat: { rows: "STAYS", why: "The others go on using it.", copy: "chat" },
   ChatMember: { rows: "STAYS", why: "Who was in a chat, by id.", people: ["userId"], copy: "chat" },
   ChatMessage: {

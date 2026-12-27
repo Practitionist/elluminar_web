@@ -363,7 +363,25 @@ async function whatTheyPaid(userId: string) {
 }
 
 async function whatTheySaid(userId: string) {
-  const [threads, posts, chats, messages, reports, blocks, chatAccount] = await Promise.all([
+  const { email } = await db.user.findUniqueOrThrow({ where: { id: userId }, select: { email: true } });
+  const [reviews, reviewReports, waiting, threads, posts, chats, messages, reports, blocks, chatAccount] = await Promise.all([
+    db.productReview.findMany({
+      where: { userId },
+      orderBy: { createdAt: "asc" },
+      select: {
+        source: true, stars: true, body: true, showName: true, saysPassed: true, status: true, takenDownReason: true,
+        answer: true, answeredAt: true, createdAt: true, editedAt: true, deletedAt: true, product: title,
+        versions: { orderBy: { replacedAt: "asc" }, select: { stars: true, body: true, replacedAt: true } },
+      },
+    }),
+    db.productReviewReport.findMany({
+      where: { reporterId: userId },
+      select: { reason: true, createdAt: true, review: { select: { product: title } } },
+    }),
+    db.productInterest.findMany({
+      where: { OR: [{ userId }, { email }] },
+      select: { createdAt: true, confirmedAt: true, stoppedAt: true, product: title, cohort: { select: { name: true } } },
+    }),
     db.discussionThread.findMany({
       where: { authorId: userId },
       orderBy: { createdAt: "asc" },
@@ -392,6 +410,18 @@ async function whatTheySaid(userId: string) {
     db.chatAccount.findUnique({ where: { userId }, select: { createdAt: true, lastConnectedAt: true } }),
   ]);
   return {
+    reviews: {
+      written: reviews.map(({ product, answer, answeredAt, versions, ...r }) => ({
+        about: product.title,
+        ...r,
+        // Everyone can read it on the page.
+        answerOfTheStudio: answer,
+        answeredAt,
+        before: versions,
+      })),
+      reportsYouMade: reviewReports.map(({ review, ...r }) => ({ about: review.product.title, ...r })),
+    },
+    waitingFor: waiting.map(({ product, cohort, ...w }) => ({ what: product.title, cohort: cohort?.name ?? null, ...w })),
     discussions: {
       questions: threads.map(({ course, ...t }) => ({ course: course?.product.title ?? null, ...t })),
       replies: posts,
@@ -481,7 +511,7 @@ async function whatElse(userId: string) {
       db.privacyRequest.findMany({
         where: { userId },
         select: {
-          kind: true, status: true, createdAt: true, dueAt: true, startsAt: true, removeCertificates: true, outcomeNote: true,
+          kind: true, status: true, createdAt: true, dueAt: true, startsAt: true, removeCertificates: true, keepReviews: true, outcomeNote: true,
           completedAt: true,
         },
       }),

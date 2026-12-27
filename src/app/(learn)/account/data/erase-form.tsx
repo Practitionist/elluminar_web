@@ -7,7 +7,7 @@ import { toast } from "sonner";
 
 import { requestErasure } from "@/actions/privacy";
 import { Button } from "@/components/ui/button";
-import { REMOVE_CERTIFICATES, UNDERSTOOD } from "@/lib/privacy/words";
+import { REMOVE_CERTIFICATES, REVIEW_CHOICE, UNDERSTOOD } from "@/lib/privacy/words";
 
 import { showActionError } from "../action-error";
 import { PasswordField, passwordOf } from "./password-field";
@@ -32,13 +32,30 @@ export function EraseForm({ needsPassword }: { needsPassword: boolean }) {
       onSubmit={(e) => {
         e.preventDefault();
         if (!understood) return;
+        const form = new FormData(e.currentTarget);
         erase.execute({
           password: passwordOf(e.currentTarget),
-          removeCertificates: new FormData(e.currentTarget).has("removeCertificates"),
+          removeCertificates: form.has("removeCertificates"),
+          keepReviews: form.get("reviews") === "keep",
           understood,
         });
       }}
     >
+      <fieldset className="space-y-2 text-sm">
+        <legend className="font-semibold">{REVIEW_CHOICE.question}</legend>
+        {(["delete", "keep"] as const).map((choice) => (
+          <label key={choice} className="flex items-start gap-2">
+            <input
+              type="radio"
+              name="reviews"
+              value={choice}
+              defaultChecked={choice === "delete"}
+              className="mt-0.5 size-4 shrink-0 accent-primary"
+            />
+            {REVIEW_CHOICE[choice]}
+          </label>
+        ))}
+      </fieldset>
       <label className="flex items-start gap-2 text-sm">
         <input type="checkbox" name="removeCertificates" className="mt-0.5 size-4 shrink-0 accent-primary" />
         {REMOVE_CERTIFICATES}

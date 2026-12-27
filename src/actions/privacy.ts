@@ -50,6 +50,7 @@ export const requestErasure = ownerActionClient
     z.object({
       password,
       removeCertificates: z.boolean(),
+      keepReviews: z.boolean(),
       understood: z.literal(true, "Tick that you understand that this can't be undone."),
     }),
   )
@@ -59,6 +60,7 @@ export const requestErasure = ownerActionClient
     const { startsAt, mailed } = await openErasure({
       userId: ctx.session.user.id,
       removeCertificates: parsedInput.removeCertificates,
+      keepReviews: parsedInput.keepReviews,
       openedBy: null,
     });
     revalidatePath("/account/data");
@@ -97,7 +99,7 @@ export const openPrivacyRequest = adminActionClient
     if (!userId) throw new ActionError("No account has this address. Answer the complaint by hand.");
 
     const openedBy = { complaintId, staffId };
-    if (kind === "ERASE") await openErasure({ userId, removeCertificates: false, openedBy });
+    if (kind === "ERASE") await openErasure({ userId, removeCertificates: false, keepReviews: false, openedBy });
     else await openForStaff({ kind, userId, openedBy });
 
     const answer = ANSWERS[kind];

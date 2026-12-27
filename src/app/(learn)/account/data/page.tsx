@@ -78,7 +78,10 @@ export default async function DataPage() {
           <p className="text-sm text-muted-foreground">
             {erasure.removeCertificates
               ? "Your certificates are deleted too."
-              : "Your certificates stay valid, without your name."}
+              : "Your certificates stay valid, without your name."}{" "}
+            {erasure.keepReviews
+              ? "Your reviews stay without your name, and their text stays as you wrote it."
+              : "Your reviews are deleted."}
           </p>
           <StopErasureButton />
         </AccountSection>

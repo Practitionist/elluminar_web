@@ -1,3 +1,4 @@
+import { revalidatePath } from "next/cache";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
@@ -50,6 +51,7 @@ import {
 import { finalizeProjectRun } from "@/actions/project-work";
 import AdminPrivacyPage from "@/app/(admin)/admin/privacy/page";
 import DataPage from "@/app/(learn)/account/data/page";
+import { saveReview } from "@/actions/reviews";
 import { waitingInvitations } from "@/lib/auth/organizations";
 import { publishNotice, recordConsent } from "@/lib/consent";
 import { issueMissingProjectCredentials } from "@/lib/credentials/retry";
@@ -64,6 +66,8 @@ import { BLOCKER_TEXT, ERASED, KEPT } from "@/lib/privacy/words";
 
 import type { Prisma } from "@/generated/prisma/client";
 
+import { loadProductReviews } from "@/lib/reviews/public";
+
 import type { createFakeChat } from "../support/fake-chat";
 import { renderPage, textOf } from "../support/render";
 import { readSchema } from "../support/schema-columns";
@@ -76,6 +80,7 @@ import {
   createProjectRun,
   createTenant,
   createUser,
+  enrol,
   handInForFinal,
   scoreAll,
   type TestUser,
@@ -115,9 +120,9 @@ const ok = <T>(result: { data?: T; serverError?: string; validationErrors?: unkn
 };
 
 /** Asks as this person, who signed in just now with Google. */
-async function askErasure(person: TestUser, removeCertificates = false) {
+async function askErasure(person: TestUser, { removeCertificates = false, keepReviews = false } = {}) {
   actAs(person);
-  ok(await requestErasure({ removeCertificates, understood: true }));
+  ok(await requestErasure({ removeCertificates, keepReviews, understood: true }));
   return db.privacyRequest.findFirstOrThrow({ where: { userId: person.id, kind: "ERASE" }, orderBy: { createdAt: "desc" } });
 }
 
@@ -146,6 +151,15 @@ async function whereFound(needles: string[]): Promise<string[]> {
 const ALLOWED = readSchema().flatMap(({ model, table, texts }) =>
   (TABLE_RULES[model]!.mayHold ?? []).map((field) => `${table}.${texts.get(field)}`),
 );
+
+/** One review of each, both with the short name. The first is changed once. */
+async function writeReviews(person: TestUser, courseId: string, projectId: string) {
+  actAs(person);
+  const words = { stars: 4, showName: true, saysPassed: false };
+  ok(await saveReview({ ...words, productId: courseId, body: `The first words about ${TYPED} and the lessons.` }));
+  ok(await saveReview({ ...words, productId: courseId, body: `Better words about ${TYPED} and the lessons.` }));
+  ok(await saveReview({ ...words, productId: projectId, body: `The project about ${TYPED} took me two weeks.` }));
+}
 
 /** Somebody who has used all of it: courses, homework, a project, chat, a college, money, a certificate. */
 async function fullLife() {
@@ -287,6 +301,40 @@ async function fullLife() {
       holderName: person.name,
       title: "Course",
       issuerName: "Studio",
+    },
+  });
+
+  // ── Two reviews, one of them changed, and what they wait for ────────
+  await db.enrollment.update({ where: { id: enrollment.id }, data: { progressBps: 5000 } });
+  await writeReviews(person, course.id, ctx.project.id);
+  await db.productReview.updateMany({
+    where: { userId: person.id, productId: course.id },
+    data: { answer: "Thank you for your review.", answeredById: admin.id, answeredAt: new Date() },
+  });
+  await db.productReviewReport.create({
+    data: {
+      reviewId: (await db.productReview.findFirstOrThrow({ where: { userId: person.id, productId: course.id } })).id,
+      reporterId: other.id,
+      reason: "NOT_ABOUT_ITEM",
+    },
+  });
+  const { course: wanted } = await createCourse(tenant.id);
+  await db.productInterest.create({ data: { productId: wanted.id, userId: person.id, confirmedAt: new Date() } });
+  const typed = await db.productInterest.create({
+    data: { productId: course.id, email: person.email, confirmedAt: new Date(), mailedAt: new Date() },
+  });
+  const opens = later(1);
+  await db.outboxEmail.create({
+    data: {
+      interestId: typed.id,
+      kind: "notify-me",
+      aboutId: course.id,
+      aboutAt: opens,
+      subject: "It is open",
+      text: `To ${person.email}`,
+      dueAt: opens,
+      usefulUntil: new Date(opens.getTime() + 3_600_000),
+      nextAttemptAt: opens,
     },
   });
 
@@ -441,10 +489,12 @@ describe("a person with everything: copy, erasure, search", () => {
     const copy = JSON.parse(text) as Record<string, unknown>;
     const parts = Object.values(PERSONAL_DATA).flatMap((rule) => ("copy" in rule ? [rule.copy] : []));
     expect(Object.keys(copy)).toEqual(expect.arrayContaining([...new Set(parts)]));
-    for (const part of ["homework", "quizzes", "projects", "discussions", "chat", "portfolio", "complaints", "files"]) {
+    for (const part of ["homework", "quizzes", "projects", "discussions", "chat", "portfolio", "complaints", "files", "reviews"]) {
       expect(JSON.stringify(copy[part]), part).toContain(TYPED);
     }
     expect(copy.account).toMatchObject({ name: person.name, email: person.email, phone: PHONE });
+    expect(copy.waitingFor).toHaveLength(2);
+    expect(text).toContain("The first words about");
     expect(copy.files).toEqual([expect.objectContaining({ link: "https://storage.example.test/signed" })]);
     expect(bucket.createSignedUrl.mock.calls[0]![1]).toBe(3600);
     expect(text).toContain("Good work");
@@ -470,6 +520,7 @@ describe("a person with everything: copy, erasure, search", () => {
     expect(await runErasures(later(6))).toMatchObject({ accountsErased: 0, erasuresHeldUp: 0 });
     expect(await db.session.count({ where: { userId: person.id } })).toBe(1);
     mail.mockClear();
+    vi.mocked(revalidatePath).mockClear();
     const when = later(8);
     expect(await runErasures(when)).toEqual({ accountsErased: 1, erasuresHeldUp: 0, erasuresUnfinished: 0 });
 
@@ -497,14 +548,20 @@ describe("a person with everything: copy, erasure, search", () => {
       db.session.count({ where: { userId } }), db.account.count({ where: { userId } }), db.cart.count({ where: { userId } }),
       db.notification.count({ where: { userId } }), db.outboxEmail.count({ where: { userId } }),
       db.portfolioProfile.count({ where: { userId } }), db.submissionFile.count(), db.chatBlock.count(),
-      db.mediaAsset.count({ where: { uploadedById: userId } }),
+      db.mediaAsset.count({ where: { uploadedById: userId } }), db.productReview.count(), db.productReviewVersion.count(),
+      db.productReviewReport.count(), db.productInterest.count(),
     ]) {
       expect(await gone).toBe(0);
     }
     expect(await db.ledgerEntry.count()).toBe(entries);
     expect(await db.invoice.findMany()).toEqual(invoices);
-    // Both answers stay, and each yes is taken back.
-    expect(await db.consentRecord.count()).toBe(consents + 2);
+    // The pages of both items are built anew, because their average has changed.
+    const rebuilt = vi.mocked(revalidatePath).mock.calls.map(([path]) => path);
+    expect(rebuilt).toEqual(
+      expect.arrayContaining([`/courses/${life.tenant.slug}/${life.course.slug}`, `/projects/${life.tenant.slug}/${life.project.slug}`]),
+    );
+    // Every answer stays, and each yes is taken back: marketing, the name of a mentor, the name on reviews.
+    expect(await db.consentRecord.count()).toBe(consents + 3);
     expect(await db.credential.findFirstOrThrow({ where: { userId } })).toMatchObject({ holderName: "Name removed", revokedAt: null });
     expect(await db.discussionPost.findFirstOrThrow({ where: { authorId: other.id } })).toMatchObject({
       body: "The answer of somebody else",
@@ -542,6 +599,49 @@ describe("a person with everything: copy, erasure, search", () => {
   });
 });
 
+describe("reviews that the person keeps", () => {
+  it("stay as written, without the name and the earlier texts, and what they did to reviews of others stays", async () => {
+    const { tenant } = await createTenant();
+    const { course } = await createCourse(tenant.id);
+    const { course: second } = await createCourse(tenant.id);
+    const [person, other] = [await createUser(), await createUser()];
+    for (const { id } of [course, second]) await enrol(person, id, { progressBps: 5000 });
+    await enrol(other, course.id, { progressBps: 5000 });
+    await writeReviews(person, course.id, second.id);
+    // One that staff took down is of no use to anybody.
+    await db.productReview.updateMany({
+      where: { userId: person.id, productId: second.id },
+      data: { status: "TAKEN_DOWN", takenDownReason: "ADVERTISING", takenDownById: other.id, takenDownAt: new Date() },
+    });
+    actAs(other);
+    ok(await saveReview({ productId: course.id, stars: 2, body: "Another opinion about it all.", showName: false, saysPassed: false }));
+    const theirs = await db.productReview.findFirstOrThrow({ where: { userId: other.id } });
+    await db.productReviewReport.create({ data: { reviewId: theirs.id, reporterId: person.id, reason: "INSULT" } });
+    // As somebody of the studio, before they left it.
+    await db.productReview.update({
+      where: { id: theirs.id },
+      data: { answer: "Thank you for telling us.", answeredById: person.id, answeredAt: new Date() },
+    });
+
+    const { id } = await askErasure(person, { keepReviews: true });
+    expect(await db.privacyRequest.findUniqueOrThrow({ where: { id } })).toMatchObject({ keepReviews: true });
+    expect(await runErasures(later(8))).toMatchObject({ accountsErased: 1 });
+
+    expect(await db.productReview.findMany({ where: { userId: person.id } })).toEqual([
+      expect.objectContaining({
+        productId: course.id, status: "PUBLISHED", showName: false, saysPassed: false,
+        body: `Better words about ${TYPED} and the lessons.`,
+      }),
+    ]);
+    expect(await whereFound([TYPED])).toEqual(["product_reviews.body"]);
+    expect(await db.productReviewVersion.count()).toBe(0);
+    expect(await db.productReview.findUniqueOrThrow({ where: { id: theirs.id } })).toMatchObject({ answeredById: person.id });
+    expect(await db.productReviewReport.count({ where: { reporterId: person.id } })).toBe(1);
+    const shown = await loadProductReviews({ id: course.id, organizationId: tenant.id });
+    expect(shown.reviews.map((r) => r.by)).toEqual(["A student", "A student"]);
+  });
+});
+
 describe("the certificate", () => {
   it("goes too when the person asks for it, and the daily job makes no new one", async () => {
     const { tenant } = await createTenant();
@@ -549,7 +649,7 @@ describe("the certificate", () => {
     const { projectRun } = await createProjectRun({ organizationId: tenant.id, learnerId: person.id, run: { status: "PASSED" } });
     await issueMissingProjectCredentials();
     expect(await db.credential.count({ where: { projectRunId: projectRun.id } })).toBe(1);
-    await askErasure(person, true);
+    await askErasure(person, { removeCertificates: true });
     expect(await runErasures(later(8))).toMatchObject({ accountsErased: 1 });
     await issueMissingProjectCredentials(later(9));
     expect(await db.credential.count()).toBe(0);
@@ -560,7 +660,7 @@ describe("stopping it", () => {
   it("works until it has happened, and a second request can follow", async () => {
     const person = await createUser();
     const { id } = await askErasure(person);
-    expect((await requestErasure({ removeCertificates: false, understood: true }))?.serverError).toContain("open request");
+    expect((await requestErasure({ removeCertificates: false, keepReviews: false, understood: true }))?.serverError).toContain("open request");
     ok(await stopMyErasure());
     expect(await runErasures(later(8))).toMatchObject({ accountsErased: 0 });
     expect(await db.privacyRequest.findUniqueOrThrow({ where: { id } })).toMatchObject({ status: "WITHDRAWN" });
@@ -579,7 +679,7 @@ describe("stopping it", () => {
   it("is not offered while the switch is off", async () => {
     await db.featureFlag.update({ where: { key: "privacy-requests" }, data: { enabled: false } });
     actAs(await createUser());
-    expect((await requestErasure({ removeCertificates: false, understood: true }))?.serverError).toContain("not open yet");
+    expect((await requestErasure({ removeCertificates: false, keepReviews: false, understood: true }))?.serverError).toContain("not open yet");
     expect((await downloadMyData({}))?.serverError).toContain("not open yet");
   });
 });
@@ -653,7 +753,7 @@ describe("what holds it up", () => {
 
     actAs(ctx.admin);
     expect(await findBlockers(db, ctx.admin.id)).toEqual(["STAFF_ACCOUNT"]);
-    expect((await requestErasure({ removeCertificates: false, understood: true }))?.serverError).toContain("staff account");
+    expect((await requestErasure({ removeCertificates: false, keepReviews: false, understood: true }))?.serverError).toContain("staff account");
   });
 
   it("a mentor to whom nothing is owed leaves an empty profile", async () => {
@@ -758,6 +858,7 @@ describe("the database", () => {
       db.privacyRequest.create({ data: { userId, kind: "ERASE", dueAt: later(30), startsAt: later(7), ...data } });
     const refused = (rule: string) => (err: unknown) => databaseMessage(err).includes(rule);
     await expect(make({ startsAt: null })).rejects.toSatisfy(refused("fields_match_kind"));
+    await expect(make({ kind: "EXPORT", startsAt: null, keepReviews: true })).rejects.toSatisfy(refused("fields_match_kind"));
     await expect(make({ kind: "EXPORT" })).rejects.toSatisfy(refused("fields_match_kind"));
     await expect(make({ status: "BLOCKED" })).rejects.toSatisfy(refused("blocked_says_why"));
     await expect(make({ blockedBy: ["ONLY_OWNER"] })).rejects.toSatisfy(refused("blocked_says_why"));

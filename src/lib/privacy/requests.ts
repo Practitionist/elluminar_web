@@ -49,12 +49,21 @@ type OpenedBy = { complaintId: string; staffId: string } | null;
 export async function openErasure(input: {
   userId: string;
   removeCertificates: boolean;
+  keepReviews: boolean;
   openedBy: OpenedBy;
   now?: Date;
 }): Promise<{ startsAt: Date; mailed: boolean }> {
-  const { userId, removeCertificates, openedBy, now = new Date() } = input;
+  const { userId, removeCertificates, keepReviews, openedBy, now = new Date() } = input;
   const startsAt = new Date(now.getTime() + ERASE_WAIT_DAYS * DAY);
-  const { request, user } = await openRequest({ kind: "ERASE", userId, openedBy, now, startsAt, removeCertificates });
+  const { request, user } = await openRequest({
+    kind: "ERASE",
+    userId,
+    openedBy,
+    now,
+    startsAt,
+    removeCertificates,
+    keepReviews,
+  });
   const mailed = await mailPerson(`privacy-asked/${request.id}`, user, "Your account will be erased", [
     openedBy
       ? "You asked us to erase your account, and we have confirmed that it was you."
@@ -79,8 +88,9 @@ async function openRequest(input: {
   now: Date;
   startsAt?: Date;
   removeCertificates?: boolean;
+  keepReviews?: boolean;
 }) {
-  const { kind, userId, openedBy, now, startsAt, removeCertificates } = input;
+  const { kind, userId, openedBy, now, startsAt, removeCertificates, keepReviews } = input;
   try {
     return await db.$transaction(async (tx) => {
       const user = await tx.user.findFirst({
@@ -96,6 +106,7 @@ async function openRequest(input: {
           status: kind === "ERASE" ? "WAITING_PERIOD" : "OPEN",
           startsAt,
           removeCertificates,
+          keepReviews,
           dueAt: oneMonthAfter(now),
           complaintId: openedBy?.complaintId,
           handledById: openedBy?.staffId,

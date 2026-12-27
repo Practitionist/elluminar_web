@@ -46,6 +46,8 @@ export const ERASED = [
   "Your password, your Google link and every signed-in device. You are signed out everywhere.",
   "The work and files you handed in, and what your teachers wrote about your homework.",
   "What you wrote in chats, questions, replies and appeals.",
+  "Your reviews, unless you choose below to keep them without your name, and what they said before you changed them.",
+  "Your entries under “Notify me”, also those of your address alone.",
   "Your notices, your cart, your portfolio page and what you wrote about yourself as a mentor.",
   "Your membership and your access. What is left of a paid membership or course is lost and not paid back.",
 ] as const;
@@ -62,15 +64,21 @@ export const KEPT = [
 ] as const;
 
 export const REMOVE_CERTIFICATES = "Delete my certificates too. Nobody can check them any more, and we can't bring them back.";
+/** What happens to the reviews. The first is chosen from the start. */
+export const REVIEW_CHOICE = {
+  question: "What should happen to your reviews of courses and projects?",
+  delete: "Delete them, with what the studio answered.",
+  keep: "Keep them without my name. Everyone can go on reading them, and the text stays exactly as I wrote it. If it says who I am, I should change it first. Afterwards nobody can change or delete it for me.",
+} as const;
 export const UNDERSTOOD = "I understand that this can't be undone once it has happened.";
 
 /** The person reads these in their account and in an email. No personal data: they stay for good. */
 export const OUTCOME = {
   copyMade: "The person downloaded a copy of their data.",
   erased:
-    "Erased: name, contact, sign-in, hand-ins, messages and files, also at our suppliers. Certificates stay valid without the name. Kept by law: orders, invoices, the books, consent answers and the log of actions.",
+    "Erased: name, contact, sign-in, hand-ins, messages and files, also at our suppliers. Reviews were deleted or kept without the name, as the person chose. Certificates stay valid without the name. Kept by law: orders, invoices, the books, consent answers and the log of actions.",
   erasedWithCertificates:
-    "Erased: name, contact, sign-in, hand-ins, messages, files and certificates, also at our suppliers. Kept by law: orders, invoices, the books, consent answers and the log of actions.",
+    "Erased: name, contact, sign-in, hand-ins, messages, files and certificates, also at our suppliers. Reviews were deleted or kept without the name, as the person chose. Kept by law: orders, invoices, the books, consent answers and the log of actions.",
 } as const;
 
 /** What stands where the person's words or name were. */
