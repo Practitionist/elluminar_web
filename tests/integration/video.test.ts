@@ -432,7 +432,10 @@ describe("captions", () => {
 
 describe("what staff see of it", () => {
   const changes = () => db.contentChange.findMany({ where: { seenAt: null } });
-  const clear = () => db.contentChange.updateMany({ data: { seenAt: new Date() } });
+  const clear = async () => {
+    const { id: seenById } = await db.user.findFirstOrThrow();
+    await db.contentChange.updateMany({ where: { seenAt: null }, data: { seenAt: new Date(), seenById } });
+  };
 
   it("lists a video when it is on the lesson, by its uploader, and when it is replaced or removed", async () => {
     const s = await studio();
