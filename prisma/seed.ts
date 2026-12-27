@@ -963,6 +963,7 @@ async function seedEnterpriseDemo() {
     endsAt: daysAgo(35),
     contractValueMinor: paise(1000),
     scopeAll: true,
+    activatedAt: daysAgo(400),
     status: "ACTIVE", // deliberately stale: the expiry sweep should find it
   });
 

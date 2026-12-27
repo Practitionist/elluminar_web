@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 
+import type { Prisma } from "@/generated/prisma/client";
 import type { SocialLinkKind } from "@/generated/prisma/enums";
 import {
   acceptOrgInvitation,
@@ -16,6 +17,9 @@ import {
 import { writeAudit } from "@/lib/audit";
 import { isPlatformAdmin } from "@/lib/auth/roles";
 import { db } from "@/lib/db";
+import { lockLicenses } from "@/lib/enterprise/fanout";
+import { activateLicenseIfPaid } from "@/lib/enterprise/license-funding";
+import { activateSeatsOnLicense } from "@/lib/enterprise/roster";
 import {
   ActionError,
   adminActionClient,
@@ -185,6 +189,35 @@ export const declineInvitation = authActionClient
     return { ok: true };
   });
 
+/** Contracts whose whole value arrived while the organization was suspended: they start now. */
+async function startPaidContracts(
+  tx: Prisma.TransactionClient,
+  organizationId: string,
+  staffUserId: string,
+): Promise<string[]> {
+  const waiting = await tx.orgLicense.findMany({
+    where: { organizationId, status: "DRAFT", confirmedValueMinor: { not: null } },
+    select: { id: true },
+  });
+  const ids = waiting.map((l) => l.id);
+  await lockLicenses(tx, ids);
+  const started: string[] = [];
+  for (const id of ids) {
+    if (!(await activateLicenseIfPaid(tx, id))) continue;
+    started.push(id);
+    await writeAudit(tx, {
+      actorUserId: staffUserId,
+      actorKind: "ADMIN",
+      organizationId,
+      action: "license.activated_on_approval",
+      entityType: "OrgLicense",
+      entityId: id,
+      changes: [{ field: "status", before: "DRAFT", after: "ACTIVE" }],
+    });
+  }
+  return started;
+}
+
 /** Platform admin: approve or suspend a tenant application. */
 export const reviewTenant = adminActionClient
   .inputSchema(reviewTenantSchema)
@@ -193,7 +226,7 @@ export const reviewTenant = adminActionClient
     if (!tenant) throw new ActionError("Organisation not found.");
 
     const approved = parsedInput.decision === "APPROVED";
-    await db.$transaction(async (tx) => {
+    const started = await db.$transaction(async (tx) => {
       const changed = await tx.organization.updateMany({
         where: { id: tenant.id, status: tenant.status },
         data: {
@@ -214,7 +247,13 @@ export const reviewTenant = adminActionClient
         entityId: tenant.id,
         changes: [{ field: "status", before: tenant.status, after: parsedInput.decision }],
       });
+      return approved ? await startPaidContracts(tx, tenant.id, ctx.session.user.id) : [];
     });
+    for (const licenseId of started) {
+      await activateSeatsOnLicense(licenseId).catch((err: unknown) =>
+        console.error("[tenant] seat activation", err),
+      );
+    }
 
     revalidatePath("/admin/tenants");
     revalidatePath(`/studio/${tenant.slug}`);

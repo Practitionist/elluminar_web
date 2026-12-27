@@ -116,6 +116,24 @@ async function prepareData() {
       [randomUUID(), NEWCOMER, createHash("sha256").update(token).digest("hex"), slug, inviter],
     );
   }
+  // A contract that waits for its payment, with its proforma. Everything in it is invented.
+  const contractId = randomUUID();
+  await db.query(
+    `insert into org_licenses (id, organization_id, kind, seats, starts_at, ends_at, scope_all, confirmed_value_minor, updated_at)
+     select $1, o.id, 'CATALOG', 40, now(), now() + interval '180 days', true, 1000000, now()
+     from organizations o where o.slug = 'nalanda'`,
+    [contractId],
+  );
+  await db.query(
+    `insert into proformas (id, organization_id, org_license_id, number, issued_at, due_at, seller_legal_name, seller_address,
+       seller_cin, seller_email, seller_phone, seller_website, bank_account_name, bank_name, bank_account_number, bank_ifsc,
+       buyer_name, buyer_address, purchase_order_ref, description, total_minor)
+     select $1, l.organization_id, l.id, 'PRO-2627-999999', now(), now() + interval '20 days', 'Demo Supplier', '1 Demo Street',
+       'U00000XX0000XXX000000', 'billing@demo.test', '+91 00000 00000', 'demo.test', 'Demo Supplier', 'Demo Bank', '000000000000',
+       'DEMO0000000', 'Demo College Trust', E'2 College Road, Demo City 000000\nBihar', 'PO-1', 'Access to courses for 40 students', 1000000
+     from org_licenses l where l.id = $2`,
+    [randomUUID(), contractId],
+  );
 }
 
 async function buildTargets() {
@@ -468,10 +486,24 @@ async function buildTargets() {
   }
 
   // ── Admin ──────────────────────────────────────────────────────────
-  for (const page of ["", "tenants", "mentors", "moderation", "orders", "refunds", "disputes", "payouts", "coupons", "licenses", "flags", "projects"]) {
+  for (const page of ["", "tenants", "mentors", "moderation", "complaints", "orders", "refunds", "disputes", "payouts", "coupons", "licenses", "company", "flags", "projects"]) {
     const path = page ? `/admin/${page}` : "/admin";
     add({ area: "admin", name: page || "home", route: path, path, email: ADMIN, mobile: !page });
   }
+  const proforma = await one(
+    "proforma",
+    `select id, org_license_id as "contractId" from proformas where cancelled_at is null limit 1`,
+  );
+  addDynamic(
+    proforma,
+    { area: "admin", name: "contract", route: "/admin/licenses/[licenseId]", email: ADMIN, mobile: true },
+    (r) => `/admin/licenses/${r.contractId}`,
+  );
+  addDynamic(
+    proforma,
+    { area: "org", name: "proforma", route: "/proformas/[proformaId]", email: "registrar@nalanda.test", mobile: true },
+    (r) => `/proformas/${r.id}`,
+  );
   const setup = { area: "admin", route: "/two-factor/setup", path: "/two-factor/setup" } as const;
   add({ ...setup, name: "two-factor-start", email: NEW_STAFF });
   add({ ...setup, name: "two-factor-scan", email: NEW_STAFF, mobile: true, click: "Set up two-factor" });

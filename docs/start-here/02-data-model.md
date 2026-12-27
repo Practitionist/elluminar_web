@@ -78,7 +78,7 @@ erDiagram
 | Catalog | Category, Course, CourseSection, Lesson, LessonResource, Cohort |
 | Learning and assessment | Enrollment, EnrollmentGrant, LessonProgress, LiveSession, Quiz, QuizQuestion, QuizOption, QuizAttempt, QuizAnswer, QuizAnswerSelection, Assignment, AssignmentSubmission, SubmissionFile |
 | Projects and mentorship | Project, Milestone, MilestoneDeliverable, ProjectInstance, MentorAssignment, MilestoneSubmission, Rubric, RubricCriterion, RubricLevel, ProjectReview, RubricScore, VerdictAppeal, MentorProfile |
-| Commerce | Price, PricePeriod, Cart, CartItem, Coupon, CouponScopeItem, CouponRedemption, Order, OrderItem, Payment, Refund, ExternalRefund, PaymentDispute, SubscriptionPlan, PlanProviderRef, Subscription, SubscriptionCredit, Invoice, InvoiceLine, InvoiceSeries |
+| Commerce | Price, PricePeriod, Cart, CartItem, Coupon, CouponScopeItem, CouponRedemption, Order, OrderItem, Payment, Refund, ExternalRefund, PaymentDispute, SubscriptionPlan, PlanProviderRef, Subscription, SubscriptionCredit, Invoice, InvoiceLine, InvoiceSeries, Proforma |
 | Ledger | LedgerAccount, LedgerTransaction, LedgerEntry, Payout |
 | Enterprise | Program, ProgramItem, ProgramCohort, OrgLicense, LicenseScopeItem, LicenseConsumption, LicenseSeat, ProgramEnrollment, ReportExport |
 | Credentials and portfolio | CertificateTemplate, Credential, PortfolioProfile, PortfolioLink, PortfolioFeaturedItem |
@@ -260,8 +260,12 @@ Unique and partial-unique indexes on plain columns are declared in `prisma/schem
 | Gateway money says whether it is test or live | `*_mode_matches_provider` CHECKs (SQL) |
 | An order's total is its subtotal less discount, and an item's split adds up | `orders_total_adds_up`, `order_items_total_adds_up` (SQL) |
 | One payment row per provider order and per provider payment | Uniques on `(provider, providerOrderRef)` and `(provider, providerPaymentRef)` (schema) |
-| One invoice per payment and per order, one credit note per refund and per lost dispute | Partial uniques `invoices_one_per_payment_key`, `invoices_one_per_order_key`, `invoices_credit_per_refund_key`, `invoices_credit_per_dispute_key` (schema) |
+| One invoice per payment and per order, one credit note per refund, per lost dispute and per payment taken back | Partial uniques `invoices_one_per_payment_key`, `invoices_one_per_order_key`, `invoices_credit_per_refund_key`, `invoices_credit_per_dispute_key`, `invoices_credit_per_reversal_key` (schema) |
 | An invoice is for exactly one order, subscription or licence and matches its payment; without a supplier GSTIN it carries no tax, with one its split matches the two states; its number has at most 16 characters; once issued it only gains its payment and its PDF, and the credit note of a failed refund a void date | `invoices_*` CHECKs, trigger `invoices_guard` (SQL) |
+| A proforma has a number no invoice can have, shows GST only with a supplier GSTIN, and once issued can only be cancelled and note its emails; one is open per licence | `proformas_*` CHECKs, trigger `proformas_guard` (SQL), partial unique `proformas_one_open_per_license_key` (schema) |
+| Income tax is deducted only from a contract payment recorded by hand, and our bank account is whole or absent | `payments_tax_deducted_on_contracts`, `platform_settings_bank_complete` (SQL) |
+| A licence has only what its kind uses, names a programme of its own organisation, and has a start time once active; a free trial has no value, and one runs per organisation | `org_licenses_*` CHECKs (SQL), composite foreign key, partial unique `org_licenses_one_running_trial_key` (schema) |
+| A payment taken back says who, when and why, and was a contract payment recorded by hand | `payments_reversal_complete` (SQL) |
 | GST is on only when the supplier's registration is complete | `platform_settings_registered_is_complete` (SQL) |
 | One active cart per signed-in user | Partial unique `carts_one_active_per_user_key` (schema) |
 | One live (trialing, active, past-due or paused) subscription per user | Partial unique `subscriptions_one_live_per_user_key` (schema) |

@@ -3,6 +3,7 @@ import "server-only";
 import type { Prisma } from "@/generated/prisma/client";
 import type { NotificationCategory } from "@/generated/prisma/enums";
 import { db } from "@/lib/db";
+import { sendEmail } from "@/lib/email";
 
 /** A little under a day, so a schedule that drifts still reminds daily and a repeated run does not. */
 const REMINDER_GAP_MS = 20 * 3_600_000;
@@ -19,6 +20,27 @@ export async function notifyStaff(
     select: { id: true },
   });
   await tx.notification.createMany({ data: staff.map(({ id }) => ({ userId: id, ...notice })) });
+}
+
+/**
+ * Emails every platform admin now, for what cannot wait until somebody opens the app. Call it after the commit.
+ * Returns how many were not reached: `sendEmail` has reported why.
+ */
+export async function emailStaff(message: { subject: string; text: string; key: string }) {
+  const { key, ...mail } = message;
+  const staff = await db.user.findMany({
+    where: { role: "ADMIN", erasedAt: null },
+    select: { id: true, email: true },
+  });
+  const sent = await Promise.allSettled(
+    staff.map(({ id, email }) =>
+      sendEmail({ to: email, ...mail }, { key: `${key}/${id}`, timeoutMs: 10_000 }),
+    ),
+  );
+  const reached = sent.filter(
+    (r) => r.status === "fulfilled" && r.value.id !== "held" && r.value.id !== "logged",
+  );
+  return { notReached: staff.length - reached.length };
 }
 
 /** Tells every platform admin, at most once a day (or per `gapMs`) per title. Returns how many were told. */

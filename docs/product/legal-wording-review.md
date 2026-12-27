@@ -9,7 +9,10 @@ last-reviewed: 2026-12-27
 
 Every sentence of the legal pages that issue #40 changed or added, old and new, so that it can be read in one place.
 
-**All of it is a draft.** The owner approves it, a lawyer checks it, and the pages keep their "Draft" banner until launch.
+- [x] The owner approved all of it as a draft on 27 December 2026.
+- [ ] A lawyer has checked it.
+
+**All of it is a draft.** The pages keep their "Draft" banner until launch.
 Words in [square brackets] are filled in from `/admin/company`; until then the page says "not published yet".
 The date on the pages, and so the version people accept, becomes 28 December 2026. Why the rules are what they are, with
 sources: [ADR 0026](../decisions/0026-consumer-rules-2027.md).

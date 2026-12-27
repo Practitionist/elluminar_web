@@ -562,6 +562,7 @@ describe("editing a project", () => {
         startsAt: new Date(Date.now() - DAY),
         endsAt: new Date(Date.now() + 30 * DAY),
         status: "ACTIVE",
+        activatedAt: new Date(),
       },
     });
     const student = await createUser();

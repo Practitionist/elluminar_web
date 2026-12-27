@@ -10,7 +10,9 @@ import { issueMissingProjectCredentials } from "@/lib/credentials/retry";
 import { followUpComplaints, purgeComplaints } from "@/lib/complaints/daily";
 import { db } from "@/lib/db";
 import { purgeOutbox } from "@/lib/email/outbox";
+import { remindAboutContractPayments } from "@/lib/enterprise/contract-payments";
 import { endLicensedAccess } from "@/lib/enterprise/licensed-access";
+import { remindAboutTrialEnds } from "@/lib/enterprise/trials";
 import { revokeLapsedSubscriptionAccess } from "@/lib/learning/access-grants";
 import { remindAboutDueDates } from "@/lib/learning/due-date-reminders";
 import { finalizeExpiredQuizAttempts } from "@/lib/learning/quiz-attempts";
@@ -98,7 +100,11 @@ const STEPS: Record<string, Step> = {
 
   async licenseRenewals(now) {
     const due = await db.orgLicense.count({
-      where: { status: "ACTIVE", endsAt: { gte: now, lte: new Date(now.getTime() + 30 * DAY) } },
+      where: {
+        status: "ACTIVE",
+        basis: "PAID",
+        endsAt: { gte: now, lte: new Date(now.getTime() + 30 * DAY) },
+      },
     });
     await auditCount("cron.licenses.renewals_due", "OrgLicense", due);
     return { renewalsDue: due };
@@ -159,6 +165,16 @@ const STEPS: Record<string, Step> = {
   /** Yearly sales against the turnover at which GST registration is due. */
   async gstLimit(now) {
     return remindAboutGstLimit(now);
+  },
+
+  /** Contracts of colleges and companies whose payment is due soon or late: staff are reminded. */
+  async contractPayments(now) {
+    return remindAboutContractPayments(now);
+  },
+
+  /** Free trials that end within a week: their students and the college are told. */
+  async trialsEnding(now) {
+    return remindAboutTrialEnds(now);
   },
 
   /** Projects in progress without a mentor: staff are reminded, and the refund option is announced. */

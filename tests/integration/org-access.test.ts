@@ -30,6 +30,7 @@ import {
   createTenant,
   createUser,
   enrol,
+  proformaFor,
   type TestUser,
 } from "./support/fixtures";
 import { actAs } from "./support/session";
@@ -55,6 +56,7 @@ const licence = (organizationId: string, data: Record<string, unknown> = {}) =>
       startsAt: new Date(Date.now() - DAY),
       endsAt: new Date(Date.now() + 30 * DAY),
       status: "ACTIVE",
+      activatedAt: new Date(),
       ...data,
     },
   });
@@ -128,10 +130,15 @@ describe("an organization that is not approved", () => {
   });
 
   it("cannot have its licence activated, not even by staff", async () => {
-    const { tenant, staff } = await enterprise("APPLIED");
+    const { tenant, staff } = await enterprise();
     const l = await licence(tenant.id, { status: "DRAFT" });
+    // Everything else that an early start needs is there.
+    await proformaFor(l.id);
+    await db.organization.update({ where: { id: tenant.id }, data: { status: "APPLIED" } });
     actAs(staff);
-    expect((await activateLicense({ licenseId: l.id, reason: PILOT }))?.serverError).toBeTruthy();
+    expect((await activateLicense({ licenseId: l.id, reason: PILOT }))?.serverError).toContain(
+      "isn't approved",
+    );
     const paid = await recordLicensePayment({ licenseId: l.id, amountRupees: 10, reference: "R1" });
     expect(paid?.serverError).toContain("Approve the organisation first");
     expect((await db.orgLicense.findUniqueOrThrow({ where: { id: l.id } })).status).toBe("DRAFT");
@@ -191,6 +198,7 @@ describe("a seat needs the person's consent", () => {
   it("someone who accepted before the licence was active is seated by the payment", async () => {
     const { tenant, staff } = await enterprise();
     const l = await licence(tenant.id, { status: "DRAFT", confirmedValueMinor: 1_000n });
+    await db.organization.update({ where: { id: tenant.id }, data: { stateCode: "27" } });
     const person = await createUser();
     await db.membership.create({
       data: { organizationId: tenant.id, userId: person.id, role: "MEMBER" },
@@ -386,6 +394,7 @@ describe("programme items are frozen once licensed", () => {
     expect((await addProgramItem({ ...add, courseId: extra.id }))?.serverError).toBeUndefined();
     expect(await items()).toBe(2);
 
+    await proformaFor(l.id);
     actAs(staff);
     await activateLicense({ licenseId: l.id, reason: PILOT });
     actAs(owner);
@@ -574,6 +583,7 @@ describe("audit rows are written with the change", () => {
   it("a pilot activation leaves one, and a refused one leaves none", async () => {
     const { tenant, staff } = await enterprise();
     const l = await licence(tenant.id, { status: "DRAFT" });
+    await proformaFor(l.id);
     actAs(staff);
     await activateLicense({ licenseId: l.id, reason: PILOT });
     await activateLicense({ licenseId: l.id, reason: PILOT }); // no longer a draft

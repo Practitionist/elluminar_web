@@ -34,6 +34,7 @@ const INDEX_COLUMNS: Record<string, string[]> = {
   invitations_pending_per_org_email_key: ["organization_id", "email"],
   invoices_credit_per_dispute_key: ["dispute_id"],
   invoices_credit_per_refund_key: ["refund_id"],
+  invoices_credit_per_reversal_key: ["payment_id"],
   invoices_one_per_order_key: ["order_id"],
   invoices_one_per_payment_key: ["payment_id"],
   ledger_accounts_mentor_key: ["mentor_profile_id", "kind", "currency"],
@@ -48,6 +49,7 @@ const INDEX_COLUMNS: Record<string, string[]> = {
     "milestone_id",
     "attempt_no",
   ],
+  org_licenses_one_running_trial_key: ["organization_id"],
   organizations_one_platform_key: ["is_platform"],
   prices_one_active_key: [
     "course_id",
@@ -59,6 +61,7 @@ const INDEX_COLUMNS: Record<string, string[]> = {
     "interval",
     "mentor_level",
   ],
+  proformas_one_open_per_license_key: ["org_license_id"],
   project_instances_one_per_order_item_key: ["order_item_id"],
   project_instances_one_per_program_project_key: ["program_enrollment_id", "project_id"],
   project_reviews_one_original_verdict_key: ["project_instance_id", "kind"],

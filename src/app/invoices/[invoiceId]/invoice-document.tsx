@@ -67,6 +67,11 @@ export function InvoiceDocument({ invoice }: { invoice: InvoiceDocumentData }) {
         {invoice.buyerAddress ? (
           <div className="text-muted-foreground whitespace-pre-line">{invoice.buyerAddress}</div>
         ) : null}
+        {invoice.purchaseOrderRef ? (
+          <div className="text-muted-foreground">
+            Your purchase order: {invoice.purchaseOrderRef}
+          </div>
+        ) : null}
         {taxed ? (
           <div className="text-muted-foreground">
             {invoice.buyerGstin ? <div>GSTIN: {invoice.buyerGstin}</div> : null}

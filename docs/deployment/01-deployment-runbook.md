@@ -65,7 +65,9 @@ data. At launch, repeat these steps for a separate production project.
    invoice is issued, and none is issued later. Leave `SEED_SELLER_GSTIN` and `SEED_SELLER_SAC_CODE`
    empty until the company is registered for GST; setting them switches tax on
    ([Invoices and GST](../start-here/04-commerce-and-ledger.md#invoices-and-gst)). A later seed without
-   them does not switch it off.
+   them does not switch it off. The bank account for proformas is not seeded: staff enter it at `/admin/company`
+   at least a day
+   before the first college contract, because no proforma goes out for 24 hours after a change.
 
    ```bash
    SEED_SCOPE=reference \
@@ -419,7 +421,7 @@ Sources: [Prisma, failed migrations](https://www.prisma.io/docs/orm/v7/prisma-mi
 ## Known boundaries
 
 - Payouts are recorded by hand (issue old#14).
-- Invoices are a page to print or save as a PDF. No screen asks the buyer for their state, so GST must
-  not be switched on yet (issue #24).
+- Invoices are a page to print or save as a PDF. A college's state is asked for, a student's at checkout is
+  not, so GST must not be switched on yet (issue #24).
 - No certificate PDFs; the `/verify` page is the credential (issue old#6).
 - No data export or erasure tooling (issue old#24).

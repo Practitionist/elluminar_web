@@ -93,7 +93,9 @@ together with the access and unfinished project runs it paid for. It reminds sta
 whose reply is due within three days (`remindAboutDisputes`). It tells them once a day how many complaints
 wait and how many are past a legal limit, and sends answers, then copies, that could not be emailed
 (`src/lib/complaints/daily.ts`). It tells staff, weekly, when
-the year's sales near the GST registration limit (`src/lib/commerce/turnover.ts`). It looks for projects in progress
+the year's sales near the GST registration limit (`src/lib/commerce/turnover.ts`), and in one notice about all contracts, weekly
+when a payment is due within 7 days and daily when one is late (`src/lib/enterprise/contract-payments.ts`). Students and administrators of a free trial
+are told in the app before it ends (`src/lib/enterprise/trials.ts`). It looks for projects in progress
 without a mentor (`src/lib/learning/vacancy-reminders.ts`): staff get one in-app reminder a day, and a
 learner who paid is told once when the refund option opens after 7 days. It looks at due dates
 (`src/lib/learning/due-date-reminders.ts`), see "Due dates" below. It issues the credential of any

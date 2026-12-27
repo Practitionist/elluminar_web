@@ -43,7 +43,7 @@ export function CreateLicenseDialog({
 
   const { execute, isPending } = useAction(createLicense, {
     onSuccess: () => {
-      toast.success("License created (draft) — it activates on contract payment.");
+      toast.success("Contract asked for. We confirm its value and send you a proforma invoice.");
       setOpen(false);
     },
     onError: ({ error }) => toast.error(error.serverError ?? "Failed"),
@@ -94,10 +94,10 @@ export function CreateLicenseDialog({
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger render={<Button className="rounded-full">+ New license</Button>} />
+      <DialogTrigger render={<Button className="rounded-full">+ New contract</Button>} />
       <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>Create a license</DialogTitle>
+          <DialogTitle>Ask for a contract</DialogTitle>
         </DialogHeader>
         <form onSubmit={onSubmit} className="space-y-4">
           <div className="space-y-2">

@@ -71,7 +71,7 @@ export default async function RosterPage({ params }: { params: Promise<{ tenantS
 
       {licenses.length === 0 ? (
         <div className="border-border bg-card text-muted-foreground rounded-2xl border px-6 py-8 text-center text-sm">
-          Create a license first — rosters attach to licenses.
+          Ask for a contract first: a roster belongs to one.
         </div>
       ) : (
         licenses.map((license) => {

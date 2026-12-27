@@ -186,8 +186,34 @@ export async function ledgerAccountBalances(
   return balances;
 }
 
+/** The lines of a posting that touches platform accounts only. */
+export async function postedPlatformLines(tx: Tx, idempotencyKey: string): Promise<LedgerLine[]> {
+  const { entries } = await tx.ledgerTransaction.findUniqueOrThrow({
+    where: { idempotencyKey },
+    select: {
+      entries: {
+        select: {
+          direction: true,
+          amountMinor: true,
+          account: { select: { ownerKind: true, kind: true } },
+        },
+      },
+    },
+  });
+  return entries.map(({ direction, amountMinor, account }) => {
+    if (account.ownerKind !== "PLATFORM") {
+      throw new Error(`posting ${idempotencyKey} is not on platform accounts only`);
+    }
+    return {
+      account: { owner: "PLATFORM", kind: account.kind } as LedgerAccountRef,
+      direction,
+      amountMinor,
+    };
+  });
+}
+
 /**
- * Gapless numbering: the one source of invoice (`INV`) and credit note (`CN`) numbers. The row for a
+ * Gapless numbering: the one source of invoice (`INV`), credit note (`CN`) and proforma (`PRO`) numbers. The row for a
  * series and financial year is created or incremented in one statement and stays locked until `tx`
  * ends, so a rolled-back document gives its number back and two at once cannot share one.
  */

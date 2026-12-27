@@ -1,13 +1,17 @@
 import { requirePlatformAdmin } from "@/lib/auth/session";
-import { db } from "@/lib/db";
+import { bankHoldMessage, bankHoldUntil } from "@/lib/commerce/billing-details";
+import { getPlatformSettings } from "@/lib/commerce/pricing";
 
+import { BankDetailsForm } from "./bank-details-form";
 import { PublicDetailsSections } from "./public-details-sections";
+import { TrialLimitsForm } from "./trial-limits-form";
 
 export const metadata = { title: "Company details" };
 
 export default async function AdminCompanyPage() {
   await requirePlatformAdmin();
-  const settings = await db.platformSettings.findUnique({ where: { id: 1 } });
+  const s = await getPlatformSettings();
+  const heldUntil = bankHoldUntil(s, new Date());
 
   return (
     <div className="max-w-2xl space-y-6">
@@ -18,10 +22,39 @@ export default async function AdminCompanyPage() {
         <p className="mt-1 text-sm text-muted-foreground">
           Shown to everyone on the contact page, in the footer and on the legal pages. The legal name,
           address, CIN, website, support email and mobile number are also printed on every new
-          invoice; invoices already issued keep what they say.
+          proforma and invoice; documents that exist already do not change. GSTIN:{" "}
+          {s.gstRegistered ? s.sellerGstin : "not registered for GST"}.
         </p>
       </div>
-      <PublicDetailsSections settings={settings} />
+      <PublicDetailsSections settings={s} />
+      <section className="border-border bg-card space-y-4 rounded-2xl border p-5">
+        <div>
+          <h2 className="text-base font-extrabold">Bank account for contract payments</h2>
+          <p className="text-muted-foreground mt-1 text-sm">
+            {s.bankAccountNumber
+              ? "Colleges and companies pay into this account. After a change every member of staff is emailed, and no proforma goes out for 24 hours."
+              : "Not set yet. No proforma can be issued until it is."}
+          </p>
+          {heldUntil && <p className="mt-2 text-sm font-bold">{bankHoldMessage(heldUntil)}</p>}
+        </div>
+        <BankDetailsForm
+          details={{
+            bankAccountName: s.bankAccountName,
+            bankName: s.bankName,
+            bankAccountNumber: s.bankAccountNumber,
+            bankIfsc: s.bankIfsc,
+          }}
+        />
+      </section>
+      <section className="border-border bg-card space-y-4 rounded-2xl border p-5">
+        <div>
+          <h2 className="text-base font-extrabold">Limits of a free trial</h2>
+          <p className="text-muted-foreground mt-1 text-sm">
+            Nobody can go above them when making a trial. We pay the mentors of every project in it.
+          </p>
+        </div>
+        <TrialLimitsForm maxStudents={s.trialMaxStudents} maxDays={s.trialMaxDays} />
+      </section>
     </div>
   );
 }

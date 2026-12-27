@@ -50,6 +50,7 @@ async function college(seats = 5) {
       startsAt: new Date(Date.now() - DAY),
       endsAt: new Date(Date.now() + 60 * DAY),
       status: "ACTIVE",
+      activatedAt: new Date(),
     },
   });
   /** Imports the addresses and waits until the invitations that this makes are mailed. */
@@ -401,6 +402,7 @@ describe("somebody who was removed", () => {
         startsAt: new Date(Date.now() - DAY),
         endsAt: new Date(Date.now() + 60 * DAY),
         status: "ACTIVE",
+        activatedAt: new Date(),
       },
     });
     const person = await createUser();

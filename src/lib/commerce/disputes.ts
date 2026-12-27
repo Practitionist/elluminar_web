@@ -12,12 +12,10 @@ import {
   isAllThatWasLeft,
 } from "@/lib/commerce/dispute-rules";
 import { issueCreditNote } from "@/lib/commerce/invoices";
-import { postLedgerTransaction } from "@/lib/commerce/ledger";
+import { postedPlatformLines, postLedgerTransaction } from "@/lib/commerce/ledger";
 import {
   ledgerKeys,
   reverseLines,
-  type LedgerAccountRef,
-  type LedgerLine,
 } from "@/lib/commerce/ledger-recipes";
 import { itemLine, restateOrder, reverseOrderItem } from "@/lib/commerce/sale-reversal";
 import { db } from "@/lib/db";
@@ -470,32 +468,6 @@ async function reverseSubscriptionCharge(
     });
   }
   return { mandate: ended.providerSubRef };
-}
-
-/** The lines of a posting that touches platform accounts only. */
-async function postedPlatformLines(tx: Tx, idempotencyKey: string): Promise<LedgerLine[]> {
-  const { entries } = await tx.ledgerTransaction.findUniqueOrThrow({
-    where: { idempotencyKey },
-    select: {
-      entries: {
-        select: {
-          direction: true,
-          amountMinor: true,
-          account: { select: { ownerKind: true, kind: true } },
-        },
-      },
-    },
-  });
-  return entries.map(({ direction, amountMinor, account }) => {
-    if (account.ownerKind !== "PLATFORM") {
-      throw new Error(`posting ${idempotencyKey} is not on platform accounts only`);
-    }
-    return {
-      account: { owner: "PLATFORM", kind: account.kind } as LedgerAccountRef,
-      direction,
-      amountMinor,
-    };
-  });
 }
 
 const STAFF_REASON: Record<DisputeStaffReason, string> = {

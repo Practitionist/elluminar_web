@@ -6,7 +6,8 @@
 
 export const INVOICE_NUMBER_MAX_LENGTH = 16;
 
-export type InvoiceSeriesCode = "INV" | "CN";
+/** `PRO` numbers proformas, which are not invoices: their own series keeps the two apart at a glance. */
+export type InvoiceSeriesCode = "INV" | "CN" | "PRO";
 
 const IST_OFFSET_MS = 330 * 60_000;
 

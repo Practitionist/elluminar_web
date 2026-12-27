@@ -29,8 +29,8 @@ const NAV: NavSection[] = [
   {
     label: "Organisations",
     items: [
-      { href: "/admin/company", label: "Company details", icon: "org" },
-      { href: "/admin/licenses", label: "Licenses", icon: "licenses" },
+      { href: "/admin/licenses", label: "Contracts", icon: "licenses" },
+      { href: "/admin/company", label: "Company details", icon: "settings" },
       { href: "/admin/flags", label: "Feature flags", icon: "flags" },
     ],
   },

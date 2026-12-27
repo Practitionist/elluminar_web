@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { organizationNameSchema } from "@/lib/names";
+import { gstinSchema, gstStateCodeSchema } from "@/lib/validation/gst";
 import { slugSchema } from "@/lib/validation/tenant";
 
 // ── Tenant creation ──────────────────────────────────────────────────
@@ -65,19 +66,120 @@ export const createLicenseSchema = z
     message: "End date must be after the start date.",
   });
 
-export const recordLicensePaymentSchema = z.object({
+const staffReason = z.string().trim().min(10, "Say why, in a sentence.").max(500);
+
+export const recordLicensePaymentSchema = z
+  .object({
+    licenseId: z.uuid(),
+    /** What reached our account. Zero only for tax deducted from an earlier transfer. */
+    amountRupees: z.number().min(0).max(100_000_000),
+    /** Income tax the buyer kept back (TDS). */
+    taxDeductedRupees: z.number().min(0).max(100_000_000).default(0),
+    // Required: it is the idempotency key for the payment (unique per provider).
+    // One spelling, so that the same transfer typed in another way is still recognised.
+    reference: z
+      .string()
+      .trim()
+      .min(1)
+      .max(120)
+      .toUpperCase()
+      .transform((v) => v.replace(/\s+/g, "")),
+    /** Staff checked that more than the contract's value really arrived. */
+    acceptExcess: z.boolean().default(false),
+  })
+  .refine((v) => v.amountRupees + v.taxDeductedRupees >= 0.01, {
+    message: "Enter the amount received.",
+    path: ["amountRupees"],
+  });
+
+export const reversePaymentSchema = z.object({ paymentId: z.uuid(), reason: staffReason });
+
+export const createTrialSchema = z
+  .object({
+    organizationId: z.uuid(),
+    kind: z.enum(["CATALOG", "PROGRAM"]),
+    programId: z.uuid().optional(),
+    courseIds: z.array(z.uuid()).max(100).default([]),
+    seats: z.number().int().min(1).max(500),
+    endsAt: z.coerce.date(),
+  })
+  .refine((v) => v.kind !== "PROGRAM" || v.programId, {
+    message: "Pick a program.",
+    path: ["programId"],
+  })
+  .refine((v) => v.kind !== "CATALOG" || v.courseIds.length > 0, {
+    message: "Pick at least one course.",
+    path: ["courseIds"],
+  });
+
+export const moveTrialStudentsSchema = z.object({ trialId: z.uuid(), licenseId: z.uuid() });
+
+/** The outer limits are also in the database (`platform_settings_trial_limits`). */
+export const trialLimitsSchema = z.object({
+  trialMaxStudents: z.number().int().min(1).max(500),
+  trialMaxDays: z.number().int().min(1).max(366),
+});
+
+export const issueProformaSchema = z.object({
   licenseId: z.uuid(),
-  amountRupees: z.number().min(0.01).max(100_000_000),
-  // Required: it is the idempotency key for the payment (unique per provider).
-  reference: z.string().trim().min(1).max(120),
+  dueAt: z.coerce.date(),
+  /** The open proforma the page showed, which the new one replaces. */
+  replacesId: z.uuid().nullable(),
+});
+
+export const proformaIdSchema = z.object({ proformaId: z.uuid() });
+
+// ── Billing ──────────────────────────────────────────────────────────
+
+/** Trimmed, and an empty field means none. */
+const optionalText = (max: number) =>
+  z
+    .string()
+    .trim()
+    .max(max)
+    .transform((v) => v || null);
+
+export const billingDetailsSchema = z
+  .object({
+    tenantSlug: slugSchema,
+    legalName: z.string().trim().min(2, "Enter the legal name.").max(200),
+    billingAddress: z.string().trim().min(10, "Enter the full address.").max(500),
+    stateCode: gstStateCodeSchema,
+    gstin: z
+      .literal("")
+      .transform(() => null)
+      .or(gstinSchema),
+    billingEmail: z.email("Enter the billing contact's email."),
+  })
+  .refine((v) => !v.gstin || v.gstin.startsWith(v.stateCode), {
+    message: "This GSTIN belongs to another state.",
+    path: ["gstin"],
+  });
+
+export const purchaseOrderSchema = z.object({
+  tenantSlug: slugSchema,
+  licenseId: z.uuid(),
+  purchaseOrderRef: optionalText(60),
+});
+
+export const bankDetailsSchema = z.object({
+  bankAccountName: z.string().trim().min(2).max(200),
+  bankName: z.string().trim().min(2).max(200),
+  bankAccountNumber: z
+    .string()
+    .trim()
+    .regex(/^\d{6,18}$/, "Enter the account number, digits only."),
+  bankIfsc: z
+    .string()
+    .trim()
+    .toUpperCase()
+    .regex(/^[A-Z]{4}0[A-Z0-9]{6}$/, "Enter a valid 11-character IFSC."),
 });
 
 export const confirmLicenseValueSchema = z.object({
   licenseId: z.uuid(),
   valueRupees: z.number().min(0.01).max(100_000_000),
 });
-
-const staffReason = z.string().trim().min(10, "Say why, in a sentence.").max(500);
 
 export const setCreditAllowanceSchema = z.object({
   licenseId: z.uuid(),

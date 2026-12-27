@@ -49,11 +49,14 @@ describe("pool balance & affordability", () => {
     expect(poolBalanceMinor(50_000_00n, 60_000_00n)).toBe(0n);
   });
 
-  it("funds are the money received plus the allowance; the contract value plays no part", () => {
+  it("funds are the money received, tax deducted from it and the allowance; the contract value plays no part", () => {
     const pool = {
       contractValueMinor: 9_000_000n,
       creditAllowanceMinor: 500n,
-      payments: [{ amountMinor: 1_000n }, { amountMinor: 250n }],
+      payments: [
+        { amountMinor: 1_000n, taxDeductedMinor: 0n },
+        { amountMinor: 200n, taxDeductedMinor: 50n },
+      ],
     };
     expect(licenseFundsMinor(pool)).toBe(1_750n);
     expect(licenseFundsMinor({ creditAllowanceMinor: 0n, payments: [] })).toBe(0n);

@@ -29,7 +29,8 @@ would make us revisit it. Business decisions are kept in Notion (Elluminar / Dec
 | [0022](0022-public-credential-and-appeals.md) | What a credential's public page shows, and one appeal per failed final marking | Yes; proposed defaults, waiting for the owner |
 | [0023](0023-stopping-a-project.md) | What a stopped project gives back, and what a missed kickoff does | Yes; details waiting for the owner, wording for a lawyer |
 | [0024](0024-due-dates.md) | One extension for the student, 3 days for a review, and what happens when either is late | Yes; details waiting for the owner |
-| [0026](0026-consumer-rules-2027.md) | Company details as settings, complaints with legal limits, the lowest price of 30 days beside a discount | Yes; proposed, waiting for the owner and a lawyer |
+| [0025](0025-billing-a-college.md) | A college gets a proforma, pays, then gets the invoice; staff can let it start before it pays, or give a free trial | Yes; details waiting for the owner, questions for an accountant |
+| [0026](0026-consumer-rules-2027.md) | Company details as settings, complaints with legal limits, the lowest price of 30 days beside a discount | Yes; the wording is approved as a draft, a lawyer checks it before the first sale |
 
 New records take the next number and are never renumbered. A superseded record stays and
 links to its replacement.

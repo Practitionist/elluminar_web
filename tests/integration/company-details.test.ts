@@ -70,6 +70,8 @@ describe("company details", () => {
       include: { changes: true },
     });
     expect(rows).toHaveLength(1);
+    // The 24-hour hold is for the bank account only.
+    expect((await db.platformSettings.findUniqueOrThrow({ where: { id: 1 } })).bankChangedAt).toBeNull();
     expect(rows[0]!.changes.map((c) => c.field).sort()).toEqual([
       "grievanceEmail",
       "grievanceLandline",

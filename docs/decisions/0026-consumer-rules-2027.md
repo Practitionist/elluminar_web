@@ -1,6 +1,6 @@
 # ADR 0025: Consumer rules from 1 January 2027: company details, complaints, prior price and the dark-pattern check
 
-- **Status**: Proposed on 2026-12-27. The wording and the points under "Waiting for the owner" wait for the owner; a lawyer checks both.
+- **Status**: Proposed on 2026-12-27. The owner approved the wording as a draft on 2026-12-27. The other points under "Waiting for the owner" are open, and a lawyer checks everything before the first sale.
 - **Date**: 2026-12-27
 - **Author**: Platform engineering
 - **Related**: [Commerce and ledger](../start-here/04-commerce-and-ledger.md), [Security](../start-here/06-security.md), [Legal wording to review](../product/legal-wording-review.md), [Dark-pattern self-check](../product/03-dark-pattern-self-check.md), issue #40
@@ -35,7 +35,7 @@ Two law firms on the amendment: Khaitan & Co (above) and [Poovayya & Co](https:/
 
 ## Decision
 
-**Company details are settings.** Twelve columns of `PlatformSettings`, filled in on `/admin/company`, are shown in the footer and on the contact, complaints and legal pages. A missing one reads "not published yet". `livePaymentProblem` (`src/lib/company.ts`) refuses a new live payment while one is missing; checkout and membership both ask it. Test payments work without them. A payment already started is still taken. Memberships that already run go on renewing while a detail is missing: the person agreed to them when everything was shown, and stopping them would end access that they want. The admin page says so.
+**Company details are settings.** Twelve columns of `PlatformSettings`, filled in on `/admin/company`, are shown in the footer and on the contact, complaints and legal pages. A missing one reads "not published yet". `livePaymentProblem` (`src/lib/company.ts`) refuses a new live payment while one is missing; checkout and membership both ask it. Test payments work without them. A proforma asks only for what is printed on it, the company's own details and the bank account ([ADR 0025](0025-billing-a-college.md)), and not for the officer: it goes to a college or company, not to a consumer. Both are entered on the same page, and changing the public details does not start the 24-hour hold of the bank account. A payment already started is still taken. Memberships that already run go on renewing while a detail is missing: the person agreed to them when everything was shown, and stopping them would end access that they want. The admin page says so.
 
 **Complaints.** `/complaints` is open to everyone. The person sees a number and the recorded text at once, to print or save, and can read both again with the number and their address. Someone signed in also gets the text by email. `complaintDeadlines` stores both legal limits with the complaint, using the shorter ones of the IT Rules for a takedown. Staff confirm reading, answer and close on `/admin/complaints`, each with an audit row. The daily job reminds them, sends mail that failed and deletes complaints 2 years after they were answered.
 
@@ -57,7 +57,7 @@ Two law firms on the amendment: Khaitan & Co (above) and [Poovayya & Co](https:/
 
 ## Waiting for the owner
 
-1. The wording in [Legal wording to review](../product/legal-wording-review.md).
+1. (Answered: the wording in [Legal wording to review](../product/legal-wording-review.md) is approved as a draft.)
 2. Keeping answered complaints for 2 years.
 3. Striking through the prior price instead of the seller's own.
 4. Aiming at the IT Rules' hours for everything, which one person cannot always keep at night.
@@ -67,6 +67,7 @@ Two law firms on the amendment: Khaitan & Co (above) and [Poovayya & Co](https:/
 - Prices that exist when the migration runs have a history from that day on, so a reduction already on show disappears until there is one.
 - There is no button to take down a published course, project or post. Until there is one (#48), a developer does it, so the public page gives the legal hours as an aim and not as a promise.
 - The end of a cohort's enrolment by date, and a project shown as "coming soon", are not recorded as off sale. Neither can show a struck-through price.
+- `price_periods` goes with its price (`CASCADE`). The schema audit asks for `RESTRICT`, because the rows are evidence; that is left to the database clean-up (#113).
 - Registering with the helpline, naming the officer and the yearly check are the owner's work; the code only shows them.
 
 ## Revisit when

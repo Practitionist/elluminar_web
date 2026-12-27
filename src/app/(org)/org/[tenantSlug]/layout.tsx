@@ -25,7 +25,7 @@ export default async function OrgPortalLayout({
 
   const adminItems: NavItem[] = isOrgAdmin
     ? [
-        { href: `${base}/licenses`, label: "Licenses", icon: "licenses" },
+        { href: `${base}/licenses`, label: "Contracts", icon: "licenses" },
         { href: `${base}/roster`, label: labels.members, icon: "roster" },
         { href: `${base}/programs`, label: "Programs", icon: "programs" },
         { href: `${base}/reports`, label: "Reports", icon: "reports" },

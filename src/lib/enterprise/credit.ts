@@ -11,7 +11,7 @@ import {
 } from "@/lib/commerce/project-availability";
 import { projectNetBlocker } from "@/lib/commerce/project-price-floor";
 import { canAfford, computeConsumptionEconomics, poolFundsMinor } from "@/lib/enterprise/credit-math";
-import { capturedLicensePaymentsMinor } from "@/lib/enterprise/license-funding";
+import { settledOnLicenseMinor } from "@/lib/enterprise/license-funding";
 import { grantCourseAccess } from "@/lib/learning/access-grants";
 import { runTerms } from "@/lib/learning/review-rounds";
 import { taxFromInclusive } from "@/lib/money";
@@ -123,7 +123,7 @@ export async function redeemFromCreditPool(input: {
     });
     const consumed = consumptions._sum.amountMinor ?? 0n;
     const funds = poolFundsMinor(
-      await capturedLicensePaymentsMinor(tx, license.id),
+      await settledOnLicenseMinor(tx, license.id),
       license.creditAllowanceMinor,
     );
     if (!canAfford(funds, consumed, grossMinor)) {
