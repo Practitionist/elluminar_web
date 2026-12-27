@@ -62,7 +62,7 @@ export function KickoffCall({
       {run.mentorKickoffAt && state !== "over" ? (
         <div className="space-y-2">
           {hasLink ? (
-            <>
+            <div className="space-y-2">
               <Button
                 render={<a href={kickoffJoinPath(run.id)} target="_blank" rel="noreferrer" />}
                 nativeButton={false}
@@ -75,7 +75,7 @@ export function KickoffCall({
                   You can join from {KICKOFF_JOIN_OPENS_MINUTES} minutes before.
                 </p>
               ) : null}
-            </>
+            </div>
           ) : (
             <p className={viewer === "mentor" ? "text-destructive font-medium" : "text-muted-foreground"}>
               {viewer === "mentor"
