@@ -316,7 +316,7 @@ describe("a page that staff hide", () => {
     return { user, staff, hide, allow };
   }
 
-  it("is gone, its person is told why, and it comes back only after a change and a yes of staff", async () => {
+  it("is gone, its person is told why, and it comes back only with a yes of staff, who are asked after a change", async () => {
     const { user, staff, hide, allow } = await hidden();
     expect(await errorOf(hide())).toBeUndefined();
     await isGone();
@@ -329,21 +329,38 @@ describe("a page that staff hide", () => {
     });
     expect(textOf(await runAs(user, async () => renderPage(await OwnPortfolioPage())))).toContain("It advertises something");
 
-    // Neither the person alone nor staff alone.
+    const asked = () => db.notification.count({ where: { userId: staff.id, title: { contains: "was changed" } } });
+    // Not by the person alone, and saving it as it was asks nobody.
     for (const visibility of ["PUBLIC", "UNLISTED"] as const) {
       expect(await errorOf(share(user, visibility))).toMatch(/staff hid this page/);
     }
-    expect(await errorOf(allow())).toMatch(/has changed/);
     expect(await errorOf(save(user, { headline: "Buy my course" }))).toBeUndefined();
-    expect(await errorOf(allow()), "saved without a change").toMatch(/has changed/);
+    expect(await asked()).toBe(0);
 
     expect(await errorOf(save(user, { headline: "Backend developer" }))).toBeUndefined();
     await isGone();
-    expect(await db.notification.count({ where: { userId: staff.id, title: { contains: "was changed" } } })).toBe(1);
+    expect(await asked()).toBe(1);
     expect(await errorOf(share(user))).toMatch(/staff hid this page/);
     expect(await errorOf(allow())).toBeUndefined();
     expect(await read()).toContain("Backend developer");
     expect(await db.auditLog.count({ where: { action: "portfolio.allowed" } })).toBe(1);
+  });
+
+  it.each([["PUBLIC", true], ["UNLISTED", false]] as const)("comes back as it was, %s, when staff were wrong", async (visibility, inSearch) => {
+    const { user, staff, hide, allow } = await hidden();
+    await share(user, visibility, inSearch);
+    const page = await about(user);
+    expect(await errorOf(hide()), "not the page they saw").toMatch(/has changed/);
+    expect(await errorOf(runAs(staff, () => hidePortfolio({ ...page, reason: "INSULT" })))).toBeUndefined();
+    await isGone();
+    expect(await errorOf(allow())).toBeUndefined();
+    expect(await read()).toContain("Buy my course");
+    expect(await db.portfolioProfile.findUniqueOrThrow({ where: { userId: user.id } })).toMatchObject({
+      visibility, inSearch, hiddenAt: null, hiddenReason: null, hiddenById: null,
+    });
+    expect(await db.auditLog.findFirstOrThrow({ where: { action: "portfolio.allowed" } })).toMatchObject({ actorId: staff.id });
+    expect(await db.notification.count({ where: { userId: user.id, title: { contains: "allowed again" } } })).toBe(1);
+    expect(await errorOf(allow()), "twice").toMatch(/has changed/);
   });
 
   it("stays hidden when its person took it back meanwhile", async () => {

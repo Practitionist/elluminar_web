@@ -208,14 +208,17 @@ export const hidePortfolio = adminActionClient
     return { ok: true };
   });
 
-/** Staff allow a page again that its person has changed. Who can open it is then what the person had chosen. */
+/**
+ * Staff allow a page again, at any time: after its person changed it, or because hiding it was wrong. Who can open it is then
+ * what the person had chosen.
+ */
 export const allowPortfolio = adminActionClient
   .inputSchema(seenPortfolioSchema)
   .action(async ({ parsedInput, ctx }) => {
     await decide(
       ctx.session.user.id,
       parsedInput,
-      { hiddenAt: { not: null }, reworkedAt: { not: null } },
+      { hiddenAt: { not: null } },
       { hiddenReason: null, hiddenById: null, hiddenAt: null, reworkedAt: null },
       { action: "portfolio.allowed" },
       { title: "Your portfolio page is allowed again", body: "It can be opened again, unless you chose to hide it yourself." },

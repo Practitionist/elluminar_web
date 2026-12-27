@@ -73,13 +73,13 @@ export default async function AdminPortfoliosPage({
               ? "Others can open it."
               : found.reworkedAt
                 ? `Hidden: ${hidingReason(found.hiddenReason)}. Changed ${formatIstDateTime(found.reworkedAt)}.`
-                : `Hidden: ${hidingReason(found.hiddenReason)}. Not changed since, so it can't be allowed yet.`}
+                : `Hidden: ${hidingReason(found.hiddenReason)}. Not changed since.`}
           </p>
           {!found.hiddenReason ? (
             <HidePortfolioDialog portfolioId={found.id} seen={found.updatedAt.toISOString()} />
-          ) : found.reworkedAt ? (
+          ) : (
             <AllowPortfolioButton portfolioId={found.id} seen={found.updatedAt.toISOString()} />
-          ) : null}
+          )}
           <PortfolioView portfolio={found.page} />
         </section>
       ) : null}

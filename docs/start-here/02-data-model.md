@@ -301,7 +301,8 @@ it again. `writeItems` in `src/actions/portfolio.ts` proves each choice in the s
   can take it back, and a person holds at most three. The portfolio is written first and the held addresses are read after
   that: the unique index then makes the next owner wait for whoever is giving the address up.
 - **Staff can hide one page** at `/admin/portfolios` for a reason from the list of reviews that fits a page. Reports come in through
-  the complaints form. The page is allowed again only after its person changed it (`reworkedAt`) and staff said yes.
+  the complaints form. Staff can allow it again at any time, and it then has the visibility it had
+  before. Its person can't share it alone: a change of the page (`reworkedAt`) asks staff to look again.
 - **The switch** `portfolio` at `/admin/flags` is off until the words are approved: no menu entry, no editor, no public page.
 
 ## Ledger

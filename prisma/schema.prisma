@@ -3173,7 +3173,7 @@ model PortfolioProfile {
   hiddenById   String?              @map("hidden_by_id") @db.Uuid
   hiddenBy     User?                @relation("PortfolioHiddenBy", fields: [hiddenById], references: [id], onDelete: Restrict)
   hiddenAt     DateTime?            @map("hidden_at") @db.Timestamptz(3)
-  /// When its person changed it after that. Staff can allow it again only then.
+  /// When its person changed it after that, which asks staff to look again. They can allow it without that too.
   reworkedAt   DateTime?            @map("reworked_at") @db.Timestamptz(3)
   createdAt    DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt    DateTime             @updatedAt @map("updated_at") @db.Timestamptz(3)

@@ -60,8 +60,8 @@ export function HidePortfolioDialog({ portfolioId, seen }: About) {
           <DialogTitle>Hide this page?</DialogTitle>
         </DialogHeader>
         <p className="text-sm">
-          Choose why. Nobody else can open it from now on. Its person reads the reason and can change the page, and then you
-          can allow it again.
+          Choose why. Nobody else can open it from now on. Its person reads the reason, and you are told when they
+          change the page. You can allow it again at any time.
         </p>
         <div className="space-y-2">
           {HIDING_REASONS.map((reason) => (

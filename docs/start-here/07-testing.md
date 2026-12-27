@@ -236,7 +236,7 @@ session or a user to the local database; nothing else is written by hand.
 - **Portfolio** (`portfolio.test.ts`): a hidden, a banned person's, an erased person's and an unknown page are one and the same 404;
   another person's, a revoked and a failed one's certificate refused, by the database too; what is never shown; search engines only
   when switched on; an address that was given up waits a year, also when two people act at once; a page that staff hid comes back only
-  after a change and a yes of staff; nothing is there while the switch is off.
+  with a yes of staff, who are asked again only after a change; nothing is there while the switch is off.
 - **Schema** (`schema.test.ts`): every `public` table has row-level security; one payment
   row per provider order.
 
