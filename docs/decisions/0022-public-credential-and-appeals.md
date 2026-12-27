@@ -1,6 +1,6 @@
 # ADR 0022: What a credential's public page shows, and one appeal per failed final marking
 
-- **Status**: Proposed on 2026-12-26. The defaults under "Waiting for the owner" are engineering's.
+- **Status**: Accepted on 2026-12-27 by the owner: 14 days to appeal, and one appeal per failed marking. The points under "Waiting for the owner" are engineering's defaults.
 - **Date**: 2026-12-26
 - **Author**: Platform engineering
 - **Related**: [0012](0012-credentials-verify-page-first.md), [0019](0019-mentor-fee-per-review.md), [0021](0021-project-reviews-and-frozen-runs.md), [Data model](../start-here/02-data-model.md)
@@ -39,7 +39,7 @@ Never shown: what the mentor wrote, email addresses, the student's work, failed 
 
 ## Waiting for the owner
 
-The length of the window, the two privacy defaults, and new wording for the privacy page. The window is a choice, not a finding: a Cornell course gives [7 days](https://www.cs.cornell.edu/courses/cs3110/2019sp/regrades.html) for a regrade. No Indian platform's rule was found.
+The two privacy defaults and new wording for the privacy page. The 14 days are a choice, not a finding: a Cornell course gives [7 days](https://www.cs.cornell.edu/courses/cs3110/2019sp/regrades.html) for a regrade. No Indian platform's rule was found.
 
 ## Consequences
 

@@ -10,7 +10,8 @@ last-reviewed: 2026-12-27
 **Status: landed.** This page describes `prisma/schema.prisma` and the baseline migration
 `prisma/migrations/0_init/migration.sql`, which the code under `src/` uses. The schema is frozen
 from the first real customer data; until then the baseline may still be corrected in place
-([ADR 0014](../decisions/0014-single-file-schema-rewrite.md)).
+([ADR 0014](../decisions/0014-single-file-schema-rewrite.md)). It is one file again since 27 December 2026
+([ADR 0035](../decisions/0035-one-clean-start.md)).
 
 The schema has 107 models and 102 enums in one file. It is applied to a new, empty Supabase project;
 no data is carried over from the old database, which held seed data only.
@@ -116,7 +117,9 @@ members or organizations: every write goes through the application's own actions
 `status`. At most one `PENDING` invitation exists per organization and lower-cased email. `movedToUserId`
 is the account that had the address and changed its own; `remindersStoppedAt` ends reminders to it.
 
-The platform itself is not an organization. It appears in the ledger as the `PLATFORM` owner.
+The platform has an organization of its own (`isPlatform`, at most one), which sells our courses and projects
+([ADR 0028](../decisions/0028-buy-and-sell-sides.md)). Its money is not owed to anybody, so the ledger books it to the
+`PLATFORM` owner, not to that organization.
 
 ## Tenant scoping in the database
 
@@ -295,7 +298,7 @@ Accounts form a small chart, one per owner, kind and currency:
 
 | Owner | Kinds |
 |---|---|
-| `PLATFORM` | `GATEWAY_CLEARING`, `PLATFORM_REVENUE`, `TAX_PAYABLE`, `REFUNDS_PAYABLE` |
+| `PLATFORM` | `GATEWAY_CLEARING`, `PLATFORM_REVENUE`, `TAX_PAYABLE`, `REFUNDS_PAYABLE`, `TAX_DEDUCTED` |
 | `ORGANIZATION`, `MENTOR` | `EARNINGS_PAYABLE` |
 | `USER` | `CREDIT` |
 

@@ -11,14 +11,15 @@ GitHub issues are the memory of this project. A chat can be compacted or lost; t
 
 1. Read [issue #1](https://github.com/Practitionist/elluminar_web/issues/1), the message board:
    status, order, decisions, "Waiting for the owner".
-2. Read the area tracker for the subsystem, then the child issue you will work on.
+2. Read the issue you will work on, and the issues it depends on.
 3. Check that the code agrees with the issue. Code wins; correct the issue if it is out of date.
 
 ## Issues
 
-- **Three levels:** message board, one tracker per area, child issues (GitHub sub-issues).
-- **One child issue is one pull request.** Split anything that is not.
-- **Every child has** one priority, one size and at least one area label:
+- **Two levels:** the message board and the issues it lists. #123 and #122 give the order of the work for students and for
+  organizations. There is no tracker per area; the labels say the area.
+- **One issue is one pull request**, unless the issue names its steps. Split anything else.
+- **Every issue has** one priority, one size and at least one area label:
 
 | Priority | Means | Size | Means |
 |---|---|---|---|
@@ -86,7 +87,7 @@ Role agents are listed in [`.claude/agents/README.md`](../../agents/README.md).
 
    A finding blocks the merge if it could lose money, lose or expose data, or let the wrong
    person in. Anything else becomes an issue.
-3. Update the area tracker and issue #1: status, next item, new decisions, anything waiting for
+3. Update the issue and issue #1: status, next item, new decisions, anything waiting for
    the owner. Leave enough for a session that knows nothing to continue.
 4. Show the owner the checklist by area when a stage ends.
 

@@ -37,7 +37,6 @@ A course, a cohort, a project and a plan were each sold through a column of thei
 - The name of a course is one join away: `course.product.title`.
 - A course's `prices` include those of its cohorts. A query that forgets this shows the wrong price, so all go through `OWN_LIST_PRICE`, and `tests/integration/product-traps.test.ts` checks each place.
 - Search has one index over all products and asks for the type.
-- Old rows are converted by the migration, and `tests/integration/product-migration.test.ts` replays that. A course or project line without its real seller stops the migration instead of being guessed.
 
 ## Revisit when
 

@@ -24,8 +24,8 @@ both amended by ADR 0015, and [ADR 0028](../decisions/0028-buy-and-sell-sides.md
   (`OrgType`: STUDIO, COMPANY, COLLEGE) is a label for wording, and chooses the side when someone
   applies (`sidesFor`). An approved one has a public page, `/c/[tenantSlug]`. The same row carries the
   branding, the GSTIN, a per-organisation `commissionBps` override and the approval record. The
-  platform itself is not an organisation: it is the `PLATFORM` owner in the ledger
-  ([Commerce and ledger](04-commerce-and-ledger.md)).
+  platform has one such row too (`isPlatform`), which sells; its money is booked to the `PLATFORM` owner in the
+  ledger ([Commerce and ledger](04-commerce-and-ledger.md)).
 - A **member** is a `Membership` row: one user, one organisation, one `role`
   (`OrganizationRole` enum: ORG_OWNER, ORG_ADMIN, ORG_INSTRUCTOR, ORG_STUDENT) and a `status`
   (`MemberStatus`: ACTIVE, SUSPENDED, REMOVED). `(organizationId, userId)` is unique, so a

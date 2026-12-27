@@ -36,7 +36,7 @@ The word people read, and the name the code keeps. Roles are defined in
 |---|---|
 | Student | learner, `Enrollment.userId`, `ProjectRun.userId`, `OrganizationRole.ORG_STUDENT` in a company or college |
 | Instructor | `OrganizationRole.ORG_INSTRUCTOR` |
-| Author | No field of its own yet; written in the studio |
+| Author | `Project.author`, a member of the studio; the studio sets it. The project page names the author only with their consent |
 | Mentor | `MentorProfile` |
 | Studio | An `Organization` that sells (`sellStatus`), of type `STUDIO` today; "creator" in some file and function names |
 | College | `OrgType.COLLEGE`; "enterprise" in file and function names covers colleges and companies |
@@ -59,7 +59,7 @@ The word people read, and the name the code keeps. Roles are defined in
 | AUTH-02 | Organisation single sign-on with verified domains (OIDC first; SAML and SCIM on demand) | 1–2 | Not built: the earlier half was removed with the schema rewrite (old#97) |
 | AUTH-03 | Each surface enforces the side it works for (selling or buying), its status and role, on pages and on actions | 1 | Built (pull request old#93) |
 | AUTH-04 | Every caller-supplied id is proven to belong to the caller's scope | 1 | Met for the audited actions (pull request old#93); held by a lint rule and tests |
-| AUTH-05 | Banning or anonymising a user ends their sessions at once | 1 | Banning: built. Anonymising: not built (old#24) |
+| AUTH-05 | Banning or anonymising a user ends their sessions at once | 1 | Banning: built. Anonymising: not built (#51) |
 | AUTH-06 | Platform staff need two-factor for any staff page or action, whatever way they signed in | 1 | Built: authenticator app and backup codes (issue #22). It is not offered to learners, creators or organisation admins |
 
 ### Catalogue and authoring
@@ -69,7 +69,7 @@ The word people read, and the name the code keeps. Roles are defined in
 | CAT-01 | Curated catalogue plus self-serve creator storefronts | 1 | Built |
 | CAT-02 | One course can run as a live cohort and as self-paced | 1 | Built |
 | CAT-03 | Role tracks as ordered programmes | 1–2 | Programmes built; dedicated track pages not |
-| CAT-04 | Authoring covers description, thumbnail, rich article lessons, draft preview, safe embeds | 1 | Description and safe embeds built; thumbnail, rich articles and draft preview not (old#64) |
+| CAT-04 | Authoring covers description, thumbnail, rich article lessons, draft preview, safe embeds | 1 | Safe embeds and draft preview built. A course description is saved by the server, but the studio has no field for it. Thumbnail and rich articles not (old#64) |
 | CAT-05 | Only published items from approved tenants can be bought | 1 | Met (pull request old#93) |
 
 ### Learning and assessment
@@ -117,7 +117,7 @@ The word people read, and the name the code keeps. Roles are defined in
 | COM-01 | A payment is bound to its order by a verified provider reference and the amount is confirmed | 1 | Met (pull request old#93) |
 | COM-02 | Zero-price orders skip the payment provider | 1 | Built: `fulfillFreeOrder`, for free courses and carts a coupon takes to zero |
 | COM-03 | A tenant's coupon applies only to that tenant's items | 1 | Met (pull request old#93) |
-| COM-04 | Each sale posts ledger entries for every party to it; author, grading mentor and platform for projects | 1 | Built: seller and platform per sale; the mentor per completed review, paid by the platform ([ADR 0019](../decisions/0019-mentor-fee-per-review.md)) |
+| COM-04 | Each sale posts ledger entries for the seller and the platform; a mentor is paid per completed review, not from the sale | 1 | Built: seller and platform per sale; the mentor per completed review, paid by the platform ([ADR 0019](../decisions/0019-mentor-fee-per-review.md)) |
 | COM-05 | GST-compliant tax invoice for every sale, including manual licence payments and subscriptions | 1 | Partly: a plain invoice without tax is issued and can be downloaded for all three. A college gets a proforma before it pays ([ADR 0025](../decisions/0025-billing-a-college.md)). After GST registration a tax invoice needs the buyer's state, which contracts ask for and checkout does not yet (#24) |
 | COM-06 | Refund within the policy window; a failed provider refund restores access and reverses ledger and credit note | 1 | Built: the reversal runs only after the provider confirms, so a refused refund changes nothing |
 | COM-07 | The pass unlocks only courses whose creator opted in | 2 | Not built |

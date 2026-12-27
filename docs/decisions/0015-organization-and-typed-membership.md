@@ -3,7 +3,7 @@
 - **Status**: Accepted on 2026-11-11 by the owner. Landed with the schema rewrite. Amends [0004](0004-tenant-isolation.md) and [0005](0005-authorisation-policy.md).
 - **Date**: 2026-11-11
 - **Author**: Platform engineering
-- **Amended by**: [0028](0028-buy-and-sell-sides.md) (what an organisation may do is its selling and buying side, not its `type`). Since migration `20270103000000_role_names` the enum is `OrganizationRole` (`ORG_OWNER`, `ORG_ADMIN`, `ORG_INSTRUCTOR`, `ORG_STUDENT`) and `SUPPORT` is `STAFF`; the names below are the old ones. [0029](0029-permission-table.md) (what each role may do is one table of rights)
+- **Amended by**: [0028](0028-buy-and-sell-sides.md) (what an organisation may do is its selling and buying side, not its `type`). Since 27 December 2026 the enum is `OrganizationRole` (`ORG_OWNER`, `ORG_ADMIN`, `ORG_INSTRUCTOR`, `ORG_STUDENT`) and `SUPPORT` is `STAFF`; the names below are the old ones. [0029](0029-permission-table.md) (what each role may do is one table of rights)
 - **Related**: [Data model](../start-here/02-data-model.md), [Tenancy and authorisation](../start-here/03-tenancy-and-authorisation.md), [0014](0014-single-file-schema-rewrite.md)
 
 ## Context

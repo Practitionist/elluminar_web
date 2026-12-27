@@ -16,7 +16,8 @@ The owner asked for the rules already used in Familiarise, a sister product of t
   decided yet are asked before the merge.
 - **Migrations:** each schema change is a new folder in the same pull request as its code. A folder
   already on `dev` is never edited. The one exception, under the `schema-approved` label, is
-  correcting `0_init` while no hosted database exists.
+  correcting `0_init` while no hosted database exists. It was used once to fold the first 26 migrations into
+  `0_init` ([0035](0035-one-clean-start.md)).
 - **Applying them:** merging changes no hosted database. A workflow applies pending migrations only
   after the owner approves the run: `.github/workflows/db-migrate.yml`, one GitHub environment per
   database. It does nothing until a database is connected. The steps are in the

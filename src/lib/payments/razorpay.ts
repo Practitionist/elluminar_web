@@ -261,7 +261,7 @@ export const razorpayProvider: PaymentProvider = {
 
 // ── Razorpay Subscriptions (recurring mandates) ─────────────────────
 // Provider-specific by nature; Dodo's equivalent slots in behind the same
-// call sites when issue #1 lands.
+// call sites when issue old#1 lands.
 
 /**
  * Test and live mode have separate ids for everything, and every environment shares one

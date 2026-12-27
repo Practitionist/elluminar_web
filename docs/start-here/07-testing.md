@@ -42,7 +42,9 @@ locks, so they run against a real database, not mocks.
   roles with its default grants, so the migration's revoke block runs → `prisma migrate deploy` → a drift check that the migrations
   produce exactly `prisma/schema.prisma` (`prisma migrate diff --exit-code`) →
   `pnpm test:integration`.
-
+- `clean-start`: builds one database from the old migrations and one from `0_init`, and fails on any difference
+  (`scripts/ci/compare-databases.mts`). It goes in the first pull request after the clean start is merged
+  ([ADR 0035](../decisions/0035-one-clean-start.md)).
 - `browser`: the built app with a seeded throwaway database and Chromium, then `pnpm e2e`. The set-up is
   `.github/actions/demo-app/action.yml`, which the screenshots use too. It has a read-only token and no
   secrets, so it runs the same for a fork. A test that had to be tried again leaves a trace for 3 days.
@@ -185,7 +187,7 @@ session or a user to the local database; nothing else is written by hand.
   for a day after our bank account changed.
 - **What the ledger says** (`ledger-kinds.test.ts`): sales, a contract payment, a redemption, a refund and disputes under
   their own kinds give the payouts, earnings page and yearly turnover they gave as plain sales; the database refuses each
-  kind without its links or with another's; the migration gives older rows their kind and link.
+  kind without its links or with another's.
 - **Free trials** (`free-trial.test.ts`): limits, one at a time, nothing billed, shown apart, told before the end, and the
   students moved to the contract that follows with their unfinished projects.
 - **Disputes and payouts** (`disputes.test.ts`): events that repeat, come late or come first; the hold on
@@ -204,8 +206,6 @@ session or a user to the local database; nothing else is written by hand.
   stays on sale and unchanged while the next one is written and read, two approvals at once publish one, and the
   database refuses to change it or to mix versions; weights must be exactly 100 percent; a sale
   of the platform's own project, its refund and its lost dispute balance without a seller.
-- **Project versions, the conversion** (`project-version-migration.test.ts`): the migration runs over rows of the old
-  shape in a schema of its own, and every order, run and hand-in ends at the right version.
 - **Final marking, public page and appeals** (`final-verdict.test.ts`): a missing or foreign score is refused
   and the result is computed; a pass and its credential come together, once; the public view holds nothing
   private and follows the student's and the mentor's choices; an appeal is asked once, decided by staff, marked
@@ -213,6 +213,8 @@ session or a user to the local database; nothing else is written by hand.
 - **Due dates** (`due-dates.test.ts`): the extension and time from staff are added once by two clicks; a late review
   moves the due date once, and never for a day that a vacancy or a missed kickoff gave back; no FAIL is given
   while a review waits; days on hold for a refund are given back; each reminder is sent once and stops when its reason is gone.
+- **The comparison of two databases** (`compare-databases.test.ts`): one change of each kind (a rule, a trigger, a
+  right, the order of an enum, a row) is made and noticed.
 - **Schema** (`schema.test.ts`): every `public` table has row-level security; one payment
   row per provider order.
 

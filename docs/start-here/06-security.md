@@ -219,7 +219,7 @@ that are not built are refused by `tests/unit/public-claims.test.ts`.
 
 - A user is anonymised rather than deleted (`User.erasedAt` in the schema), so
   invoices and ledger entries survive for the statutory retention period. Erasure and export
-  requests are handled by hand, as the privacy page says; tooling is issue old#24.
+  requests are handled by hand, as the privacy page says; tooling is issue #51.
 - The audit log is permanent, so it must hold no names, addresses, phone numbers or text
   that somebody typed freely. The IP address and browser behind an audited request are in `AuditRequestContext`, which the daily job empties after
   90 days (`src/lib/audit.ts`).
@@ -237,7 +237,7 @@ that are not built are refused by `tests/unit/public-claims.test.ts`.
   (`CONTENT_NAME_PUBLIC`, off by default); `src/lib/content-names.ts` is the only reader for it.
 - India's Digital Personal Data Protection Rules were notified in November 2025. The main
   obligations (notice, security safeguards, breach intimation, erasure, data-principal rights)
-  apply from about 13 May 2027. Export and erasure tooling is issue old#24. The policy register
+  apply from about 13 May 2027. Export and erasure tooling is issue #51. The policy register
   is kept in Notion (Elluminar / Legal, Tax & Compliance).
 
 ## Environments

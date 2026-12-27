@@ -1,4 +1,4 @@
-# ADR 0025: Consumer rules from 1 January 2027: company details, complaints, prior price and the dark-pattern check
+# ADR 0026: Consumer rules from 1 January 2027: company details, complaints, prior price and the dark-pattern check
 
 - **Status**: Proposed on 2026-12-27. The owner approved the wording as a draft on 2026-12-27. The other points under "Waiting for the owner" are open, and a lawyer checks everything before the first sale.
 - **Date**: 2026-12-27
