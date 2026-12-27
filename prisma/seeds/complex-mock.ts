@@ -27,6 +27,7 @@ import {
   SEED_EMAIL_DOMAIN,
   splitSale,
 } from "./helpers";
+import { seedScreenStates } from "./screen-states";
 
 /** Demo sales are those of a supplier not registered for GST: no tax anywhere. */
 const GST_BPS = 0;
@@ -80,12 +81,30 @@ export async function seedComplexMockData(db: PrismaClient, commercials: SeedCom
 
   const mentor = await db.mentorProfile.upsert({
     where: { userId: mentorUser.id },
-    update: {},
+    // Room for every run of `seedScreenStates`.
+    update: { maxActiveInstances: 8 },
     create: {
+      maxActiveInstances: 8,
       userId: mentorUser.id,
       headline: "Staff engineer, distributed systems",
       bio: "Fifteen years building payment and data platforms.",
       expertiseTags: ["typescript", "postgres", "system-design"],
+      level: "SENIOR",
+      status: "ACTIVE",
+      vettedById: admin.id,
+      vettedAt: new Date(),
+    },
+  });
+
+  // A second mentor, who can mark an appealed project again.
+  const secondMentorUser = await ensureUser(db, seedEmail("mentor2"), "Second Demo Mentor");
+  await db.mentorProfile.upsert({
+    where: { userId: secondMentorUser.id },
+    update: {},
+    create: {
+      userId: secondMentorUser.id,
+      headline: "Backend engineer",
+      expertiseTags: ["typescript", "redis"],
       level: "SENIOR",
       status: "ACTIVE",
       vettedById: admin.id,
@@ -380,6 +399,8 @@ export async function seedComplexMockData(db: PrismaClient, commercials: SeedCom
     buyer: (typeof learners)[number],
     target: Target,
     status: "PAID" | "PENDING_PAYMENT" | "REFUNDED",
+    /** Given for a sale that is old enough to be paid out. */
+    soldDaysAgo?: number,
   ) => {
     if (
       await db.payment.findFirst({
@@ -392,7 +413,7 @@ export async function seedComplexMockData(db: PrismaClient, commercials: SeedCom
       GST_BPS,
       commercials.commissionBps,
     );
-    const paidAt = status === "PENDING_PAYMENT" ? null : daysAgo(10);
+    const paidAt = status === "PENDING_PAYMENT" ? null : daysAgo(soldDaysAgo ?? 10);
 
     const order = await db.order.create({
       data: {
@@ -404,7 +425,7 @@ export async function seedComplexMockData(db: PrismaClient, commercials: SeedCom
         billingName: buyer.name,
         billingEmail: buyer.email,
         placeOfSupplyStateCode: "29",
-        placedAt: daysAgo(10),
+        placedAt: daysAgo(soldDaysAgo ?? 10),
         paidAt,
         expiresAt: status === "PENDING_PAYMENT" ? daysFromNow(1) : null,
       },
@@ -503,6 +524,7 @@ export async function seedComplexMockData(db: PrismaClient, commercials: SeedCom
         idempotencyKey: `sale:${item.id}`,
         paymentId: payment.id,
         orderItemId: item.id,
+        postedAt: soldDaysAgo ? daysAgo(soldDaysAgo) : undefined,
       },
       [
         { accountId: platformClearing.id, direction: "DEBIT", amountMinor: target.gross },
@@ -695,7 +717,151 @@ export async function seedComplexMockData(db: PrismaClient, commercials: SeedCom
     }
   }
 
+  // ── Refunds, a dispute and money waiting for a seller ───────────────
+  // After the payout above, so that it never takes one of these sales.
+  const buyer = (local: string, name: string) =>
+    ensureUser(db, seedEmail(local), `${name} (demo learner)`);
+  const paymentOf = (ref: string) =>
+    db.payment.findFirstOrThrow({
+      where: { provider: "RAZORPAY", providerOrderRef: `seed_order_${ref}` },
+      include: { order: { include: { items: true } } },
+    });
+
+  const asking = await buyer("refund-waiting", "Pooja");
+  await placeOrder("o6", asking, sql, "PAID");
+  const stuck = await buyer("refund-failed", "Imran");
+  await placeOrder("o7", stuck, pg, "PAID");
+  for (const [ref, requester, failed] of [
+    ["o6", asking, false],
+    ["o7", stuck, true],
+  ] as const) {
+    const payment = await paymentOf(ref);
+    if (await db.refund.findFirst({ where: { paymentId: payment.id } })) continue;
+    await db.refund.create({
+      data: {
+        paymentId: payment.id,
+        orderItemId: payment.order!.items[0].id,
+        amountMinor: payment.amountMinor,
+        reason: "WITHIN_WINDOW",
+        requestedById: requester.id,
+        ...(failed
+          ? {
+              status: "FAILED",
+              decidedById: admin.id,
+              decidedAt: daysAgo(1),
+              failureReason: "The payment company refused the refund (demo).",
+            }
+          : { note: "I joined the wrong course." }),
+      },
+    });
+  }
+
+  await placeOrder("o8", await buyer("disputing", "Gaurav"), pipes, "PAID");
+  const disputed = await paymentOf("o8");
+  await db.paymentDispute.upsert({
+    where: {
+      provider_providerDisputeRef: { provider: "RAZORPAY", providerDisputeRef: "seed_disp_1" },
+    },
+    update: {},
+    create: {
+      mode: "TEST",
+      providerDisputeRef: "seed_disp_1",
+      providerPaymentRef: disputed.providerPaymentRef!,
+      paymentId: disputed.id,
+      status: "OPEN",
+      reason: "Not recognised by the customer",
+      amountMinor: disputed.amountMinor,
+      respondBy: daysFromNow(5),
+      lastEventAt: new Date(),
+    },
+  });
+
+  // Sold long enough ago that the demo academy can be paid for it now.
+  const fullstackPrice = await db.price.findFirstOrThrow({
+    where: { courseId: demoEnrollmentCourse.id, currency: INR, region: null },
+  });
+  await placeOrder(
+    "o9",
+    await buyer("old-sale", "Lakshmi"),
+    {
+      kind: "COURSE",
+      id: demoEnrollmentCourse.id,
+      title: demoEnrollmentCourse.title,
+      orgId: demo.id,
+      priceId: fullstackPrice.id,
+      gross: fullstackPrice.amountMinor,
+    },
+    "PAID",
+    60,
+  );
+
+  // ── A cart with something in it ─────────────────────────────────────
+  if (!(await db.cart.findFirst({ where: { userId: learners[0].id, status: "ACTIVE" } }))) {
+    await db.cart.create({
+      data: {
+        userId: learners[0].id,
+        items: { create: [{ itemType: "COURSE", courseId: pipes.id }] },
+      },
+    });
+  }
+
+  // ── A class that is open now, and one still ahead ───────────────────
+  const running = await db.cohort.upsert({
+    where: { courseId_slug: { courseId: courses[1].id, slug: "running" } },
+    update: {},
+    create: {
+      organizationId: org.id,
+      courseId: courses[1].id,
+      name: "Running Cohort",
+      slug: "running",
+      startsAt: daysAgo(7),
+      endsAt: daysFromNow(30),
+      // Not OPEN, so the course page offers no seat in it.
+      status: "RUNNING",
+    },
+  });
+  if (
+    !(await db.enrollment.findFirst({ where: { userId: learners[0].id, cohortId: running.id } }))
+  ) {
+    await db.enrollment.create({
+      data: {
+        organizationId: org.id,
+        userId: learners[0].id,
+        courseId: courses[1].id,
+        cohortId: running.id,
+        grants: { create: { source: "FREE" } },
+      },
+    });
+  }
+  for (const [title, scheduledStartAt] of [
+    ["Office hours", new Date()],
+    ["Vacuum, worked through", daysFromNow(2)],
+  ] as const) {
+    if (await db.liveSession.findFirst({ where: { cohortId: running.id, title } })) continue;
+    await db.liveSession.create({
+      data: {
+        organizationId: org.id,
+        purpose: "COHORT_CLASS",
+        courseId: courses[1].id,
+        cohortId: running.id,
+        title,
+        scheduledStartAt,
+        scheduledEndAt: new Date(scheduledStartAt.getTime() + 3 * 3_600_000),
+        joinUrl: "https://meet.google.com/abc-defg-hij",
+        hostUserId: instructor.id,
+      },
+    });
+  }
+
+  await seedScreenStates(db, commercials, {
+    projectId: sprint.id,
+    mentorProfileId: mentor.id,
+    mentorUserId: mentorUser.id,
+    adminId: admin.id,
+    passedUserId: learners[0].id,
+  });
+
   console.log(
-    "  ✓ Northwind Studio, mentor, learners, orders (paid, pending, refunded, project), payout",
+    "  ✓ Northwind Studio, mentor, learners, orders (paid, pending, refunded, project), payout, states to photograph",
   );
 }
