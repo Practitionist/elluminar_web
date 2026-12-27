@@ -24,9 +24,9 @@ would make us revisit it. Business decisions are kept in Notion (Elluminar / Dec
 | [0017](0017-new-supabase-project.md) | A new Supabase project in Mumbai with one baseline migration | Partly: the baseline exists; the owner creates the project |
 | [0018](0018-access-grants.md) | Course access is a set of independent grants, not a status | Yes |
 | [0019](0019-mentor-fee-per-review.md) | Mentors are paid a fixed fee per completed review, by the platform | Yes |
-| [0020](0020-merge-and-migration-rules.md) | Who merges, and how a database change is approved and applied | Yes; the apply workflow waits for the first hosted database |
+| [0020](0020-merge-and-migration-rules.md) | Who merges, and how a database change is approved and applied | Yes; the apply workflow waits for the first hosted database. The clean start is 0035 |
 | [0021](0021-project-reviews-and-frozen-runs.md) | A number of mentor reviews per project; a run keeps the project it started with; the platform's own sales are its revenue | Yes; how a run keeps it is replaced by 0027 |
-| [0022](0022-public-credential-and-appeals.md) | What a credential's public page shows, and one appeal per failed final marking | Yes; proposed defaults, waiting for the owner |
+| [0022](0022-public-credential-and-appeals.md) | What a credential's public page shows, and one appeal per failed final marking | Yes; two privacy defaults and wording waiting for the owner |
 | [0023](0023-stopping-a-project.md) | What a stopped project gives back, and what a missed kickoff does | Yes; details waiting for the owner, wording for a lawyer |
 | [0024](0024-due-dates.md) | One extension for the student, 3 days for a review, and what happens when either is late | Yes; details waiting for the owner |
 | [0025](0025-billing-a-college.md) | A college gets a proforma, pays, then gets the invoice; staff can let it start before it pays, or give a free trial | Yes; details waiting for the owner, questions for an accountant |
@@ -39,6 +39,7 @@ would make us revisit it. Business decisions are kept in Notion (Elluminar / Dec
 | [0032](0032-uploaded-video.md) | Uploaded lessons and class recordings on Cloudflare Stream, without copy protection; Fermion removed | Yes, untried until there is an account; recordings are switched off until their wording is approved |
 | [0033](0033-three-database-designs.md) | Three database designs compared: what all share, what we took, what we rejected and what waits | Partly; the order is in issue #113 |
 | [0034](0034-payout-lines.md) | A payout lists the entries it pays; staff prepare it, pay, then enter the reference | Yes; sent by hand until #57 |
+| [0035](0035-one-clean-start.md) | The migrations before the first hosted database are folded into one, and CI proves that nothing was lost | Yes |
 
 New records take the next number and are never renumbered. A superseded record stays and
 links to its replacement.

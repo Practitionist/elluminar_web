@@ -121,7 +121,8 @@ Each needs its own decision when its gate is met.
 - Income-share or success-fee financing (issue old#25).
 - Low-priced digital downloads (issue old#26) and scholarship-quiz discounting (issue old#27).
 - A native mobile app (issue old#29).
-- Embedded community chat (issue old#61); discussions exist and cohorts use external chat.
+- An open community chat (issue old#61). A project and a cohort each have their own chat with their mentor or
+  teachers (issue #47, [ADR 0031](../decisions/0031-chat-with-stream.md)); a course has discussions.
 - A free multi-stage acquisition funnel that needs an operations team (issue old#7).
 
 ## Dates that constrain the plan

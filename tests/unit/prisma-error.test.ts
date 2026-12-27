@@ -143,7 +143,7 @@ const pgIndexError = (index: string) =>
     driverAdapterError: { cause: { kind: "UniqueConstraintViolation", constraint: { index } } },
   });
 
-/** Every unique index in the migrations, with the columns it covers, under the names a later rename gave them. */
+/** Every unique index in the migrations, with the columns it covers. */
 function uniqueIndexes() {
   const dir = path.resolve(__dirname, "../../prisma/migrations");
   const sql = readdirSync(dir, { withFileTypes: true })
@@ -157,19 +157,6 @@ function uniqueIndexes() {
     table: table!,
     columns: [...columns!.matchAll(/"(\w+)"/g)].map((m) => m[1]!),
   }));
-  for (const [, from, to] of sql.matchAll(/^ALTER TABLE "(\w+)" RENAME TO "(\w+)";/gm)) {
-    for (const index of found) if (index.table === from) index.table = to!;
-  }
-  for (const [, table, from, to] of sql.matchAll(
-    /^ALTER TABLE "(\w+)" RENAME COLUMN "(\w+)" TO "(\w+)";/gm,
-  )) {
-    for (const index of found) {
-      if (index.table === table) index.columns = index.columns.map((c) => (c === from ? to! : c));
-    }
-  }
-  for (const [, from, to] of sql.matchAll(/^ALTER INDEX "(\w+)" RENAME TO "(\w+)";/gm)) {
-    for (const index of found) if (index.name === from) index.name = to!;
-  }
   // An index made again under its name covers what the last one says.
   const latest = [...new Map(found.map((index) => [index.name, index])).values()];
   return { read: found.length, declared: sql.match(/CREATE UNIQUE INDEX/g)?.length ?? 0, found: latest };

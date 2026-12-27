@@ -33,7 +33,7 @@ The platform is 25 subsystems in 5 areas, made up of 113 parts. Each row names t
 |  | Files and media | uploads and storage; media cleanup; uploaded video, captions and class recordings (off) | `src/lib/storage.ts`, `src/lib/learning/uploads.ts`, `src/lib/video/assets.ts`, `src/lib/learning/class-recording.ts` | [Decision 0032](docs/decisions/0032-uploaded-video.md) |
 |  | Email | transactional email; delivery guard (live, allowlist, log) | `src/lib/email/index.ts`, `src/lib/email/delivery-guard.ts` | [Async and reliability](docs/start-here/05-async-and-reliability.md) |
 |  | Observability | error, log and trace capture; cron monitor; quota throttle | `sentry.server.config.ts`, `src/lib/sentry-env.ts`, `src/lib/observability/throttled-capture.ts` | [Async and reliability](docs/start-here/05-async-and-reliability.md) (open items) |
-|  | Security, privacy and legal pages | database lock-down; trust boundaries; terms, privacy and refund-policy pages; anonymisation, data export and erasure (not built, issue old#24) | `src/lib/http-guards.ts`, `src/lib/brand.ts` | [Security](docs/start-here/06-security.md), [decision 0003](docs/decisions/0003-database-and-data-api.md) |
+|  | Security, privacy and legal pages | database lock-down; trust boundaries; terms, privacy and refund-policy pages; anonymisation, data export and erasure (not built, issue #51) | `src/lib/http-guards.ts`, `src/lib/brand.ts` | [Security](docs/start-here/06-security.md), [decision 0003](docs/decisions/0003-database-and-data-api.md) |
 |  | Infrastructure, deployment and CI | hosting; database and migrations; environments; CI (verify, integration, schema freeze, docs check); seed | `vercel.ts`, `prisma/migrations/`, `.github/workflows/ci.yml`, `prisma/seeds/guard.ts` | [System design](docs/start-here/01-system-design.md), [Data model](docs/start-here/02-data-model.md), [Testing](docs/start-here/07-testing.md), [deployment runbook](docs/deployment/01-deployment-runbook.md), [decision 0002](docs/decisions/0002-host-on-vercel-mumbai.md) |
 
 A part marked "not built" has a model or a requirement but no working flow. Three subsystems are large enough to hold several independently complex parts: commerce (five subsystems that share one payment state machine), mentor-guided projects, and institutions. Read the linked page before assuming one row covers it.
@@ -119,7 +119,7 @@ npm artifact and not a monorepo marker.
 pnpm install
 cp .env.example .env        # fill values (local Postgres works out of the box)
 createdb elluminar_dev        # if using local Postgres
-pnpm db:migrate             # apply migrations
+pnpm db:deploy              # apply migrations; a database from before 0_init was folded must be created again (ADR 0035)
 pnpm db:seed                # reference data + demo data (local databases only)
 pnpm dev
 ```
