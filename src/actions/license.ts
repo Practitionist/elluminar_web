@@ -132,10 +132,7 @@ export const createLicense = orgAdminClient
           scopeItems:
             parsedInput.kind === "CATALOG" && parsedInput.catalogCourseIds.length > 0
               ? {
-                  create: [...new Set(parsedInput.catalogCourseIds)].map((courseId) => ({
-                    organizationId: ctx.tenant.id,
-                    courseId,
-                  })),
+                  create: [...new Set(parsedInput.catalogCourseIds)].map((courseId) => ({ courseId })),
                 }
               : undefined,
           notes: parsedInput.notes,

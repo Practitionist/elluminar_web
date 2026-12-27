@@ -78,7 +78,7 @@ export async function createTrial(tx: Prisma.TransactionClient, trial: NewTrial,
         endsAt,
         status: "ACTIVE",
         activatedAt: now,
-        scopeItems: { create: courseIds.map((courseId) => ({ organizationId, courseId })) },
+        scopeItems: { create: courseIds.map((courseId) => ({ courseId })) },
       },
     })
     .catch((err: unknown) => {

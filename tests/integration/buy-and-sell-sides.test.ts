@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { addToCart } from "@/actions/cart";
 import { upsertSection } from "@/actions/course";
 import { applyAsOrganization } from "@/actions/enterprise-tenant";
+import { createLicense } from "@/actions/license";
 import { upsertProgram } from "@/actions/program";
 import { acceptInvitation, reviewTenant } from "@/actions/tenant";
 import { createFreeTrial } from "@/actions/trial";
@@ -111,6 +112,33 @@ describe("each guard asks for the side", () => {
       });
     expect((await trial(seller.id))?.serverError).toContain("Pick an approved");
     expect((await trial(buyer.id))?.serverError).toBeUndefined();
+    const { scopeItems } = await db.license.findFirstOrThrow({
+      where: { organizationId: buyer.id, basis: "TRIAL" },
+      include: { scopeItems: true },
+    });
+    expect(scopeItems.map((i) => [i.organizationId, i.courseId])).toEqual([[buyer.id, course.id]]);
+  });
+
+  it("a buyer asks for a contract of chosen courses", async () => {
+    const { tenant: seller } = await sellingCollege();
+    const { tenant: buyer, owner } = await buyingStudio();
+    const { course } = await createCourse(seller.id);
+    actAs(owner);
+    const asked = await createLicense({
+      tenantSlug: buyer.slug,
+      kind: "CATALOG",
+      seats: 5,
+      catalogCourseIds: [course.id],
+      startsAt: new Date(),
+      endsAt: new Date(Date.now() + 90 * 86_400_000),
+    });
+    expect(asked?.serverError).toBeUndefined();
+    const license = await db.license.findFirstOrThrow({
+      where: { organizationId: buyer.id },
+      include: { scopeItems: true },
+    });
+    expect(license).toMatchObject({ status: "DRAFT", scopeAll: false });
+    expect(license.scopeItems.map((i) => i.courseId)).toEqual([course.id]);
   });
 
   it("an invitation shows the notice of a buyer, and leads a seller's team to the studio", async () => {
