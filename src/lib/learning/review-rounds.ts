@@ -2,7 +2,7 @@ import "server-only";
 
 import type { Prisma } from "@/generated/prisma/client";
 import type {
-  MilestoneSubmissionStatus,
+  StepSubmissionStatus,
   ProjectReviewKind,
   ProjectReviewStatus,
 } from "@/generated/prisma/enums";
@@ -16,7 +16,7 @@ import type {
  * Every review is opened under the run's lock (`lockRun`), after counting the ones there are.
  */
 
-/** The audit action by which staff allow one more review. `ProjectInstance.extraReviews` counts them. */
+/** The audit action by which staff allow one more review. `ProjectRun.extraReviews` counts them. */
 export const REVIEW_ROUND_GRANTED = "project.review_round.granted";
 
 const ATTEMPTS_PER_STEP = 20;
@@ -33,13 +33,13 @@ export type RunStep = {
   title: string;
   /** A mentor reviews it. Otherwise the student ticks it off: no review, no fee, no wait. */
   isReviewCheckpoint: boolean;
-  latest: { id: string; status: MilestoneSubmissionStatus } | null;
+  latest: { id: string; status: StepSubmissionStatus } | null;
 };
 
 type RunReview = {
   kind: ProjectReviewKind;
   status: ProjectReviewStatus;
-  milestoneSubmission: { milestoneId: string } | null;
+  stepSubmission: { projectStepId: string } | null;
 };
 
 /**
@@ -63,7 +63,7 @@ export function reviewPlan(run: {
   const allowed = run.includedReviews + run.extraReviews;
   const left = Math.max(0, allowed - paid.length);
   const leftForSteps = Math.max(0, left - 1);
-  const seen = new Set(paid.map((r) => r.milestoneSubmission?.milestoneId));
+  const seen = new Set(paid.map((r) => r.stepSubmission?.projectStepId));
   return {
     allowed,
     used: paid.length,
@@ -95,7 +95,7 @@ export const stepsOutOfReviews = (steps: RunStep[], plan: ReviewPlan) =>
 export const runReviewSelect = {
   kind: true,
   status: true,
-  milestoneSubmission: { select: { milestoneId: true } },
+  stepSubmission: { select: { projectStepId: true } },
 } satisfies Prisma.ProjectReviewSelect;
 
 /** The columns of a project that a new run copies, so later edits do not reach it. */
@@ -126,15 +126,15 @@ export function runTerms(
 
 /** The steps a run started with, each with its latest hand-in. Read it under the run's lock to act on it. */
 export async function loadRunSteps(
-  tx: Pick<Prisma.TransactionClient, "milestone">,
+  tx: Pick<Prisma.TransactionClient, "projectStep">,
   run: { id: string; projectId: string; stepsVersion: number },
 ) {
-  const steps = await tx.milestone.findMany({
+  const steps = await tx.projectStep.findMany({
     where: { projectId: run.projectId, version: run.stepsVersion },
     orderBy: { position: "asc" },
     include: {
       submissions: {
-        where: { projectInstanceId: run.id },
+        where: { projectRunId: run.id },
         orderBy: { attemptNo: "desc" },
         take: 1,
         select: { id: true, status: true },
@@ -146,7 +146,7 @@ export async function loadRunSteps(
 
 /** `loadRunSteps` with the run's review plan. */
 export async function loadRunProgress(
-  tx: Pick<Prisma.TransactionClient, "milestone" | "projectReview">,
+  tx: Pick<Prisma.TransactionClient, "projectStep" | "projectReview">,
   run: {
     id: string;
     projectId: string;
@@ -157,7 +157,7 @@ export async function loadRunProgress(
 ) {
   const [steps, projectReviews] = await Promise.all([
     loadRunSteps(tx, run),
-    tx.projectReview.findMany({ where: { projectInstanceId: run.id }, select: runReviewSelect }),
+    tx.projectReview.findMany({ where: { projectRunId: run.id }, select: runReviewSelect }),
   ]);
   return { steps, plan: reviewPlan({ ...run, steps, projectReviews }) };
 }

@@ -133,13 +133,13 @@ export async function claimSeatForEmail(
 }
 
 /** Locks one of the organization's license rows for the rest of the transaction. */
-export async function lockOrgLicense(
+export async function lockLicense(
   tx: Prisma.TransactionClient,
   organizationId: string,
   licenseId: string,
 ) {
   const rows = await tx.$queryRaw<Array<{ id: string }>>`
-    SELECT id FROM org_licenses
+    SELECT id FROM licenses
     WHERE id = ${licenseId}::uuid AND organization_id = ${organizationId}::uuid
     FOR UPDATE`;
   if (rows.length !== 1) throw new RosterError("License not found.");
@@ -159,15 +159,15 @@ export async function importRosterRows(
 ): Promise<ImportResult> {
   return db.$transaction(
     async (tx) => {
-      await lockOrgLicense(tx, organizationId, licenseId);
+      await lockLicense(tx, organizationId, licenseId);
       const recordImport = async (r: ImportResult) => {
         if (!audit) return;
         await writeAudit(tx, {
-          actorUserId: audit.userId,
+          actorId: audit.userId,
           actorKind: "USER",
           organizationId,
           action: "roster.imported",
-          entityType: "OrgLicense",
+          entityType: "License",
           entityId: licenseId,
           changes: [
             { field: "invited", after: String(r.invited.length) },
@@ -178,7 +178,7 @@ export async function importRosterRows(
         });
       };
 
-      const license = await tx.orgLicense.findFirstOrThrow({
+      const license = await tx.license.findFirstOrThrow({
         where: { id: licenseId, organizationId },
         include: {
           seatsAssigned: {
@@ -364,7 +364,7 @@ function takeUpAllowed(userId: string, now: Date) {
  * licence becomes active, and for a roster that names existing members.
  */
 export async function activateSeatsOnLicense(licenseId: string) {
-  const { organizationId, kind, status } = await db.orgLicense.findUniqueOrThrow({
+  const { organizationId, kind, status } = await db.license.findUniqueOrThrow({
     where: { id: licenseId },
     select: { organizationId: true, kind: true, status: true },
   });
@@ -409,7 +409,7 @@ export async function revokeSeatCore(
   if (seat.userId) {
     await endLicensedAccess(
       tx,
-      { orgLicenseId: seat.licenseId, userId: seat.userId },
+      { licenseId: seat.licenseId, userId: seat.userId },
       "SEAT_REVOKED",
     );
     // A plain MEMBER is a learner here because of the seat; without another

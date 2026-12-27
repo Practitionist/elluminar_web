@@ -8,7 +8,7 @@ import { db } from "@/lib/db";
 import { clientIp } from "@/lib/request-ip";
 
 export type AuditEntry = {
-  actorUserId: string;
+  actorId: string;
   /** ADMIN for platform staff acting as staff; USER for a member of the organization. */
   actorKind: ActorKind;
   organizationId?: string | null;

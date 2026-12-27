@@ -40,8 +40,8 @@ beforeEach(() => {
 });
 
 async function college(seats = 5) {
-  const { tenant, owner } = await createTenant({ type: "UNIVERSITY" });
-  const licence = await db.orgLicense.create({
+  const { tenant, owner } = await createTenant({ type: "COLLEGE" });
+  const licence = await db.license.create({
     data: {
       organizationId: tenant.id,
       kind: "CATALOG",
@@ -394,7 +394,7 @@ describe("somebody who was removed", () => {
   it("cannot come back through an older invitation, under any address they had", async () => {
     const { tenant, owner, licence, invite } = await college();
     // A credit pool, so that being a member is worth something.
-    await db.orgLicense.create({
+    await db.license.create({
       data: {
         organizationId: tenant.id,
         kind: "CREDIT_POOL",
@@ -531,7 +531,7 @@ describe("the files of an organization", () => {
     const { course } = await createCourse(seller.id);
     const enrollment = await enrol(person, course.id, {
       progressBps: 4000,
-      grant: { source: "ORG_LICENSE", orgLicenseId: org.licence.id },
+      grant: { source: "ORG_LICENSE", licenseId: org.licence.id },
     });
     await db.enrollment.update({
       where: { id: enrollment.id },
@@ -624,7 +624,10 @@ describe("the files of an organization", () => {
     const migrate = async () => {
       const file =
         "prisma/migrations/20261227010000_organization_notice_and_seat_reminders/migration.sql";
-      const updates = readFileSync(file, "utf8").match(/^UPDATE [^;]*;/gm)!;
+      const updates = readFileSync(file, "utf8")
+        // The table has another name since 20261228000000.
+        .replaceAll('"org_licenses"', '"licenses"')
+        .match(/^UPDATE [^;]*;/gm)!;
       expect(updates).toHaveLength(5);
       for (const sql of updates) await db.$executeRawUnsafe(sql);
     };
@@ -637,7 +640,7 @@ describe("the files of an organization", () => {
     ]);
     expect(await left(person.id)).toEqual({ leftEmail: null });
 
-    await db.orgLicense.update({ where: { id: licence.id }, data: { status: "EXPIRED" } });
+    await db.license.update({ where: { id: licence.id }, data: { status: "EXPIRED" } });
     await migrate();
     expect(await left(person.id)).toEqual({ leftEmail: person.email });
     // Never had a seat, and staff leave with their membership.
@@ -652,7 +655,7 @@ describe("the files of an organization", () => {
       data: {
         enrollmentId: first.enrollment.id,
         source: "ORG_LICENSE",
-        orgLicenseId: second.licence.id,
+        licenseId: second.licence.id,
       },
     });
     actAs(first.owner);

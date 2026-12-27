@@ -391,7 +391,7 @@ describe("turning it off", () => {
     expect(store.auditLog.at(-1)).toMatchObject({
       action: "user.two_factor.disabled",
       actorKind: "ADMIN",
-      actorUserId: store.user[0]!.id,
+      actorId: store.user[0]!.id,
     });
     await b.signIn();
     await expect(adminPage(b)).rejects.toThrow(SETUP_PAGE);

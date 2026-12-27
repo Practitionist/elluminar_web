@@ -4,7 +4,7 @@ import { useAction } from "next-safe-action/hooks";
 import { useState } from "react";
 import { toast } from "sonner";
 
-import { assignMentorToInstance } from "@/actions/mentor";
+import { assignMentorToRun } from "@/actions/mentor";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -21,15 +21,15 @@ import { parseIstDateTime } from "@/lib/ist";
 import { MentorSelect, type MentorOption } from "./mentor-select";
 
 export function AssignMentorDialog({
-  projectInstanceId,
+  projectRunId,
   mentors,
 }: {
-  projectInstanceId: string;
+  projectRunId: string;
   mentors: MentorOption[];
 }) {
   const [open, setOpen] = useState(false);
   const [mentorId, setMentorId] = useState("");
-  const { execute, isPending } = useAction(assignMentorToInstance, {
+  const { execute, isPending } = useAction(assignMentorToRun, {
     onSuccess: () => {
       toast.success("Mentor assigned + kickoff scheduled");
       setOpen(false);
@@ -54,7 +54,7 @@ export function AssignMentorDialog({
               return;
             }
             execute({
-              projectInstanceId,
+              projectRunId,
               mentorProfileId: mentorId,
               kickoffAt: parseIstDateTime(String(form.get("kickoffAt"))),
               joinUrl: String(form.get("joinUrl") ?? ""),

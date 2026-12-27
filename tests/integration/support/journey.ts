@@ -1,11 +1,11 @@
 import { NextRequest } from "next/server";
 import { expect, vi } from "vitest";
 
-import { applyAsMentor, assignMentorToInstance, vetMentor } from "@/actions/mentor";
+import { applyAsMentor, assignMentorToRun, vetMentor } from "@/actions/mentor";
 import {
-  finalizeProjectInstance,
-  reviewMilestoneSubmission,
-  submitMilestone,
+  finalizeProjectRun,
+  reviewStepSubmission,
+  submitStep,
 } from "@/actions/project-work";
 import { GET as maintenanceJob } from "@/app/api/cron/maintenance/route";
 import { GET as sweepJob } from "@/app/api/cron/sweep/route";
@@ -278,7 +278,7 @@ export async function openShop() {
     },
   });
   const step = (title: string, position: number, isReviewCheckpoint: boolean) =>
-    db.milestone.create({
+    db.projectStep.create({
       data: { organizationId, projectId: project.id, title, description: "", position, isReviewCheckpoint },
     });
   return {
@@ -304,19 +304,19 @@ export const assignMentor = (
   joinUrl?: string,
 ) =>
   does(staff, "assign a mentor", () =>
-    assignMentorToInstance({
-      projectInstanceId: runId,
+    assignMentorToRun({
+      projectRunId: runId,
       mentorProfileId: mentor.profileId,
       kickoffAt,
       joinUrl,
     }),
   );
 
-export const handIn = (student: TestUser, runId: string, milestoneId: string) =>
+export const handIn = (student: TestUser, runId: string, projectStepId: string) =>
   does(student, "hand in a step", () =>
-    submitMilestone({
-      projectInstanceId: runId,
-      milestoneId,
+    submitStep({
+      projectRunId: runId,
+      projectStepId,
       notes: "What I built, and how to run it.",
       repoUrl: "https://github.com/example/service",
     }),
@@ -328,10 +328,10 @@ export async function review(
   decision: "APPROVED" | "CHANGES_REQUESTED",
 ) {
   const waiting = await db.projectReview.findFirstOrThrow({
-    where: { projectInstanceId: runId, status: "PENDING" },
+    where: { projectRunId: runId, status: "PENDING" },
   });
   await does(mentor.user, "review a step", () =>
-    reviewMilestoneSubmission({
+    reviewStepSubmission({
       projectReviewId: waiting.id,
       decision,
       summary: "Read end to end. The limiter needs a test under load.",
@@ -348,8 +348,8 @@ export async function giveFinalMarking(
 ) {
   const scores = await scoreAll(runId, percent);
   await does(mentor.user, "give the final marking", () =>
-    finalizeProjectInstance({
-      projectInstanceId: runId,
+    finalizeProjectRun({
+      projectRunId: runId,
       decision,
       summary: "Marked the handed-in work against every criterion of the guide.",
       scores,
@@ -406,11 +406,11 @@ export async function checkBooks(when: string) {
   const paidBy = (kind: string) =>
     transactions.filter((t) => t.kind === kind).map((t) => t.paymentId);
   const unique = (ids: Array<string | null>) => [...new Set(ids)].sort();
-  const paidFor = (target: "orderId" | "orgLicenseId" | "subscriptionId") =>
+  const paidFor = (target: "orderId" | "licenseId" | "subscriptionId") =>
     payments.filter((p) => p[target]).map((p) => p.id).sort();
   // An order has one sale per item; a contract payment and a membership charge have one each.
   expect(unique(paidBy("SALE")), `${when}: sales`).toEqual(paidFor("orderId"));
-  expect(paidBy("CONTRACT_PAYMENT").sort(), `${when}: contracts`).toEqual(paidFor("orgLicenseId"));
+  expect(paidBy("CONTRACT_PAYMENT").sort(), `${when}: contracts`).toEqual(paidFor("licenseId"));
   expect(paidBy("SUBSCRIPTION_SALE").sort(), `${when}: memberships`).toEqual(paidFor("subscriptionId"));
 
   const fees = transactions.filter((t) => t.kind === "MENTOR_FEE");

@@ -30,11 +30,11 @@ export async function recordDepartures(
                x."status" <> 'REMOVED' AND (
                  x."role" <> 'MEMBER'
                  OR EXISTS (
-                   SELECT 1 FROM "license_seats" s JOIN "org_licenses" l ON l."id" = s."license_id"
+                   SELECT 1 FROM "license_seats" s JOIN "licenses" l ON l."id" = s."license_id"
                     WHERE s."organization_id" = x."organization_id" AND s."user_id" = x."user_id"
                       AND s."status" = 'ACTIVATED' AND l."status" = 'ACTIVE')
                  OR EXISTS (
-                   SELECT 1 FROM "org_licenses" l
+                   SELECT 1 FROM "licenses" l
                     WHERE l."organization_id" = x."organization_id"
                       AND l."kind" = 'CREDIT_POOL' AND l."status" = 'ACTIVE')
                ) AS "here"

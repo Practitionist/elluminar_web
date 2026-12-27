@@ -85,7 +85,7 @@ export async function createOrganizationWithOwner(input: {
       });
       await writeAudit(tx, {
         ...input.audit,
-        actorUserId: input.ownerId,
+        actorId: input.ownerId,
         organizationId: created.id,
         entityType: "Organization",
         entityId: created.id,
@@ -187,7 +187,7 @@ export async function invitationQuotaAllows(input: {
     db.invitation.count({ where: { organizationId, createdAt } }),
     db.auditLog.count({ where: { organizationId, ...resent } }),
     db.invitation.count({ where: { inviterId, createdAt } }),
-    db.auditLog.count({ where: { actorUserId: inviterId, ...resent } }),
+    db.auditLog.count({ where: { actorId: inviterId, ...resent } }),
   ]);
   const sent = Math.max(createdByOrg + resentByOrg, createdByInviter + resentByInviter);
   return sent + input.count <= INVITATIONS_PER_DAY;

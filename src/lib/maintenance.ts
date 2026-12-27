@@ -99,21 +99,21 @@ const STEPS: Record<string, Step> = {
   },
 
   async licenseRenewals(now) {
-    const due = await db.orgLicense.count({
+    const due = await db.license.count({
       where: {
         status: "ACTIVE",
         basis: "PAID",
         endsAt: { gte: now, lte: new Date(now.getTime() + 30 * DAY) },
       },
     });
-    await auditCount("cron.licenses.renewals_due", "OrgLicense", due);
+    await auditCount("cron.licenses.renewals_due", "License", due);
     return { renewalsDue: due };
   },
 
   // One transaction per licence: it expires, and the access and unfinished project runs it paid for
   // end with it. One that fails stays ACTIVE and is picked up again tomorrow.
   async endedLicenses(now) {
-    const ended = await db.orgLicense.findMany({
+    const ended = await db.license.findMany({
       where: { status: "ACTIVE", endsAt: { lte: now } },
       orderBy: { endsAt: "asc" },
       select: { id: true },
@@ -129,12 +129,12 @@ const STEPS: Record<string, Step> = {
       try {
         const outcome = await db.$transaction(
           async (tx) => {
-            const expired = await tx.orgLicense.updateMany({
+            const expired = await tx.license.updateMany({
               where: { id, status: "ACTIVE", endsAt: { lte: now } },
               data: { status: "EXPIRED" },
             });
             return expired.count === 1
-              ? endLicensedAccess(tx, { orgLicenseId: id }, "LICENSE_ENDED")
+              ? endLicensedAccess(tx, { licenseId: id }, "LICENSE_ENDED")
               : null;
           },
           { timeout: 30_000, maxWait: 5_000 },

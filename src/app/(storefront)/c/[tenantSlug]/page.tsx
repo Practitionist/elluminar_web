@@ -43,7 +43,7 @@ export default async function StorefrontPage({
     where: { slug: tenantSlug, status: "APPROVED" },
     include: {
       courses: {
-        where: { status: "PUBLISHED", visibility: { in: ["MARKETPLACE", "TENANT_ONLY"] } },
+        where: { status: "PUBLISHED", visibility: { in: ["MARKETPLACE", "STUDIO_PAGE_ONLY"] } },
         include: {
           prices: {
             where: { active: true, currency: "INR", region: null },
@@ -53,7 +53,7 @@ export default async function StorefrontPage({
         orderBy: { publishedAt: "desc" },
       },
       projects: {
-        where: { status: "PUBLISHED", visibility: { in: ["MARKETPLACE", "TENANT_ONLY"] } },
+        where: { status: "PUBLISHED", visibility: { in: ["MARKETPLACE", "STUDIO_PAGE_ONLY"] } },
         include: {
           prices: {
             where: { active: true, currency: "INR", region: null, mentorLevel: null },
@@ -66,12 +66,12 @@ export default async function StorefrontPage({
   if (!tenant) notFound();
 
   const about = tenant.about;
-  const isOrg = tenant.type === "ENTERPRISE" || tenant.type === "UNIVERSITY";
+  const isOrg = tenant.type === "COMPANY" || tenant.type === "COLLEGE";
   const programs = isOrg
     ? await db.program.findMany({
         where: { organizationId: tenant.id, status: "ACTIVE" },
         include: {
-          _count: { select: { items: true, cohorts: true } },
+          _count: { select: { items: true, groups: true } },
         },
         orderBy: { updatedAt: "desc" },
       })
@@ -89,7 +89,7 @@ export default async function StorefrontPage({
               {tenant.displayName}
             </h1>
             {isOrg && (
-              <Pill tone="neutral">{tenant.type === "UNIVERSITY" ? "College" : "Company"}</Pill>
+              <Pill tone="neutral">{tenant.type === "COLLEGE" ? "College" : "Company"}</Pill>
             )}
           </div>
           {about && <p className="text-muted-foreground mt-3 max-w-2xl">{about}</p>}
@@ -116,7 +116,7 @@ export default async function StorefrontPage({
                       {program.title}
                     </h3>
                     <p className="text-muted-foreground mt-1.5 text-sm">
-                      {program._count.items} items · {program._count.cohorts} cohorts
+                      {program._count.items} items · {program._count.groups} cohorts
                     </p>
                     <p className="text-muted-foreground mt-3 text-xs font-semibold">
                       Cohort-based · certificate on completion

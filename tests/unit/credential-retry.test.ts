@@ -7,7 +7,7 @@ const mocks = vi.hoisted(() => ({
   captureException: vi.fn(),
 }));
 vi.mock("@sentry/nextjs", () => ({ captureException: mocks.captureException }));
-vi.mock("@/lib/db", () => ({ db: { projectInstance: { findMany: mocks.findMany } } }));
+vi.mock("@/lib/db", () => ({ db: { projectRun: { findMany: mocks.findMany } } }));
 vi.mock("@/lib/credentials/issue", () => ({ issueProjectCredential: mocks.issue }));
 vi.mock("@/lib/observability/staff-notice", () => ({ notifyStaffDaily: mocks.notify }));
 

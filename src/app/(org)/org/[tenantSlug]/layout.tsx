@@ -14,7 +14,7 @@ export default async function OrgPortalLayout({
   params: Promise<{ tenantSlug: string }>;
 }) {
   const { tenantSlug } = await params;
-  // requireOrgTenant enforces ENTERPRISE/UNIVERSITY and the platform-admin
+  // requireOrgTenant enforces COMPANY/COLLEGE and the platform-admin
   // override, the same rule as every /org page.
   const { session, tenant, membership } = await requireOrgTenant(tenantSlug);
 

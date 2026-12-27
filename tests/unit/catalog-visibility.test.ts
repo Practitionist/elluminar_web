@@ -6,7 +6,7 @@ const session = vi.hoisted(() => ({
 const count = vi.hoisted(() => ({
   membership: vi.fn(async () => 0),
   enrollment: vi.fn(async () => 0),
-  projectInstance: vi.fn(async () => 0),
+  projectRun: vi.fn(async () => 0),
 }));
 vi.mock("@/lib/auth/session", () => ({ getSession: async () => session.current }));
 vi.mock("@/lib/safe-action", () => ({ ActionError: class extends Error {} }));
@@ -14,14 +14,14 @@ vi.mock("@/lib/db", () => ({
   db: {
     membership: { count: count.membership },
     enrollment: { count: count.enrollment },
-    projectInstance: { count: count.projectInstance },
+    projectRun: { count: count.projectRun },
   },
 }));
 
 import { canOpenItem } from "@/lib/catalog-visibility";
 
 const item = (
-  visibility: "MARKETPLACE" | "TENANT_ONLY" | "PRIVATE",
+  visibility: "MARKETPLACE" | "STUDIO_PAGE_ONLY" | "PRIVATE",
   status: "APPROVED" | "APPLIED" | "SUSPENDED" = "APPROVED",
 ) => ({ id: "item", organizationId: "org", visibility, organization: { status } });
 
@@ -33,7 +33,7 @@ beforeEach(() => {
 describe("canOpenItem", () => {
   it("anyone opens a public item of an approved organization, without a session lookup", async () => {
     expect(await canOpenItem("COURSE", item("MARKETPLACE"))).toBe(true);
-    expect(await canOpenItem("PROJECT", item("TENANT_ONLY"))).toBe(true);
+    expect(await canOpenItem("PROJECT", item("STUDIO_PAGE_ONLY"))).toBe(true);
     expect(count.membership).not.toHaveBeenCalled();
   });
 
@@ -56,7 +56,7 @@ describe("canOpenItem", () => {
     count.enrollment.mockResolvedValue(1);
     expect(await canOpenItem("COURSE", item("PRIVATE", "SUSPENDED"))).toBe(true);
     expect(await canOpenItem("PROJECT", item("PRIVATE"))).toBe(false); // a course is not a project
-    count.projectInstance.mockResolvedValue(1);
+    count.projectRun.mockResolvedValue(1);
     expect(await canOpenItem("PROJECT", item("PRIVATE"))).toBe(true);
     session.current = { user: { id: "admin", role: "ADMIN" } };
     expect(await canOpenItem("COURSE", item("PRIVATE"))).toBe(true);

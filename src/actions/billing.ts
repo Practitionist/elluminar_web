@@ -19,7 +19,7 @@ import {
 const ownerClient = orgActionClient(["OWNER"]);
 
 const actorOf = (ctx: { membership: unknown; session: { user: { id: string } } }) => ({
-  actorUserId: ctx.session.user.id,
+  actorId: ctx.session.user.id,
   actorKind: ctx.membership ? ("USER" as const) : ("ADMIN" as const),
 });
 
@@ -63,7 +63,7 @@ export const savePurchaseOrder = ownerClient
   .action(async ({ parsedInput, ctx }) => {
     const { tenantSlug, licenseId, purchaseOrderRef } = parsedInput;
     await db.$transaction(async (tx) => {
-      const { count } = await tx.orgLicense.updateMany({
+      const { count } = await tx.license.updateMany({
         where: {
           id: licenseId,
           organizationId: ctx.tenant.id,
@@ -77,7 +77,7 @@ export const savePurchaseOrder = ownerClient
         ...actorOf(ctx),
         organizationId: ctx.tenant.id,
         action: "license.purchase_order.saved",
-        entityType: "OrgLicense",
+        entityType: "License",
         entityId: licenseId,
         changes: [{ field: "purchaseOrderRef", after: purchaseOrderRef ? "CHANGED" : "REMOVED" }],
       });
@@ -110,7 +110,7 @@ export const saveBankDetails = adminActionClient
       const from = accountEnding(before.bankAccountNumber);
       const to = accountEnding(parsedInput.bankAccountNumber);
       await writeAudit(tx, {
-        actorUserId: ctx.session.user.id,
+        actorId: ctx.session.user.id,
         actorKind: "ADMIN",
         action: "platform.bank_details.saved",
         entityType: "PlatformSettings",

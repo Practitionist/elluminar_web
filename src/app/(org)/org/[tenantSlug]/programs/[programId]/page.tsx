@@ -11,7 +11,7 @@ import { freezingLicenseWhere, PROGRAM_FROZEN_MESSAGE } from "@/lib/enterprise/p
 import { parseUuidParam } from "@/lib/route-params";
 
 import { ProgramBuilder } from "./program-builder";
-import { ProgramCohortsPanel } from "./program-cohorts-panel";
+import { ProgramGroupsPanel } from "./program-groups-panel";
 import { ProgramFormDialog } from "../program-form-dialog";
 import { ProgramStatusButton } from "./program-status-button";
 
@@ -43,7 +43,7 @@ export default async function ProgramBuilderPage({
           project: { select: { title: true, tier: true, defenseRequired: true } },
         },
       },
-      cohorts: {
+      groups: {
         orderBy: { createdAt: "desc" },
         include: { _count: { select: { enrollments: true } } },
       },
@@ -54,10 +54,10 @@ export default async function ProgramBuilderPage({
             where: { status: "ACTIVATED" },
             include: {
               user: { select: { name: true, email: true } },
-              // A seat has one enrolment in the program (`enrollSeatsInProgramCohort`).
+              // A seat has one enrolment in the program (`enrollSeatsInProgramGroup`).
               programEnrollments: {
-                where: { programCohort: { programId }, status: { not: "DROPPED" } },
-                select: { programCohortId: true },
+                where: { programGroup: { programId }, status: { not: "DROPPED" } },
+                select: { programGroupId: true },
               },
             },
           },
@@ -67,7 +67,7 @@ export default async function ProgramBuilderPage({
   });
   if (!program) notFound();
   const frozen =
-    (await db.orgLicense.count({
+    (await db.license.count({
       where: { programId: program.id, organizationId: tenant.id, ...freezingLicenseWhere },
     })) > 0;
   // Platform staff may still change them; the action writes that to the audit log.
@@ -99,7 +99,7 @@ export default async function ProgramBuilderPage({
     l.seatsAssigned.map((s) => ({
       id: s.id,
       label: `${s.user?.name ?? s.inviteEmail} (${s.user?.email ?? "invited"})`,
-      cohortId: s.programEnrollments[0]?.programCohortId ?? null,
+      groupId: s.programEnrollments[0]?.programGroupId ?? null,
     })),
   );
 
@@ -177,10 +177,10 @@ export default async function ProgramBuilderPage({
         </div>
       </div>
 
-      <ProgramCohortsPanel
+      <ProgramGroupsPanel
         tenantSlug={tenantSlug}
         programId={program.id}
-        cohorts={program.cohorts.map((c) => ({
+        groups={program.groups.map((c) => ({
           id: c.id,
           name: c.name,
           status: c.status,

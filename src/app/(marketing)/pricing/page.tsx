@@ -76,7 +76,7 @@ export default async function PricingPage() {
   const [plans, currentSub] = await Promise.all([
     db.subscriptionPlan.findMany({
       where: { audience: "LEARNER", active: true },
-      orderBy: { sort: "asc" },
+      orderBy: { position: "asc" },
       include: {
         prices: { where: { currency: "INR", region: null, active: true } },
       },

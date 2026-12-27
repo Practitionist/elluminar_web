@@ -10,18 +10,18 @@ import {
 } from "@/lib/auth/tenant-access";
 
 /**
- * Membership and role alone must not open a surface: a UNIVERSITY member must
+ * Membership and role alone must not open a surface: a COLLEGE member must
  * never reach `/studio/<their-slug>`, even though the URL is typeable.
  */
 
-const ALL_TYPES: readonly OrgType[] = ["CREATOR", "ENTERPRISE", "UNIVERSITY"];
+const ALL_TYPES: readonly OrgType[] = ["STUDIO", "COMPANY", "COLLEGE"];
 
 describe("canAccessTenantType — creator studio (/studio/**)", () => {
   const cases: Array<[OrgType, boolean]> = [
-    ["CREATOR", true],
+    ["STUDIO", true],
     // The hole this closes: an org tenant must never reach the studio.
-    ["UNIVERSITY", false],
-    ["ENTERPRISE", false],
+    ["COLLEGE", false],
+    ["COMPANY", false],
   ];
 
   it.each(cases)("%s → %s", (tenantType, expected) => {
@@ -37,9 +37,9 @@ describe("canAccessTenantType — creator studio (/studio/**)", () => {
 
 describe("canAccessTenantType — org portal (/org/**)", () => {
   const cases: Array<[OrgType, boolean]> = [
-    ["UNIVERSITY", true],
-    ["ENTERPRISE", true],
-    ["CREATOR", false],
+    ["COLLEGE", true],
+    ["COMPANY", true],
+    ["STUDIO", false],
   ];
 
   it.each(cases)("%s → %s", (tenantType, expected) => {
@@ -82,7 +82,7 @@ describe("canAccessTenantType — escape hatches", () => {
         allowedTypes: STUDIO_TENANT_TYPES,
         isPlatformAdmin: false,
       }),
-    ).toBe(tenantType === "CREATOR");
+    ).toBe(tenantType === "STUDIO");
   });
 });
 
@@ -94,7 +94,7 @@ describe("canAccessTenantType — no constraint", () => {
   it("treats an empty allowedTypes as no constraint, not as deny-all", () => {
     expect(
       canAccessTenantType({
-        tenantType: "CREATOR",
+        tenantType: "STUDIO",
         allowedTypes: [],
         isPlatformAdmin: false,
       }),
@@ -104,9 +104,9 @@ describe("canAccessTenantType — no constraint", () => {
 
 describe("tenantHomePath", () => {
   const cases: Array<[OrgType, string]> = [
-    ["CREATOR", "/studio/acme"],
-    ["ENTERPRISE", "/org/acme"],
-    ["UNIVERSITY", "/org/acme"],
+    ["STUDIO", "/studio/acme"],
+    ["COMPANY", "/org/acme"],
+    ["COLLEGE", "/org/acme"],
   ];
 
   it.each(cases)("%s → %s", (tenantType, expected) => {

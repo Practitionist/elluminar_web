@@ -28,7 +28,7 @@ import {
 } from "@/actions/resources";
 import {
   finalizeSubmissionUpload,
-  requestMilestoneUpload,
+  requestStepUpload,
   requestSubmissionUpload,
 } from "@/actions/submissions";
 import { db } from "@/lib/db";
@@ -106,7 +106,7 @@ describe("a learner's submission", () => {
     expect(await db.mediaAsset.count()).toBe(0);
   });
 
-  it("works for a project milestone too", async () => {
+  it("works for a project step too", async () => {
     const { tenant } = await createTenant();
     const learner = await createUser();
     await createProjectRun({
@@ -114,9 +114,9 @@ describe("a learner's submission", () => {
       learnerId: learner.id,
       run: { status: "IN_PROGRESS" },
     });
-    const run = await db.projectInstance.findFirstOrThrow();
+    const run = await db.projectRun.findFirstOrThrow();
     actAs(learner);
-    const requested = await requestMilestoneUpload({ projectInstanceId: run.id, ...PDF });
+    const requested = await requestStepUpload({ projectRunId: run.id, ...PDF });
     expect(requested?.serverError).toBeUndefined();
     expect(await db.mediaAsset.count({ where: { path: { not: null } } })).toBe(1);
   });
@@ -151,7 +151,7 @@ describe("a course resource", () => {
 
 describe("a report written by the server", () => {
   async function queued() {
-    const { tenant, owner } = await createTenant({ type: "ENTERPRISE" });
+    const { tenant, owner } = await createTenant({ type: "COMPANY" });
     return db.reportExport.create({
       data: { organizationId: tenant.id, kind: "COMPLETION", requestedById: owner.id },
     });

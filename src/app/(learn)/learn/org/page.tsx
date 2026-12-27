@@ -24,16 +24,16 @@ export default async function LearnOrgPage() {
     where: {
       userId: session.user.id,
       status: "ACTIVE",
-      organization: { type: { in: ["ENTERPRISE", "UNIVERSITY"] } },
+      organization: { type: { in: ["COMPANY", "COLLEGE"] } },
     },
     include: {
       organization: {
         include: {
-          orgLicenses: {
+          licenses: {
             where: { status: "ACTIVE", startsAt: { lte: now }, endsAt: { gte: now } },
             include: {
               seatsAssigned: { where: { userId: session.user.id, status: "ACTIVATED" } },
-              consumptions: { select: { amountMinor: true, userId: true, courseId: true, projectId: true } },
+              redemptions: { select: { amountMinor: true, userId: true, courseId: true, projectId: true } },
               scopeItems: { select: { courseId: true } },
               payments: { where: { status: "CAPTURED" }, select: { amountMinor: true, taxDeductedMinor: true } },
               program: { select: { title: true } },
@@ -46,7 +46,7 @@ export default async function LearnOrgPage() {
 
   const orgs = memberships
     .map((m) => m.organization)
-    .filter((t) => t.orgLicenses.length > 0);
+    .filter((t) => t.licenses.length > 0);
 
   if (orgs.length === 0) {
     return (
@@ -77,7 +77,7 @@ export default async function LearnOrgPage() {
       include: {
         prices: { where: { active: true, currency: "INR", region: null, mentorLevel: null } },
       },
-      orderBy: { instances: { _count: "desc" } },
+      orderBy: { runs: { _count: "desc" } },
       take: 50,
     }),
   ]);
@@ -89,7 +89,7 @@ export default async function LearnOrgPage() {
       </h1>
 
       {orgs.map((tenant) =>
-        tenant.orgLicenses.map((license) => {
+        tenant.licenses.map((license) => {
           if (license.kind === "CATALOG") {
             const hasSeat = license.seatsAssigned.length > 0;
             // An explicit scope list with scopeAll unset covers only the listed courses.
@@ -135,15 +135,15 @@ export default async function LearnOrgPage() {
           }
 
           if (license.kind === "CREDIT_POOL") {
-            const consumed = license.consumptions.reduce((s, c) => s + c.amountMinor, 0n);
+            const consumed = license.redemptions.reduce((s, c) => s + c.amountMinor, 0n);
             const balance = poolBalanceMinor(licenseFundsMinor(license), consumed);
             const myRedeemedCourseIds = new Set(
-              license.consumptions
+              license.redemptions
                 .filter((c) => c.userId === session.user.id && c.courseId)
                 .map((c) => c.courseId),
             );
             const myRedeemedProjectIds = new Set(
-              license.consumptions
+              license.redemptions
                 .filter((c) => c.userId === session.user.id && c.projectId)
                 .map((c) => c.projectId),
             );

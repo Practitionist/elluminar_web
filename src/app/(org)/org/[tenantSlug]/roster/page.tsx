@@ -31,7 +31,7 @@ export default async function RosterPage({ params }: { params: Promise<{ tenantS
   const { tenant, membership } = await requireOrgTenant(tenantSlug, ["OWNER", "ADMIN"]);
   const labels = tenantLabels(tenant.type);
 
-  const licenses = await db.orgLicense.findMany({
+  const licenses = await db.license.findMany({
     where: { organizationId: tenant.id },
     orderBy: { createdAt: "desc" },
     include: {

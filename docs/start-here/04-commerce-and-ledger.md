@@ -20,7 +20,7 @@ Every number in the worked example below is invented for illustration.
 | Cart and pricing (tax inside the price, coupons, what may be sold) | `src/actions/cart.ts`, `src/lib/commerce/cart.ts`, `src/lib/commerce/pricing.ts`, `src/lib/commerce/totals.ts` |
 | Checkout, free enrolment and browser confirmation | `src/actions/checkout.ts` |
 | Why a coupon does not apply; the totals the cart shows | `src/lib/commerce/coupon-problem.ts`, `src/lib/commerce/cart-summary.ts` |
-| Fulfilment (enrolments, project instances, ledger, invoice) | `src/lib/commerce/fulfillment.ts` |
+| Fulfilment (enrolments, project runs, ledger, invoice) | `src/lib/commerce/fulfillment.ts` |
 | The ledger: posting, accounts, balances, invoice numbers | `src/lib/commerce/ledger.ts` |
 | The chart of accounts, posting recipes and idempotency keys | `src/lib/commerce/ledger-recipes.ts` |
 | Invoices and credit notes; their numbers; who may read them | `src/lib/commerce/invoices.ts`, `src/lib/commerce/gst.ts`, `src/lib/commerce/invoice-number.ts`, `src/lib/commerce/invoice-access.ts` |
@@ -159,7 +159,7 @@ Each row is a recipe in `src/lib/commerce/ledger-recipes.ts`. Keys come from `le
 | Dispute lost on a subscription charge | CHARGEBACK | `dispute-lost:<disputeId>:<paymentId>` | The charge's posted entries with every direction flipped |
 | Subscription charge (`subscription.charged`) | SUBSCRIPTION_SALE | `subscription-sale:<paymentId>` | Dr GATEWAY_CLEARING amount; Cr TAX_PAYABLE tax; Cr PLATFORM_REVENUE taxable (`platformChargeRecipe`) |
 | Licence payment recorded (`recordLicensePayment`) | CONTRACT_PAYMENT | `license-payment:<paymentId>` | Same as a subscription charge; tax the buyer deducted is Dr TAX_DEDUCTED beside the cash |
-| Credit-pool redemption (`redeemFromCreditPool`) | POOL_REDEMPTION | `pool-redemption:<consumptionId>` | Dr PLATFORM_REVENUE seller earnings; Cr seller EARNINGS_PAYABLE seller earnings |
+| Credit-pool redemption (`redeemFromCreditPool`) | POOL_REDEMPTION | `pool-redemption:<redemptionId>` | Dr PLATFORM_REVENUE seller earnings; Cr seller EARNINGS_PAYABLE seller earnings |
 | Review completed, whatever its decision (`postMentorFee`) | MENTOR_FEE | `mentor-fee:<projectReviewId>` | Dr PLATFORM_REVENUE fee; Cr mentor EARNINGS_PAYABLE fee |
 | Payout recorded (`recordPayout`) | PAYOUT | `payout:<payoutId>` | Dr EARNINGS_PAYABLE amount; Cr GATEWAY_CLEARING amount |
 | Licence payment taken back (`reverseLicensePayment`) | CONTRACT_PAYMENT_REVERSAL | `license-payment-reversed:<paymentId>` | The payment's posted entries with every direction flipped |
@@ -171,7 +171,7 @@ key. The CHECK `ledger_transactions_links_match_kind` refuses a missing link and
 |---|---|---|
 | SALE | payment, order item | |
 | CONTRACT_PAYMENT, CONTRACT_PAYMENT_REVERSAL | payment (which names the licence) | |
-| POOL_REDEMPTION | redemption (`licenseConsumptionId`, unique) | project run |
+| POOL_REDEMPTION | redemption (`poolRedemptionId`, unique) | project run |
 | SUBSCRIPTION_SALE | payment, subscription | |
 | REFUND | payment, order item, refund | |
 | CHARGEBACK | payment, dispute, and either an order item or a subscription | |
@@ -482,7 +482,7 @@ one is always the final marking; the others are for the steps a mentor reviews, 
 first (`reviewPlan`). Work handed in after that waits for the final marking. Steps that the student checks
 alone open no review and earn no fee. A FAIL needs every step done, or a due date that passed, and no review waiting. Staff can
 allow one more review on the admin projects page (`grantReviewRound`): for a step, or after a FAIL, which
-opens the run again. `ProjectInstance.extraReviews` counts them and the audit log keeps who and when. Why:
+opens the run again. `ProjectRun.extraReviews` counts them and the audit log keeps who and when. Why:
 [ADR 0021](../decisions/0021-project-reviews-and-frozen-runs.md).
 
 **When a project can be refunded.** `projectRefund` (`src/lib/commerce/project-refund.ts`) decides, for the
@@ -627,7 +627,7 @@ cannot be recorded twice.
 
 `redeemFromCreditPool` locks the licence row and compares the current catalogue price with what is left:
 **captured payments for the licence, plus an allowance staff set with a reason, less what was spent**.
-The contract value the buyer typed is never spendable. It then creates the consumption, grants the course
+The contract value the buyer typed is never spendable. It then creates the redemption, grants the course
 or starts the project run, and posts the redemption so the seller earns what a retail sale would pay. An
 item with no price is refused, as at checkout.
 
@@ -643,7 +643,7 @@ for that programme, and within the cohort's capacity, counted under its row lock
 programme's items cannot change from the moment staff confirm the licence's value.
 
 **What one seat pays for.** One enrolment in the programme. A seat already in another cohort is refused;
-`moveSeatToCohort` moves the enrolment, and its project runs and progress go with it. A licence of N seats
+`moveSeatToGroup` moves the enrolment, and its project runs and progress go with it. A licence of N seats
 pays for at most N mentored runs of each project, counted under the licence's lock: a withdrawn run counts
 if a mentor was on it at the kickoff time, because it cost fees from then on, and one withdrawn earlier
 gives its place back. So revoking a seat and giving it back, or passing it on, starts no extra run; the
@@ -663,7 +663,7 @@ runs, under the mentor's row lock, so two assignments cannot both take the last 
 copies today's rates to a new assignment and leaves the old one, its completed reviews and its fees
 alone.
 
-**Final marking.** `finalizeProjectInstance` locks the run first. A PASS needs the latest hand-in of every
+**Final marking.** `finalizeProjectRun` locks the run first. A PASS needs the latest hand-in of every
 step a mentor reviews to be approved, or handed in for the final marking, and no review waiting; a FAIL
 cancels the reviews still waiting. A verdict that staff allowed after a FAIL supersedes it. Every criterion
 needs a score, and the server computes the overall result. A
@@ -672,7 +672,7 @@ or waits for the lock and is refused.
 
 **Appeal of a FAIL.** A student can ask once, within 14 days (`appealBlocker`). Staff decide on the admin
 projects page (`decideAppeal`). Accepting is the same grant as `grantReviewRound`, one more in
-`ProjectInstance.extraReviews`, so it adds no price, refund or fee rule: the platform pays the new mentor the
+`ProjectRun.extraReviews`, so it adds no price, refund or fee rule: the platform pays the new mentor the
 usual fee of a final marking and the first one keeps theirs. Staff choose the new mentor in the same step,
 and the mentor who gave the FAIL is refused. A member of staff who gave it can accept its appeal, but not
 decline it. Work with a reviewed step never handed in cannot be appealed: staff can allow another review

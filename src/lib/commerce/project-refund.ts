@@ -24,7 +24,7 @@ import { formatMoney } from "@/lib/money";
 export const refundStateSelect = {
   ...runStateSelect,
   projectReviews: { select: { kind: true, status: true, completedAt: true } },
-} satisfies Prisma.ProjectInstanceSelect;
+} satisfies Prisma.ProjectRunSelect;
 
 export type RefundState = RunState & {
   projectReviews: Array<{

@@ -38,12 +38,12 @@ const contractInclude = {
     select: { amountMinor: true, taxDeductedMinor: true },
   },
   proformas: { where: { cancelledAt: null }, take: 1 },
-} satisfies Prisma.OrgLicenseInclude;
+} satisfies Prisma.LicenseInclude;
 
 /** The contract as it is under its row lock, with its open proforma. */
 export async function lockContract(tx: Tx, licenseId: string) {
   await lockLicenses(tx, [licenseId]);
-  const contract = await tx.orgLicense.findUnique({
+  const contract = await tx.license.findUnique({
     where: { id: licenseId },
     include: contractInclude,
   });
@@ -114,7 +114,7 @@ export async function issueProforma(
   return tx.proforma.create({
     data: {
       organizationId: contract.organizationId,
-      orgLicenseId: contract.id,
+      licenseId: contract.id,
       replacesId: input.replacesId,
       number: await nextInvoiceNumber(tx, "PRO", now),
       issuedAt: now,
@@ -144,10 +144,10 @@ export async function issueProforma(
 export async function cancelProforma(tx: Tx, proformaId: string, now = new Date()) {
   const found = await tx.proforma.findUnique({
     where: { id: proformaId },
-    select: { orgLicenseId: true },
+    select: { licenseId: true },
   });
   if (!found) throw new ActionError("Proforma not found.");
-  const contract = await lockContract(tx, found.orgLicenseId);
+  const contract = await lockContract(tx, found.licenseId);
   // A running contract always has a due date, and that date is the proforma's.
   if (contract.status === "ACTIVE") {
     throw new ActionError(
@@ -190,7 +190,7 @@ const SENT_COLUMN = { document: "sentAt", reminder: "remindedAt" } as const;
  * click after an unclear failure, does not send twice: the same message carries the same key.
  */
 export async function mailProforma(
-  input: { proformaId: string; kind: ProformaMail; actorUserId: string },
+  input: { proformaId: string; kind: ProformaMail; actorId: string },
   now = new Date(),
 ) {
   const { proformaId, kind } = input;
@@ -199,12 +199,12 @@ export async function mailProforma(
     where: { id: proformaId },
     include: {
       replaces: { select: { number: true } },
-      orgLicense: { include: contractInclude },
+      license: { include: contractInclude },
     },
   });
   if (!proforma) throw new ActionError("Proforma not found.");
   if (proforma.cancelledAt) throw new ActionError("This proforma was cancelled or replaced.");
-  const { organization, ...contract } = proforma.orgLicense;
+  const { organization, ...contract } = proforma.license;
   const owed = owedMinor({ ...contract, settledMinor: settledMinor(contract.payments) });
   if (owed === 0n) throw new ActionError("This contract is paid in full.");
   if (!organization.billingEmail) {
@@ -255,7 +255,7 @@ export async function mailProforma(
     });
     if (count !== 1) return;
     await writeAudit(tx, {
-      actorUserId: input.actorUserId,
+      actorId: input.actorId,
       actorKind: "ADMIN",
       organizationId: proforma.organizationId,
       action: kind === "document" ? "license.proforma.sent" : "license.proforma.reminded",

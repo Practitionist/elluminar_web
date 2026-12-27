@@ -26,7 +26,7 @@ export default async function MentorDashboardPage() {
       assignments: {
         where: { unassignedAt: null },
         include: {
-          projectInstance: {
+          projectRun: {
             include: {
               project: { select: { title: true, tier: true } },
               user: { select: { name: true } },
@@ -90,8 +90,8 @@ export default async function MentorDashboardPage() {
           </h1>
           <p className="mt-1 text-sm text-muted-foreground">
             {profile.headline} · {profile.level.toLowerCase()} ·{" "}
-            {profile.assignments.filter((a) => isUnfinishedRun(a.projectInstance.status)).length}/
-            {profile.maxActiveInstances} active
+            {profile.assignments.filter((a) => isUnfinishedRun(a.projectRun.status)).length}/
+            {profile.maxActiveRuns} active
           </p>
         </div>
         {balanceMinor !== undefined ? (
@@ -122,8 +122,8 @@ export default async function MentorDashboardPage() {
               const late = reviewDaysLate(r.dueAt, now) > 0;
               return (
                 <Link
-                  key={r.projectInstanceId}
-                  href={`/mentor/instances/${r.projectInstanceId}`}
+                  key={r.projectRunId}
+                  href={`/mentor/instances/${r.projectRunId}`}
                   className="flex items-center justify-between gap-3 rounded-2xl border border-border bg-card px-5 py-4 text-sm transition-colors hover:border-primary/40"
                 >
                   <div>
@@ -156,31 +156,31 @@ export default async function MentorDashboardPage() {
             {profile.assignments.map((a) => (
               <Link
                 key={a.id}
-                href={`/mentor/instances/${a.projectInstanceId}`}
+                href={`/mentor/instances/${a.projectRunId}`}
                 className="rounded-2xl border border-border bg-card p-5 transition-all hover:-translate-y-0.5 hover:shadow-md"
               >
                 <div className="flex items-center gap-2">
                   <Pill tone="distinction" className="px-2 py-0.5 text-[10px]">
-                    {a.projectInstance.project.tier.toLowerCase()}
+                    {a.projectRun.project.tier.toLowerCase()}
                   </Pill>
                   <Pill tone="neutral" className="px-2 py-0.5 text-[10px]">
-                    {a.projectInstance.status.toLowerCase().replace(/_/g, " ")}
+                    {a.projectRun.status.toLowerCase().replace(/_/g, " ")}
                   </Pill>
                   {!a.kickoffUrl &&
-                  isStartedRun(a.projectInstance.status) &&
-                  ["upcoming", "open"].includes(kickoffState(a.projectInstance, new Date())) ? (
+                  isStartedRun(a.projectRun.status) &&
+                  ["upcoming", "open"].includes(kickoffState(a.projectRun, new Date())) ? (
                     <Pill tone="destructive" className="px-2 py-0.5 text-[10px]">
                       add a meeting link
                     </Pill>
                   ) : null}
                 </div>
                 <div className="mt-2 text-sm font-extrabold">
-                  {a.projectInstance.project.title}
+                  {a.projectRun.project.title}
                 </div>
                 <p className="mt-0.5 text-xs text-muted-foreground">
-                  Student: {a.projectInstance.user.name}
-                  {a.projectInstance.dueAt && isStartedRun(a.projectInstance.status)
-                    ? ` · ${isPastDue(a.projectInstance.dueAt, now) ? "past its due date," : "due"} ${formatIstDate(a.projectInstance.dueAt)}`
+                  Student: {a.projectRun.user.name}
+                  {a.projectRun.dueAt && isStartedRun(a.projectRun.status)
+                    ? ` · ${isPastDue(a.projectRun.dueAt, now) ? "past its due date," : "due"} ${formatIstDate(a.projectRun.dueAt)}`
                     : ""}
                 </p>
               </Link>

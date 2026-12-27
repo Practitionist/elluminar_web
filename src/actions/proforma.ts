@@ -20,7 +20,7 @@ export const issueContractProforma = adminActionClient
     const proforma = await db.$transaction(async (tx) => {
       const issued = await issueProforma(tx, parsedInput);
       await writeAudit(tx, {
-        actorUserId: ctx.session.user.id,
+        actorId: ctx.session.user.id,
         actorKind: "ADMIN",
         organizationId: issued.organizationId,
         action: "license.proforma.issued",
@@ -28,7 +28,7 @@ export const issueContractProforma = adminActionClient
         entityId: issued.id,
         changes: [
           { field: "number", after: issued.number },
-          { field: "licenseId", after: issued.orgLicenseId },
+          { field: "licenseId", after: issued.licenseId },
           { field: "totalMinor", after: issued.totalMinor.toString() },
           { field: "dueAt", after: issued.dueAt.toISOString() },
           ...(issued.replacesId ? [{ field: "replacesId", after: issued.replacesId }] : []),
@@ -47,7 +47,7 @@ export const cancelContractProforma = adminActionClient
     await db.$transaction(async (tx) => {
       const contract = await cancelProforma(tx, parsedInput.proformaId);
       await writeAudit(tx, {
-        actorUserId: ctx.session.user.id,
+        actorId: ctx.session.user.id,
         actorKind: "ADMIN",
         organizationId: contract.organizationId,
         action: "license.proforma.cancelled",
@@ -64,7 +64,7 @@ export const cancelContractProforma = adminActionClient
 export const sendContractProforma = adminActionClient
   .inputSchema(proformaIdSchema)
   .action(async ({ parsedInput, ctx }) => {
-    await mailProforma({ ...parsedInput, kind: "document", actorUserId: ctx.session.user.id });
+    await mailProforma({ ...parsedInput, kind: "document", actorId: ctx.session.user.id });
     refresh();
     return { ok: true };
   });
@@ -73,7 +73,7 @@ export const sendContractProforma = adminActionClient
 export const remindAboutContractProforma = adminActionClient
   .inputSchema(proformaIdSchema)
   .action(async ({ parsedInput, ctx }) => {
-    await mailProforma({ ...parsedInput, kind: "reminder", actorUserId: ctx.session.user.id });
+    await mailProforma({ ...parsedInput, kind: "reminder", actorId: ctx.session.user.id });
     refresh();
     return { ok: true };
   });

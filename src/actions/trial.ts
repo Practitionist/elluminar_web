@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 
 import { writeAudit } from "@/lib/audit";
 import { db } from "@/lib/db";
-import { ProgramCohortFullError, SeatEnrolledElsewhereError } from "@/lib/enterprise/fanout";
+import { ProgramGroupFullError, SeatEnrolledElsewhereError } from "@/lib/enterprise/fanout";
 import { RosterError } from "@/lib/enterprise/roster";
 import { createTrial, moveTrialStudents } from "@/lib/enterprise/trials";
 import { ActionError, adminActionClient } from "@/lib/safe-action";
@@ -21,11 +21,11 @@ export const createFreeTrial = adminActionClient
     const trial = await db.$transaction(async (tx) => {
       const created = await createTrial(tx, parsedInput);
       await writeAudit(tx, {
-        actorUserId: ctx.session.user.id,
+        actorId: ctx.session.user.id,
         actorKind: "ADMIN",
         organizationId: created.organizationId,
         action: "license.trial.created",
-        entityType: "OrgLicense",
+        entityType: "License",
         entityId: created.id,
         changes: [
           { field: "kind", after: created.kind },
@@ -47,18 +47,18 @@ export const moveStudentsToContract = adminActionClient
       (err: unknown) => {
         const known =
           err instanceof RosterError ||
-          err instanceof ProgramCohortFullError ||
+          err instanceof ProgramGroupFullError ||
           err instanceof SeatEnrolledElsewhereError;
         throw known ? new ActionError(err.message) : err;
       },
     );
     await db.$transaction((tx) =>
       writeAudit(tx, {
-        actorUserId: ctx.session.user.id,
+        actorId: ctx.session.user.id,
         actorKind: "ADMIN",
         organizationId,
         action: "license.trial.students_moved",
-        entityType: "OrgLicense",
+        entityType: "License",
         entityId: parsedInput.trialId,
         changes: [
           { field: "toLicenseId", after: parsedInput.licenseId },
@@ -80,7 +80,7 @@ export const saveTrialLimits = adminActionClient
       const before = await tx.platformSettings.findUniqueOrThrow({ where: { id: 1 } });
       await tx.platformSettings.update({ where: { id: 1 }, data: parsedInput });
       await writeAudit(tx, {
-        actorUserId: ctx.session.user.id,
+        actorId: ctx.session.user.id,
         actorKind: "ADMIN",
         action: "platform.trial_limits.saved",
         entityType: "PlatformSettings",

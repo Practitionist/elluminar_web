@@ -21,7 +21,7 @@ A project had a due date that nobody was reminded of. The day after it the mento
 
 **Days are days of the Indian calendar.** Work handed in on Monday, at any hour, is due for review by the end of Thursday. A due date has passed when its day is over, because the student is shown a day and not a time.
 
-**The final marking is a review.** It has no row until it is given, so the run keeps when it is due (`ProjectInstance.finalMarkingDueAt`): 3 days after the last step was done, a new mentor took over or an appeal was accepted. Handing in a finished step again does not restart it. Steps the student checks alone are never waited for.
+**The final marking is a review.** It has no row until it is given, so the run keeps when it is due (`ProjectRun.finalMarkingDueAt`): 3 days after the last step was done, a new mentor took over or an appeal was accepted. Handing in a finished step again does not restart it. Steps the student checks alone are never waited for.
 
 **A day is given back once.** Late reviews, a time without a mentor and a missed kickoff all move the due date and can cover the same days. Each reason writes its days to the audit log, which cannot be changed, and the date moves only by days that no reason had yet (`giveDaysBack` in `src/lib/learning/due-dates.ts`). When staff correct a wrong report of a missed kickoff, the days given for it are taken away again, but not those lost for another reason too. The days of a late review are given when it is completed, when its mentor is replaced or leaves, and before staff add time counted from today.
 

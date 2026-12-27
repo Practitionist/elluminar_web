@@ -29,7 +29,7 @@ export async function findWaitingInvitations(input: {
       status: "PENDING",
       role: "MEMBER",
       expiresAt: { gt: now },
-      organization: { status: "APPROVED", type: { in: ["ENTERPRISE", "UNIVERSITY"] } },
+      organization: { status: "APPROVED", type: { in: ["COMPANY", "COLLEGE"] } },
       // An attempt that failed may still have arrived, so it counts. One not tried yet does not.
       outboxEmails: { none: { kind, attempts: { gt: 0 }, aboutAt: { not: window.dueAt } } },
     },
@@ -61,7 +61,7 @@ export async function findWaitingInvitations(input: {
       where: { organizationId, inviteEmail: emails, status: "INVITED", license: live },
       select: { organizationId: true, inviteEmail: true },
     }),
-    db.orgLicense.findMany({
+    db.license.findMany({
       where: { organizationId, kind: "CREDIT_POOL", ...live },
       select: { organizationId: true },
     }),

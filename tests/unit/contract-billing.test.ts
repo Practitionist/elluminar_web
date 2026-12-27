@@ -121,7 +121,7 @@ describe("what documents say about the buyer and the contract", () => {
       startsAt: noonOf(1),
       endsAt: endOf(31),
       program: null,
-      organization: { type: "UNIVERSITY" as const },
+      organization: { type: "COLLEGE" as const },
     };
     const dates = "1 Jan 2027 to 31 Jan 2027";
     expect(contractDescription({ ...base, kind: "PROGRAM", program: { title: "Backend" } })).toBe(
@@ -132,7 +132,7 @@ describe("what documents say about the buyer and the contract", () => {
         ...base,
         kind: "CATALOG",
         seats: 1,
-        organization: { type: "ENTERPRISE" },
+        organization: { type: "COMPANY" },
       }),
     ).toBe(`Access to courses for 1 employee, ${dates}`);
     expect(contractDescription({ ...base, kind: "CREDIT_POOL", seats: 0 })).not.toContain("0 ");

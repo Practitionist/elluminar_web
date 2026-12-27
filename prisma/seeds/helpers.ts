@@ -100,15 +100,15 @@ export async function ensureEnrollment(
   const { organizationId, userId, courseId, grant } = input;
   const enrollment =
     (await db.enrollment.findFirst({ where: { userId, courseId, cohortId: null } })) ??
-    (await db.enrollment.create({ data: { organizationId, userId, courseId, ...input.progress } }));
-  const { source, orderItemId, orgLicenseId, programEnrollmentId } = grant;
+    (await db.enrollment.create({ data: { sellerOrganizationId: organizationId, userId, courseId, ...input.progress } }));
+  const { source, orderItemId, licenseId, programEnrollmentId } = grant;
   const open = await db.enrollmentGrant.findFirst({
     where: {
       enrollmentId: enrollment.id,
       revokedAt: null,
       source,
       orderItemId: orderItemId ?? null,
-      orgLicenseId: orgLicenseId ?? null,
+      licenseId: licenseId ?? null,
       programEnrollmentId: programEnrollmentId ?? null,
     },
   });
@@ -174,7 +174,7 @@ export async function postLedger(
     orderItemId?: string;
     refundId?: string;
     payoutId?: string;
-    projectInstanceId?: string;
+    projectRunId?: string;
     projectReviewId?: string;
     memo?: string;
     /** Left out: now. A sale old enough to be paid out is posted in the past. */

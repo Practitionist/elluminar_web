@@ -96,7 +96,7 @@ export async function removeMember(input: {
     });
 
     await writeAudit(tx, {
-      actorUserId: actor.userId,
+      actorId: actor.userId,
       actorKind: actor.kind,
       organizationId,
       action: "member.removed",
@@ -137,7 +137,7 @@ export async function changeMemberRole(input: {
     // Someone on the staff is in the organization without a seat, so they are shown as they are now.
     if (role !== "MEMBER") await recordDepartures(tx, organizationId, member.userId);
     await writeAudit(tx, {
-      actorUserId: actor.userId,
+      actorId: actor.userId,
       actorKind: actor.kind,
       organizationId,
       action: "member.role_changed",
@@ -161,7 +161,7 @@ export async function cancelInvitation(input: {
     });
     if (count !== 1) throw new MemberError("That invitation is no longer pending.");
     await writeAudit(tx, {
-      actorUserId: actor.userId,
+      actorId: actor.userId,
       actorKind: actor.kind,
       organizationId,
       action: "invitation.cancelled",
@@ -220,7 +220,7 @@ export async function renewInvitation(input: {
       );
     }
     await writeAudit(tx, {
-      actorUserId: actor.userId,
+      actorId: actor.userId,
       actorKind: actor.kind,
       organizationId,
       action: INVITATION_RESENT_ACTION,

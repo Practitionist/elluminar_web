@@ -148,7 +148,7 @@ export async function recordTwoFactorPass(ctx: GenericEndpointContext) {
     });
     if (justSetUp) {
       await writeAudit(tx, {
-        actorUserId: userId,
+        actorId: userId,
         actorKind: "ADMIN",
         action: "user.two_factor.enabled",
         entityType: "User",

@@ -34,7 +34,7 @@ export const isPersonalGrant = (grant: { source: EnrollmentGrantSource; revokedA
   grant.revokedAt === null && personalGrantWhere.source.in.some((s) => s === grant.source);
 
 /** Grants this organization's licences paid for, directly or through one of its programmes. */
-const fundedGrantWhere = (organizationId: string) => ({ orgLicense: { organizationId } });
+const fundedGrantWhere = (organizationId: string) => ({ license: { organizationId } });
 
 /**
  * Learning this organization paid for. A programme or a licence can open a course the learner also
@@ -83,7 +83,7 @@ export async function generateReport(reportExportId: string) {
         },
         include: {
           user: { select: shownPersonSelect(report.organizationId) },
-          programCohort: { include: { program: { select: { title: true } } } },
+          programGroup: { include: { program: { select: { title: true } } } },
           enrollmentGrants: {
             where: { enrollment: licenceFundedWhere(report.organizationId) },
             distinct: ["enrollmentId"],
@@ -96,7 +96,7 @@ export async function generateReport(reportExportId: string) {
               },
             },
           },
-          projectInstances: {
+          projectRuns: {
             // The newest run of each project: an earlier one was stopped.
             orderBy: { createdAt: "desc" },
             distinct: ["projectId"],
@@ -109,8 +109,8 @@ export async function generateReport(reportExportId: string) {
         enrollments.map((pe) => [
           shownPerson(pe.user).name,
           shownPerson(pe.user).email,
-          pe.programCohort.program.title,
-          pe.programCohort.name,
+          pe.programGroup.program.title,
+          pe.programGroup.name,
           pe.status,
           pe.completedAt ? formatIstDate(pe.completedAt) : "",
           [
@@ -120,7 +120,7 @@ export async function generateReport(reportExportId: string) {
                 ? [`${e.course.title}: ${view.completed ? "completed" : `${view.percent}%`}`]
                 : [];
             }),
-            ...pe.projectInstances.map((i) => `${i.project.title}: ${projectResult(i)}`),
+            ...pe.projectRuns.map((i) => `${i.project.title}: ${projectResult(i)}`),
           ].join(" | "),
         ]),
       );

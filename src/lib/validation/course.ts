@@ -38,7 +38,7 @@ export const updateCourseSettingsSchema = z.object({
   outcomes: z.array(z.string().min(1).max(200)).max(12).default([]),
   prerequisites: z.array(z.string().min(1).max(200)).max(12).default([]),
   language: z.string().min(2).max(10).default("en"),
-  visibility: z.enum(["MARKETPLACE", "TENANT_ONLY", "PRIVATE"]),
+  visibility: z.enum(["MARKETPLACE", "STUDIO_PAGE_ONLY", "PRIVATE"]),
   selfPacedEnabled: z.boolean(),
   liveEnabled: z.boolean(),
   estimatedHours: z.number().positive().max(1000).optional().nullable(),

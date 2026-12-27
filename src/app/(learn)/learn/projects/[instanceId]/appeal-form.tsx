@@ -10,10 +10,10 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 
 export function AppealForm({
-  projectInstanceId,
+  projectRunId,
   until,
 }: {
-  projectInstanceId: string;
+  projectRunId: string;
   until: string;
 }) {
   const router = useRouter();
@@ -36,7 +36,7 @@ export function AppealForm({
             toast.error("Say in a sentence or two what was marked wrongly.");
             return;
           }
-          execute({ projectInstanceId, reason });
+          execute({ projectRunId, reason });
         }}
       >
         <p className="text-muted-foreground">

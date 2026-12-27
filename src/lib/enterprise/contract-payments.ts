@@ -28,7 +28,7 @@ export async function remindAboutContractPayments(now = new Date()) {
     orderBy: { dueAt: "asc" },
     select: {
       dueAt: true,
-      orgLicense: {
+      license: {
         select: {
           confirmedValueMinor: true,
           activationOverrideReason: true,
@@ -41,7 +41,7 @@ export async function remindAboutContractPayments(now = new Date()) {
     },
   });
   const unpaid = open.filter(
-    ({ orgLicense: c }) => owedMinor({ ...c, settledMinor: settledMinor(c.payments) }) > 0n,
+    ({ license: c }) => owedMinor({ ...c, settledMinor: settledMinor(c.payments) }) > 0n,
   );
   const late = unpaid.filter((p) => p.dueAt < now);
   const soon = unpaid.length - late.length;
@@ -88,7 +88,7 @@ export async function remindAboutContractPayments(now = new Date()) {
     return counts;
   }
   const recent = late.some((p) => now.getTime() - p.dueAt.getTime() < DAILY_FOR_DAYS * 86_400_000);
-  const started = late.filter((p) => startedEarly(p.orgLicense)).length;
+  const started = late.filter((p) => startedEarly(p.license)).length;
   await notifyStaffDaily(
     {
       category: "BILLING",
@@ -114,7 +114,7 @@ export async function remindAboutContractPayments(now = new Date()) {
  * not one of them, unless a payment was taken back after that.
  */
 async function countUndated(): Promise<number> {
-  const contracts = await db.orgLicense.findMany({
+  const contracts = await db.license.findMany({
     where: {
       basis: "PAID",
       confirmedValueMinor: { not: null },

@@ -12,7 +12,7 @@ export default async function NewCoursePage({
 }) {
   const { tenantSlug } = await params;
   await requireStudioTenant(tenantSlug, ["OWNER", "ADMIN", "INSTRUCTOR"]);
-  const categories = await db.category.findMany({ orderBy: { sort: "asc" } });
+  const categories = await db.category.findMany({ orderBy: { position: "asc" } });
 
   return (
     <div className="max-w-xl space-y-6">

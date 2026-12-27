@@ -269,7 +269,7 @@ describe("a dispute that Razorpay closed", () => {
       where: { action: "dispute.settled_by_staff" },
       include: { changes: true },
     });
-    expect(audit).toMatchObject({ actorUserId: admin.id, entityId: dispute.id });
+    expect(audit).toMatchObject({ actorId: admin.id, entityId: dispute.id });
     expect(JSON.stringify(audit.changes)).not.toContain(NOTE);
     expect((await settleAs(admin, dispute.id, "MONEY_RETURNED"))?.serverError).toContain("already");
 
@@ -439,12 +439,12 @@ describe("a lost dispute", () => {
   });
 
   it("stops an unfinished project run and leaves the mentor's fees alone", async () => {
-    const { item, instance, assignment } = await boughtProject({
+    const { item, projectRun, assignment } = await boughtProject({
       run: { status: "IN_PROGRESS", startedAt: inDays(-5), mentorKickoffAt: inDays(-4) },
     });
     await deliver(disputeEvent("lost", `pay_${item.id}`));
     expect(
-      (await db.projectInstance.findUniqueOrThrow({ where: { id: instance.id } })).status,
+      (await db.projectRun.findUniqueOrThrow({ where: { id: projectRun.id } })).status,
     ).toBe("REFUNDED");
     expect(
       (await db.mentorAssignment.findUniqueOrThrow({ where: { id: assignment.id } })).unassignedAt,
@@ -706,8 +706,8 @@ describe("a dispute of another kind of payment", () => {
 
   it("for a licence leaves the licence and the books to staff", async () => {
     // No code takes a licence payment through Razorpay today; the row is made by hand.
-    const { tenant } = await createTenant({ type: "ENTERPRISE" });
-    const license = await db.orgLicense.create({
+    const { tenant } = await createTenant({ type: "COMPANY" });
+    const license = await db.license.create({
       data: {
         organizationId: tenant.id,
         kind: "CATALOG",
@@ -721,7 +721,7 @@ describe("a dispute of another kind of payment", () => {
     });
     await db.payment.create({
       data: {
-        orgLicenseId: license.id,
+        licenseId: license.id,
         provider: "RAZORPAY",
         mode: "TEST",
         providerPaymentRef: "pay_licence",
@@ -732,7 +732,7 @@ describe("a dispute of another kind of payment", () => {
     });
     await deliver(disputeEvent("lost", "pay_licence"));
     expect(await onlyDispute()).toMatchObject({ staffReason: "LICENSE_PAYMENT", settledAt: null });
-    expect((await db.orgLicense.findUniqueOrThrow({ where: { id: license.id } })).status).toBe(
+    expect((await db.license.findUniqueOrThrow({ where: { id: license.id } })).status).toBe(
       "ACTIVE",
     );
   });

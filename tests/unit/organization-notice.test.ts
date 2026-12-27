@@ -17,9 +17,9 @@ describe("the notice of what a college or company can see", () => {
   });
 
   it("is for colleges and companies, not for an author's studio", () => {
-    expect(hasOrganizationNotice("UNIVERSITY")).toBe(true);
-    expect(hasOrganizationNotice("ENTERPRISE")).toBe(true);
-    expect(hasOrganizationNotice("CREATOR")).toBe(false);
+    expect(hasOrganizationNotice("COLLEGE")).toBe(true);
+    expect(hasOrganizationNotice("COMPANY")).toBe(true);
+    expect(hasOrganizationNotice("STUDIO")).toBe(false);
   });
 
   /**

@@ -154,18 +154,18 @@ describe("the student's one extension", () => {
 describe("more time on a project that a licence pays for", () => {
   const license = { status: "ACTIVE" as const, endsAt: jan(20) };
   const paidBy = (over: Partial<Parameters<typeof capToFunding>[0]>) =>
-    capToFunding({ orgLicense: null, programEnrollment: null, ...over }, jan(10), jan(24), jan(9));
+    capToFunding({ license: null, programEnrollment: null, ...over }, jan(10), jan(24), jan(9));
 
   it("stops at the end of the licence, also that of a programme seat", () => {
     expect(paidBy({}).dueAt).toEqual(jan(24));
-    expect(paidBy({ orgLicense: { ...license, endsAt: jan(30) } }).dueAt).toEqual(jan(24));
-    expect(paidBy({ orgLicense: license }).dueAt).toEqual(jan(20));
+    expect(paidBy({ license: { ...license, endsAt: jan(30) } }).dueAt).toEqual(jan(24));
+    expect(paidBy({ license: license }).dueAt).toEqual(jan(20));
     expect(paidBy({ programEnrollment: { licenseSeat: { license } } }).dueAt).toEqual(jan(20));
   });
 
   it("is refused when the licence has ended or leaves no extra day", () => {
     const refused = (over: { status?: "CANCELLED"; endsAt?: Date }) =>
-      paidBy({ orgLicense: { ...license, ...over } }).blocked;
+      paidBy({ license: { ...license, ...over } }).blocked;
     expect(refused({ endsAt: jan(10, "23:59") })).toContain("no more time to add");
     expect(refused({ endsAt: jan(8) })).toContain("has ended");
     expect(refused({ status: "CANCELLED" })).toContain("has ended");

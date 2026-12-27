@@ -481,7 +481,7 @@ export const reviewCourse = adminActionClient
       });
       if (count !== 1) throw new ActionError("The course changed meanwhile. Reload and retry.");
       await writeAudit(tx, {
-        actorUserId: ctx.session.user.id,
+        actorId: ctx.session.user.id,
         actorKind: "ADMIN",
         organizationId: course.organizationId,
         action: `course.review.${parsedInput.decision.toLowerCase()}`,

@@ -91,9 +91,9 @@ async function everyKindOfSale() {
   const decided = await decideRefund({ refundId: refund.id, decision: "APPROVED" });
   expect(decided?.serverError).toBeUndefined();
 
-  const { tenant: college } = await createTenant({ type: "UNIVERSITY" });
+  const { tenant: college } = await createTenant({ type: "COLLEGE" });
   await db.organization.update({ where: { id: college.id }, data: { stateCode: "27" } });
-  const pool = await db.orgLicense.create({
+  const pool = await db.license.create({
     data: {
       organizationId: college.id,
       kind: "CREDIT_POOL",
@@ -157,7 +157,7 @@ async function everyKindOfSale() {
     staff,
     account: account.id,
     oldAccount: oldAccount!,
-    consumptionId: redemption.consumptionId,
+    redemptionId: redemption.redemptionId,
     pooledTitle: pooled.title,
   };
 }
@@ -249,7 +249,7 @@ describe("a contract payment and a redemption are not a plain sale", () => {
       });
       expect(
         await db.ledgerTransaction.findFirstOrThrow({ where: { kind: "POOL_REDEMPTION" } }),
-      ).toMatchObject({ licenseConsumptionId: s.consumptionId, orderItemId: null });
+      ).toMatchObject({ poolRedemptionId: s.redemptionId, orderItemId: null });
       expect(
         await db.ledgerTransaction.findFirstOrThrow({
           where: { kind: "CONTRACT_PAYMENT" },
@@ -313,12 +313,12 @@ describe("a contract payment and a redemption are not a plain sale", () => {
     const { tenant: platform } = await createTenant();
     await db.organization.update({ where: { id: platform.id }, data: { isPlatform: true } });
     const { course } = await createCourse(platform.id, { priceMinor: PRICE });
-    const { tenant: college } = await createTenant({ type: "UNIVERSITY" });
+    const { tenant: college } = await createTenant({ type: "COLLEGE" });
     const student = await createUser();
     await db.membership.create({
       data: { organizationId: college.id, userId: student.id, role: "MEMBER" },
     });
-    const pool = await db.orgLicense.create({
+    const pool = await db.license.create({
       data: {
         organizationId: college.id,
         kind: "CREDIT_POOL",
@@ -336,10 +336,10 @@ describe("a contract payment and a redemption are not a plain sale", () => {
       itemType: "COURSE",
       courseId: course.id,
     });
-    const consumption = await db.licenseConsumption.findFirstOrThrow({
+    const redemption = await db.poolRedemption.findFirstOrThrow({
       include: { ledgerTransaction: true },
     });
-    expect(consumption.ledgerTransaction).toBeNull();
+    expect(redemption.ledgerTransaction).toBeNull();
   });
 });
 
@@ -350,9 +350,9 @@ const LINKS = [
   "dispute_id",
   "payout_id",
   "subscription_id",
-  "project_instance_id",
+  "project_run_id",
   "project_review_id",
-  "license_consumption_id",
+  "pool_redemption_id",
 ] as const;
 type Link = (typeof LINKS)[number];
 
@@ -361,12 +361,12 @@ const RULES: Record<LedgerTransactionKind, { must: Link[]; may?: Link[] }> = {
   SALE: { must: ["payment_id", "order_item_id"] },
   CONTRACT_PAYMENT: { must: ["payment_id"] },
   CONTRACT_PAYMENT_REVERSAL: { must: ["payment_id"] },
-  POOL_REDEMPTION: { must: ["license_consumption_id"], may: ["project_instance_id"] },
+  POOL_REDEMPTION: { must: ["pool_redemption_id"], may: ["project_run_id"] },
   SUBSCRIPTION_SALE: { must: ["payment_id", "subscription_id"] },
   REFUND: { must: ["payment_id", "order_item_id", "refund_id"] },
   // Or a subscription instead of the order item; both cases are checked below.
   CHARGEBACK: { must: ["payment_id", "dispute_id", "order_item_id"] },
-  MENTOR_FEE: { must: ["project_review_id", "project_instance_id"] },
+  MENTOR_FEE: { must: ["project_review_id", "project_run_id"] },
   PAYOUT: { must: ["payout_id"] },
   ADJUSTMENT: {
     must: [],
@@ -376,7 +376,7 @@ const RULES: Record<LedgerTransactionKind, { must: Link[]; may?: Link[] }> = {
       "dispute_id",
       "payout_id",
       "subscription_id",
-      "project_instance_id",
+      "project_run_id",
     ],
   },
 };
@@ -426,18 +426,25 @@ describe("the database checks what each kind names", () => {
   });
 
   it("one redemption is posted once, whatever the key", async () => {
-    const { consumptionId } = await everyKindOfSale();
+    const { redemptionId } = await everyKindOfSale();
     await expect(
       db.ledgerTransaction.create({
         data: {
           kind: "POOL_REDEMPTION",
           idempotencyKey: "test:second",
-          licenseConsumptionId: consumptionId,
+          poolRedemptionId: redemptionId,
         },
       }),
     ).rejects.toMatchObject({ code: "P2002" });
   });
 });
+
+/** What the links were called when that migration ran. */
+const THEN: Partial<Record<Link, string>> = {
+  project_run_id: "project_instance_id",
+  pool_redemption_id: "license_consumption_id",
+};
+const LINKS_THEN = LINKS.map((link) => THEN[link] ?? link);
 
 describe("the migration that split the kinds", () => {
   it("gives rows posted before it their kind and link, with the append-only guard on", async () => {
@@ -450,7 +457,7 @@ describe("the migration that split the kinds", () => {
       .replace(/^\s*--.*$/gm, "")
       .split(/;\s*(?:\n|$)/)
       .filter((statement) => statement.trim());
-    const rows: Array<[kind: string, key: string, links: Partial<Record<Link, string>>]> = [
+    const rows: Array<[kind: string, key: string, links: Record<string, string>]> = [
       ["SALE", `sale:${id}`, { payment_id: id, order_item_id: id }],
       ["SALE", `license-payment:${id}`, { payment_id: id }],
       ["ADJUSTMENT", `license-payment-reversed:${id}`, { payment_id: id }],
@@ -476,7 +483,7 @@ describe("the migration that split the kinds", () => {
             `CREATE TABLE "ledger_transactions" (
                "id" uuid PRIMARY KEY DEFAULT gen_random_uuid(), "kind" "LedgerTransactionKind" NOT NULL,
                "idempotency_key" text NOT NULL UNIQUE, "posted_at" timestamptz NOT NULL DEFAULT now(),
-               ${LINKS.filter((l) => l !== "license_consumption_id")
+               ${LINKS_THEN.filter((l) => l !== "license_consumption_id")
                  .map((l) => `"${l}" uuid`)
                  .join(", ")},
                CONSTRAINT "ledger_transactions_mentor_fee_has_review" CHECK ("kind" <> 'MENTOR_FEE' OR "project_review_id" IS NOT NULL))`,

@@ -103,7 +103,7 @@ describe("an account without a record", () => {
 
   it("is held at the gate until it confirms, once", async () => {
     const user = await unconfirmed();
-    const { tenant, owner } = await createTenant({ type: "ENTERPRISE" });
+    const { tenant, owner } = await createTenant({ type: "COMPANY" });
     const invited = await createOrgInvitation({
       organizationId: tenant.id,
       email: user.email,

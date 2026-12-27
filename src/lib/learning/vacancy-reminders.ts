@@ -9,6 +9,7 @@ import {
   isBeforeKickoff,
   lockRun,
   MENTOR_VACANCY_REFUND_DAYS,
+  RUN_ENTITY_TYPES,
   runStateSelect,
   VACANT_RUN_WHERE,
   vacancyIsOverdue,
@@ -25,7 +26,7 @@ const REFUND_OPENED = "project.mentor_vacancy.refund_opened";
  * the longest wait; a learner who paid is told once, when the refund option opens.
  */
 export async function remindAboutVacancies(now = new Date()) {
-  const runs = await db.projectInstance.findMany({
+  const runs = await db.projectRun.findMany({
     where: VACANT_RUN_WHERE,
     orderBy: { id: "asc" },
     select: { id: true, ...runStateSelect },
@@ -44,7 +45,7 @@ export async function remindAboutVacancies(now = new Date()) {
       if (await db.$transaction((tx) => announceRefundOption(tx, id, now)))
         refundOptionsOpened += 1;
     } catch (err) {
-      failures.add("vacancy-notice-failed", err, { projectInstanceId: id });
+      failures.add("vacancy-notice-failed", err, { projectRunId: id });
     }
   }
   failures.flush();
@@ -68,16 +69,16 @@ async function remindStaff(waits: Array<{ since: Date }>, now: Date): Promise<nu
 /** Everything is read again under the run's lock: a mentor may have been assigned meanwhile. */
 async function announceRefundOption(
   tx: Prisma.TransactionClient,
-  projectInstanceId: string,
+  projectRunId: string,
   now: Date,
 ): Promise<boolean> {
-  await lockRun(tx, projectInstanceId);
-  const run = await tx.projectInstance.findUniqueOrThrow({
-    where: { id: projectInstanceId },
+  await lockRun(tx, projectRunId);
+  const run = await tx.projectRun.findUniqueOrThrow({
+    where: { id: projectRunId },
     select: {
       ...runStateSelect,
       userId: true,
-      organizationId: true,
+      sellerOrganizationId: true,
       orderItemId: true,
       orderItem: { select: { totalMinor: true } },
       project: { select: { title: true } },
@@ -85,13 +86,13 @@ async function announceRefundOption(
   });
   const since = vacantSince(run);
   if (!since || !vacancyIsOverdue(since, now)) return false;
-  // Nothing was paid: staff withdraw the run instead (`withdrawInstance`).
+  // Nothing was paid: staff withdraw the run instead (`withdrawRun`).
   if (!run.orderItem || run.orderItem.totalMinor <= 0n) return false;
   if (await hasOpenRefund(tx, run.orderItemId)) return false;
   const told = await tx.auditLog.count({
     where: {
-      entityType: "ProjectInstance",
-      entityId: projectInstanceId,
+      entityType: { in: RUN_ENTITY_TYPES },
+      entityId: projectRunId,
       action: REFUND_OPENED,
       createdAt: { gte: since },
     },
@@ -104,16 +105,16 @@ async function announceRefundOption(
       category: "PROJECT",
       title: "You can ask for a refund",
       body: `“${run.project.title}” has had no mentor for ${MENTOR_VACANCY_REFUND_DAYS} days. ${vacancyOptionText({ paid: true, beforeKickoff: isBeforeKickoff(run, now), since, now })}`,
-      actionUrl: `/learn/projects/${projectInstanceId}`,
+      actionUrl: `/learn/projects/${projectRunId}`,
     },
   });
   await tx.auditLog.create({
     data: {
       actorKind: "SYSTEM",
-      organizationId: run.organizationId,
+      organizationId: run.sellerOrganizationId,
       action: REFUND_OPENED,
-      entityType: "ProjectInstance",
-      entityId: projectInstanceId,
+      entityType: "ProjectRun",
+      entityId: projectRunId,
       changes: { create: [{ field: "vacantSince", after: since.toISOString() }] },
       // The job may run for a given moment; the notice belongs to it.
       createdAt: now,

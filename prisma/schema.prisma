@@ -45,7 +45,7 @@ enum PublishStatus {
 
 enum CatalogVisibility {
   MARKETPLACE
-  TENANT_ONLY
+  STUDIO_PAGE_ONLY
   PRIVATE
 }
 
@@ -147,7 +147,7 @@ model User {
   assignmentSubmissions AssignmentSubmission[]
   submissionsGraded     AssignmentSubmission[] @relation("AssignmentSubmissionGrader")
 
-  projectInstances      ProjectInstance[]
+  projectRuns           ProjectRun[]
   mentorProfile         MentorProfile?
   mentorsVetted         MentorProfile[]    @relation("MentorVettedBy")
   mentorAssignmentsMade MentorAssignment[] @relation("MentorAssignedBy")
@@ -169,9 +169,9 @@ model User {
   disputesDecided    PaymentDispute[]
 
   licenseSeats           LicenseSeat[]
-  licenseConsumptions    LicenseConsumption[]
+  poolRedemptions        PoolRedemption[]
   programEnrollments     ProgramEnrollment[]
-  reportExportsRequested ReportExport[]       @relation("ReportRequestedBy")
+  reportExportsRequested ReportExport[]      @relation("ReportRequestedBy")
 
   credentials       Credential[]
   portfolioProfile  PortfolioProfile?
@@ -257,12 +257,12 @@ model TwoFactor {
 }
 
 //////////////////////////////////////////////////////////////// ORGANIZATIONS ////////////////////////////////////////////////////////////////
-// One Organization per creator studio, enterprise or university. Membership is the only record of who
+// One Organization per studio, company or college. Membership is the only record of who
 // belongs to an organization and with what role; there is no vendor organization table.
 
 model Organization {
   id             String    @id @default(uuid(7)) @db.Uuid
-  type           OrgType   @default(CREATOR)
+  type           OrgType   @default(STUDIO)
   status         OrgStatus @default(APPLIED)
   /// Storefront path /c/[slug].
   slug           String    @unique
@@ -301,8 +301,8 @@ model Organization {
   enrollments          Enrollment[]
   liveSessions         LiveSession[]
   projects             Project[]
-  milestones           Milestone[]
-  projectInstances     ProjectInstance[]
+  projectSteps         ProjectStep[]
+  projectRuns          ProjectRun[]
   rubrics              Rubric[]
   coupons              Coupon[]
   couponScopeItems     CouponScopeItem[]
@@ -310,13 +310,13 @@ model Organization {
   subscriptions        Subscription[]
   programs             Program[]
   programItems         ProgramItem[]
-  programCohorts       ProgramCohort[]
+  programGroups        ProgramGroup[]
   programEnrollments   ProgramEnrollment[]
-  orgLicenses          OrgLicense[]
+  licenses             License[]
   proformas            Proforma[]
   licenseScopeItems    LicenseScopeItem[]
   licenseSeats         LicenseSeat[]
-  licenseConsumptions  LicenseConsumption[]
+  poolRedemptions      PoolRedemption[]
   reportExports        ReportExport[]
   certificateTemplates CertificateTemplate[]
   discussionThreads    DiscussionThread[]
@@ -332,9 +332,9 @@ model Organization {
 }
 
 enum OrgType {
-  CREATOR
-  ENTERPRISE
-  UNIVERSITY
+  STUDIO
+  COMPANY
+  COLLEGE
 }
 
 enum OrgStatus {
@@ -447,7 +447,7 @@ model Category {
   slug      String   @unique
   name      String
   icon      String?
-  sort      Int      @default(0)
+  position  Int      @default(0)
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
@@ -491,20 +491,20 @@ model Course {
   createdAt             DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt             DateTime             @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  sections            CourseSection[]
-  lessons             Lesson[]
-  cohorts             Cohort[]
-  enrollments         Enrollment[]
-  prices              Price[]
-  cartItems           CartItem[]
-  orderItems          OrderItem[]
-  programItems        ProgramItem[]
-  credentials         Credential[]
-  discussionThreads   DiscussionThread[]
-  liveSessions        LiveSession[]
-  licenseConsumptions LicenseConsumption[]
-  licenseScopeItems   LicenseScopeItem[]
-  couponScopeItems    CouponScopeItem[]
+  sections          CourseSection[]
+  lessons           Lesson[]
+  cohorts           Cohort[]
+  enrollments       Enrollment[]
+  prices            Price[]
+  cartItems         CartItem[]
+  orderItems        OrderItem[]
+  programItems      ProgramItem[]
+  credentials       Credential[]
+  discussionThreads DiscussionThread[]
+  liveSessions      LiveSession[]
+  poolRedemptions   PoolRedemption[]
+  licenseScopeItems LicenseScopeItem[]
+  couponScopeItems  CouponScopeItem[]
 
   @@unique([organizationId, slug])
   @@unique([organizationId, id])
@@ -644,35 +644,36 @@ model Cohort {
 /// access is a live row in EnrollmentGrant. One row per (user, course, cohort) with NULL cohort treated as a value
 /// (NULLS NOT DISTINCT) — SQL.
 model Enrollment {
-  id             String       @id @default(uuid(7)) @db.Uuid
-  organizationId String       @map("organization_id") @db.Uuid
-  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
-  userId         String       @map("user_id") @db.Uuid
-  user           User         @relation(fields: [userId], references: [id], onDelete: Restrict)
-  courseId       String       @map("course_id") @db.Uuid
-  course         Course       @relation(fields: [organizationId, courseId], references: [organizationId, id], onDelete: Restrict)
-  cohortId       String?      @map("cohort_id") @db.Uuid
-  cohort         Cohort?      @relation(fields: [courseId, cohortId], references: [courseId, id], onDelete: Restrict)
+  id                   String       @id @default(uuid(7)) @db.Uuid
+  /// The studio that sells the course, not the student's college.
+  sellerOrganizationId String       @map("seller_organization_id") @db.Uuid
+  sellerOrganization   Organization @relation(fields: [sellerOrganizationId], references: [id], onDelete: Restrict)
+  userId               String       @map("user_id") @db.Uuid
+  user                 User         @relation(fields: [userId], references: [id], onDelete: Restrict)
+  courseId             String       @map("course_id") @db.Uuid
+  course               Course       @relation(fields: [sellerOrganizationId, courseId], references: [organizationId, id], onDelete: Restrict)
+  cohortId             String?      @map("cohort_id") @db.Uuid
+  cohort               Cohort?      @relation(fields: [courseId, cohortId], references: [courseId, id], onDelete: Restrict)
   /// First access; drip release counts from it and a later grant does not reset it.
-  activatedAt    DateTime     @default(now()) @map("activated_at") @db.Timestamptz(3)
-  completedAt    DateTime?    @map("completed_at") @db.Timestamptz(3)
-  progressBps    Int          @default(0) @map("progress_bps")
-  lastActivityAt DateTime?    @map("last_activity_at") @db.Timestamptz(3)
-  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt      DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+  activatedAt          DateTime     @default(now()) @map("activated_at") @db.Timestamptz(3)
+  completedAt          DateTime?    @map("completed_at") @db.Timestamptz(3)
+  progressBps          Int          @default(0) @map("progress_bps")
+  lastActivityAt       DateTime?    @map("last_activity_at") @db.Timestamptz(3)
+  createdAt            DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt            DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   grants                EnrollmentGrant[]
   lessonProgress        LessonProgress[]
   quizAttempts          QuizAttempt[]
   assignmentSubmissions AssignmentSubmission[]
-  licenseConsumptions   LicenseConsumption[]
+  poolRedemptions       PoolRedemption[]
   credentials           Credential[]
 
   @@unique([userId, courseId, cohortId])
   @@unique([userId, courseId, id])
   @@index([courseId])
   @@index([cohortId])
-  @@index([organizationId, courseId])
+  @@index([sellerOrganizationId, courseId])
   @@map("enrollments")
 }
 
@@ -690,8 +691,8 @@ model EnrollmentGrant {
   subscriptionId      String?                   @map("subscription_id") @db.Uuid
   subscription        Subscription?             @relation(fields: [subscriptionId], references: [id], onDelete: Restrict)
   /// Set for ORG_LICENSE, and for a PROGRAM grant paid for by a licence seat.
-  orgLicenseId        String?                   @map("org_license_id") @db.Uuid
-  orgLicense          OrgLicense?               @relation(fields: [orgLicenseId], references: [id], onDelete: Restrict)
+  licenseId           String?                   @map("license_id") @db.Uuid
+  license             License?                  @relation(fields: [licenseId], references: [id], onDelete: Restrict)
   programEnrollmentId String?                   @map("program_enrollment_id") @db.Uuid
   programEnrollment   ProgramEnrollment?        @relation(fields: [programEnrollmentId], references: [id], onDelete: Restrict)
   /// The staff member behind an ADMIN_GRANT.
@@ -707,13 +708,13 @@ model EnrollmentGrant {
 
   @@unique([orderItemId], map: "enrollment_grants_open_order_item_key", where: raw("order_item_id IS NOT NULL AND revoked_at IS NULL"))
   @@unique([enrollmentId, subscriptionId], map: "enrollment_grants_open_subscription_key", where: raw("subscription_id IS NOT NULL AND revoked_at IS NULL"))
-  @@unique([enrollmentId, orgLicenseId], map: "enrollment_grants_open_license_key", where: raw("source = 'ORG_LICENSE' AND revoked_at IS NULL"))
+  @@unique([enrollmentId, licenseId], map: "enrollment_grants_open_license_key", where: raw("source = 'ORG_LICENSE' AND revoked_at IS NULL"))
   @@unique([enrollmentId, programEnrollmentId], map: "enrollment_grants_open_program_key", where: raw("program_enrollment_id IS NOT NULL AND revoked_at IS NULL"))
   @@unique([enrollmentId, source], map: "enrollment_grants_open_unreferenced_key", where: raw("(source = 'FREE' OR source = 'ADMIN_GRANT') AND revoked_at IS NULL"))
   @@index([enrollmentId, revokedAt])
   @@index([orderItemId])
   @@index([subscriptionId])
-  @@index([orgLicenseId])
+  @@index([licenseId])
   @@index([programEnrollmentId])
   @@index([grantedById])
   @@map("enrollment_grants")
@@ -771,10 +772,10 @@ model LiveSession {
   course                Course?            @relation(fields: [organizationId, courseId], references: [organizationId, id], onDelete: Restrict)
   cohortId              String?            @map("cohort_id") @db.Uuid
   cohort                Cohort?            @relation(fields: [courseId, cohortId], references: [courseId, id], onDelete: Restrict)
-  projectInstanceId     String?            @map("project_instance_id") @db.Uuid
-  projectInstance       ProjectInstance?   @relation(fields: [organizationId, projectInstanceId], references: [organizationId, id], onDelete: Restrict)
-  programCohortId       String?            @map("program_cohort_id") @db.Uuid
-  programCohort         ProgramCohort?     @relation(fields: [organizationId, programCohortId], references: [organizationId, id], onDelete: Restrict)
+  projectRunId          String?            @map("project_run_id") @db.Uuid
+  projectRun            ProjectRun?        @relation(fields: [organizationId, projectRunId], references: [sellerOrganizationId, id], onDelete: Restrict)
+  programGroupId        String?            @map("program_group_id") @db.Uuid
+  programGroup          ProgramGroup?      @relation(fields: [organizationId, programGroupId], references: [organizationId, id], onDelete: Restrict)
   title                 String
   description           String?            @db.Text
   scheduledStartAt      DateTime           @map("scheduled_start_at") @db.Timestamptz(3)
@@ -782,8 +783,8 @@ model LiveSession {
   provider              LiveProvider       @default(EXTERNAL_LINK)
   providerSessionRef    String?            @map("provider_session_ref")
   joinUrl               String?            @map("join_url")
-  hostUserId            String             @map("host_user_id") @db.Uuid
-  host                  User               @relation("LiveSessionHost", fields: [hostUserId], references: [id], onDelete: Restrict)
+  hostId                String             @map("host_id") @db.Uuid
+  host                  User               @relation("LiveSessionHost", fields: [hostId], references: [id], onDelete: Restrict)
   status                LiveSessionStatus  @default(SCHEDULED)
   startedAt             DateTime?          @map("started_at") @db.Timestamptz(3)
   endedAt               DateTime?          @map("ended_at") @db.Timestamptz(3)
@@ -797,13 +798,13 @@ model LiveSession {
   projectReviews ProjectReview[]
   consentRecords ConsentRecord[]
 
-  @@unique([projectInstanceId, id])
+  @@unique([projectRunId, id])
   @@index([cohortId, scheduledStartAt])
   @@index([organizationId, status, scheduledStartAt])
-  @@index([projectInstanceId])
+  @@index([projectRunId])
   @@index([courseId])
-  @@index([programCohortId])
-  @@index([hostUserId])
+  @@index([programGroupId])
+  @@index([hostId])
   @@map("live_sessions")
 }
 
@@ -1041,19 +1042,19 @@ enum SubmissionStatus {
   RESUBMIT_REQUESTED
 }
 
-/// A file on an assignment submission or a milestone submission — exactly one parent (SQL CHECK).
+/// A file on an assignment submission or a step submission — exactly one parent (SQL CHECK).
 model SubmissionFile {
   id                     String                @id @default(uuid(7)) @db.Uuid
   assignmentSubmissionId String?               @map("assignment_submission_id") @db.Uuid
   assignmentSubmission   AssignmentSubmission? @relation(fields: [assignmentSubmissionId], references: [id], onDelete: Cascade)
-  milestoneSubmissionId  String?               @map("milestone_submission_id") @db.Uuid
-  milestoneSubmission    MilestoneSubmission?  @relation(fields: [milestoneSubmissionId], references: [id], onDelete: Cascade)
+  stepSubmissionId       String?               @map("step_submission_id") @db.Uuid
+  stepSubmission         StepSubmission?       @relation(fields: [stepSubmissionId], references: [id], onDelete: Cascade)
   mediaAssetId           String                @map("media_asset_id") @db.Uuid
   mediaAsset             MediaAsset            @relation(fields: [mediaAssetId], references: [id], onDelete: Restrict)
   createdAt              DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
 
   @@index([assignmentSubmissionId])
-  @@index([milestoneSubmissionId])
+  @@index([stepSubmissionId])
   @@index([mediaAssetId])
   @@map("submission_files")
 }
@@ -1091,7 +1092,7 @@ model Project {
   includedReviews        Int                  @default(2) @map("included_reviews")
   /// includedReviews when staff last approved the project, so they see when an edit raises it.
   approvedReviews        Int?                 @map("approved_reviews")
-  /// The current set of steps: the milestones with this version. An edit writes a new set and raises it.
+  /// The current set of steps: those with this version. An edit writes a new set and raises it.
   stepsVersion           Int                  @default(1) @map("steps_version")
   partnerCompanyName     String?              @map("partner_company_name")
   prerequisites          String[]             @default([])
@@ -1104,15 +1105,15 @@ model Project {
   createdAt              DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt              DateTime             @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  milestones          Milestone[]
-  instances           ProjectInstance[]
-  prices              Price[]
-  cartItems           CartItem[]
-  orderItems          OrderItem[]
-  programItems        ProgramItem[]
-  discussionThreads   DiscussionThread[]
-  licenseConsumptions LicenseConsumption[]
-  couponScopeItems    CouponScopeItem[]
+  steps             ProjectStep[]
+  runs              ProjectRun[]
+  prices            Price[]
+  cartItems         CartItem[]
+  orderItems        OrderItem[]
+  programItems      ProgramItem[]
+  discussionThreads DiscussionThread[]
+  poolRedemptions   PoolRedemption[]
+  couponScopeItems  CouponScopeItem[]
 
   @@unique([organizationId, slug])
   @@unique([organizationId, id])
@@ -1124,7 +1125,7 @@ model Project {
 
 /// One step of a project. A step is never edited: an edit writes a whole new set under the next version, so runs
 /// already started keep theirs. isReviewCheckpoint: a mentor reviews it; otherwise the student ticks it off.
-model Milestone {
+model ProjectStep {
   id                 String       @id @default(uuid(7)) @db.Uuid
   organizationId     String       @map("organization_id") @db.Uuid
   organization       Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
@@ -1141,86 +1142,87 @@ model Milestone {
   createdAt          DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt          DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  submissions MilestoneSubmission[]
+  submissions StepSubmission[]
 
   @@unique([projectId, id])
   @@index([projectId, position])
-  @@map("milestones")
+  @@map("project_steps")
 }
 
 /// A learner's run of a project. mentorKickoffAt is the refund cutoff. source says which FK granted it — SQL CHECK.
 /// An unfinished run paid for by a licence is withdrawn when the seat or licence ends; a finished one stays.
-model ProjectInstance {
-  id                     String                @id @default(uuid(7)) @db.Uuid
-  organizationId         String                @map("organization_id") @db.Uuid
-  organization           Organization          @relation(fields: [organizationId], references: [id], onDelete: Restrict)
-  projectId              String                @map("project_id") @db.Uuid
-  project                Project               @relation(fields: [organizationId, projectId], references: [organizationId, id], onDelete: Restrict)
-  userId                 String                @map("user_id") @db.Uuid
-  user                   User                  @relation(fields: [userId], references: [id], onDelete: Restrict)
-  source                 ProjectInstanceSource
-  orderItemId            String?               @map("order_item_id") @db.Uuid
-  orderItem              OrderItem?            @relation(fields: [orderItemId], references: [id], onDelete: Restrict)
-  subscriptionCreditId   String?               @map("subscription_credit_id") @db.Uuid
-  subscriptionCredit     SubscriptionCredit?   @relation(fields: [subscriptionCreditId], references: [id], onDelete: Restrict)
+model ProjectRun {
+  id                     String              @id @default(uuid(7)) @db.Uuid
+  /// The studio that sells the project, not the student's college.
+  sellerOrganizationId   String              @map("seller_organization_id") @db.Uuid
+  sellerOrganization     Organization        @relation(fields: [sellerOrganizationId], references: [id], onDelete: Restrict)
+  projectId              String              @map("project_id") @db.Uuid
+  project                Project             @relation(fields: [sellerOrganizationId, projectId], references: [organizationId, id], onDelete: Restrict)
+  userId                 String              @map("user_id") @db.Uuid
+  user                   User                @relation(fields: [userId], references: [id], onDelete: Restrict)
+  source                 ProjectRunSource
+  orderItemId            String?             @map("order_item_id") @db.Uuid
+  orderItem              OrderItem?          @relation(fields: [orderItemId], references: [id], onDelete: Restrict)
+  subscriptionCreditId   String?             @map("subscription_credit_id") @db.Uuid
+  subscriptionCredit     SubscriptionCredit? @relation(fields: [subscriptionCreditId], references: [id], onDelete: Restrict)
   /// The licence paying for the run: always for ORG_LICENSE, and for PROGRAM when a licence seat paid.
-  orgLicenseId           String?               @map("org_license_id") @db.Uuid
-  orgLicense             OrgLicense?           @relation(fields: [orgLicenseId], references: [id], onDelete: Restrict)
-  programEnrollmentId    String?               @map("program_enrollment_id") @db.Uuid
-  programEnrollment      ProgramEnrollment?    @relation(fields: [programEnrollmentId], references: [id], onDelete: Restrict)
-  status                 ProjectInstanceStatus @default(PENDING_KICKOFF)
-  requestedMentorLevel   MentorLevel?          @map("requested_mentor_level")
+  licenseId              String?             @map("license_id") @db.Uuid
+  license                License?            @relation(fields: [licenseId], references: [id], onDelete: Restrict)
+  programEnrollmentId    String?             @map("program_enrollment_id") @db.Uuid
+  programEnrollment      ProgramEnrollment?  @relation(fields: [programEnrollmentId], references: [id], onDelete: Restrict)
+  status                 ProjectRunStatus    @default(PENDING_KICKOFF)
+  requestedMentorLevel   MentorLevel?        @map("requested_mentor_level")
   /// The project as it was when the run was bought or granted. Later edits do not reach it — trigger.
-  stepsVersion           Int                   @map("steps_version")
-  rubricId               String                @map("rubric_id") @db.Uuid
-  rubric                 Rubric                @relation(fields: [rubricId], references: [id], onDelete: Restrict)
-  includedReviews        Int                   @map("included_reviews")
-  brief                  String                @db.Text
+  stepsVersion           Int                 @map("steps_version")
+  rubricId               String              @map("rubric_id") @db.Uuid
+  rubric                 Rubric              @relation(fields: [rubricId], references: [id], onDelete: Restrict)
+  includedReviews        Int                 @map("included_reviews")
+  brief                  String              @db.Text
   /// Reviews that staff allowed on top of includedReviews.
-  extraReviews           Int                   @default(0) @map("extra_reviews")
-  mentorKickoffAt        DateTime?             @map("mentor_kickoff_at") @db.Timestamptz(3)
+  extraReviews           Int                 @default(0) @map("extra_reviews")
+  mentorKickoffAt        DateTime?           @map("mentor_kickoff_at") @db.Timestamptz(3)
   /// What was reported about the kickoff at mentorKickoffAt. Null again when a missed one gets a new time.
-  kickoffOutcome         KickoffOutcome?       @map("kickoff_outcome")
+  kickoffOutcome         KickoffOutcome?     @map("kickoff_outcome")
   /// The kickoff the mentor missed, once a new one was set for it. The full refund is open until one is HELD.
-  mentorMissedKickoffAt  DateTime?             @map("mentor_missed_kickoff_at") @db.Timestamptz(3)
+  mentorMissedKickoffAt  DateTime?           @map("mentor_missed_kickoff_at") @db.Timestamptz(3)
   /// The kickoff the student missed, once they were given their one free new call. The project started then.
-  studentMissedKickoffAt DateTime?             @map("student_missed_kickoff_at") @db.Timestamptz(3)
-  startedAt              DateTime?             @map("started_at") @db.Timestamptz(3)
-  dueAt                  DateTime?             @map("due_at") @db.Timestamptz(3)
+  studentMissedKickoffAt DateTime?           @map("student_missed_kickoff_at") @db.Timestamptz(3)
+  startedAt              DateTime?           @map("started_at") @db.Timestamptz(3)
+  dueAt                  DateTime?           @map("due_at") @db.Timestamptz(3)
   /// When the student took their one extension.
-  dueDateExtendedAt      DateTime?             @map("due_date_extended_at") @db.Timestamptz(3)
+  dueDateExtendedAt      DateTime?           @map("due_date_extended_at") @db.Timestamptz(3)
   /// When the final marking is due. Null while the student has work left, a review is open or there is no mentor.
-  finalMarkingDueAt      DateTime?             @map("final_marking_due_at") @db.Timestamptz(3)
-  completedAt            DateTime?             @map("completed_at") @db.Timestamptz(3)
-  finalScoreBps          Int?                  @map("final_score_bps")
-  repoUrl                String?               @map("repo_url")
-  createdAt              DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt              DateTime              @updatedAt @map("updated_at") @db.Timestamptz(3)
+  finalMarkingDueAt      DateTime?           @map("final_marking_due_at") @db.Timestamptz(3)
+  completedAt            DateTime?           @map("completed_at") @db.Timestamptz(3)
+  finalScoreBps          Int?                @map("final_score_bps")
+  repoUrl                String?             @map("repo_url")
+  createdAt              DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt              DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  mentorAssignments    MentorAssignment[]
-  milestoneSubmissions MilestoneSubmission[]
-  projectReviews       ProjectReview[]
-  liveSessions         LiveSession[]
-  credentials          Credential[]
-  discussionThreads    DiscussionThread[]
-  ledgerTransactions   LedgerTransaction[]
-  licenseConsumptions  LicenseConsumption[]
+  mentorAssignments  MentorAssignment[]
+  stepSubmissions    StepSubmission[]
+  projectReviews     ProjectReview[]
+  liveSessions       LiveSession[]
+  credentials        Credential[]
+  discussionThreads  DiscussionThread[]
+  ledgerTransactions LedgerTransaction[]
+  poolRedemptions    PoolRedemption[]
 
-  @@unique([orderItemId], map: "project_instances_one_per_order_item_key", where: raw("order_item_id IS NOT NULL"))
-  @@unique([programEnrollmentId, projectId], map: "project_instances_one_per_program_project_key", where: raw("program_enrollment_id IS NOT NULL AND status <> 'WITHDRAWN'"))
-  @@unique([organizationId, id])
+  @@unique([orderItemId], map: "project_runs_one_per_order_item_key", where: raw("order_item_id IS NOT NULL"))
+  @@unique([programEnrollmentId, projectId], map: "project_runs_one_per_program_project_key", where: raw("program_enrollment_id IS NOT NULL AND status <> 'WITHDRAWN'"))
+  @@unique([sellerOrganizationId, id])
   @@unique([projectId, id])
   @@unique([userId, id])
   @@index([projectId, status])
   @@index([userId, status])
   @@index([status, dueAt])
-  @@index([orgLicenseId])
+  @@index([licenseId])
   @@index([subscriptionCreditId])
   @@index([programEnrollmentId])
-  @@map("project_instances")
+  @@map("project_runs")
 }
 
-enum ProjectInstanceStatus {
+enum ProjectRunStatus {
   PENDING_KICKOFF
   IN_PROGRESS
   IN_REVIEW
@@ -1238,7 +1240,7 @@ enum KickoffOutcome {
   MENTOR_ABSENT
 }
 
-enum ProjectInstanceSource {
+enum ProjectRunSource {
   PURCHASE
   SUBSCRIPTION_CREDIT
   ORG_LICENSE
@@ -1247,11 +1249,11 @@ enum ProjectInstanceSource {
 }
 
 /// Mentor assignment history; reassignments keep the old row with unassignedAt set.
-/// At most one active PRIMARY per instance.
+/// At most one active PRIMARY per run.
 model MentorAssignment {
   id                 String               @id @default(uuid(7)) @db.Uuid
-  projectInstanceId  String               @map("project_instance_id") @db.Uuid
-  projectInstance    ProjectInstance      @relation(fields: [projectInstanceId], references: [id], onDelete: Restrict)
+  projectRunId       String               @map("project_run_id") @db.Uuid
+  projectRun         ProjectRun           @relation(fields: [projectRunId], references: [id], onDelete: Restrict)
   mentorProfileId    String               @map("mentor_profile_id") @db.Uuid
   mentorProfile      MentorProfile        @relation(fields: [mentorProfileId], references: [id], onDelete: Restrict)
   role               MentorAssignmentRole @default(PRIMARY)
@@ -1272,9 +1274,9 @@ model MentorAssignment {
 
   reviews ProjectReview[]
 
-  @@unique([projectInstanceId, id])
-  @@unique([projectInstanceId], map: "mentor_assignments_one_active_primary_key", where: raw("role = 'PRIMARY' AND unassigned_at IS NULL"))
-  @@index([projectInstanceId])
+  @@unique([projectRunId, id])
+  @@unique([projectRunId], map: "mentor_assignments_one_active_primary_key", where: raw("role = 'PRIMARY' AND unassigned_at IS NULL"))
+  @@index([projectRunId])
   @@index([mentorProfileId, unassignedAt])
   @@map("mentor_assignments")
 }
@@ -1285,34 +1287,34 @@ enum MentorAssignmentRole {
   SHADOW
 }
 
-model MilestoneSubmission {
-  id                String                    @id @default(uuid(7)) @db.Uuid
-  projectInstanceId String                    @map("project_instance_id") @db.Uuid
-  projectInstance   ProjectInstance           @relation(fields: [projectId, projectInstanceId], references: [projectId, id], onDelete: Restrict)
-  /// The project of both the run and the milestone, so the two cannot disagree.
-  projectId         String                    @map("project_id") @db.Uuid
-  milestoneId       String                    @map("milestone_id") @db.Uuid
-  milestone         Milestone                 @relation(fields: [projectId, milestoneId], references: [projectId, id], onDelete: Restrict)
-  attemptNo         Int                       @default(1) @map("attempt_no")
-  notes             String?                   @db.Text
-  repoUrl           String?                   @map("repo_url")
-  artifactUrl       String?                   @map("artifact_url")
-  status            MilestoneSubmissionStatus @default(SUBMITTED)
-  submittedAt       DateTime                  @default(now()) @map("submitted_at") @db.Timestamptz(3)
-  createdAt         DateTime                  @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt         DateTime                  @updatedAt @map("updated_at") @db.Timestamptz(3)
+model StepSubmission {
+  id            String               @id @default(uuid(7)) @db.Uuid
+  projectRunId  String               @map("project_run_id") @db.Uuid
+  projectRun    ProjectRun           @relation(fields: [projectId, projectRunId], references: [projectId, id], onDelete: Restrict)
+  /// The project of both the run and the step, so the two cannot disagree.
+  projectId     String               @map("project_id") @db.Uuid
+  projectStepId String               @map("project_step_id") @db.Uuid
+  projectStep   ProjectStep          @relation(fields: [projectId, projectStepId], references: [projectId, id], onDelete: Restrict)
+  attemptNo     Int                  @default(1) @map("attempt_no")
+  notes         String?              @db.Text
+  repoUrl       String?              @map("repo_url")
+  artifactUrl   String?              @map("artifact_url")
+  status        StepSubmissionStatus @default(SUBMITTED)
+  submittedAt   DateTime             @default(now()) @map("submitted_at") @db.Timestamptz(3)
+  createdAt     DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime             @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   files   SubmissionFile[]
   reviews ProjectReview[]
 
-  @@unique([projectInstanceId, milestoneId, attemptNo])
-  @@unique([projectInstanceId, id])
+  @@unique([projectRunId, projectStepId, attemptNo])
+  @@unique([projectRunId, id])
   @@index([status])
-  @@index([milestoneId])
-  @@map("milestone_submissions")
+  @@index([projectStepId])
+  @@map("step_submissions")
 }
 
-enum MilestoneSubmissionStatus {
+enum StepSubmissionStatus {
   SUBMITTED
   IN_REVIEW
   APPROVED
@@ -1333,7 +1335,7 @@ model Rubric {
 
   criteria    RubricCriterion[]
   projects    Project[]
-  runs        ProjectInstance[]
+  runs        ProjectRun[]
   orderItems  OrderItem[]
   assignments Assignment[]
 
@@ -1371,7 +1373,7 @@ model RubricLevel {
   @@map("rubric_levels")
 }
 
-/// A review pass over an instance or one milestone submission. reviewerId null means an AI first pass.
+/// A review pass over a run or one step submission. reviewerId null means an AI first pass.
 /// The defense outcome is a review with kind DEFENSE, linked to the LiveSession it was held in.
 /// A completed review is final: it is never edited or deleted (trigger), its decision matches its kind (CHECK), and a
 /// human one names the mentor assignment it was done under, which carries the fee it earned.
@@ -1379,50 +1381,50 @@ model RubricLevel {
 /// (each review superseded at most once), so the current verdict is the one nothing supersedes. A second mark is an
 /// independent opinion on a review and is never the verdict itself.
 model ProjectReview {
-  id                    String               @id @default(uuid(7)) @db.Uuid
-  projectInstanceId     String               @map("project_instance_id") @db.Uuid
-  projectInstance       ProjectInstance      @relation(fields: [projectInstanceId], references: [id], onDelete: Restrict)
-  milestoneSubmissionId String?              @map("milestone_submission_id") @db.Uuid
-  milestoneSubmission   MilestoneSubmission? @relation(fields: [projectInstanceId, milestoneSubmissionId], references: [projectInstanceId, id], onDelete: Restrict)
-  kind                  ProjectReviewKind
-  reviewerId            String?              @map("reviewer_id") @db.Uuid
-  reviewer              User?                @relation("ProjectReviewer", fields: [reviewerId], references: [id], onDelete: Restrict)
-  mentorAssignmentId    String?              @map("mentor_assignment_id") @db.Uuid
-  mentorAssignment      MentorAssignment?    @relation(fields: [projectInstanceId, mentorAssignmentId], references: [projectInstanceId, id], onDelete: Restrict)
+  id                 String              @id @default(uuid(7)) @db.Uuid
+  projectRunId       String              @map("project_run_id") @db.Uuid
+  projectRun         ProjectRun          @relation(fields: [projectRunId], references: [id], onDelete: Restrict)
+  stepSubmissionId   String?             @map("step_submission_id") @db.Uuid
+  stepSubmission     StepSubmission?     @relation(fields: [projectRunId, stepSubmissionId], references: [projectRunId, id], onDelete: Restrict)
+  kind               ProjectReviewKind
+  reviewerId         String?             @map("reviewer_id") @db.Uuid
+  reviewer           User?               @relation("ProjectReviewer", fields: [reviewerId], references: [id], onDelete: Restrict)
+  mentorAssignmentId String?             @map("mentor_assignment_id") @db.Uuid
+  mentorAssignment   MentorAssignment?   @relation(fields: [projectRunId, mentorAssignmentId], references: [projectRunId, id], onDelete: Restrict)
   /// The DEFENSE session this review decided.
-  liveSessionId         String?              @map("live_session_id") @db.Uuid
-  liveSession           LiveSession?         @relation(fields: [projectInstanceId, liveSessionId], references: [projectInstanceId, id], onDelete: Restrict)
-  supersedesReviewId    String?              @map("supersedes_review_id") @db.Uuid
-  supersedesReview      ProjectReview?       @relation("ReviewAppeal", fields: [projectInstanceId, kind, supersedesReviewId], references: [projectInstanceId, kind, id], onDelete: Restrict)
-  supersededBy          ProjectReview?       @relation("ReviewAppeal")
-  secondMarkOfId        String?              @map("second_mark_of_id") @db.Uuid
-  secondMarkOf          ProjectReview?       @relation("ReviewSecondMark", fields: [projectInstanceId, kind, secondMarkOfId], references: [projectInstanceId, kind, id], onDelete: Restrict)
-  secondMark            ProjectReview?       @relation("ReviewSecondMark")
-  status                ProjectReviewStatus  @default(PENDING)
-  decision              ReviewDecision?
-  overallScoreBps       Int?                 @map("overall_score_bps")
-  summary               String?              @db.Text
+  liveSessionId      String?             @map("live_session_id") @db.Uuid
+  liveSession        LiveSession?        @relation(fields: [projectRunId, liveSessionId], references: [projectRunId, id], onDelete: Restrict)
+  supersedesReviewId String?             @map("supersedes_review_id") @db.Uuid
+  supersedesReview   ProjectReview?      @relation("ReviewAppeal", fields: [projectRunId, kind, supersedesReviewId], references: [projectRunId, kind, id], onDelete: Restrict)
+  supersededBy       ProjectReview?      @relation("ReviewAppeal")
+  secondMarkOfId     String?             @map("second_mark_of_id") @db.Uuid
+  secondMarkOf       ProjectReview?      @relation("ReviewSecondMark", fields: [projectRunId, kind, secondMarkOfId], references: [projectRunId, kind, id], onDelete: Restrict)
+  secondMark         ProjectReview?      @relation("ReviewSecondMark")
+  status             ProjectReviewStatus @default(PENDING)
+  decision           ReviewDecision?
+  overallScoreBps    Int?                @map("overall_score_bps")
+  summary            String?             @db.Text
   /// Mentor time spent, as the mentor reports it.
-  minutesSpent          Int?                 @map("minutes_spent")
+  minutesSpent       Int?                @map("minutes_spent")
   /// When the review is due (`reviewDueAt`). Null while there is no mentor.
-  turnaroundTargetAt    DateTime?            @map("turnaround_target_at") @db.Timestamptz(3)
-  startedAt             DateTime?            @map("started_at") @db.Timestamptz(3)
-  completedAt           DateTime?            @map("completed_at") @db.Timestamptz(3)
-  createdAt             DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt             DateTime             @updatedAt @map("updated_at") @db.Timestamptz(3)
+  dueAt              DateTime?           @map("due_at") @db.Timestamptz(3)
+  startedAt          DateTime?           @map("started_at") @db.Timestamptz(3)
+  completedAt        DateTime?           @map("completed_at") @db.Timestamptz(3)
+  createdAt          DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   rubricScores       RubricScore[]
   ledgerTransactions LedgerTransaction[]
   appeal             VerdictAppeal?
 
-  @@unique([projectInstanceId, kind], map: "project_reviews_one_original_verdict_key", where: raw("(kind = 'MENTOR_FINAL' OR kind = 'DEFENSE') AND status = 'COMPLETED' AND supersedes_review_id IS NULL AND second_mark_of_id IS NULL"))
-  @@unique([projectInstanceId, kind, id])
-  @@unique([projectInstanceId, kind, supersedesReviewId], map: "project_reviews_superseded_once_key")
-  @@unique([projectInstanceId, kind, secondMarkOfId], map: "project_reviews_second_marked_once_key")
-  @@index([projectInstanceId, kind])
-  @@index([status, turnaroundTargetAt])
+  @@unique([projectRunId, kind], map: "project_reviews_one_original_verdict_key", where: raw("(kind = 'MENTOR_FINAL' OR kind = 'DEFENSE') AND status = 'COMPLETED' AND supersedes_review_id IS NULL AND second_mark_of_id IS NULL"))
+  @@unique([projectRunId, kind, id])
+  @@unique([projectRunId, kind, supersedesReviewId], map: "project_reviews_superseded_once_key")
+  @@unique([projectRunId, kind, secondMarkOfId], map: "project_reviews_second_marked_once_key")
+  @@index([projectRunId, kind])
+  @@index([status, dueAt])
   @@index([reviewerId])
-  @@index([milestoneSubmissionId])
+  @@index([stepSubmissionId])
   @@index([mentorAssignmentId])
   @@index([liveSessionId])
   @@map("project_reviews")
@@ -1493,21 +1495,21 @@ model RubricScore {
 
 /// Vetted mentor in the pooled marketplace.
 model MentorProfile {
-  id                 String       @id @default(uuid(7)) @db.Uuid
-  userId             String       @unique @map("user_id") @db.Uuid
-  user               User         @relation(fields: [userId], references: [id], onDelete: Restrict)
-  headline           String
-  bio                String?      @db.Text
-  expertiseTags      String[]     @default([]) @map("expertise_tags")
-  level              MentorLevel  @default(ASSOCIATE)
-  status             MentorStatus @default(APPLIED)
-  appliedAt          DateTime     @default(now()) @map("applied_at") @db.Timestamptz(3)
-  vettedById         String?      @map("vetted_by_id") @db.Uuid
-  vettedBy           User?        @relation("MentorVettedBy", fields: [vettedById], references: [id], onDelete: Restrict)
-  vettedAt           DateTime?    @map("vetted_at") @db.Timestamptz(3)
-  maxActiveInstances Int          @default(5) @map("max_active_instances")
-  createdAt          DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt          DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+  id            String       @id @default(uuid(7)) @db.Uuid
+  userId        String       @unique @map("user_id") @db.Uuid
+  user          User         @relation(fields: [userId], references: [id], onDelete: Restrict)
+  headline      String
+  bio           String?      @db.Text
+  expertiseTags String[]     @default([]) @map("expertise_tags")
+  level         MentorLevel  @default(ASSOCIATE)
+  status        MentorStatus @default(APPLIED)
+  appliedAt     DateTime     @default(now()) @map("applied_at") @db.Timestamptz(3)
+  vettedById    String?      @map("vetted_by_id") @db.Uuid
+  vettedBy      User?        @relation("MentorVettedBy", fields: [vettedById], references: [id], onDelete: Restrict)
+  vettedAt      DateTime?    @map("vetted_at") @db.Timestamptz(3)
+  maxActiveRuns Int          @default(5) @map("max_active_runs")
+  createdAt     DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   assignments    MentorAssignment[]
   ledgerAccounts LedgerAccount[]
@@ -1779,50 +1781,51 @@ enum OrderStatus {
 }
 
 /// One purchased line with its money snapshot. The target FK matches itemType — SQL CHECK.
-/// Fulfilment rows point back here (Enrollment, ProjectInstance, Subscription).
+/// Fulfilment rows point back here (Enrollment, ProjectRun, Subscription).
 model OrderItem {
-  id                    String            @id @default(uuid(7)) @db.Uuid
-  orderId               String            @map("order_id") @db.Uuid
-  order                 Order             @relation(fields: [orderId], references: [id], onDelete: Restrict)
-  itemType              CommerceItemType  @map("item_type")
-  courseId              String?           @map("course_id") @db.Uuid
-  course                Course?           @relation(fields: [courseId], references: [id], onDelete: Restrict)
-  cohortId              String?           @map("cohort_id") @db.Uuid
-  cohort                Cohort?           @relation(fields: [cohortId], references: [id], onDelete: Restrict)
-  projectId             String?           @map("project_id") @db.Uuid
-  project               Project?          @relation(fields: [projectId], references: [id], onDelete: Restrict)
-  planId                String?           @map("plan_id") @db.Uuid
-  plan                  SubscriptionPlan? @relation(fields: [planId], references: [id], onDelete: Restrict)
+  id                   String            @id @default(uuid(7)) @db.Uuid
+  orderId              String            @map("order_id") @db.Uuid
+  order                Order             @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  itemType             CommerceItemType  @map("item_type")
+  courseId             String?           @map("course_id") @db.Uuid
+  course               Course?           @relation(fields: [courseId], references: [id], onDelete: Restrict)
+  cohortId             String?           @map("cohort_id") @db.Uuid
+  cohort               Cohort?           @relation(fields: [cohortId], references: [id], onDelete: Restrict)
+  projectId            String?           @map("project_id") @db.Uuid
+  project              Project?          @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  planId               String?           @map("plan_id") @db.Uuid
+  plan                 SubscriptionPlan? @relation(fields: [planId], references: [id], onDelete: Restrict)
   /// Null for platform SKUs (plans).
-  sellerOrganizationId  String?           @map("seller_organization_id") @db.Uuid
-  sellerOrganization    Organization?     @relation(fields: [sellerOrganizationId], references: [id], onDelete: Restrict)
-  titleSnapshot         String            @map("title_snapshot")
-  priceId               String?           @map("price_id") @db.Uuid
-  price                 Price?            @relation(fields: [priceId], references: [id], onDelete: Restrict)
-  mentorLevel           MentorLevel?      @map("mentor_level")
+  sellerOrganizationId String?           @map("seller_organization_id") @db.Uuid
+  sellerOrganization   Organization?     @relation(fields: [sellerOrganizationId], references: [id], onDelete: Restrict)
+  /// As it was when sold; the course or project may be renamed since.
+  title                String
+  priceId              String?           @map("price_id") @db.Uuid
+  price                Price?            @relation(fields: [priceId], references: [id], onDelete: Restrict)
+  mentorLevel          MentorLevel?      @map("mentor_level")
   /// What a project line was sold with, copied to the run it starts. All four or none — SQL CHECK.
-  includedReviews       Int?              @map("included_reviews")
-  stepsVersion          Int?              @map("steps_version")
-  brief                 String?           @db.Text
-  rubricId              String?           @map("rubric_id") @db.Uuid
-  rubric                Rubric?           @relation(fields: [rubricId], references: [id], onDelete: Restrict)
-  unitAmountMinor       BigInt            @map("unit_amount_minor")
-  quantity              Int               @default(1)
-  discountMinor         BigInt            @default(0) @map("discount_minor")
-  taxMinor              BigInt            @default(0) @map("tax_minor")
-  taxRateBps            Int               @default(0) @map("tax_rate_bps")
-  totalMinor            BigInt            @map("total_minor")
-  commissionBpsSnapshot Int?              @map("commission_bps_snapshot")
-  platformFeeMinor      BigInt?           @map("platform_fee_minor")
-  sellerEarningsMinor   BigInt?           @map("seller_earnings_minor")
-  refundWindowDays      Int               @default(14) @map("refund_window_days")
-  refundableUntil       DateTime?         @map("refundable_until") @db.Timestamptz(3)
-  fulfillmentStatus     FulfillmentStatus @default(PENDING) @map("fulfillment_status")
-  createdAt             DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt             DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
+  includedReviews      Int?              @map("included_reviews")
+  stepsVersion         Int?              @map("steps_version")
+  brief                String?           @db.Text
+  rubricId             String?           @map("rubric_id") @db.Uuid
+  rubric               Rubric?           @relation(fields: [rubricId], references: [id], onDelete: Restrict)
+  unitAmountMinor      BigInt            @map("unit_amount_minor")
+  quantity             Int               @default(1)
+  discountMinor        BigInt            @default(0) @map("discount_minor")
+  taxMinor             BigInt            @default(0) @map("tax_minor")
+  taxRateBps           Int               @default(0) @map("tax_rate_bps")
+  totalMinor           BigInt            @map("total_minor")
+  commissionBps        Int?              @map("commission_bps")
+  platformFeeMinor     BigInt?           @map("platform_fee_minor")
+  sellerEarningsMinor  BigInt?           @map("seller_earnings_minor")
+  refundWindowDays     Int               @default(14) @map("refund_window_days")
+  refundableUntil      DateTime?         @map("refundable_until") @db.Timestamptz(3)
+  fulfillmentStatus    FulfillmentStatus @default(PENDING) @map("fulfillment_status")
+  createdAt            DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt            DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   enrollmentGrants   EnrollmentGrant[]
-  projectInstances   ProjectInstance[]
+  projectRuns        ProjectRun[]
   refunds            Refund[]
   ledgerTransactions LedgerTransaction[]
   invoiceLines       InvoiceLine[]
@@ -1851,8 +1854,8 @@ model Payment {
   order              Order?              @relation(fields: [orderId], references: [id], onDelete: Restrict)
   subscriptionId     String?             @map("subscription_id") @db.Uuid
   subscription       Subscription?       @relation(fields: [subscriptionId], references: [id], onDelete: Restrict)
-  orgLicenseId       String?             @map("org_license_id") @db.Uuid
-  orgLicense         OrgLicense?         @relation(fields: [orgLicenseId], references: [id], onDelete: Restrict)
+  licenseId          String?             @map("license_id") @db.Uuid
+  license            License?            @relation(fields: [licenseId], references: [id], onDelete: Restrict)
   provider           PaymentProviderKind
   /// The provider account the money moved in — required for a gateway payment (SQL CHECK).
   mode               ProviderMode?
@@ -1889,7 +1892,7 @@ model Payment {
   @@unique([provider, providerOrderRef])
   @@index([orderId])
   @@index([subscriptionId])
-  @@index([orgLicenseId])
+  @@index([licenseId])
   @@index([status, createdAt])
   @@index([reversedById])
   @@map("payments")
@@ -2080,7 +2083,7 @@ model SubscriptionPlan {
   name        String
   tagline     String?
   description String?      @db.Text
-  sort        Int          @default(0)
+  position    Int          @default(0)
   active      Boolean      @default(true)
 
   // Learner entitlements
@@ -2189,7 +2192,7 @@ model SubscriptionCredit {
   createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt      DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  projectInstances ProjectInstance[]
+  projectRuns ProjectRun[]
 
   @@unique([subscriptionId, creditType, periodStart])
   @@map("subscription_credits")
@@ -2213,8 +2216,8 @@ model Invoice {
   order                  Order?          @relation(fields: [orderId], references: [id], onDelete: Restrict)
   subscriptionId         String?         @map("subscription_id") @db.Uuid
   subscription           Subscription?   @relation(fields: [subscriptionId], references: [id], onDelete: Restrict)
-  orgLicenseId           String?         @map("org_license_id") @db.Uuid
-  orgLicense             OrgLicense?     @relation(fields: [orgLicenseId], references: [id], onDelete: Restrict)
+  licenseId              String?         @map("license_id") @db.Uuid
+  license                License?        @relation(fields: [licenseId], references: [id], onDelete: Restrict)
   paymentId              String?         @map("payment_id") @db.Uuid
   payment                Payment?        @relation(fields: [paymentId], references: [id], onDelete: Restrict)
   refundId               String?         @map("refund_id") @db.Uuid
@@ -2267,7 +2270,7 @@ model Invoice {
   @@index([paymentId])
   @@index([orderId])
   @@index([subscriptionId])
-  @@index([orgLicenseId])
+  @@index([licenseId])
   @@index([correctsInvoiceId])
   @@map("invoices")
 }
@@ -2316,8 +2319,8 @@ model Proforma {
   id                String       @id @default(uuid(7)) @db.Uuid
   organizationId    String       @map("organization_id") @db.Uuid
   organization      Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
-  orgLicenseId      String       @map("org_license_id") @db.Uuid
-  orgLicense        OrgLicense   @relation(fields: [organizationId, orgLicenseId], references: [organizationId, id], onDelete: Restrict)
+  licenseId         String       @map("license_id") @db.Uuid
+  license           License      @relation(fields: [organizationId, licenseId], references: [organizationId, id], onDelete: Restrict)
   /// The version this one replaces.
   replacesId        String?      @unique @map("replaces_id") @db.Uuid
   replaces          Proforma?    @relation("ProformaVersions", fields: [replacesId], references: [id], onDelete: Restrict)
@@ -2354,8 +2357,8 @@ model Proforma {
   remindedAt        DateTime?    @map("reminded_at") @db.Timestamptz(3)
   createdAt         DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
 
-  @@unique([orgLicenseId], map: "proformas_one_open_per_license_key", where: raw("cancelled_at IS NULL"))
-  @@index([organizationId, orgLicenseId])
+  @@unique([licenseId], map: "proformas_one_open_per_license_key", where: raw("cancelled_at IS NULL"))
+  @@index([organizationId, licenseId])
   @@map("proformas")
 }
 
@@ -2416,36 +2419,36 @@ enum LedgerAccountKind {
 /// What a transaction is about is a link, never only its key or memo. Which links each kind must have, and which it
 /// must not, is one SQL CHECK (`ledger_transactions_links_match_kind`); a new kind has to be added to it.
 model LedgerTransaction {
-  id                   String                @id @default(uuid(7)) @db.Uuid
-  kind                 LedgerTransactionKind
+  id               String                @id @default(uuid(7)) @db.Uuid
+  kind             LedgerTransactionKind
   /// The natural key of the business event, for example "sale:<orderItemId>"; a retry is a no-op.
-  idempotencyKey       String                @unique @map("idempotency_key")
-  currency             String                @default("INR")
-  memo                 String?
-  paymentId            String?               @map("payment_id") @db.Uuid
-  payment              Payment?              @relation(fields: [paymentId], references: [id], onDelete: Restrict)
-  orderItemId          String?               @map("order_item_id") @db.Uuid
-  orderItem            OrderItem?            @relation(fields: [orderItemId], references: [id], onDelete: Restrict)
-  refundId             String?               @map("refund_id") @db.Uuid
-  refund               Refund?               @relation(fields: [refundId], references: [id], onDelete: Restrict)
+  idempotencyKey   String                @unique @map("idempotency_key")
+  currency         String                @default("INR")
+  memo             String?
+  paymentId        String?               @map("payment_id") @db.Uuid
+  payment          Payment?              @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  orderItemId      String?               @map("order_item_id") @db.Uuid
+  orderItem        OrderItem?            @relation(fields: [orderItemId], references: [id], onDelete: Restrict)
+  refundId         String?               @map("refund_id") @db.Uuid
+  refund           Refund?               @relation(fields: [refundId], references: [id], onDelete: Restrict)
   /// The lost dispute a CHARGEBACK answers.
-  disputeId            String?               @map("dispute_id") @db.Uuid
-  dispute              PaymentDispute?       @relation(fields: [disputeId], references: [id], onDelete: Restrict)
-  payoutId             String?               @map("payout_id") @db.Uuid
-  payout               Payout?               @relation(fields: [payoutId], references: [id], onDelete: Restrict)
-  projectInstanceId    String?               @map("project_instance_id") @db.Uuid
-  projectInstance      ProjectInstance?      @relation(fields: [projectInstanceId], references: [id], onDelete: Restrict)
+  disputeId        String?               @map("dispute_id") @db.Uuid
+  dispute          PaymentDispute?       @relation(fields: [disputeId], references: [id], onDelete: Restrict)
+  payoutId         String?               @map("payout_id") @db.Uuid
+  payout           Payout?               @relation(fields: [payoutId], references: [id], onDelete: Restrict)
+  projectRunId     String?               @map("project_run_id") @db.Uuid
+  projectRun       ProjectRun?           @relation(fields: [projectRunId], references: [id], onDelete: Restrict)
   /// The completed review a MENTOR_FEE pays for.
-  projectReviewId      String?               @map("project_review_id") @db.Uuid
-  projectReview        ProjectReview?        @relation(fields: [projectReviewId], references: [id], onDelete: Restrict)
-  subscriptionId       String?               @map("subscription_id") @db.Uuid
-  subscription         Subscription?         @relation(fields: [subscriptionId], references: [id], onDelete: Restrict)
+  projectReviewId  String?               @map("project_review_id") @db.Uuid
+  projectReview    ProjectReview?        @relation(fields: [projectReviewId], references: [id], onDelete: Restrict)
+  subscriptionId   String?               @map("subscription_id") @db.Uuid
+  subscription     Subscription?         @relation(fields: [subscriptionId], references: [id], onDelete: Restrict)
   /// The credit-pool redemption a POOL_REDEMPTION pays the seller for, at most once.
-  licenseConsumptionId String?               @unique @map("license_consumption_id") @db.Uuid
-  licenseConsumption   LicenseConsumption?   @relation(fields: [licenseConsumptionId], references: [id], onDelete: Restrict)
-  createdById          String?               @map("created_by_id") @db.Uuid
-  createdBy            User?                 @relation("LedgerTransactionCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
-  postedAt             DateTime              @default(now()) @map("posted_at") @db.Timestamptz(3)
+  poolRedemptionId String?               @unique @map("pool_redemption_id") @db.Uuid
+  poolRedemption   PoolRedemption?       @relation(fields: [poolRedemptionId], references: [id], onDelete: Restrict)
+  createdById      String?               @map("created_by_id") @db.Uuid
+  createdBy        User?                 @relation("LedgerTransactionCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  postedAt         DateTime              @default(now()) @map("posted_at") @db.Timestamptz(3)
 
   entries LedgerEntry[]
 
@@ -2457,7 +2460,7 @@ model LedgerTransaction {
   @@index([payoutId])
   @@index([paymentId])
   @@index([subscriptionId])
-  @@index([projectInstanceId])
+  @@index([projectRunId])
   @@map("ledger_transactions")
 }
 
@@ -2563,8 +2566,8 @@ model Program {
   updatedAt             DateTime             @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   items    ProgramItem[]
-  cohorts  ProgramCohort[]
-  licenses OrgLicense[]
+  groups   ProgramGroup[]
+  licenses License[]
 
   @@unique([organizationId, slug])
   @@unique([organizationId, id])
@@ -2599,7 +2602,7 @@ model ProgramItem {
   @@map("program_items")
 }
 
-model ProgramCohort {
+model ProgramGroup {
   id             String       @id @default(uuid(7)) @db.Uuid
   organizationId String       @map("organization_id") @db.Uuid
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
@@ -2619,13 +2622,13 @@ model ProgramCohort {
 
   @@unique([organizationId, id])
   @@index([programId, status])
-  @@map("program_cohorts")
+  @@map("program_groups")
 }
 
-/// A licence bought by an enterprise or university: catalog seats, one program, or a prepaid credit pool
-/// drawn down at catalog prices through LicenseConsumption. A CATALOG licence covers either the whole
+/// A licence bought by a company or college: catalog seats, one program, or a prepaid credit pool
+/// drawn down at catalog prices through PoolRedemption. A CATALOG licence covers either the whole
 /// catalog (scopeAll) or the courses in LicenseScopeItem.
-model OrgLicense {
+model License {
   id                       String        @id @default(uuid(7)) @db.Uuid
   organizationId           String        @map("organization_id") @db.Uuid
   organization             Organization  @relation(fields: [organizationId], references: [id], onDelete: Restrict)
@@ -2659,17 +2662,17 @@ model OrgLicense {
   scopeItems       LicenseScopeItem[]
   seatsAssigned    LicenseSeat[]
   payments         Payment[]
-  consumptions     LicenseConsumption[]
+  redemptions      PoolRedemption[]
   enrollmentGrants EnrollmentGrant[]
-  projectInstances ProjectInstance[]
+  projectRuns      ProjectRun[]
   invoices         Invoice[]
   proformas        Proforma[]
 
   @@unique([organizationId, id])
-  @@unique([organizationId], map: "org_licenses_one_running_trial_key", where: raw("basis = 'TRIAL' AND status = 'ACTIVE'"))
+  @@unique([organizationId], map: "licenses_one_running_trial_key", where: raw("basis = 'TRIAL' AND status = 'ACTIVE'"))
   @@index([organizationId, status])
   @@index([organizationId, programId])
-  @@map("org_licenses")
+  @@map("licenses")
 }
 
 enum LicenseBasis {
@@ -2695,7 +2698,7 @@ model LicenseScopeItem {
   organizationId String       @map("organization_id") @db.Uuid
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   licenseId      String       @map("license_id") @db.Uuid
-  license        OrgLicense   @relation(fields: [organizationId, licenseId], references: [organizationId, id], onDelete: Cascade)
+  license        License      @relation(fields: [organizationId, licenseId], references: [organizationId, id], onDelete: Cascade)
   courseId       String       @map("course_id") @db.Uuid
   course         Course       @relation(fields: [courseId], references: [id], onDelete: Restrict)
 
@@ -2705,25 +2708,25 @@ model LicenseScopeItem {
 
 /// One credit-pool redemption. Pool balance = captured licence payments + creditAllowanceMinor − Σ amountMinor.
 /// Exactly one target matching itemType — SQL CHECK. The per-user uniques absorb double redemption.
-model LicenseConsumption {
-  id                String           @id @default(uuid(7)) @db.Uuid
-  organizationId    String           @map("organization_id") @db.Uuid
-  organization      Organization     @relation(fields: [organizationId], references: [id], onDelete: Restrict)
-  licenseId         String           @map("license_id") @db.Uuid
-  license           OrgLicense       @relation(fields: [organizationId, licenseId], references: [organizationId, id], onDelete: Restrict)
-  userId            String           @map("user_id") @db.Uuid
-  user              User             @relation(fields: [userId], references: [id], onDelete: Restrict)
-  itemType          ProgramItemType  @map("item_type")
-  courseId          String?          @map("course_id") @db.Uuid
-  course            Course?          @relation(fields: [courseId], references: [id], onDelete: Restrict)
-  projectId         String?          @map("project_id") @db.Uuid
-  project           Project?         @relation(fields: [projectId], references: [id], onDelete: Restrict)
-  amountMinor       BigInt           @map("amount_minor")
-  enrollmentId      String?          @map("enrollment_id") @db.Uuid
-  enrollment        Enrollment?      @relation(fields: [enrollmentId], references: [id], onDelete: Restrict)
-  projectInstanceId String?          @map("project_instance_id") @db.Uuid
-  projectInstance   ProjectInstance? @relation(fields: [projectInstanceId], references: [id], onDelete: Restrict)
-  createdAt         DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+model PoolRedemption {
+  id             String          @id @default(uuid(7)) @db.Uuid
+  organizationId String          @map("organization_id") @db.Uuid
+  organization   Organization    @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  licenseId      String          @map("license_id") @db.Uuid
+  license        License         @relation(fields: [organizationId, licenseId], references: [organizationId, id], onDelete: Restrict)
+  userId         String          @map("user_id") @db.Uuid
+  user           User            @relation(fields: [userId], references: [id], onDelete: Restrict)
+  itemType       ProgramItemType @map("item_type")
+  courseId       String?         @map("course_id") @db.Uuid
+  course         Course?         @relation(fields: [courseId], references: [id], onDelete: Restrict)
+  projectId      String?         @map("project_id") @db.Uuid
+  project        Project?        @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  amountMinor    BigInt          @map("amount_minor")
+  enrollmentId   String?         @map("enrollment_id") @db.Uuid
+  enrollment     Enrollment?     @relation(fields: [enrollmentId], references: [id], onDelete: Restrict)
+  projectRunId   String?         @map("project_run_id") @db.Uuid
+  projectRun     ProjectRun?     @relation(fields: [projectRunId], references: [id], onDelete: Restrict)
+  createdAt      DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
 
   /// None when the item is the platform's own: there is no share to move.
   ledgerTransaction LedgerTransaction?
@@ -2733,8 +2736,8 @@ model LicenseConsumption {
   @@index([licenseId, createdAt])
   @@index([userId])
   @@index([enrollmentId])
-  @@index([projectInstanceId])
-  @@map("license_consumptions")
+  @@index([projectRunId])
+  @@map("pool_redemptions")
 }
 
 /// A seat is held by a user or reserved for an invited email — SQL CHECK. One unclaimed invite per email — SQL.
@@ -2743,7 +2746,7 @@ model LicenseSeat {
   organizationId String       @map("organization_id") @db.Uuid
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   licenseId      String       @map("license_id") @db.Uuid
-  license        OrgLicense   @relation(fields: [organizationId, licenseId], references: [organizationId, id], onDelete: Restrict)
+  license        License      @relation(fields: [organizationId, licenseId], references: [organizationId, id], onDelete: Restrict)
   userId         String?      @map("user_id") @db.Uuid
   user           User?        @relation(fields: [userId], references: [id], onDelete: Restrict)
   /// Always lower case (SQL CHECK).
@@ -2769,29 +2772,29 @@ enum SeatStatus {
   REVOKED
 }
 
-/// A learner in a program cohort; fans out to Enrollments and ProjectInstances with source PROGRAM.
+/// A learner in a program group; fans out to Enrollments and ProjectRuns with source PROGRAM.
 model ProgramEnrollment {
-  id              String                  @id @default(uuid(7)) @db.Uuid
-  organizationId  String                  @map("organization_id") @db.Uuid
-  organization    Organization            @relation(fields: [organizationId], references: [id], onDelete: Restrict)
-  programCohortId String                  @map("program_cohort_id") @db.Uuid
-  programCohort   ProgramCohort           @relation(fields: [organizationId, programCohortId], references: [organizationId, id], onDelete: Restrict)
-  userId          String                  @map("user_id") @db.Uuid
-  user            User                    @relation(fields: [userId], references: [id], onDelete: Restrict)
-  licenseSeatId   String?                 @map("license_seat_id") @db.Uuid
-  licenseSeat     LicenseSeat?            @relation(fields: [licenseSeatId], references: [id], onDelete: Restrict)
-  status          ProgramEnrollmentStatus @default(ENROLLED)
-  enrolledAt      DateTime                @default(now()) @map("enrolled_at") @db.Timestamptz(3)
-  completedAt     DateTime?               @map("completed_at") @db.Timestamptz(3)
-  finalGrade      ProgramGrade?           @map("final_grade")
-  createdAt       DateTime                @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt       DateTime                @updatedAt @map("updated_at") @db.Timestamptz(3)
+  id             String                  @id @default(uuid(7)) @db.Uuid
+  organizationId String                  @map("organization_id") @db.Uuid
+  organization   Organization            @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  programGroupId String                  @map("program_group_id") @db.Uuid
+  programGroup   ProgramGroup            @relation(fields: [organizationId, programGroupId], references: [organizationId, id], onDelete: Restrict)
+  userId         String                  @map("user_id") @db.Uuid
+  user           User                    @relation(fields: [userId], references: [id], onDelete: Restrict)
+  licenseSeatId  String?                 @map("license_seat_id") @db.Uuid
+  licenseSeat    LicenseSeat?            @relation(fields: [licenseSeatId], references: [id], onDelete: Restrict)
+  status         ProgramEnrollmentStatus @default(ENROLLED)
+  enrolledAt     DateTime                @default(now()) @map("enrolled_at") @db.Timestamptz(3)
+  completedAt    DateTime?               @map("completed_at") @db.Timestamptz(3)
+  finalGrade     ProgramGrade?           @map("final_grade")
+  createdAt      DateTime                @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime                @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   enrollmentGrants EnrollmentGrant[]
-  projectInstances ProjectInstance[]
+  projectRuns      ProjectRun[]
   credentials      Credential[]
 
-  @@unique([programCohortId, userId])
+  @@unique([programGroupId, userId])
   @@unique([userId, id])
   @@index([userId])
   @@index([licenseSeatId])
@@ -2813,23 +2816,23 @@ enum ProgramGrade {
 
 /// An asynchronous report for organization admins. Small CSVs are kept inline until storage is configured.
 model ReportExport {
-  id              String         @id @default(uuid(7)) @db.Uuid
-  organizationId  String         @map("organization_id") @db.Uuid
-  organization    Organization   @relation(fields: [organizationId], references: [id], onDelete: Restrict)
-  kind            ReportKind
-  programCohortId String?        @map("program_cohort_id") @db.Uuid
-  programCohort   ProgramCohort? @relation(fields: [programCohortId], references: [id], onDelete: Restrict)
-  status          ReportStatus   @default(QUEUED)
-  rowCount        Int?           @map("row_count")
-  inlineCsv       String?        @map("inline_csv") @db.Text
-  error           String?
-  fileAssetId     String?        @map("file_asset_id") @db.Uuid
-  fileAsset       MediaAsset?    @relation(fields: [fileAssetId], references: [id], onDelete: Restrict)
-  requestedById   String?        @map("requested_by_id") @db.Uuid
-  requestedBy     User?          @relation("ReportRequestedBy", fields: [requestedById], references: [id], onDelete: Restrict)
-  completedAt     DateTime?      @map("completed_at") @db.Timestamptz(3)
-  createdAt       DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt       DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
+  id             String        @id @default(uuid(7)) @db.Uuid
+  organizationId String        @map("organization_id") @db.Uuid
+  organization   Organization  @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  kind           ReportKind
+  programGroupId String?       @map("program_group_id") @db.Uuid
+  programGroup   ProgramGroup? @relation(fields: [programGroupId], references: [id], onDelete: Restrict)
+  status         ReportStatus  @default(QUEUED)
+  rowCount       Int?          @map("row_count")
+  inlineCsv      String?       @map("inline_csv") @db.Text
+  error          String?
+  fileAssetId    String?       @map("file_asset_id") @db.Uuid
+  fileAsset      MediaAsset?   @relation(fields: [fileAssetId], references: [id], onDelete: Restrict)
+  requestedById  String?       @map("requested_by_id") @db.Uuid
+  requestedBy    User?         @relation("ReportRequestedBy", fields: [requestedById], references: [id], onDelete: Restrict)
+  completedAt    DateTime?     @map("completed_at") @db.Timestamptz(3)
+  createdAt      DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   @@index([organizationId, status])
   @@index([fileAssetId])
@@ -2898,8 +2901,8 @@ model Credential {
   enrollment          Enrollment?          @relation(fields: [userId, courseId, enrollmentId], references: [userId, courseId, id], onDelete: Restrict)
   courseId            String?              @map("course_id") @db.Uuid
   course              Course?              @relation(fields: [courseId], references: [id], onDelete: Restrict)
-  projectInstanceId   String?              @map("project_instance_id") @db.Uuid
-  projectInstance     ProjectInstance?     @relation(fields: [userId, projectInstanceId], references: [userId, id], onDelete: Restrict)
+  projectRunId        String?              @map("project_run_id") @db.Uuid
+  projectRun          ProjectRun?          @relation(fields: [userId, projectRunId], references: [userId, id], onDelete: Restrict)
   programEnrollmentId String?              @map("program_enrollment_id") @db.Uuid
   programEnrollment   ProgramEnrollment?   @relation(fields: [userId, programEnrollmentId], references: [userId, id], onDelete: Restrict)
   templateId          String?              @map("template_id") @db.Uuid
@@ -2921,12 +2924,12 @@ model Credential {
   updatedAt           DateTime             @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   @@unique([userId, courseId], map: "credentials_one_per_course_key", where: raw("kind = 'COURSE' AND revoked_at IS NULL"))
-  @@unique([projectInstanceId], map: "credentials_one_per_project_instance_key", where: raw("kind = 'PROJECT' AND revoked_at IS NULL"))
+  @@unique([projectRunId], map: "credentials_one_per_project_run_key", where: raw("kind = 'PROJECT' AND revoked_at IS NULL"))
   @@unique([programEnrollmentId], map: "credentials_one_per_program_enrollment_key", where: raw("kind = 'PROGRAM' AND revoked_at IS NULL"))
   @@index([userId, kind])
   @@index([enrollmentId])
   @@index([courseId])
-  @@index([projectInstanceId])
+  @@index([projectRunId])
   @@index([programEnrollmentId])
   @@map("credentials")
 }
@@ -2962,33 +2965,33 @@ enum PortfolioVisibility {
 
 /// A question or discussion scoped to a course, cohort, lesson, project or project run (at least one — SQL CHECK).
 model DiscussionThread {
-  id                String           @id @default(uuid(7)) @db.Uuid
-  organizationId    String           @map("organization_id") @db.Uuid
-  organization      Organization     @relation(fields: [organizationId], references: [id], onDelete: Restrict)
-  scopeType         ThreadScopeType  @map("scope_type")
-  courseId          String?          @map("course_id") @db.Uuid
-  course            Course?          @relation(fields: [courseId], references: [id], onDelete: Cascade)
-  cohortId          String?          @map("cohort_id") @db.Uuid
-  cohort            Cohort?          @relation(fields: [cohortId], references: [id], onDelete: Cascade)
-  lessonId          String?          @map("lesson_id") @db.Uuid
-  lesson            Lesson?          @relation(fields: [lessonId], references: [id], onDelete: Cascade)
-  projectId         String?          @map("project_id") @db.Uuid
-  project           Project?         @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  projectInstanceId String?          @map("project_instance_id") @db.Uuid
-  projectInstance   ProjectInstance? @relation(fields: [projectInstanceId], references: [id], onDelete: Cascade)
-  authorId          String           @map("author_id") @db.Uuid
-  author            User             @relation(fields: [authorId], references: [id], onDelete: Restrict)
-  title             String
-  body              String           @db.Text
-  kind              ThreadKind       @default(QUESTION)
-  status            ThreadStatus     @default(OPEN)
-  pinned            Boolean          @default(false)
-  acceptedPostId    String?          @unique @map("accepted_post_id") @db.Uuid
-  acceptedPost      DiscussionPost?  @relation("ThreadAcceptedPost", fields: [acceptedPostId], references: [id], onDelete: SetNull)
-  replyCount        Int              @default(0) @map("reply_count")
-  lastActivityAt    DateTime         @default(now()) @map("last_activity_at") @db.Timestamptz(3)
-  createdAt         DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt         DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+  id             String          @id @default(uuid(7)) @db.Uuid
+  organizationId String          @map("organization_id") @db.Uuid
+  organization   Organization    @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  scopeType      ThreadScopeType @map("scope_type")
+  courseId       String?         @map("course_id") @db.Uuid
+  course         Course?         @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  cohortId       String?         @map("cohort_id") @db.Uuid
+  cohort         Cohort?         @relation(fields: [cohortId], references: [id], onDelete: Cascade)
+  lessonId       String?         @map("lesson_id") @db.Uuid
+  lesson         Lesson?         @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  projectId      String?         @map("project_id") @db.Uuid
+  project        Project?        @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  projectRunId   String?         @map("project_run_id") @db.Uuid
+  projectRun     ProjectRun?     @relation(fields: [projectRunId], references: [id], onDelete: Cascade)
+  authorId       String          @map("author_id") @db.Uuid
+  author         User            @relation(fields: [authorId], references: [id], onDelete: Restrict)
+  title          String
+  body           String          @db.Text
+  kind           ThreadKind      @default(QUESTION)
+  status         ThreadStatus    @default(OPEN)
+  pinned         Boolean         @default(false)
+  acceptedPostId String?         @unique @map("accepted_post_id") @db.Uuid
+  acceptedPost   DiscussionPost? @relation("ThreadAcceptedPost", fields: [acceptedPostId], references: [id], onDelete: SetNull)
+  replyCount     Int             @default(0) @map("reply_count")
+  lastActivityAt DateTime        @default(now()) @map("last_activity_at") @db.Timestamptz(3)
+  createdAt      DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   posts DiscussionPost[]
 
@@ -2996,7 +2999,7 @@ model DiscussionThread {
   @@index([cohortId, lastActivityAt])
   @@index([lessonId])
   @@index([projectId])
-  @@index([projectInstanceId])
+  @@index([projectRunId])
   @@index([organizationId, lastActivityAt])
   @@index([authorId])
   @@map("discussion_threads")
@@ -3007,7 +3010,7 @@ enum ThreadScopeType {
   COHORT
   LESSON
   PROJECT
-  PROJECT_INSTANCE
+  PROJECT_RUN
 }
 
 enum ThreadKind {
@@ -3321,8 +3324,8 @@ enum ComplaintStatus {
 /// holds no personal data: the caller's address is in AuditRequestContext, and people are referred to by id.
 model AuditLog {
   id             String        @id @default(uuid(7)) @db.Uuid
-  actorUserId    String?       @map("actor_user_id") @db.Uuid
-  actorUser      User?         @relation(fields: [actorUserId], references: [id], onDelete: Restrict)
+  actorId        String?       @map("actor_id") @db.Uuid
+  actor          User?         @relation(fields: [actorId], references: [id], onDelete: Restrict)
   actorKind      ActorKind     @default(USER) @map("actor_kind")
   organizationId String?       @map("organization_id") @db.Uuid
   organization   Organization? @relation(fields: [organizationId], references: [id], onDelete: Restrict)
@@ -3337,7 +3340,7 @@ model AuditLog {
 
   @@index([entityType, entityId])
   @@index([organizationId, createdAt])
-  @@index([actorUserId, createdAt])
+  @@index([actorId, createdAt])
   @@map("audit_logs")
 }
 

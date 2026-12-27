@@ -36,7 +36,7 @@ const OFFICE_MIMES = [
 ];
 
 /**
- * Learner submissions (assignments and project milestones): PDF, images,
+ * Learner submissions (assignments and project steps): PDF, images,
  * archives, Office documents and plain text.
  *
  * Office formats belong here, not just on the creator side. A design, business

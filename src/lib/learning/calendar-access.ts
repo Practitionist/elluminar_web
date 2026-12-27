@@ -32,7 +32,7 @@ export async function findCalendarEvent(
     return session ? liveClassEvent(session, classJoinUrl(session.id)) : null;
   }
   if (kind === "kickoff") {
-    const run = await db.projectInstance.findFirst({
+    const run = await db.projectRun.findFirst({
       where: {
         id,
         status: { in: STARTED_RUN_STATUSES },

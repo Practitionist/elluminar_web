@@ -83,7 +83,7 @@ export default async function AdminProjectsPage({
   const now = new Date();
   const beforeToday = { due: { lt: istDayStart(istDay(now)) } };
   const [runs, failedRows, mentors, appeals, lateReviews, lateProjects, reviewsLate, projectsLate] = await Promise.all([
-    db.projectInstance.findMany({
+    db.projectRun.findMany({
       where: { status: { in: UNFINISHED_RUN_STATUSES } },
       orderBy: { createdAt: "asc" },
       include: {
@@ -92,15 +92,15 @@ export default async function AdminProjectsPage({
             title: true,
             tier: true,
             techStack: true,
-            milestones: {
+            steps: {
               orderBy: { position: "asc" },
               select: { id: true, title: true, version: true, isReviewCheckpoint: true },
             },
           },
         },
-        milestoneSubmissions: {
+        stepSubmissions: {
           orderBy: { attemptNo: "desc" },
-          select: { id: true, milestoneId: true, status: true },
+          select: { id: true, projectStepId: true, status: true },
         },
         projectReviews: { select: runReviewSelect },
         user: { select: { name: true, email: true } },
@@ -124,7 +124,7 @@ export default async function AdminProjectsPage({
         },
       },
     }),
-    db.projectInstance.findMany({
+    db.projectRun.findMany({
       // One with an open appeal is listed under "Appeals": it is decided first.
       where: {
         status: "FAILED",
@@ -167,9 +167,9 @@ export default async function AdminProjectsPage({
             overallScoreBps: true,
             summary: true,
             reviewerId: true,
-            projectInstanceId: true,
+            projectRunId: true,
             reviewer: { select: { name: true } },
-            projectInstance: {
+            projectRun: {
               select: {
                 userId: true,
                 requestedMentorLevel: true,
@@ -188,23 +188,23 @@ export default async function AdminProjectsPage({
   ]);
 
   const mentorLabel = (m: (typeof mentors)[number]) =>
-    `${m.user.name} · ${m.level.toLowerCase()} · ${m._count.assignments}/${m.maxActiveInstances} active · ${m.expertiseTags.slice(0, 3).join(", ")}`;
+    `${m.user.name} · ${m.level.toLowerCase()} · ${m._count.assignments}/${m.maxActiveRuns} active · ${m.expertiseTags.slice(0, 3).join(", ")}`;
   const openAppeals = appeals.filter((a) => a.status === "OPEN");
   const beingMarkedAgain = new Map(
     appeals.flatMap((a) =>
       a.status === "ACCEPTED"
-        ? [[a.projectReview.projectInstanceId, a.projectReview.reviewerId] as const]
+        ? [[a.projectReview.projectRunId, a.projectReview.reviewerId] as const]
         : [],
     ),
   );
   const failedRuns = failedRows.slice(0, FAILED_PER_PAGE);
   const rows = runs.map((run) => {
     // As `loadRunProgress`, from the one query above.
-    const steps = run.project.milestones
+    const steps = run.project.steps
       .filter((m) => m.version === run.stepsVersion)
       .map((m) => ({
         ...m,
-        latest: run.milestoneSubmissions.find((s) => s.milestoneId === m.id) ?? null,
+        latest: run.stepSubmissions.find((s) => s.projectStepId === m.id) ?? null,
       }));
     const since = vacantSince(run);
     const current = run.mentorAssignments.find((a) => a.role === "PRIMARY" && !a.unassignedAt);
@@ -271,9 +271,9 @@ export default async function AdminProjectsPage({
             {openAppeals.map(({ id, reason, createdAt, projectReview: review }) => (
               <div key={id} className="border-border space-y-3 rounded-xl border px-4 py-3 text-sm">
                 <div>
-                  <div className="font-medium">{review.projectInstance.project.title}</div>
+                  <div className="font-medium">{review.projectRun.project.title}</div>
                   <div className="text-muted-foreground text-xs">
-                    {review.projectInstance.user.name} · {review.projectInstance.user.email} · sent{" "}
+                    {review.projectRun.user.name} · {review.projectRun.user.email} · sent{" "}
                     {formatIstDate(createdAt)}
                   </div>
                 </div>
@@ -289,7 +289,7 @@ export default async function AdminProjectsPage({
                   <p className="text-muted-foreground whitespace-pre-line">{review.summary}</p>
                 </div>
                 {/* The same rule `decideAppeal` applies. */}
-                {review.projectInstance.userId === staff.id ? (
+                {review.projectRun.userId === staff.id ? (
                   <p className="font-medium">
                     This is your own appeal, so someone else on the team has to decide.
                   </p>
@@ -303,7 +303,7 @@ export default async function AdminProjectsPage({
                       blocked: mentorBlocker({
                         mentor: m,
                         activeRuns: m._count.assignments,
-                        run: review.projectInstance,
+                        run: review.projectRun,
                         appealedReviewerId: review.reviewerId,
                       }),
                     }))}
@@ -323,9 +323,9 @@ export default async function AdminProjectsPage({
           </p>
           <div className="mt-3 space-y-2">
             {lateReviews.map((late) => {
-              const row = rowOf.get(late.projectInstanceId);
+              const row = rowOf.get(late.projectRunId);
               return (
-                <div key={late.projectInstanceId} className={LATE_ROW}>
+                <div key={late.projectRunId} className={LATE_ROW}>
                   <div>
                     <div className="font-medium">{late.title}</div>
                     <div className="text-muted-foreground text-xs">
@@ -340,7 +340,7 @@ export default async function AdminProjectsPage({
                     ) : null}
                     {row ? (
                       <ReplaceMentorDialog
-                        projectInstanceId={late.projectInstanceId}
+                        projectRunId={late.projectRunId}
                         mentors={row.mentorOptions}
                         vacant={false}
                         kickoff={row.kickoffChoice}
@@ -381,12 +381,12 @@ export default async function AdminProjectsPage({
                     </Pill>
                     <AddTimeForm
                       key={late.dueAt.getTime()}
-                      projectInstanceId={late.id}
+                      projectRunId={late.id}
                       dueAt={late.dueAt}
                     />
                     {row ? (
                       <ReplaceMentorDialog
-                        projectInstanceId={late.id}
+                        projectRunId={late.id}
                         mentors={row.mentorOptions}
                         vacant={false}
                         kickoff={row.kickoffChoice}
@@ -499,17 +499,17 @@ export default async function AdminProjectsPage({
                   </TableCell>
                   <TableCell className="text-right">
                     {run.status === "PENDING_KICKOFF" ? (
-                      <AssignMentorDialog projectInstanceId={run.id} mentors={mentorOptions} />
+                      <AssignMentorDialog projectRunId={run.id} mentors={mentorOptions} />
                     ) : (
                       <div className="flex flex-wrap justify-end gap-2">
                         {outOfReviews.length > 0 ? (
                           <GrantReviewRoundButton
-                            projectInstanceId={run.id}
+                            projectRunId={run.id}
                             extraReviews={run.extraReviews}
                           />
                         ) : null}
                         <ReplaceMentorDialog
-                          projectInstanceId={run.id}
+                          projectRunId={run.id}
                           mentors={mentorOptions}
                           vacant={since !== null}
                           kickoff={kickoffChoice}
@@ -527,7 +527,7 @@ export default async function AdminProjectsPage({
                           now,
                         ) === null ? (
                           <KickoffActions
-                            projectInstanceId={run.id}
+                            projectRunId={run.id}
                             scheduled={run.mentorKickoffAt !== null && run.mentorKickoffAt > now}
                             canCancel
                           />
@@ -540,14 +540,14 @@ export default async function AdminProjectsPage({
                             <div className="mt-2">
                               <AddTimeForm
                                 key={run.dueAt.getTime()}
-                                projectInstanceId={run.id}
+                                projectRunId={run.id}
                                 dueAt={run.dueAt}
                               />
                             </div>
                           </details>
                         ) : null}
                         {kickoffAhead ? (
-                          <KickoffLinkDialog projectInstanceId={run.id} hasLink={hasLink} />
+                          <KickoffLinkDialog projectRunId={run.id} hasLink={hasLink} />
                         ) : null}
                         {kickoffPassed ? (
                           <details className="text-left">
@@ -556,7 +556,7 @@ export default async function AdminProjectsPage({
                             </summary>
                             <div className="mt-2">
                               <KickoffOutcomeButtons
-                                projectInstanceId={run.id}
+                                projectRunId={run.id}
                                 recorded={run.kickoffOutcome}
                               />
                             </div>
@@ -570,7 +570,7 @@ export default async function AdminProjectsPage({
                             </summary>
                             <div className="mt-2">
                               <KickoffOutcomeButtons
-                                projectInstanceId={run.id}
+                                projectRunId={run.id}
                                 recorded={
                                   run.studentMissedKickoffAt ? "STUDENT_ABSENT" : "MENTOR_ABSENT"
                                 }
@@ -579,9 +579,9 @@ export default async function AdminProjectsPage({
                             </div>
                           </details>
                         ) : null}
-                        {current ? <MarkUnavailableDialog projectInstanceId={run.id} /> : null}
+                        {current ? <MarkUnavailableDialog projectRunId={run.id} /> : null}
                         {!paid && vacancyIsOverdue(since, now) ? (
-                          <WithdrawButton projectInstanceId={run.id} />
+                          <WithdrawButton projectRunId={run.id} />
                         ) : null}
                       </div>
                     )}
@@ -613,7 +613,7 @@ export default async function AdminProjectsPage({
                   </div>
                 </div>
                 <GrantReviewRoundButton
-                  projectInstanceId={run.id}
+                  projectRunId={run.id}
                   extraReviews={run.extraReviews}
                   failed
                 />

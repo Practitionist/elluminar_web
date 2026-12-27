@@ -15,14 +15,14 @@ type Tx = Prisma.TransactionClient;
  */
 export async function endLicensedAccess(
   tx: Tx,
-  licence: { orgLicenseId: string; userId?: string },
+  licence: { licenseId: string; userId?: string },
   reason: "SEAT_REVOKED" | "LICENSE_ENDED",
 ): Promise<{ grantsRevoked: number; runsWithdrawn: number }> {
   const grantsRevoked = await revokeCourseAccess(tx, licence, reason);
 
-  const withdrawn = await tx.projectInstance.updateManyAndReturn({
+  const withdrawn = await tx.projectRun.updateManyAndReturn({
     where: {
-      orgLicenseId: licence.orgLicenseId,
+      licenseId: licence.licenseId,
       ...(licence.userId ? { userId: licence.userId } : {}),
       status: { in: UNFINISHED_RUN_STATUSES },
     },
@@ -46,8 +46,8 @@ export async function endLicensedAccess(
   }
   // One person's seat: `revokeSeatCore` does this, once it has decided about the membership.
   if (!licence.userId) {
-    const { organizationId } = await tx.orgLicense.findUniqueOrThrow({
-      where: { id: licence.orgLicenseId },
+    const { organizationId } = await tx.license.findUniqueOrThrow({
+      where: { id: licence.licenseId },
       select: { organizationId: true },
     });
     await recordDepartures(tx, organizationId);

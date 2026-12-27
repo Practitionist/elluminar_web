@@ -10,7 +10,7 @@ import { parseMeetingLink } from "@/lib/meeting-link";
 import { notifyStaffDaily } from "@/lib/observability/staff-notice";
 
 /**
- * The kickoff as a call. `ProjectInstance.mentorKickoffAt` is its only time, because the refund rules
+ * The kickoff as a call. `ProjectRun.mentorKickoffAt` is its only time, because the refund rules
  * read it; the meeting link is on the mentor's assignment, so it ends when the mentor leaves.
  */
 
@@ -26,11 +26,11 @@ const LINK_WARNING_MS = 48 * 3_600_000;
 const minutes = (count: number) => count * 60_000;
 
 /** Our own address for joining. The meeting link stays on the server until it is followed. */
-export const kickoffJoinPath = (projectInstanceId: string) => `/join/kickoff/${projectInstanceId}`;
+export const kickoffJoinPath = (projectRunId: string) => `/join/kickoff/${projectRunId}`;
 
 /** The same, absolute, for calendar entries. */
-export const kickoffJoinUrl = (projectInstanceId: string) =>
-  new URL(kickoffJoinPath(projectInstanceId), env.NEXT_PUBLIC_APP_URL).href;
+export const kickoffJoinUrl = (projectRunId: string) =>
+  new URL(kickoffJoinPath(projectRunId), env.NEXT_PUBLIC_APP_URL).href;
 
 export type KickoffState = "unscheduled" | "upcoming" | "open" | "over";
 
@@ -75,15 +75,15 @@ export type KickoffJoin =
  * read by a query that also proves the access and the time.
  */
 export async function resolveKickoffJoin(
-  projectInstanceId: string,
+  projectRunId: string,
   userId: string,
   now = new Date(),
 ): Promise<KickoffJoin> {
   const partyWhere = {
-    id: projectInstanceId,
+    id: projectRunId,
     OR: [{ userId }, { mentorAssignments: { some: kickoffMentorWhere(userId) } }],
-  } satisfies Prisma.ProjectInstanceWhereInput;
-  const run = await db.projectInstance.findFirst({
+  } satisfies Prisma.ProjectRunWhereInput;
+  const run = await db.projectRun.findFirst({
     where: partyWhere,
     select: {
       userId: true,
@@ -97,7 +97,7 @@ export async function resolveKickoffJoin(
   const isStudent = run.userId === userId;
   const about = {
     title: run.project.title,
-    page: isStudent ? `/learn/projects/${projectInstanceId}` : `/mentor/instances/${projectInstanceId}`,
+    page: isStudent ? `/learn/projects/${projectRunId}` : `/mentor/instances/${projectRunId}`,
     isStudent,
   };
   if (run.status === "PENDING_KICKOFF") return { kind: "unscheduled", ...about };
@@ -111,7 +111,7 @@ export async function resolveKickoffJoin(
   const host = await db.mentorAssignment.findFirst({
     where: {
       ...kickoffMentorWhere(),
-      projectInstance: {
+      projectRun: {
         ...partyWhere,
         status: { in: STARTED_RUN_STATUSES },
         mentorKickoffAt: run.mentorKickoffAt,
@@ -126,7 +126,7 @@ export async function resolveKickoffJoin(
 
 /** The daily look at kickoffs that are near and that nobody could join. Staff get one notice. */
 export async function remindAboutKickoffLinks(now = new Date()) {
-  const kickoffsWithoutLink = await db.projectInstance.count({
+  const kickoffsWithoutLink = await db.projectRun.count({
     where: {
       status: { in: STARTED_RUN_STATUSES },
       mentorKickoffAt: { gt: now, lte: new Date(now.getTime() + LINK_WARNING_MS) },

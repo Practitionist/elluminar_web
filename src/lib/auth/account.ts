@@ -68,7 +68,7 @@ export const resetLinksOf = (userId: string) => ({
 async function auditPassword(userId: string, role: unknown, action: string) {
   await db.$transaction(async (tx) => {
     await writeAudit(tx, {
-      actorUserId: userId,
+      actorId: userId,
       actorKind: isStaffRole(role as string) ? "ADMIN" : "USER",
       action,
       entityType: "User",

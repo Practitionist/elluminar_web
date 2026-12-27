@@ -33,7 +33,7 @@ export default async function AdminOrdersPage() {
     take: 100,
     include: {
       user: { select: { name: true, email: true } },
-      items: { select: { titleSnapshot: true } },
+      items: { select: { title: true } },
     },
   });
 
@@ -76,7 +76,7 @@ export default async function AdminOrdersPage() {
                 </TableCell>
                 <TableCell className="max-w-xs">
                   <p className="line-clamp-2 text-sm">
-                    {o.items.map((i) => i.titleSnapshot).join(", ")}
+                    {o.items.map((i) => i.title).join(", ")}
                   </p>
                 </TableCell>
                 <TableCell>

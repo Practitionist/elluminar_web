@@ -11,9 +11,6 @@ import { describe, expect, it } from "vitest";
  */
 const OLD_WORDS = /\b(creators?|schools?)\b/i;
 
-/** The stored enum value is not something a person reads. */
-const CODE_VALUES = new Set(["CREATOR"]);
-
 function sources(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
     const path = join(dir, name);
@@ -41,7 +38,7 @@ describe("the words for roles", () => {
     const offenders = sources(join(process.cwd(), "src")).flatMap((path) => {
       const name = relative(process.cwd(), path).split(sep).join("/");
       return textIn(path)
-        .filter((text) => !CODE_VALUES.has(text) && OLD_WORDS.test(text))
+        .filter((text) => OLD_WORDS.test(text))
         .map((text) => `${name}: ${text.trim()}`);
     });
     expect(offenders).toEqual([]);

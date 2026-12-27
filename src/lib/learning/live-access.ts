@@ -18,7 +18,7 @@ export function studentClassWhere(userId: string, now = new Date()) {
   return {
     OR: [
       { cohort: { enrollments: { some: { userId, ...accessGrantingEnrollmentWhere(now) } } } },
-      { projectInstance: { userId, status: { notIn: ["REFUNDED", "WITHDRAWN"] } } },
+      { projectRun: { userId, status: { notIn: ["REFUNDED", "WITHDRAWN"] } } },
     ],
   } satisfies Prisma.LiveSessionWhereInput;
 }

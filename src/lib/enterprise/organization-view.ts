@@ -1,5 +1,5 @@
 import type { Prisma } from "@/generated/prisma/client";
-import type { ProjectInstanceStatus } from "@/generated/prisma/enums";
+import type { ProjectRunStatus } from "@/generated/prisma/enums";
 import { appealBlocker, appealableVerdictSelect, type AppealableVerdict } from "@/lib/learning/appeals";
 import { isGrantLive } from "@/lib/learning/enrollment";
 import { DAY_MS, isStartedRun } from "@/lib/learning/project-runs";
@@ -41,7 +41,7 @@ export const projectResultSelect = {
   status: true,
   projectReviews: { where: currentVerdictWhere("MENTOR_FINAL"), select: appealableVerdictSelect },
   ...paymentSelect,
-} satisfies Prisma.ProjectInstanceSelect;
+} satisfies Prisma.ProjectRunSelect;
 
 /**
  * Whether a project did not pass or was stopped is not told apart. One that did not pass is still in
@@ -49,7 +49,7 @@ export const projectResultSelect = {
  * project that was not passed becomes "not completed" at the same moment, so none stands out.
  */
 export function projectResult(
-  run: { status: ProjectInstanceStatus; projectReviews: AppealableVerdict[] } & Parameters<
+  run: { status: ProjectRunStatus; projectReviews: AppealableVerdict[] } & Parameters<
     typeof paymentEnded
   >[0],
   now = new Date(),

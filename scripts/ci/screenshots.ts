@@ -119,19 +119,19 @@ async function prepareData() {
   // A contract that waits for its payment, with its proforma. Everything in it is invented.
   const contractId = randomUUID();
   await db.query(
-    `insert into org_licenses (id, organization_id, kind, seats, starts_at, ends_at, scope_all, confirmed_value_minor, updated_at)
+    `insert into licenses (id, organization_id, kind, seats, starts_at, ends_at, scope_all, confirmed_value_minor, updated_at)
      select $1, o.id, 'CATALOG', 40, now(), now() + interval '180 days', true, 1000000, now()
      from organizations o where o.slug = 'nalanda'`,
     [contractId],
   );
   await db.query(
-    `insert into proformas (id, organization_id, org_license_id, number, issued_at, due_at, seller_legal_name, seller_address,
+    `insert into proformas (id, organization_id, license_id, number, issued_at, due_at, seller_legal_name, seller_address,
        seller_cin, seller_email, seller_phone, seller_website, bank_account_name, bank_name, bank_account_number, bank_ifsc,
        buyer_name, buyer_address, purchase_order_ref, description, total_minor)
      select $1, l.organization_id, l.id, 'PRO-2627-999999', now(), now() + interval '20 days', 'Demo Supplier', '1 Demo Street',
        'U00000XX0000XXX000000', 'billing@demo.test', '+91 00000 00000', 'demo.test', 'Demo Supplier', 'Demo Bank', '000000000000',
        'DEMO0000000', 'Demo College Trust', E'2 College Road, Demo City 000000\nBihar', 'PO-1', 'Access to courses for 40 students', 1000000
-     from org_licenses l where l.id = $2`,
+     from licenses l where l.id = $2`,
     [randomUUID(), contractId],
   );
 }
@@ -177,7 +177,7 @@ async function buildTargets() {
       "public project",
       `select o.slug as tenant, p.slug from projects p join organizations o on o.id = p.organization_id
        where p.status = 'PUBLISHED'
-       order by (select count(*) from project_instances i where i.project_id = p.id) desc limit 1`,
+       order by (select count(*) from project_runs i where i.project_id = p.id) desc limit 1`,
     ),
     { area: "marketing", name: "project-detail", route: "/projects/[tenantSlug]/[projectSlug]" },
     (r) => `/projects/${r.tenant}/${r.slug}`,
@@ -307,8 +307,8 @@ async function buildTargets() {
   addDynamic(
     await one(
       "project instance",
-      `select u.email, i.id from project_instances i join users u on u.id = i.user_id
-       order by (select count(*) from milestone_submissions m where m.project_instance_id = i.id) desc,
+      `select u.email, i.id from project_runs i join users u on u.id = i.user_id
+       order by (select count(*) from step_submissions m where m.project_run_id = i.id) desc,
          ${prefer} limit 1`,
     ),
     { area: "learner", name: "project-detail", route: "/learn/projects/[instanceId]" },
@@ -317,7 +317,7 @@ async function buildTargets() {
   addDynamic(
     await one(
       "kickoff",
-      `select u.email, i.id from project_instances i join users u on u.id = i.user_id
+      `select u.email, i.id from project_runs i join users u on u.id = i.user_id
        -- One that can be joined now would send the browser on to the meeting.
        order by (i.mentor_kickoff_at > now() + interval '1 day') desc nulls last, ${prefer} limit 1`,
     ),
@@ -329,7 +329,7 @@ async function buildTargets() {
   const runOf = (email: string) =>
     one(
       `project of ${email}`,
-      `select u.email, i.id from project_instances i join users u on u.id = i.user_id where u.email = $1`,
+      `select u.email, i.id from project_runs i join users u on u.id = i.user_id where u.email = $1`,
       [email],
     );
   for (const [name, local, mobile] of [
@@ -437,7 +437,7 @@ async function buildTargets() {
     addDynamic(
       await one(
         `${slug} license`,
-        `select l.id from org_licenses l join organizations o on o.id = l.organization_id where o.slug = $1
+        `select l.id from licenses l join organizations o on o.id = l.organization_id where o.slug = $1
          order by (select count(*) from license_seats s where s.license_id = l.id) desc limit 1`,
         [slug],
       ),
@@ -458,12 +458,12 @@ async function buildTargets() {
   // ── Mentor ─────────────────────────────────────────────────────────
   const mentor = await one(
     "mentor instance",
-    `select u.email, a.project_instance_id as id from mentor_assignments a
+    `select u.email, a.project_run_id as id from mentor_assignments a
      join mentor_profiles m on m.id = a.mentor_profile_id and m.status = 'ACTIVE'
      join users u on u.id = m.user_id
      where a.unassigned_at is null
      order by (select count(*) from mentor_assignments x where x.mentor_profile_id = m.id) desc,
-       (select count(*) from milestone_submissions s where s.project_instance_id = a.project_instance_id) desc
+       (select count(*) from step_submissions s where s.project_run_id = a.project_run_id) desc
      limit 1`,
   );
   addDynamic(mentor, { area: "mentor", name: "queue", route: "/mentor", mobile: true }, () => "/mentor");
@@ -492,7 +492,7 @@ async function buildTargets() {
   }
   const proforma = await one(
     "proforma",
-    `select id, org_license_id as "contractId" from proformas where cancelled_at is null limit 1`,
+    `select id, license_id as "contractId" from proformas where cancelled_at is null limit 1`,
   );
   addDynamic(
     proforma,

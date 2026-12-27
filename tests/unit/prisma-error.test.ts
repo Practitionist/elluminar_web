@@ -143,7 +143,7 @@ const pgIndexError = (index: string) =>
     driverAdapterError: { cause: { kind: "UniqueConstraintViolation", constraint: { index } } },
   });
 
-/** Every unique index in the migrations, with the columns it covers. */
+/** Every unique index in the migrations, with the columns it covers, under the names a later rename gave them. */
 function uniqueIndexes() {
   const dir = path.resolve(__dirname, "../../prisma/migrations");
   const sql = readdirSync(dir, { withFileTypes: true })
@@ -151,11 +151,25 @@ function uniqueIndexes() {
     .map((entry) => readFileSync(path.join(dir, entry.name, "migration.sql"), "utf8"))
     .join("\n");
   const pattern =
-    /CREATE UNIQUE INDEX (?:IF NOT EXISTS )?"?(\w+)"?\s+ON\s+(?:public\.)?"?\w+"?\s*(?:USING \w+\s*)?\(([^;]*?)\)\s*(?:NULLS|WHERE|;)/g;
-  const found = [...sql.matchAll(pattern)].map(([, name, columns]) => ({
+    /CREATE UNIQUE INDEX (?:IF NOT EXISTS )?"?(\w+)"?\s+ON\s+(?:public\.)?"?(\w+)"?\s*(?:USING \w+\s*)?\(([^;]*?)\)\s*(?:NULLS|WHERE|;)/g;
+  const found = [...sql.matchAll(pattern)].map(([, name, table, columns]) => ({
     name: name!,
+    table: table!,
     columns: [...columns!.matchAll(/"(\w+)"/g)].map((m) => m[1]!),
   }));
+  for (const [, from, to] of sql.matchAll(/^ALTER TABLE "(\w+)" RENAME TO "(\w+)";/gm)) {
+    for (const index of found) if (index.table === from) index.table = to!;
+  }
+  for (const [, table, from, to] of sql.matchAll(
+    /^ALTER TABLE "(\w+)" RENAME COLUMN "(\w+)" TO "(\w+)";/gm,
+  )) {
+    for (const index of found) {
+      if (index.table === table) index.columns = index.columns.map((c) => (c === from ? to! : c));
+    }
+  }
+  for (const [, from, to] of sql.matchAll(/^ALTER INDEX "(\w+)" RENAME TO "(\w+)";/gm)) {
+    for (const index of found) if (index.name === from) index.name = to!;
+  }
   return { found, declared: sql.match(/CREATE UNIQUE INDEX/g)?.length ?? 0 };
 }
 

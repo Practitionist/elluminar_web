@@ -39,10 +39,10 @@ export default async function AdminRefundsPage() {
     include: {
       orderItem: {
         select: {
-          titleSnapshot: true,
+          title: true,
           itemType: true,
           totalMinor: true,
-          projectInstances: { select: { mentorKickoffAt: true, kickoffOutcome: true } },
+          projectRuns: { select: { mentorKickoffAt: true, kickoffOutcome: true } },
         },
       },
       payment: { select: { order: { select: { orderNo: true, user: true } } } },
@@ -53,7 +53,7 @@ export default async function AdminRefundsPage() {
     where: OWED_REFUND_WHERE,
     orderBy: { createdAt: "asc" },
     include: {
-      orderItem: { select: { titleSnapshot: true, fulfillmentStatus: true } },
+      orderItem: { select: { title: true, fulfillmentStatus: true } },
       payment: {
         select: { providerPaymentRef: true, order: { select: { orderNo: true, user: true } } },
       },
@@ -77,7 +77,7 @@ export default async function AdminRefundsPage() {
               <div className="max-w-2xl">
                 <div className="font-medium">
                   {formatMoney(r.amountMinor, r.currency)} ·{" "}
-                  {r.orderItem?.titleSnapshot ?? "Whole payment (nothing was given for it)"}
+                  {r.orderItem?.title ?? "Whole payment (nothing was given for it)"}
                 </div>
                 <div className="text-xs text-muted-foreground">
                   Order #{r.payment.order?.orderNo} · {r.payment.order?.user.name} ·{" "}
@@ -127,7 +127,7 @@ export default async function AdminRefundsPage() {
                 <TableRow key={r.id} className="border-t border-border">
                   <TableCell>
                     <div className="font-medium">
-                      {r.orderItem?.titleSnapshot ?? "Whole payment (nothing was given for it)"}
+                      {r.orderItem?.title ?? "Whole payment (nothing was given for it)"}
                     </div>
                     <div className="text-xs text-muted-foreground">
                       Order #{r.payment.order?.orderNo} ·{" "}
@@ -146,8 +146,8 @@ export default async function AdminRefundsPage() {
                     {r.orderItem?.itemType === "PROJECT" ? (
                       <p className="mt-1 max-w-xs text-xs text-muted-foreground">
                         {PROJECT_REASON[r.reason]}.{" "}
-                        {r.orderItem.projectInstances[0]?.kickoffOutcome
-                          ? `On record: ${KICKOFF_OUTCOMES[r.orderItem.projectInstances[0].kickoffOutcome].toLowerCase()}.`
+                        {r.orderItem.projectRuns[0]?.kickoffOutcome
+                          ? `On record: ${KICKOFF_OUTCOMES[r.orderItem.projectRuns[0].kickoffOutcome].toLowerCase()}.`
                           : "No report on the kickoff."}
                       </p>
                     ) : null}

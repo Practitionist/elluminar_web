@@ -12,15 +12,15 @@ import { adminCreateEnterpriseTenant } from "@/actions/enterprise-tenant";
 import { recordKickoffOutcome, setKickoffLink } from "@/actions/kickoff";
 import { markLessonProgress } from "@/actions/learning";
 import { confirmLicenseValue, createLicense, recordLicensePayment } from "@/actions/license";
-import { assignMentorToInstance, rescheduleKickoff } from "@/actions/mentor";
+import { assignMentorToRun, rescheduleKickoff } from "@/actions/mentor";
 import {
   addProgramItem,
   bulkEnrollSeats,
   setProgramStatus,
   upsertProgram,
-  upsertProgramCohort,
+  upsertProgramGroup,
 } from "@/actions/program";
-import { submitMilestone } from "@/actions/project-work";
+import { submitStep } from "@/actions/project-work";
 import { issueContractProforma, sendContractProforma } from "@/actions/proforma";
 import { requestReport } from "@/actions/reports";
 import { importRoster, revokeSeat } from "@/actions/roster";
@@ -127,7 +127,7 @@ it("a college, from the contract to the end of its licence", { timeout: JOURNEY_
     adminCreateEnterpriseTenant({
       name: "Riverside College",
       slug: SLUG,
-      type: "UNIVERSITY",
+      type: "COLLEGE",
       primaryAdminEmail: `principal${AT}`,
     }),
   );
@@ -148,7 +148,7 @@ it("a college, from the contract to the end of its licence", { timeout: JOURNEY_
     setProgramStatus({ tenantSlug: SLUG, programId, status: "ACTIVE" }),
   );
   await does(admin, "make a group", () =>
-    upsertProgramCohort({ tenantSlug: SLUG, programId, name: "January group", capacity: 25 }),
+    upsertProgramGroup({ tenantSlug: SLUG, programId, name: "January group", capacity: 25 }),
   );
   const { licenseId } = await does(admin, "ask for a licence", () =>
     createLicense({
@@ -321,10 +321,10 @@ it("a college, from the contract to the end of its licence", { timeout: JOURNEY_
   actAs(students[0]!);
   expect(textOf(await renderPage(LearnOrgPage()))).toContain("Riverside College — Backend Foundations your seat is active");
 
-  const group = await db.programCohort.findFirstOrThrow({ where: { programId } });
+  const group = await db.programGroup.findFirstOrThrow({ where: { programId } });
   const seats = await db.licenseSeat.findMany({ where: { licenseId, status: "ACTIVATED" } });
   const enrolled = await does(admin, "enrol everyone with a seat", () =>
-    bulkEnrollSeats({ tenantSlug: SLUG, programCohortId: group.id, seatIds: seats.map((s) => s.id) }),
+    bulkEnrollSeats({ tenantSlug: SLUG, programGroupId: group.id, seatIds: seats.map((s) => s.id) }),
   );
   expect(enrolled).toEqual({ enrolled: 20, comingSoon: [], runsUsedUp: [] });
 
@@ -334,7 +334,7 @@ it("a college, from the contract to the end of its licence", { timeout: JOURNEY_
   ];
   const withMentor = students.slice(0, 10);
   const runs = new Map(
-    (await db.projectInstance.findMany()).map((run) => [run.userId, run.id] as const),
+    (await db.projectRun.findMany()).map((run) => [run.userId, run.id] as const),
   );
   expect(runs.size).toBe(20);
   const runOf = (student: TestUser) => runs.get(student.id)!;
@@ -346,13 +346,13 @@ it("a college, from the contract to the end of its licence", { timeout: JOURNEY_
     await assignMentor(staff, runOf(student), mentorOf(student), kickoffOf(student), i < 5 ? MEETING_LINK : undefined);
     if (i < 5) continue;
     await does(mentorOf(student).user, "add a meeting link", () =>
-      setKickoffLink({ projectInstanceId: runOf(student), joinUrl: MEETING_LINK }),
+      setKickoffLink({ projectRunId: runOf(student), joinUrl: MEETING_LINK }),
     );
   }
   expect(
     await isRefused(staff, "a sixth project for one mentor", () =>
-      assignMentorToInstance({
-        projectInstanceId: runOf(students[10]!),
+      assignMentorToRun({
+        projectRunId: runOf(students[10]!),
         mentorProfileId: mentors[0].profileId,
         kickoffAt: dayAt(5),
       }),
@@ -373,10 +373,10 @@ it("a college, from the contract to the end of its licence", { timeout: JOURNEY_
   await liveUntil(5, 17);
   const report = (by: TestUser, student: TestUser, outcome: "HELD" | "MENTOR_ABSENT" | "STUDENT_ABSENT") =>
     does(by, `report the kickoff: ${outcome}`, () =>
-      recordKickoffOutcome({ projectInstanceId: runOf(student), outcome }),
+      recordKickoffOutcome({ projectRunId: runOf(student), outcome }),
     );
   const dueAt = async (student: TestUser) =>
-    (await db.projectInstance.findUniqueOrThrow({ where: { id: runOf(student) } })).dueAt!.getTime();
+    (await db.projectRun.findUniqueOrThrow({ where: { id: runOf(student) } })).dueAt!.getTime();
   const dueBefore = { lateMentor: await dueAt(lateMentor), lateStudent: await dueAt(lateStudent) };
   for (const student of withMentor) {
     if (student === lateMentor) await report(staff, student, "MENTOR_ABSENT");
@@ -384,15 +384,15 @@ it("a college, from the contract to the end of its licence", { timeout: JOURNEY_
   }
   expect(
     await isRefused(lateMentor, "work before the new kickoff", () =>
-      submitMilestone({ projectInstanceId: runOf(lateMentor), milestoneId: shop.reviewedStepId, notes: "Early." }),
+      submitStep({ projectRunId: runOf(lateMentor), projectStepId: shop.reviewedStepId, notes: "Early." }),
     ),
   ).toContain("once a new kickoff has been held");
   const twoDaysLater = new Date(kickoffOf(lateMentor).getTime() + 2 * 86_400_000);
   await does(staff, "set the kickoff that the mentor missed again", () =>
-    rescheduleKickoff({ projectInstanceId: runOf(lateMentor), kickoffAt: twoDaysLater }),
+    rescheduleKickoff({ projectRunId: runOf(lateMentor), kickoffAt: twoDaysLater }),
   );
   await does(mentorOf(lateStudent).user, "give the student a second call", () =>
-    rescheduleKickoff({ projectInstanceId: runOf(lateStudent), kickoffAt: dayAt(6, 16) }),
+    rescheduleKickoff({ projectRunId: runOf(lateStudent), kickoffAt: dayAt(6, 16) }),
   );
   // The student who waited gets the two days back; the one who did not come gets none.
   expect(await dueAt(lateMentor)).toBe(dueBefore.lateMentor + 2 * 86_400_000);
@@ -504,7 +504,7 @@ it("a college, from the contract to the end of its licence", { timeout: JOURNEY_
   for (const student of [wins, loses]) {
     await does(student, "appeal", () =>
       requestAppeal({
-        projectInstanceId: runOf(student),
+        projectRunId: runOf(student),
         reason: "The load test is in the repository; it was not looked at.",
       }),
     );
@@ -513,7 +513,7 @@ it("a college, from the contract to the end of its licence", { timeout: JOURNEY_
   const appealOf = async (student: TestUser) =>
     (
       await db.verdictAppeal.findFirstOrThrow({
-        where: { projectReview: { projectInstanceId: runOf(student) } },
+        where: { projectReview: { projectRunId: runOf(student) } },
       })
     ).id;
   const accept = async (mentorProfileId: string) => {
@@ -607,12 +607,12 @@ it("a college, from the contract to the end of its licence", { timeout: JOURNEY_
 
   // ── Day 41: the licence ended last night ─────────────────────────
   await liveUntil(41);
-  expect((await db.orgLicense.findUniqueOrThrow({ where: { id: licenseId } })).status).toBe("EXPIRED");
+  expect((await db.license.findUniqueOrThrow({ where: { id: licenseId } })).status).toBe("EXPIRED");
   // Everything that was not passed reads the same, so nobody stands out as having failed.
   await checkReports([["passed", passed]], "not completed");
   expect(
     await isRefused(unfinished, "work after the licence", () =>
-      submitMilestone({ projectInstanceId: runOf(unfinished), milestoneId: shop.reviewedStepId, notes: "Late." }),
+      submitStep({ projectRunId: runOf(unfinished), projectStepId: shop.reviewedStepId, notes: "Late." }),
     ),
   ).toContain("isn't accepting");
   expect(await isRefused(passC, "a lesson after the licence", finishLesson(passC, secondLesson))).toContain(

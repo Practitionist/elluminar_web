@@ -22,7 +22,7 @@ const PROJECT_STATUS_TONE: Record<string, PillTone> = {
 
 export default async function MyProjectsPage() {
   const session = await requireUser("/learn/projects");
-  const instances = await db.projectInstance.findMany({
+  const runs = await db.projectRun.findMany({
     where: { userId: session.user.id },
     orderBy: { updatedAt: "desc" },
     include: { project: { include: { organization: { select: { displayName: true } } } } },
@@ -38,13 +38,13 @@ export default async function MyProjectsPage() {
           Browse projects
         </Button>
       </div>
-      {instances.length === 0 ? (
+      {runs.length === 0 ? (
         <div className="rounded-2xl border border-border bg-card px-6 py-12 text-center text-sm text-muted-foreground">
           No projects yet — buy a mentor-reviewed project to build real proof of work.
         </div>
       ) : (
         <div className="grid gap-4 sm:grid-cols-2">
-          {instances.map((pi) => (
+          {runs.map((pi) => (
             <Link
               key={pi.id}
               href={`/learn/projects/${pi.id}`}

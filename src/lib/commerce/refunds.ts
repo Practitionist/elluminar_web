@@ -248,7 +248,7 @@ export async function announceFailedRefund(tx: Tx, refundId: string) {
   const refund = await tx.refund.findUniqueOrThrow({
     where: { id: refundId },
     include: {
-      orderItem: { select: { titleSnapshot: true, itemType: true } },
+      orderItem: { select: { title: true, itemType: true } },
       payment: { select: { order: { select: { userId: true, orderNo: true } } } },
     },
   });
@@ -260,7 +260,7 @@ export async function announceFailedRefund(tx: Tx, refundId: string) {
         userId: order.userId,
         category: "REFUND",
         title: "Your refund has not gone out yet",
-        body: `We approved your refund of ${amount}${refund.orderItem ? ` for “${refund.orderItem.titleSnapshot}”` : ""}, but the payment company could not send it. We're working on it, and you don't have to do anything.${refund.orderItem?.itemType === "PROJECT" ? " The amount stays as it was when you asked. Your project waits until this is settled." : ""}`,
+        body: `We approved your refund of ${amount}${refund.orderItem ? ` for “${refund.orderItem.title}”` : ""}, but the payment company could not send it. We're working on it, and you don't have to do anything.${refund.orderItem?.itemType === "PROJECT" ? " The amount stays as it was when you asked. Your project waits until this is settled." : ""}`,
         actionUrl: "/learn/orders",
       },
     });
@@ -268,7 +268,7 @@ export async function announceFailedRefund(tx: Tx, refundId: string) {
   await notifyStaff(tx, {
     category: "REFUND",
     title: "A refund did not go out",
-    body: `${amount} is still owed${order ? ` on order #${order.orderNo}` : ""}${refund.orderItem ? ` for “${refund.orderItem.titleSnapshot}”` : ""}. Try it again on the Refunds page.`,
+    body: `${amount} is still owed${order ? ` on order #${order.orderNo}` : ""}${refund.orderItem ? ` for “${refund.orderItem.title}”` : ""}. Try it again on the Refunds page.`,
     actionUrl: "/admin/refunds",
   });
 }
@@ -371,7 +371,7 @@ export async function adoptSentRefund(
     const id = await nextAttempt(tx, failed, staffUserId ?? failed.decidedById);
     if (staffUserId) {
       await writeAudit(tx, {
-        actorUserId: staffUserId,
+        actorId: staffUserId,
         actorKind: "ADMIN",
         action: "refund.already_paid_back",
         entityType: "Refund",
@@ -452,7 +452,7 @@ export async function retryFailedRefund(refundId: string, staffUserId: string): 
     }
     const id = await nextAttempt(tx, current, staffUserId);
     await writeAudit(tx, {
-      actorUserId: staffUserId,
+      actorId: staffUserId,
       actorKind: "ADMIN",
       action: "refund.retried",
       entityType: "Refund",
@@ -537,7 +537,7 @@ export async function settleByProviderRefund(input: {
     });
     if (recorded.count !== 1) return used;
     await writeAudit(tx, {
-      actorUserId: staffUserId,
+      actorId: staffUserId,
       actorKind: "ADMIN",
       action: "refund.external_recorded",
       entityType: "Payment",
@@ -569,13 +569,13 @@ export async function closeFailedRefund(
     await lockPayment(tx, { id: named.paymentId });
     const refund = await tx.refund.findUniqueOrThrow({
       where: { id: refundId },
-      include: { orderItem: { include: { order: true, projectInstances: { select: { id: true } } } } },
+      include: { orderItem: { include: { order: true, projectRuns: { select: { id: true } } } } },
     });
     const item = refund.orderItem;
     if (item?.fulfillmentStatus !== "FULFILLED") {
       return "The buyer has nothing for this money, so it can only be refunded.";
     }
-    const runId = item.projectInstances[0]?.id;
+    const runId = item.projectRuns[0]?.id;
     if (runId) await lockRun(tx, runId);
     const now = new Date();
     const closed = await tx.refund.updateMany({
@@ -589,7 +589,7 @@ export async function closeFailedRefund(
       _min: { processedAt: true },
     });
     if (runId && first.processedAt) {
-      const run = await tx.projectInstance.findUniqueOrThrow({
+      const run = await tx.projectRun.findUniqueOrThrow({
         where: { id: runId },
         select: runStateSelect,
       });
@@ -597,7 +597,7 @@ export async function closeFailedRefund(
       // Before the start they decide nothing, and moving them could make the kickoff look held.
       if (!isBeforeKickoff(run, now)) {
         await tx.mentorAssignment.updateMany({
-          where: { projectInstanceId: runId, unassignedAt: { gte: first.processedAt } },
+          where: { projectRunId: runId, unassignedAt: { gte: first.processedAt } },
           data: { unassignedAt: now },
         });
       }
@@ -607,7 +607,7 @@ export async function closeFailedRefund(
       await resumeAfterRefund(tx, runId, refund.createdAt, actor, now);
     }
     await writeAudit(tx, {
-      actorUserId: staffUserId,
+      actorId: staffUserId,
       actorKind: "ADMIN",
       action: "refund.failure_closed",
       entityType: "Refund",
@@ -619,7 +619,7 @@ export async function closeFailedRefund(
         userId: item.order.userId,
         category: "REFUND",
         title: "Your refund request is closed",
-        body: `No refund was sent for “${item.titleSnapshot}”, and you keep it. If that isn't what you agreed with us, contact support.`,
+        body: `No refund was sent for “${item.title}”, and you keep it. If that isn't what you agreed with us, contact support.`,
         actionUrl: "/learn/orders",
       },
     });
@@ -648,8 +648,8 @@ export async function finalizeRefund(
 /** Many statements (claim, access, ledger, credit note) at ~200 ms each: the 5 s default is too short. */
 const FINALIZE_TX_OPTIONS = { timeout: 15_000, maxWait: 5_000 };
 
-/** `instanceUntouched`: the money has left, but the run already had its verdict, so a person must look. */
-type Finalized = { finalized: boolean; instanceUntouched: boolean };
+/** `runUntouched`: the money has left, but the run already had its verdict, so a person must look. */
+type Finalized = { finalized: boolean; runUntouched: boolean };
 
 async function finalizeInTx(
   tx: Tx,
@@ -664,14 +664,14 @@ async function finalizeInTx(
       processedAt: new Date(),
     },
   });
-  if (claimed.count === 0) return { finalized: false, instanceUntouched: false };
+  if (claimed.count === 0) return { finalized: false, runUntouched: false };
 
   const refund = await tx.refund.findUniqueOrThrow({
     where: { id: refundId },
-    include: { orderItem: { include: { order: true, projectInstances: { select: { id: true } } } } },
+    include: { orderItem: { include: { order: true, projectRuns: { select: { id: true } } } } },
   });
   const item = refund.orderItem;
-  if (!item) return { finalized: true, instanceUntouched: false };
+  if (!item) return { finalized: true, runUntouched: false };
 
   // A refund is a whole item or half of a project. Anything else is a mistake, and is never posted.
   const isHalf =
@@ -682,7 +682,7 @@ async function finalizeInTx(
     throw new Error(`refund ${refund.id} is neither the whole order item nor half of a project`);
   }
   const { returned } = splitSale(item, refund.amountMinor);
-  const runId = item.projectInstances[0]?.id;
+  const runId = item.projectRuns[0]?.id;
   // Staff approved it, so there is someone to put on record.
   if (runId && refund.decidedById) {
     // The item before the run, the order in which everyone takes them.
@@ -699,7 +699,7 @@ async function finalizeInTx(
     currency: refund.currency,
     paymentId: refund.paymentId,
     refundId: refund.id,
-    memo: `Refund: ${item.titleSnapshot}`,
+    memo: `Refund: ${item.title}`,
   });
   await restateOrder(tx, item.orderId);
 
@@ -717,16 +717,16 @@ async function finalizeInTx(
       userId: item.order.userId,
       category: "REFUND",
       title: "Refund processed",
-      body: `Your refund of ${formatMoney(refund.amountMinor, refund.currency)} for "${item.titleSnapshot}" is on its way (5–7 business days).`,
+      body: `Your refund of ${formatMoney(refund.amountMinor, refund.currency)} for "${item.title}" is on its way (5–7 business days).`,
       actionUrl: "/learn/orders",
     },
   });
-  return { finalized: true, instanceUntouched: reversed.runAlreadyDecided };
+  return { finalized: true, runUntouched: reversed.runAlreadyDecided };
 }
 
-function reportFinalized(refundId: string, { finalized, instanceUntouched }: Finalized) {
+function reportFinalized(refundId: string, { finalized, runUntouched }: Finalized) {
   if (finalized) Sentry.logger.info("refund processed", { refundId });
-  if (instanceUntouched) {
+  if (runUntouched) {
     Sentry.captureMessage("refund finalised for a project that already had its verdict", {
       level: "error",
       tags: { area: "refund" },

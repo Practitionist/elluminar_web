@@ -37,7 +37,7 @@ import {
 
 const ORG_LIMIT_MESSAGE = "You already own the maximum number of organisations.";
 
-/** Creator application: an APPLIED CREATOR organization owned by the caller. */
+/** Creator application: an APPLIED STUDIO organization owned by the caller. */
 export const applyAsCreator = authActionClient
   .use(rateLimit("tenant-application"))
   .inputSchema(createCreatorApplicationSchema)
@@ -47,7 +47,7 @@ export const applyAsCreator = authActionClient
       ownerIsPlatformAdmin: isPlatformAdmin(ctx.session.user.role),
       slug: parsedInput.slug,
       displayName: parsedInput.name,
-      type: "CREATOR",
+      type: "STUDIO",
       status: "APPLIED",
       about: parsedInput.about,
       supportEmail: parsedInput.supportEmail,
@@ -169,7 +169,7 @@ export const acceptInvitation = authActionClient
     // Creator teams author in the studio. In enterprise and university orgs, owners and
     // admins run the org portal; everyone else is a learner.
     const destination =
-      result.organizationType === "CREATOR"
+      result.organizationType === "STUDIO"
         ? "/studio"
         : result.role === "OWNER" || result.role === "ADMIN"
           ? `/org/${result.organizationSlug}`
@@ -195,7 +195,7 @@ async function startPaidContracts(
   organizationId: string,
   staffUserId: string,
 ): Promise<string[]> {
-  const waiting = await tx.orgLicense.findMany({
+  const waiting = await tx.license.findMany({
     where: { organizationId, status: "DRAFT", confirmedValueMinor: { not: null } },
     select: { id: true },
   });
@@ -206,11 +206,11 @@ async function startPaidContracts(
     if (!(await activateLicenseIfPaid(tx, id))) continue;
     started.push(id);
     await writeAudit(tx, {
-      actorUserId: staffUserId,
+      actorId: staffUserId,
       actorKind: "ADMIN",
       organizationId,
       action: "license.activated_on_approval",
-      entityType: "OrgLicense",
+      entityType: "License",
       entityId: id,
       changes: [{ field: "status", before: "DRAFT", after: "ACTIVE" }],
     });
@@ -239,7 +239,7 @@ export const reviewTenant = adminActionClient
         throw new ActionError("The organisation changed meanwhile. Reload and retry.");
       }
       await writeAudit(tx, {
-        actorUserId: ctx.session.user.id,
+        actorId: ctx.session.user.id,
         actorKind: "ADMIN",
         organizationId: tenant.id,
         action: `tenant.${parsedInput.decision.toLowerCase()}`,

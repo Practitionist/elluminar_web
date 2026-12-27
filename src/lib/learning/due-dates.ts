@@ -1,7 +1,7 @@
 import "server-only";
 
 import type { Prisma } from "@/generated/prisma/client";
-import type { ActorKind, ProjectInstanceStatus } from "@/generated/prisma/enums";
+import type { ActorKind, ProjectRunStatus } from "@/generated/prisma/enums";
 import { writeAudit } from "@/lib/audit";
 import { db } from "@/lib/db";
 import { formatIstDate, istDay, istDayStart } from "@/lib/ist";
@@ -11,6 +11,7 @@ import {
   isStartedRun,
   mentorMissedKickoff,
   OPEN_REVIEW_STATUSES,
+  RUN_ENTITY_TYPES,
   runStateSelect,
   STARTED_RUN_STATUSES,
   vacancyDays,
@@ -52,7 +53,7 @@ export const mentorShouldChange = (dueAt: Date, now: Date) =>
  */
 export function extensionBlocker(
   run: {
-    status: ProjectInstanceStatus;
+    status: ProjectRunStatus;
     dueAt: Date | null;
     dueDateExtendedAt: Date | null;
     /** `workNotOpenReason`: before the start a new kickoff sets the date again. */
@@ -86,16 +87,16 @@ export function extensionBlocker(
 
 /** The licence a run ends with (`endLicensedAccess`): the one that pays for it, or that of the programme seat. */
 export const fundingSelect = {
-  orgLicense: { select: { status: true, endsAt: true } },
+  license: { select: { status: true, endsAt: true } },
   programEnrollment: {
     select: { licenseSeat: { select: { license: { select: { status: true, endsAt: true } } } } },
   },
-} satisfies Prisma.ProjectInstanceSelect;
+} satisfies Prisma.ProjectRunSelect;
 
-type FundedRun = Prisma.ProjectInstanceGetPayload<{ select: typeof fundingSelect }>;
+type FundedRun = Prisma.ProjectRunGetPayload<{ select: typeof fundingSelect }>;
 
 export const fundingLicense = (run: FundedRun) =>
-  run.orgLicense ?? run.programEnrollment?.licenseSeat?.license ?? null;
+  run.license ?? run.programEnrollment?.licenseSeat?.license ?? null;
 
 /**
  * `next`, a later due date than `dueAt`, but never after the licence that pays for the project: the project ends
@@ -180,9 +181,9 @@ export function replayDays(rows: Recorded): Map<string, DaySpan[]> {
   return byReason;
 }
 
-async function loadDays(tx: Pick<Tx, "auditLog">, projectInstanceId: string) {
+async function loadDays(tx: Pick<Tx, "auditLog">, projectRunId: string) {
   const rows = await tx.auditLog.findMany({
-    where: { entityType: "ProjectInstance", entityId: projectInstanceId, action: DAYS_GIVEN_BACK },
+    where: { entityType: { in: RUN_ENTITY_TYPES }, entityId: projectRunId, action: DAYS_GIVEN_BACK },
     // Time-ordered ids, and every writer holds the run's lock.
     orderBy: { id: "asc" },
     select: { changes: { select: { field: true, after: true } } },
@@ -202,29 +203,29 @@ async function loadDays(tx: Pick<Tx, "auditLog">, projectInstanceId: string) {
 const union = (byReason: Map<string, DaySpan[]>) => daysNotGiven([...byReason.values()].flat(), []);
 
 /** The days a student got back so far, whatever for. The audit log keeps them, and cannot be changed. */
-export const daysGivenBack = async (tx: Pick<Tx, "auditLog">, projectInstanceId: string) =>
-  union(await loadDays(tx, projectInstanceId));
+export const daysGivenBack = async (tx: Pick<Tx, "auditLog">, projectRunId: string) =>
+  union(await loadDays(tx, projectRunId));
 
 /** The late days, until `now`, of what the mentor owes: an open review, or the final marking. */
-export async function lateNow(tx: Tx, projectInstanceId: string, now: Date): Promise<DaySpan[]> {
-  const run = await tx.projectInstance.findUniqueOrThrow({
-    where: { id: projectInstanceId },
+export async function lateNow(tx: Tx, projectRunId: string, now: Date): Promise<DaySpan[]> {
+  const run = await tx.projectRun.findUniqueOrThrow({
+    where: { id: projectRunId },
     select: {
       finalMarkingDueAt: true,
       projectReviews: {
-        where: { status: { in: OPEN_REVIEW_STATUSES }, turnaroundTargetAt: { not: null } },
-        select: { turnaroundTargetAt: true },
+        where: { status: { in: OPEN_REVIEW_STATUSES }, dueAt: { not: null } },
+        select: { dueAt: true },
       },
     },
   });
-  return [run.finalMarkingDueAt, ...run.projectReviews.map((r) => r.turnaroundTargetAt)].flatMap(
+  return [run.finalMarkingDueAt, ...run.projectReviews.map((r) => r.dueAt)].flatMap(
     (dueAt) => (dueAt ? [lateSpan(dueAt, now)] : []),
   );
 }
 
 type Actor = { userId: string; kind: ActorKind };
 
-type RunRef = { id: string; organizationId: string };
+type RunRef = { id: string; sellerOrganizationId: string };
 
 async function record(
   tx: Tx,
@@ -236,11 +237,11 @@ async function record(
 ) {
   if (spans.length === 0) return;
   await writeAudit(tx, {
-    actorUserId: actor.userId,
+    actorId: actor.userId,
     actorKind: actor.kind,
-    organizationId: run.organizationId,
+    organizationId: run.sellerOrganizationId,
     action: DAYS_GIVEN_BACK,
-    entityType: "ProjectInstance",
+    entityType: "ProjectRun",
     entityId: run.id,
     changes: [
       { field: "reason", after: reason },
@@ -269,18 +270,18 @@ export async function giveDaysBack(
 }
 
 /** Reviews and the final marking that wait are due 3 days from `from`. */
-export async function restartReviews(tx: Tx, projectInstanceId: string, from: Date) {
+export async function restartReviews(tx: Tx, projectRunId: string, from: Date) {
   const dueAt = reviewDueAt(from);
   await tx.projectReview.updateMany({
     where: {
-      projectInstanceId,
+      projectRunId,
       status: { in: OPEN_REVIEW_STATUSES },
-      turnaroundTargetAt: { not: null },
+      dueAt: { not: null },
     },
-    data: { turnaroundTargetAt: dueAt },
+    data: { dueAt },
   });
-  await tx.projectInstance.updateMany({
-    where: { id: projectInstanceId, finalMarkingDueAt: { not: null } },
+  await tx.projectRun.updateMany({
+    where: { id: projectRunId, finalMarkingDueAt: { not: null } },
     data: { finalMarkingDueAt: dueAt },
   });
 }
@@ -334,7 +335,7 @@ export async function giveWaitingBack(
   actor: Actor,
   now: Date,
 ): Promise<number> {
-  const state = await tx.projectInstance.findUniqueOrThrow({
+  const state = await tx.projectRun.findUniqueOrThrow({
     where: { id: run.id },
     select: runStateSelect,
   });
@@ -377,19 +378,19 @@ export const dueDateMoved = (
  */
 export async function giveLateDaysBeforeRefund(
   tx: Tx,
-  projectInstanceId: string,
+  projectRunId: string,
   askedAt: Date,
   actor: Actor,
 ): Promise<void> {
-  const run = await tx.projectInstance.findUniqueOrThrow({
-    where: { id: projectInstanceId },
-    select: { id: true, organizationId: true, status: true, dueAt: true },
+  const run = await tx.projectRun.findUniqueOrThrow({
+    where: { id: projectRunId },
+    select: { id: true, sellerOrganizationId: true, status: true, dueAt: true },
   });
   if (!isStartedRun(run.status) || !run.dueAt) return;
   const late = await lateNow(tx, run.id, askedAt);
   const days = await giveDaysBack(tx, run, { LATE_REVIEW: late }, actor);
   if (days === 0) return;
-  await tx.projectInstance.updateMany({
+  await tx.projectRun.updateMany({
     where: { id: run.id, status: run.status },
     data: { dueAt: addDays(run.dueAt, days) },
   });
@@ -401,18 +402,18 @@ export async function giveLateDaysBeforeRefund(
  */
 export async function resumeAfterRefund(
   tx: Tx,
-  projectInstanceId: string,
+  projectRunId: string,
   heldSince: Date,
   actor: Actor,
   now: Date,
 ): Promise<void> {
-  const run = await tx.projectInstance.findUniqueOrThrow({
-    where: { id: projectInstanceId },
+  const run = await tx.projectRun.findUniqueOrThrow({
+    where: { id: projectRunId },
     select: {
       ...runStateSelect,
       id: true,
       userId: true,
-      organizationId: true,
+      sellerOrganizationId: true,
       dueAt: true,
       project: { select: { title: true } },
     },
@@ -433,7 +434,7 @@ export async function resumeAfterRefund(
   await restartReviews(tx, run.id, reviewsCanStart(run, now));
   if (days === 0 || !run.dueAt) return;
   const dueAt = addDays(run.dueAt, days);
-  await tx.projectInstance.updateMany({
+  await tx.projectRun.updateMany({
     where: { id: run.id, status: run.status },
     data: { dueAt },
   });
@@ -476,7 +477,7 @@ const goingOnWhere = (now: Date) =>
         ],
       },
     ],
-  }) satisfies Prisma.ProjectInstanceWhereInput;
+  }) satisfies Prisma.ProjectRunWhereInput;
 
 const ON_DUTY = {
   role: "PRIMARY",
@@ -487,14 +488,14 @@ const ON_DUTY = {
 const person = { select: { id: true, name: true, erasedAt: true, banned: true } } as const;
 
 /** The last row of the page before, in the order of the lists below: by date, then by run. */
-export type DueCursor = { dueAt: Date; projectInstanceId: string };
+export type DueCursor = { dueAt: Date; projectRunId: string };
 
 /** Which reviews to look at. `due` left out: all that are owed. */
 type OwedFilter = {
   after?: DueCursor;
   due?: Prisma.DateTimeFilter;
   mentorUserId?: string;
-  projectInstanceId?: string;
+  projectRunId?: string;
 };
 
 /** A review that waits has a row; a final marking has only its date on the run. A run owes one or the other. */
@@ -503,21 +504,21 @@ function owedWhere(now: Date, filter: OwedFilter) {
   const due = filter.due ?? { not: null };
   const run = {
     ...goingOnWhere(now),
-    id: filter.projectInstanceId,
+    id: filter.projectRunId,
     mentorAssignments: {
       some: { ...ON_DUTY, mentorProfile: { status: "ACTIVE", userId: filter.mentorUserId } },
     },
-  } satisfies Prisma.ProjectInstanceWhereInput;
+  } satisfies Prisma.ProjectRunWhereInput;
   return {
     review: {
       status: { in: OPEN_REVIEW_STATUSES },
       kind: { not: "AI_FIRST_PASS" },
-      turnaroundTargetAt: due,
-      projectInstance: run,
+      dueAt: due,
+      projectRun: run,
       ...(after && {
         OR: [
-          { turnaroundTargetAt: { gt: after.dueAt } },
-          { turnaroundTargetAt: after.dueAt, projectInstanceId: { gt: after.projectInstanceId } },
+          { dueAt: { gt: after.dueAt } },
+          { dueAt: after.dueAt, projectRunId: { gt: after.projectRunId } },
         ],
       }),
     } satisfies Prisma.ProjectReviewWhereInput,
@@ -527,10 +528,10 @@ function owedWhere(now: Date, filter: OwedFilter) {
       ...(after && {
         OR: [
           { finalMarkingDueAt: { gt: after.dueAt } },
-          { finalMarkingDueAt: after.dueAt, id: { gt: after.projectInstanceId } },
+          { finalMarkingDueAt: after.dueAt, id: { gt: after.projectRunId } },
         ],
       }),
-    } satisfies Prisma.ProjectInstanceWhereInput,
+    } satisfies Prisma.ProjectRunWhereInput,
   };
 }
 
@@ -545,15 +546,15 @@ export async function loadOwedReviews(now: Date, filter: OwedFilter = {}, take =
       where: ON_DUTY,
       select: { mentorProfile: { select: { user: person } } },
     },
-  } satisfies Prisma.ProjectInstanceSelect;
+  } satisfies Prisma.ProjectRunSelect;
   const [reviews, finalMarkings] = await Promise.all([
     db.projectReview.findMany({
       where: where.review,
-      orderBy: [{ turnaroundTargetAt: "asc" }, { projectInstanceId: "asc" }],
+      orderBy: [{ dueAt: "asc" }, { projectRunId: "asc" }],
       take,
-      select: { turnaroundTargetAt: true, projectInstance: { select } },
+      select: { dueAt: true, projectRun: { select } },
     }),
-    db.projectInstance.findMany({
+    db.projectRun.findMany({
       where: where.finalMarking,
       orderBy: [{ finalMarkingDueAt: "asc" }, { id: "asc" }],
       take,
@@ -562,8 +563,8 @@ export async function loadOwedReviews(now: Date, filter: OwedFilter = {}, take =
   ]);
   return [
     ...reviews.map((r) => ({
-      run: r.projectInstance,
-      dueAt: r.turnaroundTargetAt!,
+      run: r.projectRun,
+      dueAt: r.dueAt!,
       what: "review" as const,
     })),
     ...finalMarkings.map((run) => ({
@@ -573,7 +574,7 @@ export async function loadOwedReviews(now: Date, filter: OwedFilter = {}, take =
     })),
   ]
     .map(({ run, dueAt, what }) => ({
-      projectInstanceId: run.id,
+      projectRunId: run.id,
       title: run.project.title,
       student: run.user,
       // The query asks for a run with one.
@@ -584,7 +585,7 @@ export async function loadOwedReviews(now: Date, filter: OwedFilter = {}, take =
     .sort(
       (a, b) =>
         a.dueAt.getTime() - b.dueAt.getTime() ||
-        (a.projectInstanceId < b.projectInstanceId ? -1 : 1),
+        (a.projectRunId < b.projectRunId ? -1 : 1),
     )
     .slice(0, take);
 }
@@ -594,34 +595,34 @@ export async function countOwedReviews(now: Date, filter: OwedFilter): Promise<n
   const where = owedWhere(now, filter);
   const counts = await Promise.all([
     db.projectReview.count({ where: where.review }),
-    db.projectInstance.count({ where: where.finalMarking }),
+    db.projectRun.count({ where: where.finalMarking }),
   ]);
   return counts[0] + counts[1];
 }
 
 type WorkLeftFilter = {
   due: Prisma.DateTimeFilter;
-  projectInstanceId?: string;
+  projectRunId?: string;
   after?: DueCursor;
 };
 const workLeftWhere = (now: Date, filter: WorkLeftFilter) =>
   ({
     ...goingOnWhere(now),
-    id: filter.projectInstanceId,
+    id: filter.projectRunId,
     status: { in: ["IN_PROGRESS", "CHANGES_REQUESTED"] },
     finalMarkingDueAt: null,
     dueAt: filter.due,
     ...(filter.after && {
       OR: [
         { dueAt: { gt: filter.after.dueAt } },
-        { dueAt: filter.after.dueAt, id: { gt: filter.after.projectInstanceId } },
+        { dueAt: filter.after.dueAt, id: { gt: filter.after.projectRunId } },
       ],
     }),
-  }) satisfies Prisma.ProjectInstanceWhereInput;
+  }) satisfies Prisma.ProjectRunWhereInput;
 
 /** Projects going on in which the student has work to hand in and waits for no review, by due date. */
 export async function loadRunsWithWorkLeft(now: Date, filter: WorkLeftFilter, take = 500) {
-  const runs = await db.projectInstance.findMany({
+  const runs = await db.projectRun.findMany({
     where: workLeftWhere(now, filter),
     orderBy: [{ dueAt: "asc" }, { id: "asc" }],
     take,
@@ -638,7 +639,7 @@ export async function loadRunsWithWorkLeft(now: Date, filter: WorkLeftFilter, ta
 export type RunWithWorkLeft = Awaited<ReturnType<typeof loadRunsWithWorkLeft>>[number];
 
 export const countRunsWithWorkLeft = (now: Date, filter: WorkLeftFilter) =>
-  db.projectInstance.count({ where: workLeftWhere(now, filter) });
+  db.projectRun.count({ where: workLeftWhere(now, filter) });
 
 /** The moments of one Indian day, `days` from today. */
 export const dayFromToday = (now: Date, days: number) => {

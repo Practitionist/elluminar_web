@@ -6,7 +6,7 @@ import { slugSchema } from "@/lib/validation/tenant";
 
 // ── Tenant creation ──────────────────────────────────────────────────
 
-export const enterpriseTenantTypeSchema = z.enum(["ENTERPRISE", "UNIVERSITY"]);
+export const enterpriseTenantTypeSchema = z.enum(["COMPANY", "COLLEGE"]);
 
 export const adminCreateEnterpriseTenantSchema = z.object({
   name: organizationNameSchema,
@@ -19,7 +19,7 @@ export const adminCreateEnterpriseTenantSchema = z.object({
 export const applyAsOrganizationSchema = z.object({
   name: organizationNameSchema,
   slug: slugSchema,
-  type: z.enum(["CREATOR", "ENTERPRISE", "UNIVERSITY"]),
+  type: z.enum(["STUDIO", "COMPANY", "COLLEGE"]),
   about: z.string().max(2000).optional(),
   supportEmail: z.email().optional().or(z.literal("")),
 });
@@ -246,10 +246,10 @@ export const setUnlockRuleSchema = z.object({
   unlockAfterItemId: z.uuid().nullable(),
 });
 
-export const upsertProgramCohortSchema = z.object({
+export const upsertProgramGroupSchema = z.object({
   tenantSlug: slugSchema,
   programId: z.uuid(),
-  cohortId: z.uuid().optional(),
+  groupId: z.uuid().optional(),
   name: z.string().min(2).max(120),
   startsAt: z.coerce.date().optional().nullable(),
   endsAt: z.coerce.date().optional().nullable(),
@@ -258,13 +258,13 @@ export const upsertProgramCohortSchema = z.object({
 
 export const bulkEnrollSchema = z.object({
   tenantSlug: slugSchema,
-  programCohortId: z.uuid(),
+  programGroupId: z.uuid(),
   seatIds: z.array(z.uuid()).min(1).max(1000),
 });
 
 export const moveSeatSchema = z.object({
   tenantSlug: slugSchema,
-  programCohortId: z.uuid(),
+  programGroupId: z.uuid(),
   seatId: z.uuid(),
 });
 
@@ -280,5 +280,5 @@ export const redeemSchema = z.object({
 export const requestReportSchema = z.object({
   tenantSlug: slugSchema,
   kind: z.enum(["COMPLETION", "COMPLIANCE", "SKILL_GAP", "ENGAGEMENT"]),
-  programCohortId: z.uuid().optional(),
+  programGroupId: z.uuid().optional(),
 });

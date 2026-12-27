@@ -52,7 +52,7 @@ const NO_TAX = {
 };
 
 function licenceFor(organizationId: string) {
-  return db.orgLicense.create({
+  return db.license.create({
     data: {
       organizationId,
       kind: "CATALOG",
@@ -150,7 +150,7 @@ describe("an unregistered supplier", () => {
 
   it("invoices a licence payment", async () => {
     await unregisterSupplier();
-    const { tenant } = await createTenant({ type: "UNIVERSITY" });
+    const { tenant } = await createTenant({ type: "COLLEGE" });
     const license = await licenceFor(tenant.id);
     actAs(await createUser({ role: "admin" }));
     await recordLicensePayment({ licenseId: license.id, amountRupees: 1000, reference: "UTR-P" });
@@ -213,12 +213,12 @@ describe("switching GST on or off", () => {
   });
 
   it("an invoice without a GSTIN cannot carry tax or be called a tax invoice", async () => {
-    const { tenant } = await createTenant({ type: "ENTERPRISE" });
+    const { tenant } = await createTenant({ type: "COMPANY" });
     const license = await licenceFor(tenant.id);
     const { sellerLegalName, sellerAddress, sellerCin, sellerEmail, sellerPhone, sellerWebsite } =
       TEST_SETTINGS;
     const row = {
-      orgLicenseId: license.id,
+      licenseId: license.id,
       sellerLegalName,
       sellerAddress,
       sellerCin,
@@ -289,8 +289,8 @@ describe("who can open an invoice", () => {
   });
 
   it("a licence's: the buying organization's owners and admins, while they are active", async () => {
-    const { tenant, owner } = await createTenant({ type: "UNIVERSITY" });
-    const other = await createTenant({ type: "UNIVERSITY" });
+    const { tenant, owner } = await createTenant({ type: "COLLEGE" });
+    const other = await createTenant({ type: "COLLEGE" });
     const join = async (role: "ADMIN" | "INSTRUCTOR" | "MEMBER", status?: "SUSPENDED") => {
       const user = await createUser();
       await db.membership.create({
@@ -301,7 +301,7 @@ describe("who can open an invoice", () => {
     const license = await licenceFor(tenant.id);
     await db.$transaction((tx) =>
       issueInvoice(tx, {
-        target: { orgLicenseId: license.id },
+        target: { licenseId: license.id },
         currency: "INR",
         buyer: { name: "College", address: null, gstin: null, stateCode: "29" },
         lines: [chargeLine("Licence", 118_000n, TEST_SETTINGS.gstRateBps)],
@@ -331,13 +331,13 @@ describe("the GST registration limit", () => {
       where: { id: 1 },
       data: { gstTurnoverLimitMinor: 100_000n },
     });
-    const { tenant } = await createTenant({ type: "ENTERPRISE" });
+    const { tenant } = await createTenant({ type: "COMPANY" });
     const license = await licenceFor(tenant.id);
     const now = new Date();
     const receive = (reference: string, amountMinor: bigint, capturedAt = now) =>
       db.payment.create({
         data: {
-          orgLicenseId: license.id,
+          licenseId: license.id,
           provider: "MANUAL",
           providerPaymentRef: reference,
           amountMinor,

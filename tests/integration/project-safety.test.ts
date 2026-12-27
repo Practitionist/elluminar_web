@@ -4,19 +4,19 @@ import { describe, expect, it } from "vitest";
 import { addToCart } from "@/actions/cart";
 import { createCheckout } from "@/actions/checkout";
 import {
-  assignMentorToInstance,
+  assignMentorToRun,
   cancelKickoff,
   markMentorUnavailable,
   replaceMentor,
   vetMentor,
-  withdrawInstance,
+  withdrawRun,
 } from "@/actions/mentor";
 import { redeemFromPool } from "@/actions/org-catalog";
 import { addProgramItem, bulkEnrollSeats } from "@/actions/program";
 import {
-  finalizeProjectInstance,
-  reviewMilestoneSubmission,
-  submitMilestone,
+  finalizeProjectRun,
+  reviewStepSubmission,
+  submitStep,
 } from "@/actions/project-work";
 import { setProjectPrice } from "@/actions/projects";
 import { decideRefund, requestRefund } from "@/actions/refunds";
@@ -47,10 +47,10 @@ const DAY = 86_400_000;
 const daysAgo = (days: number) => new Date(Date.now() - days * DAY);
 const daysAhead = (days: number) => new Date(Date.now() + days * DAY);
 
-const reload = (id: string) => db.projectInstance.findUniqueOrThrow({ where: { id } });
-const openReviews = (projectInstanceId: string) =>
+const reload = (id: string) => db.projectRun.findUniqueOrThrow({ where: { id } });
+const openReviews = (projectRunId: string) =>
   db.projectReview.count({
-    where: { projectInstanceId, status: { in: ["PENDING", "IN_PROGRESS"] } },
+    where: { projectRunId, status: { in: ["PENDING", "IN_PROGRESS"] } },
   });
 const audited = (action: string, entityId: string) =>
   db.auditLog.findMany({ where: { action, entityId }, include: { changes: true } });
@@ -64,7 +64,7 @@ async function newMentor(over: Partial<Prisma.MentorProfileUncheckedCreateInput>
 }
 
 /** A run bought by the learner, kicked off ten days ago, with its mentor assigned. */
-const startedRun = (run: Partial<Prisma.ProjectInstanceUncheckedCreateInput> = {}) =>
+const startedRun = (run: Partial<Prisma.ProjectRunUncheckedCreateInput> = {}) =>
   boughtProject({
     run: {
       status: "IN_PROGRESS",
@@ -78,9 +78,9 @@ type Run = Awaited<ReturnType<typeof startedRun>>;
 
 const submit = (ctx: Run) => {
   actAs(ctx.learner);
-  return submitMilestone({
-    projectInstanceId: ctx.instance.id,
-    milestoneId: ctx.milestone.id,
+  return submitStep({
+    projectRunId: ctx.projectRun.id,
+    projectStepId: ctx.projectStep.id,
     notes: "Here is my work.",
   });
 };
@@ -89,10 +89,10 @@ const verdict = async (
   decision: "PASS" | "FAIL",
   given?: Awaited<ReturnType<typeof scoreAll>>,
 ) => {
-  const scores = given ?? (await scoreAll(ctx.instance.id, 70));
+  const scores = given ?? (await scoreAll(ctx.projectRun.id, 70));
   actAs(ctx.mentor);
-  return finalizeProjectInstance({
-    projectInstanceId: ctx.instance.id,
+  return finalizeProjectRun({
+    projectRunId: ctx.projectRun.id,
     decision,
     summary: "Reviewed every milestone against the rubric.",
     scores,
@@ -100,10 +100,10 @@ const verdict = async (
 };
 async function review(ctx: Run, decision: "APPROVED" | "CHANGES_REQUESTED") {
   const open = await db.projectReview.findFirstOrThrow({
-    where: { projectInstanceId: ctx.instance.id, status: "PENDING" },
+    where: { projectRunId: ctx.projectRun.id, status: "PENDING" },
   });
   actAs(ctx.mentor);
-  const result = await reviewMilestoneSubmission({
+  const result = await reviewStepSubmission({
     projectReviewId: open.id,
     decision,
     summary: "Read it end to end against the rubric.",
@@ -165,12 +165,12 @@ describe("a project that needs a live defense", () => {
 
   it("cannot be redeemed from a credit pool", async () => {
     const project = await onSale({ tier: "CAPSTONE" });
-    const { tenant } = await createTenant({ type: "ENTERPRISE" });
+    const { tenant } = await createTenant({ type: "COMPANY" });
     const member = await createUser();
     await db.membership.create({
       data: { organizationId: tenant.id, userId: member.id, role: "MEMBER" },
     });
-    const pool = await db.orgLicense.create({
+    const pool = await db.license.create({
       data: {
         organizationId: tenant.id,
         kind: "CREDIT_POOL",
@@ -186,8 +186,8 @@ describe("a project that needs a live defense", () => {
     const redeem = (projectId: string) =>
       redeemFromPool({ licenseId: pool.id, itemType: "PROJECT", projectId });
     expect((await redeem(project.id))?.serverError).toContain(COMING_SOON);
-    expect(await db.licenseConsumption.count()).toBe(0);
-    expect(await db.projectInstance.count({ where: { userId: member.id } })).toBe(0);
+    expect(await db.poolRedemption.count()).toBe(0);
+    expect(await db.projectRun.count({ where: { userId: member.id } })).toBe(0);
 
     const sprint = await onSale({ tier: "SPRINT" });
     expect((await redeem(sprint.id))?.serverError).toBeUndefined();
@@ -196,7 +196,7 @@ describe("a project that needs a live defense", () => {
   it("cannot be added to a programme, and an existing programme gives everything else", async () => {
     const project = await onSale({ tier: "CAPSTONE" });
     const { course } = await createCourse(project.organizationId);
-    const { tenant, owner } = await createTenant({ type: "ENTERPRISE" });
+    const { tenant, owner } = await createTenant({ type: "COMPANY" });
     const program = await db.program.create({
       data: { organizationId: tenant.id, title: "Programme", slug: "programme" },
     });
@@ -222,10 +222,10 @@ describe("a project that needs a live defense", () => {
         programId: program.id,
       })),
     });
-    const cohort = await db.programCohort.create({
+    const cohort = await db.programGroup.create({
       data: { organizationId: tenant.id, programId: program.id, name: "C1", status: "OPEN" },
     });
-    const license = await db.orgLicense.create({
+    const license = await db.license.create({
       data: {
         organizationId: tenant.id,
         kind: "PROGRAM",
@@ -248,7 +248,7 @@ describe("a project that needs a live defense", () => {
     });
     const enrolled = await bulkEnrollSeats({
       tenantSlug: tenant.slug,
-      programCohortId: cohort.id,
+      programGroupId: cohort.id,
       seatIds: [seat.id],
     });
     expect(enrolled?.data).toEqual({
@@ -257,7 +257,7 @@ describe("a project that needs a live defense", () => {
       runsUsedUp: [],
     });
     expect(await db.enrollment.count({ where: { userId: learner.id } })).toBe(1);
-    expect(await db.projectInstance.count({ where: { userId: learner.id } })).toBe(0);
+    expect(await db.projectRun.count({ where: { userId: learner.id } })).toBe(0);
   });
 });
 
@@ -364,21 +364,21 @@ describe("a price below what the project's reviews can cost", () => {
 
 describe("assigning a mentor", () => {
   /** A run waiting for its first mentor. */
-  async function waiting(run: Partial<Prisma.ProjectInstanceUncheckedCreateInput> = {}) {
+  async function waiting(run: Partial<Prisma.ProjectRunUncheckedCreateInput> = {}) {
     const ctx = await boughtProject({ run });
-    await db.mentorAssignment.deleteMany({ where: { projectInstanceId: ctx.instance.id } });
+    await db.mentorAssignment.deleteMany({ where: { projectRunId: ctx.projectRun.id } });
     return ctx;
   }
-  const assign = (projectInstanceId: string, mentorProfileId: string) =>
-    assignMentorToInstance({ projectInstanceId, mentorProfileId, kickoffAt: daysAhead(2) });
+  const assign = (projectRunId: string, mentorProfileId: string) =>
+    assignMentorToRun({ projectRunId, mentorProfileId, kickoffAt: daysAhead(2) });
 
   it("two assignments cannot both take a mentor's last place", async () => {
     const [a, b] = [await waiting(), await waiting()];
-    const { profile } = await newMentor({ maxActiveInstances: 1 });
+    const { profile } = await newMentor({ maxActiveRuns: 1 });
     actAs(a.admin);
     const results = await Promise.all([
-      assign(a.instance.id, profile.id),
-      assign(b.instance.id, profile.id),
+      assign(a.projectRun.id, profile.id),
+      assign(b.projectRun.id, profile.id),
     ]);
     expect(results.filter((r) => r?.serverError === "Mentor is at capacity.")).toHaveLength(1);
     expect(await db.mentorAssignment.count({ where: { mentorProfileId: profile.id } })).toBe(1);
@@ -388,11 +388,11 @@ describe("assigning a mentor", () => {
     const done = await startedRun({ status: "PASSED", completedAt: new Date() });
     await db.mentorProfile.update({
       where: { id: done.profile.id },
-      data: { maxActiveInstances: 1 },
+      data: { maxActiveRuns: 1 },
     });
     const next = await waiting();
     actAs(next.admin);
-    expect((await assign(next.instance.id, done.profile.id))?.serverError).toBeUndefined();
+    expect((await assign(next.projectRun.id, done.profile.id))?.serverError).toBeUndefined();
   });
 
   it("refuses the learner and a level below the one paid for, and writes the audit log", async () => {
@@ -403,13 +403,13 @@ describe("assigning a mentor", () => {
     const associate = await newMentor();
     const senior = await newMentor({ level: "SENIOR" });
     actAs(ctx.admin);
-    expect((await assign(ctx.instance.id, self.id))?.serverError).toContain("own project");
-    expect((await assign(ctx.instance.id, associate.profile.id))?.serverError).toContain("senior");
-    expect((await reload(ctx.instance.id)).status).toBe("PENDING_KICKOFF");
+    expect((await assign(ctx.projectRun.id, self.id))?.serverError).toContain("own project");
+    expect((await assign(ctx.projectRun.id, associate.profile.id))?.serverError).toContain("senior");
+    expect((await reload(ctx.projectRun.id)).status).toBe("PENDING_KICKOFF");
 
-    expect((await assign(ctx.instance.id, senior.profile.id))?.serverError).toBeUndefined();
-    const [entry] = await audited("project.mentor.assigned", ctx.instance.id);
-    expect(entry).toMatchObject({ actorUserId: ctx.admin.id, actorKind: "ADMIN" });
+    expect((await assign(ctx.projectRun.id, senior.profile.id))?.serverError).toBeUndefined();
+    const [entry] = await audited("project.mentor.assigned", ctx.projectRun.id);
+    expect(entry).toMatchObject({ actorId: ctx.admin.id, actorKind: "ADMIN" });
     expect(entry!.changes).toContainEqual(
       expect.objectContaining({ field: "mentorProfileId", after: senior.profile.id }),
     );
@@ -430,12 +430,12 @@ describe("a mentor is lost", () => {
     const ctx = await midway();
     const next = await newMentor();
     actAs(ctx.admin);
-    const id = ctx.instance.id;
+    const id = ctx.projectRun.id;
     expect(
-      (await markMentorUnavailable({ projectInstanceId: id, reason: "UNAVAILABLE" }))?.serverError,
+      (await markMentorUnavailable({ projectRunId: id, reason: "UNAVAILABLE" }))?.serverError,
     ).toBeUndefined();
     const waiting = await db.projectReview.findFirstOrThrow({
-      where: { projectInstanceId: id, status: "PENDING" },
+      where: { projectRunId: id, status: "PENDING" },
     });
     expect(waiting).toMatchObject({ reviewerId: null, mentorAssignmentId: null });
     // The mentor who left can decide nothing more.
@@ -444,16 +444,16 @@ describe("a mentor is lost", () => {
     await ageVacancy(ctx, daysAgo(2.5));
     actAs(ctx.admin);
     const replaced = await replaceMentor({
-      projectInstanceId: id,
+      projectRunId: id,
       mentorProfileId: next.profile.id,
     });
     expect(replaced?.serverError).toBeUndefined();
 
     const run = await reload(id);
     expect(run.status).toBe("IN_REVIEW");
-    expect(run.dueAt!.getTime() - ctx.instance.dueAt!.getTime()).toBe(3 * DAY);
+    expect(run.dueAt!.getTime() - ctx.projectRun.dueAt!.getTime()).toBe(3 * DAY);
     const assignment = await db.mentorAssignment.findFirstOrThrow({
-      where: { projectInstanceId: id, unassignedAt: null },
+      where: { projectRunId: id, unassignedAt: null },
     });
     expect(assignment).toMatchObject({
       mentorProfileId: next.profile.id,
@@ -462,10 +462,10 @@ describe("a mentor is lost", () => {
     });
     const moved = await db.projectReview.findUniqueOrThrow({ where: { id: waiting.id } });
     expect(moved).toMatchObject({ reviewerId: next.user.id, mentorAssignmentId: assignment.id });
-    expect(moved.turnaroundTargetAt!.getTime()).toBeGreaterThan(Date.now());
+    expect(moved.dueAt!.getTime()).toBeGreaterThan(Date.now());
 
     const done = await db.projectReview.findMany({
-      where: { projectInstanceId: id, status: "COMPLETED" },
+      where: { projectRunId: id, status: "COMPLETED" },
     });
     expect(done).toEqual([
       expect.objectContaining({
@@ -489,10 +489,10 @@ describe("a mentor is lost", () => {
     const ctx = await midway();
     const next = await newMentor();
     const open = await db.projectReview.findFirstOrThrow({
-      where: { projectInstanceId: ctx.instance.id, status: "PENDING" },
+      where: { projectRunId: ctx.projectRun.id, status: "PENDING" },
     });
     actAs(ctx.mentor);
-    const reviewing = reviewMilestoneSubmission({
+    const reviewing = reviewStepSubmission({
       projectReviewId: open.id,
       decision: "APPROVED",
       summary: "Read it end to end against the rubric.",
@@ -503,7 +503,7 @@ describe("a mentor is lost", () => {
     const [, replaced] = await Promise.all([
       reviewing,
       replaceMentor({
-        projectInstanceId: ctx.instance.id,
+        projectRunId: ctx.projectRun.id,
         mentorProfileId: next.profile.id,
         reason: "OTHER",
       }),
@@ -522,14 +522,14 @@ describe("a mentor is lost", () => {
     expect(suspended?.serverError).toBeUndefined();
     expect(
       await db.mentorAssignment.count({
-        where: { projectInstanceId: ctx.instance.id, unassignedAt: null },
+        where: { projectRunId: ctx.projectRun.id, unassignedAt: null },
       }),
     ).toBe(0);
     const [entry] = await audited("mentor.vetted", ctx.profile.id);
     expect(entry!.changes).toContainEqual(
       expect.objectContaining({ field: "status", before: "ACTIVE", after: "SUSPENDED" }),
     );
-    expect(await audited("project.mentor.unassigned", ctx.instance.id)).toHaveLength(1);
+    expect(await audited("project.mentor.unassigned", ctx.projectRun.id)).toHaveLength(1);
   });
 
   it("before the kickoff was held, the new mentor needs a new time and the refund stays free", async () => {
@@ -539,7 +539,7 @@ describe("a mentor is lost", () => {
     const replace = (kickoffAt?: Date) => {
       actAs(ctx.admin);
       return replaceMentor({
-        projectInstanceId: ctx.instance.id,
+        projectRunId: ctx.projectRun.id,
         mentorProfileId: next.profile.id,
         kickoffAt,
       });
@@ -547,7 +547,7 @@ describe("a mentor is lost", () => {
     expect((await replace())?.serverError).toContain("new kickoff time");
     const kickoffAt = daysAhead(5);
     expect((await replace(kickoffAt))?.serverError).toBeUndefined();
-    const run = await reload(ctx.instance.id);
+    const run = await reload(ctx.projectRun.id);
     expect(run.mentorKickoffAt).toEqual(kickoffAt);
     expect(run.dueAt).toEqual(new Date(kickoffAt.getTime() + 14 * DAY));
     expect((await askRefund(ctx))?.serverError).toBeUndefined();
@@ -560,12 +560,12 @@ describe("the refund of a project", () => {
     expect((await askRefund(before))?.serverError).toBeUndefined();
     // Asked in time: staff deciding after the kickoff does not take it away.
     await db.refund.updateMany({ data: { createdAt: daysAgo(2) } });
-    await db.projectInstance.update({
-      where: { id: before.instance.id },
+    await db.projectRun.update({
+      where: { id: before.projectRun.id },
       data: { mentorKickoffAt: daysAgo(1) },
     });
     expect((await approveRefund(before)).result?.serverError).toBeUndefined();
-    expect((await reload(before.instance.id)).status).toBe("REFUNDED");
+    expect((await reload(before.projectRun.id)).status).toBe("REFUNDED");
 
     const after = await startedRun();
     expect((await askRefund(after))?.serverError).toBeUndefined();
@@ -577,8 +577,8 @@ describe("the refund of a project", () => {
   it("approval refuses a full refund asked for after the kickoff", async () => {
     const ctx = await startedRun({ mentorKickoffAt: daysAhead(1) });
     await askRefund(ctx);
-    await db.projectInstance.update({
-      where: { id: ctx.instance.id },
+    await db.projectRun.update({
+      where: { id: ctx.projectRun.id },
       data: { mentorKickoffAt: daysAgo(1) },
     });
     const { refund, result } = await approveRefund(ctx);
@@ -593,7 +593,7 @@ describe("the refund of a project", () => {
     await submit(ctx);
     await review(ctx, "CHANGES_REQUESTED");
     actAs(ctx.admin);
-    await markMentorUnavailable({ projectInstanceId: ctx.instance.id, reason: "UNRESPONSIVE" });
+    await markMentorUnavailable({ projectRunId: ctx.projectRun.id, reason: "UNRESPONSIVE" });
     await ageVacancy(ctx, daysAgo(6.9));
     expect((await askRefund(ctx))?.serverError).toContain("no mentor for 7 days");
 
@@ -603,7 +603,7 @@ describe("the refund of a project", () => {
     const next = await newMentor();
     actAs(ctx.admin);
     const replaced = await replaceMentor({
-      projectInstanceId: ctx.instance.id,
+      projectRunId: ctx.projectRun.id,
       mentorProfileId: next.profile.id,
     });
     expect(replaced?.serverError).toContain("refund open");
@@ -613,8 +613,8 @@ describe("the refund of a project", () => {
     expect(result?.serverError).toBeUndefined();
     expect(refund).toMatchObject({ amountMinor: ctx.item.totalMinor, reason: "OTHER" });
     expect(refund.note).toContain("No mentor for 7 days");
-    expect((await reload(ctx.instance.id)).status).toBe("REFUNDED");
-    expect(await openReviews(ctx.instance.id)).toBe(0);
+    expect((await reload(ctx.projectRun.id)).status).toBe("REFUNDED");
+    expect(await openReviews(ctx.projectRun.id)).toBe(0);
     expect(await db.ledgerTransaction.count({ where: { kind: "MENTOR_FEE" } })).toBe(1);
     // The fee stands: nothing was taken back from a mentor.
     const taken = { direction: "DEBIT" as const, account: { ownerKind: "MENTOR" as const } };
@@ -627,7 +627,7 @@ describe("the refund of a project", () => {
     await ageVacancy(ctx, daysAgo(8));
     await askRefund(ctx);
     const { refund } = await approveRefund(ctx);
-    expect((await reload(ctx.instance.id)).status).toBe("REFUNDED");
+    expect((await reload(ctx.projectRun.id)).status).toBe("REFUNDED");
     const { providerRefundRef } = await db.refund.findUniqueOrThrow({ where: { id: refund.id } });
     const response = await deliverWebhook(
       {
@@ -646,20 +646,20 @@ describe("the refund of a project", () => {
       "evt_project_refund_failed",
     );
     expect(response.status).toBe(200);
-    expect((await reload(ctx.instance.id)).status).toBe("IN_PROGRESS");
+    expect((await reload(ctx.projectRun.id)).status).toBe("IN_PROGRESS");
     expect((await runDailyMaintenance()).results).toMatchObject({ runsWithoutMentor: 1 });
   });
 
   it("that fails at the bank after a cancelled kickoff brings the run back as started", async () => {
     const ctx = await startedRun({ mentorKickoffAt: daysAhead(3) });
-    const { startedAt } = await reload(ctx.instance.id);
+    const { startedAt } = await reload(ctx.projectRun.id);
     actAs(ctx.admin);
     expect(
-      (await cancelKickoff({ projectInstanceId: ctx.instance.id }))?.serverError,
+      (await cancelKickoff({ projectRunId: ctx.projectRun.id }))?.serverError,
     ).toBeUndefined();
     expect((await askRefund(ctx))?.serverError).toBeUndefined();
     const { refund } = await approveRefund(ctx);
-    expect((await reload(ctx.instance.id)).status).toBe("REFUNDED");
+    expect((await reload(ctx.projectRun.id)).status).toBe("REFUNDED");
     const { providerRefundRef } = await db.refund.findUniqueOrThrow({ where: { id: refund.id } });
     await deliverWebhook(
       {
@@ -677,14 +677,14 @@ describe("the refund of a project", () => {
       },
       "evt_cancelled_kickoff_refund_failed",
     );
-    expect(await reload(ctx.instance.id)).toMatchObject({
+    expect(await reload(ctx.projectRun.id)).toMatchObject({
       status: "IN_PROGRESS",
       startedAt,
       mentorKickoffAt: null,
     });
     expect(
       await db.mentorAssignment.count({
-        where: { projectInstanceId: ctx.instance.id, unassignedAt: null },
+        where: { projectRunId: ctx.projectRun.id, unassignedAt: null },
       }),
     ).toBe(0);
   });
@@ -698,7 +698,7 @@ describe("the refund of a project", () => {
     await new Promise((resolve) => setTimeout(resolve, 5));
     actAs(ctx.admin);
     const replacing = replaceMentor({
-      projectInstanceId: ctx.instance.id,
+      projectRunId: ctx.projectRun.id,
       mentorProfileId: next.profile.id,
     });
     const results = await Promise.all([asking, replacing]);
@@ -740,41 +740,41 @@ describe("a run without an order", () => {
       learnerId: learner.id,
       run: { startedAt: daysAgo(12), mentorKickoffAt: daysAgo(10) },
     });
-    const withdraw = (projectInstanceId: string) => {
+    const withdraw = (projectRunId: string) => {
       actAs(admin);
-      return withdrawInstance({ projectInstanceId });
+      return withdrawRun({ projectRunId });
     };
     await ageVacancy(ctx, daysAgo(3));
-    expect((await withdraw(ctx.instance.id))?.serverError).toContain("after 7 days");
+    expect((await withdraw(ctx.projectRun.id))?.serverError).toContain("after 7 days");
     await ageVacancy(ctx, daysAgo(8));
-    expect((await withdraw(ctx.instance.id))?.serverError).toBeUndefined();
-    expect((await reload(ctx.instance.id)).status).toBe("WITHDRAWN");
-    expect(await audited("project.withdrawn", ctx.instance.id)).toHaveLength(1);
+    expect((await withdraw(ctx.projectRun.id))?.serverError).toBeUndefined();
+    expect((await reload(ctx.projectRun.id)).status).toBe("WITHDRAWN");
+    expect(await audited("project.withdrawn", ctx.projectRun.id)).toHaveLength(1);
 
     const bought = await startedRun();
     await ageVacancy(bought, daysAgo(8));
-    expect((await withdraw(bought.instance.id))?.serverError).toContain("Refund it instead");
+    expect((await withdraw(bought.projectRun.id))?.serverError).toContain("Refund it instead");
   });
 });
 
-describe("milestones and the final verdict", () => {
-  it("an approved milestone cannot be submitted again", async () => {
+describe("steps and the final verdict", () => {
+  it("an approved step cannot be submitted again", async () => {
     const ctx = await startedRun();
     await submit(ctx);
     await review(ctx, "APPROVED");
     expect((await submit(ctx))?.serverError).toContain("already approved");
-    expect(await db.milestoneSubmission.count()).toBe(1);
-    expect((await reload(ctx.instance.id)).status).toBe("IN_PROGRESS");
+    expect(await db.stepSubmission.count()).toBe(1);
+    expect((await reload(ctx.projectRun.id)).status).toBe("IN_PROGRESS");
   });
 
   it("a PASS needs the latest attempt approved and nothing waiting", async () => {
     const ctx = await startedRun();
     const attempt = (attemptNo: number, status: "APPROVED" | "CHANGES_REQUESTED") =>
-      db.milestoneSubmission.create({
+      db.stepSubmission.create({
         data: {
-          projectInstanceId: ctx.instance.id,
+          projectRunId: ctx.projectRun.id,
           projectId: ctx.project.id,
-          milestoneId: ctx.milestone.id,
+          projectStepId: ctx.projectStep.id,
           attemptNo,
           status,
         },
@@ -787,15 +787,15 @@ describe("milestones and the final verdict", () => {
     expect((await verdict(ctx, "PASS"))?.serverError).toContain("still waiting");
     await review(ctx, "APPROVED");
     expect((await verdict(ctx, "PASS"))?.serverError).toBeUndefined();
-    expect((await reload(ctx.instance.id)).status).toBe("PASSED");
+    expect((await reload(ctx.projectRun.id)).status).toBe("PASSED");
   });
 
   it("a FAIL waits for the reviews still open, also after the due date", async () => {
     const ctx = await startedRun({ dueAt: daysAgo(1) });
     await submit(ctx);
     expect((await verdict(ctx, "FAIL"))?.serverError).toContain("still waiting");
-    expect((await reload(ctx.instance.id)).status).toBe("IN_REVIEW");
-    expect(await openReviews(ctx.instance.id)).toBe(1);
+    expect((await reload(ctx.projectRun.id)).status).toBe("IN_REVIEW");
+    expect(await openReviews(ctx.projectRun.id)).toBe(1);
     expect(await db.ledgerTransaction.count({ where: { kind: "MENTOR_FEE" } })).toBe(0);
   });
 
@@ -803,16 +803,16 @@ describe("milestones and the final verdict", () => {
     const ctx = await startedRun();
     await submit(ctx);
     const open = await db.projectReview.findFirstOrThrow({
-      where: { projectInstanceId: ctx.instance.id },
+      where: { projectRunId: ctx.projectRun.id },
     });
     const kickoff = (mentorKickoffAt: Date | null, status?: "IN_PROGRESS") =>
-      db.projectInstance.update({
-        where: { id: ctx.instance.id },
+      db.projectRun.update({
+        where: { id: ctx.projectRun.id },
         data: { mentorKickoffAt, status },
       });
     const reviewIt = () => {
       actAs(ctx.mentor);
-      return reviewMilestoneSubmission({
+      return reviewStepSubmission({
         projectReviewId: open.id,
         decision: "APPROVED",
         summary: "Read it end to end against the rubric.",
@@ -826,7 +826,7 @@ describe("milestones and the final verdict", () => {
     expect((await submit(ctx))?.serverError).toMatch(/opens at .* IST/);
     await kickoff(null);
     expect((await submit(ctx))?.serverError).toContain("isn't scheduled yet");
-    expect(await db.milestoneSubmission.count()).toBe(1);
+    expect(await db.stepSubmission.count()).toBe(1);
     expect(await db.ledgerTransaction.count({ where: { kind: "MENTOR_FEE" } })).toBe(0);
 
     await kickoff(daysAgo(1));
@@ -840,9 +840,9 @@ describe("milestones and the final verdict", () => {
     await review(ctx, "CHANGES_REQUESTED");
     // The student has not had the chance to fix it.
     expect((await verdict(ctx, "FAIL"))?.serverError).toContain("not finished yet: M1");
-    expect((await reload(ctx.instance.id)).status).toBe("CHANGES_REQUESTED");
-    await db.projectInstance.update({
-      where: { id: ctx.instance.id },
+    expect((await reload(ctx.projectRun.id)).status).toBe("CHANGES_REQUESTED");
+    await db.projectRun.update({
+      where: { id: ctx.projectRun.id },
       data: { dueAt: daysAgo(1) },
     });
     expect((await verdict(ctx, "FAIL"))?.serverError).toBeUndefined();
@@ -857,7 +857,7 @@ describe("milestones and the final verdict", () => {
       projectCredentialsFailing: 0,
     });
     expect((await runDailyMaintenance()).results.projectCredentialsIssued).toBe(0);
-    const issued = { projectInstanceId: ctx.instance.id };
+    const issued = { projectRunId: ctx.projectRun.id };
     expect(await db.credential.count({ where: issued })).toBe(1);
 
     // One a person revoked is not brought back.
@@ -872,13 +872,13 @@ describe("milestones and the final verdict", () => {
   it("a missing set of scores is refused, not read as zero", async () => {
     const ctx = await startedRun();
     actAs(ctx.mentor);
-    const result = await finalizeProjectInstance({
-      projectInstanceId: ctx.instance.id,
+    const result = await finalizeProjectRun({
+      projectRunId: ctx.projectRun.id,
       decision: "FAIL",
       summary: "Reviewed every milestone against the rubric.",
     } as never);
     expect(result?.validationErrors).toBeTruthy();
-    expect((await reload(ctx.instance.id)).status).toBe("IN_PROGRESS");
+    expect((await reload(ctx.projectRun.id)).status).toBe("IN_PROGRESS");
   });
 
   it.each(["PASS", "FAIL"] as const)(
@@ -886,12 +886,12 @@ describe("milestones and the final verdict", () => {
     async (decision) => {
       const ctx = await startedRun({ dueAt: daysAgo(1) });
       // Read first, so the two actions start together.
-      const scores = await scoreAll(ctx.instance.id, 70);
+      const scores = await scoreAll(ctx.projectRun.id, 70);
       const submitting = submit(ctx);
       await new Promise((resolve) => setTimeout(resolve, 5));
       const deciding = verdict(ctx, decision, scores);
       const [submitted, decided] = await Promise.all([submitting, deciding]);
-      const run = await reload(ctx.instance.id);
+      const run = await reload(ctx.projectRun.id);
       if (decided?.serverError) {
         // Nothing was handed in yet, which only stops a PASS, or it came first and still needs its review.
         expect(submitted?.serverError).toBeUndefined();
@@ -907,9 +907,9 @@ describe("milestones and the final verdict", () => {
   it("only http and https links are accepted with a submission", async () => {
     const ctx = await startedRun();
     actAs(ctx.learner);
-    const result = await submitMilestone({
-      projectInstanceId: ctx.instance.id,
-      milestoneId: ctx.milestone.id,
+    const result = await submitStep({
+      projectRunId: ctx.projectRun.id,
+      projectStepId: ctx.projectStep.id,
       repoUrl: "javascript:alert(1)",
     });
     expect(result?.validationErrors).toBeTruthy();

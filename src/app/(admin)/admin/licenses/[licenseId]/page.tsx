@@ -42,7 +42,7 @@ export default async function AdminContractPage({
   await requirePlatformAdmin();
   const { licenseId } = await params;
   const [contract, settings] = await Promise.all([
-    db.orgLicense.findUnique({
+    db.license.findUnique({
       where: { id: parseUuidParam(licenseId) },
       include: {
         organization: true,
@@ -85,7 +85,7 @@ export default async function AdminContractPage({
     : ["This contract is over, so nothing can be asked for it."];
 
   const next = trial
-    ? await db.orgLicense.findMany({
+    ? await db.license.findMany({
         where: {
           organizationId: contract.organizationId,
           basis: "PAID",

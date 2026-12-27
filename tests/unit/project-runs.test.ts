@@ -101,7 +101,7 @@ describe("mentorBlocker", () => {
     userId: "mentor",
     status: "ACTIVE" as const,
     level: "SENIOR" as const,
-    maxActiveInstances: 2,
+    maxActiveRuns: 2,
   };
   const check = (over: {
     mentor?: Partial<Omit<typeof candidate, "status">> & { status?: "ACTIVE" | "SUSPENDED" };

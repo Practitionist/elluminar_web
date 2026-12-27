@@ -37,7 +37,7 @@ export function findReadableInvoice(
         { order: { userId } },
         { subscription: { userId } },
         { subscription: { organization: managedByReader } },
-        { orgLicense: { organization: managedByReader } },
+        { license: { organization: managedByReader } },
       ],
     },
     include: invoiceDocumentInclude,

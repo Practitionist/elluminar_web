@@ -16,7 +16,7 @@ const BATCH = 100;
  * than once, so staff are told.
  */
 export async function issueMissingProjectCredentials(now = new Date()) {
-  const runs = await db.projectInstance.findMany({
+  const runs = await db.projectRun.findMany({
     where: {
       status: "PASSED",
       credentials: { none: {} },
@@ -37,7 +37,7 @@ export async function issueMissingProjectCredentials(now = new Date()) {
       failures.add(
         "project-credential-failed",
         err,
-        { projectInstanceId: id },
+        { projectRunId: id },
         again ? "error" : "warning",
       );
     }

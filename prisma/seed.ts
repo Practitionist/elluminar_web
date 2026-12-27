@@ -70,8 +70,8 @@ async function seedCategories() {
   for (const [i, c] of categories.entries()) {
     await db.category.upsert({
       where: { slug: c.slug },
-      update: { name: c.name, sort: i },
-      create: { ...c, sort: i },
+      update: { name: c.name, position: i },
+      create: { ...c, position: i },
     });
   }
   console.log(`✓ Categories (${categories.length})`);
@@ -82,7 +82,7 @@ type PlanSeed = {
   audience: "LEARNER";
   name: string;
   tagline: string;
-  sort: number;
+  position: number;
   features: Partial<Parameters<typeof db.subscriptionPlan.create>[0]["data"]>;
   /** Placeholder packaging and round prices, written only with demo data. */
   demo?: {
@@ -103,7 +103,7 @@ async function seedPlans(withDemo: boolean) {
       audience: "LEARNER",
       name: "Free",
       tagline: "Explore the marketplace",
-      sort: 0,
+      position: 0,
       features: {},
     },
     {
@@ -111,7 +111,7 @@ async function seedPlans(withDemo: boolean) {
       audience: "LEARNER",
       name: "Learn",
       tagline: "The full self-paced library",
-      sort: 1,
+      position: 1,
       features: { libraryAccess: true },
       demo: {
         features: { alaCarteDiscountBps: 1000 },
@@ -126,7 +126,7 @@ async function seedPlans(withDemo: boolean) {
       audience: "LEARNER",
       name: "Mentor",
       tagline: "Guided practice with real mentors",
-      sort: 2,
+      position: 2,
       features: { libraryAccess: true },
       demo: {
         features: {
@@ -145,7 +145,7 @@ async function seedPlans(withDemo: boolean) {
       audience: "LEARNER",
       name: "Career",
       tagline: "For learners who want to go further",
-      sort: 3,
+      position: 3,
       features: { libraryAccess: true },
       demo: {
         features: {
@@ -167,7 +167,7 @@ async function seedPlans(withDemo: boolean) {
       audience: p.audience,
       name: p.name,
       tagline: p.tagline,
-      sort: p.sort,
+      position: p.position,
       active: true,
       ...p.features,
       ...(withDemo ? p.demo?.features : {}),
@@ -243,7 +243,7 @@ async function seedPlatformOrg() {
   await ensureOrg(db, {
     slug: "platform",
     displayName: "elluminar",
-    type: "CREATOR",
+    type: "STUDIO",
     status: "APPROVED",
     isPlatform: true,
   });
@@ -262,7 +262,7 @@ async function seedDemoContent() {
   const org = await ensureOrg(db, {
     slug: "demo-academy",
     displayName: "Demo Academy",
-    type: "CREATOR",
+    type: "STUDIO",
     status: "APPROVED",
     about: "Hands-on engineering courses by industry practitioners.",
   });
@@ -514,7 +514,7 @@ async function seedDemoContent() {
       rubricId: rubric.id,
       defenseRequired: true,
       publishedAt: new Date(),
-      milestones: {
+      steps: {
         create: [
           {
             title: "Architecture & sync design",
@@ -590,7 +590,7 @@ async function seedDemoContent() {
       rubricId: rubric.id,
       defenseRequired: false,
       publishedAt: new Date(),
-      milestones: {
+      steps: {
         create: [
           {
             title: "API and limits",
@@ -683,19 +683,19 @@ async function seedEnterpriseDemo() {
   const acme = await ensureOrg(db, {
     slug: "acme",
     displayName: "Acme Corp",
-    type: "ENTERPRISE",
+    type: "COMPANY",
     status: "APPROVED",
   });
   const nalanda = await ensureOrg(db, {
     slug: "nalanda",
     displayName: "Nalanda University",
-    type: "UNIVERSITY",
+    type: "COLLEGE",
     status: "APPROVED",
   });
   await ensureOrg(db, {
     slug: "vertex-labs",
     displayName: "Vertex Labs",
-    type: "ENTERPRISE",
+    type: "COMPANY",
     status: "APPLIED",
   });
 
@@ -830,8 +830,8 @@ async function seedEnterpriseDemo() {
       }
     }
     const running =
-      (await db.programCohort.findFirst({ where: { programId: program.id, status: "RUNNING" } })) ??
-      (await db.programCohort.create({
+      (await db.programGroup.findFirst({ where: { programId: program.id, status: "RUNNING" } })) ??
+      (await db.programGroup.create({
         data: {
           organizationId,
           programId: program.id,
@@ -843,9 +843,9 @@ async function seedEnterpriseDemo() {
         },
       }));
     if (
-      !(await db.programCohort.findFirst({ where: { programId: program.id, status: "DRAFT" } }))
+      !(await db.programGroup.findFirst({ where: { programId: program.id, status: "DRAFT" } }))
     ) {
-      await db.programCohort.create({
+      await db.programGroup.create({
         data: {
           organizationId,
           programId: program.id,
@@ -874,14 +874,14 @@ async function seedEnterpriseDemo() {
     ],
   );
 
-  type LicenseData = Parameters<typeof db.orgLicense.create>[0]["data"];
+  type LicenseData = Parameters<typeof db.license.create>[0]["data"];
   const mkLicense = async (
     key: string,
     organizationId: string,
     data: Omit<LicenseData, "organizationId" | "contractRef">,
   ) =>
-    (await db.orgLicense.findFirst({ where: { organizationId, contractRef: key } })) ??
-    db.orgLicense.create({ data: { ...data, organizationId, contractRef: key } as LicenseData });
+    (await db.license.findFirst({ where: { organizationId, contractRef: key } })) ??
+    db.license.create({ data: { ...data, organizationId, contractRef: key } as LicenseData });
 
   const window = { startsAt: daysAgo(30), endsAt: daysFromNow(335) };
   const acmeCatalog = await mkLicense("SEED-ACME-CATALOG", acme.id, {
@@ -924,14 +924,14 @@ async function seedEnterpriseDemo() {
     status: "ACTIVE", // deliberately stale: the expiry sweep should find it
   });
 
-  const mkManualPayment = async (ref: string, orgLicenseId: string, amountMinor: bigint) => {
+  const mkManualPayment = async (ref: string, licenseId: string, amountMinor: bigint) => {
     if (await db.payment.findFirst({ where: { provider: "MANUAL", providerPaymentRef: ref } }))
       return;
     await db.payment.create({
       data: {
         provider: "MANUAL",
         providerPaymentRef: ref,
-        orgLicenseId,
+        licenseId,
         method: "BANK_TRANSFER",
         amountMinor,
         currency: INR,
@@ -980,7 +980,7 @@ async function seedEnterpriseDemo() {
       await mkSeat(nalanda, nalandaLicense.id, { userId: s.id, status: "ACTIVATED" }),
     );
 
-  // Program enrollments fan out to course enrollments and project instances in the course's own organization.
+  // Program enrollments fan out to course enrollments and project runs in the course's own organization.
   const items = await db.programItem.findMany({
     where: { programId: nalandaProgram.program.id },
     orderBy: { position: "asc" },
@@ -989,12 +989,12 @@ async function seedEnterpriseDemo() {
   for (const [i, student] of students.entries()) {
     const pe = await db.programEnrollment.upsert({
       where: {
-        programCohortId_userId: { programCohortId: nalandaProgram.running.id, userId: student.id },
+        programGroupId_userId: { programGroupId: nalandaProgram.running.id, userId: student.id },
       },
       update: {},
       create: {
         organizationId: nalanda.id,
-        programCohortId: nalandaProgram.running.id,
+        programGroupId: nalandaProgram.running.id,
         userId: student.id,
         licenseSeatId: nalandaSeats[i].id,
         status: "IN_PROGRESS",
@@ -1009,27 +1009,27 @@ async function seedEnterpriseDemo() {
           grant: {
             source: "PROGRAM",
             programEnrollmentId: pe.id,
-            orgLicenseId: nalandaLicense.id,
+            licenseId: nalandaLicense.id,
             expiresAt: nalandaLicense.endsAt,
           },
         });
       }
       if (item.itemType === "PROJECT" && item.projectId) {
         if (
-          !(await db.projectInstance.findFirst({
+          !(await db.projectRun.findFirst({
             where: { userId: student.id, projectId: item.projectId, programEnrollmentId: pe.id },
           }))
         ) {
           const project = await db.project.findUniqueOrThrow({ where: { id: item.projectId } });
-          await db.projectInstance.create({
+          await db.projectRun.create({
             data: {
               ...runTermsOf(project),
-              organizationId: demo.id,
+              sellerOrganizationId: demo.id,
               projectId: item.projectId,
               userId: student.id,
               source: "PROGRAM",
               programEnrollmentId: pe.id,
-              orgLicenseId: nalandaLicense.id,
+              licenseId: nalandaLicense.id,
             },
           });
         }
@@ -1052,7 +1052,7 @@ async function seedEnterpriseDemo() {
     },
     data: { progressBps: 10000, completedAt: new Date() },
   });
-  await db.projectInstance.updateMany({
+  await db.projectRun.updateMany({
     where: { userId: nalandaUsers.s2.id, programEnrollmentId: programEnrollments[1].id },
     data: { status: "PASSED", completedAt: new Date(), finalScoreBps: 8800 },
   });
@@ -1088,7 +1088,7 @@ async function seedEnterpriseDemo() {
     where: { projectId: sprint.id, currency: INR, region: null, mentorLevel: null },
   });
   if (
-    !(await db.licenseConsumption.findFirst({
+    !(await db.poolRedemption.findFirst({
       where: { licenseId: acmePool.id, userId: acmeUsers.m1.id, courseId: apiCourse.id },
     }))
   ) {
@@ -1096,9 +1096,9 @@ async function seedEnterpriseDemo() {
       organizationId: demo.id,
       userId: acmeUsers.m1.id,
       courseId: apiCourse.id,
-      grant: { source: "ORG_LICENSE", orgLicenseId: acmePool.id, expiresAt: acmePool.endsAt },
+      grant: { source: "ORG_LICENSE", licenseId: acmePool.id, expiresAt: acmePool.endsAt },
     });
-    await db.licenseConsumption.create({
+    await db.poolRedemption.create({
       data: {
         organizationId: acme.id,
         licenseId: acmePool.id,
@@ -1111,21 +1111,21 @@ async function seedEnterpriseDemo() {
     });
   }
   if (
-    !(await db.licenseConsumption.findFirst({
+    !(await db.poolRedemption.findFirst({
       where: { licenseId: acmePool.id, userId: acmeUsers.m2.id, projectId: sprint.id },
     }))
   ) {
-    const instance = await db.projectInstance.create({
+    const projectRun = await db.projectRun.create({
       data: {
         ...runTermsOf(sprint),
-        organizationId: demo.id,
+        sellerOrganizationId: demo.id,
         projectId: sprint.id,
         userId: acmeUsers.m2.id,
         source: "ORG_LICENSE",
-        orgLicenseId: acmePool.id,
+        licenseId: acmePool.id,
       },
     });
-    await db.licenseConsumption.create({
+    await db.poolRedemption.create({
       data: {
         organizationId: acme.id,
         licenseId: acmePool.id,
@@ -1133,7 +1133,7 @@ async function seedEnterpriseDemo() {
         itemType: "PROJECT",
         projectId: sprint.id,
         amountMinor: sprintPrice.amountMinor,
-        projectInstanceId: instance.id,
+        projectRunId: projectRun.id,
       },
     });
   }

@@ -7,7 +7,7 @@ import { acceptAnswer } from "@/actions/discussions";
 import { markLessonProgress, startQuizAttempt, submitQuizAttempt } from "@/actions/learning";
 import { recordLicensePayment } from "@/actions/license";
 import { bulkEnrollSeats } from "@/actions/program";
-import { reviewMilestoneSubmission } from "@/actions/project-work";
+import { reviewStepSubmission } from "@/actions/project-work";
 import { db } from "@/lib/db";
 import { runTerms } from "@/lib/learning/review-rounds";
 
@@ -137,8 +137,8 @@ describe("learner actions follow the same enrolment rule as the pages", () => {
   });
 });
 
-describe("milestone reviews", () => {
-  async function reviewSetup(instanceStatus: "IN_REVIEW" | "PASSED") {
+describe("step reviews", () => {
+  async function reviewSetup(runStatus: "IN_REVIEW" | "PASSED") {
     const { tenant } = await createTenant();
     const rubric = await db.rubric.create({ data: { name: "Rubric" } });
     const criterion = await db.rubricCriterion.create({
@@ -158,7 +158,7 @@ describe("milestone reviews", () => {
         rubricId: rubric.id,
       },
     });
-    const milestone = await db.milestone.create({
+    const projectStep = await db.projectStep.create({
       data: {
         organizationId: tenant.id,
         projectId: project.id,
@@ -173,41 +173,41 @@ describe("milestone reviews", () => {
     const profile = await db.mentorProfile.create({
       data: { userId: mentor.id, headline: "Mentor", status: "ACTIVE" },
     });
-    const instance = await db.projectInstance.create({
+    const projectRun = await db.projectRun.create({
       data: {
-        organizationId: tenant.id,
+        sellerOrganizationId: tenant.id,
         projectId: project.id,
         userId: learner.id,
         source: "ADMIN_GRANT",
-        status: instanceStatus,
+        status: runStatus,
         ...runTerms(project),
         mentorKickoffAt: new Date(Date.now() - 86_400_000),
       },
     });
     await db.mentorAssignment.create({
-      data: { projectInstanceId: instance.id, mentorProfileId: profile.id, ...TEST_FEES },
+      data: { projectRunId: projectRun.id, mentorProfileId: profile.id, ...TEST_FEES },
     });
-    const submission = await db.milestoneSubmission.create({
+    const submission = await db.stepSubmission.create({
       data: {
-        projectInstanceId: instance.id,
+        projectRunId: projectRun.id,
         projectId: project.id,
-        milestoneId: milestone.id,
+        projectStepId: projectStep.id,
         status: "IN_REVIEW",
       },
     });
     const review = await db.projectReview.create({
       data: {
-        projectInstanceId: instance.id,
-        milestoneSubmissionId: submission.id,
+        projectRunId: projectRun.id,
+        stepSubmissionId: submission.id,
         kind: "MENTOR_CHECKPOINT",
         status: "PENDING",
       },
     });
-    return { mentor, outsider, criterion, instance, review };
+    return { mentor, outsider, criterion, projectRun, review };
   }
 
   const review = (projectReviewId: string, rubricScores: Array<Record<string, unknown>> = []) =>
-    reviewMilestoneSubmission({
+    reviewStepSubmission({
       projectReviewId,
       decision: "CHANGES_REQUESTED",
       summary: "Please rework the second part.",
@@ -220,7 +220,7 @@ describe("milestone reviews", () => {
     const result = await review(ctx.review.id);
     expect(result?.serverError).toBe("This project is already finalised.");
     expect(
-      (await db.projectInstance.findUniqueOrThrow({ where: { id: ctx.instance.id } })).status,
+      (await db.projectRun.findUniqueOrThrow({ where: { id: ctx.projectRun.id } })).status,
     ).toBe("PASSED");
     // The review itself rolled back with it.
     expect(
@@ -260,13 +260,13 @@ describe("milestone reviews", () => {
 
 describe("licences and seats", () => {
   async function enterprise() {
-    const { tenant, owner } = await createTenant({ type: "ENTERPRISE" });
+    const { tenant, owner } = await createTenant({ type: "COMPANY" });
     const admin = await createUser({ role: "admin" });
     return { tenant, owner, admin };
   }
 
   const licence = (tenantId: string, data: Record<string, unknown> = {}) =>
-    db.orgLicense.create({
+    db.license.create({
       data: {
         organizationId: tenantId,
         kind: "CATALOG",
@@ -288,11 +288,11 @@ describe("licences and seats", () => {
       await db.organization.update({ where: { id: tenant.id }, data: { stateCode: "27" } });
       const payment = { licenseId: l.id, amountRupees: 1000, reference: `UTR-${status}` };
       expect((await recordLicensePayment(payment))?.serverError).toContain("nothing is owed on it");
-      expect(await db.payment.count({ where: { orgLicenseId: l.id } })).toBe(0);
+      expect(await db.payment.count({ where: { licenseId: l.id } })).toBe(0);
       const arrived = await recordLicensePayment({ ...payment, acceptExcess: true });
       expect(arrived?.data?.activated).toBe(false);
-      expect(await db.invoice.count({ where: { orgLicenseId: l.id } })).toBe(1);
-      expect((await db.orgLicense.findUniqueOrThrow({ where: { id: l.id } })).status).toBe(status);
+      expect(await db.invoice.count({ where: { licenseId: l.id } })).toBe(1);
+      expect((await db.license.findUniqueOrThrow({ where: { id: l.id } })).status).toBe(status);
     }
   });
 
@@ -307,9 +307,9 @@ describe("licences and seats", () => {
       reference: "UTR-1",
     });
     expect(result?.serverError).toBeUndefined();
-    expect((await db.orgLicense.findUniqueOrThrow({ where: { id: l.id } })).status).toBe("ACTIVE");
+    expect((await db.license.findUniqueOrThrow({ where: { id: l.id } })).status).toBe("ACTIVE");
     // The contract money is posted once, as cash in against GST and platform revenue.
-    const payment = await db.payment.findFirstOrThrow({ where: { orgLicenseId: l.id } });
+    const payment = await db.payment.findFirstOrThrow({ where: { licenseId: l.id } });
     const posted = await db.ledgerTransaction.findMany({
       where: { paymentId: payment.id },
       include: { entries: true },
@@ -326,7 +326,7 @@ describe("licences and seats", () => {
     const program = await db.program.create({
       data: { organizationId: tenant.id, title: "Programme", slug: "programme" },
     });
-    const cohort = await db.programCohort.create({
+    const cohort = await db.programGroup.create({
       data: { organizationId: tenant.id, programId: program.id, name: "Cohort 1", status: "OPEN" },
     });
     const learner = await createUser();
@@ -343,7 +343,7 @@ describe("licences and seats", () => {
     actAs(owner);
     const refused = await bulkEnrollSeats({
       tenantSlug: tenant.slug,
-      programCohortId: cohort.id,
+      programGroupId: cohort.id,
       seatIds: [catalogueSeat.id],
     });
     expect(refused?.serverError).toBe("No activated seats selected.");
@@ -360,7 +360,7 @@ describe("licences and seats", () => {
     });
     const enrolled = await bulkEnrollSeats({
       tenantSlug: tenant.slug,
-      programCohortId: cohort.id,
+      programGroupId: cohort.id,
       seatIds: [programmeSeat.id],
     });
     expect(enrolled?.data?.enrolled).toBe(1);

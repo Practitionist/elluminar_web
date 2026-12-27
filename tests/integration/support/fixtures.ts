@@ -92,7 +92,7 @@ export async function proformaFor(
   licenseId: string,
   opts: { valueMinor?: bigint; dueAt?: Date } = {},
 ) {
-  const license = await db.orgLicense.update({
+  const license = await db.license.update({
     where: { id: licenseId },
     data: { confirmedValueMinor: opts.valueMinor ?? 100_000n },
   });
@@ -157,7 +157,7 @@ export async function createTenant(
     data: {
       slug: `org-${t}`,
       displayName: `Org ${t}`,
-      type: opts.type ?? "CREATOR",
+      type: opts.type ?? "STUDIO",
       status: opts.status ?? "APPROVED",
     },
   });
@@ -173,7 +173,7 @@ export async function createCourse(
   opts: {
     priceMinor?: bigint;
     status?: "DRAFT" | "PUBLISHED";
-    visibility?: "MARKETPLACE" | "TENANT_ONLY" | "PRIVATE";
+    visibility?: "MARKETPLACE" | "STUDIO_PAGE_ONLY" | "PRIVATE";
   } = {},
 ) {
   const t = tag();
@@ -233,7 +233,7 @@ export async function enrol(
   const { grant = {}, ...data } = opts;
   return db.enrollment.create({
     data: {
-      organizationId,
+      sellerOrganizationId: organizationId,
       userId: user.id,
       courseId,
       ...data,
@@ -254,7 +254,7 @@ export async function createProjectRun(opts: {
   learnerId: string;
   tier?: "SPRINT" | "CAPSTONE" | "FLAGSHIP";
   defenseRequired?: boolean;
-  run?: Partial<Prisma.ProjectInstanceUncheckedCreateInput>;
+  run?: Partial<Prisma.ProjectRunUncheckedCreateInput>;
 }) {
   const t = tag();
   const levels = {
@@ -291,7 +291,7 @@ export async function createProjectRun(opts: {
       defenseRequired: opts.defenseRequired ?? false,
     },
   });
-  const milestone = await db.milestone.create({
+  const projectStep = await db.projectStep.create({
     data: {
       organizationId: opts.organizationId,
       projectId: project.id,
@@ -307,9 +307,9 @@ export async function createProjectRun(opts: {
   });
   const status = opts.run?.status ?? "IN_PROGRESS";
   const daysFromNow = (days: number) => new Date(Date.now() + days * 86_400_000);
-  const instance = await db.projectInstance.create({
+  const projectRun = await db.projectRun.create({
     data: {
-      organizationId: opts.organizationId,
+      sellerOrganizationId: opts.organizationId,
       projectId: project.id,
       userId: opts.learnerId,
       source: "ADMIN_GRANT",
@@ -326,15 +326,15 @@ export async function createProjectRun(opts: {
     },
   });
   const assignment = await db.mentorAssignment.create({
-    data: { projectInstanceId: instance.id, mentorProfileId: profile.id, ...TEST_FEES },
+    data: { projectRunId: projectRun.id, mentorProfileId: profile.id, ...TEST_FEES },
   });
-  return { rubric, project, milestone, mentor, profile, instance, assignment };
+  return { rubric, project, projectStep, mentor, profile, projectRun, assignment };
 }
 
 /** The same score, in percent, for every criterion of the run's own guide: a complete final marking. */
-export async function scoreAll(projectInstanceId: string, percent: number) {
-  const { rubricId } = await db.projectInstance.findUniqueOrThrow({
-    where: { id: projectInstanceId },
+export async function scoreAll(projectRunId: string, percent: number) {
+  const { rubricId } = await db.projectRun.findUniqueOrThrow({
+    where: { id: projectRunId },
     select: { rubricId: true },
   });
   const criteria = await db.rubricCriterion.findMany({
@@ -347,15 +347,15 @@ export async function scoreAll(projectInstanceId: string, percent: number) {
 
 /** The work of a run's only step, handed in for the final marking without a review of its own. */
 export function handInForFinal(ctx: {
-  instance: { id: string };
+  projectRun: { id: string };
   project: { id: string };
-  milestone: { id: string };
+  projectStep: { id: string };
 }) {
-  return db.milestoneSubmission.create({
+  return db.stepSubmission.create({
     data: {
-      projectInstanceId: ctx.instance.id,
+      projectRunId: ctx.projectRun.id,
       projectId: ctx.project.id,
-      milestoneId: ctx.milestone.id,
+      projectStepId: ctx.projectStep.id,
       status: "SUBMITTED",
     },
   });
@@ -421,7 +421,7 @@ export async function fulfilmentFootprint(orderId: string) {
 
 /** A paid project order item with its run (before kickoff unless told otherwise) and an assigned mentor. */
 export async function boughtProject(
-  opts: { run?: Partial<Prisma.ProjectInstanceUncheckedCreateInput> } = {},
+  opts: { run?: Partial<Prisma.ProjectRunUncheckedCreateInput> } = {},
 ) {
   const { tenant } = await createTenant();
   const learner = await createUser();
@@ -450,19 +450,19 @@ export async function boughtProject(
       itemType: "PROJECT",
       projectId: ctx.project.id,
       sellerOrganizationId: tenant.id,
-      titleSnapshot: ctx.project.title,
+      title: ctx.project.title,
       unitAmountMinor: 118_000n,
       taxMinor: 18_000n,
       taxRateBps: 1800,
       totalMinor: 118_000n,
-      commissionBpsSnapshot: 1111, // illustrative
+      commissionBps: 1111, // illustrative
       platformFeeMinor: 11_110n,
       sellerEarningsMinor: 88_890n,
       fulfillmentStatus: "FULFILLED",
     },
   });
-  await db.projectInstance.update({
-    where: { id: ctx.instance.id },
+  await db.projectRun.update({
+    where: { id: ctx.projectRun.id },
     data: { source: "PURCHASE", orderItemId: item.id },
   });
   await db.payment.create({

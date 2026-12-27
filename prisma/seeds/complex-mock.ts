@@ -72,7 +72,7 @@ export async function seedComplexMockData(db: PrismaClient, commercials: SeedCom
   const org = await ensureOrg(db, {
     slug: "northwind-studio",
     displayName: "Northwind Studio",
-    type: "CREATOR",
+    type: "STUDIO",
     status: "APPROVED",
     about: "Data and backend courses taught by working engineers.",
   });
@@ -82,9 +82,9 @@ export async function seedComplexMockData(db: PrismaClient, commercials: SeedCom
   const mentor = await db.mentorProfile.upsert({
     where: { userId: mentorUser.id },
     // Room for every run of `seedScreenStates`.
-    update: { maxActiveInstances: 8 },
+    update: { maxActiveRuns: 8 },
     create: {
-      maxActiveInstances: 8,
+      maxActiveRuns: 8,
       userId: mentorUser.id,
       headline: "Staff engineer, distributed systems",
       bio: "Fifteen years building payment and data platforms.",
@@ -236,7 +236,7 @@ export async function seedComplexMockData(db: PrismaClient, commercials: SeedCom
         scheduledStartAt: daysFromNow(14),
         scheduledEndAt: new Date(daysFromNow(14).getTime() + 3_600_000),
         joinUrl: "https://meet.google.com/abc-defg-hij",
-        hostUserId: demoOwner.userId,
+        hostId: demoOwner.userId,
       },
     });
   }
@@ -435,13 +435,13 @@ export async function seedComplexMockData(db: PrismaClient, commercials: SeedCom
         itemType: target.kind,
         ...(target.kind === "COURSE" ? { courseId: target.id } : { projectId: target.id }),
         sellerOrganizationId: target.orgId,
-        titleSnapshot: target.title,
+        title: target.title,
         priceId: target.priceId,
         unitAmountMinor: target.gross,
         taxMinor: tax,
         taxRateBps: GST_BPS,
         totalMinor: target.gross,
-        commissionBpsSnapshot: commercials.commissionBps,
+        commissionBps: commercials.commissionBps,
         platformFeeMinor: platformFee,
         sellerEarningsMinor: sellerEarnings,
         fulfillmentStatus: status === "PENDING_PAYMENT" ? "PENDING" : "FULFILLED",
@@ -471,9 +471,9 @@ export async function seedComplexMockData(db: PrismaClient, commercials: SeedCom
         grant: { source: "PURCHASE", orderItemId: item.id },
       });
     } else {
-      await db.projectInstance.create({
+      await db.projectRun.create({
         data: {
-          organizationId: target.orgId,
+          sellerOrganizationId: target.orgId,
           projectId: target.id,
           userId: buyer.id,
           source: "PURCHASE",
@@ -613,19 +613,19 @@ export async function seedComplexMockData(db: PrismaClient, commercials: SeedCom
   await placeOrder("o5", learners[0], projectTarget, "PAID");
 
   // ── Mentor review and fee on the purchased project ──────────────────
-  const instance = await db.projectInstance.findFirst({
+  const projectRun = await db.projectRun.findFirst({
     where: { userId: learners[0].id, projectId: sprint.id },
   });
   if (
-    instance &&
-    !(await db.mentorAssignment.findFirst({ where: { projectInstanceId: instance.id } }))
+    projectRun &&
+    !(await db.mentorAssignment.findFirst({ where: { projectRunId: projectRun.id } }))
   ) {
     const feeOf = (reviewKind: "MENTOR_CHECKPOINT" | "MENTOR_FINAL") =>
       commercials.mentorFees.find((f) => f.tier === sprint.tier && f.reviewKind === reviewKind)!
         .amountMinor;
     const assignment = await db.mentorAssignment.create({
       data: {
-        projectInstanceId: instance.id,
+        projectRunId: projectRun.id,
         mentorProfileId: mentor.id,
         assignedById: admin.id,
         checkpointFeeMinor: feeOf("MENTOR_CHECKPOINT"),
@@ -638,7 +638,7 @@ export async function seedComplexMockData(db: PrismaClient, commercials: SeedCom
     // The scores go in before the review completes: a completed review is final.
     const review = await db.projectReview.create({
       data: {
-        projectInstanceId: instance.id,
+        projectRunId: projectRun.id,
         mentorAssignmentId: assignment.id,
         kind: "MENTOR_FINAL",
         reviewerId: mentorUser.id,
@@ -666,7 +666,7 @@ export async function seedComplexMockData(db: PrismaClient, commercials: SeedCom
       {
         kind: "MENTOR_FEE",
         idempotencyKey: `mentor-fee:${review.id}`,
-        projectInstanceId: instance.id,
+        projectRunId: projectRun.id,
         projectReviewId: review.id,
       },
       [
@@ -823,7 +823,7 @@ export async function seedComplexMockData(db: PrismaClient, commercials: SeedCom
   ) {
     await db.enrollment.create({
       data: {
-        organizationId: org.id,
+        sellerOrganizationId: org.id,
         userId: learners[0].id,
         courseId: courses[1].id,
         cohortId: running.id,
@@ -846,7 +846,7 @@ export async function seedComplexMockData(db: PrismaClient, commercials: SeedCom
         scheduledStartAt,
         scheduledEndAt: new Date(scheduledStartAt.getTime() + 3 * 3_600_000),
         joinUrl: "https://meet.google.com/abc-defg-hij",
-        hostUserId: instructor.id,
+        hostId: instructor.id,
       },
     });
   }

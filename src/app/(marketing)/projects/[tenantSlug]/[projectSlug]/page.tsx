@@ -20,7 +20,7 @@ const loadProject = cache(async (tenantSlug: string, projectSlug: string) => {
     where: { organization: { slug: tenantSlug }, slug: projectSlug, status: "PUBLISHED" },
     include: {
       organization: { select: { slug: true, displayName: true, status: true } },
-      milestones: { orderBy: { position: "asc" } },
+      steps: { orderBy: { position: "asc" } },
       rubric: { include: { criteria: { orderBy: { position: "asc" } } } },
       prices: { where: { active: true, currency: "INR", region: null } },
     },
@@ -61,7 +61,7 @@ export default async function ProjectDetailPage({
   );
   const levelPrices = comingSoon ? [] : project.prices.filter((p) => p.mentorLevel !== null);
   const brief = project.brief;
-  const steps = project.milestones.filter((m) => m.version === project.stepsVersion);
+  const steps = project.steps.filter((m) => m.version === project.stepsVersion);
 
   return (
     <div className="mx-auto w-full max-w-6xl px-4 py-12">

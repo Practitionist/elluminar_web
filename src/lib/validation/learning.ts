@@ -40,8 +40,8 @@ export const finalizeUploadSchema = z.object({
   assetId: z.uuid(),
 });
 
-export const requestMilestoneUploadSchema = z.object({
-  projectInstanceId: z.uuid(),
+export const requestStepUploadSchema = z.object({
+  projectRunId: z.uuid(),
   filename: z.string().min(1).max(255),
   mime: z
     .string()

@@ -25,11 +25,11 @@ import { KICKOFF_OUTCOMES, type KickoffOutcome } from "@/lib/validation/mentor";
  * `canCancel`: staff only.
  */
 export function KickoffActions({
-  projectInstanceId,
+  projectRunId,
   scheduled,
   canCancel = false,
 }: {
-  projectInstanceId: string;
+  projectRunId: string;
   scheduled: boolean;
   canCancel?: boolean;
 }) {
@@ -65,14 +65,14 @@ export function KickoffActions({
             onSubmit={(e) => {
               e.preventDefault();
               const kickoffAt = String(new FormData(e.currentTarget).get("kickoffAt"));
-              reschedule.execute({ projectInstanceId, kickoffAt: parseIstDateTime(kickoffAt) });
+              reschedule.execute({ projectRunId, kickoffAt: parseIstDateTime(kickoffAt) });
             }}
             className="space-y-4"
           >
             <div className="space-y-2">
-              <Label htmlFor={`move-${projectInstanceId}`}>New kickoff (IST)</Label>
+              <Label htmlFor={`move-${projectRunId}`}>New kickoff (IST)</Label>
               <Input
-                id={`move-${projectInstanceId}`}
+                id={`move-${projectRunId}`}
                 name="kickoffAt"
                 type="datetime-local"
                 required
@@ -97,7 +97,7 @@ export function KickoffActions({
           disabled={cancel.isPending}
           onClick={() => {
             if (window.confirm("Cancel this kickoff? Work stays closed until a new time is set.")) {
-              cancel.execute({ projectInstanceId });
+              cancel.execute({ projectRunId });
             }
           }}
         >
@@ -110,10 +110,10 @@ export function KickoffActions({
 
 /** For a kickoff with a mentor. `hasLink`: it has a link, which stays on the server. */
 export function KickoffLinkDialog({
-  projectInstanceId,
+  projectRunId,
   hasLink,
 }: {
-  projectInstanceId: string;
+  projectRunId: string;
   hasLink: boolean;
 }) {
   const [open, setOpen] = useState(false);
@@ -144,14 +144,14 @@ export function KickoffLinkDialog({
           onSubmit={(e) => {
             e.preventDefault();
             const joinUrl = String(new FormData(e.currentTarget).get("joinUrl"));
-            execute({ projectInstanceId, joinUrl });
+            execute({ projectRunId, joinUrl });
           }}
           className="space-y-4"
         >
           <div className="space-y-2">
-            <Label htmlFor={`link-${projectInstanceId}`}>Google Meet, Zoom or Teams link</Label>
+            <Label htmlFor={`link-${projectRunId}`}>Google Meet, Zoom or Teams link</Label>
             <Input
-              id={`link-${projectInstanceId}`}
+              id={`link-${projectRunId}`}
               name="joinUrl"
               type="url"
               placeholder="https://meet.google.com/…"
@@ -172,11 +172,11 @@ export function KickoffLinkDialog({
 
 /** Reports what happened at a kickoff whose time has come. `recorded`: staff correct a report. */
 export function KickoffOutcomeButtons({
-  projectInstanceId,
+  projectRunId,
   recorded,
   only,
 }: {
-  projectInstanceId: string;
+  projectRunId: string;
   recorded: KickoffOutcome | null;
   /** Offers just this one. */
   only?: KickoffOutcome;
@@ -199,7 +199,7 @@ export function KickoffOutcomeButtons({
               if (window.confirm(
                   `${KICKOFF_OUTCOMES[outcome]}? The student will be told.${outcome === "MENTOR_ABSENT" ? " Work stops, and a student who paid can ask for a full refund, until a new kickoff has been held." : ""}`,
                 )) {
-                execute({ projectInstanceId, outcome });
+                execute({ projectRunId, outcome });
               }
             }}
           >

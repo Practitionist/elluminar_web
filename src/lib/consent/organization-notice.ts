@@ -49,4 +49,4 @@ export const ORGANIZATION_NOTICE_KEY = createHash("sha256")
   .slice(0, 16);
 
 /** Colleges and companies report on their people; an author's studio has a team and no reports. */
-export const hasOrganizationNotice = (type: OrgType) => type !== "CREATOR";
+export const hasOrganizationNotice = (type: OrgType) => type !== "STUDIO";

@@ -60,7 +60,7 @@ export default async function CourseEditorPage({
   });
   if (!course) notFound();
 
-  const categories = await db.category.findMany({ orderBy: { sort: "asc" } });
+  const categories = await db.category.findMany({ orderBy: { position: "asc" } });
   const price = course.prices.find((p) => p.active);
 
   return (

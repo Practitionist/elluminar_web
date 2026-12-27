@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { decideAppeal, requestAppeal } from "@/actions/appeals";
 import { chooseMentorNamePublic, chooseScoresPublic } from "@/actions/consent";
 import { grantReviewRound, replaceMentor } from "@/actions/mentor";
-import { finalizeProjectInstance, submitMilestone } from "@/actions/project-work";
+import { finalizeProjectRun, submitStep } from "@/actions/project-work";
 import { issueProjectCredential } from "@/lib/credentials/issue";
 import { loadPublicCredential } from "@/lib/credentials/public-view";
 import { REFUND_REVOKE_REASON } from "@/lib/credentials/revoke";
@@ -38,17 +38,17 @@ async function mark(
   decision: "PASS" | "FAIL",
   opts: { by?: Parameters<typeof actAs>[0]; scores?: Scores } = {},
 ) {
-  const scores = opts.scores ?? (await scoreAll(ctx.instance.id, 80));
+  const scores = opts.scores ?? (await scoreAll(ctx.projectRun.id, 80));
   actAs(opts.by ?? ctx.mentor);
-  return finalizeProjectInstance({
-    projectInstanceId: ctx.instance.id,
+  return finalizeProjectRun({
+    projectRunId: ctx.projectRun.id,
     decision,
     summary: PRIVATE_NOTE,
     scores,
   });
 }
 const reload = (ctx: Ctx) =>
-  db.projectInstance.findUniqueOrThrow({ where: { id: ctx.instance.id } });
+  db.projectRun.findUniqueOrThrow({ where: { id: ctx.projectRun.id } });
 const fees = () => db.ledgerTransaction.count({ where: { kind: "MENTOR_FEE" } });
 
 async function anotherMentor() {
@@ -62,7 +62,7 @@ async function anotherMentor() {
 describe("the final marking", () => {
   it("needs a score for every criterion of the run's own guide, and computes the result", async () => {
     const ctx = await ready();
-    const [works, reads] = await scoreAll(ctx.instance.id, 90);
+    const [works, reads] = await scoreAll(ctx.projectRun.id, 90);
     const missing = await mark(ctx, "PASS", { scores: [works!] });
     expect(missing?.serverError).toBe("Give every criterion a score. Missing: Reads well.");
     expect((await reload(ctx)).status).toBe("IN_PROGRESS");
@@ -93,7 +93,7 @@ describe("the final marking", () => {
 
   it("two at once: one counts, with one fee and one credential", async () => {
     const ctx = await ready();
-    const scores = await scoreAll(ctx.instance.id, 80);
+    const scores = await scoreAll(ctx.projectRun.id, 80);
     const results = await Promise.all([
       mark(ctx, "PASS", { scores }),
       mark(ctx, "PASS", { scores }),
@@ -105,19 +105,19 @@ describe("the final marking", () => {
 
   it("every pass gets a credential, and nothing else does", async () => {
     const ctx = await ready();
-    expect(await issueProjectCredential(ctx.instance.id)).toBeNull();
+    expect(await issueProjectCredential(ctx.projectRun.id)).toBeNull();
     await db.project.update({
       where: { id: ctx.project.id },
       data: { certificateEnabled: false },
     });
     await mark(ctx, "PASS");
-    expect(await db.credential.count({ where: { projectInstanceId: ctx.instance.id } })).toBe(1);
-    await Promise.all([1, 2, 3].map(() => issueProjectCredential(ctx.instance.id)));
+    expect(await db.credential.count({ where: { projectRunId: ctx.projectRun.id } })).toBe(1);
+    await Promise.all([1, 2, 3].map(() => issueProjectCredential(ctx.projectRun.id)));
     expect(await db.credential.count()).toBe(1);
 
     const failed = await ready();
     await mark(failed, "FAIL");
-    expect(await issueProjectCredential(failed.instance.id)).toBeNull();
+    expect(await issueProjectCredential(failed.projectRun.id)).toBeNull();
   });
 });
 
@@ -126,7 +126,7 @@ describe("the public page", () => {
     const ctx = await ready();
     await mark(ctx, "PASS");
     const credential = await db.credential.findFirstOrThrow({
-      where: { projectInstanceId: ctx.instance.id },
+      where: { projectRunId: ctx.projectRun.id },
     });
     const view = async () => (await loadPublicCredential(credential.verificationCode))!;
     return { ...ctx, credential, view };
@@ -185,7 +185,7 @@ describe("the public page", () => {
     const brief = async () => (await ctx.view()).project!.brief;
     const set = (data: Parameters<typeof db.project.update>[0]["data"]) =>
       db.project.update({ where: { id: ctx.project.id }, data });
-    await set({ visibility: "TENANT_ONLY" });
+    await set({ visibility: "STUDIO_PAGE_ONLY" });
     expect(await brief()).toBe("The brief");
     await set({ visibility: "PRIVATE" });
     expect(await brief()).toBe("");
@@ -221,11 +221,11 @@ describe("the public page", () => {
 
   it("a credential from before scores were kept still shows, with its overall result", async () => {
     const ctx = await ready();
-    await db.projectInstance.update({
-      where: { id: ctx.instance.id },
+    await db.projectRun.update({
+      where: { id: ctx.projectRun.id },
       data: { status: "PASSED", completedAt: new Date(), finalScoreBps: 8600 },
     });
-    const credential = await issueProjectCredential(ctx.instance.id);
+    const credential = await issueProjectCredential(ctx.projectRun.id);
     const view = await loadPublicCredential(credential!.verificationCode.toLowerCase());
     expect(view).toMatchObject({ grade: "86%", project: { criteria: [], mentorName: null } });
     expect(await loadPublicCredential("NONE-NONE-NONE")).toBeNull();
@@ -236,7 +236,7 @@ describe("an appeal", () => {
   const appeal = (ctx: Ctx, by: Parameters<typeof actAs>[0] = ctx.learner) => {
     actAs(by);
     return requestAppeal({
-      projectInstanceId: ctx.instance.id,
+      projectRunId: ctx.projectRun.id,
       reason: "The tests I handed in were not counted.",
     });
   };
@@ -277,7 +277,7 @@ describe("an appeal", () => {
     expect(own?.serverError).toBe("Admin access required.");
     actAs(ctx.admin);
     const grant = () =>
-      grantReviewRound({ projectInstanceId: ctx.instance.id, extraReviews: 0 });
+      grantReviewRound({ projectRunId: ctx.projectRun.id, extraReviews: 0 });
     expect((await grant())?.serverError).toContain("Decide the appeal first");
     const declined = await decideAppeal({
       decision: "DECLINED",
@@ -308,9 +308,9 @@ describe("an appeal", () => {
 
     // The work stays as it was, and the first mentor is out.
     actAs(ctx.learner);
-    const more = await submitMilestone({
-      projectInstanceId: ctx.instance.id,
-      milestoneId: ctx.milestone.id,
+    const more = await submitStep({
+      projectRunId: ctx.projectRun.id,
+      projectStepId: ctx.projectStep.id,
       notes: "Better work",
     });
     expect(more?.serverError).toContain("can't be changed now");
@@ -319,7 +319,7 @@ describe("an appeal", () => {
     actAs(ctx.admin);
     const swap = (mentorProfileId: string) =>
       replaceMentor({
-        projectInstanceId: ctx.instance.id,
+        projectRunId: ctx.projectRun.id,
         mentorProfileId,
         reason: "UNAVAILABLE",
       });
@@ -347,9 +347,9 @@ describe("an appeal", () => {
     const ctx = await appealed();
     const second = await anotherMentor();
     // Work still waiting for a step review when it was failed is judged now.
-    await db.milestoneSubmission.updateMany({ data: { status: "IN_REVIEW" } });
+    await db.stepSubmission.updateMany({ data: { status: "IN_REVIEW" } });
     await accept(ctx, second.profile.id);
-    expect((await db.milestoneSubmission.findFirstOrThrow()).status).toBe("SUBMITTED");
+    expect((await db.stepSubmission.findFirstOrThrow()).status).toBe("SUBMITTED");
     expect((await mark(ctx, "FAIL", { by: second.user }))?.serverError).toBeUndefined();
     expect((await appeal(ctx))?.serverError).toContain("result of an appeal");
     expect(await db.verdictAppeal.count()).toBe(1);
@@ -380,7 +380,7 @@ describe("an appeal", () => {
     await mark(other, "FAIL", { by: marker });
     await appeal(other);
     const { id } = await db.verdictAppeal.findFirstOrThrow({
-      where: { projectReview: { projectInstanceId: other.instance.id } },
+      where: { projectReview: { projectRunId: other.projectRun.id } },
     });
     actAs(marker);
     const note = "The tests were read and did not run.";
@@ -400,9 +400,9 @@ describe("an appeal", () => {
 
   it("work that was sent back can pass after an accepted appeal", async () => {
     const ctx = await ready();
-    await db.milestoneSubmission.updateMany({ data: { status: "CHANGES_REQUESTED" } });
-    await db.projectInstance.update({
-      where: { id: ctx.instance.id },
+    await db.stepSubmission.updateMany({ data: { status: "CHANGES_REQUESTED" } });
+    await db.projectRun.update({
+      where: { id: ctx.projectRun.id },
       data: { dueAt: new Date(Date.now() - DAY) },
     });
     await mark(ctx, "FAIL");
@@ -416,21 +416,21 @@ describe("an appeal", () => {
 
   it("work never handed in cannot be appealed: staff allow another review instead", async () => {
     const ctx = await ready();
-    await db.milestoneSubmission.deleteMany();
-    await db.projectInstance.update({
-      where: { id: ctx.instance.id },
+    await db.stepSubmission.deleteMany();
+    await db.projectRun.update({
+      where: { id: ctx.projectRun.id },
       data: { dueAt: new Date(Date.now() - DAY) },
     });
     await mark(ctx, "FAIL");
     expect((await appeal(ctx))?.serverError).toMatch(/never handed in.*M1.*Contact support/);
     expect(await db.verdictAppeal.count()).toBe(0);
     actAs(ctx.admin);
-    const granted = await grantReviewRound({ projectInstanceId: ctx.instance.id, extraReviews: 0 });
+    const granted = await grantReviewRound({ projectRunId: ctx.projectRun.id, extraReviews: 0 });
     expect(granted?.serverError).toBeUndefined();
     actAs(ctx.learner);
-    const handedIn = await submitMilestone({
-      projectInstanceId: ctx.instance.id,
-      milestoneId: ctx.milestone.id,
+    const handedIn = await submitStep({
+      projectRunId: ctx.projectRun.id,
+      projectStepId: ctx.projectStep.id,
       notes: "Here it is.",
     });
     expect(handedIn?.serverError).toBeUndefined();

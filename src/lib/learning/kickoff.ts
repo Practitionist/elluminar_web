@@ -7,7 +7,13 @@ import type {
   ProjectReviewStatus,
   RefundStatus,
 } from "@/generated/prisma/enums";
-import { isBeforeKickoff, mentorMissedKickoff, vacancyDays, type RunState } from "@/lib/learning/project-runs";
+import {
+  isBeforeKickoff,
+  mentorMissedKickoff,
+  RUN_ENTITY_TYPES,
+  vacancyDays,
+  type RunState,
+} from "@/lib/learning/project-runs";
 
 /**
  * Moving or cancelling a kickoff. The refund is open and the work closed until the kickoff time, so
@@ -38,7 +44,7 @@ export const kickoffMentorWhere = (userId?: string) =>
 export const kickoffManagerWhere = (user: { id: string; isStaff: boolean }) =>
   (user.isStaff
     ? {}
-    : { mentorAssignments: { some: kickoffMentorWhere(user.id) } }) satisfies Prisma.ProjectInstanceWhereInput;
+    : { mentorAssignments: { some: kickoffMentorWhere(user.id) } }) satisfies Prisma.ProjectRunWhereInput;
 
 /**
  * The kickoff time the learner was last given: the scheduled one, or after a cancellation the one
@@ -50,7 +56,7 @@ export async function promisedKickoffAt(
 ): Promise<Date | null> {
   if (run.mentorKickoffAt) return run.mentorKickoffAt;
   const cancelled = await tx.auditLog.findFirst({
-    where: { entityType: "ProjectInstance", entityId: run.id, action: KICKOFF_CANCELLED },
+    where: { entityType: { in: RUN_ENTITY_TYPES }, entityId: run.id, action: KICKOFF_CANCELLED },
     orderBy: { createdAt: "desc" },
     select: { changes: { where: { field: "mentorKickoffAt" }, select: { before: true } } },
   });
@@ -135,7 +141,7 @@ export const heldKickoffSelect = {
     },
   },
   projectReviews: { select: { kind: true, status: true } },
-} satisfies Prisma.ProjectInstanceSelect;
+} satisfies Prisma.ProjectRunSelect;
 
 /**
  * Staff correct the report on the missed kickoff that the coming one replaces. Null when there is none, or the

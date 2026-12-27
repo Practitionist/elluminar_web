@@ -93,7 +93,7 @@ const kickoff: FindReminders = async (now, only) => {
     unassignedAt: null,
     mentorProfile: { status: "ACTIVE" },
   } as const;
-  const runs = await db.projectInstance.findMany({
+  const runs = await db.projectRun.findMany({
     where: {
       id: only?.aboutId,
       status: { in: STARTED_RUN_STATUSES },
@@ -171,7 +171,7 @@ const projectDue =
     const { at, window } = mailDay(now);
     const runs = await loadRunsWithWorkLeft(now, {
       due: dayFromToday(at, when === "tomorrow" ? 1 : -1),
-      projectInstanceId: only?.aboutId,
+      projectRunId: only?.aboutId,
     });
     return runs
       .filter(({ user }) => !user.erasedAt && !user.banned && (!only || user.id === only.userId))
@@ -195,19 +195,19 @@ const reviewDue: FindReminders = async (now, only) => {
   const owed = await loadOwedReviews(now, {
     due: dayFromToday(at, 1),
     mentorUserId: only?.userId,
-    projectInstanceId: only?.aboutId,
+    projectRunId: only?.aboutId,
   });
   return owed
     .filter(({ mentor }) => !mentor.erasedAt && !mentor.banned)
     .map((review) => {
       const { body } = mentorNotice(review);
       return {
-        aboutId: review.projectInstanceId,
+        aboutId: review.projectRunId,
         aboutAt: review.dueAt,
         userId: review.mentor.id,
         ...window,
         subject: `Review due on ${formatIstDate(review.dueAt)}: ${review.title}`,
-        text: `${body}\n\nOpen the project: ${env.NEXT_PUBLIC_APP_URL}/mentor/instances/${review.projectInstanceId}`,
+        text: `${body}\n\nOpen the project: ${env.NEXT_PUBLIC_APP_URL}/mentor/instances/${review.projectRunId}`,
       };
     });
 };

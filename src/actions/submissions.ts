@@ -15,7 +15,7 @@ import { requireActiveEnrollment } from "@/lib/learning/enrollment";
 import { mediaKindForMime } from "@/lib/learning/uploads";
 import {
   finalizeSubmissionUploadSchema,
-  requestMilestoneUploadSchema,
+  requestStepUploadSchema,
   requestSubmissionUploadSchema,
 } from "@/lib/validation/learning";
 
@@ -71,25 +71,25 @@ export const finalizeSubmissionUpload = authActionClient
   });
 
 /**
- * Presigns an upload for a project-milestone submission.
+ * Presigns an upload for a project-step submission.
  *
  * Same bucket and finalize path as assignment files — `finalizeSubmissionUpload`
  * is deliberately generic (owner + bucket + object-exists), so it serves both.
  */
-export const requestMilestoneUpload = authActionClient
+export const requestStepUpload = authActionClient
   .use(rateLimit("upload-presign"))
-  .inputSchema(requestMilestoneUploadSchema)
+  .inputSchema(requestStepUploadSchema)
   .action(async ({ parsedInput, ctx }) => {
-    const instance = await db.projectInstance.findUnique({
-      where: { id: parsedInput.projectInstanceId },
+    const run = await db.projectRun.findUnique({
+      where: { id: parsedInput.projectRunId },
       select: { userId: true, status: true, project: { select: { organizationId: true } } },
     });
-    // Same "not found" for someone else's instance — never confirm it exists.
-    if (!instance || instance.userId !== ctx.session.user.id) {
+    // Same "not found" for someone else's run — never confirm it exists.
+    if (!run || run.userId !== ctx.session.user.id) {
       throw new ActionError("Project not found.");
     }
     // Steps the student checks alone can be handed in while the mentor reviews another.
-    if (!["IN_PROGRESS", "IN_REVIEW", "CHANGES_REQUESTED"].includes(instance.status)) {
+    if (!["IN_PROGRESS", "IN_REVIEW", "CHANGES_REQUESTED"].includes(run.status)) {
       throw new ActionError("This project isn't accepting submissions right now.");
     }
     if (!isStorageConfigured()) {
@@ -97,7 +97,7 @@ export const requestMilestoneUpload = authActionClient
     }
 
     const presign = await createMediaUpload({
-      organizationId: instance.project.organizationId,
+      organizationId: run.project.organizationId,
       uploadedById: ctx.session.user.id,
       bucket: STORAGE_BUCKETS.submissions,
       filename: parsedInput.filename,

@@ -22,7 +22,7 @@ export default async function StudioIndexPage() {
   });
   const tenants = memberships.map((m) => ({ role: m.role, tenant: m.organization }));
 
-  // The studio switcher only offers CREATOR organizations, so an org-only member
+  // The studio switcher only offers STUDIO organizations, so an org-only member
   // is never bounced into a studio by the single-tenant shortcut.
   const isPlatformAdmin = isAdminRole(session.user.role);
   const creatorTenants = tenants.filter((t) =>

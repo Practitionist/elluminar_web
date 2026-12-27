@@ -78,7 +78,7 @@ export const createProject = editorClient
         defenseRequired: parsedInput.tier !== "SPRINT",
         rubricId: rubric.id,
         // One step for the first of the two reviews included by default; the last is the final marking.
-        milestones: {
+        steps: {
           create: [
             { title: "Design & plan", description: "Architecture doc + scoped plan", position: 0, expectedWeek: 1, deliverables: ["design doc"] },
             { title: "Working core", description: "Core functionality demonstrably working", position: 1, expectedWeek: 3, deliverables: ["repo", "demo"], isReviewCheckpoint: true },
@@ -101,7 +101,7 @@ export const updateProjectBasics = editorClient
       summary: z.string().min(20).max(500),
       brief: z.string().min(50).max(20000),
       techStack: z.array(z.string().min(1).max(30)).max(12),
-      visibility: z.enum(["MARKETPLACE", "TENANT_ONLY", "PRIVATE"]),
+      visibility: z.enum(["MARKETPLACE", "STUDIO_PAGE_ONLY", "PRIVATE"]),
     }),
   )
   .action(async ({ parsedInput, ctx }) => {
@@ -132,7 +132,7 @@ const EDITED_MEANWHILE = "This project was changed in another window. Reload the
 async function backToDraft(
   tx: Prisma.TransactionClient,
   project: { id: string; organizationId: string },
-  actorUserId: string,
+  actorId: string,
 ) {
   const [before] = await tx.$queryRaw<Array<{ status: string }>>`
     SELECT "status"::text AS "status" FROM "projects" WHERE "id" = ${project.id}::uuid FOR UPDATE`;
@@ -142,7 +142,7 @@ async function backToDraft(
     data: { status: "DRAFT" },
   });
   await writeAudit(tx, {
-    actorUserId,
+    actorId,
     actorKind: "USER",
     organizationId: project.organizationId,
     action: "project.edited.back_to_draft",
@@ -170,7 +170,7 @@ export const saveProjectSteps = editorClient
       });
       if (count !== 1) throw new ActionError(EDITED_MEANWHILE);
       for (const [position, step] of steps.entries()) {
-        await tx.milestone.create({
+        await tx.projectStep.create({
           data: {
             organizationId,
             projectId,
@@ -270,7 +270,7 @@ export const submitProjectForReview = editorClient
       throw new ActionError("Your studio must be approved before publishing.");
     }
     const [steps, criteria, prices] = await Promise.all([
-      db.milestone.findMany({ where: { projectId: project.id, version: project.stepsVersion } }),
+      db.projectStep.findMany({ where: { projectId: project.id, version: project.stepsVersion } }),
       db.rubricCriterion.findMany({ where: { rubricId: project.rubricId } }),
       db.price.findMany({ where: { projectId: project.id, active: true } }),
     ]);
@@ -351,7 +351,7 @@ export const reviewProject = adminActionClient
         }
       }
       await writeAudit(tx, {
-        actorUserId: ctx.session.user.id,
+        actorId: ctx.session.user.id,
         actorKind: "ADMIN",
         organizationId: project.organizationId,
         action: `project.review.${parsedInput.decision.toLowerCase()}`,

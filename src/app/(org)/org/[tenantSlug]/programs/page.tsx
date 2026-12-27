@@ -26,7 +26,7 @@ export default async function OrgProgramsPage({
     where: { organizationId: tenant.id },
     orderBy: { updatedAt: "desc" },
     include: {
-      _count: { select: { items: true, cohorts: true } },
+      _count: { select: { items: true, groups: true } },
     },
   });
 
@@ -63,7 +63,7 @@ export default async function OrgProgramsPage({
                 </Pill>
               </div>
               <div className="mt-1 text-sm text-muted-foreground">
-                {p._count.items} items · {p._count.cohorts} cohorts
+                {p._count.items} items · {p._count.groups} cohorts
               </div>
             </Link>
           ))}

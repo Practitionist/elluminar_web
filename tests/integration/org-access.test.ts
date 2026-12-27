@@ -41,13 +41,13 @@ const DAY = 86_400_000;
 const PILOT = "Agreed pilot, invoice to follow.";
 
 async function enterprise(status: "APPROVED" | "APPLIED" = "APPROVED") {
-  const { tenant, owner } = await createTenant({ type: "ENTERPRISE", status });
+  const { tenant, owner } = await createTenant({ type: "COMPANY", status });
   const staff = await createUser({ role: "admin" });
   return { tenant, owner, staff, slug: tenant.slug };
 }
 
 const licence = (organizationId: string, data: Record<string, unknown> = {}) =>
-  db.orgLicense.create({
+  db.license.create({
     data: {
       organizationId,
       kind: "CATALOG",
@@ -141,7 +141,7 @@ describe("an organization that is not approved", () => {
     );
     const paid = await recordLicensePayment({ licenseId: l.id, amountRupees: 10, reference: "R1" });
     expect(paid?.serverError).toContain("Approve the organisation first");
-    expect((await db.orgLicense.findUniqueOrThrow({ where: { id: l.id } })).status).toBe("DRAFT");
+    expect((await db.license.findUniqueOrThrow({ where: { id: l.id } })).status).toBe("DRAFT");
     expect(await db.payment.count()).toBe(0);
   });
 
@@ -283,7 +283,7 @@ describe("the permanent audit log", () => {
     const created = await adminCreateEnterpriseTenant({
       name: "Acme Learning",
       slug: "acme-learning",
-      type: "ENTERPRISE",
+      type: "COMPANY",
       primaryAdminEmail: "first.admin@example.test",
     });
     expect(created?.serverError).toBeUndefined();
@@ -349,7 +349,7 @@ describe("resending an invitation", () => {
       db.auditLog.createMany({
         data: Array.from({ length: n }, () => ({
           organizationId: tenant.id,
-          actorUserId: owner.id,
+          actorId: owner.id,
           action: "invitation.resent",
           entityType: "Invitation",
           entityId: invitation.id,
@@ -426,7 +426,7 @@ describe("programme items are frozen once licensed", () => {
     });
     await db.payment.create({
       data: {
-        orgLicenseId: l.id,
+        licenseId: l.id,
         provider: "MANUAL",
         providerPaymentRef: "R3",
         amountMinor: 100n,
@@ -655,13 +655,13 @@ describe("employer exports", () => {
     const seat = await db.licenseSeat.create({
       data: { organizationId: tenant.id, licenseId: l.id, userId: learner.id, status: "ACTIVATED" },
     });
-    const cohort = await db.programCohort.create({
+    const cohort = await db.programGroup.create({
       data: { organizationId: tenant.id, programId: program.id, name: "Cohort 1" },
     });
     const pe = await db.programEnrollment.create({
       data: {
         organizationId: tenant.id,
-        programCohortId: cohort.id,
+        programGroupId: cohort.id,
         userId: learner.id,
         licenseSeatId: seat.id,
       },
@@ -669,7 +669,7 @@ describe("employer exports", () => {
     const paidFor = {
       source: "PROGRAM" as const,
       programEnrollmentId: pe.id,
-      orgLicenseId: l.id,
+      licenseId: l.id,
     };
     await enrol(learner, first.id, { grant: paidFor });
     // Their own course, which the programme opens as well.

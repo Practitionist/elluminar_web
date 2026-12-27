@@ -20,7 +20,7 @@ export default async function MyProgramsPage() {
     where: { userId: session.user.id },
     orderBy: { enrolledAt: "desc" },
     include: {
-      programCohort: {
+      programGroup: {
         include: {
           program: {
             include: {
@@ -59,11 +59,11 @@ export default async function MyProgramsPage() {
                 {pe.credentials[0] && <Pill tone="distinction">certified 🎓</Pill>}
               </div>
               <div className="mt-2 line-clamp-2 text-base font-extrabold">
-                {pe.programCohort.program.title}
+                {pe.programGroup.program.title}
               </div>
               <p className="mt-1 text-xs font-semibold text-muted-foreground">
-                {pe.programCohort.program.organization.displayName} ·{" "}
-                {pe.programCohort.name} · {pe.programCohort.program.items.length} items
+                {pe.programGroup.program.organization.displayName} ·{" "}
+                {pe.programGroup.name} · {pe.programGroup.program.items.length} items
               </p>
             </Link>
           ))}

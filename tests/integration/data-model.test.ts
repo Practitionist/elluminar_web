@@ -72,7 +72,7 @@ describe("review verdicts", () => {
     const verdict = (decision: "PASS" | "FAIL" | "APPROVED", extra: Record<string, unknown> = {}) =>
       db.projectReview.create({
         data: {
-          projectInstanceId: ctx.instance.id,
+          projectRunId: ctx.projectRun.id,
           kind: "MENTOR_FINAL",
           reviewerId: ctx.mentor.id,
           mentorAssignmentId: ctx.assignment.id,
@@ -86,7 +86,7 @@ describe("review verdicts", () => {
   }
 
   it("match their kind and status", async () => {
-    const { instance, verdict } = await run();
+    const { projectRun, verdict } = await run();
     await expect(verdict("APPROVED")).rejects.toThrow(/decision_matches_kind_and_status/);
     await expect(verdict("PASS", { mentorAssignmentId: null })).rejects.toThrow(
       /completed_by_a_mentor/,
@@ -94,7 +94,7 @@ describe("review verdicts", () => {
     await expect(verdict("PASS", { kind: "DEFENSE" })).rejects.toThrow(/defense_has_session/);
     await expect(
       db.projectReview.create({
-        data: { projectInstanceId: instance.id, kind: "MENTOR_FINAL", decision: "PASS" },
+        data: { projectRunId: projectRun.id, kind: "MENTOR_FINAL", decision: "PASS" },
       }),
     ).rejects.toThrow(/decision_matches_kind_and_status/);
   });
@@ -131,7 +131,7 @@ describe("review verdicts", () => {
 });
 
 describe("rows that must belong together", () => {
-  it("lesson and video, project and rubric, submission and milestone, credential and learner", async () => {
+  it("lesson and video, project and rubric, submission and step, credential and learner", async () => {
     const mine = await createTenant();
     const theirs = await createTenant();
     const { course, lesson } = await createCourse(mine.tenant.id);
@@ -155,11 +155,11 @@ describe("rows that must belong together", () => {
       db.project.update({ where: { id: run.project.id }, data: { rubricId: rubric.id } }),
     ).rejects.toThrow();
     await expect(
-      db.milestoneSubmission.create({
+      db.stepSubmission.create({
         data: {
-          projectInstanceId: run.instance.id,
+          projectRunId: run.projectRun.id,
           projectId: run.project.id,
-          milestoneId: elsewhere.milestone.id,
+          projectStepId: elsewhere.projectStep.id,
         },
       }),
     ).rejects.toThrow();
@@ -353,7 +353,7 @@ describe("consent", () => {
   it("to a recording is given per person and per session, to a recording notice", async () => {
     const { tenant } = await createTenant();
     const learner = await createUser();
-    const { instance, mentor } = await createProjectRun({
+    const { projectRun, mentor } = await createProjectRun({
       organizationId: tenant.id,
       learnerId: learner.id,
     });
@@ -361,12 +361,12 @@ describe("consent", () => {
       data: {
         organizationId: tenant.id,
         purpose: "MENTOR_CHECKPOINT",
-        projectInstanceId: instance.id,
+        projectRunId: projectRun.id,
         title: "Call",
         scheduledStartAt: new Date(),
         scheduledEndAt: new Date(Date.now() + 3_600_000),
         joinUrl: "https://meet.example.test/x",
-        hostUserId: mentor.id,
+        hostId: mentor.id,
       },
     });
     const recording = await publishNotice({ purpose: "SESSION_RECORDING", body: "We record." });
@@ -401,7 +401,7 @@ describe("audit log", () => {
     const user = await createUser();
     await db.$transaction((tx) =>
       writeAudit(tx, {
-        actorUserId: user.id,
+        actorId: user.id,
         actorKind: "ADMIN",
         action: "test.touch",
         entityType: "FeatureFlag",
@@ -442,8 +442,8 @@ describe("invoices", () => {
   });
 
   it("can precede the payment, which is then attached instead of invoiced again", async () => {
-    const { tenant } = await createTenant({ type: "ENTERPRISE" });
-    const license = await db.orgLicense.create({
+    const { tenant } = await createTenant({ type: "COMPANY" });
+    const license = await db.license.create({
       data: {
         organizationId: tenant.id,
         kind: "CATALOG",
@@ -453,7 +453,7 @@ describe("invoices", () => {
       },
     });
     const input = {
-      target: { orgLicenseId: license.id },
+      target: { licenseId: license.id },
       currency: "INR",
       buyer: { name: "Acme", address: null, gstin: null, stateCode: "29" },
       lines: [chargeLine("Licence", 118_000n, 1800)],
@@ -462,7 +462,7 @@ describe("invoices", () => {
     expect(issued.issued).toBe(true);
     const payment = await db.payment.create({
       data: {
-        orgLicenseId: license.id,
+        licenseId: license.id,
         provider: "MANUAL",
         providerPaymentRef: "UTR-1",
         amountMinor: 118_000n,

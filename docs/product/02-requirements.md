@@ -2,7 +2,7 @@
 title: Requirements
 type: reference
 status: partial
-last-reviewed: 2026-12-26
+last-reviewed: 2026-12-27
 ---
 
 # Requirements
@@ -20,10 +20,10 @@ test. Horizon 1 rows are commitments; later rows are hypotheses (see
 | Actor | Identified by | Surface |
 |---|---|---|
 | Learner | Signed-in user | `/learn`, catalogue, cart, public portfolio `/p/[slug]` |
-| Studio owner or admin | Member `owner`/`admin` of a CREATOR tenant | `/studio/[tenantSlug]`, storefront `/c/[tenantSlug]` |
-| Studio instructor | Member `instructor` of a CREATOR tenant | Studio authoring and grading; no billing or payouts |
+| Studio owner or admin | Member `owner`/`admin` of a STUDIO tenant | `/studio/[tenantSlug]`, storefront `/c/[tenantSlug]` |
+| Studio instructor | Member `instructor` of a STUDIO tenant | Studio authoring and grading; no billing or payouts |
 | Mentor | User with an ACTIVE `MentorProfile` and an assignment | `/mentor` |
-| Organisation admin | Member `owner`/`admin` of an ENTERPRISE or UNIVERSITY tenant | `/org/[tenantSlug]` |
+| Organisation admin | Member `owner`/`admin` of a COMPANY or COLLEGE tenant | `/org/[tenantSlug]` |
 | Organisation learner | Member `member` of such a tenant | `/learn/org` |
 | Platform admin | `User.role = admin` | `/admin` |
 
@@ -34,13 +34,18 @@ The word people read, and the name the code keeps. Roles are defined in
 
 | On screen | In code and data |
 |---|---|
-| Student | learner, `Enrollment.userId`, `ProjectInstance.userId`, `OrgRole.MEMBER` in a company or college |
+| Student | learner, `Enrollment.userId`, `ProjectRun.userId`, `OrgRole.MEMBER` in a company or college |
 | Instructor | `OrgRole.INSTRUCTOR` |
 | Author | No field of its own yet; written in the studio |
 | Mentor | `MentorProfile` |
-| Studio | An `Organization` of type `CREATOR`; "creator" in file, route and field names |
-| College | `OrgType.UNIVERSITY` |
-| Company | `OrgType.ENTERPRISE` |
+| Studio | An `Organization` of type `STUDIO`; "creator" in some file and function names |
+| College | `OrgType.COLLEGE`; "enterprise" in file and function names covers colleges and companies |
+| Company | `OrgType.COMPANY` |
+| Project a student is doing | `ProjectRun`; `/mentor/instances/<id>` in the address |
+| Step | `ProjectStep`, handed in as a `StepSubmission` |
+| Licence, contract | `License`; `ORG_LICENSE` as the source of access |
+| Redemption from a credit pool | `PoolRedemption` |
+| Cohort or group in a college's programme | `ProgramGroup`. A `Cohort` is a public dated run of a course |
 | Organisation | `Organization`, "tenant" |
 | Practice (plan) | Plan code `MENTOR` |
 
@@ -81,7 +86,7 @@ The word people read, and the name the code keeps. Roles are defined in
 | Id | Requirement | Horizon | State |
 |---|---|---|---|
 | PRJ-01 | Projects in three sizes, each offered at up to three mentoring levels | 1 (configuration) | Sizes built; levels not |
-| PRJ-02 | Admin assigns a creator's assistant or a pooled mentor, with a turnaround target, and replaces one who is lost | 1 | Assignment, replacement, the kickoff call, vacancy reminders, due dates for reviews and a list of late ones built |
+| PRJ-02 | Admin assigns a studio's assistant or a pooled mentor, with a due date, and replaces one who is lost | 1 | Assignment, replacement, the kickoff call, vacancy reminders, due dates for reviews and a list of late ones built |
 | PRJ-03 | A mentor records a defense verdict so Capstone and Flagship projects can be passed | 1 | **Not built: these projects cannot pass today, so they show as "Coming soon" and cannot be bought** |
 | PRJ-04 | Passing issues a verifiable credential and updates the public portfolio | 1 | Credential built, with its scores on the public page and one appeal of a FAIL; nothing creates a portfolio yet |
 | PRJ-05 | Recorded mentor walkthrough over the learner's work | 2 | Not built |
@@ -91,7 +96,7 @@ The word people read, and the name the code keeps. Roles are defined in
 | Id | Requirement | Horizon |
 |---|---|---|
 | ART-01 | Rich document editor for written deliverables | 1–2 |
-| ART-02 | Architecture canvas embedded in lessons and milestones | 2 |
+| ART-02 | Architecture canvas embedded in lessons and project steps | 2 |
 | ART-03 | In-browser code runners; a server runner only for compiled languages | 2 |
 | ART-04 | Spreadsheet workspace for finance tracks | 3 |
 | ART-05 | Pinned critique over images and video | 4 |
@@ -101,7 +106,7 @@ The word people read, and the name the code keeps. Roles are defined in
 | Id | Requirement | Horizon |
 |---|---|---|
 | AI-01 | Critique of a canvas, code or sheet against the rubric | 2 |
-| AI-02 | First-pass check of a milestone submission and a short brief for the mentor | 2 |
+| AI-02 | First-pass check of a step submission and a short brief for the mentor | 2 |
 | AI-03 | Defense questions generated from the learner's own work | 3 |
 | AI-04 | Metered usage with a cost ceiling per sale | 2 |
 
@@ -122,7 +127,7 @@ The word people read, and the name the code keeps. Roles are defined in
 | Id | Requirement | Horizon | State |
 |---|---|---|---|
 | ENT-01 | Programme, credit-pool and catalogue licences; roster import; seat limits; ordered programme cohorts; a seat activates only when its person accepts | 1 | Built |
-| ENT-02 | Revoking a seat or cancelling a licence revokes enrolments and project instances | 1 | Built: access and unfinished project runs end; finished runs and credentials stay |
+| ENT-02 | Revoking a seat or cancelling a licence revokes enrolments and project runs | 1 | Built: access and unfinished project runs end; finished runs and credentials stay |
 | ENT-03 | Sponsored problem statements | 3 | Not built |
 | ENT-04 | University compliance exports | 3 | Not built |
 
@@ -130,7 +135,7 @@ The word people read, and the name the code keeps. Roles are defined in
 
 | Id | Requirement |
 |---|---|
-| NFR-01 Integrity | Every change to an order, payment, refund, enrolment, project instance, licence or payout is a compare-and-swap inside a transaction, verified by row count |
+| NFR-01 Integrity | Every change to an order, payment, refund, enrolment, project run, licence or payout is a compare-and-swap inside a transaction, verified by row count |
 | NFR-02 Idempotency | Every webhook, scheduled job and money operation can run twice with the same result |
 | NFR-03 Isolation | No request can read or change another tenant's rows; proven by integration tests |
 | NFR-04 Abuse | Server actions that move money, send mail, store files or publish posts are rate limited per caller (old#65); the policies are in `src/lib/rate-limit.ts` |

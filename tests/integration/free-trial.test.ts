@@ -25,7 +25,7 @@ const inDays = (days: number) => new Date(Date.now() + days * DAY);
 
 /** A college with a programme of one course and one mentored project, and a group for it. */
 async function college() {
-  const { tenant, owner } = await createTenant({ type: "UNIVERSITY" });
+  const { tenant, owner } = await createTenant({ type: "COLLEGE" });
   const staff = await createUser({ role: "admin" });
   const studio = await createTenant();
   const { course } = await createCourse(studio.tenant.id);
@@ -46,7 +46,7 @@ async function college() {
       },
     },
   });
-  const group = await db.programCohort.create({
+  const group = await db.programGroup.create({
     data: { organizationId: tenant.id, programId: program.id, name: "Group 1", status: "OPEN" },
   });
   actAs(staff);
@@ -81,11 +81,11 @@ async function onTrial() {
   const seat = await db.licenseSeat.findFirstOrThrow({ where: { licenseId: trialId } });
   const enrolled = await bulkEnrollSeats({
     tenantSlug: c.slug,
-    programCohortId: c.group.id,
+    programGroupId: c.group.id,
     seatIds: [seat.id],
   });
   expect(enrolled?.data?.enrolled).toBe(1);
-  const run = () => db.projectInstance.findFirstOrThrow({ where: { userId: student.id } });
+  const run = () => db.projectRun.findFirstOrThrow({ where: { userId: student.id } });
   return { ...c, trialId, student, run };
 }
 
@@ -102,7 +102,7 @@ describe("giving a free trial", () => {
     expect(both.filter((r) => r?.data)).toHaveLength(1);
     expect(both.find((r) => r?.serverError)?.serverError).toContain("already has a free trial");
     expect(
-      await db.orgLicense.findFirstOrThrow({ where: { organizationId: tenant.id } }),
+      await db.license.findFirstOrThrow({ where: { organizationId: tenant.id } }),
     ).toMatchObject({
       basis: "TRIAL",
       status: "ACTIVE",
@@ -120,7 +120,7 @@ describe("giving a free trial", () => {
     actAs(other.staff);
     expect((await give({ programId: other.program.id }))?.serverError).toContain("not found");
     await expect(
-      db.orgLicense.create({
+      db.license.create({
         data: {
           organizationId: tenant.id,
           kind: "PROGRAM",
@@ -144,18 +144,18 @@ describe("giving a free trial", () => {
     };
     const trial = { ...base, basis: "TRIAL" as const };
     for (const [bad, rule] of [
-      [{ ...trial, confirmedValueMinor: 1n }, /org_licenses_trial_is_free/],
-      [{ ...trial, kind: "CREDIT_POOL" as const }, /org_licenses_trial_is_free/],
-      [{ ...base, programId: program.id }, /org_licenses_shape_matches_kind/],
-      [{ ...base, kind: "PROGRAM" as const }, /org_licenses_shape_matches_kind/],
+      [{ ...trial, confirmedValueMinor: 1n }, /licenses_trial_is_free/],
+      [{ ...trial, kind: "CREDIT_POOL" as const }, /licenses_trial_is_free/],
+      [{ ...base, programId: program.id }, /licenses_shape_matches_kind/],
+      [{ ...base, kind: "PROGRAM" as const }, /licenses_shape_matches_kind/],
       [
         { ...base, kind: "CREDIT_POOL" as const, scopeAll: true },
-        /org_licenses_shape_matches_kind/,
+        /licenses_shape_matches_kind/,
       ],
-      [{ ...base, creditAllowanceMinor: 1n }, /org_licenses_shape_matches_kind/],
-      [{ ...base, status: "ACTIVE" as const }, /org_licenses_active_has_time/],
+      [{ ...base, creditAllowanceMinor: 1n }, /licenses_shape_matches_kind/],
+      [{ ...base, status: "ACTIVE" as const }, /licenses_active_has_time/],
     ] as const) {
-      await expect(db.orgLicense.create({ data: bad })).rejects.toThrow(rule);
+      await expect(db.license.create({ data: bad })).rejects.toThrow(rule);
     }
   });
 });
@@ -163,7 +163,7 @@ describe("giving a free trial", () => {
 describe("a running trial", () => {
   it("opens the courses and mentored projects, and nothing can be billed for it", async () => {
     const { trialId, run, staff, slug } = await onTrial();
-    expect(await run()).toMatchObject({ orgLicenseId: trialId, status: "PENDING_KICKOFF" });
+    expect(await run()).toMatchObject({ licenseId: trialId, status: "PENDING_KICKOFF" });
     actAs(staff);
     for (const refused of [
       await recordLicensePayment({
@@ -230,14 +230,14 @@ describe("a running trial", () => {
 
   it("ends as every licence does: unfinished projects are withdrawn, finished ones stay", async () => {
     const { trialId, run } = await onTrial();
-    const passed = await db.projectInstance.findFirstOrThrow({ where: { orgLicenseId: null } });
-    await db.projectInstance.update({ where: { id: passed.id }, data: { status: "PASSED" } });
+    const passed = await db.projectRun.findFirstOrThrow({ where: { licenseId: null } });
+    await db.projectRun.update({ where: { id: passed.id }, data: { status: "PASSED" } });
     await runDailyMaintenance(inDays(21));
-    expect((await db.orgLicense.findUniqueOrThrow({ where: { id: trialId } })).status).toBe(
+    expect((await db.license.findUniqueOrThrow({ where: { id: trialId } })).status).toBe(
       "EXPIRED",
     );
     expect((await run()).status).toBe("WITHDRAWN");
-    expect((await db.projectInstance.findUniqueOrThrow({ where: { id: passed.id } })).status).toBe(
+    expect((await db.projectRun.findUniqueOrThrow({ where: { id: passed.id } })).status).toBe(
       "PASSED",
     );
   });
@@ -245,7 +245,7 @@ describe("a running trial", () => {
 
 /** A running contract for the trial's program that ends after it. */
 const contractFor = (c: { tenant: { id: string }; program: { id: string } }) =>
-  db.orgLicense.create({
+  db.license.create({
     data: {
       organizationId: c.tenant.id,
       kind: "PROGRAM",
@@ -262,7 +262,7 @@ describe("when they buy", () => {
   it("the students move to the new contract with their group and unfinished project", async () => {
     const { trialId, student, staff, tenant, program, run } = await onTrial();
     const before = await run();
-    const contract = await db.orgLicense.create({
+    const contract = await db.license.create({
       data: {
         organizationId: tenant.id,
         kind: "PROGRAM",
@@ -276,7 +276,7 @@ describe("when they buy", () => {
     actAs(staff);
     const move = () => moveStudentsToContract({ trialId, licenseId: contract.id });
     expect((await move())?.serverError).toContain("Pick a running contract");
-    await db.orgLicense.update({
+    await db.license.update({
       where: { id: contract.id },
       data: { status: "ACTIVE", activatedAt: new Date() },
     });
@@ -284,17 +284,17 @@ describe("when they buy", () => {
     expect((await move())?.data).toMatchObject({ moved: 0, alreadyThere: 1 });
 
     await runDailyMaintenance(inDays(21));
-    expect((await db.orgLicense.findUniqueOrThrow({ where: { id: trialId } })).status).toBe(
+    expect((await db.license.findUniqueOrThrow({ where: { id: trialId } })).status).toBe(
       "EXPIRED",
     );
     expect(await run()).toMatchObject({
       id: before.id,
-      orgLicenseId: contract.id,
+      licenseId: contract.id,
       status: before.status,
     });
     expect(
       await db.enrollmentGrant.count({
-        where: { enrollment: { userId: student.id }, orgLicenseId: contract.id, revokedAt: null },
+        where: { enrollment: { userId: student.id }, licenseId: contract.id, revokedAt: null },
       }),
     ).toBe(1);
   });
@@ -319,7 +319,7 @@ describe("when they buy", () => {
       });
     const trialSeat = await seat(c.trialId);
     const paidSeat = await seat(contract.id);
-    const second = await db.programCohort.create({
+    const second = await db.programGroup.create({
       data: {
         organizationId: c.tenant.id,
         programId: c.program.id,
@@ -328,13 +328,13 @@ describe("when they buy", () => {
       },
     });
     actAs(c.owner);
-    for (const [programCohortId, seatId] of [
+    for (const [programGroupId, seatId] of [
       [c.group.id, trialSeat.id],
       [second.id, paidSeat.id],
     ] as const) {
       const result = await bulkEnrollSeats({
         tenantSlug: c.slug,
-        programCohortId,
+        programGroupId,
         seatIds: [seatId],
       });
       expect(result?.data?.enrolled).toBe(1);
@@ -346,7 +346,7 @@ describe("when they buy", () => {
       moved: 1,
       inAnotherGroup: [`${other.name} (${other.email})`],
     });
-    expect((await c.run()).orgLicenseId).toBe(contract.id);
+    expect((await c.run()).licenseId).toBe(contract.id);
   });
 
   it("whoever moved is not told that the trial ends", async () => {

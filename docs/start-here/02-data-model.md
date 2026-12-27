@@ -2,7 +2,7 @@
 title: Data model
 type: reference
 status: live
-last-reviewed: 2026-12-26
+last-reviewed: 2026-12-27
 ---
 
 # Data model
@@ -42,7 +42,7 @@ erDiagram
   Organization ||--o{ Course : sells
   Organization ||--o{ Project : sells
   Organization ||--o{ Program : runs
-  Organization ||--o{ OrgLicense : buys
+  Organization ||--o{ License : buys
   Course ||--o{ CourseSection : has
   CourseSection ||--o{ Lesson : has
   Lesson ||--o| Quiz : "may have"
@@ -51,10 +51,10 @@ erDiagram
   User ||--o{ Enrollment : holds
   Course ||--o{ Enrollment : "studied as"
   Enrollment ||--o{ EnrollmentGrant : "opened by"
-  Project ||--o{ Milestone : has
-  User ||--o{ ProjectInstance : runs
-  Project ||--o{ ProjectInstance : "instantiated as"
-  ProjectInstance ||--o{ ProjectReview : "reviewed by"
+  Project ||--o{ ProjectStep : has
+  User ||--o{ ProjectRun : runs
+  Project ||--o{ ProjectRun : "instantiated as"
+  ProjectRun ||--o{ ProjectReview : "reviewed by"
   MentorProfile ||--o{ MentorAssignment : assigned
   User ||--o{ Order : places
   Order ||--o{ OrderItem : contains
@@ -63,9 +63,9 @@ erDiagram
   OrderItem ||--o{ LedgerTransaction : posts
   LedgerTransaction ||--|{ LedgerEntry : "balances"
   LedgerAccount ||--o{ LedgerEntry : records
-  OrgLicense ||--o{ LicenseSeat : "seats"
-  Program ||--o{ ProgramCohort : "runs as"
-  ProgramCohort ||--o{ ProgramEnrollment : enrols
+  License ||--o{ LicenseSeat : "seats"
+  Program ||--o{ ProgramGroup : "runs as"
+  ProgramGroup ||--o{ ProgramEnrollment : enrols
   User ||--o{ Credential : earns
 ```
 
@@ -77,10 +77,10 @@ erDiagram
 | Organizations | Organization, OrgSocialLink, Membership, Invitation |
 | Catalog | Category, Course, CourseSection, Lesson, LessonResource, Cohort |
 | Learning and assessment | Enrollment, EnrollmentGrant, LessonProgress, LiveSession, Quiz, QuizQuestion, QuizOption, QuizAttempt, QuizAnswer, QuizAnswerSelection, Assignment, AssignmentSubmission, SubmissionFile |
-| Projects and mentorship | Project, Milestone, ProjectInstance, MentorAssignment, MilestoneSubmission, Rubric, RubricCriterion, RubricLevel, ProjectReview, RubricScore, VerdictAppeal, MentorProfile |
+| Projects and mentorship | Project, ProjectStep, ProjectRun, MentorAssignment, StepSubmission, Rubric, RubricCriterion, RubricLevel, ProjectReview, RubricScore, VerdictAppeal, MentorProfile |
 | Commerce | Price, PricePeriod, Cart, CartItem, Coupon, CouponScopeItem, CouponRedemption, Order, OrderItem, Payment, Refund, ExternalRefund, PaymentDispute, SubscriptionPlan, PlanProviderRef, Subscription, SubscriptionCredit, Invoice, InvoiceLine, InvoiceSeries, Proforma |
 | Ledger | LedgerAccount, LedgerTransaction, LedgerEntry, Payout |
-| Enterprise | Program, ProgramItem, ProgramCohort, OrgLicense, LicenseScopeItem, LicenseConsumption, LicenseSeat, ProgramEnrollment, ReportExport |
+| Enterprise | Program, ProgramItem, ProgramGroup, License, LicenseScopeItem, PoolRedemption, LicenseSeat, ProgramEnrollment, ReportExport |
 | Credentials and portfolio | CertificateTemplate, Credential, PortfolioProfile |
 | Community | DiscussionThread, DiscussionPost |
 | Platform | MediaAsset, VideoAsset, WebhookEvent, Notification, OutboxEmail, Complaint, AuditLog, AuditLogChange, AuditRequestContext, NoticeVersion, ConsentRecord, FeatureFlag, PlatformSettings, MentorFeeRate |
@@ -95,7 +95,7 @@ There are two role systems, and only two:
   `INSTRUCTOR`, `MEMBER`), one role per membership, with a `status` (`ACTIVE`, `SUSPENDED`,
   `REMOVED`). What each role may do is a permission matrix in `src/lib/auth`, not a rank order.
 
-`Organization` is the tenant: a creator studio, an enterprise or a university (`type`), with an
+`Organization` is the tenant: a studio, a company or a college (`type`), with an
 approval lifecycle (`status`: `APPLIED`, `IN_REVIEW`, `APPROVED`, `SUSPENDED`, `CLOSED`), billing
 and GST details. It replaces both Better Auth's `organization` table and the old `Tenant`. Better
 Auth's organization plugin is not installed, so there is no vendor endpoint that can create
@@ -113,19 +113,22 @@ Every tenant-owned child carries `organizationId` and references its parent thro
 For example, `Lesson` references `Course` through `(organizationId, courseId)`, and its section
 through `(courseId, sectionId)`, so a lesson can belong only to a section of its own course,
 which belongs to its own organization. Quiz, QuizQuestion, Assignment, LessonResource, Cohort,
-Milestone, ProjectInstance, Enrollment, ProgramItem, ProgramCohort, ProgramEnrollment,
-LicenseScopeItem, LicenseSeat and LicenseConsumption follow the same pattern.
+ProjectStep, ProjectRun, Enrollment, ProgramItem, ProgramGroup, ProgramEnrollment,
+LicenseScopeItem, LicenseSeat and PoolRedemption follow the same pattern.
+
+On an `Enrollment` and a `ProjectRun` the column is called `sellerOrganizationId`: the studio that sells the course or
+project, never the student's college. A licence, a seat and a program enrollment carry the buyer's `organizationId`.
 
 Two links deliberately cross tenants and are plain foreign keys: a program may include courses and
 projects from any organization (`ProgramItem.courseId`, `ProgramItem.projectId`), and a credit-pool
-licence may be spent on any organization's catalog (`LicenseConsumption.courseId`, `projectId`).
+licence may be spent on any organization's catalog (`PoolRedemption.courseId`, `projectId`).
 
 The database stops a cross-tenant reference; it does not decide who may act. Every action must
 still prove the caller's scope in its `where` (see
 [Tenancy and authorisation](03-tenancy-and-authorisation.md)).
 
 Other links that must agree are composite too: a lesson's video, a live session's cohort, a
-milestone submission's milestone and run, a review's assignment and session, and a credential's
+step submission's step and run, a review's assignment and session, and a credential's
 learner. A project may use a platform rubric (no organization) or its own organization's, which a
 foreign key cannot say, so a trigger checks it.
 
@@ -142,8 +145,8 @@ For example, Ravi has "SQL for Analysts" through his employer's licence and also
 gets a refund. His purchase grant ends, his licence grant does not, and he keeps the course and his
 progress.
 
-A `ProjectInstance` is a run and has exactly one source. A run paid for by a licence names it in
-`orgLicenseId`, directly or through a programme seat. When the seat is revoked, or the licence is
+A `ProjectRun` is a run and has exactly one source. A run paid for by a licence names it in
+`licenseId`, directly or through a programme seat. When the seat is revoked, or the licence is
 cancelled or expires, `endLicensedAccess` (`src/lib/enterprise/licensed-access.ts`) revokes the
 licence's grants and withdraws its unfinished runs, with their open reviews and booked calls.
 Finished runs and credentials stay.
@@ -155,20 +158,23 @@ Suspending a mentor ends their assignments on unfinished runs, so a suspended me
 vacancy. Why a mentor left is in the audit row of the run (`project.mentor.unassigned`,
 `project.mentor.replaced`).
 
+Audit rows never change, so those written before the rename of 28 December 2026 still say `ProjectInstance` as
+their `entityType`. A query for a run's rows uses `RUN_ENTITY_TYPES` (`src/lib/learning/project-runs.ts`), which has both.
+
 For example, Arjun reviews two of Meera's checkpoints and then stops answering on 1 March. Staff take
 him off that day and assign Tara on 4 March. Arjun's assignment ends on 1 March with his two reviews and
 fees unchanged, Tara's starts with the current fee rates, the review that was waiting becomes hers, and
 Meera's due date moves by three days.
 
-**Steps, marking guides and what a run keeps.** A step is a `Milestone`. With `isReviewCheckpoint` a mentor
+**Steps, marking guides and what a run keeps.** A step is a `ProjectStep`. With `isReviewCheckpoint` a mentor
 reviews it; otherwise the student ticks it off. Steps and guides (`Rubric`) are never edited: saving writes a
 new set of steps under the next `version`, or a new rubric, and `Project.stepsVersion` and
-`Project.rubricId` name the current ones. Read a project's steps with that version, never all its milestones.
+`Project.rubricId` name the current ones. Read a project's steps with that version, never all its steps.
 A run copies `stepsVersion`, `rubricId`, `includedReviews` and `brief` when it is created (`runTerms`), from
 the order item when it was bought, and `loadRunSteps` reads its steps
 ([ADR 0021](../decisions/0021-project-reviews-and-frozen-runs.md)).
 
-A `MilestoneSubmission` is IN_REVIEW, APPROVED or CHANGES_REQUESTED when it has a review of its own.
+A `StepSubmission` is IN_REVIEW, APPROVED or CHANGES_REQUESTED when it has a review of its own.
 SUBMITTED means that it has none: a self-check that is done, or work that waits for the final marking.
 
 No run from before these columns exists outside demo and test databases: there is no hosted database yet
@@ -193,10 +199,10 @@ buys after staff approve the change gets A, B and C.
   they accepted a student's appeal (`VerdictAppeal`). No screen writes a second mark yet.
 - A final marking has a score for every criterion of the run's own guide; one left out is missing, never
   zero. `overallScoreBps` in `src/lib/learning/marking.ts` computes the result from the weights.
-- A review is due 3 days after the hand-in (`turnaroundTargetAt`), and the final marking 3 days after the last
-  step was done (`ProjectInstance.finalMarkingDueAt`, because its row is written only when it is given). Both are
+- A review is due 3 days after the hand-in (`ProjectReview.dueAt`), and the final marking 3 days after the last
+  step was done (`ProjectRun.finalMarkingDueAt`, because its row is written only when it is given). Both are
   null while the run has no mentor.
-- `ProjectInstance.dueAt` moves for the student's one extension (`dueDateExtendedAt`), for time staff add and for
+- `ProjectRun.dueAt` moves for the student's one extension (`dueDateExtendedAt`), for time staff add and for
   days the student had to wait. The audit log keeps the days given back, so none is given twice
   ([ADR 0024](../decisions/0024-due-dates.md)).
 
@@ -244,8 +250,8 @@ Unique and partial-unique indexes on plain columns are declared in `prisma/schem
 | One enrollment per user, course and cohort, with a NULL cohort counted as a value | Unique index `enrollments_user_id_course_id_cohort_id_key` with `NULLS NOT DISTINCT` (SQL) |
 | An access grant names exactly what its source is, one open grant per source, and a revoked one is final | `enrollment_grants_reference_matches_source`, `enrollment_grants_window_and_end` (SQL), partial uniques `enrollment_grants_open_*_key` (schema), triggers `enrollment_grants_*` (SQL) |
 | One unrevoked credential per course (per user), per project run, per program enrollment | Partial uniques `credentials_one_per_*_key` (schema) |
-| One run per order item, and one unwithdrawn run per program enrollment and project | Partial uniques `project_instances_one_per_*_key` (schema) |
-| A run's steps version, marking guide, included reviews and brief never change | Trigger `project_instances_terms_immutable` (SQL) |
+| One run per order item, and one unwithdrawn run per program enrollment and project | Partial uniques `project_runs_one_per_*_key` (schema) |
+| A run's steps version, marking guide, included reviews and brief never change | Trigger `project_runs_terms_immutable` (SQL) |
 | A project includes 2 to 10 reviews; an order item names all of what a project was sold with, or none | `projects_included_reviews_range`, `order_items_project_terms` (SQL) |
 | At most one organization is the platform's own, and it sells | Partial unique `organizations_one_platform_key` (schema), `organizations_platform_sells` (SQL) |
 | One active primary mentor per project run | Partial unique `mentor_assignments_one_active_primary_key` (schema) |
@@ -253,7 +259,7 @@ Unique and partial-unique indexes on plain columns are declared in `prisma/schem
 | One appeal per final marking, only of a FAIL; a decided one never changes and none is deleted | Unique on `projectReviewId` (schema), `verdict_appeals_decision_complete`, triggers `verdict_appeals_*` (SQL) |
 | A review's decision matches its kind and status; a completed one is final | `project_reviews_*` CHECKs, triggers `project_reviews_guard` and `rubric_scores_guard` (SQL) |
 | Every ledger transaction names what its kind is about, and nothing else | `ledger_transactions_links_match_kind` (SQL) |
-| One mentor fee per completed review, and one ledger transaction per credit-pool redemption | Partial unique `ledger_transactions_one_mentor_fee_per_review_key`, unique on `licenseConsumptionId` (schema) |
+| One mentor fee per completed review, and one ledger transaction per credit-pool redemption | Partial unique `ledger_transactions_one_mentor_fee_per_review_key`, unique on `poolRedemptionId` (schema) |
 | One live refund per order item. PROCESSED counts as live, because an item is refunded once, whole or by half. A FAILED one is owed until `failure_closed_at`, which only a FAILED one can have (`refunds_only_failed_closed`) | Partial unique `refunds_open_per_order_item_key` (schema) |
 | The live refunds of a payment never exceed it | Trigger `refunds_within_paid_amount`, under the payment's row lock (SQL) |
 | A dispute has one row, its final status, settlement and payment never change, a staff finding names who, when and why, and it is never deleted | Unique on `(provider, providerDisputeRef)` (schema), `payment_disputes_*` CHECKs and triggers (SQL) |
@@ -265,7 +271,7 @@ Unique and partial-unique indexes on plain columns are declared in `prisma/schem
 | An invoice is for exactly one order, subscription or licence and matches its payment; without a supplier GSTIN it carries no tax, with one its split matches the two states; its number has at most 16 characters; once issued it only gains its payment, and the credit note of a failed refund a void date | `invoices_*` CHECKs, trigger `invoices_guard` (SQL) |
 | A proforma has a number no invoice can have, shows GST only with a supplier GSTIN, and once issued can only be cancelled and note its emails; one is open per licence | `proformas_*` CHECKs, trigger `proformas_guard` (SQL), partial unique `proformas_one_open_per_license_key` (schema) |
 | Income tax is deducted only from a contract payment recorded by hand, and our bank account is whole or absent | `payments_tax_deducted_on_contracts`, `platform_settings_bank_complete` (SQL) |
-| A licence has only what its kind uses, names a programme of its own organisation, and has a start time once active; a free trial has no value, and one runs per organisation | `org_licenses_*` CHECKs (SQL), composite foreign key, partial unique `org_licenses_one_running_trial_key` (schema) |
+| A licence has only what its kind uses, names a programme of its own organisation, and has a start time once active; a free trial has no value, and one runs per organisation | `licenses_*` CHECKs (SQL), composite foreign key, partial unique `licenses_one_running_trial_key` (schema) |
 | A payment taken back says who, when and why, and was a contract payment recorded by hand | `payments_reversal_complete` (SQL) |
 | GST is on only when the supplier's registration is complete | `platform_settings_registered_is_complete` (SQL) |
 | One active cart per signed-in user | Partial unique `carts_one_active_per_user_key` (schema) |
@@ -278,12 +284,12 @@ Unique and partial-unique indexes on plain columns are declared in `prisma/schem
 | One unclaimed seat invite per licence and email, stored in lower case | `license_seats_invited_email_key`, `license_seats_invite_email_lower_case` (SQL) |
 | An organization keeps both the name and the email of someone who left, or neither | `memberships_left_name_with_email` (SQL) |
 | One ledger account per owner, kind and currency | `ledger_accounts_*_key` (SQL) |
-| The target FK matches the item type on prices, cart items, order items, program items, licence consumptions and coupon scope items | `*_target_matches_*` CHECKs (SQL) |
+| The target FK matches the item type on prices, cart items, order items, program items, licence redemptions and coupon scope items | `*_target_matches_*` CHECKs (SQL) |
 | A credential's source matches its kind | `credentials_source_matches_kind` (SQL) |
 | Exactly one parent or owner: submission files, payments, subscriptions | `*_exactly_one_*` CHECKs (SQL) |
-| A project run names exactly what its source is | `project_instances_reference_matches_source` (SQL) |
+| A project run names exactly what its source is | `project_runs_reference_matches_source` (SQL) |
 | A live session has the target its purpose needs, ends after it starts, and has a web link when it is external | `live_sessions_*` CHECKs (SQL) |
-| A kickoff link is an https address, and only a kickoff with a time has an outcome | `mentor_assignments_kickoff_link`, `project_instances_kickoff_outcome_has_time` (SQL) |
+| A kickoff link is an https address, and only a kickoff with a time has an outcome | `mentor_assignments_kickoff_link`, `project_runs_kickoff_outcome_has_time` (SQL) |
 | A lesson with learner history cannot be deleted; the studio archives it (`archivedAt`) | `RESTRICT` from `lesson_progress`, quiz attempts and submissions (schema) |
 | Notices and consent answers are never changed; recording consent is per session, and what an organization can see is per organization | Triggers `notice_versions_immutable`, `consent_records_immutable`, CHECKs `consent_records_session_matches_purpose`, `consent_records_organization_matches_purpose` (SQL) |
 | A ledger account's owner matches its kind | `ledger_accounts_owner_matches_kind` (SQL) |

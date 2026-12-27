@@ -47,7 +47,7 @@ export const scheduleLiveSession = studioActionClient(["OWNER", "ADMIN", "INSTRU
         ),
         provider: "EXTERNAL_LINK",
         joinUrl: parsedInput.joinUrl,
-        hostUserId: ctx.session.user.id,
+        hostId: ctx.session.user.id,
       },
     });
 

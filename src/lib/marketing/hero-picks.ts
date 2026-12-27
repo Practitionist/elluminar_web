@@ -45,7 +45,7 @@ async function queryHeroShowcase(): Promise<HeroCard[]> {
     }),
     db.project.findMany({
       where: LISTED_WHERE,
-      orderBy: [{ instances: { _count: "desc" } }, { id: "asc" }],
+      orderBy: [{ runs: { _count: "desc" } }, { id: "asc" }],
       take: 2,
       select: {
         id: true,

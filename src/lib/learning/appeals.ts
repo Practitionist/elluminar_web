@@ -1,7 +1,7 @@
 import "server-only";
 
 import type { Prisma } from "@/generated/prisma/client";
-import type { AppealStatus, ProjectInstanceStatus, ReviewDecision } from "@/generated/prisma/enums";
+import type { AppealStatus, ProjectRunStatus, ReviewDecision } from "@/generated/prisma/enums";
 import { formatIstDate } from "@/lib/ist";
 import { DAY_MS } from "@/lib/learning/project-runs";
 import { currentVerdictWhere } from "@/lib/learning/verdict";
@@ -40,7 +40,7 @@ export const appealDeadline = (completedAt: Date) =>
 
 /** Why the student cannot appeal now, or null. The page and the action both ask it. */
 export function appealBlocker(
-  run: { status: ProjectInstanceStatus },
+  run: { status: ProjectRunStatus },
   verdict: AppealableVerdict | null,
   now: Date,
 ): string | null {
@@ -68,10 +68,10 @@ export const neverHandedInMessage = (titles: string[]) =>
 /** The verdict of a run that counts now, with its appeal. */
 export const loadVerdict = (
   tx: Pick<Prisma.TransactionClient, "projectReview">,
-  projectInstanceId: string,
+  projectRunId: string,
 ) =>
   tx.projectReview.findFirst({
-    where: { projectInstanceId, ...currentVerdictWhere("MENTOR_FINAL") },
+    where: { projectRunId, ...currentVerdictWhere("MENTOR_FINAL") },
     select: appealableVerdictSelect,
   });
 
@@ -81,8 +81,8 @@ export const loadVerdict = (
  */
 export async function appealBeingMarked(
   tx: Pick<Prisma.TransactionClient, "projectReview">,
-  projectInstanceId: string,
+  projectRunId: string,
 ): Promise<{ firstReviewerId: string | null } | null> {
-  const verdict = await loadVerdict(tx, projectInstanceId);
+  const verdict = await loadVerdict(tx, projectRunId);
   return verdict?.appeal?.status === "ACCEPTED" ? { firstReviewerId: verdict.reviewerId } : null;
 }

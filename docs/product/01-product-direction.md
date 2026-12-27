@@ -2,7 +2,7 @@
 title: Product direction
 type: explanation
 status: live
-last-reviewed: 2026-12-26
+last-reviewed: 2026-12-27
 ---
 
 # Product direction
@@ -39,8 +39,9 @@ projects, fellowships, credentials. The rules that keep them apart:
 
 ## Roles
 
-One word per role on every screen, email, notice and error message. Code and database names
-differ and stay as they are (see the glossary in [requirements](02-requirements.md)).
+One word per role on every screen, email, notice and error message. The database uses the same
+words since 27 December 2026, by decision D-27 in Notion (Elluminar / Decision Log). The glossary in
+[requirements](02-requirements.md) has the few code names that still differ.
 
 - **Student:** a person who learns.
 - **Instructor:** teaches courses.

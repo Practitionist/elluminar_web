@@ -25,19 +25,19 @@ export default async function OrgOverviewPage({
 
   const [licenses, memberCount, programCount, activeCohorts] =
     await Promise.all([
-      db.orgLicense.findMany({
+      db.license.findMany({
         where: { organizationId: tenant.id, status: "ACTIVE" },
         include: {
           seatsAssigned: {
             where: { status: { in: ["INVITED", "ACTIVATED"] } },
           },
-          consumptions: { select: { amountMinor: true } },
+          redemptions: { select: { amountMinor: true } },
           payments: { where: { status: "CAPTURED" }, select: { amountMinor: true, taxDeductedMinor: true } },
         },
       }),
       db.membership.count({ where: { organizationId: tenant.id, status: "ACTIVE" } }),
       db.program.count({ where: { organizationId: tenant.id } }),
-      db.programCohort.count({
+      db.programGroup.count({
         where: {
           organizationId: tenant.id,
           status: { in: ["OPEN", "RUNNING"] },
@@ -57,7 +57,7 @@ export default async function OrgOverviewPage({
       s +
       poolBalanceMinor(
         licenseFundsMinor(l),
-        l.consumptions.reduce((c, r) => c + r.amountMinor, 0n),
+        l.redemptions.reduce((c, r) => c + r.amountMinor, 0n),
       ),
     0n,
   );

@@ -30,11 +30,11 @@ export async function reverseContractPayment(
   now = new Date(),
 ) {
   const found = await tx.payment.findFirst({
-    where: { id: input.paymentId, provider: "MANUAL", orgLicenseId: { not: null } },
-    select: { orgLicenseId: true, providerPaymentRef: true },
+    where: { id: input.paymentId, provider: "MANUAL", licenseId: { not: null } },
+    select: { licenseId: true, providerPaymentRef: true },
   });
-  if (!found?.orgLicenseId) throw new ActionError("Contract payment not found.");
-  const { organizationId } = await lockContract(tx, found.orgLicenseId);
+  if (!found?.licenseId) throw new ActionError("Contract payment not found.");
+  const { organizationId } = await lockContract(tx, found.licenseId);
   const [payment] = await tx.payment.updateManyAndReturn({
     where: { id: input.paymentId, status: "CAPTURED" },
     data: {
@@ -66,10 +66,10 @@ export async function reverseContractPayment(
   });
 
   return {
-    licenseId: found.orgLicenseId,
+    licenseId: found.licenseId,
     organizationId,
     amountMinor: payment.amountMinor,
-    outcome: await restateContract(tx, found.orgLicenseId, now),
+    outcome: await restateContract(tx, found.licenseId, now),
   };
 }
 
@@ -82,13 +82,13 @@ async function restateContract(tx: Tx, licenseId: string, now: Date): Promise<Re
 
   const [seats, redeemed, grants, runs] = await Promise.all([
     tx.licenseSeat.count({ where: { licenseId, activatedAt: { not: null } } }),
-    tx.licenseConsumption.count({ where: { licenseId } }),
-    tx.enrollmentGrant.count({ where: { orgLicenseId: licenseId } }),
-    tx.projectInstance.count({ where: { orgLicenseId: licenseId } }),
+    tx.poolRedemption.count({ where: { licenseId } }),
+    tx.enrollmentGrant.count({ where: { licenseId: licenseId } }),
+    tx.projectRun.count({ where: { licenseId: licenseId } }),
   ]);
   const used = seats + redeemed + grants + runs > 0;
   if (!used && contract.status === "EXPIRED") return "UNCHANGED";
-  const restated = await tx.orgLicense.updateMany({
+  const restated = await tx.license.updateMany({
     where: { id: licenseId, status: contract.status },
     data: used
       ? {

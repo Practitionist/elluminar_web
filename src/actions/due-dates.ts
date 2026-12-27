@@ -36,7 +36,7 @@ const select = {
   ...fundingSelect,
   id: true,
   userId: true,
-  organizationId: true,
+  sellerOrganizationId: true,
   projectId: true,
   stepsVersion: true,
   orderItemId: true,
@@ -50,12 +50,12 @@ const select = {
       mentorProfile: { select: { userId: true } },
     },
   },
-} satisfies Prisma.ProjectInstanceSelect;
+} satisfies Prisma.ProjectRunSelect;
 
-function refresh(projectInstanceId: string) {
+function refresh(projectRunId: string) {
   revalidatePath("/admin/projects");
-  revalidatePath(`/learn/projects/${projectInstanceId}`);
-  revalidatePath(`/mentor/instances/${projectInstanceId}`);
+  revalidatePath(`/learn/projects/${projectRunId}`);
+  revalidatePath(`/mentor/instances/${projectRunId}`);
 }
 
 /**
@@ -63,15 +63,15 @@ function refresh(projectInstanceId: string) {
  * It changes nothing about refunds.
  */
 export const extendDueDate = ownerActionClient
-  .inputSchema(z.object({ projectInstanceId: z.uuid() }))
+  .inputSchema(z.object({ projectRunId: z.uuid() }))
   .action(async ({ parsedInput, ctx }) => {
-    const { projectInstanceId } = parsedInput;
+    const { projectRunId } = parsedInput;
     const userId = ctx.session.user.id;
     const now = new Date();
     const newDueAt = await db.$transaction(async (tx) => {
-      await lockRun(tx, projectInstanceId);
-      const run = await tx.projectInstance.findFirst({
-        where: { id: projectInstanceId, userId },
+      await lockRun(tx, projectRunId);
+      const run = await tx.projectRun.findFirst({
+        where: { id: projectRunId, userId },
         select,
       });
       if (!run) throw new ActionError("Project not found.");
@@ -92,7 +92,7 @@ export const extendDueDate = ownerActionClient
       // Refused before anything is written, so the extension is not used up.
       if (next.blocked !== null) throw new ActionError(next.blocked);
       const { dueAt } = next;
-      const extended = await tx.projectInstance.updateMany({
+      const extended = await tx.projectRun.updateMany({
         where: { id: run.id, userId, status: run.status, dueDateExtendedAt: null, dueAt: run.dueAt },
         data: { dueAt, dueDateExtendedAt: now },
       });
@@ -110,11 +110,11 @@ export const extendDueDate = ownerActionClient
         });
       }
       await writeAudit(tx, {
-        actorUserId: userId,
+        actorId: userId,
         actorKind: "USER",
-        organizationId: run.organizationId,
+        organizationId: run.sellerOrganizationId,
         action: DUE_DATE_EXTENDED,
-        entityType: "ProjectInstance",
+        entityType: "ProjectRun",
         entityId: run.id,
         changes: [
           { field: "dueAt", before: run.dueAt.toISOString(), after: dueAt.toISOString() },
@@ -122,7 +122,7 @@ export const extendDueDate = ownerActionClient
       });
       return dueAt;
     });
-    refresh(projectInstanceId);
+    refresh(projectRunId);
     return { dueOn: formatIstDate(newDueAt) };
   });
 
@@ -133,18 +133,18 @@ export const extendDueDate = ownerActionClient
 export const addProjectTime = adminActionClient
   .inputSchema(
     z.object({
-      projectInstanceId: z.uuid(),
+      projectRunId: z.uuid(),
       days: z.number().int().min(1).max(90),
       /** The due date staff saw, so two clicks add the days once. */
       dueAt: z.coerce.date(),
     }),
   )
   .action(async ({ parsedInput, ctx }) => {
-    const { projectInstanceId, days } = parsedInput;
+    const { projectRunId, days } = parsedInput;
     const now = new Date();
     await db.$transaction(async (tx) => {
-      await lockRun(tx, projectInstanceId);
-      const run = await tx.projectInstance.findUnique({ where: { id: projectInstanceId }, select });
+      await lockRun(tx, projectRunId);
+      const run = await tx.projectRun.findUnique({ where: { id: projectRunId }, select });
       if (!run?.dueAt || !isStartedRun(run.status)) {
         throw new ActionError("Only a project in progress can get more time.");
       }
@@ -164,7 +164,7 @@ export const addProjectTime = adminActionClient
       const next = capToFunding(run, owed, addDays(owed > now ? owed : now, days), now);
       if (next.blocked !== null) throw new ActionError(next.blocked);
       const { dueAt } = next;
-      const moved = await tx.projectInstance.updateMany({
+      const moved = await tx.projectRun.updateMany({
         where: { id: run.id, status: run.status, dueAt: run.dueAt },
         data: { dueAt },
       });
@@ -179,17 +179,17 @@ export const addProjectTime = adminActionClient
         },
       });
       await writeAudit(tx, {
-        actorUserId: ctx.session.user.id,
+        actorId: ctx.session.user.id,
         actorKind: "ADMIN",
-        organizationId: run.organizationId,
+        organizationId: run.sellerOrganizationId,
         action: DUE_DATE_SET_BY_STAFF,
-        entityType: "ProjectInstance",
+        entityType: "ProjectRun",
         entityId: run.id,
         changes: [
           { field: "dueAt", before: run.dueAt.toISOString(), after: dueAt.toISOString() },
         ],
       });
     });
-    refresh(projectInstanceId);
+    refresh(projectRunId);
     return { ok: true };
   });

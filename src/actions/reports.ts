@@ -13,24 +13,24 @@ import { requestReportSchema } from "@/lib/validation/enterprise";
 export const requestReport = orgActionClient(["OWNER", "ADMIN"])
   .inputSchema(requestReportSchema)
   .action(async ({ parsedInput, ctx }) => {
-    let programCohortId: string | null = null;
-    if (parsedInput.programCohortId) {
-      if (!z.uuid().safeParse(parsedInput.programCohortId).success) {
+    let programGroupId: string | null = null;
+    if (parsedInput.programGroupId) {
+      if (!z.uuid().safeParse(parsedInput.programGroupId).success) {
         throw new ActionError("Cohort not found.");
       }
-      const cohort = await db.programCohort.findFirst({
-        where: { id: parsedInput.programCohortId, organizationId: ctx.tenant.id },
+      const group = await db.programGroup.findFirst({
+        where: { id: parsedInput.programGroupId, organizationId: ctx.tenant.id },
         select: { id: true },
       });
-      if (!cohort) throw new ActionError("Cohort not found.");
-      programCohortId = cohort.id;
+      if (!group) throw new ActionError("Cohort not found.");
+      programGroupId = group.id;
     }
 
     const report = await db.reportExport.create({
       data: {
         organizationId: ctx.tenant.id,
         kind: parsedInput.kind,
-        programCohortId,
+        programGroupId,
         requestedById: ctx.session.user.id,
       },
     });

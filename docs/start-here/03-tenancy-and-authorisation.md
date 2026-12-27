@@ -16,9 +16,9 @@ both amended by ADR 0015.
 ## Model
 
 - A **tenant** is one `Organization` row (`prisma/schema.prisma`). There is no second table
-  behind it and no vendor organisation table. Its `type` (`OrgType`: CREATOR, ENTERPRISE,
-  UNIVERSITY) decides its surface: CREATOR uses `/studio/[tenantSlug]` and the public storefront
-  `/c/[tenantSlug]`; ENTERPRISE and UNIVERSITY use `/org/[tenantSlug]`. Its `status`
+  behind it and no vendor organisation table. Its `type` (`OrgType`: STUDIO, COMPANY,
+  COLLEGE) decides its surface: STUDIO uses `/studio/[tenantSlug]` and the public storefront
+  `/c/[tenantSlug]`; COMPANY and COLLEGE use `/org/[tenantSlug]`. Its `status`
   (`OrgStatus`) is APPLIED, IN_REVIEW, APPROVED, SUSPENDED or CLOSED. The same row carries the
   branding, the GSTIN, a per-organisation `commissionBps` override and the approval record. The
   platform itself is not an organisation: it is the `PLATFORM` owner in the ledger
@@ -33,7 +33,7 @@ both amended by ADR 0015.
   `src/lib/auth/roles.ts` is the one predicate to use. SUPPORT exists in the enum and grants
   nothing yet. `getSession` gives a staff role only to a session that has passed two-factor
   ([Security](06-security.md), "Two-factor for platform staff").
-- A **mentor** is a user with a `MentorProfile`; access to a project instance comes from a
+- A **mentor** is a user with a `MentorProfile`; access to a project run comes from a
   `MentorAssignment`, not from membership.
 - A **learner** needs no membership. Access to a course is an `Enrollment`, resolved by
   `resolveCourseAccess` in `src/lib/commerce/entitlements.ts`.
@@ -85,8 +85,8 @@ checks in this order, and the order matters:
 
 Pages turn a denial into a redirect to the tenant's own home (`tenantHomePath`); actions throw
 an `ActionError` with a message from `TENANT_DENIAL_MESSAGE` in `src/lib/safe-action.ts`.
-`studioActionClient` allows CREATOR tenants only and defaults to the content team.
-`orgActionClient` allows ENTERPRISE and UNIVERSITY only and has no default role list: every
+`studioActionClient` allows STUDIO tenants only and defaults to the content team.
+`orgActionClient` allows COMPANY and COLLEGE only and has no default role list: every
 caller states its roles, so INSTRUCTOR is never granted licence and roster work by accident.
 Platform admins pass every membership, surface and status check.
 
@@ -123,7 +123,7 @@ transaction, so an organisation never exists without an owner. Non-staff users m
 - `applyAsCreator` in `src/actions/tenant.ts` and `applyAsOrganization` in
   `src/actions/enterprise-tenant.ts`: self-service, rate-limited, status APPLIED.
 - `adminCreateEnterpriseTenant` in `src/actions/enterprise-tenant.ts`: the sales-led path. A
-  platform admin creates an APPROVED ENTERPRISE or UNIVERSITY organisation (recording
+  platform admin creates an APPROVED COMPANY or COLLEGE organisation (recording
   `approvedById` and `approvedAt`) and invites the customer's first admin as OWNER.
 
 `reviewTenant` in `src/actions/tenant.ts` is the approval step: platform admins only, and a
@@ -287,13 +287,13 @@ transaction-mode pooler.
 
 Each is held by a case in `tests/integration/state-gaps.test.ts`.
 
-1. `reviewMilestoneSubmission` (`src/actions/project-work.ts`) moved the project instance
-   unconditionally, so a checkpoint completed after the final verdict pulled a PASSED instance
+1. `reviewStepSubmission` (`src/actions/project-work.ts`) moved the project run
+   unconditionally, so a checkpoint completed after the final verdict pulled a PASSED run
    back into progress. The move is now a compare-and-swap from IN_PROGRESS, IN_REVIEW or
    CHANGES_REQUESTED, and the whole review rolls back otherwise. Rubric scores are checked
    against the criterion's weight, which is also stored as the maximum (the caller's value is
    ignored). The mentor check is part of the review lookup, so a review on someone else's
-   instance gets the same message as one that does not exist.
+   run gets the same message as one that does not exist.
 2. Learner actions answered "enrolled?" differently from the pages. One rule now serves both,
    `accessGrantingEnrollmentWhere` in `src/lib/learning/enrollment.ts`: an enrolment with at
    least one live access grant ([ADR 0018](../decisions/0018-access-grants.md)). A finished course
@@ -315,11 +315,11 @@ Each is held by a case in `tests/integration/state-gaps.test.ts`.
 8. `submitCourseForReview` could move a PUBLISHED course back to IN_REVIEW; it is now a
    compare-and-swap from DRAFT or ARCHIVED. `upsertQuiz` and `upsertAssignment` attach
    only to a lesson of the matching type.
-9. `finalizeProjectInstance` read the instance status and then wrote it unconditionally, so two
+9. `finalizeProjectRun` read the run status and then wrote it unconditionally, so two
    final verdicts submitted together both applied. The final-verdict action in
-   `src/actions/project-work.ts` now moves the instance by compare-and-swap, and the partial
+   `src/actions/project-work.ts` now moves the run by compare-and-swap, and the partial
    unique index `project_reviews_one_original_verdict_key` allows one original PASS or FAIL per
-   instance and review kind.
+   run and review kind.
 
 ## Gaps closed on 2026-11-11 (pull request old#93)
 
@@ -327,14 +327,14 @@ Kept so that anyone who finds a remnant of the old behaviour recognises it.
 
 1. Course-authoring actions checked the course and then updated or deleted a section, lesson,
    cohort, quiz, question or assignment by a bare caller-supplied id. Because any signed-in user
-   can create a CREATOR organisation (`applyAsCreator`), this was reachable by anyone with an
+   can create a STUDIO organisation (`applyAsCreator`), this was reachable by anyone with an
    account.
 2. Organisation status was not enforced: a suspended tenant kept full access.
 3. Deploy previews and the `dev` branch deploy let any signed-in user past role and membership
    checks, against the shared database.
 4. Admin pages relied on the layout guard alone, and several studio pages passed no role list.
 5. Other unbound ids: quiz attempts on lessons outside the enrolled course, accepted answers
-   from another thread, milestone and review ids not tied to the project, certificate templates
+   from another thread, step and review ids not tied to the project, certificate templates
    and catalogue scopes naming another tenant's rows, tenant coupons applied to other tenants'
    items, programme unlock rules on another programme's items.
 

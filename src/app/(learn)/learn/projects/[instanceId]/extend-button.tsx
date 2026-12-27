@@ -8,10 +8,10 @@ import { extendDueDate } from "@/actions/due-dates";
 import { Button } from "@/components/ui/button";
 
 export function ExtendButton({
-  projectInstanceId,
+  projectRunId,
   days,
 }: {
-  projectInstanceId: string;
+  projectRunId: string;
   days: number;
 }) {
   const router = useRouter();
@@ -27,7 +27,7 @@ export function ExtendButton({
       size="sm"
       variant="outline"
       disabled={isPending}
-      onClick={() => execute({ projectInstanceId })}
+      onClick={() => execute({ projectRunId })}
     >
       {isPending ? "Saving…" : `Add ${days} days`}
     </Button>

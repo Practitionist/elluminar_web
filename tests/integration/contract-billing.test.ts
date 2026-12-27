@@ -44,9 +44,9 @@ const inDays = (days: number) => new Date(Date.now() + days * DAY);
 const REASON = "They pay in April; the term starts now.";
 
 async function contract(data: Record<string, unknown> = {}) {
-  const { tenant, owner } = await createTenant({ type: "UNIVERSITY" });
+  const { tenant, owner } = await createTenant({ type: "COLLEGE" });
   const staff = await createUser({ role: "admin" });
-  const license = await db.orgLicense.create({
+  const license = await db.license.create({
     data: {
       organizationId: tenant.id,
       kind: "CATALOG",
@@ -58,7 +58,7 @@ async function contract(data: Record<string, unknown> = {}) {
       ...data,
     },
   });
-  const now = () => db.orgLicense.findUniqueOrThrow({ where: { id: license.id } });
+  const now = () => db.license.findUniqueOrThrow({ where: { id: license.id } });
   const pay = (amountRupees: number, reference: string, more: Record<string, unknown> = {}) =>
     recordLicensePayment({ licenseId: license.id, amountRupees, reference, ...more });
   return { tenant, owner, staff, license, now, pay, slug: tenant.slug };
@@ -75,7 +75,7 @@ async function started(dueAt = inDays(10)) {
 }
 
 const open = (licenseId: string) =>
-  db.proforma.findFirst({ where: { orgLicenseId: licenseId, cancelledAt: null } });
+  db.proforma.findFirst({ where: { licenseId: licenseId, cancelledAt: null } });
 
 describe("a proforma", () => {
   it("is final: only a new version changes it, and the database refuses anything else", async () => {
@@ -178,7 +178,7 @@ describe("a proforma", () => {
     expect(await reads(admin)).toBe(true);
     expect(await reads(staff, true)).toBe(true);
     expect(await reads(member)).toBe(false);
-    expect(await reads((await createTenant({ type: "UNIVERSITY" })).owner)).toBe(false);
+    expect(await reads((await createTenant({ type: "COLLEGE" })).owner)).toBe(false);
   });
 
   it("is issued, withdrawn and emailed by staff only", async () => {
@@ -330,10 +330,10 @@ describe("a contract that starts before it is paid", () => {
   it("still takes its money after it ended or was cancelled, and does not come back", async () => {
     for (const status of ["EXPIRED", "CANCELLED"] as const) {
       const { license, pay, now } = await started();
-      await db.orgLicense.update({ where: { id: license.id }, data: { status } });
+      await db.license.update({ where: { id: license.id }, data: { status } });
       expect((await pay(1_000, `UTR-${status}`))?.serverError).toBeUndefined();
       expect((await now()).status).toBe(status);
-      expect(await db.invoice.count({ where: { orgLicenseId: license.id } })).toBe(1);
+      expect(await db.invoice.count({ where: { licenseId: license.id } })).toBe(1);
     }
   });
 

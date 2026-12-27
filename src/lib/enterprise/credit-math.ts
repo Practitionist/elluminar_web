@@ -9,7 +9,7 @@ import { applyBps, minusBps, taxFromInclusive } from "@/lib/money";
  *   platform fee    = commissionBps of taxable
  *   seller earnings = taxable − platform fee
  */
-export function computeConsumptionEconomics(input: {
+export function computeRedemptionEconomics(input: {
   grossMinor: bigint;
   gstRateBps: number;
   commissionBps: number;

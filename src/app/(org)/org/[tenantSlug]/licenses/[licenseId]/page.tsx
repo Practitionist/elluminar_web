@@ -26,7 +26,7 @@ export default async function LicenseDetailPage({
   const { tenant, membership } = await requireOrgTenant(tenantSlug, ["OWNER", "ADMIN"]);
 
   const licenseId = parseUuidParam(rawLicenseId);
-  const license = await db.orgLicense.findFirst({
+  const license = await db.license.findFirst({
     where: { id: licenseId, organizationId: tenant.id },
     include: {
       _count: { select: { scopeItems: true } },
@@ -47,7 +47,7 @@ export default async function LicenseDetailPage({
       seatsAssigned: {
         select: { status: true },
       },
-      consumptions: {
+      redemptions: {
         orderBy: { createdAt: "desc" },
         include: {
           user: { select: shownPersonSelect(tenant.id) },
@@ -73,7 +73,7 @@ export default async function LicenseDetailPage({
   const value = license.confirmedValueMinor ?? license.contractValueMinor;
   // No membership here means platform staff.
   const mayEditBilling = !membership || hasOrgRole(membership.role, ["OWNER"]);
-  const consumed = license.consumptions.reduce((s, c) => s + c.amountMinor, 0n);
+  const consumed = license.redemptions.reduce((s, c) => s + c.amountMinor, 0n);
 
   return (
     <div className="space-y-6">
@@ -153,10 +153,10 @@ export default async function LicenseDetailPage({
         <div className="rounded-2xl border border-border bg-card p-5">
           <div className="text-base font-extrabold">Consumption ledger</div>
           <div className="mt-4 space-y-2 text-sm">
-            {license.consumptions.length === 0 ? (
+            {license.redemptions.length === 0 ? (
               <p className="text-muted-foreground">No redemptions yet.</p>
             ) : (
-              license.consumptions.map((c) => (
+              license.redemptions.map((c) => (
                 <div
                   key={c.id}
                   className="flex items-center justify-between rounded-xl border border-border px-3 py-2"

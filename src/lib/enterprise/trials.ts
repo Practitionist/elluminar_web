@@ -4,7 +4,7 @@ import { LISTED_WHERE } from "@/lib/catalog-visibility";
 import { getPlatformSettings } from "@/lib/commerce/pricing";
 import { db } from "@/lib/db";
 import { ORG_TENANT_TYPES } from "@/lib/auth/tenant-access";
-import { enrollSeatsInProgramCohort, SeatEnrolledElsewhereError } from "@/lib/enterprise/fanout";
+import { enrollSeatsInProgramGroup, SeatEnrolledElsewhereError } from "@/lib/enterprise/fanout";
 import { activateSeatsOnLicense, importRosterRows } from "@/lib/enterprise/roster";
 import { formatIstDate, istDay, istDayStart } from "@/lib/ist";
 import { notifyOnce } from "@/lib/learning/due-date-reminders";
@@ -66,7 +66,7 @@ export async function createTrial(tx: Prisma.TransactionClient, trial: NewTrial,
   ) {
     throw new ActionError("One of the selected courses isn't available.");
   }
-  return tx.orgLicense
+  return tx.license
     .create({
       data: {
         organizationId,
@@ -95,13 +95,13 @@ export async function createTrial(tx: Prisma.TransactionClient, trial: NewTrial,
  * before the trial ends, because unfinished projects are withdrawn then.
  */
 export async function moveTrialStudents(input: { trialId: string; licenseId: string }) {
-  const trial = await db.orgLicense.findFirst({
+  const trial = await db.license.findFirst({
     where: { id: input.trialId, basis: "TRIAL" },
     select: { organizationId: true, kind: true, programId: true, endsAt: true },
   });
   if (!trial) throw new ActionError("Free trial not found.");
   const { organizationId } = trial;
-  const contract = await db.orgLicense.findFirst({
+  const contract = await db.license.findFirst({
     where: {
       id: input.licenseId,
       organizationId,
@@ -127,7 +127,7 @@ export async function moveTrialStudents(input: { trialId: string; licenseId: str
       user: { select: { email: true } },
       programEnrollments: {
         where: { status: { not: "DROPPED" } },
-        select: { programCohortId: true, userId: true },
+        select: { programGroupId: true, userId: true },
       },
     },
   });
@@ -142,17 +142,17 @@ export async function moveTrialStudents(input: { trialId: string; licenseId: str
   /** People whose new seat already sits in another group of the program: a person decides where they belong. */
   const inAnotherGroup: string[] = [];
   const groups = new Map<string, string[]>();
-  for (const { programCohortId, userId } of seats.flatMap((s) => s.programEnrollments)) {
-    groups.set(programCohortId, [...(groups.get(programCohortId) ?? []), userId]);
+  for (const { programGroupId, userId } of seats.flatMap((s) => s.programEnrollments)) {
+    groups.set(programGroupId, [...(groups.get(programGroupId) ?? []), userId]);
   }
-  for (const [programCohortId, userIds] of groups) {
+  for (const [programGroupId, userIds] of groups) {
     const theirs = await db.licenseSeat.findMany({
       where: { licenseId: contract.id, userId: { in: userIds }, status: "ACTIVATED" },
       select: { id: true, userId: true, user: { select: { name: true, email: true } } },
     });
     const enrol = (left: typeof theirs) =>
-      enrollSeatsInProgramCohort({
-        programCohortId,
+      enrollSeatsInProgramGroup({
+        programGroupId,
         seats: left.flatMap(({ id, userId }) => (userId ? [{ id, userId }] : [])),
       });
     if (theirs.length === 0) continue;
@@ -182,7 +182,7 @@ const TRIAL_NOTICE_DAYS = 7;
 
 export async function remindAboutTrialEnds(now = new Date()) {
   const today = istDay(now);
-  const trials = await db.orgLicense.findMany({
+  const trials = await db.license.findMany({
     where: {
       basis: "TRIAL",
       status: "ACTIVE",
