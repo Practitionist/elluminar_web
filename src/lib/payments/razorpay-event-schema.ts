@@ -20,6 +20,9 @@ const paymentEntity = z.looseObject({
   amount: minorAmount.optional(),
   currency: z.string().optional(),
   method: z.string().optional(),
+  // Why an attempt failed. Only kept for support, so a bad one fails nothing.
+  error_code: z.string().nullish().catch(undefined),
+  error_description: z.string().nullish().catch(undefined),
 });
 
 const orderEntity = z.looseObject({

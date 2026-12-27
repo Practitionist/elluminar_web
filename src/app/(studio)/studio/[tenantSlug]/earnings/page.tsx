@@ -109,10 +109,7 @@ export default async function EarningsPage({
           </p>
         ) : null}
         <p className="mt-1 text-xs font-semibold text-muted-foreground">
-          Commission: {(commissionBps / 100).toFixed(0)}% ({tenant.creatorPlan
-            .toLowerCase()
-            .replace("_", " ")}{" "}
-          plan). Balance {formatMoney(position?.balanceMinor ?? 0n)}, of which{" "}
+          Commission: {(commissionBps / 100).toFixed(0)}%. Balance {formatMoney(position?.balanceMinor ?? 0n)}, of which{" "}
           {formatMoney(position?.waitingMinor ?? 0n)} is waiting: a sale can be paid out once it is{" "}
           {SELLER_PAYOUT_WAIT_DAYS} days old, unless the buyer&apos;s bank disputes it or it is being
           refunded. A dispute lost later is taken from later payouts.

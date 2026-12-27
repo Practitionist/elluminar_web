@@ -63,15 +63,10 @@ describe("planHighlights", () => {
   it("leaves out entitlements nothing in the code honours", () => {
     const everything = learnerEntitlementsSchema.parse({
       libraryAccess: true,
-      cohortAccess: "PRIORITY",
       capstoneDiscountBps: 1000,
       alaCarteDiscountBps: 500,
       sprintCreditsPerMonth: 1,
       flagshipCreditsPerYear: 1,
-      priorityMentorMatching: true,
-      hiringVisibility: true,
-      placementSupport: true,
-      portfolioTier: "VERIFIED",
     });
     expect(planHighlights("CAREER", everything)).toEqual([
       "All self-paced courses in the catalogue while subscribed",

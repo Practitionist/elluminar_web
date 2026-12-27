@@ -69,19 +69,14 @@ Every number in the worked example below is invented for illustration.
 
 ## Where the commercial values live
 
-Three tables hold every business value that changes without a code change. All are seeded; the
+Two tables hold every business value that changes without a code change. Both are seeded; the
 values themselves are kept in Notion (Elluminar / Business Model & Pricing).
 
 - `PlatformSettings` is exactly one row (a `CHECK (id = 1)` in the migration). It holds the GST
-  rate, the default commission, a Pro-plan commission, whether prices include tax, the default
-  refund window and a refund consumption cap, in basis points or days, whether the platform is registered
-  for GST, its details as printed on invoices, which may be empty, and the GST turnover limit. `getPlatformSettings` throws if the
-  row is missing, so a money path never guesses a rate. Today the code reads `gstRateBps`,
-  `defaultCommissionBps`, the GST switch and limit, and the supplier's details; the Pro commission, the tax-inclusive flag, the
-  default refund window and the consumption cap are stored but no code reads them yet (the 30
-  percent course consumption rule is written into `courseRefundBlocker`).
-- `ProjectTierSetting` is one row per project tier. Its review time is no longer read: every review is due in 3 days
-  ([ADR 0024](../decisions/0024-due-dates.md)).
+  rate, the default commission, whether the platform is registered for GST, its details as printed on
+  invoices, which may be empty, and the GST turnover limit. `getPlatformSettings` throws if the row is
+  missing, so a money path never guesses a rate. Two rules are in the code and not here: prices include
+  tax, and a course is refunded only up to 30 percent consumption (`courseRefundBlocker`).
 - `MentorFeeRate` is one row per tier and review kind: what a mentor earns for one completed review.
 
 Commission has two levels. `Organization.commissionBps` overrides it per organisation (the
@@ -290,8 +285,7 @@ sends a reminder, each at most once a day. Why, and every special case:
 [ADR 0025](../decisions/0025-billing-a-college.md).
 
 **The document** is the page `/invoices/[invoiceId]`, which the reader prints or saves as a PDF. It renders
-only the stored row, which a trigger makes final, so there is no file to generate, store, retry or lose; the
-unused `pdfAssetId` slot stays for a stored PDF if one is ever needed. `findReadableInvoice` lets in the
+only the stored row, which a trigger makes final, so there is no file to generate, store, retry or lose. `findReadableInvoice` lets in the
 buyer, and the owners and admins of the organisation that bought. Orders, Billing and the licence page link to it.
 
 **The registration limit.** The daily job adds up the payments received since 1 April (live and manual,

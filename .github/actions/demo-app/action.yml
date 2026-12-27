@@ -31,7 +31,6 @@ runs:
       # The seed refuses to run without these. Deliberately fake: real rates are not in git.
       env:
         SEED_COMMISSION_BPS: "100"
-        SEED_PRO_COMMISSION_BPS: "100"
         SEED_MENTOR_FEE_SPRINT_CHECKPOINT_MINOR: "100"
         SEED_MENTOR_FEE_SPRINT_FINAL_MINOR: "100"
         SEED_MENTOR_FEE_CAPSTONE_CHECKPOINT_MINOR: "100"

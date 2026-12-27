@@ -39,10 +39,7 @@ export default async function ModerationPage() {
       orderBy: { updatedAt: "asc" },
       include: {
         organization: { select: { displayName: true, slug: true } },
-        milestones: {
-          orderBy: { position: "asc" },
-          include: { deliverables: { orderBy: { position: "asc" } } },
-        },
+        milestones: { orderBy: { position: "asc" } },
         rubric: {
           include: {
             criteria: {
@@ -205,7 +202,7 @@ export default async function ModerationPage() {
                           ) : null}
                           {m.deliverables.length > 0 ? (
                             <p className="text-muted-foreground">
-                              To hand in: {m.deliverables.map((d) => d.label).join(", ")}
+                              To hand in: {m.deliverables.join(", ")}
                             </p>
                           ) : null}
                         </li>

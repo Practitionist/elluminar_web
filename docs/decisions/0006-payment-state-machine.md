@@ -23,7 +23,7 @@ old#90 lists the related state-machine gaps.
   row lock decides races. A capture that cannot be applied is recorded as an orphan and
   refunded, never dropped.
 - The webhook handles `order.paid` and `payment.captured`; `payment.failed` no longer changes
-  order status.
+  order status; it only notes the reason on the payment.
 - Refunds: compare-and-swap to PROCESSING, idempotent provider call, one idempotent finaliser
   shared by the action, the webhook and the sweeper.
 - Subscriptions are confirmed by provider subscription reference and never revived by a late

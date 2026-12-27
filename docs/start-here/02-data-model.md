@@ -12,7 +12,7 @@ last-reviewed: 2026-12-26
 from the first real customer data; until then the baseline may still be corrected in place
 ([ADR 0014](../decisions/0014-single-file-schema-rewrite.md)).
 
-The schema has 94 models and 96 enums in one file. It is applied to a new, empty Supabase project;
+The schema has 93 models and 95 enums in one file. It is applied to a new, empty Supabase project;
 no data is carried over from the old database, which held seed data only.
 
 ## Conventions
@@ -20,7 +20,7 @@ no data is carried over from the old database, which held seed data only.
 | Rule | What it looks like | Why |
 |---|---|---|
 | One file, sectioned | Slash banners in this order: shared enums, identity, organizations, catalog, learning and assessment, projects and mentorship, commerce, ledger, enterprise, credentials and portfolio, community, platform. An enum sits directly below the model that uses it; enums used by several models are at the top. | One place to read; no cross-file relation hunting. |
-| UUIDv7 ids | `id String @id @default(uuid(7)) @db.Uuid`; every foreign key is `@db.Uuid`. Two exceptions: `PlatformSettings.id` is the integer 1 and `ProjectTierSetting` is keyed by its tier. | Time-ordered keys index well and sort by creation. Prisma generates the value, so Better Auth runs with id generation turned off. |
+| UUIDv7 ids | `id String @id @default(uuid(7)) @db.Uuid`; every foreign key is `@db.Uuid`. Two exceptions: `PlatformSettings.id` is the integer 1 and `MentorFeeRate` is keyed by its tier and review kind. | Time-ordered keys index well and sort by creation. Prisma generates the value, so Better Auth runs with id generation turned off. |
 | snake_case in Postgres | Every model has `@@map("snake_case_plural")`; every multiword field has `@map("snake_case")`. Prisma names stay camelCase. | Hand-written SQL needs no quoting rules. Better Auth addresses Prisma names, so mapping is invisible to it. |
 | `timestamptz(3)` | Every `DateTime` is `@db.Timestamptz(3)`. | Cohort starts, drip release and refund windows are instants, not wall-clock times. |
 | No `Json` columns | Structure is rows or typed columns. Long text is `String @db.Text`. Zod parses user input at the edge (`src/lib/validation`). | Constraints and indexes need columns; a JSON blob on a money or access path hides bugs. |
@@ -77,13 +77,13 @@ erDiagram
 | Organizations | Organization, OrgSocialLink, Membership, Invitation |
 | Catalog | Category, Course, CourseSection, Lesson, LessonResource, Cohort |
 | Learning and assessment | Enrollment, EnrollmentGrant, LessonProgress, LiveSession, Quiz, QuizQuestion, QuizOption, QuizAttempt, QuizAnswer, QuizAnswerSelection, Assignment, AssignmentSubmission, SubmissionFile |
-| Projects and mentorship | Project, Milestone, MilestoneDeliverable, ProjectInstance, MentorAssignment, MilestoneSubmission, Rubric, RubricCriterion, RubricLevel, ProjectReview, RubricScore, VerdictAppeal, MentorProfile |
+| Projects and mentorship | Project, Milestone, ProjectInstance, MentorAssignment, MilestoneSubmission, Rubric, RubricCriterion, RubricLevel, ProjectReview, RubricScore, VerdictAppeal, MentorProfile |
 | Commerce | Price, PricePeriod, Cart, CartItem, Coupon, CouponScopeItem, CouponRedemption, Order, OrderItem, Payment, Refund, ExternalRefund, PaymentDispute, SubscriptionPlan, PlanProviderRef, Subscription, SubscriptionCredit, Invoice, InvoiceLine, InvoiceSeries, Proforma |
 | Ledger | LedgerAccount, LedgerTransaction, LedgerEntry, Payout |
 | Enterprise | Program, ProgramItem, ProgramCohort, OrgLicense, LicenseScopeItem, LicenseConsumption, LicenseSeat, ProgramEnrollment, ReportExport |
-| Credentials and portfolio | CertificateTemplate, Credential, PortfolioProfile, PortfolioLink, PortfolioFeaturedItem |
+| Credentials and portfolio | CertificateTemplate, Credential, PortfolioProfile |
 | Community | DiscussionThread, DiscussionPost |
-| Platform | MediaAsset, VideoAsset, WebhookEvent, Notification, OutboxEmail, Complaint, AuditLog, AuditLogChange, AuditRequestContext, NoticeVersion, ConsentRecord, FeatureFlag, PlatformSettings, ProjectTierSetting, MentorFeeRate |
+| Platform | MediaAsset, VideoAsset, WebhookEvent, Notification, OutboxEmail, Complaint, AuditLog, AuditLogChange, AuditRequestContext, NoticeVersion, ConsentRecord, FeatureFlag, PlatformSettings, MentorFeeRate |
 
 ## Identity, organizations and roles
 
@@ -96,12 +96,12 @@ There are two role systems, and only two:
   `REMOVED`). What each role may do is a permission matrix in `src/lib/auth`, not a rank order.
 
 `Organization` is the tenant: a creator studio, an enterprise or a university (`type`), with an
-approval lifecycle (`status`: `APPLIED`, `IN_REVIEW`, `APPROVED`, `SUSPENDED`, `CLOSED`), branding
+approval lifecycle (`status`: `APPLIED`, `IN_REVIEW`, `APPROVED`, `SUSPENDED`, `CLOSED`), billing
 and GST details. It replaces both Better Auth's `organization` table and the old `Tenant`. Better
 Auth's organization plugin is not installed, so there is no vendor endpoint that can create
 members or organizations: every write goes through the application's own actions.
 
-`Invitation` stores only `tokenHash` (SHA-256 of the emailed token), a `kind`, a `role` and a
+`Invitation` stores only `tokenHash` (SHA-256 of the emailed token), a `role` and a
 `status`. At most one `PENDING` invitation exists per organization and lower-cased email. `movedToUserId`
 is the account that had the address and changed its own; `remindersStoppedAt` ends reminders to it.
 
@@ -262,7 +262,7 @@ Unique and partial-unique indexes on plain columns are declared in `prisma/schem
 | An order's total is its subtotal less discount, and an item's split adds up | `orders_total_adds_up`, `order_items_total_adds_up` (SQL) |
 | One payment row per provider order and per provider payment | Uniques on `(provider, providerOrderRef)` and `(provider, providerPaymentRef)` (schema) |
 | One invoice per payment and per order, one credit note per refund, per lost dispute and per payment taken back | Partial uniques `invoices_one_per_payment_key`, `invoices_one_per_order_key`, `invoices_credit_per_refund_key`, `invoices_credit_per_dispute_key`, `invoices_credit_per_reversal_key` (schema) |
-| An invoice is for exactly one order, subscription or licence and matches its payment; without a supplier GSTIN it carries no tax, with one its split matches the two states; its number has at most 16 characters; once issued it only gains its payment and its PDF, and the credit note of a failed refund a void date | `invoices_*` CHECKs, trigger `invoices_guard` (SQL) |
+| An invoice is for exactly one order, subscription or licence and matches its payment; without a supplier GSTIN it carries no tax, with one its split matches the two states; its number has at most 16 characters; once issued it only gains its payment, and the credit note of a failed refund a void date | `invoices_*` CHECKs, trigger `invoices_guard` (SQL) |
 | A proforma has a number no invoice can have, shows GST only with a supplier GSTIN, and once issued can only be cancelled and note its emails; one is open per licence | `proformas_*` CHECKs, trigger `proformas_guard` (SQL), partial unique `proformas_one_open_per_license_key` (schema) |
 | Income tax is deducted only from a contract payment recorded by hand, and our bank account is whole or absent | `payments_tax_deducted_on_contracts`, `platform_settings_bank_complete` (SQL) |
 | A licence has only what its kind uses, names a programme of its own organisation, and has a start time once active; a free trial has no value, and one runs per organisation | `org_licenses_*` CHECKs (SQL), composite foreign key, partial unique `org_licenses_one_running_trial_key` (schema) |
@@ -271,7 +271,7 @@ Unique and partial-unique indexes on plain columns are declared in `prisma/schem
 | One active cart per signed-in user | Partial unique `carts_one_active_per_user_key` (schema) |
 | One live (trialing, active, past-due or paused) subscription per user | Partial unique `subscriptions_one_live_per_user_key` (schema) |
 | One active price per target, currency, region, interval and mentor level, NULLs counted as values | `prices_one_active_key` (schema, recreated `NULLS NOT DISTINCT` in SQL) |
-| Every change of a price, and of whether its item is on sale, is kept, whoever makes it | Triggers `prices_record_period` and `*_record_price_periods` write `price_periods` (SQL) |
+| Every change of a price, and of whether its item is on sale, is kept, whoever makes it, and a price with a history cannot be deleted | Triggers `prices_record_period` and `*_record_price_periods` write `price_periods` (SQL); the foreign key is `RESTRICT` (schema) |
 | A complaint's status agrees with its dates, its answer and who closed it | `complaints_status_matches_facts`, `complaints_email_lower_case` (SQL) |
 | Emails and coupon codes are unique case-insensitively | `users_email_ci_key`, `coupons_code_ci_key` (SQL) |
 | One pending invitation per organization and email | `invitations_pending_per_org_email_key` (SQL) |
@@ -280,7 +280,7 @@ Unique and partial-unique indexes on plain columns are declared in `prisma/schem
 | One ledger account per owner, kind and currency | `ledger_accounts_*_key` (SQL) |
 | The target FK matches the item type on prices, cart items, order items, program items, licence consumptions and coupon scope items | `*_target_matches_*` CHECKs (SQL) |
 | A credential's source matches its kind | `credentials_source_matches_kind` (SQL) |
-| Exactly one parent or owner: submission files, payments, subscriptions, featured portfolio items | `*_exactly_one_*` CHECKs (SQL) |
+| Exactly one parent or owner: submission files, payments, subscriptions | `*_exactly_one_*` CHECKs (SQL) |
 | A project run names exactly what its source is | `project_instances_reference_matches_source` (SQL) |
 | A live session has the target its purpose needs, ends after it starts, and has a web link when it is external | `live_sessions_*` CHECKs (SQL) |
 | A kickoff link is an https address, and only a kickoff with a time has an outcome | `mentor_assignments_kickoff_link`, `project_instances_kickoff_outcome_has_time` (SQL) |
@@ -321,7 +321,7 @@ request that first uses it.
 | Team, TeamMember, OrganizationRole, Member, Better Auth `organization` and `invitation`, Tenant | Better Auth's organization plugin is removed; Organization, Membership and Invitation replace them | Replaced |
 | SsoProvider | The half-built SSO registration is removed | old#97 (enterprise SSO, OIDC) |
 | PayoutAccount (was `Tenant.payoutDetails` JSON), MentorAvailabilityWindow (was `MentorProfile.availability` JSON) | No writer yet; a table is added in the pull request that first writes it | First-payout KYC work; mentor onboarding |
-| PlatformConfig | Untyped key-value JSON | Replaced by `PlatformSettings`, `ProjectTierSetting` and `MentorFeeRate` |
+| PlatformConfig | Untyped key-value JSON | Replaced by `PlatformSettings` and `MentorFeeRate` |
 
 Columns with no reader were dropped too: tenant subdomain and custom domain, SEO JSON, trailer
 video, held-out evaluation config, partner tenant, AI review metadata, cached rating and purchase

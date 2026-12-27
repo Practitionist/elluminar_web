@@ -18,7 +18,6 @@ export const metadata = { title: "Payouts" };
 
 const PAYOUT_STATUS_TONE: Record<string, PillTone> = {
   DRAFT: "neutral",
-  PENDING_APPROVAL: "distinction",
   PROCESSING: "info",
   PAID: "success",
   FAILED: "destructive",

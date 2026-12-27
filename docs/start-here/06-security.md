@@ -207,7 +207,7 @@ that are not built are refused by `tests/unit/public-claims.test.ts`.
 
 ## Personal data
 
-- A user is anonymised rather than deleted (`User.erasedAt` and `pseudonymousId` in the schema), so
+- A user is anonymised rather than deleted (`User.erasedAt` in the schema), so
   invoices and ledger entries survive for the statutory retention period. Erasure and export
   requests are handled by hand, as the privacy page says; tooling is issue old#24.
 - The audit log is permanent, so it must hold no names, addresses, phone numbers or text

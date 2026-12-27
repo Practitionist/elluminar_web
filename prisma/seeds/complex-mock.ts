@@ -266,7 +266,6 @@ export async function seedComplexMockData(db: PrismaClient, commercials: SeedCom
       data: {
         threadId: thread.id,
         authorId: learners[1].id,
-        parentPostId: answer.id,
         body: "That cleared it up, thanks.",
       },
     });
@@ -700,7 +699,6 @@ export async function seedComplexMockData(db: PrismaClient, commercials: SeedCom
           method: "MANUAL",
           providerRef: "seed_payout_1",
           periodStart: daysAgo(30),
-          periodEnd: daysAgo(7),
           initiatedById: admin.id,
           approvedById: admin.id,
           processedAt: daysAgo(5),

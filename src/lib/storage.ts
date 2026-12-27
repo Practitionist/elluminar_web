@@ -152,8 +152,8 @@ export async function completeMediaUpload(input: {
 
 /**
  * Deletes a MediaAsset and its stored object, but only when nothing else
- * references it — a file detached from one lesson may still back another lesson,
- * a learner submission or an issued credential.
+ * references it — a file detached from one lesson may still back another lesson
+ * or a learner submission.
  *
  * Returns whether the asset was actually removed.
  */
@@ -174,16 +174,12 @@ export async function deleteMediaAssetIfUnreferenced(assetId: string): Promise<b
             select: {
               lessonResources: true,
               submissionFiles: true,
-              credentials: true,
             },
           },
         },
       });
       if (!asset) return null;
-      const references =
-        asset._count.lessonResources +
-        asset._count.submissionFiles +
-        asset._count.credentials;
+      const references = asset._count.lessonResources + asset._count.submissionFiles;
       if (references > 0) return null;
       await tx.mediaAsset.delete({ where: { id: assetId } });
       return { bucket: asset.bucket, path: asset.path };

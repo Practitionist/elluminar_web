@@ -1,8 +1,8 @@
 /**
  * Deterministic gradient thumbnails.
  *
- * Course/Project `thumbnailAssetId` is a soft ref to `MediaAsset` (no FK), so
- * resolving a real image needs a join. The Pramaan cards use gradient tiles
+ * Course/Project `thumbnailAssetId` points at a `MediaAsset`, and nothing sets it
+ * yet (the course editor will). The Pramaan cards use gradient tiles
  * instead of photos — we mirror that and pick a stable gradient from the
  * item's title/slug, so the same item always renders the same tile with no
  * DB round-trip.

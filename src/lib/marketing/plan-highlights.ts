@@ -11,9 +11,8 @@ export const planDisplayName = (storedName: string) =>
  * What a plan card may promise: only the entitlements the code honours today. Library access is
  * granted in `commerce/entitlements.ts`; the two discounts are applied in `commerce/totals.ts`.
  *
- * Cohort access, project credits, priority matching, hiring visibility, placement support and the
- * verified portfolio are columns on the plan that nothing acts on, so they are not listed even when
- * a plan row has them set. Add each here in the change that makes it work.
+ * Project credits are granted but cannot be spent yet, so they are not listed even when a plan row
+ * has them set. Add each new entitlement here in the change that makes it work.
  */
 export function planHighlights(code: string, ent: LearnerEntitlements): string[] {
   if (code === "FREE") {

@@ -19,7 +19,6 @@ const STATUS_TONE: Record<string, PillTone> = {
   PUBLISHED: "success",
   IN_REVIEW: "distinction",
   DRAFT: "neutral",
-  UNLISTED: "neutral",
   ARCHIVED: "neutral",
 };
 
@@ -35,10 +34,7 @@ export default async function ProjectEditorPage({
   const found = await db.project.findFirst({
     where: { id: projectId, organizationId: tenant.id },
     include: {
-      milestones: {
-        orderBy: { position: "asc" },
-        include: { deliverables: { orderBy: { position: "asc" } } },
-      },
+      milestones: { orderBy: { position: "asc" } },
       rubric: {
         include: {
           criteria: {
@@ -120,7 +116,7 @@ export default async function ProjectEditorPage({
           description: m.description,
           expectedWeek: m.expectedWeek,
           isReviewCheckpoint: m.isReviewCheckpoint,
-          deliverables: m.deliverables.map((d) => d.label),
+          deliverables: m.deliverables,
         }))}
       />
 

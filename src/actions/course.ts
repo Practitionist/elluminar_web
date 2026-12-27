@@ -169,7 +169,6 @@ export const upsertLesson = editorClient
           provider: "EXTERNAL",
           status: "READY",
           title: parsedInput.title,
-          drmEnabled: false,
           playbackUrl: parsedInput.externalVideoUrl,
           uploadedById: ctx.session.user.id,
         },
@@ -455,7 +454,7 @@ export const submitCourseForReview = editorClient
       where: {
         id: course.id,
         organizationId: ctx.tenant.id,
-        status: { in: ["DRAFT", "UNLISTED", "ARCHIVED"] },
+        status: { in: ["DRAFT", "ARCHIVED"] },
       },
       data: { status: "IN_REVIEW" },
     });
