@@ -42,9 +42,7 @@ locks, so they run against a real database, not mocks.
   roles with its default grants, so the migration's revoke block runs → `prisma migrate deploy` → a drift check that the migrations
   produce exactly `prisma/schema.prisma` (`prisma migrate diff --exit-code`) →
   `pnpm test:integration`.
-- `clean-start`: builds one database from the old migrations and one from `0_init`, and fails on any difference
-  (`scripts/ci/compare-databases.mts`). It goes in the first pull request after the clean start is merged
-  ([ADR 0035](../decisions/0035-one-clean-start.md)).
+
 - `browser`: the built app with a seeded throwaway database and Chromium, then `pnpm e2e`. The set-up is
   `.github/actions/demo-app/action.yml`, which the screenshots use too. It has a read-only token and no
   secrets, so it runs the same for a fork. A test that had to be tried again leaves a trace for 3 days.
@@ -220,8 +218,6 @@ session or a user to the local database; nothing else is written by hand.
 - **Notices and choices** (`notice-choices.test.ts`): a switched-off reminder is not sent, also when it already waits; a
   receipt and a result arrive whatever the switches say; the link in an email changes one kind of one person, and a changed
   signature does nothing; an erased person gets nothing, and a banned one only news of payments and complaints; the number of unread notices.
-- **The comparison of two databases** (`compare-databases.test.ts`): one change of each kind (a rule, a trigger, a
-  right, the order of an enum, a row) is made and noticed.
 - **Schema** (`schema.test.ts`): every `public` table has row-level security; one payment
   row per provider order.
 

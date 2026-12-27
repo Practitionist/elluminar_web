@@ -7,10 +7,12 @@ import OnboardingPage from "@/app/onboarding/page";
 import {
   createOrgInvitation,
   keepInvitationsAfterEmailChange,
+  openInvitation,
   waitingInvitationPath,
   waitingInvitations,
 } from "@/lib/auth/organizations";
 import { db } from "@/lib/db";
+import { acceptLinkToken } from "@/lib/enterprise/invitation-links";
 
 import { renderPage, textOf } from "../support/render";
 import { createTenant, createUser, type TestUser } from "./support/fixtures";
@@ -48,6 +50,7 @@ describe("waiting invitations", () => {
   it("are not shown for an address that is not confirmed, or that the person gave up", async () => {
     const asha = await createUser();
     const { id } = await invite(asha.email, "ORG_STUDENT");
+    const opened = (await waitingInvitationPath(asha.id, id))!.split("/").at(-1)!;
     await db.user.update({ where: { id: asha.id }, data: { emailVerified: false } });
     expect(await idsFor(asha)).toEqual([]);
     expect(await waitingInvitationPath(asha.id, id)).toBeNull();
@@ -58,6 +61,14 @@ describe("waiting invitations", () => {
     });
     await keepInvitationsAfterEmailChange(asha.id, asha.email);
     expect(await idsFor(asha)).toEqual([]);
+
+    // The page they opened before the change ends with it, also in a session that still knows the old address.
+    const open = (token: string) => openInvitation({ token, userId: asha.id, userEmail: asha.email });
+    expect(await open(opened)).toEqual({ ok: false, reason: "wrong-recipient" });
+    // The link in the invited mailbox goes on working for them.
+    const emailed = acceptLinkToken(await db.invitation.findUniqueOrThrow({ where: { id } }));
+    const moved = { token: emailed, userId: asha.id, userEmail: `new-${asha.email}` };
+    expect(await openInvitation(moved)).toMatchObject({ ok: true });
   });
 
   it("leave out an organization the person is already in", async () => {
