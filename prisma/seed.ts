@@ -717,9 +717,8 @@ async function seedEnterpriseDemo() {
   });
 
   type Item = {
-    itemType: "COURSE" | "PROJECT";
-    courseId?: string;
-    projectId?: string;
+    productType: "COURSE" | "PROJECT";
+    productId: string;
     required: boolean;
     unlockPrev?: boolean;
   };
@@ -744,9 +743,8 @@ async function seedEnterpriseDemo() {
             organizationId,
             programId: program.id,
             position: i,
-            itemType: item.itemType,
-            courseId: item.courseId ?? null,
-            projectId: item.projectId ?? null,
+            productType: item.productType,
+            productId: item.productId,
             required: item.required,
             unlockAfterItemId: item.unlockPrev ? prevId : null,
           },
@@ -784,9 +782,9 @@ async function seedEnterpriseDemo() {
   };
 
   await mkProgram(acme.id, "backend-accelerator", "Backend Engineering Accelerator", null, [
-    { itemType: "COURSE", courseId: apiCourse.id, required: true },
-    { itemType: "COURSE", courseId: fullstack.id, required: true, unlockPrev: true },
-    { itemType: "PROJECT", projectId: sprint.id, required: false, unlockPrev: true },
+    { productType: "COURSE", productId: apiCourse.id, required: true },
+    { productType: "COURSE", productId: fullstack.id, required: true, unlockPrev: true },
+    { productType: "PROJECT", productId: sprint.id, required: false, unlockPrev: true },
   ]);
   const nalandaProgram = await mkProgram(
     nalanda.id,
@@ -794,8 +792,8 @@ async function seedEnterpriseDemo() {
     "Applied Software Engineering Certificate",
     nalandaTemplate.id,
     [
-      { itemType: "COURSE", courseId: apiCourse.id, required: true },
-      { itemType: "PROJECT", projectId: sprint.id, required: true, unlockPrev: true },
+      { productType: "COURSE", productId: apiCourse.id, required: true },
+      { productType: "PROJECT", productId: sprint.id, required: true, unlockPrev: true },
     ],
   );
 
@@ -926,11 +924,11 @@ async function seedEnterpriseDemo() {
       },
     });
     for (const item of items) {
-      if (item.itemType === "COURSE" && item.courseId) {
+      if (item.productType === "COURSE") {
         await ensureEnrollment(db, {
           organizationId: demo.id,
           userId: student.id,
-          courseId: item.courseId,
+          courseId: item.productId,
           grant: {
             source: "PROGRAM",
             programEnrollmentId: pe.id,
@@ -939,19 +937,19 @@ async function seedEnterpriseDemo() {
           },
         });
       }
-      if (item.itemType === "PROJECT" && item.projectId) {
+      if (item.productType === "PROJECT") {
         if (
           !(await db.projectRun.findFirst({
-            where: { userId: student.id, projectId: item.projectId, programEnrollmentId: pe.id },
+            where: { userId: student.id, projectId: item.productId, programEnrollmentId: pe.id },
           }))
         ) {
-          const project = await db.project.findUniqueOrThrow({ where: { id: item.projectId } });
+          const product = await db.product.findUniqueOrThrow({ where: { id: item.productId } });
           await db.projectRun.create({
             data: {
               // The program's project was put on sale above.
-              projectVersionId: project.publishedVersionId!,
+              projectVersionId: product.publishedVersionId!,
               sellerOrganizationId: demo.id,
-              projectId: item.projectId,
+              projectId: item.productId,
               userId: student.id,
               source: "PROGRAM",
               programEnrollmentId: pe.id,
@@ -1012,7 +1010,7 @@ async function seedEnterpriseDemo() {
   });
   if (
     !(await db.poolRedemption.findFirst({
-      where: { licenseId: acmePool.id, userId: acmeUsers.m1.id, courseId: apiCourse.id },
+      where: { licenseId: acmePool.id, userId: acmeUsers.m1.id, productId: apiCourse.id },
     }))
   ) {
     const enrollment = await ensureEnrollment(db, {
@@ -1026,8 +1024,8 @@ async function seedEnterpriseDemo() {
         organizationId: acme.id,
         licenseId: acmePool.id,
         userId: acmeUsers.m1.id,
-        itemType: "COURSE",
-        courseId: apiCourse.id,
+        productType: "COURSE",
+        productId: apiCourse.id,
         amountMinor: apiPrice.amountMinor,
         enrollmentId: enrollment.id,
       },
@@ -1035,7 +1033,7 @@ async function seedEnterpriseDemo() {
   }
   if (
     !(await db.poolRedemption.findFirst({
-      where: { licenseId: acmePool.id, userId: acmeUsers.m2.id, projectId: sprint.id },
+      where: { licenseId: acmePool.id, userId: acmeUsers.m2.id, productId: sprint.id },
     }))
   ) {
     const projectRun = await db.projectRun.create({
@@ -1053,8 +1051,8 @@ async function seedEnterpriseDemo() {
         organizationId: acme.id,
         licenseId: acmePool.id,
         userId: acmeUsers.m2.id,
-        itemType: "PROJECT",
-        projectId: sprint.id,
+        productType: "PROJECT",
+        productId: sprint.id,
         amountMinor: sprintPrice.amountMinor,
         projectRunId: projectRun.id,
       },

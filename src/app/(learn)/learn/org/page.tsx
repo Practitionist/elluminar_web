@@ -35,7 +35,7 @@ export default async function LearnOrgPage() {
             where: { status: "ACTIVE", startsAt: { lte: now }, endsAt: { gte: now } },
             include: {
               seatsAssigned: { where: { userId: session.user.id, status: "ACTIVATED" } },
-              redemptions: { select: { amountMinor: true, userId: true, courseId: true, projectId: true } },
+              redemptions: { select: { amountMinor: true, userId: true, productId: true } },
               scopeItems: { select: { courseId: true } },
               payments: { where: { status: "CAPTURED" }, select: { amountMinor: true, taxDeductedMinor: true } },
               program: { select: { title: true } },
@@ -139,15 +139,8 @@ export default async function LearnOrgPage() {
           if (license.kind === "CREDIT_POOL") {
             const consumed = license.redemptions.reduce((s, c) => s + c.amountMinor, 0n);
             const balance = poolBalanceMinor(licenseFundsMinor(license), consumed);
-            const myRedeemedCourseIds = new Set(
-              license.redemptions
-                .filter((c) => c.userId === session.user.id && c.courseId)
-                .map((c) => c.courseId),
-            );
-            const myRedeemedProjectIds = new Set(
-              license.redemptions
-                .filter((c) => c.userId === session.user.id && c.projectId)
-                .map((c) => c.projectId),
+            const redeemedIds = new Set(
+              license.redemptions.filter((c) => c.userId === session.user.id).map((c) => c.productId),
             );
             return (
               <section key={license.id} className="space-y-3">
@@ -165,7 +158,7 @@ export default async function LearnOrgPage() {
                   {courses.slice(0, 12).map((course) => {
                     const price = course.product.prices[0];
                     if (!price) return null;
-                    const redeemed = myRedeemedCourseIds.has(course.id);
+                    const redeemed = redeemedIds.has(course.id);
                     const affordable = balance >= price.amountMinor;
                     return (
                       <div key={course.id} className="rounded-2xl border border-border bg-card p-4">
@@ -200,7 +193,7 @@ export default async function LearnOrgPage() {
                   {projects.slice(0, 6).map((project) => {
                     const price = project.product.prices[0];
                     if (!price) return null;
-                    const redeemed = myRedeemedProjectIds.has(project.id);
+                    const redeemed = redeemedIds.has(project.id);
                     const affordable = balance >= price.amountMinor;
                     return (
                       <div key={project.id} className="rounded-2xl border border-border bg-card p-4">

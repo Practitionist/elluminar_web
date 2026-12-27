@@ -40,8 +40,8 @@ async function college() {
       slug: "backend",
       items: {
         create: [
-          { position: 0, itemType: "COURSE", courseId: course.id },
-          { position: 1, itemType: "PROJECT", projectId: project.id },
+          { position: 0, productType: "COURSE", productId: course.id },
+          { position: 1, productType: "PROJECT", productId: project.id },
         ],
       },
     },

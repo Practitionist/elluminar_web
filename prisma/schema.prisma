@@ -24,6 +24,7 @@ datasource db {
 
 //////////////////////////////////////////////////////////////// SHARED ENUMS ////////////////////////////////////////////////////////////////
 
+/// What a coupon can be limited to. A line of a cart or an order has a product and maybe a cohort instead: `itemTypeOf`.
 enum CommerceItemType {
   COURSE
   COHORT_SEAT
@@ -73,11 +74,6 @@ enum ProjectTier {
   SPRINT
   CAPSTONE
   FLAGSHIP
-}
-
-enum ProgramItemType {
-  COURSE
-  PROJECT
 }
 
 enum PaymentProviderKind {
@@ -513,13 +509,16 @@ model Product {
   createdAt          DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt          DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  course     Course?
-  project    Project?
-  plan       SubscriptionPlan?
-  prices     Price[]
-  cartItems  CartItem[]
-  orderItems OrderItem[]       @relation("OrderItemProduct")
-  sales      OrderItem[]       @relation("OrderItemSeller")
+  course           Course?
+  project          Project?
+  plan             SubscriptionPlan?
+  prices           Price[]
+  cartItems        CartItem[]
+  orderItems       OrderItem[]       @relation("OrderItemProduct")
+  sales            OrderItem[]       @relation("OrderItemSeller")
+  programItems     ProgramItem[]
+  poolRedemptions  PoolRedemption[]
+  couponScopeItems CouponScopeItem[]
 
   @@unique([organizationId, type, slug])
   @@unique([organizationId, id, type])
@@ -578,13 +577,10 @@ model Course {
   lessons           Lesson[]
   cohorts           Cohort[]
   enrollments       Enrollment[]
-  programItems      ProgramItem[]
   credentials       Credential[]
   discussionThreads DiscussionThread[]
   liveSessions      LiveSession[]
-  poolRedemptions   PoolRedemption[]
   licenseScopeItems LicenseScopeItem[]
-  couponScopeItems  CouponScopeItem[]
 
   @@unique([organizationId, id, productType])
   @@unique([organizationId, slug])
@@ -1208,10 +1204,7 @@ model Project {
 
   versions          ProjectVersion[]   @relation("ProjectVersions")
   runs              ProjectRun[]
-  programItems      ProgramItem[]
   discussionThreads DiscussionThread[]
-  poolRedemptions   PoolRedemption[]
-  couponScopeItems  CouponScopeItem[]
 
   @@unique([organizationId, id, productType])
   @@unique([organizationId, slug])
@@ -1846,28 +1839,21 @@ model CouponScopeItem {
   coupon         Coupon            @relation(fields: [couponId], references: [id], onDelete: Cascade)
   kind           CouponScopeKind
   itemType       CommerceItemType? @map("item_type")
-  courseId       String?           @map("course_id") @db.Uuid
-  course         Course?           @relation(fields: [courseId], references: [id], onDelete: Cascade)
-  projectId      String?           @map("project_id") @db.Uuid
-  project        Project?          @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  planId         String?           @map("plan_id") @db.Uuid
-  plan           SubscriptionPlan? @relation(fields: [planId], references: [id], onDelete: Cascade)
+  /// A course includes the seats of its cohorts.
+  productId      String?           @map("product_id") @db.Uuid
+  product        Product?          @relation(fields: [productId], references: [id], onDelete: Cascade)
   organizationId String?           @map("organization_id") @db.Uuid
   organization   Organization?     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
   @@index([couponId])
-  @@index([courseId])
-  @@index([projectId])
-  @@index([planId])
+  @@index([productId])
   @@index([organizationId])
   @@map("coupon_scope_items")
 }
 
 enum CouponScopeKind {
   ITEM_TYPE
-  COURSE
-  PROJECT
-  PLAN
+  PRODUCT
   ORGANIZATION
 }
 
@@ -2259,9 +2245,8 @@ model SubscriptionPlan {
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  providerRefs     PlanProviderRef[]
-  subscriptions    Subscription[]
-  couponScopeItems CouponScopeItem[]
+  providerRefs  PlanProviderRef[]
+  subscriptions Subscription[]
 
   @@unique([id, productType])
   @@map("subscription_plans")
@@ -2739,25 +2724,24 @@ enum ProgramStatus {
   ARCHIVED
 }
 
-/// The target FK matches itemType — SQL CHECK. Course and project may belong to another organization.
+/// A course or a project, never a plan: SQL CHECK. It may belong to another organization.
 model ProgramItem {
-  id                String          @id @default(uuid(7)) @db.Uuid
-  organizationId    String          @map("organization_id") @db.Uuid
-  organization      Organization    @relation(fields: [organizationId], references: [id], onDelete: Restrict)
-  programId         String          @map("program_id") @db.Uuid
-  program           Program         @relation(fields: [organizationId, programId], references: [organizationId, id], onDelete: Cascade)
+  id                String        @id @default(uuid(7)) @db.Uuid
+  organizationId    String        @map("organization_id") @db.Uuid
+  organization      Organization  @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  programId         String        @map("program_id") @db.Uuid
+  program           Program       @relation(fields: [organizationId, programId], references: [organizationId, id], onDelete: Cascade)
   position          Int
-  itemType          ProgramItemType @map("item_type")
-  courseId          String?         @map("course_id") @db.Uuid
-  course            Course?         @relation(fields: [courseId], references: [id], onDelete: Restrict)
-  projectId         String?         @map("project_id") @db.Uuid
-  project           Project?        @relation(fields: [projectId], references: [id], onDelete: Restrict)
-  required          Boolean         @default(true)
-  unlockAfterItemId String?         @map("unlock_after_item_id") @db.Uuid
-  unlockAfterItem   ProgramItem?    @relation("ProgramItemUnlock", fields: [unlockAfterItemId], references: [id], onDelete: SetNull)
-  unlocks           ProgramItem[]   @relation("ProgramItemUnlock")
+  productId         String        @map("product_id") @db.Uuid
+  productType       ProductType   @map("product_type")
+  product           Product       @relation(fields: [productId, productType], references: [id, type], onDelete: Restrict)
+  required          Boolean       @default(true)
+  unlockAfterItemId String?       @map("unlock_after_item_id") @db.Uuid
+  unlockAfterItem   ProgramItem?  @relation("ProgramItemUnlock", fields: [unlockAfterItemId], references: [id], onDelete: SetNull)
+  unlocks           ProgramItem[] @relation("ProgramItemUnlock")
 
   @@index([programId, position])
+  @@index([productId])
   @@map("program_items")
 }
 
@@ -2867,32 +2851,30 @@ model LicenseScopeItem {
 }
 
 /// One credit-pool redemption. Pool balance = captured licence payments + creditAllowanceMinor − Σ amountMinor.
-/// Exactly one target matching itemType — SQL CHECK. The per-user uniques absorb double redemption.
+/// A course or a project, never a plan: SQL CHECK. The unique absorbs a double redemption.
 model PoolRedemption {
-  id             String          @id @default(uuid(7)) @db.Uuid
-  organizationId String          @map("organization_id") @db.Uuid
-  organization   Organization    @relation(fields: [organizationId], references: [id], onDelete: Restrict)
-  licenseId      String          @map("license_id") @db.Uuid
-  license        License         @relation(fields: [organizationId, licenseId], references: [organizationId, id], onDelete: Restrict)
-  userId         String          @map("user_id") @db.Uuid
-  user           User            @relation(fields: [userId], references: [id], onDelete: Restrict)
-  itemType       ProgramItemType @map("item_type")
-  courseId       String?         @map("course_id") @db.Uuid
-  course         Course?         @relation(fields: [courseId], references: [id], onDelete: Restrict)
-  projectId      String?         @map("project_id") @db.Uuid
-  project        Project?        @relation(fields: [projectId], references: [id], onDelete: Restrict)
-  amountMinor    BigInt          @map("amount_minor")
-  enrollmentId   String?         @map("enrollment_id") @db.Uuid
-  enrollment     Enrollment?     @relation(fields: [enrollmentId], references: [id], onDelete: Restrict)
-  projectRunId   String?         @map("project_run_id") @db.Uuid
-  projectRun     ProjectRun?     @relation(fields: [projectRunId], references: [id], onDelete: Restrict)
-  createdAt      DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  id             String       @id @default(uuid(7)) @db.Uuid
+  organizationId String       @map("organization_id") @db.Uuid
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  licenseId      String       @map("license_id") @db.Uuid
+  license        License      @relation(fields: [organizationId, licenseId], references: [organizationId, id], onDelete: Restrict)
+  userId         String       @map("user_id") @db.Uuid
+  user           User         @relation(fields: [userId], references: [id], onDelete: Restrict)
+  productId      String       @map("product_id") @db.Uuid
+  productType    ProductType  @map("product_type")
+  product        Product      @relation(fields: [productId, productType], references: [id, type], onDelete: Restrict)
+  amountMinor    BigInt       @map("amount_minor")
+  enrollmentId   String?      @map("enrollment_id") @db.Uuid
+  enrollment     Enrollment?  @relation(fields: [enrollmentId], references: [id], onDelete: Restrict)
+  projectRunId   String?      @map("project_run_id") @db.Uuid
+  projectRun     ProjectRun?  @relation(fields: [projectRunId], references: [id], onDelete: Restrict)
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
 
   /// None when the item is the platform's own: there is no share to move.
   ledgerTransaction LedgerTransaction?
 
-  @@unique([licenseId, userId, courseId])
-  @@unique([licenseId, userId, projectId])
+  @@unique([licenseId, userId, productId])
+  @@index([productId])
   @@index([licenseId, createdAt])
   @@index([userId])
   @@index([enrollmentId])

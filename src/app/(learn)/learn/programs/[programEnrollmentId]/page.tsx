@@ -40,9 +40,11 @@ export default async function LearnerProgramPage({
               items: {
                 orderBy: { position: "asc" },
                 include: {
-                  course: { select: { id: true, title: true } },
-                  project: {
-                    select: { id: true, title: true, tier: true, defenseRequired: true },
+                  product: {
+                    select: {
+                      title: true,
+                      project: { select: { tier: true, defenseRequired: true } },
+                    },
                   },
                 },
               },
@@ -69,10 +71,10 @@ export default async function LearnerProgramPage({
   const completedItemIds = new Set(
     program.items
       .filter((item) =>
-        item.itemType === "COURSE"
-          ? enrollments.some((e) => e.courseId === item.courseId && e.completedAt)
+        item.productType === "COURSE"
+          ? enrollments.some((e) => e.courseId === item.productId && e.completedAt)
           : pe.projectRuns.some(
-              (i) => i.projectId === item.projectId && i.status === "PASSED",
+              (i) => i.projectId === item.productId && i.status === "PASSED",
             ),
       )
       .map((i) => i.id),
@@ -118,12 +120,12 @@ export default async function LearnerProgramPage({
             const isUnlocked = unlocked.has(item.id);
             const isComplete = completedItemIds.has(item.id);
             const enrollment =
-              item.itemType === "COURSE"
-                ? enrollments.find((e) => e.courseId === item.courseId)
+              item.productType === "COURSE"
+                ? enrollments.find((e) => e.courseId === item.productId)
                 : null;
             const run =
-              item.itemType === "PROJECT"
-                ? pe.projectRuns.find((x) => x.projectId === item.projectId)
+              item.productType === "PROJECT"
+                ? pe.projectRuns.find((x) => x.projectId === item.productId)
                 : null;
 
             return (
@@ -152,30 +154,29 @@ export default async function LearnerProgramPage({
                         <Lock className="size-2.5" />
                       ) : null}
                     </span>
-                    {i + 1}.{" "}
-                    {item.itemType === "COURSE" ? item.course?.title : item.project?.title}
+                    {i + 1}. {item.product.title}
                   </span>
                   <span className="flex gap-2">
-                    <Pill tone="primary">{item.itemType.toLowerCase()}</Pill>
+                    <Pill tone="primary">{item.productType.toLowerCase()}</Pill>
                     {!item.required && <Pill tone="neutral">optional</Pill>}
                   </span>
                 </div>
                 <div className="mt-3 flex items-center justify-between gap-2">
                   <span className="text-sm text-muted-foreground">
-                    {item.itemType === "COURSE"
+                    {item.productType === "COURSE"
                       ? enrollment
                         ? `${Math.round(enrollment.progressBps / 100)}% complete`
                         : "Not started"
                       : run
                         ? run.status.toLowerCase().replace(/_/g, " ")
-                        : item.project && isProjectComingSoon(item.project)
+                        : item.product.project && isProjectComingSoon(item.product.project)
                           ? "Coming soon"
                           : "Not started"}
                   </span>
                   {isUnlocked &&
-                    (item.itemType === "COURSE" && item.course ? (
+                    (item.productType === "COURSE" ? (
                       <Button
-                        render={<Link href={`/learn/courses/${item.course.id}`} />}
+                        render={<Link href={`/learn/courses/${item.productId}`} />}
                         size="sm"
                         className="rounded-full"
                         variant={isComplete ? "outline" : "default"}

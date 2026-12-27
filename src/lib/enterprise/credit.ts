@@ -58,50 +58,38 @@ export async function redeemFromCreditPool(input: {
     if (!membership) throw new RedemptionError("You're not a member of this organisation.");
 
     // Current catalog price + seller economics inputs.
-    let grossMinor: bigint;
-    let sellerOrganizationId: string;
-    let commissionBps: number;
-    let title: string;
-    let projectVersionId: string | null = null;
-    if (input.itemType === "COURSE") {
-      if (!input.courseId) throw new RedemptionError("Missing course.");
-      // Exactly the listing `/learn/org` offers. The id is caller-supplied, so status alone would let a
-      // pool buy its way into a private or storefront-only course, or one of a seller who isn't approved.
-      const course = await tx.course.findFirst({
-        where: { id: input.courseId, ...LISTED_WHERE },
-        include: { organization: true },
-      });
-      if (!course) throw new RedemptionError("Course unavailable.");
-      const price = await tx.price.findFirst({
-        where: { productId: course.id, ...OWN_LIST_PRICE },
-      });
-      if (!price) throw new RedemptionError("Course has no price.");
-      grossMinor = price.amountMinor;
-      sellerOrganizationId = course.organizationId;
-      commissionBps = sellerCommissionBps(course.organization) ?? defaultCommissionBps;
-      title = course.title;
-    } else {
-      if (!input.projectId) throw new RedemptionError("Missing project.");
-      const project = await tx.project.findFirst({
-        where: { id: input.projectId, ...LISTED_WHERE },
-        include: { organization: true, publishedVersion: true },
-      });
-      if (!project?.publishedVersion) throw new RedemptionError("Project unavailable.");
-      if (isProjectComingSoon(project)) throw new RedemptionError(PROJECT_COMING_SOON_MESSAGE);
-      const price = await tx.price.findFirst({
-        where: { productId: project.id, ...OWN_LIST_PRICE, mentorLevel: null },
-      });
-      if (!price) throw new RedemptionError("Project has no price.");
+    const isCourse = input.itemType === "COURSE";
+    const id = isCourse ? input.courseId : input.projectId;
+    if (!id) throw new RedemptionError(isCourse ? "Missing course." : "Missing project.");
+    // Exactly the listing `/learn/org` offers. The id is caller-supplied, so status alone would let a
+    // pool buy its way into a private or storefront-only course, or one of a seller who isn't approved.
+    const product = await tx.product.findFirst({
+      where: { id, type: input.itemType, ...LISTED_WHERE },
+      include: {
+        organization: true,
+        publishedVersion: true,
+        project: { select: { tier: true, defenseRequired: true } },
+      },
+    });
+    const { organization, project, publishedVersion } = product ?? {};
+    if (!product || !organization || (!isCourse && !(project && publishedVersion))) {
+      throw new RedemptionError(isCourse ? "Course unavailable." : "Project unavailable.");
+    }
+    if (project && isProjectComingSoon(project)) throw new RedemptionError(PROJECT_COMING_SOON_MESSAGE);
+    const price = await tx.price.findFirst({
+      where: { productId: product.id, ...OWN_LIST_PRICE, mentorLevel: null },
+    });
+    if (!price) throw new RedemptionError(isCourse ? "Course has no price." : "Project has no price.");
+    if (project && publishedVersion) {
       const { taxableMinor } = taxFromInclusive(price.amountMinor, gstRateBps);
-      if (await projectNetBlocker(tx, project, project.publishedVersion, taxableMinor)) {
+      if (await projectNetBlocker(tx, project, publishedVersion, taxableMinor)) {
         throw new RedemptionError("This project can't be redeemed at its price at the moment.");
       }
-      grossMinor = price.amountMinor;
-      sellerOrganizationId = project.organizationId;
-      commissionBps = sellerCommissionBps(project.organization) ?? defaultCommissionBps;
-      title = project.title;
-      projectVersionId = project.publishedVersion.id;
     }
+    const grossMinor = price.amountMinor;
+    const sellerOrganizationId = organization.id;
+    const commissionBps = sellerCommissionBps(organization) ?? defaultCommissionBps;
+    const { title } = product;
 
     if (sellerOrganizationId === license.organizationId) {
       throw new RedemptionError("This item is your organisation's own, so its credit can't pay for it.");
@@ -137,9 +125,8 @@ export async function redeemFromCreditPool(input: {
           organizationId: license.organizationId,
           licenseId: license.id,
           userId: input.userId,
-          itemType: input.itemType,
-          courseId: input.itemType === "COURSE" ? input.courseId : null,
-          projectId: input.itemType === "PROJECT" ? input.projectId : null,
+          productType: product.type,
+          productId: product.id,
           amountMinor: grossMinor,
         },
       })
@@ -155,12 +142,12 @@ export async function redeemFromCreditPool(input: {
     // Fulfillment
     let enrollmentId: string | null = null;
     let projectRunId: string | null = null;
-    if (input.itemType === "COURSE") {
+    if (isCourse) {
       // The licence's own grant, beside any the learner already holds: it ends with the licence and
       // takes nothing else with it.
       const enrollment = await grantCourseAccess(tx, {
         userId: input.userId,
-        courseId: input.courseId!,
+        courseId: product.id,
         grant: { source: "ORG_LICENSE", licenseId: license.id },
         expiresAt: license.endsAt,
       });
@@ -171,12 +158,12 @@ export async function redeemFromCreditPool(input: {
       const run = await tx.projectRun.create({
         data: {
           sellerOrganizationId,
-          projectId: input.projectId!,
+          projectId: product.id,
           userId: input.userId,
           source: "ORG_LICENSE",
           licenseId: license.id,
           requestedMentorLevel: null,
-          projectVersionId: projectVersionId!,
+          projectVersionId: publishedVersion!.id,
         },
       });
       projectRunId = run.id;

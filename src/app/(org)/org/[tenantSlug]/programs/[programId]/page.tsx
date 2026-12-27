@@ -39,8 +39,9 @@ export default async function ProgramBuilderPage({
       items: {
         orderBy: { position: "asc" },
         include: {
-          course: { select: { title: true } },
-          project: { select: { title: true, tier: true, defenseRequired: true } },
+          product: {
+            select: { title: true, project: { select: { tier: true, defenseRequired: true } } },
+          },
         },
       },
       groups: {
@@ -158,13 +159,12 @@ export default async function ProgramBuilderPage({
             programId={program.id}
             items={program.items.map((i) => ({
               id: i.id,
-              itemType: i.itemType,
-              title:
-                i.itemType === "COURSE"
-                  ? (i.course?.title ?? "—")
-                  : `${i.project?.title ?? "—"} (${i.project?.tier.toLowerCase()})`,
+              itemType: i.productType,
+              title: i.product.project
+                ? `${i.product.title} (${i.product.project.tier.toLowerCase()})`
+                : i.product.title,
               required: i.required,
-              comingSoon: i.project ? isProjectComingSoon(i.project) : false,
+              comingSoon: i.product.project ? isProjectComingSoon(i.product.project) : false,
               unlockAfterItemId: i.unlockAfterItemId,
             }))}
             courses={courses}

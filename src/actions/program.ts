@@ -196,23 +196,17 @@ export const addProgramItem = orgAdminClient
       status: "PUBLISHED" as const,
       OR: [{ organizationId: ctx.tenant.id }, LISTED_WHERE],
     };
-    if (parsedInput.itemType === "COURSE") {
-      const course = parsedInput.courseId
-        ? await db.course.findFirst({
-            where: { id: parsedInput.courseId, ...attachable },
-            select: { id: true },
-          })
-        : null;
-      if (!course) throw new ActionError("Pick a published course.");
-    } else {
-      const project = parsedInput.projectId
-        ? await db.project.findFirst({
-            where: { id: parsedInput.projectId, ...attachable },
-            select: { tier: true, defenseRequired: true },
-          })
-        : null;
-      if (!project) throw new ActionError("Pick a published project.");
-      if (isProjectComingSoon(project)) throw new ActionError(PROJECT_COMING_SOON_MESSAGE);
+    const { itemType: productType } = parsedInput;
+    const id = productType === "COURSE" ? parsedInput.courseId : parsedInput.projectId;
+    const product = id
+      ? await db.product.findFirst({
+          where: { id, type: productType, ...attachable },
+          select: { id: true, project: { select: { tier: true, defenseRequired: true } } },
+        })
+      : null;
+    if (!product) throw new ActionError(`Pick a published ${productType.toLowerCase()}.`);
+    if (product.project && isProjectComingSoon(product.project)) {
+      throw new ActionError(PROJECT_COMING_SOON_MESSAGE);
     }
 
     await editProgramItems(ctx, parsedInput.programId, async (tx) => {
@@ -225,16 +219,12 @@ export const addProgramItem = orgAdminClient
           organizationId: ctx.tenant.id,
           programId: parsedInput.programId,
           position: (last?.position ?? -1) + 1,
-          itemType: parsedInput.itemType,
-          courseId: parsedInput.itemType === "COURSE" ? parsedInput.courseId : null,
-          projectId: parsedInput.itemType === "PROJECT" ? parsedInput.projectId : null,
+          productType,
+          productId: product.id,
           required: parsedInput.required,
         },
       });
-      return {
-        field: "item",
-        after: `${item.itemType}:${item.courseId ?? item.projectId}`,
-      };
+      return { field: "item", after: `${item.productType}:${item.productId}` };
     });
     revalidatePath(`/org/${ctx.tenant.slug}/programs/${parsedInput.programId}`);
     return { ok: true };
@@ -254,7 +244,7 @@ export const removeProgramItem = orgAdminClient
     await editProgramItems(ctx, parsedInput.programId, async (tx) => {
       const item = await tx.programItem.findFirst({
         where: { id: parsedInput.itemId, ...inProgram },
-        select: { itemType: true, courseId: true, projectId: true },
+        select: { productType: true, productId: true },
       });
       // Clear unlock rules pointing at the removed item (never brick).
       await tx.programItem.updateMany({
@@ -265,7 +255,7 @@ export const removeProgramItem = orgAdminClient
         where: { id: parsedInput.itemId, ...inProgram },
       });
       if (!item || count !== 1) throw new ActionError("Program item not found.");
-      return { field: "item", before: `${item.itemType}:${item.courseId ?? item.projectId}` };
+      return { field: "item", before: `${item.productType}:${item.productId}` };
     });
     revalidatePath(`/org/${ctx.tenant.slug}/programs/${parsedInput.programId}`);
     return { ok: true };

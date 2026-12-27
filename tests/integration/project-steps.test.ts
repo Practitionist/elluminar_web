@@ -824,8 +824,8 @@ describe("editing a project", () => {
         organizationId,
         programId: program.id,
         position: 0,
-        itemType: "PROJECT",
-        projectId: ctx.project.id,
+        productType: "PROJECT",
+        productId: ctx.project.id,
       },
     });
     const cohort = await db.programGroup.create({

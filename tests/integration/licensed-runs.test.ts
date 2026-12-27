@@ -40,8 +40,8 @@ async function seatedLearner() {
       slug: "programme",
       items: {
         create: [
-          { position: 0, itemType: "COURSE", courseId: course.id },
-          { position: 1, itemType: "PROJECT", projectId: template.project.id },
+          { position: 0, productType: "COURSE", productId: course.id },
+          { position: 1, productType: "PROJECT", productId: template.project.id },
         ],
       },
     },

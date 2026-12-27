@@ -228,8 +228,8 @@ describe("a project that needs a live defense", () => {
 
     await db.programItem.createMany({
       data: [
-        { itemType: "COURSE" as const, courseId: course.id },
-        { itemType: "PROJECT" as const, projectId: project.id },
+        { productType: "COURSE" as const, productId: course.id },
+        { productType: "PROJECT" as const, productId: project.id },
       ].map((item, position) => ({
         ...item,
         position,

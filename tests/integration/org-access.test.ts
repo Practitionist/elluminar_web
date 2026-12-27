@@ -89,8 +89,8 @@ async function programme(organizationId: string) {
       organizationId,
       programId: program.id,
       position: 0,
-      itemType: "COURSE",
-      courseId: first.course.id,
+      productType: "COURSE",
+      productId: first.course.id,
     },
   });
   return { program, item, first: first.course, extra: extra.course };

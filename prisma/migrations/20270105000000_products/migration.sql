@@ -38,6 +38,11 @@ ALTER TABLE "cart_items" ADD COLUMN     "product_id" UUID,
 ADD COLUMN     "product_type" "ProductType";
 ALTER TABLE "order_items" ADD COLUMN     "product_id" UUID,
 ADD COLUMN     "product_type" "ProductType";
+ALTER TABLE "program_items" ADD COLUMN     "product_id" UUID,
+ADD COLUMN     "product_type" "ProductType";
+ALTER TABLE "pool_redemptions" ADD COLUMN     "product_id" UUID,
+ADD COLUMN     "product_type" "ProductType";
+ALTER TABLE "coupon_scope_items" ADD COLUMN     "product_id" UUID;
 
 -- ─── Part 2: filling it ──────────────────────────────────────────────────────────────────────────
 
@@ -73,6 +78,9 @@ UPDATE "order_items" p SET
   "product_id" = coalesce(p."course_id", p."project_id", p."plan_id",
     (SELECT c."course_id" FROM "cohorts" c WHERE c."id" = p."cohort_id")),
   "product_type" = (CASE WHEN p."item_type" = 'COHORT_SEAT' THEN 'COURSE' ELSE p."item_type"::text END)::"ProductType";
+UPDATE "program_items" SET "product_id" = coalesce("course_id", "project_id"), "product_type" = "item_type"::text::"ProductType";
+UPDATE "pool_redemptions" SET "product_id" = coalesce("course_id", "project_id"), "product_type" = "item_type"::text::"ProductType";
+UPDATE "coupon_scope_items" SET "product_id" = coalesce("course_id", "project_id", "plan_id");
 
 -- Dropping a column drops the keys, indexes and checks that name it.
 ALTER TABLE "prices" ALTER COLUMN "product_id" SET NOT NULL,
@@ -100,6 +108,26 @@ DROP COLUMN "plan_id",
 DROP CONSTRAINT "order_items_price_id_fkey",
 DROP CONSTRAINT "order_items_cohort_id_fkey";
 DROP INDEX "order_items_cohort_id_idx";
+ALTER TABLE "program_items" ALTER COLUMN "product_id" SET NOT NULL,
+ALTER COLUMN "product_type" SET NOT NULL,
+DROP COLUMN "item_type",
+DROP COLUMN "course_id",
+DROP COLUMN "project_id";
+ALTER TABLE "pool_redemptions" ALTER COLUMN "product_id" SET NOT NULL,
+ALTER COLUMN "product_type" SET NOT NULL,
+DROP COLUMN "item_type",
+DROP COLUMN "course_id",
+DROP COLUMN "project_id";
+DROP TYPE "ProgramItemType";
+ALTER TABLE "coupon_scope_items" DROP CONSTRAINT "coupon_scope_items_target_matches_kind",
+DROP COLUMN "course_id",
+DROP COLUMN "project_id",
+DROP COLUMN "plan_id";
+ALTER TYPE "CouponScopeKind" RENAME TO "CouponScopeKind_old";
+CREATE TYPE "CouponScopeKind" AS ENUM ('ITEM_TYPE', 'PRODUCT', 'ORGANIZATION');
+ALTER TABLE "coupon_scope_items" ALTER COLUMN "kind" TYPE "CouponScopeKind"
+  USING ((CASE WHEN "product_id" IS NULL THEN "kind"::text ELSE 'PRODUCT' END)::"CouponScopeKind");
+DROP TYPE "CouponScopeKind_old";
 
 -- ─── Part 3: keys and indexes ────────────────────────────────────────────────────────────────────
 
@@ -148,6 +176,23 @@ ALTER TABLE "order_items" ADD CONSTRAINT "order_items_product_id_project_version
 ALTER TABLE "order_items" ADD CONSTRAINT "order_items_cohort_only_on_course" CHECK ("cohort_id" IS NULL OR "product_type" = 'COURSE');
 ALTER TABLE "order_items" ADD CONSTRAINT "order_items_version_matches_type" CHECK (("product_type" = 'PROJECT') = ("project_version_id" IS NOT NULL));
 ALTER TABLE "order_items" ADD CONSTRAINT "order_items_seller_matches_type" CHECK (("product_type" = 'PLAN') = ("seller_organization_id" IS NULL));
+
+-- What a programme holds, what credit paid for and what a coupon is limited to.
+CREATE INDEX "program_items_product_id_idx" ON "program_items"("product_id");
+CREATE INDEX "pool_redemptions_product_id_idx" ON "pool_redemptions"("product_id");
+CREATE INDEX "coupon_scope_items_product_id_idx" ON "coupon_scope_items"("product_id");
+CREATE UNIQUE INDEX "pool_redemptions_license_id_user_id_product_id_key" ON "pool_redemptions"("license_id", "user_id", "product_id");
+ALTER TABLE "program_items" ADD CONSTRAINT "program_items_product_id_product_type_fkey" FOREIGN KEY ("product_id", "product_type") REFERENCES "products"("id", "type") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "pool_redemptions" ADD CONSTRAINT "pool_redemptions_product_id_product_type_fkey" FOREIGN KEY ("product_id", "product_type") REFERENCES "products"("id", "type") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "coupon_scope_items" ADD CONSTRAINT "coupon_scope_items_product_id_fkey" FOREIGN KEY ("product_id") REFERENCES "products"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+ALTER TABLE "program_items" ADD CONSTRAINT "program_items_no_plan" CHECK ("product_type" <> 'PLAN');
+ALTER TABLE "pool_redemptions" ADD CONSTRAINT "pool_redemptions_no_plan" CHECK ("product_type" <> 'PLAN');
+ALTER TABLE "coupon_scope_items" ADD CONSTRAINT "coupon_scope_items_target_matches_kind" CHECK (
+  num_nonnulls("item_type", "product_id", "organization_id") = 1 AND
+  CASE "kind" WHEN 'ITEM_TYPE' THEN "item_type" IS NOT NULL
+              WHEN 'PRODUCT' THEN "product_id" IS NOT NULL
+              ELSE "organization_id" IS NOT NULL END
+);
 
 -- Each table holds one type, so with the keys above a product can't be two things, or have a row of another type.
 ALTER TABLE "courses" ADD CONSTRAINT "courses_product_type_fixed" CHECK ("product_type" = 'COURSE');

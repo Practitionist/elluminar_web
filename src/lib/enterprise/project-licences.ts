@@ -21,7 +21,7 @@ export async function licencesFacingMoreReviews(
     where: {
       kind: "PROGRAM",
       endsAt: { gt: now },
-      program: { items: { some: { projectId: project.id } } },
+      program: { items: { some: { productId: project.id } } },
       OR: [
         { status: "ACTIVE" },
         { confirmedValueMinor: { not: null }, status: { notIn: ["CANCELLED", "EXPIRED"] } },

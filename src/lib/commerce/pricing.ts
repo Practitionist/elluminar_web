@@ -410,9 +410,7 @@ async function loadCoupon(code: string, userId: string | undefined) {
       : scope.flatMap((s) =>
           s.kind === "ORGANIZATION" && s.organizationId ? [s.organizationId] : [],
         ),
-    productIds: scope.flatMap(
-      (s) => (s.kind === "ITEM_TYPE" || s.kind === "ORGANIZATION" ? [] : (s.courseId ?? s.projectId ?? s.planId ?? [])),
-    ),
+    productIds: scope.flatMap((s) => (s.kind === "PRODUCT" && s.productId ? [s.productId] : [])),
     minSubtotalMinor: row.minSubtotalMinor,
   };
   return { row, coupon, usedByAll, usedByUser };

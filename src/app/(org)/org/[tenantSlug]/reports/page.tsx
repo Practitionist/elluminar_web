@@ -48,7 +48,7 @@ const EXPORT_STATUS_TONE: Record<string, PillTone> = {
   FAILED: "destructive",
 };
 
-type Item = { itemType: string; courseId: string | null; projectId: string | null };
+type Item = { productType: string; productId: string };
 type Course = Parameters<typeof courseView>[0] & {
   courseId: string;
   grants: Array<
@@ -63,12 +63,12 @@ function itemState(
   learner: { enrollmentGrants: Array<{ enrollment: Course }>; projectRuns: Run[] },
   organizationId: string,
 ): ProjectResult | "done" {
-  if (item.itemType !== "COURSE") {
+  if (item.productType !== "COURSE") {
     // Newest first: an earlier run of the same project was stopped.
-    const run = learner.projectRuns.find((x) => x.projectId === item.projectId);
+    const run = learner.projectRuns.find((x) => x.projectId === item.productId);
     return run ? projectResult(run) : "not started";
   }
-  const course = learner.enrollmentGrants.find((g) => g.enrollment.courseId === item.courseId);
+  const course = learner.enrollmentGrants.find((g) => g.enrollment.courseId === item.productId);
   if (!course) return "not started";
   const { enrollment } = course;
   const view = courseView(
@@ -100,10 +100,7 @@ export default async function OrgReportsPage({
           include: {
             items: {
               orderBy: { position: "asc" },
-              include: {
-                course: { select: { id: true, title: true } },
-                project: { select: { id: true, title: true } },
-              },
+              include: { product: { select: { title: true } } },
             },
           },
         },
@@ -188,7 +185,7 @@ export default async function OrgReportsPage({
                         <th
                           key={item.id}
                           className="px-2 py-1 text-center"
-                          title={item.course?.title ?? item.project?.title ?? ""}
+                          title={item.product.title}
                         >
                           {i + 1}
                         </th>
