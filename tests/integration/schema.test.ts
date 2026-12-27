@@ -363,8 +363,8 @@ describe("commercial invariants", () => {
   it("rates are basis points, quantities positive and currency codes upper-case ISO 4217", async () => {
     const statements = [
       `UPDATE "platform_settings" SET "gst_rate_bps" = 10001`,
-      `UPDATE "platform_settings" SET "refund_consumption_cap_bps" = -1`,
-      `INSERT INTO "subscription_plans" ("id", "code", "name", "creator_commission_bps", "updated_at")
+      `UPDATE "platform_settings" SET "default_commission_bps" = -1`,
+      `INSERT INTO "subscription_plans" ("id", "code", "name", "ala_carte_discount_bps", "updated_at")
          VALUES (gen_random_uuid(), 'bad-bps', 'Bad', 10001, now())`,
       `INSERT INTO "subscription_plans" ("id", "code", "name", "capstone_discount_bps", "updated_at")
          VALUES (gen_random_uuid(), 'bad-bps', 'Bad', -1, now())`,
