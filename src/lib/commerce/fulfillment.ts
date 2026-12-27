@@ -190,7 +190,7 @@ async function afterFulfilment(result: Extract<FulfillmentOutcome, { outcome: "f
         "",
         result.paymentId ? "Thanks for your purchase! You're in." : "You're in. There was nothing to pay.",
         "",
-        ...order.items.map((i) => `• ${i.titleSnapshot} — ${formatMoney(i.totalMinor)}`),
+        ...order.items.map((i) => `• ${i.title} — ${formatMoney(i.totalMinor)}`),
         "",
         `Total: ${formatMoney(order.totalMinor)}${order.taxMinor > 0n ? ` (includes ${formatMoney(order.taxMinor)} GST)` : ""}`,
         "",
@@ -483,7 +483,7 @@ async function fulfillTx(
         lines: saleRecipe(item),
         paymentId: payment?.id,
         orderItemId: item.id,
-        memo: item.titleSnapshot,
+        memo: item.title,
       });
     }
 
@@ -501,7 +501,7 @@ async function fulfillTx(
         },
         lines: order.items.map((i) => ({
           orderItemId: i.id,
-          description: i.titleSnapshot,
+          description: i.title,
           quantity: i.quantity,
           totalMinor: i.totalMinor,
           taxMinor: i.taxMinor,

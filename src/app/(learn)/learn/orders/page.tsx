@@ -122,7 +122,7 @@ export default async function OrdersPage() {
                   className="border-border flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2.5 text-sm"
                 >
                   <div className="max-w-xl">
-                    <div className="font-bold">{item.titleSnapshot}</div>
+                    <div className="font-bold">{item.title}</div>
                     <div className="text-muted-foreground text-xs">
                       {item.totalMinor === 0n
                         ? "Free: nothing to refund"

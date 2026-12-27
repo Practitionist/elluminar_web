@@ -83,7 +83,7 @@ export async function restateOrder(tx: Tx, orderId: string) {
 /** An order item, or the part of it that went back, as a line of its credit note. */
 export const itemLine = (item: OrderItem, sale: SaleSnapshot) => ({
   orderItemId: item.id,
-  description: sale.totalMinor < item.totalMinor ? `${item.titleSnapshot} (part)` : item.titleSnapshot,
+  description: sale.totalMinor < item.totalMinor ? `${item.title} (part)` : item.title,
   quantity: item.quantity,
   totalMinor: sale.totalMinor,
   taxMinor: sale.taxMinor,

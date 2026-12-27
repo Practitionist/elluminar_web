@@ -450,12 +450,12 @@ export async function boughtProject(
       itemType: "PROJECT",
       projectId: ctx.project.id,
       sellerOrganizationId: tenant.id,
-      titleSnapshot: ctx.project.title,
+      title: ctx.project.title,
       unitAmountMinor: 118_000n,
       taxMinor: 18_000n,
       taxRateBps: 1800,
       totalMinor: 118_000n,
-      commissionBpsSnapshot: 1111, // illustrative
+      commissionBps: 1111, // illustrative
       platformFeeMinor: 11_110n,
       sellerEarningsMinor: 88_890n,
       fulfillmentStatus: "FULFILLED",

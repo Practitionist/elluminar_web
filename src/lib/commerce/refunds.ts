@@ -248,7 +248,7 @@ export async function announceFailedRefund(tx: Tx, refundId: string) {
   const refund = await tx.refund.findUniqueOrThrow({
     where: { id: refundId },
     include: {
-      orderItem: { select: { titleSnapshot: true, itemType: true } },
+      orderItem: { select: { title: true, itemType: true } },
       payment: { select: { order: { select: { userId: true, orderNo: true } } } },
     },
   });
@@ -260,7 +260,7 @@ export async function announceFailedRefund(tx: Tx, refundId: string) {
         userId: order.userId,
         category: "REFUND",
         title: "Your refund has not gone out yet",
-        body: `We approved your refund of ${amount}${refund.orderItem ? ` for “${refund.orderItem.titleSnapshot}”` : ""}, but the payment company could not send it. We're working on it, and you don't have to do anything.${refund.orderItem?.itemType === "PROJECT" ? " The amount stays as it was when you asked. Your project waits until this is settled." : ""}`,
+        body: `We approved your refund of ${amount}${refund.orderItem ? ` for “${refund.orderItem.title}”` : ""}, but the payment company could not send it. We're working on it, and you don't have to do anything.${refund.orderItem?.itemType === "PROJECT" ? " The amount stays as it was when you asked. Your project waits until this is settled." : ""}`,
         actionUrl: "/learn/orders",
       },
     });
@@ -268,7 +268,7 @@ export async function announceFailedRefund(tx: Tx, refundId: string) {
   await notifyStaff(tx, {
     category: "REFUND",
     title: "A refund did not go out",
-    body: `${amount} is still owed${order ? ` on order #${order.orderNo}` : ""}${refund.orderItem ? ` for “${refund.orderItem.titleSnapshot}”` : ""}. Try it again on the Refunds page.`,
+    body: `${amount} is still owed${order ? ` on order #${order.orderNo}` : ""}${refund.orderItem ? ` for “${refund.orderItem.title}”` : ""}. Try it again on the Refunds page.`,
     actionUrl: "/admin/refunds",
   });
 }
@@ -619,7 +619,7 @@ export async function closeFailedRefund(
         userId: item.order.userId,
         category: "REFUND",
         title: "Your refund request is closed",
-        body: `No refund was sent for “${item.titleSnapshot}”, and you keep it. If that isn't what you agreed with us, contact support.`,
+        body: `No refund was sent for “${item.title}”, and you keep it. If that isn't what you agreed with us, contact support.`,
         actionUrl: "/learn/orders",
       },
     });
@@ -699,7 +699,7 @@ async function finalizeInTx(
     currency: refund.currency,
     paymentId: refund.paymentId,
     refundId: refund.id,
-    memo: `Refund: ${item.titleSnapshot}`,
+    memo: `Refund: ${item.title}`,
   });
   await restateOrder(tx, item.orderId);
 
@@ -717,7 +717,7 @@ async function finalizeInTx(
       userId: item.order.userId,
       category: "REFUND",
       title: "Refund processed",
-      body: `Your refund of ${formatMoney(refund.amountMinor, refund.currency)} for "${item.titleSnapshot}" is on its way (5–7 business days).`,
+      body: `Your refund of ${formatMoney(refund.amountMinor, refund.currency)} for "${item.title}" is on its way (5–7 business days).`,
       actionUrl: "/learn/orders",
     },
   });

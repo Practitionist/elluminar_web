@@ -36,6 +36,8 @@ ALTER TABLE "step_submissions" RENAME COLUMN "milestone_id" TO "project_step_id"
 ALTER TABLE "project_reviews" RENAME COLUMN "project_instance_id" TO "project_run_id";
 ALTER TABLE "project_reviews" RENAME COLUMN "milestone_submission_id" TO "step_submission_id";
 ALTER TABLE "mentor_profiles" RENAME COLUMN "max_active_instances" TO "max_active_runs";
+ALTER TABLE "order_items" RENAME COLUMN "title_snapshot" TO "title";
+ALTER TABLE "order_items" RENAME COLUMN "commission_bps_snapshot" TO "commission_bps";
 ALTER TABLE "payments" RENAME COLUMN "org_license_id" TO "license_id";
 ALTER TABLE "subscription_plans" RENAME COLUMN "sort" TO "position";
 ALTER TABLE "invoices" RENAME COLUMN "org_license_id" TO "license_id";

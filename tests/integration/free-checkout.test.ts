@@ -172,7 +172,7 @@ describe("enrolling for free", () => {
           create: {
             itemType: "COURSE",
             courseId: free.id,
-            titleSnapshot: "Free",
+            title: "Free",
             unitAmountMinor: 0n,
             totalMinor: 0n,
           },

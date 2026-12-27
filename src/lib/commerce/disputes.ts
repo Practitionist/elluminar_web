@@ -382,7 +382,7 @@ async function reverseOrder(
       currency: payment.currency,
       paymentId: payment.id,
       disputeId: dispute.id,
-      memo: `Dispute: ${item.titleSnapshot}`,
+      memo: `Dispute: ${item.title}`,
     });
     runDecided ||= runAlreadyDecided;
   }

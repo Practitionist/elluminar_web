@@ -167,7 +167,7 @@ describe("cohort seats", () => {
               create: {
                 itemType: "COHORT_SEAT",
                 cohortId: cohort.id,
-                titleSnapshot: "Seat",
+                title: "Seat",
                 unitAmountMinor: 0n,
                 totalMinor: 0n,
               },

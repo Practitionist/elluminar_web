@@ -1798,7 +1798,8 @@ model OrderItem {
   /// Null for platform SKUs (plans).
   sellerOrganizationId  String?           @map("seller_organization_id") @db.Uuid
   sellerOrganization    Organization?     @relation(fields: [sellerOrganizationId], references: [id], onDelete: Restrict)
-  titleSnapshot         String            @map("title_snapshot")
+  /// As it was when sold; the course or project may be renamed since.
+  title         String
   priceId               String?           @map("price_id") @db.Uuid
   price                 Price?            @relation(fields: [priceId], references: [id], onDelete: Restrict)
   mentorLevel           MentorLevel?      @map("mentor_level")
@@ -1814,7 +1815,7 @@ model OrderItem {
   taxMinor              BigInt            @default(0) @map("tax_minor")
   taxRateBps            Int               @default(0) @map("tax_rate_bps")
   totalMinor            BigInt            @map("total_minor")
-  commissionBpsSnapshot Int?              @map("commission_bps_snapshot")
+  commissionBps Int?              @map("commission_bps")
   platformFeeMinor      BigInt?           @map("platform_fee_minor")
   sellerEarningsMinor   BigInt?           @map("seller_earnings_minor")
   refundWindowDays      Int               @default(14) @map("refund_window_days")

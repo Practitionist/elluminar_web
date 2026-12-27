@@ -71,7 +71,7 @@ async function sold(kickoffIn = -2) {
       lines: [
         {
           orderItemId: ctx.item.id,
-          description: ctx.item.titleSnapshot,
+          description: ctx.item.title,
           quantity: 1,
           totalMinor: ctx.item.totalMinor,
           taxMinor: ctx.item.taxMinor,
