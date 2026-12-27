@@ -569,13 +569,13 @@ export async function closeFailedRefund(
     await lockPayment(tx, { id: named.paymentId });
     const refund = await tx.refund.findUniqueOrThrow({
       where: { id: refundId },
-      include: { orderItem: { include: { order: true, projectRuns: { select: { id: true } } } } },
+      include: { orderItem: { include: { order: true, projectRun: { select: { id: true } } } } },
     });
     const item = refund.orderItem;
     if (item?.fulfillmentStatus !== "FULFILLED") {
       return "The buyer has nothing for this money, so it can only be refunded.";
     }
-    const runId = item.projectRuns[0]?.id;
+    const runId = item.projectRun?.id;
     if (runId) await lockRun(tx, runId);
     const now = new Date();
     const closed = await tx.refund.updateMany({
@@ -668,7 +668,7 @@ async function finalizeInTx(
 
   const refund = await tx.refund.findUniqueOrThrow({
     where: { id: refundId },
-    include: { orderItem: { include: { order: true, projectRuns: { select: { id: true } } } } },
+    include: { orderItem: { include: { order: true, projectRun: { select: { id: true } } } } },
   });
   const item = refund.orderItem;
   if (!item) return { finalized: true, runUntouched: false };
@@ -682,7 +682,7 @@ async function finalizeInTx(
     throw new Error(`refund ${refund.id} is neither the whole order item nor half of a project`);
   }
   const { returned } = splitSale(item, refund.amountMinor);
-  const runId = item.projectRuns[0]?.id;
+  const runId = item.projectRun?.id;
   // Staff approved it, so there is someone to put on record.
   if (runId && refund.decidedById) {
     // The item before the run, the order in which everyone takes them.

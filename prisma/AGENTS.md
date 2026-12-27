@@ -39,7 +39,7 @@ The schema, its migrations and the seed. The root `AGENTS.md` applies. Why it is
 
 ## Migrations
 
-5. Constraints Prisma cannot express (CHECKs, expression uniques such as `lower(email)`,
+5. Constraints Prisma cannot express (CHECKs, expression uniques such as `lower(code)`,
    `NULLS NOT DISTINCT`, full-text GIN indexes, triggers, reference rows) go in the
    "Hand-written invariants" section of the migration, never only in code. Generate the Prisma
    part with `prisma migrate diff --from-empty --to-schema prisma/schema.prisma --script` and

@@ -68,6 +68,7 @@ async function seatedLearner() {
       licenseId: license.id,
       userId: learner.id,
       status: "ACTIVATED",
+      activatedAt: new Date(),
     },
   });
   const enrolSeats = (seatIds: string[]) =>
@@ -181,7 +182,7 @@ describe("a licence seat or licence ends", () => {
     const ctx = await seatedLearner();
     await db.projectRun.update({
       where: { id: ctx.run.id },
-      data: { status: "PASSED", completedAt: new Date() },
+      data: { status: "PASSED", completedAt: new Date(), finalScoreBps: 8000 },
     });
     await db.credential.create({
       data: {
@@ -245,6 +246,7 @@ describe("a licence seat or licence ends", () => {
             licenseId: ctx.license.id,
             userId: user.id,
             status: "ACTIVATED",
+            activatedAt: new Date(),
           },
         }),
       );
@@ -265,6 +267,7 @@ const newSeat = async (ctx: Seated, licenseId = ctx.license.id, userId?: string)
       licenseId,
       userId: userId ?? (await createUser()).id,
       status: "ACTIVATED",
+      activatedAt: new Date(),
     },
   });
 const newCohort = (ctx: Seated, data: { capacity?: number } = {}) =>

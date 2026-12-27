@@ -287,14 +287,14 @@ describe("tenant isolation and uniqueness", () => {
     ).rejects.toThrow();
   });
 
-  it("user emails are unique case-insensitively", async () => {
-    await db.user.create({ data: { name: "A", email: "Mixed.Case@example.test" } });
-    await expect(
-      db.user.create({ data: { name: "B", email: "mixed.case@EXAMPLE.test" } }),
-    ).rejects.toThrow();
+  it("user emails are unique and stored in lower case, so capitals cannot make a second account", async () => {
+    const add = (email: string) => db.user.create({ data: { name: "A", email } });
+    await add("mixed.case@example.test");
+    await expect(add("mixed.case@example.test")).rejects.toThrow();
+    await expect(add("mixed.case@EXAMPLE.test")).rejects.toThrow(/users_email_lower_case/);
   });
 
-  it("an organization has one pending invitation per email, ignoring case", async () => {
+  it("an organization has one pending invitation per email, in lower case", async () => {
     const { tenant, owner } = await createTenant();
     const base = {
       organizationId: tenant.id,
@@ -302,13 +302,17 @@ describe("tenant isolation and uniqueness", () => {
       expiresAt: new Date(Date.now() + 86_400_000),
     };
     const first = await db.invitation.create({
-      data: { ...base, email: "Invitee@example.test", tokenHash: "hash-1" },
+      data: { ...base, email: "invitee@example.test", tokenHash: "hash-1" },
     });
+    const second = await db.invitation
+      .create({ data: { ...base, email: "invitee@example.test", tokenHash: "hash-2" } })
+      .catch((e: unknown) => e);
+    expect(isUniqueViolationOn(second, "organizationId", "email")).toBe(true);
     await expect(
       db.invitation.create({
         data: { ...base, email: "invitee@EXAMPLE.test", tokenHash: "hash-2" },
       }),
-    ).rejects.toThrow();
+    ).rejects.toThrow(/invitations_email_lower_case/);
 
     // Once the first is no longer pending, the same address can be invited again.
     await db.invitation.update({ where: { id: first.id }, data: { status: "CANCELLED" } });

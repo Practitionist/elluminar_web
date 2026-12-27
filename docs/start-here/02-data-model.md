@@ -129,10 +129,11 @@ The database stops a cross-tenant reference; it does not decide who may act. Eve
 still prove the caller's scope in its `where` (see
 [Tenancy and authorisation](03-tenancy-and-authorisation.md)).
 
-Other links that must agree are composite too: a lesson's video, a live session's cohort, a
-step submission's step and run, a review's assignment and session, and a credential's
-learner. A project may use a platform rubric (no organization) or its own organization's, which a
-foreign key cannot say, so a trigger checks it.
+Other links that must agree are composite too: a lesson's video and files, a live session's cohort and
+recording, the picture of a course or project, a report's group, a step submission's step and run, a
+review's assignment and session, a thread's accepted answer, and a credential's learner. A project may
+use a platform rubric (no organization) or its own organization's, and a course, project or program a
+certificate template likewise. A foreign key cannot say that, so a trigger checks it.
 
 ## Who teaches a course and who wrote a project
 
@@ -264,21 +265,25 @@ guard reads that sum under a row lock on the account. How each event posts is in
 
 Unique and partial-unique indexes on plain columns are declared in `prisma/schema.prisma` (Prisma's
 `partialIndexes` preview). Everything else is in the "Hand-written invariants" section of
-`prisma/migrations/0_init/migration.sql` or of a later migration, and `tests/integration/schema.test.ts` asserts it.
+`prisma/migrations/0_init/migration.sql` or of a later migration, and `tests/integration/schema.test.ts` and
+`schema-rules.test.ts` assert it.
 
 | Invariant | Enforced by |
 |---|---|
 | One enrollment per user, course and cohort, with a NULL cohort counted as a value | Unique index `enrollments_user_id_course_id_cohort_id_key` with `NULLS NOT DISTINCT` (SQL) |
 | An access grant names exactly what its source is, one open grant per source, and a revoked one is final | `enrollment_grants_reference_matches_source`, `enrollment_grants_window_and_end` (SQL), partial uniques `enrollment_grants_open_*_key` (schema), triggers `enrollment_grants_*` (SQL) |
 | One unrevoked credential per course (per user), per project run, per program enrollment | Partial uniques `credentials_one_per_*_key` (schema) |
-| One run per order item, and one unwithdrawn run per program enrollment and project | Partial uniques `project_runs_one_per_*_key` (schema) |
+| One run per order item, and one unwithdrawn run per program enrollment and project | Unique on `orderItemId`, partial unique `project_runs_one_per_program_project_key` (schema) |
+| A finished project run has a completion date and a result, and one opened again has neither | `project_runs_result_matches_status` (SQL) |
+| Completed lesson progress, taken and revoked seats, paid orders, received payments, paid payouts, processed refunds and answered invitations have their dates | `lesson_progress_completed_has_date`, `license_seats_status_matches_dates`, `orders_paid_has_date`, `payments_captured_has_date`, `payouts_paid_has_date`, `refunds_processed_has_date`, `invitations_answer_matches_status` (SQL) |
 | An approved project version, its steps and its guide never change, and neither does the version of a run | Triggers `project_versions_frozen`, `project_steps_guard`, `rubrics_guard`, `rubric_criteria_guard`, `rubric_levels_guard`, `project_runs_version_immutable` (SQL) |
 | Only an approved version is on sale, sold or started, and only one of the same project; a published project has one | Triggers `*_version_approved`, `projects_on_sale_has_version`, `order_items_version_matches_item_type` (SQL), composite foreign keys (schema) |
 | One open version per project, with 2 to 10 reviews | Partial unique `project_versions_one_open_key` (schema), `project_versions_values_valid` (SQL) |
 | Work is handed in to a step of the run's own version | Two composite foreign keys on `StepSubmission` (schema) |
-| At most one organization is the platform's own, and it sells | Partial unique `organizations_one_platform_key` (schema), `organizations_platform_sells` (SQL) |
+| At most one organization is the platform's own, it sells, and its legal details are only in `platform_settings` | Partial unique `organizations_one_platform_key` (schema), `organizations_platform_sells`, `organizations_platform_details_in_settings` (SQL) |
 | One active primary mentor per project run | Partial unique `mentor_assignments_one_active_primary_key` (schema) |
 | One original PASS or FAIL verdict per run for final review and for defense; each review superseded and second-marked at most once | Partial unique `project_reviews_one_original_verdict_key`, uniques `project_reviews_superseded_once_key` and `project_reviews_second_marked_once_key` (schema) |
+| Nobody reviews their own project, a reviewer is the mentor of the assignment, and a marking whose appeal was accepted is replaced by a different reviewer | Triggers `mentor_assignments_guard`, `project_reviews_guard` (SQL) |
 | One appeal per final marking, only of a FAIL; a decided one never changes and none is deleted | Unique on `projectReviewId` (schema), `verdict_appeals_decision_complete`, triggers `verdict_appeals_*` (SQL) |
 | A review's decision matches its kind and status; a completed one is final | `project_reviews_*` CHECKs, triggers `project_reviews_guard` and `rubric_scores_guard` (SQL) |
 | Every ledger transaction names what its kind is about, and nothing else | `ledger_transactions_links_match_kind` (SQL) |
@@ -290,7 +295,7 @@ Unique and partial-unique indexes on plain columns are declared in `prisma/schem
 | Gateway money says whether it is test or live | `*_mode_matches_provider` CHECKs (SQL) |
 | An order's total is its subtotal less discount, and an item's split adds up | `orders_total_adds_up`, `order_items_total_adds_up` (SQL) |
 | One payment row per provider order and per provider payment | Uniques on `(provider, providerOrderRef)` and `(provider, providerPaymentRef)` (schema) |
-| One invoice per payment and per order, one credit note per refund, per lost dispute and per payment taken back | Partial uniques `invoices_one_per_payment_key`, `invoices_one_per_order_key`, `invoices_credit_per_refund_key`, `invoices_credit_per_dispute_key`, `invoices_credit_per_reversal_key` (schema) |
+| One invoice per payment and per order, one credit note per refund, per lost dispute and per payment taken back | Uniques on `refundId` and `disputeId`, partial uniques `invoices_one_per_payment_key`, `invoices_one_per_order_key`, `invoices_credit_per_reversal_key` (schema) |
 | An invoice is for exactly one order, subscription or licence and matches its payment; without a supplier GSTIN it carries no tax, with one its split matches the two states; its number has at most 16 characters; once issued it only gains its payment, and the credit note of a failed refund a void date | `invoices_*` CHECKs, trigger `invoices_guard` (SQL) |
 | A proforma has a number no invoice can have, shows GST only with a supplier GSTIN, and once issued can only be cancelled and note its emails; one is open per licence | `proformas_*` CHECKs, trigger `proformas_guard` (SQL), partial unique `proformas_one_open_per_license_key` (schema) |
 | Income tax is deducted only from a contract payment recorded by hand, and our bank account is whole or absent | `payments_tax_deducted_on_contracts`, `platform_settings_bank_complete` (SQL) |
@@ -302,9 +307,9 @@ Unique and partial-unique indexes on plain columns are declared in `prisma/schem
 | One active price per target, currency, region, interval and mentor level, NULLs counted as values | `prices_one_active_key` (schema, recreated `NULLS NOT DISTINCT` in SQL) |
 | Every change of a price, and of whether its item is on sale, is kept, whoever makes it, and a price with a history cannot be deleted | Triggers `prices_record_period` and `*_record_price_periods` write `price_periods` (SQL); the foreign key is `RESTRICT` (schema) |
 | A complaint's status agrees with its dates, its answer and who closed it | `complaints_status_matches_facts`, `complaints_email_lower_case` (SQL) |
-| Emails and coupon codes are unique case-insensitively | `users_email_ci_key`, `coupons_code_ci_key` (SQL) |
-| One pending invitation per organization and email | `invitations_pending_per_org_email_key` (SQL) |
-| One unclaimed seat invite per licence and email, stored in lower case | `license_seats_invited_email_key`, `license_seats_invite_email_lower_case` (SQL) |
+| One account per email, stored in lower case; coupon codes are unique ignoring capitals | Unique on `email` (schema), `users_email_lower_case`, `coupons_code_ci_key` (SQL) |
+| One pending invitation per organization and email, stored in lower case | Partial unique `invitations_pending_per_org_email_key` (schema), `invitations_email_lower_case` (SQL) |
+| One unclaimed seat invite per licence and email, stored in lower case | Partial unique `license_seats_invited_email_key` (schema), `license_seats_invite_email_lower_case` (SQL) |
 | An organization keeps both the name and the email of someone who left, or neither | `memberships_left_name_with_email` (SQL) |
 | One ledger account per owner, kind and currency | `ledger_accounts_*_key` (SQL) |
 | The target FK matches the item type on prices, cart items, order items, program items, licence redemptions and coupon scope items | `*_target_matches_*` CHECKs (SQL) |

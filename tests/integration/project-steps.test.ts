@@ -793,7 +793,7 @@ describe("editing a project", () => {
     });
     const student = await createUser();
     const seat = await db.licenseSeat.create({
-      data: { organizationId, licenseId: license.id, userId: student.id, status: "ACTIVATED" },
+      data: { organizationId, licenseId: license.id, userId: student.id, status: "ACTIVATED", activatedAt: new Date() },
     });
     const enrolWhile = async (status: "DRAFT" | "PUBLISHED") => {
       await db.project.update({ where: { id: ctx.project.id }, data: { status } });
