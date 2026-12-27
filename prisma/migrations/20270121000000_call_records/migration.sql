@@ -86,7 +86,7 @@ ALTER TABLE "live_sessions" ADD CONSTRAINT "live_sessions_call_status_matches_ou
 );
 
 -- A call never moves to another time, mentor or project, and none is deleted. Once it has an outcome only a report can still
--- be corrected into another report, and its link can only be blanked.
+-- be corrected into another report, not one that a review was decided on, and its link can only be blanked.
 CREATE FUNCTION live_sessions_call_guard() RETURNS trigger
 LANGUAGE plpgsql SET search_path = public, pg_temp AS $$
 BEGIN
@@ -104,6 +104,11 @@ BEGIN
       NEW."outcome" IS NULL OR OLD."outcome" IN ('MOVED', 'CANCELLED') OR NEW."outcome" IN ('MOVED', 'CANCELLED')
     ) THEN
       RAISE EXCEPTION 'what became of a call is final' USING ERRCODE = 'restrict_violation';
+    END IF;
+    IF NEW."outcome" <> 'HELD' AND EXISTS (
+      SELECT 1 FROM "project_reviews" r WHERE r."live_session_id" = OLD."id" AND r."status" = 'COMPLETED'
+    ) THEN
+      RAISE EXCEPTION 'a call that was decided on was held' USING ERRCODE = 'restrict_violation';
     END IF;
     IF NEW."join_url" IS NOT NULL AND NEW."join_url" IS DISTINCT FROM OLD."join_url" THEN
       RAISE EXCEPTION 'the link of a past call can only be blanked' USING ERRCODE = 'restrict_violation';
