@@ -11,6 +11,7 @@ import {
   type Person,
   quietUntil,
   waitsUntil,
+  zoneName,
   zoneOf,
 } from "@/lib/notices/quiet-hours";
 
@@ -31,9 +32,17 @@ describe("the time zone of an account", () => {
     [null, INDIA],
     [undefined, INDIA],
   ])("%s counts as %s", (stored, zone) => {
-    // Older versions of Node call India's zone Asia/Calcutta.
-    expect(zoneOf(stored).replace("Calcutta", "Kolkata")).toBe(zone);
+    expect(zoneOf(stored)).toBe(zone);
   });
+
+  it.each([
+    ["Asia/Kolkata", "India (IST)"],
+    ["Asia/Calcutta", "India (IST)"],
+    ["Europe/Kiev", "Kyiv (Europe)"],
+    ["America/New_York", "New York (America)"],
+    ["America/Argentina/Buenos_Aires", "Buenos Aires (America)"],
+    ["UTC", "UTC"],
+  ])("%s is called %s on the page", (zone, name) => expect(zoneName(zone)).toBe(name));
 
   it("reads the day and minute there, with half and quarter hours", () => {
     const at = utc("2027-01-10T18:29:00");
@@ -77,6 +86,19 @@ describe("quiet hours", () => {
     expect(quietUntil(utc("2027-11-07T03:00:00"), NIGHT, zone)).toEqual(utc("2027-11-07T13:00:00"));
     // 02:30 does not exist that night.
     expect(quietUntil(utc("2027-03-14T04:00:00"), { from: 1320, until: 150 }, zone)).toEqual(utc("2027-03-14T07:30:00"));
+  });
+
+  it("have one end when a clock change skips or repeats it", () => {
+    const skipped = { from: 1_320, until: 150 };
+    const zone = "America/New_York";
+    // 03:00 there, half an hour before the end that 02:30 became.
+    expect(quietUntil(utc("2027-03-14T07:00:00"), skipped, zone)).toEqual(utc("2027-03-14T07:30:00"));
+    expect(quietUntil(utc("2027-03-14T07:30:00"), skipped, zone)).toBeNull();
+    // 01:30 comes twice in London on 31 October. The first one ends it.
+    const repeated = { from: 0, until: 90 };
+    const at = (time: string) => quietUntil(utc(`2027-10-31T${time}`), repeated, "Europe/London");
+    expect(at("00:15:00")).toEqual(utc("2027-10-31T00:30:00"));
+    expect([at("00:30:00"), at("00:45:00"), at("01:00:00"), at("01:15:00")]).toEqual([null, null, null, null]);
   });
 
   it.each([

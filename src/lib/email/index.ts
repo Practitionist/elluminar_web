@@ -6,6 +6,7 @@ import { env } from "@/env";
 import { deployContext } from "@/lib/deploy-context";
 import { defaultDeliveryMode, parseAllowlist, planDelivery } from "@/lib/email/delivery-guard";
 import { renderEmail, type EmailContent } from "@/lib/email/layout";
+import { EmailRefusedError, isRefusal } from "@/lib/email/refused";
 import type { FixedEmailKind, StoppableEmailKind } from "@/lib/notices/kinds";
 import type { StopLinks } from "@/lib/notices/stop-links";
 import {
@@ -20,7 +21,7 @@ type SendEmailInput = Omit<EmailContent, "stopUrl"> & {
 } & ({ kind: FixedEmailKind; stop?: undefined } | { kind: StoppableEmailKind; stop: StopLinks });
 
 /** A message that should have been sent could not be: no Resend key on a deploy. */
-export class EmailNotConfiguredError extends Error {
+export class EmailNotConfiguredError extends EmailRefusedError {
   constructor() {
     super("Email is not configured (RESEND_API_KEY is unset).");
     this.name = "EmailNotConfiguredError";
@@ -123,7 +124,8 @@ export async function sendEmail(input: SendEmailInput, retry?: RetrySafety) {
     },
   );
   if (error) {
-    const sendError = new Error(`Email send failed: ${error.message}`);
+    const words = `Email send failed: ${error.message}`;
+    const sendError = isRefusal(error.statusCode) ? new EmailRefusedError(words) : new Error(words);
     // One cause (a revoked key, an unverified domain) fails every send alike.
     captureMessageThrottled("email:send-failed", sendError.message, {
       level: "error",

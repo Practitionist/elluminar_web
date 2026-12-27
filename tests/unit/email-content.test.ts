@@ -20,6 +20,7 @@ vi.mock("@/lib/db", () => ({ db: {} }));
 
 import { sendInvitationEmail } from "@/lib/auth/organizations";
 import { sendEmail } from "@/lib/email";
+import { EmailRefusedError } from "@/lib/email/refused";
 
 beforeEach(() => {
   send.mockReset();
@@ -128,6 +129,23 @@ describe("sendEmail with a retry key", () => {
     expect(keyOf(2)).not.toBe(keyOf(0));
     expect(keyOf(0)).toMatch(/^outbox\/1\/[0-9a-f]{64}$/);
     expect(send.mock.calls[0]![1].signal).toBeInstanceOf(AbortSignal);
+  });
+
+  it.each([
+    [422, true],
+    [401, true],
+    [429, true],
+    // The key was used before, so the first may have arrived.
+    [409, false],
+    [408, false],
+    [500, false],
+    // No answer at all.
+    [null, false],
+  ])("tells a certain no from an unknown outcome: %s", async (statusCode, refused) => {
+    send.mockResolvedValue({ data: null, error: { name: "e", message: "m", statusCode } });
+    const failure = await sendEmail(message, retry).catch((err: unknown) => err);
+    expect(failure).toBeInstanceOf(Error);
+    expect(failure instanceof EmailRefusedError).toBe(refused);
   });
 
   it("is only used when asked for", async () => {
