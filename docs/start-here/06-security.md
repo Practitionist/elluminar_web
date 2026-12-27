@@ -30,7 +30,7 @@ Authorisation on a page or layout does not protect the action behind it.
 `rateLimit(policy)` in `src/lib/safe-action.ts` is middleware on the action clients; each
 limited action names its policy (`src/lib/rate-limit.ts`, a sliding window in Upstash Redis).
 The policies cover checkout, subscriptions, refund requests, the cart, creating and trying coupons, uploads, discussion
-posts, complaints, applications, roster imports and invitations. The limits are set to stop scripted abuse and should never be felt by a person. Mail to addresses that a
+posts, reviews and reports of them, complaints, applications, roster imports and invitations. The limits are set to stop scripted abuse and should never be felt by a person. Mail to addresses that a
 person typed has a second, daily cap counted in the database, resends included
 ([Tenancy and authorisation](03-tenancy-and-authorisation.md)).
 
@@ -209,7 +209,8 @@ The seed creates its demo tenants and users on reserved `.test` addresses, witho
 ## Claims on public pages
 
 A public page may only describe what works. Testimonials, statistics, named people and success
-stories appear only when they are bound to real, consented data (issue old#37). Phrases for things
+stories appear only when they are bound to real, consented data (issue old#37). Reviews are: each has a proof that its writer
+took the item ([ADR 0039](../decisions/0039-reviews-from-buyers.md)), and without one the page says nothing about reviews. Phrases for things
 that are not built are refused by `tests/unit/public-claims.test.ts`.
 
 ## Secrets
@@ -240,6 +241,8 @@ that are not built are refused by `tests/unit/public-claims.test.ts`.
   revoked, except that a refund is named as one.
 - The public page of a course or project names its instructors or author only while each of them consents
   (`CONTENT_NAME_PUBLIC`, off by default); `src/lib/content-names.ts` is the only reader for it.
+- A review shows a short name only while its writer agrees (`REVIEW_NAME_PUBLIC`, off by default). Its text can hold anything a
+  person typed; it is shown as plain text, never as a link. Earlier texts are in `product_review_versions` for 90 days.
 - India's Digital Personal Data Protection Rules were notified in November 2025. The main
   obligations (notice, security safeguards, breach intimation, erasure, data-principal rights)
   apply from about 13 May 2027. Export and erasure tooling is issue #51. The policy register

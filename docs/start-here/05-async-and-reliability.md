@@ -98,7 +98,7 @@ One endpoint, wrapped in the Sentry cron monitor `daily-maintenance`, runs the s
 `src/lib/maintenance.ts`, cheapest first. The single statements abandon stale carts, expire
 pending orders, end the access of subscriptions that lapsed past their paid period, and delete the
 addresses behind audit rows older than 90 days and outbox email whose time passed 30 days ago, and
-complaints closed 2 years ago (spam: 90 days). It removes uploads that never became usable within a day, first
+complaints closed 2 years ago (spam: 90 days), and what a review said before it was changed or deleted 90 days ago. It removes uploads that never became usable within a day, first
 the stored file and then the row (`clearUnfinishedUploads` in `src/lib/storage.ts`); finished files stay. Then it counts unrecovered webhook events and
 licence renewals into the audit log and expires each licence past its end in its own transaction,
 together with the access and unfinished project runs it paid for. It reminds staff, daily, of each dispute
@@ -204,7 +204,9 @@ count starts anew at 5:30 am, within its 24 hours.
 
 These reminders exist: a live class, 45 to 75 minutes before it starts, to every learner with live access
 to the cohort; a project kickoff, a day before, to the learner and the mentor; due dates, listed under "Due dates";
-and invitations nobody has answered, under "Invitations that wait". They link to our own
+invitations nobody has answered, under "Invitations that wait"; and one question a week after somebody finished a course or
+project, whether they would review it (`reviewRequests` in `src/lib/reviews/daily.ts`), at most `REVIEW_DAILY_LIMIT` a day and
+never to someone who wrote one or could not. They link to our own
 page, which checks access, never to the meeting. The mentor's says when the kickoff has no meeting link, and
 the daily maintenance run tells staff about such kickoffs in the next 2 days.
 
