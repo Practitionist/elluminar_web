@@ -5,6 +5,7 @@ import { notFound } from "next/navigation";
 import { cache } from "react";
 
 import { AddToCartButton } from "@/components/catalog/add-to-cart-button";
+import { NotifyMe } from "@/components/catalog/notify-me";
 import { GradientThumb, Pill } from "@/components/shared";
 import { ProductReviews } from "@/components/shared/product-reviews";
 import { canOpenItem, isPublicItem } from "@/lib/catalog-visibility";
@@ -233,7 +234,9 @@ export default async function ProjectDetailPage({
                   </p>
                 ) : null}
               </div>
-              {comingSoon ? null : (
+              {comingSoon ? (
+                isPublicItem(project) ? <NotifyMe productId={project.id} /> : null
+              ) : (
                 <AddToCartButton
                   itemType="PROJECT"
                   projectId={project.id}
