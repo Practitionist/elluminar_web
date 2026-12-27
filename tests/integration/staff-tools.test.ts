@@ -173,7 +173,7 @@ describe("taking a certificate back", () => {
     await db.productReview.create({
       data: {
         productId: project.id, userId: learner.id, projectRunId: projectRun.id,
-        source: "FREE", stars: 5, body: "Good", saysPassed: true, status: "PUBLISHED",
+        source: "FREE", stars: 5, body: "The steps build on each other well.", saysPassed: true, status: "PUBLISHED",
       },
     });
     const saysPassed = async () => (await loadProductReviews(product)).reviews.map((r) => r.passed);
