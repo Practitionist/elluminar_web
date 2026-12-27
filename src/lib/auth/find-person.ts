@@ -4,6 +4,7 @@ import { z } from "zod";
 
 import { writeAudit } from "@/lib/audit";
 import { findAccount } from "@/lib/auth/block-account";
+import { staffRefundSelect } from "@/lib/commerce/refund-request";
 import { db } from "@/lib/db";
 import { isGrantLive } from "@/lib/learning/enrollment";
 
@@ -86,7 +87,7 @@ export async function personRecord(person: { id: string; email: string }, now = 
       ...newest,
       select: {
         id: true, orderNo: true, status: true, totalMinor: true, createdAt: true,
-        items: { select: { title: true } },
+        items: { select: staffRefundSelect },
         payments: { select: { refunds: { select: { id: true, status: true, refusalReason: true } } } },
       },
     }),

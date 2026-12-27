@@ -926,7 +926,7 @@ export const withdrawRun = adminActionClient
       }
       if (run.orderItem && run.orderItem.totalMinor > 0n) {
         throw new ActionError(
-          "The student bought this project. Refund it instead of withdrawing it.",
+          "The student bought this project. Refund it instead of withdrawing it: find the order on the Orders page.",
         );
       }
       if (!vacancyIsOverdue(vacantSince(run), now)) {

@@ -3,11 +3,13 @@ import Link from "next/link";
 import { Pill } from "@/components/shared";
 import { ORGANIZATION_ROLE_LABEL } from "@/lib/auth/roles";
 import { type personRecord, SHOWN } from "@/lib/auth/find-person";
+import { canStartRefund } from "@/lib/commerce/refund-request";
 import { COMPLAINT_KINDS } from "@/lib/complaints/kinds";
 import { REFUND_REVOKE_REASON } from "@/lib/credentials/revoke";
 import { formatIstDate } from "@/lib/ist";
 import { formatMoney } from "@/lib/money";
 
+import { StartRefund } from "../orders/start-refund";
 import { GiveBackButton, TakeBackForm } from "./certificate-decisions";
 
 const words = (state: string) => state.toLowerCase().replace(/_/g, " ");
@@ -61,6 +63,14 @@ export function PersonRecord({ record, own }: { record: Awaited<ReturnType<typeo
                   ))}
                 </>
               ) : null}
+              {own
+                ? null
+                : o.items.filter(canStartRefund).map((i) => (
+                    <span key={i.id} className="mt-1 flex flex-wrap items-center gap-2">
+                      {o.items.length > 1 ? <span>{i.title}</span> : null}
+                      <StartRefund orderItemId={i.id} title={i.title} isProject={i.productType === "PROJECT"} />
+                    </span>
+                  ))}
             </>
           ),
         }))}

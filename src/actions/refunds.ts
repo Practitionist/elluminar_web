@@ -65,6 +65,19 @@ export const requestRefund = authActionClient
   });
 
 /**
+ * Staff start the refund of one item for its buyer, also where the rules give nothing back. It waits on the Refunds page
+ * like any other. Never of an order of their own.
+ */
+export const startRefund = adminActionClient
+  .inputSchema(z.object({ orderItemId: z.uuid(), reason: refundRefusalSchema }))
+  .action(async ({ parsedInput, ctx }) => {
+    const { projectRunId } = await askForRefund({ ...parsedInput, staffId: ctx.session.user.id });
+    for (const path of ["/admin/refunds", "/admin/orders", "/admin/accounts", "/learn/orders"]) revalidatePath(path);
+    if (projectRunId) revalidatePath(`/learn/projects/${projectRunId}`);
+    return { ok: true };
+  });
+
+/**
  * Admin decision. Approval is a compare-and-swap REQUESTED → PROCESSING, so two
  * admins (or a double click) cannot both reach the provider; the refund itself
  * and its reversals run in `executeRefund`, which is idempotent. A refusal has a reason, which the student reads.
