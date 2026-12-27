@@ -80,14 +80,14 @@ async function sold(kickoffIn = -2) {
       ],
     });
   });
-  return { ...ctx, id: ctx.instance.id };
+  return { ...ctx, id: ctx.projectRun.id };
 }
 type Sold = Awaited<ReturnType<typeof sold>>;
 
-const run = (ctx: Sold) => db.projectInstance.findUniqueOrThrow({ where: { id: ctx.id } });
+const run = (ctx: Sold) => db.projectRun.findUniqueOrThrow({ where: { id: ctx.id } });
 const share = async (ctx: Sold) =>
   projectRefund(
-    await db.projectInstance.findUniqueOrThrow({
+    await db.projectRun.findUniqueOrThrow({
       where: { id: ctx.id },
       select: refundStateSelect,
     }),
@@ -135,28 +135,28 @@ async function refunded(ctx: Sold) {
 
 const report = (ctx: Sold, by: "mentor" | "admin", outcome: KickoffOutcome) => {
   actAs(ctx[by]);
-  return recordKickoffOutcome({ projectInstanceId: ctx.id, outcome });
+  return recordKickoffOutcome({ projectRunId: ctx.id, outcome });
 };
 const newTime = (ctx: Sold, by: "mentor" | "admin", when: number | Date) => {
   actAs(ctx[by]);
   const kickoffAt = typeof when === "number" ? inDays(when) : when;
-  return rescheduleKickoff({ projectInstanceId: ctx.id, kickoffAt });
+  return rescheduleKickoff({ projectRunId: ctx.id, kickoffAt });
 };
 /** Lets the time of the kickoff pass. */
 const passKickoff = (ctx: Sold) =>
-  db.projectInstance.update({ where: { id: ctx.id }, data: { mentorKickoffAt: inDays(-0.1) } });
+  db.projectRun.update({ where: { id: ctx.id }, data: { mentorKickoffAt: inDays(-0.1) } });
 
 const handIn = (ctx: Sold) => {
   actAs(ctx.learner);
   return submitMilestone({
-    projectInstanceId: ctx.id,
+    projectRunId: ctx.id,
     milestoneId: ctx.milestone.id,
     notes: "Here is my work.",
   });
 };
 async function review(ctx: Sold) {
   const open = await db.projectReview.findFirstOrThrow({
-    where: { projectInstanceId: ctx.id, status: "PENDING" },
+    where: { projectRunId: ctx.id, status: "PENDING" },
   });
   actAs(ctx.mentor);
   return reviewMilestoneSubmission({
@@ -263,7 +263,7 @@ describe("what a stopped project gives back", () => {
     expect(await books(ctx)).toEqual(HALF_SALE);
     expect((await run(ctx)).status).toBe("REFUNDED");
     expect(
-      await db.mentorAssignment.count({ where: { projectInstanceId: ctx.id, unassignedAt: null } }),
+      await db.mentorAssignment.count({ where: { projectRunId: ctx.id, unassignedAt: null } }),
     ).toBe(0);
     expect((await db.order.findUniqueOrThrow({ where: { id: ctx.item.orderId } })).status).toBe(
       "PARTIALLY_REFUNDED",
@@ -409,7 +409,7 @@ describe("a half refund that goes wrong", () => {
     const { dueAt } = await run(ctx);
     await handIn(ctx);
     await db.projectReview.updateMany({
-      where: { projectInstanceId: ctx.id },
+      where: { projectRunId: ctx.id },
       data: { turnaroundTargetAt: reviewDueAt(inDays(-8)) },
     });
     await ask(ctx);
@@ -665,7 +665,7 @@ describe("a kickoff the mentor missed", () => {
     const replace = (kickoffAt?: Date) => {
       actAs(ctx.admin);
       return replaceMentor({
-        projectInstanceId: ctx.id,
+        projectRunId: ctx.id,
         mentorProfileId: profile.id,
         reason: "UNRESPONSIVE",
         kickoffAt,
@@ -709,7 +709,7 @@ describe("a kickoff the student missed", () => {
     const { dueAt } = await run(ctx);
     actAs(ctx.admin);
     const replaced = await replaceMentor({
-      projectInstanceId: ctx.id,
+      projectRunId: ctx.id,
       mentorProfileId: profile.id,
       reason: "UNAVAILABLE",
       kickoffAt: inDays(2),
@@ -724,7 +724,7 @@ describe("a kickoff the student missed", () => {
     await report(ctx, "mentor", "STUDENT_ABSENT");
     await newTime(ctx, "mentor", 2);
     actAs(ctx.admin);
-    expect((await cancelKickoff({ projectInstanceId: ctx.id }))?.serverError).toBeUndefined();
+    expect((await cancelKickoff({ projectRunId: ctx.id }))?.serverError).toBeUndefined();
     expect(await share(ctx)).toBe("HALF");
     expect((await newTime(ctx, "mentor", 4))?.serverError).toBeUndefined();
   });

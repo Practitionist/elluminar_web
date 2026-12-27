@@ -22,6 +22,7 @@ import {
   isBeforeCall,
   isStartedRun,
   lockRun,
+  RUN_ENTITY_TYPES,
   runStateSelect,
 } from "@/lib/learning/project-runs";
 import { meetingLinkSchema } from "@/lib/meeting-link";
@@ -35,10 +36,10 @@ const KICKOFF_REPORTED = "project.kickoff.reported";
 
 const NOT_YOURS = "There is no project in progress here that you can arrange the kickoff of.";
 
-function refresh(projectInstanceId: string) {
+function refresh(projectRunId: string) {
   revalidatePath("/admin/projects");
-  revalidatePath(`/learn/projects/${projectInstanceId}`);
-  revalidatePath(`/mentor/instances/${projectInstanceId}`);
+  revalidatePath(`/learn/projects/${projectRunId}`);
+  revalidatePath(`/mentor/instances/${projectRunId}`);
 }
 
 /**
@@ -46,15 +47,15 @@ function refresh(projectInstanceId: string) {
  * it. The audit log says that the link changed, not what it is.
  */
 export const setKickoffLink = authActionClient
-  .inputSchema(z.object({ projectInstanceId: z.uuid(), joinUrl: meetingLinkSchema }))
+  .inputSchema(z.object({ projectRunId: z.uuid(), joinUrl: meetingLinkSchema }))
   .action(async ({ parsedInput, ctx }) => {
-    const { projectInstanceId, joinUrl } = parsedInput;
+    const { projectRunId, joinUrl } = parsedInput;
     const { user } = ctx.session;
     const isStaff = isPlatformAdmin(user.role);
     await db.$transaction(async (tx) => {
-      await lockRun(tx, projectInstanceId);
-      const run = await tx.projectInstance.findFirst({
-        where: { id: projectInstanceId, ...kickoffManagerWhere({ id: user.id, isStaff }) },
+      await lockRun(tx, projectRunId);
+      const run = await tx.projectRun.findFirst({
+        where: { id: projectRunId, ...kickoffManagerWhere({ id: user.id, isStaff }) },
         select: {
           id: true,
           userId: true,
@@ -90,7 +91,7 @@ export const setKickoffLink = authActionClient
         actorKind: isStaff ? "ADMIN" : "USER",
         organizationId: run.organizationId,
         action: "project.kickoff.link_set",
-        entityType: "ProjectInstance",
+        entityType: "ProjectRun",
         entityId: run.id,
         changes: [{ field: "kickoffLink", before: before ? "set" : null, after: before ? "replaced" : "set" }],
       });
@@ -107,7 +108,7 @@ export const setKickoffLink = authActionClient
         });
       }
     });
-    refresh(projectInstanceId);
+    refresh(projectRunId);
     return { ok: true };
   });
 
@@ -118,16 +119,16 @@ export const setKickoffLink = authActionClient
  * refund is open, so that request is decided on what was on record when the student asked.
  */
 export const recordKickoffOutcome = authActionClient
-  .inputSchema(z.object({ projectInstanceId: z.uuid(), outcome: kickoffOutcomeSchema }))
+  .inputSchema(z.object({ projectRunId: z.uuid(), outcome: kickoffOutcomeSchema }))
   .action(async ({ parsedInput, ctx }) => {
-    const { projectInstanceId, outcome } = parsedInput;
+    const { projectRunId, outcome } = parsedInput;
     const { user } = ctx.session;
     const isStaff = isPlatformAdmin(user.role);
     const now = new Date();
     await db.$transaction(async (tx) => {
-      await lockRun(tx, projectInstanceId);
-      const run = await tx.projectInstance.findFirst({
-        where: { id: projectInstanceId, ...kickoffManagerWhere({ id: user.id, isStaff }) },
+      await lockRun(tx, projectRunId);
+      const run = await tx.projectRun.findFirst({
+        where: { id: projectRunId, ...kickoffManagerWhere({ id: user.id, isStaff }) },
         select: {
           ...runStateSelect,
           id: true,
@@ -151,7 +152,7 @@ export const recordKickoffOutcome = authActionClient
       if (earlier?.was === "MENTOR_ABSENT") {
         const absences = await tx.auditLog.count({
           where: {
-            entityType: "ProjectInstance",
+            entityType: { in: RUN_ENTITY_TYPES },
             entityId: run.id,
             action: KICKOFF_REPORTED,
             changes: { some: { field: "kickoffOutcome", after: "MENTOR_ABSENT" } },
@@ -173,7 +174,7 @@ export const recordKickoffOutcome = authActionClient
         }
         const onDuty = await tx.mentorAssignment.count({
           where: {
-            projectInstanceId: run.id,
+            projectRunId: run.id,
             ...kickoffMentorWhere(user.id),
             assignedAt: { lte: run.mentorKickoffAt! },
           },
@@ -194,7 +195,7 @@ export const recordKickoffOutcome = authActionClient
         if (outcome === "MENTOR_ABSENT") {
           const reviewed = await tx.projectReview.count({
             where: {
-              projectInstanceId: run.id,
+              projectRunId: run.id,
               kind: { not: "AI_FIRST_PASS" },
               status: "COMPLETED",
             },
@@ -218,7 +219,7 @@ export const recordKickoffOutcome = authActionClient
             ? await giveMissedKickoffBack(tx, run, earlier.missedAt, next, actor, now)
             : 0;
       const dueAt = run.dueAt && addDays(run.dueAt, days);
-      const saved = await tx.projectInstance.updateMany({
+      const saved = await tx.projectRun.updateMany({
         where: {
           id: run.id,
           status: run.status,
@@ -239,7 +240,7 @@ export const recordKickoffOutcome = authActionClient
         actorKind: isStaff ? "ADMIN" : "USER",
         organizationId: run.organizationId,
         action: KICKOFF_REPORTED,
-        entityType: "ProjectInstance",
+        entityType: "ProjectRun",
         entityId: run.id,
         changes: earlier
           ? [{ field: "earlierKickoffOutcome", before: earlier.was, after: outcome }]
@@ -280,6 +281,6 @@ export const recordKickoffOutcome = authActionClient
         });
       }
     });
-    refresh(projectInstanceId);
+    refresh(projectRunId);
     return { ok: true };
   });

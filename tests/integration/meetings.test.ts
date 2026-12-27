@@ -111,35 +111,35 @@ describe("a kickoff", () => {
     actAs(ctx.admin);
     return ctx;
   };
-  const reload = (id: string) => db.projectInstance.findUniqueOrThrow({ where: { id } });
+  const reload = (id: string) => db.projectRun.findUniqueOrThrow({ where: { id } });
 
   it("only moves later, also after it was cancelled", async () => {
     const ctx = await start();
-    const projectInstanceId = ctx.instance.id;
+    const projectRunId = ctx.projectRun.id;
     const move = (days: number) =>
-      rescheduleKickoff({ projectInstanceId, kickoffAt: daysAhead(days) });
+      rescheduleKickoff({ projectRunId, kickoffAt: daysAhead(days) });
     expect((await move(1))?.serverError).toContain("only move later");
 
-    expect((await cancelKickoff({ projectInstanceId }))?.serverError).toBeUndefined();
-    expect((await reload(projectInstanceId)).mentorKickoffAt).toBeNull();
+    expect((await cancelKickoff({ projectRunId }))?.serverError).toBeUndefined();
+    expect((await reload(projectRunId)).mentorKickoffAt).toBeNull();
     expect((await move(2))?.serverError).toContain("only move later");
     expect((await move(6))?.serverError).toBeUndefined();
-    expect((await reload(projectInstanceId)).mentorKickoffAt).not.toBeNull();
+    expect((await reload(projectRunId)).mentorKickoffAt).not.toBeNull();
     expect(await notices(ctx.learner.id)).toBe(2);
 
-    expect(await findCalendarEvent("kickoff", projectInstanceId, ctx.learner.id)).not.toBeNull();
-    expect(await findCalendarEvent("kickoff", projectInstanceId, (await createUser()).id)).toBeNull();
+    expect(await findCalendarEvent("kickoff", projectRunId, ctx.learner.id)).not.toBeNull();
+    expect(await findCalendarEvent("kickoff", projectRunId, (await createUser()).id)).toBeNull();
   });
 
   it("cannot be changed once its time has come", async () => {
     const ctx = await start();
-    const projectInstanceId = ctx.instance.id;
-    await db.projectInstance.update({
-      where: { id: projectInstanceId },
+    const projectRunId = ctx.projectRun.id;
+    await db.projectRun.update({
+      where: { id: projectRunId },
       data: { mentorKickoffAt: new Date(Date.now() - DAY) },
     });
-    expect((await cancelKickoff({ projectInstanceId }))?.serverError).toContain("has passed");
-    const moved = await rescheduleKickoff({ projectInstanceId, kickoffAt: daysAhead(6) });
+    expect((await cancelKickoff({ projectRunId }))?.serverError).toContain("has passed");
+    const moved = await rescheduleKickoff({ projectRunId, kickoffAt: daysAhead(6) });
     expect(moved?.serverError).toContain("has passed");
   });
 });

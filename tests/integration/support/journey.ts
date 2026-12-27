@@ -1,9 +1,9 @@
 import { NextRequest } from "next/server";
 import { expect, vi } from "vitest";
 
-import { applyAsMentor, assignMentorToInstance, vetMentor } from "@/actions/mentor";
+import { applyAsMentor, assignMentorToRun, vetMentor } from "@/actions/mentor";
 import {
-  finalizeProjectInstance,
+  finalizeProjectRun,
   reviewMilestoneSubmission,
   submitMilestone,
 } from "@/actions/project-work";
@@ -304,8 +304,8 @@ export const assignMentor = (
   joinUrl?: string,
 ) =>
   does(staff, "assign a mentor", () =>
-    assignMentorToInstance({
-      projectInstanceId: runId,
+    assignMentorToRun({
+      projectRunId: runId,
       mentorProfileId: mentor.profileId,
       kickoffAt,
       joinUrl,
@@ -315,7 +315,7 @@ export const assignMentor = (
 export const handIn = (student: TestUser, runId: string, milestoneId: string) =>
   does(student, "hand in a step", () =>
     submitMilestone({
-      projectInstanceId: runId,
+      projectRunId: runId,
       milestoneId,
       notes: "What I built, and how to run it.",
       repoUrl: "https://github.com/example/service",
@@ -328,7 +328,7 @@ export async function review(
   decision: "APPROVED" | "CHANGES_REQUESTED",
 ) {
   const waiting = await db.projectReview.findFirstOrThrow({
-    where: { projectInstanceId: runId, status: "PENDING" },
+    where: { projectRunId: runId, status: "PENDING" },
   });
   await does(mentor.user, "review a step", () =>
     reviewMilestoneSubmission({
@@ -348,8 +348,8 @@ export async function giveFinalMarking(
 ) {
   const scores = await scoreAll(runId, percent);
   await does(mentor.user, "give the final marking", () =>
-    finalizeProjectInstance({
-      projectInstanceId: runId,
+    finalizeProjectRun({
+      projectRunId: runId,
       decision,
       summary: "Marked the handed-in work against every criterion of the guide.",
       scores,

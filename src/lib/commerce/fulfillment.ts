@@ -460,7 +460,7 @@ async function fulfillTx(
           where: { id: item.projectId },
           select: { organizationId: true, ...runTermsSelect },
         });
-        await tx.projectInstance.create({
+        await tx.projectRun.create({
           data: {
             organizationId: project.organizationId,
             projectId: item.projectId,

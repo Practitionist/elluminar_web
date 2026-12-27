@@ -47,7 +47,7 @@ export async function canOpenItem(type: "COURSE" | "PROJECT", item: CatalogItem)
       ? await db.enrollment.count({
           where: { userId: user.id, courseId: item.id, ...accessGrantingEnrollmentWhere() },
         })
-      : await db.projectInstance.count({
+      : await db.projectRun.count({
           where: {
             userId: user.id,
             projectId: item.id,

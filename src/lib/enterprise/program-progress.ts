@@ -4,10 +4,10 @@ import { db } from "@/lib/db";
 import { issueProgramCredential } from "@/lib/credentials/issue";
 
 /**
- * Rolls program progress up from the fanned-out enrollments/instances.
+ * Rolls program progress up from the fanned-out enrollments/runs.
  * A program completes when every REQUIRED item is complete:
  *   COURSE item  → the enrollment the program grants, with completedAt
- *   PROJECT item → a ProjectInstance (program-attributed) with status PASSED
+ *   PROJECT item → a ProjectRun (program-attributed) with status PASSED
  * Completion issues the co-branded PROGRAM credential (idempotent).
  */
 export async function recomputeProgramProgress(programEnrollmentId: string) {
@@ -20,7 +20,7 @@ export async function recomputeProgramProgress(programEnrollmentId: string) {
         where: { revokedAt: null },
         select: { enrollment: { select: { courseId: true, completedAt: true } } },
       },
-      projectInstances: { select: { projectId: true, status: true } },
+      projectRuns: { select: { projectId: true, status: true } },
     },
   });
   if (!pe || pe.status === "DROPPED") return null;
@@ -35,7 +35,7 @@ export async function recomputeProgramProgress(programEnrollmentId: string) {
       .map((e) => e.courseId),
   );
   const passedProjectIds = new Set(
-    pe.projectInstances.filter((i) => i.status === "PASSED").map((i) => i.projectId),
+    pe.projectRuns.filter((i) => i.status === "PASSED").map((i) => i.projectId),
   );
 
   const allDone = required.every((item) =>
@@ -92,10 +92,10 @@ export async function rollupCourseCompletion(enrollmentId: string) {
 }
 
 /** Rollup trigger for project finalization. */
-export async function rollupProjectCompletion(projectInstanceId: string) {
+export async function rollupProjectCompletion(projectRunId: string) {
   await rollup(async () => {
-    const run = await db.projectInstance.findUnique({
-      where: { id: projectInstanceId },
+    const run = await db.projectRun.findUnique({
+      where: { id: projectRunId },
       select: { programEnrollmentId: true },
     });
     return run?.programEnrollmentId ? [run.programEnrollmentId] : [];

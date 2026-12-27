@@ -194,30 +194,30 @@ export async function issueProgramCredential(
  * `Project.certificateEnabled` is not asked, and a run that has not passed gets none.
  */
 export async function issueProjectCredential(
-  projectInstanceId: string,
+  projectRunId: string,
   opts: { reissue: boolean } = { reissue: false },
 ) {
-  const instance = await db.projectInstance.findUniqueOrThrow({
-    where: { id: projectInstanceId },
+  const run = await db.projectRun.findUniqueOrThrow({
+    where: { id: projectRunId },
     include: {
       user: { select: { name: true } },
       project: { include: { organization: { select: { displayName: true } } } },
     },
   });
-  if (instance.status !== "PASSED") return null;
+  if (run.status !== "PASSED") return null;
 
   const issued = await createOnce(
-    { kind: "PROJECT", projectInstanceId },
+    { kind: "PROJECT", projectRunId },
     {
-      userId: instance.userId,
+      userId: run.userId,
       kind: "PROJECT",
-      projectInstanceId,
-      templateId: instance.project.certificateTemplateId,
-      holderName: instance.user.name,
-      title: instance.project.title,
-      issuerName: instance.project.organization.displayName,
+      projectRunId,
+      templateId: run.project.certificateTemplateId,
+      holderName: run.user.name,
+      title: run.project.title,
+      issuerName: run.project.organization.displayName,
       grade:
-        instance.finalScoreBps != null ? `${Math.round(instance.finalScoreBps / 100)}%` : null,
+        run.finalScoreBps != null ? `${Math.round(run.finalScoreBps / 100)}%` : null,
     },
     opts,
   );
@@ -226,10 +226,10 @@ export async function issueProjectCredential(
 
   await db.notification.create({
     data: {
-      userId: instance.userId,
+      userId: run.userId,
       category: "CREDENTIAL",
       title: "Project credential earned 🏆",
-      body: `Mentor-verified: “${instance.project.title}”. Share your proof of work.`,
+      body: `Mentor-verified: “${run.project.title}”. Share your proof of work.`,
       actionUrl: `/verify/${credential.verificationCode}`,
     },
   });

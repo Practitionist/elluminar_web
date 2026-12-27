@@ -84,7 +84,7 @@ async function restateContract(tx: Tx, licenseId: string, now: Date): Promise<Re
     tx.licenseSeat.count({ where: { licenseId, activatedAt: { not: null } } }),
     tx.licenseConsumption.count({ where: { licenseId } }),
     tx.enrollmentGrant.count({ where: { orgLicenseId: licenseId } }),
-    tx.projectInstance.count({ where: { orgLicenseId: licenseId } }),
+    tx.projectRun.count({ where: { orgLicenseId: licenseId } }),
   ]);
   const used = seats + redeemed + grants + runs > 0;
   if (!used && contract.status === "EXPIRED") return "UNCHANGED";

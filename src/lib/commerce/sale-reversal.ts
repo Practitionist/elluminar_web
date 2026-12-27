@@ -37,7 +37,7 @@ export async function reverseOrderItem(
   // Only an unfinished run ends. A PASSED run must never be overwritten (its credential stands).
   // Completed reviews and the mentor fees they earned stay: the platform bears them.
   if (item.itemType === "PROJECT") {
-    const ended = await tx.projectInstance.updateManyAndReturn({
+    const ended = await tx.projectRun.updateManyAndReturn({
       where: { orderItemId: item.id, status: { in: UNFINISHED_RUN_STATUSES } },
       data: { status: "REFUNDED" },
       select: { id: true },

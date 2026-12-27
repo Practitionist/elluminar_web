@@ -6,7 +6,7 @@ const session = vi.hoisted(() => ({
 const count = vi.hoisted(() => ({
   membership: vi.fn(async () => 0),
   enrollment: vi.fn(async () => 0),
-  projectInstance: vi.fn(async () => 0),
+  projectRun: vi.fn(async () => 0),
 }));
 vi.mock("@/lib/auth/session", () => ({ getSession: async () => session.current }));
 vi.mock("@/lib/safe-action", () => ({ ActionError: class extends Error {} }));
@@ -14,7 +14,7 @@ vi.mock("@/lib/db", () => ({
   db: {
     membership: { count: count.membership },
     enrollment: { count: count.enrollment },
-    projectInstance: { count: count.projectInstance },
+    projectRun: { count: count.projectRun },
   },
 }));
 
@@ -56,7 +56,7 @@ describe("canOpenItem", () => {
     count.enrollment.mockResolvedValue(1);
     expect(await canOpenItem("COURSE", item("PRIVATE", "SUSPENDED"))).toBe(true);
     expect(await canOpenItem("PROJECT", item("PRIVATE"))).toBe(false); // a course is not a project
-    count.projectInstance.mockResolvedValue(1);
+    count.projectRun.mockResolvedValue(1);
     expect(await canOpenItem("PROJECT", item("PRIVATE"))).toBe(true);
     session.current = { user: { id: "admin", role: "ADMIN" } };
     expect(await canOpenItem("COURSE", item("PRIVATE"))).toBe(true);

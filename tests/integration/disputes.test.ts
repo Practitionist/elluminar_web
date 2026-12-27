@@ -439,12 +439,12 @@ describe("a lost dispute", () => {
   });
 
   it("stops an unfinished project run and leaves the mentor's fees alone", async () => {
-    const { item, instance, assignment } = await boughtProject({
+    const { item, projectRun, assignment } = await boughtProject({
       run: { status: "IN_PROGRESS", startedAt: inDays(-5), mentorKickoffAt: inDays(-4) },
     });
     await deliver(disputeEvent("lost", `pay_${item.id}`));
     expect(
-      (await db.projectInstance.findUniqueOrThrow({ where: { id: instance.id } })).status,
+      (await db.projectRun.findUniqueOrThrow({ where: { id: projectRun.id } })).status,
     ).toBe("REFUNDED");
     expect(
       (await db.mentorAssignment.findUniqueOrThrow({ where: { id: assignment.id } })).unassignedAt,

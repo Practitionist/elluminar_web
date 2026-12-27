@@ -27,28 +27,28 @@ import { FinalizeForm, ReviewForm } from "./review-forms";
 
 export const metadata = { title: "Review project" };
 
-export default async function MentorInstancePage({
+export default async function MentorRunPage({
   params,
 }: {
   params: Promise<{ instanceId: string }>;
 }) {
-  const { instanceId: rawInstanceId } = await params;
-  const instanceId = parseUuidParam(rawInstanceId);
-  const session = await requireUser(`/mentor/instances/${instanceId}`);
+  const { instanceId: rawRunId } = await params;
+  const runId = parseUuidParam(rawRunId);
+  const session = await requireUser(`/mentor/instances/${runId}`);
 
   const assignment = await db.mentorAssignment.findFirst({
     where: {
-      projectInstanceId: instanceId,
+      projectRunId: runId,
       unassignedAt: null,
-      // Same predicate as `requireMentorOfInstance` — a suspended mentor keeps
+      // Same predicate as `requireMentorOfRun` — a suspended mentor keeps
       // the assignment row but must lose the learner's work and email.
       mentorProfile: { userId: session.user.id, status: "ACTIVE" },
     },
   });
   if (!assignment) notFound();
 
-  const instance = await db.projectInstance.findUnique({
-    where: { id: instanceId },
+  const run = await db.projectRun.findUnique({
+    where: { id: runId },
     include: {
       user: { select: { name: true, email: true } },
       mentorAssignments: { select: { role: true, unassignedAt: true } },
@@ -68,34 +68,34 @@ export default async function MentorInstancePage({
       projectReviews: { orderBy: { createdAt: "desc" } },
     },
   });
-  if (!instance) notFound();
+  if (!run) notFound();
 
-  const pendingReviews = instance.projectReviews.filter(
+  const pendingReviews = run.projectReviews.filter(
     (r) => r.status === "PENDING" || r.status === "IN_PROGRESS",
   );
-  const { steps, plan } = await loadRunProgress(db, instance);
+  const { steps, plan } = await loadRunProgress(db, run);
   const milestoneById = new Map(steps.map((m) => [m.id, m]));
-  const submissionById = new Map(instance.milestoneSubmissions.map((s) => [s.id, s]));
-  const finalized = ["PASSED", "FAILED", "REFUNDED", "WITHDRAWN"].includes(instance.status);
+  const submissionById = new Map(run.milestoneSubmissions.map((s) => [s.id, s]));
+  const finalized = ["PASSED", "FAILED", "REFUNDED", "WITHDRAWN"].includes(run.status);
 
   const now = new Date();
-  const notOpen = workNotOpenReason(instance, now);
-  const kickoff = kickoffState(instance, now);
+  const notOpen = workNotOpenReason(run, now);
+  const kickoff = kickoffState(run, now);
   const hasLink = Boolean(assignment.kickoffUrl);
   // The same rules `recordKickoffOutcome` applies.
   const canReport =
     assignment.role === "PRIMARY" &&
-    !instance.kickoffOutcome &&
-    instance.mentorKickoffAt !== null &&
-    instance.mentorKickoffAt <= now &&
-    assignment.assignedAt <= instance.mentorKickoffAt;
-  const criteria = instance.rubric.criteria.map((c) => ({
+    !run.kickoffOutcome &&
+    run.mentorKickoffAt !== null &&
+    run.mentorKickoffAt <= now &&
+    assignment.assignedAt <= run.mentorKickoffAt;
+  const criteria = run.rubric.criteria.map((c) => ({
     id: c.id,
     name: c.name,
     weightBps: c.weightBps,
     levels: c.levels.map((l) => ({ id: l.id, label: l.label, scoreBps: l.scoreBps })),
   }));
-  const appeal = await appealBeingMarked(db, instance.id);
+  const appeal = await appealBeingMarked(db, run.id);
   const stepsLeft = steps.filter((s) => !isStepDone(s)).map((s) => s.title);
 
   const storageReady = isStorageConfigured();
@@ -128,37 +128,37 @@ export default async function MentorInstancePage({
           ← Mentor workspace
         </Link>
         <div className="mt-1 flex flex-wrap items-center gap-2">
-          <h1 className="text-2xl font-semibold tracking-tight">{instance.project.title}</h1>
-          <Badge>{instance.project.tier.toLowerCase()}</Badge>
-          <Badge variant="outline">{instance.status.toLowerCase().replace(/_/g, " ")}</Badge>
+          <h1 className="text-2xl font-semibold tracking-tight">{run.project.title}</h1>
+          <Badge>{run.project.tier.toLowerCase()}</Badge>
+          <Badge variant="outline">{run.status.toLowerCase().replace(/_/g, " ")}</Badge>
         </div>
         <p className="mt-1 text-sm text-muted-foreground">
-          Student: {instance.user.name} · {instance.user.email}
-          {instance.dueAt
-            ? ` · due ${formatIstDate(instance.dueAt)}`
+          Student: {run.user.name} · {run.user.email}
+          {run.dueAt
+            ? ` · due ${formatIstDate(run.dueAt)}`
             : ""}
-          {instance.mentorKickoffAt
-            ? ` · kickoff ${formatIstDateTime(instance.mentorKickoffAt)}`
+          {run.mentorKickoffAt
+            ? ` · kickoff ${formatIstDateTime(run.mentorKickoffAt)}`
             : ""}
         </p>
       </div>
 
-      {isStartedRun(instance.status) ? (
+      {isStartedRun(run.status) ? (
         <Card>
           <CardHeader>
             <CardTitle className="text-base">The kickoff</CardTitle>
           </CardHeader>
           <CardContent className="space-y-4 text-sm">
-            <KickoffCall run={instance} hasLink={hasLink} now={now} viewer="mentor" />
+            <KickoffCall run={run} hasLink={hasLink} now={now} viewer="mentor" />
             <div className="flex flex-wrap gap-2">
               {kickoff !== "over" ? (
-                <KickoffLinkDialog projectInstanceId={instance.id} hasLink={hasLink} />
+                <KickoffLinkDialog projectRunId={run.id} hasLink={hasLink} />
               ) : null}
               {/* The same rule `rescheduleKickoff` applies. */}
-              {kickoffMoveBlocker(instance, { isStaff: false }, now) === null ? (
+              {kickoffMoveBlocker(run, { isStaff: false }, now) === null ? (
                 <KickoffActions
-                  projectInstanceId={instance.id}
-                  scheduled={instance.mentorKickoffAt !== null && instance.mentorKickoffAt > now}
+                  projectRunId={run.id}
+                  scheduled={run.mentorKickoffAt !== null && run.mentorKickoffAt > now}
                 />
               ) : null}
             </div>
@@ -170,11 +170,11 @@ export default async function MentorInstancePage({
                   get one free new call. If you did not come, the project waits, and a student who paid can
                   ask for a full refund, until a new kickoff has been held. No report changes your fees.
                 </p>
-                <KickoffOutcomeButtons projectInstanceId={instance.id} recorded={null} />
+                <KickoffOutcomeButtons projectRunId={run.id} recorded={null} />
               </div>
             ) : null}
-            {instance.kickoffOutcome ? (
-              <p>On record: {KICKOFF_OUTCOMES[instance.kickoffOutcome].toLowerCase()}.</p>
+            {run.kickoffOutcome ? (
+              <p>On record: {KICKOFF_OUTCOMES[run.kickoffOutcome].toLowerCase()}.</p>
             ) : null}
             {kickoff !== "over" ? (
               <div>
@@ -191,7 +191,7 @@ export default async function MentorInstancePage({
                     marking. Agree when each is worth using.
                   </li>
                   <li>
-                    Dates: {instance.dueAt ? `the project is due ${formatIstDate(instance.dueAt)}` : "the due date is not set yet"}.
+                    Dates: {run.dueAt ? `the project is due ${formatIstDate(run.dueAt)}` : "the due date is not set yet"}.
                     Agree when each step is handed in.
                   </li>
                 </ol>
@@ -288,7 +288,7 @@ export default async function MentorInstancePage({
           <CardTitle className="text-base">Marking guide</CardTitle>
         </CardHeader>
         <CardContent>
-          <MarkingGuide criteria={instance.rubric.criteria} />
+          <MarkingGuide criteria={run.rubric.criteria} />
         </CardContent>
       </Card>
 
@@ -297,10 +297,10 @@ export default async function MentorInstancePage({
           <CardTitle className="text-base">Submission history</CardTitle>
         </CardHeader>
         <CardContent className="space-y-2 text-sm">
-          {instance.milestoneSubmissions.length === 0 ? (
+          {run.milestoneSubmissions.length === 0 ? (
             <p className="text-muted-foreground">Nothing submitted yet.</p>
           ) : (
-            instance.milestoneSubmissions.map((s) => (
+            run.milestoneSubmissions.map((s) => (
               <div key={s.id} className="flex items-center justify-between rounded-md border px-3 py-2">
                 <span>
                   {milestoneById.get(s.milestoneId)?.title} · attempt {s.attemptNo}
@@ -318,8 +318,8 @@ export default async function MentorInstancePage({
             <CardTitle className="text-base">Final marking</CardTitle>
           </CardHeader>
           <CardContent className="space-y-3">
-            {instance.finalMarkingDueAt ? (
-              <p className="text-sm">Please give it by {formatIstDate(instance.finalMarkingDueAt)}.</p>
+            {run.finalMarkingDueAt ? (
+              <p className="text-sm">Please give it by {formatIstDate(run.finalMarkingDueAt)}.</p>
             ) : null}
             {appeal ? (
               <p className="text-sm">
@@ -342,7 +342,7 @@ export default async function MentorInstancePage({
             {notOpen ? (
               <p className="text-sm text-muted-foreground">{notOpen}</p>
             ) : (
-              <FinalizeForm projectInstanceId={instance.id} criteria={criteria} />
+              <FinalizeForm projectRunId={run.id} criteria={criteria} />
             )}
           </CardContent>
         </Card>

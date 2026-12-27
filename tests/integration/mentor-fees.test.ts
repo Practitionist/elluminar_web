@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { assignMentorToInstance } from "@/actions/mentor";
-import { finalizeProjectInstance, reviewMilestoneSubmission } from "@/actions/project-work";
+import { assignMentorToRun } from "@/actions/mentor";
+import { finalizeProjectRun, reviewMilestoneSubmission } from "@/actions/project-work";
 import { db } from "@/lib/db";
 
 import {
@@ -26,12 +26,12 @@ async function run(opts: Partial<Parameters<typeof createProjectRun>[0]> = {}) {
   return { tenant, learner, ...ctx };
 }
 
-const decide = async (projectInstanceId: string, decision: "PASS" | "FAIL") =>
-  finalizeProjectInstance({
-    projectInstanceId,
+const decide = async (projectRunId: string, decision: "PASS" | "FAIL") =>
+  finalizeProjectRun({
+    projectRunId,
     decision,
     summary: "Reviewed every milestone against the rubric.",
-    scores: await scoreAll(projectInstanceId, 60),
+    scores: await scoreAll(projectRunId, 60),
   });
 
 const fees = () =>
@@ -46,7 +46,7 @@ describe("the fee of a completed review", () => {
     await handInForFinal(ctx);
     const seller = await createLedgerAccount("EARNINGS_PAYABLE", { organizationId: ctx.tenant.id });
     actAs(ctx.mentor);
-    expect((await decide(ctx.instance.id, decision))?.serverError).toBeUndefined();
+    expect((await decide(ctx.projectRun.id, decision))?.serverError).toBeUndefined();
 
     const [fee, ...rest] = await fees();
     expect(rest).toEqual([]);
@@ -62,13 +62,13 @@ describe("the fee of a completed review", () => {
 
   it("is paid once per checkpoint, also when changes are requested or it is sent twice", async () => {
     const ctx = await run();
-    await db.projectInstance.update({
-      where: { id: ctx.instance.id },
+    await db.projectRun.update({
+      where: { id: ctx.projectRun.id },
       data: { status: "IN_REVIEW" },
     });
     const submission = await db.milestoneSubmission.create({
       data: {
-        projectInstanceId: ctx.instance.id,
+        projectRunId: ctx.projectRun.id,
         projectId: ctx.project.id,
         milestoneId: ctx.milestone.id,
         status: "IN_REVIEW",
@@ -76,7 +76,7 @@ describe("the fee of a completed review", () => {
     });
     const review = await db.projectReview.create({
       data: {
-        projectInstanceId: ctx.instance.id,
+        projectRunId: ctx.projectRun.id,
         milestoneSubmissionId: submission.id,
         kind: "MENTOR_CHECKPOINT",
       },
@@ -105,7 +105,7 @@ describe("the fee of a completed review", () => {
     const ctx = await run();
     await db.mentorFeeRate.updateMany({ data: { amountMinor: 1n } });
     actAs(ctx.mentor);
-    await decide(ctx.instance.id, "FAIL");
+    await decide(ctx.projectRun.id, "FAIL");
     expect((await fees())[0]!.entries[0]!.amountMinor).toBe(TEST_FEES.finalFeeMinor);
   });
 });
@@ -115,13 +115,13 @@ describe("assigning a mentor", () => {
     const ctx = await run({ tier, run: { status: "PENDING_KICKOFF" } });
     await db.mentorAssignment.updateMany({ data: { unassignedAt: new Date() } });
     actAs(await createUser({ role: "admin" }));
-    const result = await assignMentorToInstance({
-      projectInstanceId: ctx.instance.id,
+    const result = await assignMentorToRun({
+      projectRunId: ctx.projectRun.id,
       mentorProfileId: ctx.profile.id,
       kickoffAt: new Date(Date.now() + 86_400_000),
     });
     const assignment = await db.mentorAssignment.findFirst({
-      where: { projectInstanceId: ctx.instance.id, unassignedAt: null },
+      where: { projectRunId: ctx.projectRun.id, unassignedAt: null },
     });
     return { ctx, result, assignment };
   }
@@ -134,7 +134,7 @@ describe("assigning a mentor", () => {
     expect(result?.serverError).toContain("No mentor fee is set for CAPSTONE projects: DEFENSE");
     expect(assignment).toBeNull();
     expect(
-      (await db.projectInstance.findUniqueOrThrow({ where: { id: ctx.instance.id } })).status,
+      (await db.projectRun.findUniqueOrThrow({ where: { id: ctx.projectRun.id } })).status,
     ).toBe("PENDING_KICKOFF");
   });
 
@@ -158,7 +158,7 @@ describe("a required defense", () => {
       data: {
         organizationId: ctx.tenant.id,
         purpose: "DEFENSE",
-        projectInstanceId: ctx.instance.id,
+        projectRunId: ctx.projectRun.id,
         title: "Defense",
         scheduledStartAt: new Date(Date.now() - 7_200_000),
         scheduledEndAt: new Date(Date.now() - 3_600_000),
@@ -169,7 +169,7 @@ describe("a required defense", () => {
     const record = (d: "PASS" | "FAIL", supersedesReviewId?: string) =>
       db.projectReview.create({
         data: {
-          projectInstanceId: ctx.instance.id,
+          projectRunId: ctx.projectRun.id,
           kind: "DEFENSE",
           reviewerId: ctx.mentor.id,
           mentorAssignmentId: ctx.assignment.id,
@@ -187,14 +187,14 @@ describe("a required defense", () => {
 
   it("must currently stand at PASS: a failed one blocks, and a successful appeal unblocks", async () => {
     const { ctx, defense, record } = await withDefense("FAIL");
-    expect((await decide(ctx.instance.id, "PASS"))?.serverError).toContain("live defense");
+    expect((await decide(ctx.projectRun.id, "PASS"))?.serverError).toContain("live defense");
     await record("PASS", defense.id);
-    expect((await decide(ctx.instance.id, "PASS"))?.serverError).toBeUndefined();
+    expect((await decide(ctx.projectRun.id, "PASS"))?.serverError).toBeUndefined();
   });
 
   it("a pass overturned on appeal no longer counts", async () => {
     const { ctx, defense, record } = await withDefense("PASS");
     await record("FAIL", defense.id);
-    expect((await decide(ctx.instance.id, "PASS"))?.serverError).toContain("live defense");
+    expect((await decide(ctx.projectRun.id, "PASS"))?.serverError).toContain("live defense");
   });
 });

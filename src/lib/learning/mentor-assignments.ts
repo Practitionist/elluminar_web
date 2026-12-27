@@ -24,14 +24,14 @@ type Tx = Prisma.TransactionClient;
 /** Assignments that use a mentor's capacity: the ones on runs still in progress. */
 export const ACTIVE_ASSIGNMENT_WHERE = {
   unassignedAt: null,
-  projectInstance: { status: { in: UNFINISHED_RUN_STATUSES } },
+  projectRun: { status: { in: UNFINISHED_RUN_STATUSES } },
 } satisfies Prisma.MentorAssignmentWhereInput;
 
 const LEVEL_RANK: Record<MentorLevel, number> = { ASSOCIATE: 0, SENIOR: 1, PRINCIPAL: 2 };
 
 /** Why this mentor cannot take this run, in words for staff, or null. */
 export function mentorBlocker(input: {
-  mentor: { userId: string; status: MentorStatus; level: MentorLevel; maxActiveInstances: number };
+  mentor: { userId: string; status: MentorStatus; level: MentorLevel; maxActiveRuns: number };
   activeRuns: number;
   run: { userId: string; requestedMentorLevel: MentorLevel | null };
   /** Who gave the final marking under appeal. Someone else has to mark the work again. */
@@ -46,7 +46,7 @@ export function mentorBlocker(input: {
   if (run.requestedMentorLevel && LEVEL_RANK[mentor.level] < LEVEL_RANK[run.requestedMentorLevel]) {
     return `The student paid for a ${run.requestedMentorLevel.toLowerCase()} mentor, and this mentor's level is ${mentor.level.toLowerCase()}.`;
   }
-  if (input.activeRuns >= mentor.maxActiveInstances) return "Mentor is at capacity.";
+  if (input.activeRuns >= mentor.maxActiveRuns) return "Mentor is at capacity.";
   return null;
 }
 
@@ -70,7 +70,7 @@ export async function lockMentor(tx: Tx, mentorProfileId: string) {
 export async function createPrimaryAssignment(
   tx: Tx,
   input: {
-    projectInstanceId: string;
+    projectRunId: string;
     mentorProfileId: string;
     project: { tier: ProjectTier; defenseRequired: boolean };
     assignedById: string;
@@ -85,7 +85,7 @@ export async function createPrimaryAssignment(
   });
   return tx.mentorAssignment.create({
     data: {
-      projectInstanceId: input.projectInstanceId,
+      projectRunId: input.projectRunId,
       mentorProfileId: input.mentorProfileId,
       role: "PRIMARY",
       ...fees,
@@ -148,26 +148,26 @@ export const FEES_STAY = "Your fees for the reviews you completed are not affect
 export async function startVacancy(
   tx: Tx,
   input: {
-    projectInstanceId: string;
+    projectRunId: string;
     mentorProfileId: string;
     reason: MentorChangeReason | "SUSPENDED";
     actorUserId: string;
     now: Date;
   },
 ): Promise<boolean> {
-  const { projectInstanceId, mentorProfileId, now } = input;
+  const { projectRunId, mentorProfileId, now } = input;
   const wasPrimary = await tx.mentorAssignment.count({
-    where: { projectInstanceId, mentorProfileId, role: "PRIMARY", unassignedAt: null },
+    where: { projectRunId, mentorProfileId, role: "PRIMARY", unassignedAt: null },
   });
-  const late = wasPrimary > 0 ? await lateNow(tx, projectInstanceId, now) : [];
+  const late = wasPrimary > 0 ? await lateNow(tx, projectRunId, now) : [];
   const closed = await tx.mentorAssignment.updateMany({
-    where: { projectInstanceId, mentorProfileId, unassignedAt: null },
+    where: { projectRunId, mentorProfileId, unassignedAt: null },
     data: { unassignedAt: now },
   });
   if (closed.count === 0) return false;
   await tx.projectReview.updateMany({
     where: {
-      projectInstanceId,
+      projectRunId,
       status: { in: OPEN_REVIEW_STATUSES },
       mentorAssignment: { mentorProfileId },
     },
@@ -179,8 +179,8 @@ export async function startVacancy(
     },
   });
 
-  const run = await tx.projectInstance.findUniqueOrThrow({
-    where: { id: projectInstanceId },
+  const run = await tx.projectRun.findUniqueOrThrow({
+    where: { id: projectRunId },
     select: {
       ...runStateSelect,
       id: true,
@@ -197,7 +197,7 @@ export async function startVacancy(
   });
   const dueAt = run.dueAt && addDays(run.dueAt, lateDays);
   if (wasPrimary > 0) {
-    await tx.projectInstance.updateMany({
+    await tx.projectRun.updateMany({
       where: { id: run.id, status: run.status },
       data: { dueAt, finalMarkingDueAt: null },
     });
@@ -222,7 +222,7 @@ export async function startVacancy(
               category: "PROJECT" as const,
               title: "Your mentor is no longer available",
               body: `We're finding a new mentor for “${run.project.title}”. ${lateDays > 0 && dueAt ? `Your last review was late, so your project is now due on ${formatIstDate(dueAt)}. ` : ""}Your due date will move by the days you wait. ${options}`,
-              actionUrl: `/learn/projects/${projectInstanceId}`,
+              actionUrl: `/learn/projects/${projectRunId}`,
             },
           ]
         : []),
@@ -240,8 +240,8 @@ export async function startVacancy(
     actorKind: "ADMIN",
     organizationId: run.organizationId,
     action: "project.mentor.unassigned",
-    entityType: "ProjectInstance",
-    entityId: projectInstanceId,
+    entityType: "ProjectRun",
+    entityId: projectRunId,
     changes: [
       { field: "mentorProfileId", before: mentorProfileId, after: null },
       { field: "reason", after: input.reason },

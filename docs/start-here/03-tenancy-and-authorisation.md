@@ -33,7 +33,7 @@ both amended by ADR 0015.
   `src/lib/auth/roles.ts` is the one predicate to use. SUPPORT exists in the enum and grants
   nothing yet. `getSession` gives a staff role only to a session that has passed two-factor
   ([Security](06-security.md), "Two-factor for platform staff").
-- A **mentor** is a user with a `MentorProfile`; access to a project instance comes from a
+- A **mentor** is a user with a `MentorProfile`; access to a project run comes from a
   `MentorAssignment`, not from membership.
 - A **learner** needs no membership. Access to a course is an `Enrollment`, resolved by
   `resolveCourseAccess` in `src/lib/commerce/entitlements.ts`.
@@ -287,13 +287,13 @@ transaction-mode pooler.
 
 Each is held by a case in `tests/integration/state-gaps.test.ts`.
 
-1. `reviewMilestoneSubmission` (`src/actions/project-work.ts`) moved the project instance
-   unconditionally, so a checkpoint completed after the final verdict pulled a PASSED instance
+1. `reviewMilestoneSubmission` (`src/actions/project-work.ts`) moved the project run
+   unconditionally, so a checkpoint completed after the final verdict pulled a PASSED run
    back into progress. The move is now a compare-and-swap from IN_PROGRESS, IN_REVIEW or
    CHANGES_REQUESTED, and the whole review rolls back otherwise. Rubric scores are checked
    against the criterion's weight, which is also stored as the maximum (the caller's value is
    ignored). The mentor check is part of the review lookup, so a review on someone else's
-   instance gets the same message as one that does not exist.
+   run gets the same message as one that does not exist.
 2. Learner actions answered "enrolled?" differently from the pages. One rule now serves both,
    `accessGrantingEnrollmentWhere` in `src/lib/learning/enrollment.ts`: an enrolment with at
    least one live access grant ([ADR 0018](../decisions/0018-access-grants.md)). A finished course
@@ -315,11 +315,11 @@ Each is held by a case in `tests/integration/state-gaps.test.ts`.
 8. `submitCourseForReview` could move a PUBLISHED course back to IN_REVIEW; it is now a
    compare-and-swap from DRAFT or ARCHIVED. `upsertQuiz` and `upsertAssignment` attach
    only to a lesson of the matching type.
-9. `finalizeProjectInstance` read the instance status and then wrote it unconditionally, so two
+9. `finalizeProjectRun` read the run status and then wrote it unconditionally, so two
    final verdicts submitted together both applied. The final-verdict action in
-   `src/actions/project-work.ts` now moves the instance by compare-and-swap, and the partial
+   `src/actions/project-work.ts` now moves the run by compare-and-swap, and the partial
    unique index `project_reviews_one_original_verdict_key` allows one original PASS or FAIL per
-   instance and review kind.
+   run and review kind.
 
 ## Gaps closed on 2026-11-11 (pull request old#93)
 

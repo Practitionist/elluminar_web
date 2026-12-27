@@ -138,7 +138,7 @@ describe("learner actions follow the same enrolment rule as the pages", () => {
 });
 
 describe("milestone reviews", () => {
-  async function reviewSetup(instanceStatus: "IN_REVIEW" | "PASSED") {
+  async function reviewSetup(runStatus: "IN_REVIEW" | "PASSED") {
     const { tenant } = await createTenant();
     const rubric = await db.rubric.create({ data: { name: "Rubric" } });
     const criterion = await db.rubricCriterion.create({
@@ -173,23 +173,23 @@ describe("milestone reviews", () => {
     const profile = await db.mentorProfile.create({
       data: { userId: mentor.id, headline: "Mentor", status: "ACTIVE" },
     });
-    const instance = await db.projectInstance.create({
+    const projectRun = await db.projectRun.create({
       data: {
         organizationId: tenant.id,
         projectId: project.id,
         userId: learner.id,
         source: "ADMIN_GRANT",
-        status: instanceStatus,
+        status: runStatus,
         ...runTerms(project),
         mentorKickoffAt: new Date(Date.now() - 86_400_000),
       },
     });
     await db.mentorAssignment.create({
-      data: { projectInstanceId: instance.id, mentorProfileId: profile.id, ...TEST_FEES },
+      data: { projectRunId: projectRun.id, mentorProfileId: profile.id, ...TEST_FEES },
     });
     const submission = await db.milestoneSubmission.create({
       data: {
-        projectInstanceId: instance.id,
+        projectRunId: projectRun.id,
         projectId: project.id,
         milestoneId: milestone.id,
         status: "IN_REVIEW",
@@ -197,13 +197,13 @@ describe("milestone reviews", () => {
     });
     const review = await db.projectReview.create({
       data: {
-        projectInstanceId: instance.id,
+        projectRunId: projectRun.id,
         milestoneSubmissionId: submission.id,
         kind: "MENTOR_CHECKPOINT",
         status: "PENDING",
       },
     });
-    return { mentor, outsider, criterion, instance, review };
+    return { mentor, outsider, criterion, projectRun, review };
   }
 
   const review = (projectReviewId: string, rubricScores: Array<Record<string, unknown>> = []) =>
@@ -220,7 +220,7 @@ describe("milestone reviews", () => {
     const result = await review(ctx.review.id);
     expect(result?.serverError).toBe("This project is already finalised.");
     expect(
-      (await db.projectInstance.findUniqueOrThrow({ where: { id: ctx.instance.id } })).status,
+      (await db.projectRun.findUniqueOrThrow({ where: { id: ctx.projectRun.id } })).status,
     ).toBe("PASSED");
     // The review itself rolled back with it.
     expect(

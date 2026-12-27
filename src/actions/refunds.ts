@@ -73,7 +73,7 @@ export const requestRefund = authActionClient
       where: { id: parsedInput.orderItemId },
       include: {
         order: true,
-        projectInstances: true,
+        projectRuns: true,
         refunds: true,
       },
     });
@@ -118,7 +118,7 @@ export const requestRefund = authActionClient
         let reason: RefundReason = "WITHIN_WINDOW";
         let note = parsedInput.note;
         let amountMinor = item.totalMinor;
-        const run = item.projectInstances[0];
+        const run = item.projectRuns[0];
         // Under the run's lock, so a mentor assigned, a review given or a kickoff reported at the same
         // moment sees this request or is seen by it.
         if (item.itemType === "PROJECT" && run) await lockRun(tx, run.id);
@@ -129,7 +129,7 @@ export const requestRefund = authActionClient
             throw new ActionError("A refund request is already open for this item.");
           }
           if (!run) throw new ActionError("This project can't be refunded here. Contact support.");
-          const state = await tx.projectInstance.findUniqueOrThrow({
+          const state = await tx.projectRun.findUniqueOrThrow({
             where: { id: run.id },
             select: refundStateSelect,
           });
@@ -183,8 +183,8 @@ export const requestRefund = authActionClient
     });
 
     revalidatePath("/learn/orders");
-    if (item.projectInstances[0]) {
-      revalidatePath(`/learn/projects/${item.projectInstances[0].id}`);
+    if (item.projectRuns[0]) {
+      revalidatePath(`/learn/projects/${item.projectRuns[0].id}`);
     }
     return { ok: true };
   });
@@ -211,10 +211,10 @@ export const decideRefund = adminActionClient
           where: { id: parsedInput.refundId },
           select: {
             createdAt: true,
-            orderItem: { select: { projectInstances: { select: { id: true } } } },
+            orderItem: { select: { projectRuns: { select: { id: true } } } },
           },
         });
-        const run = asked?.orderItem?.projectInstances[0];
+        const run = asked?.orderItem?.projectRuns[0];
         if (run) await lockRun(tx, run.id);
         const { count } = await tx.refund.updateMany({
           // A payment held by fulfilment bought nothing, so rejecting it would keep money for nothing.
@@ -230,7 +230,7 @@ export const decideRefund = adminActionClient
           const actor = { userId: ctx.session.user.id, kind: "ADMIN" as const };
           await resumeAfterRefund(tx, run.id, asked.createdAt, actor, decided.decidedAt);
         }
-        return { projectInstanceId: run?.id };
+        return { projectRunId: run?.id };
       });
       if (!rejected) {
         const held = await db.refund.count({
@@ -244,13 +244,13 @@ export const decideRefund = adminActionClient
       }
       Sentry.logger.info("refund decided", { refundId: parsedInput.refundId, status: "REJECTED" });
       revalidatePath("/admin/refunds");
-      if (rejected.projectInstanceId) revalidatePath(`/learn/projects/${rejected.projectInstanceId}`);
+      if (rejected.projectRunId) revalidatePath(`/learn/projects/${rejected.projectRunId}`);
       return { ok: true, status: "rejected" as const };
     }
 
     // Eligibility is re-checked in the transaction that claims the refund: a
     // project may have been finalised since the learner asked.
-    // The instance row lock orders this against `finalizeProjectInstance`, which
+    // The run row lock orders this against `finalizeProjectRun`, which
     // refuses while a refund is open.
     const claimed = await db.$transaction(async (tx) => {
       const refund = await tx.refund.findFirst({
@@ -274,13 +274,13 @@ export const decideRefund = adminActionClient
       await lockPayment(tx, { id: refund.paymentId });
       if (await refundHold(tx, refund.paymentId)) return "disputed" as const;
       if (refund.orderItem?.itemType === "PROJECT") {
-        const run = await tx.projectInstance.findFirst({
+        const run = await tx.projectRun.findFirst({
           where: { orderItemId: refund.orderItem.id },
           select: { id: true },
         });
         if (!run) return "ineligible" as const;
         await lockRun(tx, run.id);
-        const state = await tx.projectInstance.findUniqueOrThrow({
+        const state = await tx.projectRun.findUniqueOrThrow({
           where: { id: run.id },
           select: refundStateSelect,
         });

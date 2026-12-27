@@ -52,14 +52,14 @@ export async function seedScreenStates(
 
   const handIn = (
     tx: Prisma.TransactionClient,
-    projectInstanceId: string,
+    projectRunId: string,
     milestoneId: string,
     status: "SUBMITTED" | "IN_REVIEW",
     submittedAt: Date,
   ) =>
     tx.milestoneSubmission.create({
       data: {
-        projectInstanceId,
+        projectRunId,
         projectId: project.id,
         milestoneId,
         status,
@@ -74,7 +74,7 @@ export async function seedScreenStates(
     local: string,
     name: string,
     data: Pick<
-      Prisma.ProjectInstanceUncheckedCreateInput,
+      Prisma.ProjectRunUncheckedCreateInput,
       | "status"
       | "mentorKickoffAt"
       | "kickoffOutcome"
@@ -90,11 +90,11 @@ export async function seedScreenStates(
   ) => {
     const student = await ensureUser(db, `${local}@${SEED_EMAIL_DOMAIN}`, `${name} (demo learner)`);
     if (
-      await db.projectInstance.findFirst({ where: { userId: student.id, projectId: project.id } })
+      await db.projectRun.findFirst({ where: { userId: student.id, projectId: project.id } })
     )
       return;
     await db.$transaction(async (tx) => {
-      const run = await tx.projectInstance.create({
+      const run = await tx.projectRun.create({
         data: {
           ...runTermsOf(project),
           ...data,
@@ -106,7 +106,7 @@ export async function seedScreenStates(
       });
       const assignment = await tx.mentorAssignment.create({
         data: {
-          projectInstanceId: run.id,
+          projectRunId: run.id,
           mentorProfileId: input.mentorProfileId,
           assignedById: input.adminId,
           assignedAt: data.startedAt ?? new Date(),
@@ -144,7 +144,7 @@ export async function seedScreenStates(
       const submission = await handIn(tx, run.id, firstStep.id, "IN_REVIEW", submittedAt);
       await tx.projectReview.create({
         data: {
-          projectInstanceId: run.id,
+          projectRunId: run.id,
           milestoneSubmissionId: submission.id,
           mentorAssignmentId: run.assignmentId,
           reviewerId: input.mentorUserId,
@@ -182,7 +182,7 @@ export async function seedScreenStates(
       // The scores go in before the review completes: a completed review is final.
       const review = await tx.projectReview.create({
         data: {
-          projectInstanceId: run.id,
+          projectRunId: run.id,
           mentorAssignmentId: run.assignmentId,
           kind: "MENTOR_FINAL",
           reviewerId: input.mentorUserId,
@@ -220,7 +220,7 @@ export async function seedScreenStates(
         {
           kind: "MENTOR_FEE",
           idempotencyKey: `mentor-fee:${review.id}`,
-          projectInstanceId: run.id,
+          projectRunId: run.id,
           projectReviewId: review.id,
         },
         [
@@ -232,21 +232,21 @@ export async function seedScreenStates(
   );
 
   // ── The passed project: its hand-ins and its certificate ────────────
-  const passed = await db.projectInstance.findFirstOrThrow({
+  const passed = await db.projectRun.findFirstOrThrow({
     where: { userId: input.passedUserId, projectId: project.id, status: "PASSED" },
     include: { user: { select: { name: true } } },
   });
-  if (!(await db.milestoneSubmission.findFirst({ where: { projectInstanceId: passed.id } }))) {
+  if (!(await db.milestoneSubmission.findFirst({ where: { projectRunId: passed.id } }))) {
     await db.$transaction(async (tx) => {
       for (const step of steps) await handIn(tx, passed.id, step.id, "SUBMITTED", daysAgo(2));
     });
   }
-  if (!(await db.credential.findFirst({ where: { projectInstanceId: passed.id } }))) {
+  if (!(await db.credential.findFirst({ where: { projectRunId: passed.id } }))) {
     await db.credential.create({
       data: {
         userId: passed.userId,
         kind: "PROJECT",
-        projectInstanceId: passed.id,
+        projectRunId: passed.id,
         holderName: passed.user.name,
         title: project.title,
         issuerName: project.organization.displayName,

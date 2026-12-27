@@ -269,17 +269,17 @@ async function mentoredRunAvailable(
            count(i."id")::int AS "used",
            (count(i."id") FILTER (WHERE i."user_id" = ${userId}::uuid))::int AS "usedByLearner"
     FROM "org_licenses" l
-    LEFT JOIN "project_instances" i
+    LEFT JOIN "project_runs" i
       ON i."org_license_id" = l."id" AND i."project_id" = ${projectId}::uuid
      AND (i."status" <> 'WITHDRAWN' OR EXISTS (
            SELECT 1 FROM "mentor_assignments" a
-            WHERE a."project_instance_id" = i."id"
+            WHERE a."project_run_id" = i."id"
               AND coalesce(i."student_missed_kickoff_at", i."mentor_kickoff_at") IS NOT NULL
               AND (a."unassigned_at" IS NULL OR
                    a."unassigned_at" >= coalesce(i."student_missed_kickoff_at", i."mentor_kickoff_at")))
           OR EXISTS (
            SELECT 1 FROM "project_reviews" r
-            WHERE r."project_instance_id" = i."id"
+            WHERE r."project_run_id" = i."id"
               AND r."kind" <> 'AI_FIRST_PASS' AND r."status" = 'COMPLETED'))
     WHERE l."id" = ${orgLicenseId}::uuid
     GROUP BY l."id"`;
@@ -389,7 +389,7 @@ async function syncInTx(
     if (item.itemType === "PROJECT" && item.projectId && item.project) {
       // A personal purchase of the same project stays separate — program capstones are reviewed
       // within the program. A withdrawn run is not picked up again: a new one starts.
-      const existing = await tx.projectInstance.findFirst({
+      const existing = await tx.projectRun.findFirst({
         where: {
           programEnrollmentId: pe.id,
           projectId: item.projectId,
@@ -405,7 +405,7 @@ async function syncInTx(
           isUnfinishedRun(existing.status) &&
           (await runAvailable(item.projectId))
         ) {
-          await tx.projectInstance.updateMany({
+          await tx.projectRun.updateMany({
             where: { id: existing.id, status: { in: UNFINISHED_RUN_STATUSES } },
             data: { orgLicenseId },
           });
@@ -416,7 +416,7 @@ async function syncInTx(
       } else if (!(await runAvailable(item.projectId))) {
         runsUsedUp.push({ id: item.projectId, title: item.project.title });
       } else {
-        await tx.projectInstance.create({
+        await tx.projectRun.create({
           data: {
             organizationId: item.project.organizationId,
             projectId: item.projectId,

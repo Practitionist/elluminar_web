@@ -4,14 +4,14 @@ import type { Prisma } from "@/generated/prisma/client";
 import type {
   KickoffOutcome,
   MentorAssignmentRole,
-  ProjectInstanceStatus,
+  ProjectRunStatus,
   ProjectReviewStatus,
   RefundStatus,
 } from "@/generated/prisma/enums";
 import { formatIstDate, formatIstDateTime, istDay } from "@/lib/ist";
 
 /**
- * The rules of a project run (`ProjectInstance`) that several writers share: which states are live,
+ * The rules of a project run (`ProjectRun`) that several writers share: which states are live,
  * since when a run has had no mentor, whether it has started, and what ends with it. What its price can be
  * refunded for is `src/lib/commerce/project-refund.ts`.
  */
@@ -20,19 +20,22 @@ type Tx = Prisma.TransactionClient;
 
 export const DAY_MS = 86_400_000;
 
+/** What an audit row about a run says in `entityType`. Rows are never changed, so those written before the rename keep the old name. */
+export const RUN_ENTITY_TYPES = ["ProjectRun", "ProjectInstance"];
+
 /** A mentor has been assigned, so the run needs one until its verdict. */
 export const STARTED_RUN_STATUSES = [
   "IN_PROGRESS",
   "IN_REVIEW",
   "CHANGES_REQUESTED",
   "DEFENSE_PENDING",
-] satisfies ProjectInstanceStatus[];
+] satisfies ProjectRunStatus[];
 
 /** Runs that can still change. PASSED, FAILED, WITHDRAWN and REFUNDED are final. */
 export const UNFINISHED_RUN_STATUSES = [
   "PENDING_KICKOFF",
   ...STARTED_RUN_STATUSES,
-] satisfies ProjectInstanceStatus[];
+] satisfies ProjectRunStatus[];
 
 export const OPEN_REVIEW_STATUSES = ["PENDING", "IN_PROGRESS"] satisfies ProjectReviewStatus[];
 
@@ -61,13 +64,13 @@ export function dueDateAfterReopening(
   );
 }
 
-const includesStatus = (list: readonly ProjectInstanceStatus[], status: ProjectInstanceStatus) =>
+const includesStatus = (list: readonly ProjectRunStatus[], status: ProjectRunStatus) =>
   list.includes(status);
 
-export const isStartedRun = (status: ProjectInstanceStatus) =>
+export const isStartedRun = (status: ProjectRunStatus) =>
   includesStatus(STARTED_RUN_STATUSES, status);
 
-export const isUnfinishedRun = (status: ProjectInstanceStatus) =>
+export const isUnfinishedRun = (status: ProjectRunStatus) =>
   includesStatus(UNFINISHED_RUN_STATUSES, status);
 
 /** The columns the rules below read. Select `mentorAssignments` unfiltered. */
@@ -79,7 +82,7 @@ export const runStateSelect = {
   studentMissedKickoffAt: true,
   startedAt: true,
   mentorAssignments: { select: { role: true, unassignedAt: true } },
-} satisfies Prisma.ProjectInstanceSelect;
+} satisfies Prisma.ProjectRunSelect;
 
 /** What says when a run started, and whether its mentor still owes the student a kickoff. */
 export type KickoffFacts = {
@@ -90,7 +93,7 @@ export type KickoffFacts = {
 };
 
 export type RunState = KickoffFacts & {
-  status: ProjectInstanceStatus;
+  status: ProjectRunStatus;
   startedAt: Date | null;
   mentorAssignments: Array<{ role: MentorAssignmentRole; unassignedAt: Date | null }>;
 };
@@ -99,7 +102,7 @@ export type RunState = KickoffFacts & {
 export const VACANT_RUN_WHERE = {
   status: { in: STARTED_RUN_STATUSES },
   mentorAssignments: { none: { role: "PRIMARY", unassignedAt: null } },
-} satisfies Prisma.ProjectInstanceWhereInput;
+} satisfies Prisma.ProjectRunWhereInput;
 
 /**
  * Since when a started run has had no primary mentor, or null while it has one. A mentor who leaves
@@ -183,8 +186,8 @@ export function failNotAllowedReason(
  * Takes the run's row lock. Every change of a run's status, mentor or reviews takes it first (after
  * the mentor's lock, when both are needed), so what is read afterwards stays true until the commit.
  */
-export async function lockRun(tx: Tx, projectInstanceId: string) {
-  await tx.$queryRaw`SELECT "id" FROM "project_instances" WHERE "id" = ${projectInstanceId}::uuid FOR UPDATE`;
+export async function lockRun(tx: Tx, projectRunId: string) {
+  await tx.$queryRaw`SELECT "id" FROM "project_runs" WHERE "id" = ${projectRunId}::uuid FOR UPDATE`;
 }
 
 /** Failed, and neither tried again nor closed by staff: the money is still owed. */
@@ -211,9 +214,9 @@ export async function hasOpenRefund(tx: Tx, orderItemId: string | null): Promise
 }
 
 /** Ends the work on runs that were withdrawn or refunded: the mentor's slot, open reviews, booked calls. */
-export async function endRunWork(tx: Tx, projectInstanceIds: string[], now = new Date()) {
-  if (projectInstanceIds.length === 0) return;
-  const run = { projectInstanceId: { in: projectInstanceIds } };
+export async function endRunWork(tx: Tx, projectRunIds: string[], now = new Date()) {
+  if (projectRunIds.length === 0) return;
+  const run = { projectRunId: { in: projectRunIds } };
   await tx.mentorAssignment.updateMany({
     where: { ...run, unassignedAt: null },
     data: { unassignedAt: now },
@@ -222,8 +225,8 @@ export async function endRunWork(tx: Tx, projectInstanceIds: string[], now = new
     where: { ...run, status: { in: OPEN_REVIEW_STATUSES } },
     data: { status: "CANCELLED" },
   });
-  await tx.projectInstance.updateMany({
-    where: { id: { in: projectInstanceIds }, finalMarkingDueAt: { not: null } },
+  await tx.projectRun.updateMany({
+    where: { id: { in: projectRunIds }, finalMarkingDueAt: { not: null } },
     data: { finalMarkingDueAt: null },
   });
   await tx.liveSession.updateMany({

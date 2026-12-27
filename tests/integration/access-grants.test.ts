@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { decideRefund, requestRefund } from "@/actions/refunds";
-import { finalizeProjectInstance } from "@/actions/project-work";
+import { finalizeProjectRun } from "@/actions/project-work";
 import { resolveCourseAccess } from "@/lib/commerce/entitlements";
 import { finalizeRefund } from "@/lib/commerce/refunds";
 import { handleRazorpaySubscriptionEvent } from "@/lib/commerce/subscriptions";
@@ -389,12 +389,12 @@ describe("seats, membership and credit pools", () => {
   });
 });
 
-const pass = async (projectInstanceId: string) =>
-  finalizeProjectInstance({
-    projectInstanceId,
+const pass = async (projectRunId: string) =>
+  finalizeProjectRun({
+    projectRunId,
     decision: "PASS",
     summary: "Solid work across every milestone, well defended.",
-    scores: await scoreAll(projectInstanceId, 90),
+    scores: await scoreAll(projectRunId, 90),
   });
 
 describe("project refunds and final verdicts", () => {
@@ -404,13 +404,13 @@ describe("project refunds and final verdicts", () => {
     expect((await requestRefund({ orderItemId: ctx.item.id }))?.serverError).toBeUndefined();
 
     actAs(ctx.mentor);
-    const result = await pass(ctx.instance.id);
+    const result = await pass(ctx.projectRun.id);
     expect(result?.serverError).toContain("refund open");
     expect(
-      (await db.projectInstance.findUniqueOrThrow({ where: { id: ctx.instance.id } })).status,
+      (await db.projectRun.findUniqueOrThrow({ where: { id: ctx.projectRun.id } })).status,
     ).toBe("PENDING_KICKOFF");
     expect(await db.ledgerTransaction.count({ where: { kind: "MENTOR_FEE" } })).toBe(0);
-    expect(await db.projectReview.count({ where: { projectInstanceId: ctx.instance.id } })).toBe(0);
+    expect(await db.projectReview.count({ where: { projectRunId: ctx.projectRun.id } })).toBe(0);
   });
 
   it("approval re-checks eligibility: a project passed after the request is not refunded", async () => {
@@ -418,7 +418,7 @@ describe("project refunds and final verdicts", () => {
     actAs(ctx.learner);
     expect((await requestRefund({ orderItemId: ctx.item.id }))?.serverError).toBeUndefined();
     // The verdict raced the request (it read no refund yet).
-    await db.projectInstance.update({ where: { id: ctx.instance.id }, data: { status: "PASSED" } });
+    await db.projectRun.update({ where: { id: ctx.projectRun.id }, data: { status: "PASSED" } });
     const refund = await db.refund.findFirstOrThrow({ where: { orderItemId: ctx.item.id } });
 
     actAs(ctx.admin);
@@ -430,9 +430,9 @@ describe("project refunds and final verdicts", () => {
     expect(fakeProvider.refundCalls).toBe(0);
   });
 
-  it("finalising a refund never overwrites a passed instance", async () => {
+  it("finalising a refund never overwrites a passed projectRun", async () => {
     const ctx = await boughtProject();
-    await db.projectInstance.update({ where: { id: ctx.instance.id }, data: { status: "PASSED" } });
+    await db.projectRun.update({ where: { id: ctx.projectRun.id }, data: { status: "PASSED" } });
     const payment = await db.payment.findFirstOrThrow({ where: { orderId: ctx.item.orderId } });
     const refund = await db.refund.create({
       data: {
@@ -448,7 +448,7 @@ describe("project refunds and final verdicts", () => {
     });
     expect(await finalizeRefund(refund.id, { providerRefundRef: "rfnd_x" })).toBe(true);
     expect(
-      (await db.projectInstance.findUniqueOrThrow({ where: { id: ctx.instance.id } })).status,
+      (await db.projectRun.findUniqueOrThrow({ where: { id: ctx.projectRun.id } })).status,
     ).toBe("PASSED");
   });
 

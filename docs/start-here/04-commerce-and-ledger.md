@@ -20,7 +20,7 @@ Every number in the worked example below is invented for illustration.
 | Cart and pricing (tax inside the price, coupons, what may be sold) | `src/actions/cart.ts`, `src/lib/commerce/cart.ts`, `src/lib/commerce/pricing.ts`, `src/lib/commerce/totals.ts` |
 | Checkout, free enrolment and browser confirmation | `src/actions/checkout.ts` |
 | Why a coupon does not apply; the totals the cart shows | `src/lib/commerce/coupon-problem.ts`, `src/lib/commerce/cart-summary.ts` |
-| Fulfilment (enrolments, project instances, ledger, invoice) | `src/lib/commerce/fulfillment.ts` |
+| Fulfilment (enrolments, project runs, ledger, invoice) | `src/lib/commerce/fulfillment.ts` |
 | The ledger: posting, accounts, balances, invoice numbers | `src/lib/commerce/ledger.ts` |
 | The chart of accounts, posting recipes and idempotency keys | `src/lib/commerce/ledger-recipes.ts` |
 | Invoices and credit notes; their numbers; who may read them | `src/lib/commerce/invoices.ts`, `src/lib/commerce/gst.ts`, `src/lib/commerce/invoice-number.ts`, `src/lib/commerce/invoice-access.ts` |
@@ -482,7 +482,7 @@ one is always the final marking; the others are for the steps a mentor reviews, 
 first (`reviewPlan`). Work handed in after that waits for the final marking. Steps that the student checks
 alone open no review and earn no fee. A FAIL needs every step done, or a due date that passed, and no review waiting. Staff can
 allow one more review on the admin projects page (`grantReviewRound`): for a step, or after a FAIL, which
-opens the run again. `ProjectInstance.extraReviews` counts them and the audit log keeps who and when. Why:
+opens the run again. `ProjectRun.extraReviews` counts them and the audit log keeps who and when. Why:
 [ADR 0021](../decisions/0021-project-reviews-and-frozen-runs.md).
 
 **When a project can be refunded.** `projectRefund` (`src/lib/commerce/project-refund.ts`) decides, for the
@@ -663,7 +663,7 @@ runs, under the mentor's row lock, so two assignments cannot both take the last 
 copies today's rates to a new assignment and leaves the old one, its completed reviews and its fees
 alone.
 
-**Final marking.** `finalizeProjectInstance` locks the run first. A PASS needs the latest hand-in of every
+**Final marking.** `finalizeProjectRun` locks the run first. A PASS needs the latest hand-in of every
 step a mentor reviews to be approved, or handed in for the final marking, and no review waiting; a FAIL
 cancels the reviews still waiting. A verdict that staff allowed after a FAIL supersedes it. Every criterion
 needs a score, and the server computes the overall result. A
@@ -672,7 +672,7 @@ or waits for the lock and is refused.
 
 **Appeal of a FAIL.** A student can ask once, within 14 days (`appealBlocker`). Staff decide on the admin
 projects page (`decideAppeal`). Accepting is the same grant as `grantReviewRound`, one more in
-`ProjectInstance.extraReviews`, so it adds no price, refund or fee rule: the platform pays the new mentor the
+`ProjectRun.extraReviews`, so it adds no price, refund or fee rule: the platform pays the new mentor the
 usual fee of a final marking and the first one keeps theirs. Staff choose the new mentor in the same step,
 and the mentor who gave the FAIL is refused. A member of staff who gave it can accept its appeal, but not
 decline it. Work with a reviewed step never handed in cannot be appealed: staff can allow another review

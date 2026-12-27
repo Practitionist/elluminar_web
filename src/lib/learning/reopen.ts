@@ -15,23 +15,23 @@ export const paymentSelect = {
   orderItem: { select: { fulfillmentStatus: true } },
   orgLicense: { select: { status: true, endsAt: true } },
   programEnrollment: { select: { status: true, licenseSeat: { select: { status: true } } } },
-} satisfies Prisma.ProjectInstanceSelect;
+} satisfies Prisma.ProjectRunSelect;
 
 const include = {
   project: { select: { title: true, tier: true, defenseRequired: true } },
   ...paymentSelect,
-} satisfies Prisma.ProjectInstanceInclude;
+} satisfies Prisma.ProjectRunInclude;
 
-type ReopenableRun = Prisma.ProjectInstanceGetPayload<{ include: typeof include }>;
+type ReopenableRun = Prisma.ProjectRunGetPayload<{ include: typeof include }>;
 
 /** Locks and reads the run. The mentor locked is the one given, or else its current primary one. */
 export async function lockRunForExtraReview(
   tx: Prisma.TransactionClient,
-  projectInstanceId: string,
+  projectRunId: string,
   newMentorProfileId?: string,
 ) {
-  const paidBy = await tx.projectInstance.findUnique({
-    where: { id: projectInstanceId },
+  const paidBy = await tx.projectRun.findUnique({
+    where: { id: projectRunId },
     select: {
       orgLicenseId: true,
       orderItemId: true,
@@ -48,8 +48,8 @@ export async function lockRunForExtraReview(
   }
   const mentorProfileId = newMentorProfileId ?? paidBy?.mentorAssignments[0]?.mentorProfileId;
   const mentor = mentorProfileId ? await lockMentor(tx, mentorProfileId) : null;
-  await lockRun(tx, projectInstanceId);
-  const run = await tx.projectInstance.findUnique({ where: { id: projectInstanceId }, include });
+  await lockRun(tx, projectRunId);
+  const run = await tx.projectRun.findUnique({ where: { id: projectRunId }, include });
   return { run, mentor };
 }
 

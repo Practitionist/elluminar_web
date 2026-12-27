@@ -275,12 +275,12 @@ async function handleRefundEvent(
     // A run that never had a mentor waits for one again. A started one comes back without a mentor,
     // because the refund ended the assignment, so staff see it as a vacancy.
     const refundedRun = { orderItemId: item.id, status: "REFUNDED" as const };
-    const waiting = await tx.projectInstance.updateMany({
+    const waiting = await tx.projectRun.updateMany({
       where: { ...refundedRun, startedAt: null },
       data: { status: "PENDING_KICKOFF" },
     });
     if (waiting.count === 0) {
-      await tx.projectInstance.updateMany({
+      await tx.projectRun.updateMany({
         where: { ...refundedRun, startedAt: { not: null } },
         data: { status: "IN_PROGRESS" },
       });

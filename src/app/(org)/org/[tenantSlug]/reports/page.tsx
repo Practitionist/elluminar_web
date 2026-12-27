@@ -60,12 +60,12 @@ type Run = Parameters<typeof projectResult>[0] & { projectId: string };
 
 function itemState(
   item: Item,
-  learner: { enrollmentGrants: Array<{ enrollment: Course }>; projectInstances: Run[] },
+  learner: { enrollmentGrants: Array<{ enrollment: Course }>; projectRuns: Run[] },
   organizationId: string,
 ): ProjectResult | "done" {
   if (item.itemType !== "COURSE") {
     // Newest first: an earlier run of the same project was stopped.
-    const run = learner.projectInstances.find((x) => x.projectId === item.projectId);
+    const run = learner.projectRuns.find((x) => x.projectId === item.projectId);
     return run ? projectResult(run) : "not started";
   }
   const course = learner.enrollmentGrants.find((g) => g.enrollment.courseId === item.courseId);
@@ -134,7 +134,7 @@ export default async function OrgReportsPage({
                 },
               },
             },
-            projectInstances: { orderBy: { createdAt: "desc" }, select: projectResultSelect },
+            projectRuns: { orderBy: { createdAt: "desc" }, select: projectResultSelect },
           },
         },
       },

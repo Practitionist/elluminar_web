@@ -19,7 +19,7 @@ export default async function LearnDashboardPage() {
 
   const [
     enrollments,
-    projectInstances,
+    projectRuns,
     classes,
     credentials,
   ] = await Promise.all([
@@ -32,7 +32,7 @@ export default async function LearnDashboardPage() {
         cohort: true,
       },
     }),
-    db.projectInstance.findMany({
+    db.projectRun.findMany({
       where: { userId, status: { notIn: ["REFUNDED", "WITHDRAWN"] } },
       orderBy: { updatedAt: "desc" },
       take: 4,
@@ -124,11 +124,11 @@ export default async function LearnDashboardPage() {
             )}
           </section>
 
-          {projectInstances.length > 0 ? (
+          {projectRuns.length > 0 ? (
             <section>
               <SectionRow title="Your projects" href="/learn/projects" />
               <div className="grid gap-4 sm:grid-cols-2">
-                {projectInstances.map((pi) => (
+                {projectRuns.map((pi) => (
                   <Link
                     key={pi.id}
                     href={`/learn/projects/${pi.id}`}

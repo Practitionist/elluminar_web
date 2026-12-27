@@ -178,13 +178,13 @@ describe("a kickoff reminder", () => {
 
   it("goes to the learner and the mentor, each with their own page, a day before", async () => {
     await run(25 * HOUR);
-    const { learner, mentor, instance } = await run(23 * HOUR);
+    const { learner, mentor, projectRun } = await run(23 * HOUR);
     await sweepReminders();
     await sweepReminders();
     expect(recipients()).toEqual([learner.email, mentor.email].sort());
     const textFor = (email: string) => mail.mock.calls.find(([m]) => m.to === email)![0].text;
-    expect(textFor(learner.email)).toContain(`/learn/projects/${instance.id}`);
-    expect(textFor(mentor.email)).toContain(`/mentor/instances/${instance.id}`);
+    expect(textFor(learner.email)).toContain(`/learn/projects/${projectRun.id}`);
+    expect(textFor(mentor.email)).toContain(`/mentor/instances/${projectRun.id}`);
     // Only the mentor is asked for the missing link.
     expect(textFor(mentor.email)).toContain("no meeting link yet");
     expect(textFor(learner.email)).not.toContain("no meeting link yet");
@@ -208,8 +208,8 @@ describe("a kickoff reminder", () => {
       data: { unassignedAt: new Date() },
     });
     const withdrawn = await run(23 * HOUR);
-    await db.projectInstance.update({
-      where: { id: withdrawn.instance.id },
+    await db.projectRun.update({
+      where: { id: withdrawn.projectRun.id },
       data: { status: "WITHDRAWN" },
     });
     await sweepReminders();

@@ -38,15 +38,15 @@ const ALREADY_DECIDED = "This appeal was already decided. Reload the page.";
 /** A student asks for a FAIL to be marked again by a different mentor, once, within the time allowed. */
 export const requestAppeal = ownerActionClient
   .inputSchema(
-    z.object({ projectInstanceId: z.uuid(), reason: z.string().trim().min(20).max(3000) }),
+    z.object({ projectRunId: z.uuid(), reason: z.string().trim().min(20).max(3000) }),
   )
   .action(async ({ parsedInput, ctx }) => {
-    const { projectInstanceId, reason } = parsedInput;
+    const { projectRunId, reason } = parsedInput;
     const userId = ctx.session.user.id;
     await db.$transaction(async (tx) => {
-      await lockRun(tx, projectInstanceId);
-      const run = await tx.projectInstance.findFirst({
-        where: { id: projectInstanceId, userId },
+      await lockRun(tx, projectRunId);
+      const run = await tx.projectRun.findFirst({
+        where: { id: projectRunId, userId },
         select: {
           id: true,
           status: true,
@@ -93,7 +93,7 @@ export const requestAppeal = ownerActionClient
         entityId: appeal.id,
       });
     }, APPEAL_TX_OPTIONS);
-    revalidatePath(`/learn/projects/${projectInstanceId}`);
+    revalidatePath(`/learn/projects/${projectRunId}`);
     revalidatePath("/admin/projects");
     return { ok: true };
   });
@@ -125,16 +125,16 @@ export const decideAppeal = adminActionClient
     const now = new Date();
     const appealed = await db.verdictAppeal.findUnique({
       where: { id: appealId },
-      select: { projectReview: { select: { projectInstanceId: true } } },
+      select: { projectReview: { select: { projectRunId: true } } },
     });
     if (!appealed) throw new ActionError("Appeal not found.");
-    const { projectInstanceId } = appealed.projectReview;
+    const { projectRunId } = appealed.projectReview;
 
     await db.$transaction(async (tx) => {
       const accepted = parsedInput.decision === "ACCEPTED" ? parsedInput : null;
       const { run, mentor } = await lockRunForExtraReview(
         tx,
-        projectInstanceId,
+        projectRunId,
         accepted?.mentorProfileId,
       );
       if (!run) throw new ActionError("Appeal not found.");
@@ -198,7 +198,7 @@ export const decideAppeal = adminActionClient
         throw new ActionError("The student has a refund open for this project. Decide it first.");
       }
       const reviewed = (await loadRunSteps(tx, run)).filter((s) => s.isReviewCheckpoint);
-      const reopened = await tx.projectInstance.updateMany({
+      const reopened = await tx.projectRun.updateMany({
         where: { id: run.id, status: "FAILED", extraReviews: run.extraReviews },
         data: {
           status: "IN_PROGRESS",
@@ -221,15 +221,15 @@ export const decideAppeal = adminActionClient
         data: { status: "SUBMITTED" },
       });
       const former = await tx.mentorAssignment.findMany({
-        where: { projectInstanceId: run.id, unassignedAt: null },
+        where: { projectRunId: run.id, unassignedAt: null },
         select: { mentorProfileId: true, mentorProfile: { select: { userId: true } } },
       });
       await tx.mentorAssignment.updateMany({
-        where: { projectInstanceId: run.id, unassignedAt: null },
+        where: { projectRunId: run.id, unassignedAt: null },
         data: { unassignedAt: now },
       });
       await createPrimaryAssignment(tx, {
-        projectInstanceId: run.id,
+        projectRunId: run.id,
         mentorProfileId: mentor.profile.id,
         project: run.project,
         assignedById: actorUserId,
@@ -275,6 +275,6 @@ export const decideAppeal = adminActionClient
       });
     }, APPEAL_TX_OPTIONS);
     revalidatePath("/admin/projects");
-    revalidatePath(`/learn/projects/${projectInstanceId}`);
+    revalidatePath(`/learn/projects/${projectRunId}`);
     return { ok: true };
   });

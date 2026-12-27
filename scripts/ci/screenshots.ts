@@ -177,7 +177,7 @@ async function buildTargets() {
       "public project",
       `select o.slug as tenant, p.slug from projects p join organizations o on o.id = p.organization_id
        where p.status = 'PUBLISHED'
-       order by (select count(*) from project_instances i where i.project_id = p.id) desc limit 1`,
+       order by (select count(*) from project_runs i where i.project_id = p.id) desc limit 1`,
     ),
     { area: "marketing", name: "project-detail", route: "/projects/[tenantSlug]/[projectSlug]" },
     (r) => `/projects/${r.tenant}/${r.slug}`,
@@ -307,8 +307,8 @@ async function buildTargets() {
   addDynamic(
     await one(
       "project instance",
-      `select u.email, i.id from project_instances i join users u on u.id = i.user_id
-       order by (select count(*) from milestone_submissions m where m.project_instance_id = i.id) desc,
+      `select u.email, i.id from project_runs i join users u on u.id = i.user_id
+       order by (select count(*) from milestone_submissions m where m.project_run_id = i.id) desc,
          ${prefer} limit 1`,
     ),
     { area: "learner", name: "project-detail", route: "/learn/projects/[instanceId]" },
@@ -317,7 +317,7 @@ async function buildTargets() {
   addDynamic(
     await one(
       "kickoff",
-      `select u.email, i.id from project_instances i join users u on u.id = i.user_id
+      `select u.email, i.id from project_runs i join users u on u.id = i.user_id
        -- One that can be joined now would send the browser on to the meeting.
        order by (i.mentor_kickoff_at > now() + interval '1 day') desc nulls last, ${prefer} limit 1`,
     ),
@@ -329,7 +329,7 @@ async function buildTargets() {
   const runOf = (email: string) =>
     one(
       `project of ${email}`,
-      `select u.email, i.id from project_instances i join users u on u.id = i.user_id where u.email = $1`,
+      `select u.email, i.id from project_runs i join users u on u.id = i.user_id where u.email = $1`,
       [email],
     );
   for (const [name, local, mobile] of [
@@ -458,12 +458,12 @@ async function buildTargets() {
   // ── Mentor ─────────────────────────────────────────────────────────
   const mentor = await one(
     "mentor instance",
-    `select u.email, a.project_instance_id as id from mentor_assignments a
+    `select u.email, a.project_run_id as id from mentor_assignments a
      join mentor_profiles m on m.id = a.mentor_profile_id and m.status = 'ACTIVE'
      join users u on u.id = m.user_id
      where a.unassigned_at is null
      order by (select count(*) from mentor_assignments x where x.mentor_profile_id = m.id) desc,
-       (select count(*) from milestone_submissions s where s.project_instance_id = a.project_instance_id) desc
+       (select count(*) from milestone_submissions s where s.project_run_id = a.project_run_id) desc
      limit 1`,
   );
   addDynamic(mentor, { area: "mentor", name: "queue", route: "/mentor", mobile: true }, () => "/mentor");

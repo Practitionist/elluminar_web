@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
 /** Days for a student who has used their own extension, or needs more. */
-export function AddTimeForm({ projectInstanceId, dueAt }: { projectInstanceId: string; dueAt: Date }) {
+export function AddTimeForm({ projectRunId, dueAt }: { projectRunId: string; dueAt: Date }) {
   const { execute, isPending } = useAction(addProjectTime, {
     onSuccess: () => toast.success("Time added. The student has been told."),
     onError: ({ error }) =>
@@ -20,7 +20,7 @@ export function AddTimeForm({ projectInstanceId, dueAt }: { projectInstanceId: s
       onSubmit={(e) => {
         e.preventDefault();
         const days = Number(new FormData(e.currentTarget).get("days"));
-        execute({ projectInstanceId, dueAt, days });
+        execute({ projectRunId, dueAt, days });
       }}
     >
       <Input

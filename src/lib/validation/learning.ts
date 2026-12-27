@@ -41,7 +41,7 @@ export const finalizeUploadSchema = z.object({
 });
 
 export const requestMilestoneUploadSchema = z.object({
-  projectInstanceId: z.uuid(),
+  projectRunId: z.uuid(),
   filename: z.string().min(1).max(255),
   mime: z
     .string()

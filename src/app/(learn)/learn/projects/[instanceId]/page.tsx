@@ -104,12 +104,12 @@ export default async function ProjectWorkspacePage({
 }: {
   params: Promise<{ instanceId: string }>;
 }) {
-  const { instanceId: rawInstanceId } = await params;
-  const instanceId = parseUuidParam(rawInstanceId);
-  const session = await requireUser(`/learn/projects/${instanceId}`);
+  const { instanceId: rawRunId } = await params;
+  const runId = parseUuidParam(rawRunId);
+  const session = await requireUser(`/learn/projects/${runId}`);
 
-  const instance = await db.projectInstance.findUnique({
-    where: { id: instanceId },
+  const run = await db.projectRun.findUnique({
+    where: { id: runId },
     include: {
       project: {
         include: {
@@ -155,81 +155,81 @@ export default async function ProjectWorkspacePage({
       credentials: { orderBy: { issuedAt: "desc" } },
     },
   });
-  if (!instance || instance.userId !== session.user.id) notFound();
+  if (!run || run.userId !== session.user.id) notFound();
 
-  const assignment = instance.mentorAssignments.find((a) => a.unassignedAt === null);
+  const assignment = run.mentorAssignments.find((a) => a.unassignedAt === null);
   const mentor = assignment?.mentorProfile;
   const now = new Date();
-  const since = vacantSince(instance);
+  const since = vacantSince(run);
   // Only something that was paid for can be refunded.
   const paidItem =
-    instance.orderItem && instance.orderItem.totalMinor > 0n ? instance.orderItem : null;
-  const refund = paidItem ? projectRefund(instance, now) : null;
-  const refundTerms = paidItem && refund ? refundInWords(refund, instance, paidItem, now) : null;
+    run.orderItem && run.orderItem.totalMinor > 0n ? run.orderItem : null;
+  const refund = paidItem ? projectRefund(run, now) : null;
+  const refundTerms = paidItem && refund ? refundInWords(refund, run, paidItem, now) : null;
   // The same rule `submitMilestone` applies.
-  const notOpen = isStartedRun(instance.status) ? workNotOpenReason(instance, now) : null;
-  const { steps, plan } = await loadRunProgress(db, instance);
-  const verdict = await loadVerdict(db, instance.id);
+  const notOpen = isStartedRun(run.status) ? workNotOpenReason(run, now) : null;
+  const { steps, plan } = await loadRunProgress(db, run);
+  const verdict = await loadVerdict(db, run.id);
   const appeal = verdict?.appeal ?? null;
   // The same rule `submitMilestone` applies: the work stays as it was while it is marked again.
-  const markedAgain = appeal?.status === "ACCEPTED" && isStartedRun(instance.status);
+  const markedAgain = appeal?.status === "ACCEPTED" && isStartedRun(run.status);
   const appealUntil =
     verdict?.completedAt &&
-    appealBlocker(instance, verdict, now) === null &&
-    !paymentEnded(instance, now)
+    appealBlocker(run, verdict, now) === null &&
+    !paymentEnded(run, now)
       ? appealDeadline(verdict.completedAt)
       : null;
   const missingSteps = neverHandedIn(steps);
-  const credential = instance.credentials.find((c) => !c.revokedAt) ?? instance.credentials[0];
+  const credential = run.credentials.find((c) => !c.revokedAt) ?? run.credentials[0];
   const allDone = steps.length > 0 && steps.every(isStepDone);
   const statusHint =
-    since && instance.status === "IN_REVIEW"
+    since && run.status === "IN_REVIEW"
       ? "Your latest submission is waiting for a new mentor."
       : (notOpen ??
         (markedAgain
           ? "Your appeal was accepted. A different mentor is marking your work once more, so you can't change it now."
-          : instance.status === "PASSED" && !credential
+          : run.status === "PASSED" && !credential
             ? "You passed. Your credential is being prepared and will appear here within a day."
-            : allDone && instance.status === "IN_PROGRESS"
+            : allDone && run.status === "IN_PROGRESS"
               ? "Every step is done. Your mentor gives the final marking next."
-              : STATUS_HINT[instance.status]));
+              : STATUS_HINT[run.status]));
   const refundOpen = paidItem ? await hasOpenRefund(db, paidItem.id) : false;
-  const daysBack = countDays(await daysGivenBack(db, instance.id));
+  const daysBack = countDays(await daysGivenBack(db, run.id));
   const openReview = await db.projectReview.findFirst({
-    where: { projectInstanceId: instance.id, status: { in: OPEN_REVIEW_STATUSES } },
+    where: { projectRunId: run.id, status: { in: OPEN_REVIEW_STATUSES } },
     select: { turnaroundTargetAt: true },
   });
-  const reviewDue = openReview ? openReview.turnaroundTargetAt : instance.finalMarkingDueAt;
+  const reviewDue = openReview ? openReview.turnaroundTargetAt : run.finalMarkingDueAt;
   // The same rules `extendDueDate` applies.
-  const extended = instance.dueAt
-    ? capToFunding(instance, instance.dueAt, addDays(instance.dueAt, EXTENSION_DAYS), now)
+  const extended = run.dueAt
+    ? capToFunding(run, run.dueAt, addDays(run.dueAt, EXTENSION_DAYS), now)
     : null;
   const noExtension =
     extensionBlocker(
-      { ...instance, notOpen, vacant: since !== null, refundOpen, markedAgain, allDone },
+      { ...run, notOpen, vacant: since !== null, refundOpen, markedAgain, allDone },
       now,
     ) ?? extended?.blocked ?? null;
-  const licenceEnds = fundingLicense(instance)?.endsAt;
+  const licenceEnds = fundingLicense(run)?.endsAt;
   const owedRefund = refundOpen
     ? await db.refund.findFirst({ where: { orderItemId: paidItem!.id, ...OWED_REFUND_WHERE } })
     : null;
-  const submissionsByMilestone = new Map<string, typeof instance.milestoneSubmissions>();
-  for (const s of instance.milestoneSubmissions) {
+  const submissionsByMilestone = new Map<string, typeof run.milestoneSubmissions>();
+  for (const s of run.milestoneSubmissions) {
     const list = submissionsByMilestone.get(s.milestoneId) ?? [];
     list.push(s);
     submissionsByMilestone.set(s.milestoneId, list);
   }
   // The same rules `submitMilestone` applies. A step the student checks alone never waits for a review.
   const open = !refundOpen && !notOpen && !markedAgain;
-  const canSubmit = open && ["IN_PROGRESS", "CHANGES_REQUESTED"].includes(instance.status);
-  const canSelfCheck = open && (canSubmit || instance.status === "IN_REVIEW");
+  const canSubmit = open && ["IN_PROGRESS", "CHANGES_REQUESTED"].includes(run.status);
+  const canSelfCheck = open && (canSubmit || run.status === "IN_REVIEW");
 
   // Until the call is over, and after it only when it was missed. An open refund stops the call too.
-  const missed = instance.kickoffOutcome !== null && instance.kickoffOutcome !== "HELD";
+  const missed = run.kickoffOutcome !== null && run.kickoffOutcome !== "HELD";
   const showKickoff =
-    isStartedRun(instance.status) &&
+    isStartedRun(run.status) &&
     !refundOpen &&
-    (missed || (assignment !== undefined && kickoffState(instance, now) !== "over"));
+    (missed || (assignment !== undefined && kickoffState(run, now) !== "over"));
 
   const storageReady = isStorageConfigured();
 
@@ -246,18 +246,18 @@ export default async function ProjectWorkspacePage({
           </Link>
           <div className="mt-2 flex flex-wrap items-center gap-2">
             <h1 className="font-display text-2xl font-medium tracking-tight sm:text-3xl">
-              {instance.project.title}
+              {run.project.title}
             </h1>
-            <Pill tone="distinction">{instance.project.tier.toLowerCase()}</Pill>
-            <Pill tone={PROJECT_STATUS_TONE[instance.status] ?? "neutral"}>
-              {instance.status.toLowerCase().replace(/_/g, " ")}
+            <Pill tone="distinction">{run.project.tier.toLowerCase()}</Pill>
+            <Pill tone={PROJECT_STATUS_TONE[run.status] ?? "neutral"}>
+              {run.status.toLowerCase().replace(/_/g, " ")}
             </Pill>
           </div>
           <p className="text-muted-foreground mt-1 text-sm">
-            {instance.project.organization.displayName}
+            {run.project.organization.displayName}
             {mentor ? ` · mentor: ${mentor.user.name} (${mentor.level.toLowerCase()})` : ""}
-            {instance.mentorKickoffAt
-              ? ` · kickoff ${formatIstDateTime(instance.mentorKickoffAt)}`
+            {run.mentorKickoffAt
+              ? ` · kickoff ${formatIstDateTime(run.mentorKickoffAt)}`
               : ""}
           </p>
           {statusHint ? <p className="mt-3 text-sm font-semibold">{statusHint}</p> : null}
@@ -271,7 +271,7 @@ export default async function ProjectWorkspacePage({
                   : "You can keep handing in work, and your due date will move by the days you wait."}{" "}
                 {vacancyOptionText({
                   paid: paidItem !== null,
-                  beforeKickoff: isBeforeKickoff(instance, now),
+                  beforeKickoff: isBeforeKickoff(run, now),
                   since,
                   now,
                 })}
@@ -320,7 +320,7 @@ export default async function ProjectWorkspacePage({
               marking until {formatIstDate(appealUntil)}.
             </p>
           ) : appealUntil ? (
-            <AppealForm projectInstanceId={instance.id} until={formatIstDate(appealUntil)} />
+            <AppealForm projectRunId={run.id} until={formatIstDate(appealUntil)} />
           ) : null}
           {appeal?.status === "OPEN" ? (
             <p className="mt-3 text-sm">
@@ -342,7 +342,7 @@ export default async function ProjectWorkspacePage({
           <div className="border-border bg-card space-y-3 rounded-2xl border p-5 text-sm">
             <p className="font-extrabold">Your kickoff</p>
             <KickoffCall
-              run={instance}
+              run={run}
               hasLink={Boolean(assignment?.kickoffUrl)}
               now={now}
               viewer="student"
@@ -350,13 +350,13 @@ export default async function ProjectWorkspacePage({
           </div>
         ) : null}
 
-        {instance.dueAt && isStartedRun(instance.status) && !markedAgain ? (
+        {run.dueAt && isStartedRun(run.status) && !markedAgain ? (
           <div className="border-border bg-card space-y-2 rounded-2xl border p-5 text-sm">
             <p className="font-extrabold">
-              {isPastDue(instance.dueAt, now) && !allDone ? "Past its due date: " : "Due on "}
-              {formatIstDate(instance.dueAt)}
+              {isPastDue(run.dueAt, now) && !allDone ? "Past its due date: " : "Due on "}
+              {formatIstDate(run.dueAt)}
             </p>
-            {isPastDue(instance.dueAt, now) && !allDone && !reviewDue && !refundOpen && !notOpen ? (
+            {isPastDue(run.dueAt, now) && !allDone && !reviewDue && !refundOpen && !notOpen ? (
               <p>You can still hand in work, but your mentor may now mark the project as it is.</p>
             ) : null}
             {reviewDue && !refundOpen && !notOpen ? (
@@ -370,7 +370,7 @@ export default async function ProjectWorkspacePage({
                 Days added to your due date so far because your project had to wait: {daysBack}.
               </p>
             ) : null}
-            {licenceEnds && istDay(licenceEnds) < istDay(instance.dueAt) ? (
+            {licenceEnds && istDay(licenceEnds) < istDay(run.dueAt) ? (
               <p>
                 The licence that pays for this project ends on {formatIstDate(licenceEnds)}. Unless it is
                 renewed, the project ends on that day.
@@ -379,8 +379,8 @@ export default async function ProjectWorkspacePage({
             {noExtension === null && extended?.dueAt ? (
               <div className="flex flex-wrap items-center gap-3">
                 <ExtendButton
-                  projectInstanceId={instance.id}
-                  days={istDay(extended.dueAt) - istDay(instance.dueAt)}
+                  projectRunId={run.id}
+                  days={istDay(extended.dueAt) - istDay(run.dueAt)}
                 />
                 <span className="text-muted-foreground">
                   You can do this once. Your new due date would be{" "}
@@ -399,7 +399,7 @@ export default async function ProjectWorkspacePage({
             Mentor reviews used: {plan.used} of {plan.allowed}
           </p>
           <p className="text-muted-foreground mt-1">
-            {!isUnfinishedRun(instance.status)
+            {!isUnfinishedRun(run.status)
               ? ""
               : plan.leftForSteps > 0
                 ? `Left: ${plan.leftForSteps} for the steps your mentor reviews, and 1 for the final marking. `
@@ -410,12 +410,12 @@ export default async function ProjectWorkspacePage({
           </p>
           <details className="mt-3">
             <summary className="cursor-pointer font-semibold">The brief</summary>
-            <p className="mt-2 whitespace-pre-line">{instance.brief}</p>
+            <p className="mt-2 whitespace-pre-line">{run.brief}</p>
           </details>
           <details className="mt-2">
             <summary className="cursor-pointer font-semibold">How your work is marked</summary>
             <div className="mt-2">
-              <MarkingGuide criteria={instance.rubric.criteria} />
+              <MarkingGuide criteria={run.rubric.criteria} />
             </div>
           </details>
         </div>
@@ -434,7 +434,7 @@ export default async function ProjectWorkspacePage({
             const reviewNext = plan.canReview(m.id);
             const canHandIn =
               (selfCheck ? canSelfCheck : canSubmit) && latest?.status !== "APPROVED";
-            const outOfAttempts = (latest?.attemptNo ?? 0) >= attemptsAllowed(instance);
+            const outOfAttempts = (latest?.attemptNo ?? 0) >= attemptsAllowed(run);
             return (
               <div key={m.id} className="border-border bg-card rounded-2xl border p-5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -494,7 +494,7 @@ export default async function ProjectWorkspacePage({
                           : `This step has no review of its own left. Hand in your ${latest ? "fixed " : ""}work here, and your mentor judges it in the final marking.`}
                     </p>
                     <MilestoneSubmitForm
-                      projectInstanceId={instance.id}
+                      projectRunId={run.id}
                       milestoneId={m.id}
                       storageReady={storageReady}
                       mode={selfCheck ? "self-check" : reviewNext ? "review" : "final"}
@@ -507,10 +507,10 @@ export default async function ProjectWorkspacePage({
           })}
         </div>
 
-        {instance.projectReviews.length > 0 && (
+        {run.projectReviews.length > 0 && (
           <div className="space-y-3">
             <h2 className="text-base font-extrabold">Mentor feedback</h2>
-            {instance.projectReviews.map((r) => (
+            {run.projectReviews.map((r) => (
               <div key={r.id} className="border-border bg-card rounded-2xl border p-5">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-sm font-bold">

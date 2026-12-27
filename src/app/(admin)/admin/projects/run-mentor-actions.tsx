@@ -8,7 +8,7 @@ import {
   grantReviewRound,
   markMentorUnavailable,
   replaceMentor,
-  withdrawInstance,
+  withdrawRun,
 } from "@/actions/mentor";
 import { Button } from "@/components/ui/button";
 import {
@@ -62,12 +62,12 @@ function ReasonSelect({
 }
 
 export function ReplaceMentorDialog({
-  projectInstanceId,
+  projectRunId,
   mentors,
   vacant,
   kickoff,
 }: {
-  projectInstanceId: string;
+  projectRunId: string;
   mentors: MentorOption[];
   vacant: boolean;
   /** Whether a new kickoff time can be given: not once it was held, needed once it was missed. */
@@ -106,7 +106,7 @@ export function ReplaceMentorDialog({
             }
             const kickoffAt = String(new FormData(e.currentTarget).get("kickoffAt") ?? "");
             execute({
-              projectInstanceId,
+              projectRunId,
               mentorProfileId: mentorId,
               reason: vacant ? undefined : reason,
               kickoffAt: kickoffAt ? parseIstDateTime(kickoffAt) : undefined,
@@ -118,13 +118,13 @@ export function ReplaceMentorDialog({
           {vacant ? null : <ReasonSelect value={reason} onChange={setReason} />}
           {kickoff === "held" ? null : (
             <div className="space-y-2">
-              <Label htmlFor={`kickoff-${projectInstanceId}`}>
+              <Label htmlFor={`kickoff-${projectRunId}`}>
                 {kickoff === "missed"
                   ? "New kickoff, Indian time (the old one was missed)"
                   : "New kickoff, Indian time (leave empty to keep it as it is)"}
               </Label>
               <Input
-                id={`kickoff-${projectInstanceId}`}
+                id={`kickoff-${projectRunId}`}
                 name="kickoffAt"
                 type="datetime-local"
                 required={kickoff === "missed"}
@@ -144,7 +144,7 @@ export function ReplaceMentorDialog({
   );
 }
 
-export function MarkUnavailableDialog({ projectInstanceId }: { projectInstanceId: string }) {
+export function MarkUnavailableDialog({ projectRunId }: { projectRunId: string }) {
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState<MentorChangeReason>("UNAVAILABLE");
   const { execute, isPending } = useAction(markMentorUnavailable, {
@@ -179,7 +179,7 @@ export function MarkUnavailableDialog({ projectInstanceId }: { projectInstanceId
             variant="destructive"
             disabled={isPending}
             className="w-full"
-            onClick={() => execute({ projectInstanceId, reason })}
+            onClick={() => execute({ projectRunId, reason })}
           >
             {isPending ? "Saving…" : "Take off"}
           </Button>
@@ -189,8 +189,8 @@ export function MarkUnavailableDialog({ projectInstanceId }: { projectInstanceId
   );
 }
 
-export function WithdrawButton({ projectInstanceId }: { projectInstanceId: string }) {
-  const { execute, isPending } = useAction(withdrawInstance, {
+export function WithdrawButton({ projectRunId }: { projectRunId: string }) {
+  const { execute, isPending } = useAction(withdrawRun, {
     onSuccess: () => toast.success("Project withdrawn"),
     onError: ({ error }) => toast.error(error.serverError ?? "Failed"),
   });
@@ -201,7 +201,7 @@ export function WithdrawButton({ projectInstanceId }: { projectInstanceId: strin
       disabled={isPending}
       onClick={() => {
         if (window.confirm("Withdraw this student from the project? This can't be undone.")) {
-          execute({ projectInstanceId });
+          execute({ projectRunId });
         }
       }}
     >
@@ -211,11 +211,11 @@ export function WithdrawButton({ projectInstanceId }: { projectInstanceId: strin
 }
 
 export function GrantReviewRoundButton({
-  projectInstanceId,
+  projectRunId,
   extraReviews,
   failed = false,
 }: {
-  projectInstanceId: string;
+  projectRunId: string;
   /** Allowed so far, so a click on an old page does not allow a second one. */
   extraReviews: number;
   /** The run ended with a FAIL: it can also be opened for another mentor. */
@@ -227,7 +227,7 @@ export function GrantReviewRoundButton({
   });
   const allow = (question: string, findNewMentor: boolean) => {
     if (window.confirm(`${question} The mentor earns another review fee for it.`)) {
-      execute({ projectInstanceId, extraReviews, findNewMentor });
+      execute({ projectRunId, extraReviews, findNewMentor });
     }
   };
   return (

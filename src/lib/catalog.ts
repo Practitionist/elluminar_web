@@ -178,7 +178,7 @@ async function fetchProjectEntries(
 ): Promise<CatalogProjectEntry[]> {
   const rows = await db.project.findMany({
     where,
-    orderBy: [{ instances: { _count: "desc" } }, { publishedAt: "desc" }],
+    orderBy: [{ runs: { _count: "desc" } }, { publishedAt: "desc" }],
     take: 48,
     include: {
       organization: { select: { slug: true, displayName: true } },

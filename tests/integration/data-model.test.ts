@@ -72,7 +72,7 @@ describe("review verdicts", () => {
     const verdict = (decision: "PASS" | "FAIL" | "APPROVED", extra: Record<string, unknown> = {}) =>
       db.projectReview.create({
         data: {
-          projectInstanceId: ctx.instance.id,
+          projectRunId: ctx.projectRun.id,
           kind: "MENTOR_FINAL",
           reviewerId: ctx.mentor.id,
           mentorAssignmentId: ctx.assignment.id,
@@ -86,7 +86,7 @@ describe("review verdicts", () => {
   }
 
   it("match their kind and status", async () => {
-    const { instance, verdict } = await run();
+    const { projectRun, verdict } = await run();
     await expect(verdict("APPROVED")).rejects.toThrow(/decision_matches_kind_and_status/);
     await expect(verdict("PASS", { mentorAssignmentId: null })).rejects.toThrow(
       /completed_by_a_mentor/,
@@ -94,7 +94,7 @@ describe("review verdicts", () => {
     await expect(verdict("PASS", { kind: "DEFENSE" })).rejects.toThrow(/defense_has_session/);
     await expect(
       db.projectReview.create({
-        data: { projectInstanceId: instance.id, kind: "MENTOR_FINAL", decision: "PASS" },
+        data: { projectRunId: projectRun.id, kind: "MENTOR_FINAL", decision: "PASS" },
       }),
     ).rejects.toThrow(/decision_matches_kind_and_status/);
   });
@@ -157,7 +157,7 @@ describe("rows that must belong together", () => {
     await expect(
       db.milestoneSubmission.create({
         data: {
-          projectInstanceId: run.instance.id,
+          projectRunId: run.projectRun.id,
           projectId: run.project.id,
           milestoneId: elsewhere.milestone.id,
         },
@@ -353,7 +353,7 @@ describe("consent", () => {
   it("to a recording is given per person and per session, to a recording notice", async () => {
     const { tenant } = await createTenant();
     const learner = await createUser();
-    const { instance, mentor } = await createProjectRun({
+    const { projectRun, mentor } = await createProjectRun({
       organizationId: tenant.id,
       learnerId: learner.id,
     });
@@ -361,7 +361,7 @@ describe("consent", () => {
       data: {
         organizationId: tenant.id,
         purpose: "MENTOR_CHECKPOINT",
-        projectInstanceId: instance.id,
+        projectRunId: projectRun.id,
         title: "Call",
         scheduledStartAt: new Date(),
         scheduledEndAt: new Date(Date.now() + 3_600_000),

@@ -96,7 +96,7 @@ export async function generateReport(reportExportId: string) {
               },
             },
           },
-          projectInstances: {
+          projectRuns: {
             // The newest run of each project: an earlier one was stopped.
             orderBy: { createdAt: "desc" },
             distinct: ["projectId"],
@@ -120,7 +120,7 @@ export async function generateReport(reportExportId: string) {
                 ? [`${e.course.title}: ${view.completed ? "completed" : `${view.percent}%`}`]
                 : [];
             }),
-            ...pe.projectInstances.map((i) => `${i.project.title}: ${projectResult(i)}`),
+            ...pe.projectRuns.map((i) => `${i.project.title}: ${projectResult(i)}`),
           ].join(" | "),
         ]),
       );

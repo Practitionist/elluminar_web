@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { recordKickoffOutcome, setKickoffLink } from "@/actions/kickoff";
 import {
-  assignMentorToInstance,
+  assignMentorToRun,
   cancelKickoff,
   replaceMentor,
   rescheduleKickoff,
@@ -39,7 +39,7 @@ async function kickoff(startsIn: number, link: string | null = LINK) {
     where: { id: ctx.assignment.id },
     data: { assignedAt: fromNow(-3 * DAY), kickoffUrl: link },
   });
-  return { ...ctx, id: ctx.instance.id };
+  return { ...ctx, id: ctx.projectRun.id };
 }
 
 async function otherMentor() {
@@ -66,10 +66,10 @@ const askForRefund = async (ctx: Awaited<ReturnType<typeof kickoff>>) => {
 };
 
 const linkOf = async (id: string) =>
-  (await db.mentorAssignment.findFirst({ where: { projectInstanceId: id, unassignedAt: null } }))
+  (await db.mentorAssignment.findFirst({ where: { projectRunId: id, unassignedAt: null } }))
     ?.kickoffUrl;
 const outcomeOf = async (id: string) =>
-  (await db.projectInstance.findUniqueOrThrow({ where: { id } })).kickoffOutcome;
+  (await db.projectRun.findUniqueOrThrow({ where: { id } })).kickoffOutcome;
 
 describe("joining a kickoff", () => {
   it("sends the student and the mentor to the meeting, from before the start to an hour after", async () => {
@@ -107,7 +107,7 @@ describe("joining a kickoff", () => {
     await askForRefund(ctx);
     expect(await resolveKickoffJoin(ctx.id, ctx.learner.id)).toMatchObject({ kind: "on-hold" });
     expect(await resolveKickoffJoin(ctx.id, ctx.mentor.id)).toMatchObject({ kind: "on-hold" });
-    await db.projectInstance.update({ where: { id: ctx.id }, data: { status: "REFUNDED" } });
+    await db.projectRun.update({ where: { id: ctx.id }, data: { status: "REFUNDED" } });
     expect(await resolveKickoffJoin(ctx.id, ctx.learner.id)).toMatchObject({ kind: "closed" });
   });
 
@@ -134,7 +134,7 @@ describe("joining a kickoff", () => {
 describe("arranging a kickoff", () => {
   it("lets the assigned mentor add and change the link, and tells the student about a change", async () => {
     const ctx = await kickoff(DAY, null);
-    const save = (joinUrl: string) => setKickoffLink({ projectInstanceId: ctx.id, joinUrl });
+    const save = (joinUrl: string) => setKickoffLink({ projectRunId: ctx.id, joinUrl });
     actAs(ctx.mentor);
     expect((await save("https://evil.example.test/meet"))?.validationErrors).toBeDefined();
     expect((await save(LINK))?.serverError).toBeUndefined();
@@ -153,26 +153,26 @@ describe("arranging a kickoff", () => {
 
   it("refuses the student, a stranger and another mentor", async () => {
     const ctx = await kickoff(DAY);
-    const projectInstanceId = ctx.id;
+    const projectRunId = ctx.id;
     for (const person of [ctx.learner, await createUser(), await otherMentor()]) {
       actAs(person);
-      const link = await setKickoffLink({ projectInstanceId, joinUrl: OTHER_LINK });
+      const link = await setKickoffLink({ projectRunId, joinUrl: OTHER_LINK });
       expect(link?.serverError).toContain("no project in progress");
-      const time = await rescheduleKickoff({ projectInstanceId, kickoffAt: fromNow(2 * DAY) });
+      const time = await rescheduleKickoff({ projectRunId, kickoffAt: fromNow(2 * DAY) });
       expect(time?.serverError).toContain("Only a project in progress");
-      const report = await recordKickoffOutcome({ projectInstanceId, outcome: "HELD" });
+      const report = await recordKickoffOutcome({ projectRunId, outcome: "HELD" });
       expect(report?.serverError).toContain("no project in progress");
     }
     actAs(ctx.mentor);
-    expect((await cancelKickoff({ projectInstanceId }))?.serverError).toContain("Admin access");
+    expect((await cancelKickoff({ projectRunId }))?.serverError).toContain("Admin access");
     expect(await linkOf(ctx.id)).toBe(LINK);
   });
 
   it("lets the mentor move it by the rules staff have, keeping the link", async () => {
     const ctx = await kickoff(3 * DAY);
-    const projectInstanceId = ctx.id;
+    const projectRunId = ctx.id;
     const move = (days: number) =>
-      rescheduleKickoff({ projectInstanceId, kickoffAt: fromNow(days * DAY) });
+      rescheduleKickoff({ projectRunId, kickoffAt: fromNow(days * DAY) });
     actAs(ctx.mentor);
     expect((await move(2))?.serverError).toContain("only move later");
     expect((await move(400))?.serverError).toContain("next 30 days");
@@ -194,9 +194,9 @@ describe("arranging a kickoff", () => {
   it("closes a cancelled kickoff until it has a new time", async () => {
     const ctx = await kickoff(10);
     actAs(ctx.admin);
-    expect((await cancelKickoff({ projectInstanceId: ctx.id }))?.serverError).toBeUndefined();
+    expect((await cancelKickoff({ projectRunId: ctx.id }))?.serverError).toBeUndefined();
     expect(await resolveKickoffJoin(ctx.id, ctx.learner.id)).toMatchObject({ kind: "unscheduled" });
-    const report = await recordKickoffOutcome({ projectInstanceId: ctx.id, outcome: "HELD" });
+    const report = await recordKickoffOutcome({ projectRunId: ctx.id, outcome: "HELD" });
     expect(report?.serverError).toContain("time has come");
   });
 
@@ -205,7 +205,7 @@ describe("arranging a kickoff", () => {
     const next = await otherMentor();
     actAs(ctx.admin);
     const replaced = await replaceMentor({
-      projectInstanceId: ctx.id,
+      projectRunId: ctx.id,
       mentorProfileId: next.profileId,
       reason: "UNAVAILABLE",
     });
@@ -213,10 +213,10 @@ describe("arranging a kickoff", () => {
     expect(await resolveKickoffJoin(ctx.id, ctx.mentor.id)).toEqual({ kind: "not-found" });
     expect(await resolveKickoffJoin(ctx.id, ctx.learner.id)).toMatchObject({ kind: "no-link" });
     actAs(ctx.mentor);
-    const old = await setKickoffLink({ projectInstanceId: ctx.id, joinUrl: LINK });
+    const old = await setKickoffLink({ projectRunId: ctx.id, joinUrl: LINK });
     expect(old?.serverError).toContain("no project in progress");
     actAs(next);
-    await setKickoffLink({ projectInstanceId: ctx.id, joinUrl: OTHER_LINK });
+    await setKickoffLink({ projectRunId: ctx.id, joinUrl: OTHER_LINK });
     expect(await resolveKickoffJoin(ctx.id, ctx.learner.id)).toEqual({ kind: "go", url: OTHER_LINK });
   });
 
@@ -227,14 +227,14 @@ describe("arranging a kickoff", () => {
       data: { unassignedAt: new Date() },
     });
     actAs(ctx.admin);
-    const assigned = await assignMentorToInstance({
-      projectInstanceId: ctx.instance.id,
+    const assigned = await assignMentorToRun({
+      projectRunId: ctx.projectRun.id,
       mentorProfileId: ctx.profile.id,
       kickoffAt: fromNow(DAY),
       joinUrl: LINK,
     });
     expect(assigned?.serverError).toBeUndefined();
-    expect(await linkOf(ctx.instance.id)).toBe(LINK);
+    expect(await linkOf(ctx.projectRun.id)).toBe(LINK);
   });
 
   it("reminds staff once a day of near kickoffs without a link", async () => {
@@ -251,10 +251,10 @@ describe("arranging a kickoff", () => {
 describe("reporting on a kickoff", () => {
   it("is done once by the mentor, corrected by staff, and pays no fee; only the mentor's absence reopens the refund", async () => {
     const ctx = await kickoff(-20);
-    const projectInstanceId = ctx.id;
+    const projectRunId = ctx.id;
     const refundShare = async () =>
       projectRefund(
-        await db.projectInstance.findUniqueOrThrow({
+        await db.projectRun.findUniqueOrThrow({
           where: { id: ctx.id },
           select: refundStateSelect,
         }),
@@ -262,16 +262,16 @@ describe("reporting on a kickoff", () => {
       ).share;
     expect(await refundShare()).toBe("HALF");
     actAs(ctx.mentor);
-    const absent = await recordKickoffOutcome({ projectInstanceId, outcome: "STUDENT_ABSENT" });
+    const absent = await recordKickoffOutcome({ projectRunId, outcome: "STUDENT_ABSENT" });
     expect(absent?.serverError).toBeUndefined();
     expect(await refundShare()).toBe("HALF");
-    const again = await recordKickoffOutcome({ projectInstanceId, outcome: "HELD" });
+    const again = await recordKickoffOutcome({ projectRunId, outcome: "HELD" });
     expect(again?.serverError).toContain("already reported");
     expect(await db.notification.count({ where: { userId: ctx.learner.id } })).toBe(1);
     expect(await db.notification.count({ where: { userId: ctx.admin.id } })).toBe(1);
 
     actAs(ctx.admin);
-    const fixed = await recordKickoffOutcome({ projectInstanceId, outcome: "MENTOR_ABSENT" });
+    const fixed = await recordKickoffOutcome({ projectRunId, outcome: "MENTOR_ABSENT" });
     expect(fixed?.serverError).toBeUndefined();
     expect(await outcomeOf(ctx.id)).toBe("MENTOR_ABSENT");
     expect(await refundShare()).toBe("FULL");
@@ -281,12 +281,12 @@ describe("reporting on a kickoff", () => {
   it("waits for the time, and 15 minutes more for an absent student", async () => {
     const early = await kickoff(5);
     actAs(early.mentor);
-    const tooSoon = await recordKickoffOutcome({ projectInstanceId: early.id, outcome: "HELD" });
+    const tooSoon = await recordKickoffOutcome({ projectRunId: early.id, outcome: "HELD" });
     expect(tooSoon?.serverError).toContain("time has come");
     const started = await kickoff(-5);
     actAs(started.mentor);
     const impatient = await recordKickoffOutcome({
-      projectInstanceId: started.id,
+      projectRunId: started.id,
       outcome: "STUDENT_ABSENT",
     });
     expect(impatient?.serverError).toContain("Wait 15 minutes");
@@ -300,7 +300,7 @@ describe("reporting on a kickoff", () => {
       data: { assignedAt: new Date() },
     });
     actAs(ctx.mentor);
-    const report = await recordKickoffOutcome({ projectInstanceId: ctx.id, outcome: "HELD" });
+    const report = await recordKickoffOutcome({ projectRunId: ctx.id, outcome: "HELD" });
     expect(report?.serverError).toContain("after the kickoff");
   });
 
@@ -310,9 +310,9 @@ describe("reporting on a kickoff", () => {
       .update({ where: { id: ctx.assignment.id }, data: { kickoffUrl: "http://meet.google.com/a" } })
       .catch((err: unknown) => err);
     expect(databaseMessage(link)).toContain("mentor_assignments_kickoff_link");
-    const outcome = await db.projectInstance
+    const outcome = await db.projectRun
       .update({ where: { id: ctx.id }, data: { mentorKickoffAt: null, kickoffOutcome: "HELD" } })
       .catch((err: unknown) => err);
-    expect(databaseMessage(outcome)).toContain("project_instances_kickoff_outcome_has_time");
+    expect(databaseMessage(outcome)).toContain("project_runs_kickoff_outcome_has_time");
   });
 });

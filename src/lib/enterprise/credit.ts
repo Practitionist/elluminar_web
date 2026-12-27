@@ -23,7 +23,7 @@ export class RedemptionError extends Error {}
  * Credit-pool redemption — the flagged concurrency hot spot. One transaction:
  * FOR UPDATE lock on the license row → Σ consumption against the money received for
  * the pool (plus any allowance staff set) → balance check at the current catalog price → consumption insert (uniques absorb double-submit)
- * → enrollment/instance → ledger postings identical to a retail sale.
+ * → enrollment/run → ledger postings identical to a retail sale.
  */
 export async function redeemFromCreditPool(input: {
   licenseId: string;
@@ -156,7 +156,7 @@ export async function redeemFromCreditPool(input: {
 
     // Fulfillment
     let enrollmentId: string | null = null;
-    let projectInstanceId: string | null = null;
+    let projectRunId: string | null = null;
     if (input.itemType === "COURSE") {
       // The licence's own grant, beside any the learner already holds: it ends with the licence and
       // takes nothing else with it.
@@ -170,7 +170,7 @@ export async function redeemFromCreditPool(input: {
     } else {
       // One run per redemption, and every redemption is paid from the pool at the catalogue price, so
       // a pool needs no cap like a programme licence's (`fanout.ts`): the money is the cap.
-      const instance = await tx.projectInstance.create({
+      const run = await tx.projectRun.create({
         data: {
           organizationId: sellerOrganizationId,
           projectId: input.projectId!,
@@ -181,11 +181,11 @@ export async function redeemFromCreditPool(input: {
           ...terms!,
         },
       });
-      projectInstanceId = instance.id;
+      projectRunId = run.id;
     }
     await tx.licenseConsumption.update({
       where: { id: consumption.id },
-      data: { enrollmentId, projectInstanceId },
+      data: { enrollmentId, projectRunId },
     });
 
     // The seller earns what a retail sale of the same item pays; the pool's cash and GST were
@@ -201,10 +201,10 @@ export async function redeemFromCreditPool(input: {
         sellerEarningsMinor: economics.sellerEarningsMinor,
       }),
       licenseConsumptionId: consumption.id,
-      projectInstanceId: projectInstanceId ?? undefined,
+      projectRunId: projectRunId ?? undefined,
       memo: `Credit-pool redemption: ${title}`,
     });
 
-    return { consumptionId: consumption.id, enrollmentId, projectInstanceId, title };
+    return { consumptionId: consumption.id, enrollmentId, projectRunId, title };
   });
 }

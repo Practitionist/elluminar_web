@@ -77,7 +77,7 @@ export default async function LearnOrgPage() {
       include: {
         prices: { where: { active: true, currency: "INR", region: null, mentorLevel: null } },
       },
-      orderBy: { instances: { _count: "desc" } },
+      orderBy: { runs: { _count: "desc" } },
       take: 50,
     }),
   ]);

@@ -19,13 +19,13 @@ import {
 } from "@/lib/learning/uploads";
 
 export function MilestoneSubmitForm({
-  projectInstanceId,
+  projectRunId,
   milestoneId,
   storageReady,
   mode,
   done,
 }: {
-  projectInstanceId: string;
+  projectRunId: string;
   milestoneId: string;
   storageReady: boolean;
   /** What handing in leads to: a review now, the final marking, or nothing (the student's own check). */
@@ -74,7 +74,7 @@ export function MilestoneSubmitForm({
       }
       try {
         const presign = await requestMilestoneUpload({
-          projectInstanceId,
+          projectRunId,
           filename: file.name,
           mime,
           sizeBytes: file.size,
@@ -114,7 +114,7 @@ export function MilestoneSubmitForm({
             size="sm"
             className="rounded-full"
             disabled={isPending}
-            onClick={() => execute({ projectInstanceId, milestoneId })}
+            onClick={() => execute({ projectRunId, milestoneId })}
           >
             {isPending ? "Saving…" : "Mark as done"}
           </Button>
@@ -136,7 +136,7 @@ export function MilestoneSubmitForm({
         e.preventDefault();
         const form = new FormData(e.currentTarget);
         execute({
-          projectInstanceId,
+          projectRunId,
           milestoneId,
           notes: String(form.get("notes") || "") || undefined,
           repoUrl: String(form.get("repoUrl") || ""),

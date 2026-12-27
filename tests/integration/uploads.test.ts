@@ -114,9 +114,9 @@ describe("a learner's submission", () => {
       learnerId: learner.id,
       run: { status: "IN_PROGRESS" },
     });
-    const run = await db.projectInstance.findFirstOrThrow();
+    const run = await db.projectRun.findFirstOrThrow();
     actAs(learner);
-    const requested = await requestMilestoneUpload({ projectInstanceId: run.id, ...PDF });
+    const requested = await requestMilestoneUpload({ projectRunId: run.id, ...PDF });
     expect(requested?.serverError).toBeUndefined();
     expect(await db.mediaAsset.count({ where: { path: { not: null } } })).toBe(1);
   });

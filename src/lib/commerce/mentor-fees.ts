@@ -100,7 +100,7 @@ export function feeForReview(assignment: MentorFeeSnapshot, kind: PaidReviewKind
 export async function postMentorFee(
   tx: Tx,
   input: {
-    review: { id: string; kind: PaidReviewKind; projectInstanceId: string };
+    review: { id: string; kind: PaidReviewKind; projectRunId: string };
     assignment: MentorFeeSnapshot & { mentorProfileId: string };
     projectTitle: string;
     createdById: string;
@@ -116,7 +116,7 @@ export async function postMentorFee(
       mentorProfileId: assignment.mentorProfileId,
     }),
     projectReviewId: review.id,
-    projectInstanceId: review.projectInstanceId,
+    projectRunId: review.projectRunId,
     createdById: input.createdById,
     memo: `Mentor fee: ${input.projectTitle}`,
   });

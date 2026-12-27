@@ -350,7 +350,7 @@ const LINKS = [
   "dispute_id",
   "payout_id",
   "subscription_id",
-  "project_instance_id",
+  "project_run_id",
   "project_review_id",
   "license_consumption_id",
 ] as const;
@@ -361,12 +361,12 @@ const RULES: Record<LedgerTransactionKind, { must: Link[]; may?: Link[] }> = {
   SALE: { must: ["payment_id", "order_item_id"] },
   CONTRACT_PAYMENT: { must: ["payment_id"] },
   CONTRACT_PAYMENT_REVERSAL: { must: ["payment_id"] },
-  POOL_REDEMPTION: { must: ["license_consumption_id"], may: ["project_instance_id"] },
+  POOL_REDEMPTION: { must: ["license_consumption_id"], may: ["project_run_id"] },
   SUBSCRIPTION_SALE: { must: ["payment_id", "subscription_id"] },
   REFUND: { must: ["payment_id", "order_item_id", "refund_id"] },
   // Or a subscription instead of the order item; both cases are checked below.
   CHARGEBACK: { must: ["payment_id", "dispute_id", "order_item_id"] },
-  MENTOR_FEE: { must: ["project_review_id", "project_instance_id"] },
+  MENTOR_FEE: { must: ["project_review_id", "project_run_id"] },
   PAYOUT: { must: ["payout_id"] },
   ADJUSTMENT: {
     must: [],
@@ -376,7 +376,7 @@ const RULES: Record<LedgerTransactionKind, { must: Link[]; may?: Link[] }> = {
       "dispute_id",
       "payout_id",
       "subscription_id",
-      "project_instance_id",
+      "project_run_id",
     ],
   },
 };
@@ -439,6 +439,9 @@ describe("the database checks what each kind names", () => {
   });
 });
 
+/** What the links were called when that migration ran. */
+const LINKS_THEN = LINKS.map((link) => (link === "project_run_id" ? "project_instance_id" : link));
+
 describe("the migration that split the kinds", () => {
   it("gives rows posted before it their kind and link, with the append-only guard on", async () => {
     const consumption = randomUUID();
@@ -450,7 +453,7 @@ describe("the migration that split the kinds", () => {
       .replace(/^\s*--.*$/gm, "")
       .split(/;\s*(?:\n|$)/)
       .filter((statement) => statement.trim());
-    const rows: Array<[kind: string, key: string, links: Partial<Record<Link, string>>]> = [
+    const rows: Array<[kind: string, key: string, links: Record<string, string>]> = [
       ["SALE", `sale:${id}`, { payment_id: id, order_item_id: id }],
       ["SALE", `license-payment:${id}`, { payment_id: id }],
       ["ADJUSTMENT", `license-payment-reversed:${id}`, { payment_id: id }],
@@ -476,7 +479,7 @@ describe("the migration that split the kinds", () => {
             `CREATE TABLE "ledger_transactions" (
                "id" uuid PRIMARY KEY DEFAULT gen_random_uuid(), "kind" "LedgerTransactionKind" NOT NULL,
                "idempotency_key" text NOT NULL UNIQUE, "posted_at" timestamptz NOT NULL DEFAULT now(),
-               ${LINKS.filter((l) => l !== "license_consumption_id")
+               ${LINKS_THEN.filter((l) => l !== "license_consumption_id")
                  .map((l) => `"${l}" uuid`)
                  .join(", ")},
                CONSTRAINT "ledger_transactions_mentor_fee_has_review" CHECK ("kind" <> 'MENTOR_FEE' OR "project_review_id" IS NOT NULL))`,

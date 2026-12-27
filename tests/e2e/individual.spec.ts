@@ -42,7 +42,7 @@ test("a project's page says what is bought and what comes back", async ({ page }
 test("a student opens the project that the college gave them", async ({ browser }) => {
   const student = "aditi@nalanda.test";
   const [run] = await query<{ id: string }>(
-    "select i.id from project_instances i join users u on u.id = i.user_id where u.email = $1",
+    "select i.id from project_runs i join users u on u.id = i.user_id where u.email = $1",
     [student],
   );
   const page = await (await signedIn(browser, student)).newPage();

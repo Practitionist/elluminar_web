@@ -42,7 +42,7 @@ export default async function AdminRefundsPage() {
           titleSnapshot: true,
           itemType: true,
           totalMinor: true,
-          projectInstances: { select: { mentorKickoffAt: true, kickoffOutcome: true } },
+          projectRuns: { select: { mentorKickoffAt: true, kickoffOutcome: true } },
         },
       },
       payment: { select: { order: { select: { orderNo: true, user: true } } } },
@@ -146,8 +146,8 @@ export default async function AdminRefundsPage() {
                     {r.orderItem?.itemType === "PROJECT" ? (
                       <p className="mt-1 max-w-xs text-xs text-muted-foreground">
                         {PROJECT_REASON[r.reason]}.{" "}
-                        {r.orderItem.projectInstances[0]?.kickoffOutcome
-                          ? `On record: ${KICKOFF_OUTCOMES[r.orderItem.projectInstances[0].kickoffOutcome].toLowerCase()}.`
+                        {r.orderItem.projectRuns[0]?.kickoffOutcome
+                          ? `On record: ${KICKOFF_OUTCOMES[r.orderItem.projectRuns[0].kickoffOutcome].toLowerCase()}.`
                           : "No report on the kickoff."}
                       </p>
                     ) : null}

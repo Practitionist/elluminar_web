@@ -34,7 +34,7 @@ The word people read, and the name the code keeps. Roles are defined in
 
 | On screen | In code and data |
 |---|---|
-| Student | learner, `Enrollment.userId`, `ProjectInstance.userId`, `OrgRole.MEMBER` in a company or college |
+| Student | learner, `Enrollment.userId`, `ProjectRun.userId`, `OrgRole.MEMBER` in a company or college |
 | Instructor | `OrgRole.INSTRUCTOR` |
 | Author | No field of its own yet; written in the studio |
 | Mentor | `MentorProfile` |
@@ -122,7 +122,7 @@ The word people read, and the name the code keeps. Roles are defined in
 | Id | Requirement | Horizon | State |
 |---|---|---|---|
 | ENT-01 | Programme, credit-pool and catalogue licences; roster import; seat limits; ordered programme cohorts; a seat activates only when its person accepts | 1 | Built |
-| ENT-02 | Revoking a seat or cancelling a licence revokes enrolments and project instances | 1 | Built: access and unfinished project runs end; finished runs and credentials stay |
+| ENT-02 | Revoking a seat or cancelling a licence revokes enrolments and project runs | 1 | Built: access and unfinished project runs end; finished runs and credentials stay |
 | ENT-03 | Sponsored problem statements | 3 | Not built |
 | ENT-04 | University compliance exports | 3 | Not built |
 
@@ -130,7 +130,7 @@ The word people read, and the name the code keeps. Roles are defined in
 
 | Id | Requirement |
 |---|---|
-| NFR-01 Integrity | Every change to an order, payment, refund, enrolment, project instance, licence or payout is a compare-and-swap inside a transaction, verified by row count |
+| NFR-01 Integrity | Every change to an order, payment, refund, enrolment, project run, licence or payout is a compare-and-swap inside a transaction, verified by row count |
 | NFR-02 Idempotency | Every webhook, scheduled job and money operation can run twice with the same result |
 | NFR-03 Isolation | No request can read or change another tenant's rows; proven by integration tests |
 | NFR-04 Abuse | Server actions that move money, send mail, store files or publish posts are rate limited per caller (old#65); the policies are in `src/lib/rate-limit.ts` |

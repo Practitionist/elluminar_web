@@ -147,7 +147,7 @@ model User {
   assignmentSubmissions AssignmentSubmission[]
   submissionsGraded     AssignmentSubmission[] @relation("AssignmentSubmissionGrader")
 
-  projectInstances      ProjectInstance[]
+  projectRuns      ProjectRun[]
   mentorProfile         MentorProfile?
   mentorsVetted         MentorProfile[]    @relation("MentorVettedBy")
   mentorAssignmentsMade MentorAssignment[] @relation("MentorAssignedBy")
@@ -302,7 +302,7 @@ model Organization {
   liveSessions         LiveSession[]
   projects             Project[]
   milestones           Milestone[]
-  projectInstances     ProjectInstance[]
+  projectRuns     ProjectRun[]
   rubrics              Rubric[]
   coupons              Coupon[]
   couponScopeItems     CouponScopeItem[]
@@ -771,8 +771,8 @@ model LiveSession {
   course                Course?            @relation(fields: [organizationId, courseId], references: [organizationId, id], onDelete: Restrict)
   cohortId              String?            @map("cohort_id") @db.Uuid
   cohort                Cohort?            @relation(fields: [courseId, cohortId], references: [courseId, id], onDelete: Restrict)
-  projectInstanceId     String?            @map("project_instance_id") @db.Uuid
-  projectInstance       ProjectInstance?   @relation(fields: [organizationId, projectInstanceId], references: [organizationId, id], onDelete: Restrict)
+  projectRunId     String?            @map("project_run_id") @db.Uuid
+  projectRun       ProjectRun?   @relation(fields: [organizationId, projectRunId], references: [organizationId, id], onDelete: Restrict)
   programCohortId       String?            @map("program_cohort_id") @db.Uuid
   programCohort         ProgramCohort?     @relation(fields: [organizationId, programCohortId], references: [organizationId, id], onDelete: Restrict)
   title                 String
@@ -797,10 +797,10 @@ model LiveSession {
   projectReviews ProjectReview[]
   consentRecords ConsentRecord[]
 
-  @@unique([projectInstanceId, id])
+  @@unique([projectRunId, id])
   @@index([cohortId, scheduledStartAt])
   @@index([organizationId, status, scheduledStartAt])
-  @@index([projectInstanceId])
+  @@index([projectRunId])
   @@index([courseId])
   @@index([programCohortId])
   @@index([hostUserId])
@@ -1105,7 +1105,7 @@ model Project {
   updatedAt              DateTime             @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   milestones          Milestone[]
-  instances           ProjectInstance[]
+  runs                ProjectRun[]
   prices              Price[]
   cartItems           CartItem[]
   orderItems          OrderItem[]
@@ -1150,7 +1150,7 @@ model Milestone {
 
 /// A learner's run of a project. mentorKickoffAt is the refund cutoff. source says which FK granted it — SQL CHECK.
 /// An unfinished run paid for by a licence is withdrawn when the seat or licence ends; a finished one stays.
-model ProjectInstance {
+model ProjectRun {
   id                     String                @id @default(uuid(7)) @db.Uuid
   organizationId         String                @map("organization_id") @db.Uuid
   organization           Organization          @relation(fields: [organizationId], references: [id], onDelete: Restrict)
@@ -1158,7 +1158,7 @@ model ProjectInstance {
   project                Project               @relation(fields: [organizationId, projectId], references: [organizationId, id], onDelete: Restrict)
   userId                 String                @map("user_id") @db.Uuid
   user                   User                  @relation(fields: [userId], references: [id], onDelete: Restrict)
-  source                 ProjectInstanceSource
+  source                 ProjectRunSource
   orderItemId            String?               @map("order_item_id") @db.Uuid
   orderItem              OrderItem?            @relation(fields: [orderItemId], references: [id], onDelete: Restrict)
   subscriptionCreditId   String?               @map("subscription_credit_id") @db.Uuid
@@ -1168,7 +1168,7 @@ model ProjectInstance {
   orgLicense             OrgLicense?           @relation(fields: [orgLicenseId], references: [id], onDelete: Restrict)
   programEnrollmentId    String?               @map("program_enrollment_id") @db.Uuid
   programEnrollment      ProgramEnrollment?    @relation(fields: [programEnrollmentId], references: [id], onDelete: Restrict)
-  status                 ProjectInstanceStatus @default(PENDING_KICKOFF)
+  status                 ProjectRunStatus @default(PENDING_KICKOFF)
   requestedMentorLevel   MentorLevel?          @map("requested_mentor_level")
   /// The project as it was when the run was bought or granted. Later edits do not reach it — trigger.
   stepsVersion           Int                   @map("steps_version")
@@ -1206,8 +1206,8 @@ model ProjectInstance {
   ledgerTransactions   LedgerTransaction[]
   licenseConsumptions  LicenseConsumption[]
 
-  @@unique([orderItemId], map: "project_instances_one_per_order_item_key", where: raw("order_item_id IS NOT NULL"))
-  @@unique([programEnrollmentId, projectId], map: "project_instances_one_per_program_project_key", where: raw("program_enrollment_id IS NOT NULL AND status <> 'WITHDRAWN'"))
+  @@unique([orderItemId], map: "project_runs_one_per_order_item_key", where: raw("order_item_id IS NOT NULL"))
+  @@unique([programEnrollmentId, projectId], map: "project_runs_one_per_program_project_key", where: raw("program_enrollment_id IS NOT NULL AND status <> 'WITHDRAWN'"))
   @@unique([organizationId, id])
   @@unique([projectId, id])
   @@unique([userId, id])
@@ -1217,10 +1217,10 @@ model ProjectInstance {
   @@index([orgLicenseId])
   @@index([subscriptionCreditId])
   @@index([programEnrollmentId])
-  @@map("project_instances")
+  @@map("project_runs")
 }
 
-enum ProjectInstanceStatus {
+enum ProjectRunStatus {
   PENDING_KICKOFF
   IN_PROGRESS
   IN_REVIEW
@@ -1238,7 +1238,7 @@ enum KickoffOutcome {
   MENTOR_ABSENT
 }
 
-enum ProjectInstanceSource {
+enum ProjectRunSource {
   PURCHASE
   SUBSCRIPTION_CREDIT
   ORG_LICENSE
@@ -1247,11 +1247,11 @@ enum ProjectInstanceSource {
 }
 
 /// Mentor assignment history; reassignments keep the old row with unassignedAt set.
-/// At most one active PRIMARY per instance.
+/// At most one active PRIMARY per run.
 model MentorAssignment {
   id                 String               @id @default(uuid(7)) @db.Uuid
-  projectInstanceId  String               @map("project_instance_id") @db.Uuid
-  projectInstance    ProjectInstance      @relation(fields: [projectInstanceId], references: [id], onDelete: Restrict)
+  projectRunId  String               @map("project_run_id") @db.Uuid
+  projectRun    ProjectRun      @relation(fields: [projectRunId], references: [id], onDelete: Restrict)
   mentorProfileId    String               @map("mentor_profile_id") @db.Uuid
   mentorProfile      MentorProfile        @relation(fields: [mentorProfileId], references: [id], onDelete: Restrict)
   role               MentorAssignmentRole @default(PRIMARY)
@@ -1272,9 +1272,9 @@ model MentorAssignment {
 
   reviews ProjectReview[]
 
-  @@unique([projectInstanceId, id])
-  @@unique([projectInstanceId], map: "mentor_assignments_one_active_primary_key", where: raw("role = 'PRIMARY' AND unassigned_at IS NULL"))
-  @@index([projectInstanceId])
+  @@unique([projectRunId, id])
+  @@unique([projectRunId], map: "mentor_assignments_one_active_primary_key", where: raw("role = 'PRIMARY' AND unassigned_at IS NULL"))
+  @@index([projectRunId])
   @@index([mentorProfileId, unassignedAt])
   @@map("mentor_assignments")
 }
@@ -1287,8 +1287,8 @@ enum MentorAssignmentRole {
 
 model MilestoneSubmission {
   id                String                    @id @default(uuid(7)) @db.Uuid
-  projectInstanceId String                    @map("project_instance_id") @db.Uuid
-  projectInstance   ProjectInstance           @relation(fields: [projectId, projectInstanceId], references: [projectId, id], onDelete: Restrict)
+  projectRunId String                    @map("project_run_id") @db.Uuid
+  projectRun   ProjectRun           @relation(fields: [projectId, projectRunId], references: [projectId, id], onDelete: Restrict)
   /// The project of both the run and the milestone, so the two cannot disagree.
   projectId         String                    @map("project_id") @db.Uuid
   milestoneId       String                    @map("milestone_id") @db.Uuid
@@ -1305,8 +1305,8 @@ model MilestoneSubmission {
   files   SubmissionFile[]
   reviews ProjectReview[]
 
-  @@unique([projectInstanceId, milestoneId, attemptNo])
-  @@unique([projectInstanceId, id])
+  @@unique([projectRunId, milestoneId, attemptNo])
+  @@unique([projectRunId, id])
   @@index([status])
   @@index([milestoneId])
   @@map("milestone_submissions")
@@ -1333,7 +1333,7 @@ model Rubric {
 
   criteria    RubricCriterion[]
   projects    Project[]
-  runs        ProjectInstance[]
+  runs        ProjectRun[]
   orderItems  OrderItem[]
   assignments Assignment[]
 
@@ -1371,7 +1371,7 @@ model RubricLevel {
   @@map("rubric_levels")
 }
 
-/// A review pass over an instance or one milestone submission. reviewerId null means an AI first pass.
+/// A review pass over a run or one milestone submission. reviewerId null means an AI first pass.
 /// The defense outcome is a review with kind DEFENSE, linked to the LiveSession it was held in.
 /// A completed review is final: it is never edited or deleted (trigger), its decision matches its kind (CHECK), and a
 /// human one names the mentor assignment it was done under, which carries the fee it earned.
@@ -1380,23 +1380,23 @@ model RubricLevel {
 /// independent opinion on a review and is never the verdict itself.
 model ProjectReview {
   id                    String               @id @default(uuid(7)) @db.Uuid
-  projectInstanceId     String               @map("project_instance_id") @db.Uuid
-  projectInstance       ProjectInstance      @relation(fields: [projectInstanceId], references: [id], onDelete: Restrict)
+  projectRunId     String               @map("project_run_id") @db.Uuid
+  projectRun       ProjectRun      @relation(fields: [projectRunId], references: [id], onDelete: Restrict)
   milestoneSubmissionId String?              @map("milestone_submission_id") @db.Uuid
-  milestoneSubmission   MilestoneSubmission? @relation(fields: [projectInstanceId, milestoneSubmissionId], references: [projectInstanceId, id], onDelete: Restrict)
+  milestoneSubmission   MilestoneSubmission? @relation(fields: [projectRunId, milestoneSubmissionId], references: [projectRunId, id], onDelete: Restrict)
   kind                  ProjectReviewKind
   reviewerId            String?              @map("reviewer_id") @db.Uuid
   reviewer              User?                @relation("ProjectReviewer", fields: [reviewerId], references: [id], onDelete: Restrict)
   mentorAssignmentId    String?              @map("mentor_assignment_id") @db.Uuid
-  mentorAssignment      MentorAssignment?    @relation(fields: [projectInstanceId, mentorAssignmentId], references: [projectInstanceId, id], onDelete: Restrict)
+  mentorAssignment      MentorAssignment?    @relation(fields: [projectRunId, mentorAssignmentId], references: [projectRunId, id], onDelete: Restrict)
   /// The DEFENSE session this review decided.
   liveSessionId         String?              @map("live_session_id") @db.Uuid
-  liveSession           LiveSession?         @relation(fields: [projectInstanceId, liveSessionId], references: [projectInstanceId, id], onDelete: Restrict)
+  liveSession           LiveSession?         @relation(fields: [projectRunId, liveSessionId], references: [projectRunId, id], onDelete: Restrict)
   supersedesReviewId    String?              @map("supersedes_review_id") @db.Uuid
-  supersedesReview      ProjectReview?       @relation("ReviewAppeal", fields: [projectInstanceId, kind, supersedesReviewId], references: [projectInstanceId, kind, id], onDelete: Restrict)
+  supersedesReview      ProjectReview?       @relation("ReviewAppeal", fields: [projectRunId, kind, supersedesReviewId], references: [projectRunId, kind, id], onDelete: Restrict)
   supersededBy          ProjectReview?       @relation("ReviewAppeal")
   secondMarkOfId        String?              @map("second_mark_of_id") @db.Uuid
-  secondMarkOf          ProjectReview?       @relation("ReviewSecondMark", fields: [projectInstanceId, kind, secondMarkOfId], references: [projectInstanceId, kind, id], onDelete: Restrict)
+  secondMarkOf          ProjectReview?       @relation("ReviewSecondMark", fields: [projectRunId, kind, secondMarkOfId], references: [projectRunId, kind, id], onDelete: Restrict)
   secondMark            ProjectReview?       @relation("ReviewSecondMark")
   status                ProjectReviewStatus  @default(PENDING)
   decision              ReviewDecision?
@@ -1415,11 +1415,11 @@ model ProjectReview {
   ledgerTransactions LedgerTransaction[]
   appeal             VerdictAppeal?
 
-  @@unique([projectInstanceId, kind], map: "project_reviews_one_original_verdict_key", where: raw("(kind = 'MENTOR_FINAL' OR kind = 'DEFENSE') AND status = 'COMPLETED' AND supersedes_review_id IS NULL AND second_mark_of_id IS NULL"))
-  @@unique([projectInstanceId, kind, id])
-  @@unique([projectInstanceId, kind, supersedesReviewId], map: "project_reviews_superseded_once_key")
-  @@unique([projectInstanceId, kind, secondMarkOfId], map: "project_reviews_second_marked_once_key")
-  @@index([projectInstanceId, kind])
+  @@unique([projectRunId, kind], map: "project_reviews_one_original_verdict_key", where: raw("(kind = 'MENTOR_FINAL' OR kind = 'DEFENSE') AND status = 'COMPLETED' AND supersedes_review_id IS NULL AND second_mark_of_id IS NULL"))
+  @@unique([projectRunId, kind, id])
+  @@unique([projectRunId, kind, supersedesReviewId], map: "project_reviews_superseded_once_key")
+  @@unique([projectRunId, kind, secondMarkOfId], map: "project_reviews_second_marked_once_key")
+  @@index([projectRunId, kind])
   @@index([status, turnaroundTargetAt])
   @@index([reviewerId])
   @@index([milestoneSubmissionId])
@@ -1505,7 +1505,7 @@ model MentorProfile {
   vettedById         String?      @map("vetted_by_id") @db.Uuid
   vettedBy           User?        @relation("MentorVettedBy", fields: [vettedById], references: [id], onDelete: Restrict)
   vettedAt           DateTime?    @map("vetted_at") @db.Timestamptz(3)
-  maxActiveInstances Int          @default(5) @map("max_active_instances")
+  maxActiveRuns Int          @default(5) @map("max_active_runs")
   createdAt          DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt          DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
 
@@ -1779,7 +1779,7 @@ enum OrderStatus {
 }
 
 /// One purchased line with its money snapshot. The target FK matches itemType — SQL CHECK.
-/// Fulfilment rows point back here (Enrollment, ProjectInstance, Subscription).
+/// Fulfilment rows point back here (Enrollment, ProjectRun, Subscription).
 model OrderItem {
   id                    String            @id @default(uuid(7)) @db.Uuid
   orderId               String            @map("order_id") @db.Uuid
@@ -1822,7 +1822,7 @@ model OrderItem {
   updatedAt             DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   enrollmentGrants   EnrollmentGrant[]
-  projectInstances   ProjectInstance[]
+  projectRuns   ProjectRun[]
   refunds            Refund[]
   ledgerTransactions LedgerTransaction[]
   invoiceLines       InvoiceLine[]
@@ -2189,7 +2189,7 @@ model SubscriptionCredit {
   createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt      DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  projectInstances ProjectInstance[]
+  projectRuns ProjectRun[]
 
   @@unique([subscriptionId, creditType, periodStart])
   @@map("subscription_credits")
@@ -2433,8 +2433,8 @@ model LedgerTransaction {
   dispute              PaymentDispute?       @relation(fields: [disputeId], references: [id], onDelete: Restrict)
   payoutId             String?               @map("payout_id") @db.Uuid
   payout               Payout?               @relation(fields: [payoutId], references: [id], onDelete: Restrict)
-  projectInstanceId    String?               @map("project_instance_id") @db.Uuid
-  projectInstance      ProjectInstance?      @relation(fields: [projectInstanceId], references: [id], onDelete: Restrict)
+  projectRunId    String?               @map("project_run_id") @db.Uuid
+  projectRun      ProjectRun?      @relation(fields: [projectRunId], references: [id], onDelete: Restrict)
   /// The completed review a MENTOR_FEE pays for.
   projectReviewId      String?               @map("project_review_id") @db.Uuid
   projectReview        ProjectReview?        @relation(fields: [projectReviewId], references: [id], onDelete: Restrict)
@@ -2457,7 +2457,7 @@ model LedgerTransaction {
   @@index([payoutId])
   @@index([paymentId])
   @@index([subscriptionId])
-  @@index([projectInstanceId])
+  @@index([projectRunId])
   @@map("ledger_transactions")
 }
 
@@ -2661,7 +2661,7 @@ model OrgLicense {
   payments         Payment[]
   consumptions     LicenseConsumption[]
   enrollmentGrants EnrollmentGrant[]
-  projectInstances ProjectInstance[]
+  projectRuns ProjectRun[]
   invoices         Invoice[]
   proformas        Proforma[]
 
@@ -2721,8 +2721,8 @@ model LicenseConsumption {
   amountMinor       BigInt           @map("amount_minor")
   enrollmentId      String?          @map("enrollment_id") @db.Uuid
   enrollment        Enrollment?      @relation(fields: [enrollmentId], references: [id], onDelete: Restrict)
-  projectInstanceId String?          @map("project_instance_id") @db.Uuid
-  projectInstance   ProjectInstance? @relation(fields: [projectInstanceId], references: [id], onDelete: Restrict)
+  projectRunId String?          @map("project_run_id") @db.Uuid
+  projectRun   ProjectRun? @relation(fields: [projectRunId], references: [id], onDelete: Restrict)
   createdAt         DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
 
   /// None when the item is the platform's own: there is no share to move.
@@ -2733,7 +2733,7 @@ model LicenseConsumption {
   @@index([licenseId, createdAt])
   @@index([userId])
   @@index([enrollmentId])
-  @@index([projectInstanceId])
+  @@index([projectRunId])
   @@map("license_consumptions")
 }
 
@@ -2769,7 +2769,7 @@ enum SeatStatus {
   REVOKED
 }
 
-/// A learner in a program cohort; fans out to Enrollments and ProjectInstances with source PROGRAM.
+/// A learner in a program cohort; fans out to Enrollments and ProjectRuns with source PROGRAM.
 model ProgramEnrollment {
   id              String                  @id @default(uuid(7)) @db.Uuid
   organizationId  String                  @map("organization_id") @db.Uuid
@@ -2788,7 +2788,7 @@ model ProgramEnrollment {
   updatedAt       DateTime                @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   enrollmentGrants EnrollmentGrant[]
-  projectInstances ProjectInstance[]
+  projectRuns ProjectRun[]
   credentials      Credential[]
 
   @@unique([programCohortId, userId])
@@ -2898,8 +2898,8 @@ model Credential {
   enrollment          Enrollment?          @relation(fields: [userId, courseId, enrollmentId], references: [userId, courseId, id], onDelete: Restrict)
   courseId            String?              @map("course_id") @db.Uuid
   course              Course?              @relation(fields: [courseId], references: [id], onDelete: Restrict)
-  projectInstanceId   String?              @map("project_instance_id") @db.Uuid
-  projectInstance     ProjectInstance?     @relation(fields: [userId, projectInstanceId], references: [userId, id], onDelete: Restrict)
+  projectRunId   String?              @map("project_run_id") @db.Uuid
+  projectRun     ProjectRun?     @relation(fields: [userId, projectRunId], references: [userId, id], onDelete: Restrict)
   programEnrollmentId String?              @map("program_enrollment_id") @db.Uuid
   programEnrollment   ProgramEnrollment?   @relation(fields: [userId, programEnrollmentId], references: [userId, id], onDelete: Restrict)
   templateId          String?              @map("template_id") @db.Uuid
@@ -2921,12 +2921,12 @@ model Credential {
   updatedAt           DateTime             @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   @@unique([userId, courseId], map: "credentials_one_per_course_key", where: raw("kind = 'COURSE' AND revoked_at IS NULL"))
-  @@unique([projectInstanceId], map: "credentials_one_per_project_instance_key", where: raw("kind = 'PROJECT' AND revoked_at IS NULL"))
+  @@unique([projectRunId], map: "credentials_one_per_project_run_key", where: raw("kind = 'PROJECT' AND revoked_at IS NULL"))
   @@unique([programEnrollmentId], map: "credentials_one_per_program_enrollment_key", where: raw("kind = 'PROGRAM' AND revoked_at IS NULL"))
   @@index([userId, kind])
   @@index([enrollmentId])
   @@index([courseId])
-  @@index([projectInstanceId])
+  @@index([projectRunId])
   @@index([programEnrollmentId])
   @@map("credentials")
 }
@@ -2974,8 +2974,8 @@ model DiscussionThread {
   lesson            Lesson?          @relation(fields: [lessonId], references: [id], onDelete: Cascade)
   projectId         String?          @map("project_id") @db.Uuid
   project           Project?         @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  projectInstanceId String?          @map("project_instance_id") @db.Uuid
-  projectInstance   ProjectInstance? @relation(fields: [projectInstanceId], references: [id], onDelete: Cascade)
+  projectRunId String?          @map("project_run_id") @db.Uuid
+  projectRun   ProjectRun? @relation(fields: [projectRunId], references: [id], onDelete: Cascade)
   authorId          String           @map("author_id") @db.Uuid
   author            User             @relation(fields: [authorId], references: [id], onDelete: Restrict)
   title             String
@@ -2996,7 +2996,7 @@ model DiscussionThread {
   @@index([cohortId, lastActivityAt])
   @@index([lessonId])
   @@index([projectId])
-  @@index([projectInstanceId])
+  @@index([projectRunId])
   @@index([organizationId, lastActivityAt])
   @@index([authorId])
   @@map("discussion_threads")
@@ -3007,7 +3007,7 @@ enum ThreadScopeType {
   COHORT
   LESSON
   PROJECT
-  PROJECT_INSTANCE
+  PROJECT_RUN
 }
 
 enum ThreadKind {

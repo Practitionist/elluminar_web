@@ -48,7 +48,7 @@ export async function loadPublicCredential(code: string) {
       issuedAt: true,
       revokedAt: true,
       revokeReason: true,
-      projectInstance: {
+      projectRun: {
         select: {
           brief: true,
           includedReviews: true,
@@ -111,7 +111,7 @@ export async function loadPublicCredential(code: string) {
     };
   }
 
-  const run = credential.projectInstance;
+  const run = credential.projectRun;
   if (credential.kind !== "PROJECT" || !run) {
     return { ...base, revoked: null, grade: credential.grade, project: null };
   }

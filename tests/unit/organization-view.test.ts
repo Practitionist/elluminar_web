@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type { ProjectInstanceStatus } from "@/generated/prisma/enums";
+import type { ProjectRunStatus } from "@/generated/prisma/enums";
 import {
   activityLabel,
   courseView,
@@ -33,7 +33,7 @@ const failed = (daysAgo: number, appeal: AppealableVerdict["appeal"] = null, ans
 });
 
 describe("projectResult", () => {
-  it.each<[ProjectInstanceStatus, string]>([
+  it.each<[ProjectRunStatus, string]>([
     ["PENDING_KICKOFF", "not started"],
     ["IN_PROGRESS", "in progress"],
     ["IN_REVIEW", "in progress"],
@@ -64,7 +64,7 @@ describe("projectResult once what paid for the project has ended", () => {
     // The daily job has not come round yet.
     ["the licence's time", { orgLicense: { ...paid.orgLicense, endsAt: ago(0.1) } }],
   ])("%s: a failed project looks like every other that was not passed", (_what, ended) => {
-    const of = (status: ProjectInstanceStatus) =>
+    const of = (status: ProjectRunStatus) =>
       projectResult({ ...paid, ...ended, status, projectReviews: [] }, now);
     expect(projectResult({ ...failed(1), ...ended }, now)).toBe("not completed");
     expect(projectResult({ ...failed(1, { status: "OPEN" }), ...ended }, now)).toBe("not completed");

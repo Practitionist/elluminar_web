@@ -47,7 +47,7 @@ export default async function OrdersPage() {
       items: {
         include: {
           refunds: { orderBy: { createdAt: "desc" } },
-          projectInstances: { select: refundStateSelect },
+          projectRuns: { select: refundStateSelect },
         },
       },
     },
@@ -104,7 +104,7 @@ export default async function OrdersPage() {
                 (r) => r.status === "FAILED" && !r.failureClosedAt,
               );
               const processedRefund = item.refunds.find((r) => r.status === "PROCESSED");
-              const run = item.projectInstances[0];
+              const run = item.projectRuns[0];
               const refund = run ? projectRefund(run, now) : null;
               const terms = run && refund ? refundInWords(refund, run, item, now) : null;
               const refundableNow =

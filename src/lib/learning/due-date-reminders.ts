@@ -70,7 +70,7 @@ export async function remindAboutDueDates(now = new Date(), pageSize = NOTICE_PA
   });
   const runsDue = (due: Prisma.DateTimeFilter) => (after?: DueCursor) =>
     loadRunsWithWorkLeft(now, { due, after }, pageSize);
-  const ofRun = (run: RunWithWorkLeft) => ({ dueAt: run.dueAt, projectInstanceId: run.id });
+  const ofRun = (run: RunWithWorkLeft) => ({ dueAt: run.dueAt, projectRunId: run.id });
   let dueDateNotices = 0;
   for await (const runs of pages(
     runsDue({ gte: istDayStart(today + 1), lt: istDayStart(today + FIRST_REMINDER_DAYS + 1) }),
@@ -97,7 +97,7 @@ export async function remindAboutDueDates(now = new Date(), pageSize = NOTICE_PA
       reviews.map((owed) => ({
         userId: owed.mentor.id,
         category: "MENTOR" as const,
-        actionUrl: `/mentor/instances/${owed.projectInstanceId}`,
+        actionUrl: `/mentor/instances/${owed.projectRunId}`,
         ...mentorNotice(owed),
       })),
     );

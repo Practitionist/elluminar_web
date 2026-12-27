@@ -12,7 +12,7 @@ import { adminCreateEnterpriseTenant } from "@/actions/enterprise-tenant";
 import { recordKickoffOutcome, setKickoffLink } from "@/actions/kickoff";
 import { markLessonProgress } from "@/actions/learning";
 import { confirmLicenseValue, createLicense, recordLicensePayment } from "@/actions/license";
-import { assignMentorToInstance, rescheduleKickoff } from "@/actions/mentor";
+import { assignMentorToRun, rescheduleKickoff } from "@/actions/mentor";
 import {
   addProgramItem,
   bulkEnrollSeats,
@@ -334,7 +334,7 @@ it("a college, from the contract to the end of its licence", { timeout: JOURNEY_
   ];
   const withMentor = students.slice(0, 10);
   const runs = new Map(
-    (await db.projectInstance.findMany()).map((run) => [run.userId, run.id] as const),
+    (await db.projectRun.findMany()).map((run) => [run.userId, run.id] as const),
   );
   expect(runs.size).toBe(20);
   const runOf = (student: TestUser) => runs.get(student.id)!;
@@ -346,13 +346,13 @@ it("a college, from the contract to the end of its licence", { timeout: JOURNEY_
     await assignMentor(staff, runOf(student), mentorOf(student), kickoffOf(student), i < 5 ? MEETING_LINK : undefined);
     if (i < 5) continue;
     await does(mentorOf(student).user, "add a meeting link", () =>
-      setKickoffLink({ projectInstanceId: runOf(student), joinUrl: MEETING_LINK }),
+      setKickoffLink({ projectRunId: runOf(student), joinUrl: MEETING_LINK }),
     );
   }
   expect(
     await isRefused(staff, "a sixth project for one mentor", () =>
-      assignMentorToInstance({
-        projectInstanceId: runOf(students[10]!),
+      assignMentorToRun({
+        projectRunId: runOf(students[10]!),
         mentorProfileId: mentors[0].profileId,
         kickoffAt: dayAt(5),
       }),
@@ -373,10 +373,10 @@ it("a college, from the contract to the end of its licence", { timeout: JOURNEY_
   await liveUntil(5, 17);
   const report = (by: TestUser, student: TestUser, outcome: "HELD" | "MENTOR_ABSENT" | "STUDENT_ABSENT") =>
     does(by, `report the kickoff: ${outcome}`, () =>
-      recordKickoffOutcome({ projectInstanceId: runOf(student), outcome }),
+      recordKickoffOutcome({ projectRunId: runOf(student), outcome }),
     );
   const dueAt = async (student: TestUser) =>
-    (await db.projectInstance.findUniqueOrThrow({ where: { id: runOf(student) } })).dueAt!.getTime();
+    (await db.projectRun.findUniqueOrThrow({ where: { id: runOf(student) } })).dueAt!.getTime();
   const dueBefore = { lateMentor: await dueAt(lateMentor), lateStudent: await dueAt(lateStudent) };
   for (const student of withMentor) {
     if (student === lateMentor) await report(staff, student, "MENTOR_ABSENT");
@@ -384,15 +384,15 @@ it("a college, from the contract to the end of its licence", { timeout: JOURNEY_
   }
   expect(
     await isRefused(lateMentor, "work before the new kickoff", () =>
-      submitMilestone({ projectInstanceId: runOf(lateMentor), milestoneId: shop.reviewedStepId, notes: "Early." }),
+      submitMilestone({ projectRunId: runOf(lateMentor), milestoneId: shop.reviewedStepId, notes: "Early." }),
     ),
   ).toContain("once a new kickoff has been held");
   const twoDaysLater = new Date(kickoffOf(lateMentor).getTime() + 2 * 86_400_000);
   await does(staff, "set the kickoff that the mentor missed again", () =>
-    rescheduleKickoff({ projectInstanceId: runOf(lateMentor), kickoffAt: twoDaysLater }),
+    rescheduleKickoff({ projectRunId: runOf(lateMentor), kickoffAt: twoDaysLater }),
   );
   await does(mentorOf(lateStudent).user, "give the student a second call", () =>
-    rescheduleKickoff({ projectInstanceId: runOf(lateStudent), kickoffAt: dayAt(6, 16) }),
+    rescheduleKickoff({ projectRunId: runOf(lateStudent), kickoffAt: dayAt(6, 16) }),
   );
   // The student who waited gets the two days back; the one who did not come gets none.
   expect(await dueAt(lateMentor)).toBe(dueBefore.lateMentor + 2 * 86_400_000);
@@ -504,7 +504,7 @@ it("a college, from the contract to the end of its licence", { timeout: JOURNEY_
   for (const student of [wins, loses]) {
     await does(student, "appeal", () =>
       requestAppeal({
-        projectInstanceId: runOf(student),
+        projectRunId: runOf(student),
         reason: "The load test is in the repository; it was not looked at.",
       }),
     );
@@ -513,7 +513,7 @@ it("a college, from the contract to the end of its licence", { timeout: JOURNEY_
   const appealOf = async (student: TestUser) =>
     (
       await db.verdictAppeal.findFirstOrThrow({
-        where: { projectReview: { projectInstanceId: runOf(student) } },
+        where: { projectReview: { projectRunId: runOf(student) } },
       })
     ).id;
   const accept = async (mentorProfileId: string) => {
@@ -612,7 +612,7 @@ it("a college, from the contract to the end of its licence", { timeout: JOURNEY_
   await checkReports([["passed", passed]], "not completed");
   expect(
     await isRefused(unfinished, "work after the licence", () =>
-      submitMilestone({ projectInstanceId: runOf(unfinished), milestoneId: shop.reviewedStepId, notes: "Late." }),
+      submitMilestone({ projectRunId: runOf(unfinished), milestoneId: shop.reviewedStepId, notes: "Late." }),
     ),
   ).toContain("isn't accepting");
   expect(await isRefused(passC, "a lesson after the licence", finishLesson(passC, secondLesson))).toContain(

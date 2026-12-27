@@ -40,7 +40,7 @@ export const KEPT_LISTS = {
   quizAttempts: true,
   assignmentSubmissions: true,
   submissionsGraded: true,
-  projectInstances: true,
+  projectRuns: true,
   mentorsVetted: true,
   mentorAssignmentsMade: true,
   projectReviews: true,

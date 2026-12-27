@@ -55,7 +55,7 @@ export default async function LearnerProgramPage({
         select: { enrollment: { select: { courseId: true, completedAt: true, progressBps: true } } },
       },
       // Newest first: a run withdrawn with a revoked seat gives way to the one that replaced it.
-      projectInstances: {
+      projectRuns: {
         orderBy: { createdAt: "desc" },
         select: { id: true, projectId: true, status: true },
       },
@@ -71,7 +71,7 @@ export default async function LearnerProgramPage({
       .filter((item) =>
         item.itemType === "COURSE"
           ? enrollments.some((e) => e.courseId === item.courseId && e.completedAt)
-          : pe.projectInstances.some(
+          : pe.projectRuns.some(
               (i) => i.projectId === item.projectId && i.status === "PASSED",
             ),
       )
@@ -121,9 +121,9 @@ export default async function LearnerProgramPage({
               item.itemType === "COURSE"
                 ? enrollments.find((e) => e.courseId === item.courseId)
                 : null;
-            const instance =
+            const run =
               item.itemType === "PROJECT"
-                ? pe.projectInstances.find((x) => x.projectId === item.projectId)
+                ? pe.projectRuns.find((x) => x.projectId === item.projectId)
                 : null;
 
             return (
@@ -166,8 +166,8 @@ export default async function LearnerProgramPage({
                       ? enrollment
                         ? `${Math.round(enrollment.progressBps / 100)}% complete`
                         : "Not started"
-                      : instance
-                        ? instance.status.toLowerCase().replace(/_/g, " ")
+                      : run
+                        ? run.status.toLowerCase().replace(/_/g, " ")
                         : item.project && isProjectComingSoon(item.project)
                           ? "Coming soon"
                           : "Not started"}
@@ -182,9 +182,9 @@ export default async function LearnerProgramPage({
                       >
                         {isComplete ? "Review" : enrollment ? "Continue" : "Start"}
                       </Button>
-                    ) : instance ? (
+                    ) : run ? (
                       <Button
-                        render={<Link href={`/learn/projects/${instance.id}`} />}
+                        render={<Link href={`/learn/projects/${run.id}`} />}
                         size="sm"
                         className="rounded-full"
                         variant={isComplete ? "outline" : "default"}

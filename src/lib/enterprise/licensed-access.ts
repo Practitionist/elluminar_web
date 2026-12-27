@@ -20,7 +20,7 @@ export async function endLicensedAccess(
 ): Promise<{ grantsRevoked: number; runsWithdrawn: number }> {
   const grantsRevoked = await revokeCourseAccess(tx, licence, reason);
 
-  const withdrawn = await tx.projectInstance.updateManyAndReturn({
+  const withdrawn = await tx.projectRun.updateManyAndReturn({
     where: {
       orgLicenseId: licence.orgLicenseId,
       ...(licence.userId ? { userId: licence.userId } : {}),

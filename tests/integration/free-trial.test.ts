@@ -85,7 +85,7 @@ async function onTrial() {
     seatIds: [seat.id],
   });
   expect(enrolled?.data?.enrolled).toBe(1);
-  const run = () => db.projectInstance.findFirstOrThrow({ where: { userId: student.id } });
+  const run = () => db.projectRun.findFirstOrThrow({ where: { userId: student.id } });
   return { ...c, trialId, student, run };
 }
 
@@ -230,14 +230,14 @@ describe("a running trial", () => {
 
   it("ends as every licence does: unfinished projects are withdrawn, finished ones stay", async () => {
     const { trialId, run } = await onTrial();
-    const passed = await db.projectInstance.findFirstOrThrow({ where: { orgLicenseId: null } });
-    await db.projectInstance.update({ where: { id: passed.id }, data: { status: "PASSED" } });
+    const passed = await db.projectRun.findFirstOrThrow({ where: { orgLicenseId: null } });
+    await db.projectRun.update({ where: { id: passed.id }, data: { status: "PASSED" } });
     await runDailyMaintenance(inDays(21));
     expect((await db.orgLicense.findUniqueOrThrow({ where: { id: trialId } })).status).toBe(
       "EXPIRED",
     );
     expect((await run()).status).toBe("WITHDRAWN");
-    expect((await db.projectInstance.findUniqueOrThrow({ where: { id: passed.id } })).status).toBe(
+    expect((await db.projectRun.findUniqueOrThrow({ where: { id: passed.id } })).status).toBe(
       "PASSED",
     );
   });

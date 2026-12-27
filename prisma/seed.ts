@@ -980,7 +980,7 @@ async function seedEnterpriseDemo() {
       await mkSeat(nalanda, nalandaLicense.id, { userId: s.id, status: "ACTIVATED" }),
     );
 
-  // Program enrollments fan out to course enrollments and project instances in the course's own organization.
+  // Program enrollments fan out to course enrollments and project runs in the course's own organization.
   const items = await db.programItem.findMany({
     where: { programId: nalandaProgram.program.id },
     orderBy: { position: "asc" },
@@ -1016,12 +1016,12 @@ async function seedEnterpriseDemo() {
       }
       if (item.itemType === "PROJECT" && item.projectId) {
         if (
-          !(await db.projectInstance.findFirst({
+          !(await db.projectRun.findFirst({
             where: { userId: student.id, projectId: item.projectId, programEnrollmentId: pe.id },
           }))
         ) {
           const project = await db.project.findUniqueOrThrow({ where: { id: item.projectId } });
-          await db.projectInstance.create({
+          await db.projectRun.create({
             data: {
               ...runTermsOf(project),
               organizationId: demo.id,
@@ -1052,7 +1052,7 @@ async function seedEnterpriseDemo() {
     },
     data: { progressBps: 10000, completedAt: new Date() },
   });
-  await db.projectInstance.updateMany({
+  await db.projectRun.updateMany({
     where: { userId: nalandaUsers.s2.id, programEnrollmentId: programEnrollments[1].id },
     data: { status: "PASSED", completedAt: new Date(), finalScoreBps: 8800 },
   });
@@ -1115,7 +1115,7 @@ async function seedEnterpriseDemo() {
       where: { licenseId: acmePool.id, userId: acmeUsers.m2.id, projectId: sprint.id },
     }))
   ) {
-    const instance = await db.projectInstance.create({
+    const projectRun = await db.projectRun.create({
       data: {
         ...runTermsOf(sprint),
         organizationId: demo.id,
@@ -1133,7 +1133,7 @@ async function seedEnterpriseDemo() {
         itemType: "PROJECT",
         projectId: sprint.id,
         amountMinor: sprintPrice.amountMinor,
-        projectInstanceId: instance.id,
+        projectRunId: projectRun.id,
       },
     });
   }

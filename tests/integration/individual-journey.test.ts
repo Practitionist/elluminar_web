@@ -84,7 +84,7 @@ async function buyProject(buyer: TestUser, shop: Shop) {
   for (let i = 0; i < 2; i += 1) {
     expect((await deliverWebhook(event, `evt_paid_${orderId}`)).status).toBe(200);
   }
-  const run = await db.projectInstance.findFirstOrThrow({ where: { orderItem: { orderId } } });
+  const run = await db.projectRun.findFirstOrThrow({ where: { orderItem: { orderId } } });
   return { buyer, orderId, runId: run.id, orderItemId: run.orderItemId! };
 }
 type Purchase = Awaited<ReturnType<typeof buyProject>>;
@@ -121,7 +121,7 @@ async function getBack(staff: TestUser, purchase: Purchase, amountMinor: bigint)
   expect(response.status).toBe(200);
   expect(await isRefused(purchase.buyer, "a second refund", ask(purchase))).toBeTruthy();
   const order = await db.order.findUniqueOrThrow({ where: { id: purchase.orderId } });
-  const run = await db.projectInstance.findUniqueOrThrow({ where: { id: purchase.runId } });
+  const run = await db.projectRun.findUniqueOrThrow({ where: { id: purchase.runId } });
   return { reason: refund.reason, order: order.status, run: run.status };
 }
 
@@ -211,7 +211,7 @@ it("one person to a certificate, and four who stop", { timeout: JOURNEY_TIMEOUT_
   await liveUntil(4, 17);
   const report = (purchase: Purchase, outcome: "HELD" | "MENTOR_ABSENT") =>
     does(mentor.user, `report the kickoff: ${outcome}`, () =>
-      recordKickoffOutcome({ projectInstanceId: purchase.runId, outcome }),
+      recordKickoffOutcome({ projectRunId: purchase.runId, outcome }),
     );
   for (const purchase of [main, stops.afterStart, stops.afterReview]) await report(purchase, "HELD");
   await report(stops.mentorMissed, "MENTOR_ABSENT");
@@ -256,7 +256,7 @@ it("one person to a certificate, and four who stop", { timeout: JOURNEY_TIMEOUT_
   await liveUntil(8);
   await giveFinalMarking(mentor, main.runId, "PASS", 83);
 
-  const credential = await db.credential.findFirstOrThrow({ where: { projectInstanceId: main.runId } });
+  const credential = await db.credential.findFirstOrThrow({ where: { projectRunId: main.runId } });
   actAs(null);
   const page = textOf(
     await renderPage(
@@ -271,7 +271,7 @@ it("one person to a certificate, and four who stop", { timeout: JOURNEY_TIMEOUT_
 
   // ── The project of the one who got nothing back stays open; the rest is settled ──
   await liveUntil(12);
-  expect((await db.projectInstance.findUniqueOrThrow({ where: { id: stops.afterReview.runId } })).status).toBe(
+  expect((await db.projectRun.findUniqueOrThrow({ where: { id: stops.afterReview.runId } })).status).toBe(
     "CHANGES_REQUESTED",
   );
   expect(await checkBooks("at the end")).toEqual({

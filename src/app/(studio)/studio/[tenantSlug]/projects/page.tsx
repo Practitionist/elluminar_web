@@ -37,7 +37,7 @@ export default async function StudioProjectsPage({
     orderBy: { updatedAt: "desc" },
     include: {
       prices: { where: { active: true, currency: "INR", mentorLevel: null } },
-      _count: { select: { instances: true } },
+      _count: { select: { runs: true } },
       milestones: { select: { version: true } },
     },
   });
@@ -93,7 +93,7 @@ export default async function StudioProjectsPage({
                       {p.status.toLowerCase().replace("_", " ")}
                     </Pill>
                   </TableCell>
-                  <TableCell>{p._count.instances}</TableCell>
+                  <TableCell>{p._count.runs}</TableCell>
                   <TableCell>
                     {p.prices[0] ? formatMoney(p.prices[0].amountMinor) : "—"}
                   </TableCell>

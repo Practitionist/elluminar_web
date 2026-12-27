@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { confirmCheckout, createCheckout } from "@/actions/checkout";
 import { grantReviewRound, replaceMentor } from "@/actions/mentor";
 import {
-  finalizeProjectInstance,
+  finalizeProjectRun,
   reviewMilestoneSubmission,
   submitMilestone,
 } from "@/actions/project-work";
@@ -40,7 +40,7 @@ const DAY = 86_400_000;
 type Bought = Awaited<ReturnType<typeof boughtProject>>;
 
 /** A run in progress of a project with steps "M1" and "Second" for the mentor and "Own" for the student. */
-async function running(run: Partial<Prisma.ProjectInstanceUncheckedCreateInput> = {}) {
+async function running(run: Partial<Prisma.ProjectRunUncheckedCreateInput> = {}) {
   const ctx = await boughtProject({
     run: {
       status: "IN_PROGRESS",
@@ -68,7 +68,7 @@ const addStep = (ctx: Bought, title: string, isReviewCheckpoint: boolean) =>
 const submit = (ctx: Bought, milestoneId = ctx.milestone.id, notes?: string) => {
   actAs(ctx.learner);
   return submitMilestone({
-    projectInstanceId: ctx.instance.id,
+    projectRunId: ctx.projectRun.id,
     milestoneId,
     notes: notes ?? "Here is my work.",
   });
@@ -79,7 +79,7 @@ async function review(
   mentor = ctx.mentor,
 ) {
   const open = await db.projectReview.findFirstOrThrow({
-    where: { projectInstanceId: ctx.instance.id, status: "PENDING" },
+    where: { projectRunId: ctx.projectRun.id, status: "PENDING" },
   });
   actAs(mentor);
   const result = await reviewMilestoneSubmission({
@@ -90,10 +90,10 @@ async function review(
   expect(result?.serverError).toBeUndefined();
 }
 const verdict = async (ctx: Bought, decision: "PASS" | "FAIL", mentor = ctx.mentor) => {
-  const scores = await scoreAll(ctx.instance.id, 55);
+  const scores = await scoreAll(ctx.projectRun.id, 55);
   actAs(mentor);
-  return finalizeProjectInstance({
-    projectInstanceId: ctx.instance.id,
+  return finalizeProjectRun({
+    projectRunId: ctx.projectRun.id,
     decision,
     summary: "Marked every step against the guide.",
     scores,
@@ -101,13 +101,13 @@ const verdict = async (ctx: Bought, decision: "PASS" | "FAIL", mentor = ctx.ment
 };
 const grant = (ctx: Bought, extraReviews: number) => {
   actAs(ctx.admin);
-  return grantReviewRound({ projectInstanceId: ctx.instance.id, extraReviews });
+  return grantReviewRound({ projectRunId: ctx.projectRun.id, extraReviews });
 };
 const reload = (ctx: Bought) =>
-  db.projectInstance.findUniqueOrThrow({ where: { id: ctx.instance.id } });
+  db.projectRun.findUniqueOrThrow({ where: { id: ctx.projectRun.id } });
 const reviewsOf = (ctx: Bought) =>
   db.projectReview.count({
-    where: { projectInstanceId: ctx.instance.id, status: { not: "CANCELLED" } },
+    where: { projectRunId: ctx.projectRun.id, status: { not: "CANCELLED" } },
   });
 const feesPaid = () => db.ledgerTransaction.count({ where: { kind: "MENTOR_FEE" } });
 const latest = (milestoneId: string) =>
@@ -142,7 +142,7 @@ describe("the reviews a project includes", () => {
     for (let round = 0; round < 5; round++) {
       await everywhere();
       const open = await db.projectReview.count({
-        where: { projectInstanceId: ctx.instance.id, status: "PENDING" },
+        where: { projectRunId: ctx.projectRun.id, status: "PENDING" },
       });
       expect(open).toBeLessThanOrEqual(1);
       expect(await reviewsOf(ctx)).toBeLessThanOrEqual(2);
@@ -150,7 +150,7 @@ describe("the reviews a project includes", () => {
     }
     // Both steps had their first review; neither took the other's.
     const seen = await db.projectReview.findMany({
-      where: { projectInstanceId: ctx.instance.id },
+      where: { projectRunId: ctx.projectRun.id },
       include: { milestoneSubmission: true },
     });
     expect(new Set(seen.map((r) => r.milestoneSubmission!.milestoneId))).toEqual(
@@ -172,7 +172,7 @@ describe("the reviews a project includes", () => {
     });
     actAs(ctx.admin);
     const replaced = await replaceMentor({
-      projectInstanceId: ctx.instance.id,
+      projectRunId: ctx.projectRun.id,
       mentorProfileId: profile.id,
       reason: "UNAVAILABLE",
     });
@@ -192,7 +192,7 @@ describe("the reviews a project includes", () => {
     expect((await reload(ctx)).extraReviews).toBe(1);
     expect(
       await db.auditLog.count({
-        where: { action: "project.review_round.granted", entityId: ctx.instance.id },
+        where: { action: "project.review_round.granted", entityId: ctx.projectRun.id },
       }),
     ).toBe(1);
 
@@ -228,7 +228,7 @@ describe("the reviews a project includes", () => {
     expect((await verdict(ctx, "PASS"))?.serverError).toBeUndefined();
 
     const finals = await db.projectReview.findMany({
-      where: { projectInstanceId: ctx.instance.id, kind: "MENTOR_FINAL" },
+      where: { projectRunId: ctx.projectRun.id, kind: "MENTOR_FINAL" },
       orderBy: { createdAt: "asc" },
     });
     expect(finals.map((r) => r.decision)).toEqual(["FAIL", "PASS"]);
@@ -241,8 +241,8 @@ describe("the reviews a project includes", () => {
     const ctx = await running();
     await submit(ctx);
     await review(ctx, "CHANGES_REQUESTED");
-    await db.projectInstance.update({
-      where: { id: ctx.instance.id },
+    await db.projectRun.update({
+      where: { id: ctx.projectRun.id },
       data: { dueAt: new Date(Date.now() - 30 * DAY) },
     });
     expect((await verdict(ctx, "FAIL"))?.serverError).toBeUndefined();
@@ -255,15 +255,15 @@ describe("the reviews a project includes", () => {
 
   it("a full mentor's failed run opens only with a free place, or for another mentor", async () => {
     const ctx = await running({ status: "FAILED", completedAt: new Date() });
-    const limit = (maxActiveInstances: number) =>
-      db.mentorProfile.update({ where: { id: ctx.profile.id }, data: { maxActiveInstances } });
+    const limit = (maxActiveRuns: number) =>
+      db.mentorProfile.update({ where: { id: ctx.profile.id }, data: { maxActiveRuns } });
     await limit(0);
     expect((await grant(ctx, 0))?.serverError).toContain("mentor is full (0 of 0 projects)");
     expect(await reload(ctx)).toMatchObject({ status: "FAILED", extraReviews: 0 });
 
     actAs(ctx.admin);
     const opened = await grantReviewRound({
-      projectInstanceId: ctx.instance.id,
+      projectRunId: ctx.projectRun.id,
       extraReviews: 0,
       findNewMentor: true,
     });
@@ -275,7 +275,7 @@ describe("the reviews a project includes", () => {
     });
     actAs(ctx.admin);
     const replaced = await replaceMentor({
-      projectInstanceId: ctx.instance.id,
+      projectRunId: ctx.projectRun.id,
       mentorProfileId: profile.id,
     });
     expect(replaced?.serverError).toBeUndefined();
@@ -283,7 +283,7 @@ describe("the reviews a project includes", () => {
     const other = await running({ status: "FAILED", completedAt: new Date() });
     await db.mentorProfile.update({
       where: { id: other.profile.id },
-      data: { maxActiveInstances: 1 },
+      data: { maxActiveRuns: 1 },
     });
     expect((await grant(other, 0))?.serverError).toBeUndefined();
   });
@@ -292,7 +292,7 @@ describe("the reviews a project includes", () => {
     const ctx = await running();
     await db.milestoneSubmission.create({
       data: {
-        projectInstanceId: ctx.instance.id,
+        projectRunId: ctx.projectRun.id,
         projectId: ctx.project.id,
         milestoneId: ctx.own.id,
         attemptNo: 20,
@@ -310,7 +310,7 @@ describe("the reviews a project includes", () => {
     await review(ctx, "CHANGES_REQUESTED");
     await db.milestoneSubmission.create({
       data: {
-        projectInstanceId: ctx.instance.id,
+        projectRunId: ctx.projectRun.id,
         projectId: ctx.project.id,
         milestoneId: ctx.milestone.id,
         attemptNo: 20,
@@ -330,7 +330,7 @@ describe("the reviews a project includes", () => {
       data: { isReviewCheckpoint: false },
     });
     actAs(ctx.learner);
-    await submitMilestone({ projectInstanceId: ctx.instance.id, milestoneId: ctx.own.id });
+    await submitMilestone({ projectRunId: ctx.projectRun.id, milestoneId: ctx.own.id });
     expect((await verdict(ctx, "PASS"))?.serverError).toContain("Nothing has been handed in");
     expect((await reload(ctx)).status).toBe("IN_PROGRESS");
     await submit(ctx);
@@ -355,7 +355,7 @@ describe("a step the student checks alone", () => {
     expect((await reload(ctx)).status).toBe("IN_REVIEW");
     actAs(ctx.learner);
     const ticked = await submitMilestone({
-      projectInstanceId: ctx.instance.id,
+      projectRunId: ctx.projectRun.id,
       milestoneId: ctx.own.id,
     });
     expect(ticked?.serverError).toBeUndefined();
@@ -369,7 +369,7 @@ describe("a step the student checks alone", () => {
     await review(ctx, "CHANGES_REQUESTED");
     actAs(ctx.learner);
     const empty = await submitMilestone({
-      projectInstanceId: ctx.instance.id,
+      projectRunId: ctx.projectRun.id,
       milestoneId: ctx.milestone.id,
     });
     expect(empty?.serverError).toContain("Attach your work");
@@ -428,7 +428,7 @@ describe("editing a project", () => {
   it("takes it off sale until it is approved again, and a student who started keeps everything", async () => {
     const ctx = await owned();
     const author = await authored(ctx);
-    const before = await db.projectInstance.findUniqueOrThrow({ where: { id: ctx.instance.id } });
+    const before = await db.projectRun.findUniqueOrThrow({ where: { id: ctx.projectRun.id } });
 
     expect(
       (await author.saveSteps([oneStep("New A"), oneStep("New B")], 4))?.serverError,
@@ -438,7 +438,7 @@ describe("editing a project", () => {
     expect(project).toMatchObject({ status: "DRAFT", stepsVersion: 2, includedReviews: 4 });
     expect(project.rubricId).not.toBe(before.rubricId);
 
-    const after = await db.projectInstance.findUniqueOrThrow({ where: { id: ctx.instance.id } });
+    const after = await db.projectRun.findUniqueOrThrow({ where: { id: ctx.projectRun.id } });
     expect(after).toMatchObject({
       stepsVersion: 1,
       rubricId: before.rubricId,
@@ -448,13 +448,13 @@ describe("editing a project", () => {
     // The run goes on with its own step, and a step added since is not part of it.
     actAs(ctx.learner);
     const hand = (milestoneId: string) =>
-      submitMilestone({ projectInstanceId: ctx.instance.id, milestoneId, notes: "Work" });
+      submitMilestone({ projectRunId: ctx.projectRun.id, milestoneId, notes: "Work" });
     const added = await db.milestone.findFirstOrThrow({ where: { title: "New A" } });
     expect((await hand(added.id))?.serverError).toBe("Step not found.");
     expect((await hand(ctx.milestone.id))?.data?.inReview).toBe(true);
     // Nor can the row itself be rewritten.
     await expect(
-      db.projectInstance.update({ where: { id: ctx.instance.id }, data: { includedReviews: 9 } }),
+      db.projectRun.update({ where: { id: ctx.projectRun.id }, data: { includedReviews: 9 } }),
     ).rejects.toThrow();
 
     // Only the approval path puts it back on sale.
@@ -581,7 +581,7 @@ describe("editing a project", () => {
       });
       return {
         leftOut: result?.data?.comingSoon,
-        runs: await db.projectInstance.count({ where: { userId: student.id } }),
+        runs: await db.projectRun.count({ where: { userId: student.id } }),
       };
     };
     expect(await enrolWhile("IN_REVIEW")).toEqual({ leftOut: [ctx.project.title], runs: 0 });
@@ -672,7 +672,7 @@ describe("a project of the platform's own organization", () => {
     actAs(buyer);
     expect((await confirmCheckout(paid))?.data?.status).toBe("confirmed");
     const item = await db.orderItem.findFirstOrThrow({ where: { orderId } });
-    const run = await db.projectInstance.findFirstOrThrow({ where: { orderItemId: item.id } });
+    const run = await db.projectRun.findFirstOrThrow({ where: { orderItemId: item.id } });
     if (markedLater) {
       await db.organization.update({ where: { id: tenant.id }, data: { isPlatform: true } });
     }
@@ -718,7 +718,7 @@ describe("a project of the platform's own organization", () => {
     expect(decided?.serverError).toBeUndefined();
     expect(await balances(item.id)).toEqual(NOTHING);
     expect(await owedToSeller(tenant.id)).toBe(0);
-    expect((await db.projectInstance.findUniqueOrThrow({ where: { id: run.id } })).status).toBe(
+    expect((await db.projectRun.findUniqueOrThrow({ where: { id: run.id } })).status).toBe(
       "REFUNDED",
     );
   });

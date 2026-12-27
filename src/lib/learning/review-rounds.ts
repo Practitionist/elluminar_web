@@ -16,7 +16,7 @@ import type {
  * Every review is opened under the run's lock (`lockRun`), after counting the ones there are.
  */
 
-/** The audit action by which staff allow one more review. `ProjectInstance.extraReviews` counts them. */
+/** The audit action by which staff allow one more review. `ProjectRun.extraReviews` counts them. */
 export const REVIEW_ROUND_GRANTED = "project.review_round.granted";
 
 const ATTEMPTS_PER_STEP = 20;
@@ -134,7 +134,7 @@ export async function loadRunSteps(
     orderBy: { position: "asc" },
     include: {
       submissions: {
-        where: { projectInstanceId: run.id },
+        where: { projectRunId: run.id },
         orderBy: { attemptNo: "desc" },
         take: 1,
         select: { id: true, status: true },
@@ -157,7 +157,7 @@ export async function loadRunProgress(
 ) {
   const [steps, projectReviews] = await Promise.all([
     loadRunSteps(tx, run),
-    tx.projectReview.findMany({ where: { projectInstanceId: run.id }, select: runReviewSelect }),
+    tx.projectReview.findMany({ where: { projectRunId: run.id }, select: runReviewSelect }),
   ]);
   return { steps, plan: reviewPlan({ ...run, steps, projectReviews }) };
 }
