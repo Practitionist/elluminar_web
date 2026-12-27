@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
 
+import { AuthLink } from "@/components/auth/auth-link";
 import { CookieSettingsLink } from "@/components/cookie-consent";
 import { CompanyDetail } from "@/components/marketing/company-details";
 import { Button } from "@/components/ui/button";
@@ -24,9 +25,21 @@ const COLUMNS: { title: string; links: [string, string][]; extra?: ReactNode }[]
       ["About us", "/about"],
       ["Contact us", "/contact"],
       ["Complaints", "/complaints"],
-      ["Sign in", "/sign-in"],
-      ["Get started", "/sign-up"],
     ],
+    extra: (
+      <>
+        <li>
+          <AuthLink href="/sign-in" className="transition-colors hover:text-white">
+            Sign in
+          </AuthLink>
+        </li>
+        <li>
+          <AuthLink href="/sign-up" className="transition-colors hover:text-white">
+            Get started
+          </AuthLink>
+        </li>
+      </>
+    ),
   },
   {
     title: "Legal",
@@ -37,7 +50,11 @@ const COLUMNS: { title: string; links: [string, string][]; extra?: ReactNode }[]
       ["Delivery", "/delivery"],
       ["Content removal", "/content-removal"],
     ],
-    extra: <CookieSettingsLink />,
+    extra: (
+      <li>
+        <CookieSettingsLink />
+      </li>
+    ),
   },
 ];
 
@@ -64,7 +81,7 @@ export async function SiteFooter() {
           </div>
           <div className="flex flex-col gap-3 sm:flex-row">
             <Button
-              render={<Link href="/sign-up" />}
+              render={<AuthLink href="/sign-up" />}
               size="lg"
               className="rounded-full bg-white px-7 font-bold text-primary hover:bg-white/90"
             >
@@ -102,7 +119,7 @@ export async function SiteFooter() {
                     </Link>
                   </li>
                 ))}
-                {col.extra ? <li>{col.extra}</li> : null}
+                {col.extra}
               </ul>
             </div>
           ))}

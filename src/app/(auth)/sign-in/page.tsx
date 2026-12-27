@@ -18,12 +18,13 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
 import { authClient } from "@/lib/auth/client";
-import { safeNextPath } from "@/lib/auth/safe-redirect";
+import { afterSignInPath, safeNextPath, withNext } from "@/lib/auth/safe-redirect";
 
 function SignInForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const next = safeNextPath(searchParams.get("next"));
+  const goOn = afterSignInPath(next);
   const [loading, setLoading] = useState(false);
   const [unconfirmed, setUnconfirmed] = useState<{ email: string; password: string } | null>(null);
 
@@ -32,7 +33,7 @@ function SignInForm() {
     const form = new FormData(e.currentTarget);
     setLoading(true);
     const account = { email: String(form.get("email")), password: String(form.get("password")) };
-    const { data, error } = await authClient.signIn.email({ ...account, callbackURL: next });
+    const { data, error } = await authClient.signIn.email({ ...account, callbackURL: goOn });
     setLoading(false);
     if (error) {
       if (error.code === "EMAIL_NOT_VERIFIED") {
@@ -44,14 +45,14 @@ function SignInForm() {
     }
     // Not signed in yet: the auth client is already opening the code page.
     if (data && "twoFactorRedirect" in data) return;
-    router.push(next);
+    router.push(goOn);
     router.refresh();
   }
 
   async function onGoogle() {
     const { error } = await authClient.signIn.social({
       provider: "google",
-      callbackURL: next,
+      callbackURL: goOn,
     });
     if (error) toast.error(error.message ?? "Google sign-in is not configured yet");
   }
@@ -76,7 +77,7 @@ function SignInForm() {
             <div className="flex items-center justify-between">
               <Label htmlFor="password">Password</Label>
               <Link
-                href="/forgot-password"
+                href={withNext("/forgot-password", next)}
                 className="text-xs text-muted-foreground hover:text-primary"
               >
                 Forgot password?
@@ -110,7 +111,7 @@ function SignInForm() {
         <p className="text-center text-sm text-muted-foreground">
           New here?{" "}
           <Link
-            href={`/sign-up?next=${encodeURIComponent(next)}`}
+            href={withNext("/sign-up", next)}
             className="font-semibold text-primary hover:underline"
           >
             Create an account

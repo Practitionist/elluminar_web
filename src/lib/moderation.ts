@@ -23,9 +23,14 @@ export type ModeratedItem = { courseId: string } | { projectId: string };
 /** Lessons with their files, quizzes and options are several round trips. */
 const EDIT_TX_OPTIONS = { timeout: 15_000, maxWait: 5_000 };
 
+/** The lock of an organization's own names. Whoever changes one after reading it takes this first. */
+export async function lockOrganization(tx: Tx, organizationId: string) {
+  await tx.$queryRaw`SELECT 1 FROM "organizations" WHERE "id" = ${organizationId}::uuid FOR NO KEY UPDATE`;
+}
+
 /**
- * Locks the item by its product, as `lockProduct` does, and says whether its changes are for staff to see: it is online, or it is a course that waits for
- * approval. Edits, approvals and take-downs of one item therefore take turns.
+ * Locks the item by its product, as `lockProduct` does, and says whether its changes are for staff to see: it is
+ * online, or it is a course that waits for approval. Edits, approvals and take-downs of one item therefore take turns.
  */
 async function lockIfWatched(
   tx: Tx,

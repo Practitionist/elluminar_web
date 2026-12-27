@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { LessonEmbed } from "@/components/learning/lesson-body";
 import { differs } from "@/lib/moderation";
 import { reviewCourseSchema } from "@/lib/validation/course";
-import { reasonSchema, searchTerm } from "@/lib/validation/moderation";
+import { parseRevision, reasonSchema, revisionKey, searchTerm } from "@/lib/validation/moderation";
 
 import { renderPage } from "../support/render";
 
@@ -25,6 +25,18 @@ describe("the reason of a decision", () => {
     expect(
       reviewCourseSchema.safeParse({ ...about, decision: "DRAFT", reason: "Lesson 2 is empty." }).success,
     ).toBe(true);
+  });
+});
+
+describe("the revision in the address of a review", () => {
+  it("comes back as it went in, and anything else starts a new review", () => {
+    const updatedAt = new Date("2027-01-02T03:04:05.678Z");
+    for (const changedAt of [null, new Date("2027-01-02T04:00:00.001Z")]) {
+      expect(parseRevision(revisionKey({ updatedAt, changedAt }))).toEqual({ updatedAt, changedAt });
+    }
+    for (const bad of [undefined, "", "latest", "12", "1-2-3", ["1-2"], "9999999999999999-0"]) {
+      expect(parseRevision(bad)).toBeNull();
+    }
   });
 });
 

@@ -1,6 +1,8 @@
+import { randomUUID } from "node:crypto";
+
 import { expect, test } from "@playwright/test";
 
-import { newLearner, open, query, signedIn } from "./support/people";
+import { fromEmail, newLearner, open, query, signedIn, uniqueEmail, visitor } from "./support/people";
 
 test("a learner joins a free course in one click", async ({ browser }) => {
   const page = await (await newLearner(browser)).newPage();
@@ -61,4 +63,40 @@ test("anyone checks a certificate by its code", async ({ page }) => {
   await open(page, "/verify/NX7K-4MPQ-W2TR/certificate");
   await expect(page.getByText("This certifies that")).toBeVisible();
   await expect(page.getByRole("heading", { name: "Rahul Nair" })).toBeVisible();
+});
+
+test("a visitor signs up from a course, puts an invitation off, and is back at the course", async ({
+  browser,
+}) => {
+  test.slow();
+  const COURSE = "/courses/demo-academy/git-in-an-afternoon";
+  const email = uniqueEmail("ravi");
+  await query(
+    `insert into invitations (id, organization_id, email, role, token_hash, expires_at, inviter_id, updated_at)
+     select $1, o.id, $2, 'ORG_STUDENT', $3, now() + interval '3 days', u.id, now()
+     from organizations o, users u where o.slug = 'nalanda' and u.email = 'registrar@nalanda.test'`,
+    [randomUUID(), email, randomUUID()],
+  );
+  const page = await (await visitor(browser)).newPage();
+  await open(page, COURSE);
+  await page.getByRole("banner").getByRole("button", { name: "Get started" }).click();
+  await page.getByLabel("Name", { exact: true }).fill("Ravi Rao");
+  await page.getByLabel("Email", { exact: true }).fill(email);
+  await page.getByLabel("Password", { exact: true }).fill(`rehearsal ${email}`);
+  await page.getByRole("radio", { name: "Yes" }).check();
+  await page.getByRole("checkbox", { name: /I accept the Terms/ }).check();
+  await page.getByRole("button", { name: "Create account" }).click();
+  const code = await fromEmail(email, /type this code[^:]*: (\d{6})/);
+  await page.getByLabel("Code", { exact: true }).fill(code);
+  await page.getByRole("button", { name: "Confirm", exact: true }).click();
+
+  await expect(page.getByText("You have an invitation")).toBeVisible();
+  await expect(page.getByText("Nalanda University")).toBeVisible();
+  await page.getByRole("button", { name: "Decide later" }).click();
+  await expect(page).toHaveURL(new RegExp(`${COURSE}$`));
+
+  await open(page, "/learn");
+  await page.getByRole("link", { name: "Read the invitation" }).click();
+  await page.getByRole("button", { name: "Read the invitation" }).click();
+  await expect(page.getByText("Join Nalanda University")).toBeVisible();
 });

@@ -7,6 +7,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 
 import { confirmSubscription, subscribeToPlan } from "@/actions/subscribe";
+import { AuthLink } from "@/components/auth/auth-link";
 import { Button } from "@/components/ui/button";
 
 declare global {
@@ -108,7 +109,7 @@ export function SubscribeButton({
         Included for everyone
       </Button>
     ) : (
-      <Button render={<Link href="/sign-up" />} variant="outline" className="w-full">
+      <Button render={<AuthLink href="/sign-up" />} variant="outline" className="w-full">
         Create free account
       </Button>
     );
@@ -116,7 +117,7 @@ export function SubscribeButton({
 
   if (!signedIn) {
     return (
-      <Button render={<Link href={`/sign-in?next=/pricing`} />} className="w-full">
+      <Button render={<AuthLink href="/sign-in" />} className="w-full">
         Sign in to subscribe
       </Button>
     );

@@ -114,7 +114,7 @@ do, and exact amounts. The browser tests cover what this level cannot see: that 
 
 ## The browser tests
 
-`tests/e2e/` covers the roster import, sign-up from an invitation, the notice, the report download, joining a
+`tests/e2e/` covers the roster import, sign-up from an invitation, sign-up from a course with an invitation put off, the notice, the report download, joining a
 free course, a coupon in the cart, a project's page and a certificate. `playwright.config.ts` points the vendors' own
 address settings at `tests/e2e/support/stand-ins.ts`, which receives the email and stores the files, so the app
 has no code for tests. They stop before "Checkout": the payment window is Razorpay's. Set-up may write a

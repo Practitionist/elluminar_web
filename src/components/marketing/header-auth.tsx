@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 
+import { AuthLink } from "@/components/auth/auth-link";
 import { Button } from "@/components/ui/button";
 import { useSession } from "@/lib/auth/client";
 
@@ -50,7 +51,7 @@ export function HeaderAuth() {
   return (
     <>
       <Button
-        render={<Link href="/sign-in" />}
+        render={<AuthLink href="/sign-in" />}
         variant="ghost"
         size="sm"
         // No room beside "Get started" under 360px; the menu has both.
@@ -59,7 +60,7 @@ export function HeaderAuth() {
         Sign in
       </Button>
       <Button
-        render={<Link href="/sign-up" />}
+        render={<AuthLink href="/sign-up" />}
         size="sm"
         className="rounded-full px-4 shadow-md transition-all hover:shadow-lg"
       >
