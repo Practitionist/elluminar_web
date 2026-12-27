@@ -59,9 +59,9 @@ export function CohortsPanel({
     <div className="space-y-4">
       {cohorts.map((c) => (
         <div key={c.id} className="rounded-2xl border border-border bg-card p-5">
-          <div className="flex items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="text-base font-extrabold">{c.name}</div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <Pill tone={c.state.tone}>{c.state.label}</Pill>
               {c.cancelReason === null && c.state.label !== "cancelled" ? (
                 <CohortDialog tenantSlug={tenantSlug} courseId={courseId} cohort={c} />
