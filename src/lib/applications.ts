@@ -15,7 +15,7 @@ export type Application = {
 const REFUSED = {
   label: "Not open",
   tone: "neutral",
-  next: "We didn't approve this, or we switched it off. Write to us through the contact page to ask why, or to have it looked at again.",
+  next: "We didn't approve this, or we switched it off. If you want us to look at it again, write to us through the contact page.",
 } satisfies Application;
 
 const waiting = (next: string): Application => ({
