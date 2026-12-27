@@ -60,6 +60,12 @@ export const mentorNotice = (owed: Pick<OwedReview, "title" | "dueAt" | "what">)
   body: `The student of “${owed.title}” is waiting for ${owed.what === "live defense" ? "the live defense" : `your ${owed.what}`}. It is due on ${formatIstDate(owed.dueAt)}. After that, their due date moves by the days they wait.`,
 });
 
+/** What the notice in the app is known by. The email about the same date names it too. */
+export const studentNoticeKey = (run: Pick<RunWithWorkLeft, "id" | "dueAt">, when: "soon" | "tomorrow" | "past") =>
+  noticeKey("project-due", run.id, run.dueAt, when);
+export const mentorNoticeKey = (owed: Pick<OwedReview, "projectRunId" | "dueAt" | "what">) =>
+  noticeKey("review-due", owed.projectRunId, owed.dueAt, owed.what.replace(" ", "-"));
+
 /** The daily look at due dates: students and mentors are reminded, and staff get one summary. */
 export async function remindAboutDueDates(now = new Date(), pageSize = NOTICE_PAGE) {
   const today = istDay(now);
@@ -68,7 +74,7 @@ export async function remindAboutDueDates(now = new Date(), pageSize = NOTICE_PA
     kind: when === "past" ? ("project-change" as const) : ("due-soon" as const),
     category: "PROJECT" as const,
     actionUrl: `/learn/projects/${run.id}`,
-    dedupeKey: noticeKey("project-due", run.id, run.dueAt, when),
+    dedupeKey: studentNoticeKey(run, when),
     ...studentNotice(run, when),
   });
   const runsDue = (due: Prisma.DateTimeFilter) => (after?: DueCursor) =>
@@ -102,7 +108,7 @@ export async function remindAboutDueDates(now = new Date(), pageSize = NOTICE_PA
         kind: "due-soon" as const,
         category: "MENTOR" as const,
         actionUrl: `/mentor/instances/${owed.projectRunId}`,
-        dedupeKey: noticeKey("review-due", owed.projectRunId, owed.dueAt, owed.what.replace(" ", "-")),
+        dedupeKey: mentorNoticeKey(owed),
         ...mentorNotice(owed),
       })),
     );

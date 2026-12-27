@@ -5,11 +5,14 @@ import type { OutboxEmail, Prisma } from "@/generated/prisma/client";
 import { BRAND } from "@/lib/brand";
 import { db } from "@/lib/db";
 import { sendEmail } from "@/lib/email";
+import { summaryContent } from "@/lib/email/daily-summary";
 import { firstOwnLink } from "@/lib/email/layout";
 import { invitationStopLinks, withInvitationLinks } from "@/lib/enterprise/invitation-links";
 import { interestStopLinks, withConfirmLink } from "@/lib/interests/links";
-import { whoGets } from "@/lib/notices/choices";
-import { type EmailKind, isStoppableEmail } from "@/lib/notices/kinds";
+import { REACHABLE, whoGets } from "@/lib/notices/choices";
+import { type EmailKind, isStoppableEmail, patienceOf } from "@/lib/notices/kinds";
+import { localTime, type Person, waitsUntil } from "@/lib/notices/quiet-hours";
+import { personFor } from "@/lib/notices/settings";
 import { stopLinks } from "@/lib/notices/stop-links";
 import { notifyStaffDaily } from "@/lib/observability/staff-notice";
 import { createRunReporter } from "@/lib/observability/throttled-capture";
@@ -51,6 +54,8 @@ const QUESTION_KINDS = ["notify-me-question"];
 export const QUESTION_DAILY_LIMIT = 10;
 const INTEREST_KINDS = ["notify-me", ...QUESTION_KINDS];
 export const INTEREST_DAILY_LIMIT = 20;
+/** One email a day with what waited (`startSummary`). It counts as one, and the emails in it count as none. */
+export const SUMMARY_KIND = "daily-summary";
 /**
  * Email that can wait for tomorrow's share, by its key in REMINDER_EMAILS. It gets a part of the outbox's share, so that a
  * busy day of due dates leaves room for a class in the evening.
@@ -63,6 +68,7 @@ export const PATIENT_KINDS = [
   ...CHAT_KINDS,
   ...REVIEW_KINDS,
   ...INTEREST_KINDS,
+  SUMMARY_KIND,
 ];
 export const PATIENT_DAILY_LIMIT = 30;
 
@@ -73,6 +79,8 @@ const MINUTE = 60_000;
  * wait the email has failed.
  */
 export const RETRY_AFTER_MINUTES = [10, 30, 120, 360, 10] as const;
+/** Somebody who has just asked for an email waits for it, but no longer than this. */
+const JUST_ASKED_MS = 60 * MINUTE;
 /** An email nobody should get now is asked about again, in case a moved class moves back. */
 const RECHECK_MS = 10 * MINUTE;
 
@@ -87,15 +95,20 @@ const CLAIM_LOCK = 26_001;
 type Message = Pick<
   OutboxEmail,
   "kind" | "aboutId" | "aboutAt" | "subject" | "text" | "dueAt" | "usefulUntil"
->;
+> & {
+  /** The key of the notice in the app about the same thing, if there is one. */
+  noticeKey?: string;
+};
 /** An account, the address of an invitation, or somebody who waits for a course or project. The last two may have no account. */
 type Recipient = { userId: string } | { invitationId: string } | { interestId: string };
 export type NewReminder = Omit<Message, "kind"> & Recipient;
 
-const reminder = (notice: EmailKind, reason: string, button: string) => ({
+const reminder = (notice: EmailKind, reason: string, button: string, asked = false) => ({
   notice,
   why: `You got this email because ${reason}.`,
   button,
+  /** Its reader has just asked for it. */
+  asked,
 });
 const INVITED = reminder(
   "invitation-reminder",
@@ -120,17 +133,34 @@ export const REMINDER_EMAILS = {
   "chat-unread": reminder("chat-message", `you use ${BRAND.name}`, "Open"),
   "review-request": reminder("review-request", "you finished this course or project", "Write a review"),
   "notify-me": reminder("notify-me", "you asked for this one message", "See the page"),
-  "notify-me-question": reminder("notify-me", `this address was typed on ${BRAND.name}`, "Answer"),
+  "notify-me-question": reminder("notify-me", `this address was typed on ${BRAND.name}`, "Answer", true),
   "invitation-waiting": INVITED,
   "invitation-last-call": INVITED,
 };
 export type ReminderKind = keyof typeof REMINDER_EMAILS;
 
+/** Each line of the summary has its own link, so it has no button. */
+const SUMMARY_EMAIL = {
+  notice: SUMMARY_KIND,
+  why: "You got this email because you chose one email a day for everything that can wait.",
+  button: null,
+  asked: false,
+} as const;
+/** Undefined for a kind that a newer or older version of the site queued. */
+const layoutOf = (kind: string) =>
+  kind === SUMMARY_KIND
+    ? SUMMARY_EMAIL
+    : Object.hasOwn(REMINDER_EMAILS, kind)
+      ? REMINDER_EMAILS[kind as ReminderKind]
+      : undefined;
+
 /** A kind may be in several shares; each must have room. Staff hear when one of the first two is used up. */
 const SHARES: Array<{ kinds: readonly string[]; limit: number; tellStaff?: true }> = [
   { kinds: EVENT_KINDS, limit: EVENT_DAILY_LIMIT, tellStaff: true },
   {
-    kinds: Object.keys(REMINDER_EMAILS).filter((kind) => !(EVENT_KINDS as readonly string[]).includes(kind)),
+    kinds: [...Object.keys(REMINDER_EMAILS), SUMMARY_KIND].filter(
+      (kind) => !(EVENT_KINDS as readonly string[]).includes(kind),
+    ),
     limit: DAILY_EMAIL_LIMIT - DIRECT_MAIL_RESERVE,
     tellStaff: true,
   },
@@ -177,21 +207,47 @@ type Waiting = Prisma.OutboxEmailGetPayload<{ include: typeof RECIPIENT }>;
 const addressOf = ({ user, invitation, interest }: Waiting): string =>
   (user ?? invitation ?? interest?.user ?? interest!).email!;
 
-/** Whether its reader gets this kind by email. An address without an account may belong to one that has chosen. */
-async function readerWants(notice: EmailKind, email: Waiting): Promise<boolean> {
+/** The account that reads it, or null. An address without an account may belong to one that has chosen. */
+async function readerOf(email: Waiting): Promise<string | null> {
   const reader =
     email.user ??
     email.interest?.user ??
     (await db.user.findUnique({ where: { email: addressOf(email) }, select: { id: true } }));
-  return !reader || (await whoGets(notice, "EMAIL", [reader.id])).has(reader.id);
+  return reader?.id ?? null;
+}
+
+/** Whether its reader gets this kind by email. */
+const readerWants = async (notice: EmailKind, reader: string | null): Promise<boolean> =>
+  !reader || (await whoGets(notice, "EMAIL", [reader])).has(reader);
+
+type StillWanted = (email: OutboxEmail, at: Date) => Promise<boolean>;
+
+/**
+ * Whether the email goes out at `at`, waits until the morning, or is a line of the summary that is due now. An email that was
+ * tried keeps to itself: its reader may have it already.
+ */
+function timeFor(email: Waiting, person: Person, at: Date) {
+  const { notice, asked } = layoutOf(email.kind)!;
+  const untried = email.attempts === 0;
+  if (untried && person.summary && email.summaryAt && email.summaryAt <= at) return "summary";
+  return waitsUntil(
+    {
+      usefulUntil: email.usefulUntil,
+      patience: patienceOf(notice, asked && at.getTime() - email.createdAt.getTime() < JUST_ASKED_MS),
+      // A summary goes to an account. Reminders of an invitation carry links that are made when they are sent.
+      forSummary: untried && email.kind !== SUMMARY_KIND && Boolean(email.user ?? email.interest?.user),
+    },
+    person,
+    at,
+  );
 }
 
 /**
  * Sends what is due, the most urgent first. Right before each one it asks `stillWanted`, and then what the person chose, so
- * switching a kind off also stops what already waits here.
+ * switching a kind off also stops what already waits here. What can wait is put off until the reader's morning.
  */
 export async function sendDueEmails(
-  stillWanted: (email: OutboxEmail, at: Date) => Promise<boolean>,
+  stillWanted: StillWanted,
   now = new Date(),
   /** Only this one, for an email that somebody waits for. */
   only?: { kind: ReminderKind; aboutId: string },
@@ -204,31 +260,54 @@ export async function sendDueEmails(
   const usedUp = new Set<string>();
   while (Date.now() - startedAt < RUN_BUDGET_MS && failuresInARow < STOP_AFTER_FAILURES) {
     const at = clock();
-    const email = await db.outboxEmail.findFirst({
-      where: {
-        status: "PENDING",
-        attempts: { lt: RETRY_AFTER_MINUTES.length },
-        nextAttemptAt: { lte: at },
-        usefulUntil: { gt: at },
-        kind: { equals: only?.kind, notIn: [...usedUp] },
-        aboutId: only?.aboutId,
-      },
-      orderBy: [{ usefulUntil: "asc" }, { id: "asc" }],
-      include: RECIPIENT,
-    });
+    const next = (notNow: readonly string[]) =>
+      db.outboxEmail.findFirst({
+        where: {
+          status: "PENDING",
+          attempts: { lt: RETRY_AFTER_MINUTES.length },
+          nextAttemptAt: { lte: at },
+          usefulUntil: { gt: at },
+          summaryId: null,
+          kind: { equals: only?.kind, notIn: [...notNow] },
+          aboutId: only?.aboutId,
+        },
+        orderBy: [{ usefulUntil: "asc" }, { id: "asc" }],
+        include: RECIPIENT,
+      });
+    // Quiet hours end for many people at once. What piled up for them comes after a class that starts soon.
+    let email = (await next([...usedUp, ...PATIENT_KINDS])) ?? (await next([...usedUp]));
     if (!email) break;
-    // Undefined for a kind that a newer or older version of the site queued.
-    const layout = Object.hasOwn(REMINDER_EMAILS, email.kind)
-      ? REMINDER_EMAILS[email.kind as ReminderKind]
-      : undefined;
-    if (!layout || !(await stillWanted(email, at)) || !(await readerWants(layout.notice, email))) {
+    const layout = layoutOf(email.kind);
+    const reader = layout ? await readerOf(email) : null;
+    // A summary that was tried is finished, whatever changed since: it may have arrived, and other words would be a second one.
+    const wanted =
+      layout &&
+      (email.kind === SUMMARY_KIND
+        ? await isReachable(reader)
+        : (await stillWanted(email, at)) && (await readerWants(layout.notice, reader)));
+    if (!wanted) {
       await db.outboxEmail.updateMany({
         where: unchanged(email),
         data: { nextAttemptAt: new Date(at.getTime() + RECHECK_MS) },
       });
       continue;
     }
-    const claim = await claimForSending(email, at);
+    const time = only ? null : timeFor(email, await personFor(reader), at);
+    if (time !== null && time !== "summary") {
+      await db.outboxEmail.updateMany({
+        where: unchanged(email),
+        data: { nextAttemptAt: time.until, summaryAt: time.summary ? time.until : null },
+      });
+      continue;
+    }
+    let claim: Claim;
+    if (time === "summary") {
+      const started = await startSummary(reader!, email.summaryAt!, at, stillWanted);
+      if (typeof started === "object" && "summary" in started) {
+        email = started.summary;
+        claim = "claimed";
+      } else claim = started;
+    } else claim = await claimForSending(email, at);
     if (claim === "taken") continue;
     if (typeof claim === "object") {
       for (const kind of claim.usedUp) usedUp.add(kind);
@@ -240,14 +319,14 @@ export async function sendDueEmails(
     }
 
     const { invitation, interest } = email;
+    const { notice, why, button } = layoutOf(email.kind)!;
     const to = addressOf(email);
     const text = invitation
       ? withInvitationLinks(email.text, invitation)
       : interest && email.kind === "notify-me-question"
         ? withConfirmLink(email.text, interest.waiterKey)
         : email.text;
-    const { notice, why, button } = layout;
-    const url = firstOwnLink(text, env.NEXT_PUBLIC_APP_URL);
+    const url = button && firstOwnLink(text, env.NEXT_PUBLIC_APP_URL);
     let id: string;
     try {
       ({ id } = await sendEmail(
@@ -278,10 +357,18 @@ export async function sendDueEmails(
     failuresInARow = 0;
     // What `sendEmail` answers when the delivery guard kept the message back.
     const held = id === "held" || id === "logged";
-    await db.outboxEmail.updateMany({
-      where: { id: email.id, status: "PENDING" },
-      data: held ? { status: "HELD" } : { status: "SENT", sentAt: clock(), providerRef: id },
-    });
+    const sentAt = clock();
+    await db.$transaction([
+      db.outboxEmail.updateMany({
+        where: { id: email.id, status: "PENDING" },
+        data: held ? { status: "HELD" } : { status: "SENT", sentAt, providerRef: id },
+      }),
+      // The lines of a summary went out with it.
+      db.outboxEmail.updateMany({
+        where: { summaryId: email.id, status: "PENDING" },
+        data: { attempts: 1, lastAttemptAt: sentAt, ...(held ? { status: "HELD" } : { status: "SENT", sentAt }) },
+      }),
+    ]);
     results[held ? "held" : "sent"] += 1;
   }
   return results;
@@ -304,6 +391,125 @@ const unchanged = (email: OutboxEmail) =>
     nextAttemptAt: email.nextAttemptAt,
   }) satisfies Prisma.OutboxEmailWhereInput;
 
+type Claim = "claimed" | "taken" | { usedUp: readonly string[]; tellStaff: boolean };
+
+/** The first share of this kind that has no room left today. Lines of a summary count as none: the summary does. */
+async function usedUpShare(tx: Prisma.TransactionClient, email: { id?: string; kind: string }, at: Date) {
+  const today = {
+    id: { not: email.id },
+    status: { not: "HELD" },
+    summaryId: null,
+    lastAttemptAt: { gte: new Date(new Date(at).setUTCHours(0, 0, 0, 0)) },
+  } satisfies Prisma.OutboxEmailWhereInput;
+  for (const { kinds, limit, tellStaff } of SHARES) {
+    if (!kinds.includes(email.kind)) continue;
+    const used = await tx.outboxEmail.count({ where: { ...today, kind: { in: [...kinds] } } });
+    if (used >= limit) return { usedUp: kinds, tellStaff: tellStaff ?? false };
+  }
+  return null;
+}
+
+const isReachable = async (userId: string | null) =>
+  userId !== null && (await db.user.count({ where: { id: userId, ...REACHABLE } })) === 1;
+
+/** Takes emails out of a summary, so that each is looked at by itself again. */
+const letGo = (lines: OutboxEmail[], nextAttemptAt: Date) =>
+  db.outboxEmail.updateMany({
+    where: { OR: lines.map(unchanged), summaryId: null },
+    data: { summaryAt: null, nextAttemptAt },
+  });
+
+/**
+ * Makes the summary of what waited for it, and claims it for this run. Each line is asked about once more: one that nobody
+ * wants now goes back to waiting, one that was read in the app is done. Without lines there is no summary. When the day has
+ * no place left for it, its lines go by themselves, so that a result still finds a place in its own share.
+ *
+ * The words are stored with the first attempt and never change, so that a retry is recognised by the email provider. The day
+ * is part of the key, so two runs at once make one.
+ */
+async function startSummary(
+  userId: string,
+  summaryAt: Date,
+  at: Date,
+  stillWanted: StillWanted,
+): Promise<{ summary: Waiting } | Exclude<Claim, "claimed">> {
+  const waiting = await db.outboxEmail.findMany({
+    where: {
+      OR: [{ userId }, { interest: { is: { userId } } }],
+      status: "PENDING",
+      attempts: 0,
+      summaryId: null,
+      summaryAt: { lte: at },
+      usefulUntil: { gt: at },
+    },
+    orderBy: [{ usefulUntil: "asc" }, { id: "asc" }],
+    include: RECIPIENT,
+  });
+  const wanted: Waiting[] = [];
+  const unwanted: Waiting[] = [];
+  for (const email of waiting) {
+    const layout = layoutOf(email.kind);
+    const wants = layout && (await stillWanted(email, at)) && (await readerWants(layout.notice, userId));
+    (wants ? wanted : unwanted).push(email);
+  }
+  const seen = await db.notification.findMany({
+    where: { userId, readAt: { not: null }, dedupeKey: { in: wanted.flatMap((email) => email.noticeKey ?? []) } },
+    select: { dedupeKey: true },
+  });
+  const [read, lines] = partition(wanted, (email) => seen.some((n) => n.dedupeKey === email.noticeKey));
+  if (unwanted.length > 0) await letGo(unwanted, new Date(at.getTime() + RECHECK_MS));
+  if (read.length > 0) {
+    await db.outboxEmail.updateMany({
+      where: { OR: read.map(unchanged), summaryId: null },
+      data: { status: "EXPIRED" },
+    });
+  }
+  if (lines.length === 0) return "taken";
+
+  const { zone } = await personFor(userId);
+  const day = new Date(localTime(summaryAt, zone).day * 1_440 * MINUTE);
+  const outcome = await db.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(${CLAIM_LOCK}::bigint)`;
+    if (await tx.outboxEmail.count({ where: { kind: SUMMARY_KIND, userId, aboutAt: day } })) return "made";
+    const full = await usedUpShare(tx, { kind: SUMMARY_KIND }, at);
+    if (full) return full;
+    const mine = { OR: lines.map(unchanged), summaryId: null } satisfies Prisma.OutboxEmailWhereInput;
+    // Somebody changed a choice, or another run has them.
+    if ((await tx.outboxEmail.count({ where: mine })) !== lines.length) return "taken";
+    const summary = await tx.outboxEmail.create({
+      data: {
+        kind: SUMMARY_KIND,
+        aboutId: userId,
+        aboutAt: day,
+        userId,
+        ...summaryContent(lines, env.NEXT_PUBLIC_APP_URL),
+        dueAt: summaryAt,
+        // No longer than its first line is of use. The others then go by themselves.
+        usefulUntil: new Date(
+          Math.min(summaryAt.getTime() + 1_440 * MINUTE, ...lines.map((l) => l.usefulUntil.getTime())),
+        ),
+        ...firstAttempt(at),
+      },
+      include: RECIPIENT,
+    });
+    await tx.outboxEmail.updateMany({ where: mine, data: { summaryId: summary.id } });
+    return { summary };
+  });
+  if (outcome === "made" || (typeof outcome === "object" && "usedUp" in outcome)) await letGo(lines, at);
+  return outcome === "made" ? "taken" : outcome;
+}
+
+function partition<T>(all: T[], test: (item: T) => boolean): [T[], T[]] {
+  return [all.filter(test), all.filter((item) => !test(item))];
+}
+
+/** The attempt counts, and the time of the next one is set, before anything is sent. */
+const firstAttempt = (at: Date) => ({
+  attempts: 1,
+  lastAttemptAt: at,
+  nextAttemptAt: new Date(at.getTime() + RETRY_AFTER_MINUTES[0] * MINUTE),
+});
+
 /**
  * Takes the email for this run, unless another run has it or the day's allowance is used up. Claims
  * happen one at a time, so two runs cannot both take the last place.
@@ -311,19 +517,11 @@ const unchanged = (email: OutboxEmail) =>
 async function claimForSending(
   email: OutboxEmail,
   at: Date,
-): Promise<"claimed" | "taken" | { usedUp: readonly string[]; tellStaff: boolean }> {
+): Promise<Claim> {
   return db.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(${CLAIM_LOCK}::bigint)`;
-    const today = {
-      id: { not: email.id },
-      status: { not: "HELD" },
-      lastAttemptAt: { gte: new Date(new Date(at).setUTCHours(0, 0, 0, 0)) },
-    } satisfies Prisma.OutboxEmailWhereInput;
-    for (const { kinds, limit, tellStaff } of SHARES) {
-      if (!kinds.includes(email.kind)) continue;
-      const used = await tx.outboxEmail.count({ where: { ...today, kind: { in: [...kinds] } } });
-      if (used >= limit) return { usedUp: kinds, tellStaff: tellStaff ?? false };
-    }
+    const full = await usedUpShare(tx, email, at);
+    if (full) return full;
     const { count } = await tx.outboxEmail.updateMany({
       where: unchanged(email),
       data: {
@@ -338,10 +536,6 @@ async function claimForSending(
 
 /** Closes what can no longer be sent. What was tried in vain is a failure, and is reported. */
 async function closeOverdue(now: Date): Promise<number> {
-  await db.outboxEmail.updateMany({
-    where: { status: "PENDING", attempts: 0, usefulUntil: { lte: now } },
-    data: { status: "EXPIRED" },
-  });
   const failed = await db.outboxEmail.updateManyAndReturn({
     where: {
       status: "PENDING",
@@ -353,6 +547,15 @@ async function closeOverdue(now: Date): Promise<number> {
     data: { status: "FAILED" },
     select: { id: true, kind: true, attempts: true },
   });
+  // A summary that never went out gives back its lines, so a result in it still has the rest of its own time.
+  await db.outboxEmail.updateMany({
+    where: { status: "PENDING", summary: { is: { status: "FAILED" } } },
+    data: { summaryId: null, summaryAt: null, nextAttemptAt: now },
+  });
+  await db.outboxEmail.updateMany({
+    where: { status: "PENDING", attempts: 0, summaryId: null, usefulUntil: { lte: now } },
+    data: { status: "EXPIRED" },
+  });
   const report = createRunReporter("email");
   for (const email of failed) report.add("outbox-email-failed", new Error("email not sent"), email);
   report.flush();
@@ -361,7 +564,7 @@ async function closeOverdue(now: Date): Promise<number> {
 
 async function reportLimit(at: Date) {
   const waiting = await db.outboxEmail.count({
-    where: { status: "PENDING", nextAttemptAt: { lte: at }, usefulUntil: { gt: at } },
+    where: { status: "PENDING", summaryId: null, nextAttemptAt: { lte: at }, usefulUntil: { gt: at } },
   });
   await notifyStaffDaily(
     "email-limit",

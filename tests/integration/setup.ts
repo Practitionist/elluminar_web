@@ -64,6 +64,12 @@ vi.mock("@sentry/nextjs", () => ({
 
 vi.mock("@/lib/email", () => ({ sendEmail: vi.fn(async () => ({ id: "test" })) }));
 
+// CI runs at any hour, so nobody has quiet hours unless the test is about them (quiet-hours.test.ts).
+vi.mock("@/lib/notices/quiet-hours", async (original) => ({
+  ...(await original<typeof import("@/lib/notices/quiet-hours")>()),
+  DEFAULT_QUIET_HOURS: null,
+}));
+
 vi.mock("@/lib/payments", async () => {
   const { fakeProvider } = await import("./support/fake-provider");
   // Pure helpers are the real ones; only the provider client is faked.
