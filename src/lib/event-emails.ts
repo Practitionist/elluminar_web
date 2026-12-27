@@ -2,6 +2,8 @@ import "server-only";
 
 import { env } from "@/env";
 import type { Prisma } from "@/generated/prisma/client";
+import { isLeftToBuyerRefund, isStartedByStaff, leftToBuyerWhere } from "@/lib/commerce/refund-terms";
+import { REFUND_REVOKE_REASON } from "@/lib/credentials/revoke";
 import { db } from "@/lib/db";
 import { type EventEmailKind, type NewReminder, queueEmails } from "@/lib/email/outbox";
 import { formatIstDateTime } from "@/lib/ist";
@@ -49,8 +51,8 @@ const finalMarking: FindEvents = async (now, only, client = db) => {
       ...appealableVerdictSelect,
       projectRun: {
         select: {
+          ...appealableVerdictSelect.projectRun.select,
           id: true,
-          userId: true,
           status: true,
           project: { select: { product: { select: { title: true } } } },
         },
@@ -70,7 +72,7 @@ const finalMarking: FindEvents = async (now, only, client = db) => {
         ...(appealBlocker(run, verdict, now)
           ? []
           : [
-              `If you don't agree with it, the time to appeal ends on ${formatIstDateTime(appealDeadline(at))}. The project page says how.`,
+              `If you don't agree with it, the time to appeal ends on ${formatIstDateTime(appealDeadline({ ...verdict, completedAt: at }, now))}. The project page says how.`,
             ]),
       ].join("\n\n"),
     };
@@ -110,6 +112,50 @@ const appealDecided: FindEvents = async (now, only, client = db) => {
   });
 };
 
+/**
+ * What the buyer reads about a refund that was sent, beside its amount: why, when staff started it, and that a certificate
+ * ended with it.
+ */
+export async function refundSentWords(client: Prisma.TransactionClient, refundId: string): Promise<string[]> {
+  const { note, requestedById, processedAt, orderItem } = await client.refund.findUniqueOrThrow({
+    where: { id: refundId },
+    select: {
+      note: true,
+      requestedById: true,
+      processedAt: true,
+      orderItem: {
+        select: {
+          order: { select: { userId: true } },
+          enrollmentGrants: {
+            select: {
+              enrollment: {
+                select: {
+                  credentials: {
+                    where: { revokeReason: REFUND_REVOKE_REASON },
+                    select: { revokedAt: true },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+  });
+  if (!orderItem) return [];
+  const certificateEnded = orderItem.enrollmentGrants.some((g) =>
+    g.enrollment.credentials.some((c) => c.revokedAt! >= processedAt!),
+  );
+  return [
+    ...(isStartedByStaff({ requestedById }, orderItem.order.userId) && note
+      ? [`We started this refund ourselves. The reason: ${note}`]
+      : []),
+    ...(certificateEnded
+      ? ["Your certificate for it ended with the refund. Its public page says that the purchase was refunded."]
+      : []),
+  ];
+}
+
 const refundSent: FindEvents = async (now, only, client = db) => {
   const refunds = await client.refund.findMany({
     where: {
@@ -126,6 +172,8 @@ const refundSent: FindEvents = async (now, only, client = db) => {
       orderItem: { select: { title: true, order: { select: { userId: true, orderNo: true } } } },
     },
   });
+  const words = new Map<string, string[]>();
+  for (const { id } of refunds) words.set(id, await refundSentWords(client, id));
   return refunds.map(({ id, amountMinor, currency, processedAt, orderItem }) => {
     const { title, order } = orderItem!;
     return {
@@ -133,13 +181,17 @@ const refundSent: FindEvents = async (now, only, client = db) => {
       subject: `Your refund: order #${order.orderNo}`,
       text: [
         `Your refund of ${formatMoney(amountMinor, currency)} for “${titleForEmail(title)}” is on its way. It takes 5 to 7 business days.`,
+        ...words.get(id)!,
         `Your orders and credit notes: ${page("/learn/orders")}`,
       ].join("\n\n"),
     };
   });
 };
 
-/** Has the reason and the way to object in it, because a banned buyer cannot open the orders page. */
+/**
+ * Has the reason and the way to object in it, because a banned buyer cannot open the orders page. Also what a buyer reads
+ * whose refund was left to them (`leaveToFinished`).
+ */
 const refundRefused: FindEvents = async (now, only, client = db) => {
   const refunds = await client.refund.findMany({
     where: {
@@ -147,20 +199,33 @@ const refundRefused: FindEvents = async (now, only, client = db) => {
       status: "REJECTED",
       decidedAt: lately(now),
       // Not one that a dispute closed: the buyer has that money.
-      decidedById: { not: null },
-      refusalReason: { not: null },
+      OR: [{ decidedById: { not: null }, refusalReason: { not: null } }, leftToBuyerWhere],
       orderItemId: { not: null },
     },
     select: {
       id: true,
       decidedAt: true,
       refusalReason: true,
+      decidedById: true,
+      requestedById: true,
       reason: true,
       orderItem: { select: { title: true, order: { select: { userId: true, orderNo: true } } } },
     },
   });
-  return refunds.map(({ id, decidedAt, refusalReason, reason, orderItem }) => {
+  // Nobody wrote to the buyer when staff started a refund, so nobody writes when they stop it.
+  const asked = refunds.filter((r) => !isStartedByStaff(r, r.orderItem!.order.userId));
+  return asked.map(({ id, decidedAt, decidedById, refusalReason, reason, orderItem }) => {
     const { title, order } = orderItem!;
+    if (isLeftToBuyerRefund({ decidedById, refusalReason })) {
+      return {
+        ...about("refund-refused", id, order.userId, decidedAt!),
+        subject: `Your refund is your choice: order #${order.orderNo}`,
+        text: [
+          `The cohort of “${titleForEmail(title)}” was cancelled. ${refusalReason}`,
+          `Your orders: ${page("/learn/orders")}`,
+        ].join("\n\n"),
+      };
+    }
     return {
       ...about("refund-refused", id, order.userId, decidedAt!),
       // A seat in a cancelled cohort: we asked for the refund ourselves, and there is nothing to keep.

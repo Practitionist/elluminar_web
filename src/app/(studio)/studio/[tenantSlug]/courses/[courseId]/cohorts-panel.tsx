@@ -184,8 +184,8 @@ function CohortDialog({
           {moved ? (
             <p role="status" className="rounded-xl border border-border bg-muted px-3 py-2 text-sm">
               You are moving the start. Everybody in this cohort gets a notice and an email with the old and
-              the new date, and whoever paid can ask for a refund until it starts. Classes that are planned
-              keep their times: move each one under Cohorts &amp; live sessions.
+              the new date. Whoever has ordered can ask for a refund until the new start, and for at least 7 days
+              from now, also when the cohort starts sooner. Classes that are planned keep their times: move each one under Cohorts &amp; live sessions.
             </p>
           ) : null}
           <div className="space-y-2">
@@ -283,7 +283,10 @@ function CancelDialog({
           <ul className="list-disc space-y-1 pl-5 text-sm text-muted-foreground">
             <li>Nobody can buy a seat any more, and the planned classes are called off.</li>
             <li>Everybody in it gets a notice and an email with your reason.</li>
-            <li>Every buyer gets their money back in full, once our team has confirmed it.</li>
+            <li>
+              Every buyer gets their money back in full, once our team has confirmed it. Whoever has finished the course
+              keeps it and the certificate, and can ask for the money instead.
+            </li>
             <li>This can&apos;t be undone.</li>
           </ul>
           <div className="space-y-2">

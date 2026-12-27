@@ -1,8 +1,9 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { decideAppeal, requestAppeal } from "@/actions/appeals";
 import { chooseMentorNamePublic, chooseScoresPublic } from "@/actions/consent";
 import { grantReviewRound, replaceMentor } from "@/actions/mentor";
+import { decideRefund, startRefund } from "@/actions/refunds";
 import { finalizeProjectRun, reviewStepSubmission, submitStep } from "@/actions/project-work";
 import { issueProjectCredential } from "@/lib/credentials/issue";
 import { loadPublicCredential } from "@/lib/credentials/public-view";
@@ -11,11 +12,12 @@ import { db } from "@/lib/db";
 import { sendEmail } from "@/lib/email";
 import { DAILY_EMAIL_LIMIT, DIRECT_MAIL_RESERVE } from "@/lib/email/outbox";
 import { formatIstDateTime } from "@/lib/ist";
-import { appealDeadline } from "@/lib/learning/appeals";
+import { loadVerdict } from "@/lib/learning/appeals";
 import { isForeignKeyViolation } from "@/lib/prisma-error";
 import { sweepReminders } from "@/lib/reminders";
 
 import { databaseMessage } from "./support/database-error";
+import { staffOn } from "./support/clock";
 import { boughtProject, createUser, createVersion, handInForFinal, scoreAll, workShown } from "./support/fixtures";
 import { actAs } from "./support/session";
 
@@ -142,12 +144,12 @@ describe("the email about a result", () => {
     const ctx = await ready();
     await mark(ctx, "FAIL");
     expect(await db.outboxEmail.count({ where: { kind: "final-marking" } })).toBe(1);
-    const verdict = await db.projectReview.findFirstOrThrow({ where: { kind: "MENTOR_FINAL" } });
+    const verdict = (await loadVerdict(db, ctx.projectRun.id))!;
     const [message, ...more] = await sweep();
     expect(more).toEqual([]);
     expect(message).toMatchObject({ to: ctx.learner.email });
     expect(message!.stop).toBeUndefined();
-    expect(message!.text).toContain(formatIstDateTime(appealDeadline(verdict.completedAt!)));
+    expect(message!.text).toContain(formatIstDateTime(new Date(verdict.completedAt!.getTime() + 14 * DAY)));
     expect(message!.text).toContain(`/learn/projects/${ctx.projectRun.id}`);
     expect(`${message!.subject}${message!.text}`).not.toMatch(/Private|80 ?%|score/i);
     expect(await sweep()).toEqual([]);
@@ -192,6 +194,31 @@ describe("the email about a result", () => {
     const [message, ...more] = await sweep();
     expect(more).toEqual([]);
     expect(message!.text).not.toContain("appeal");
+  });
+});
+
+describe("a refund that staff start after a FAIL", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("takes no time to appeal from the student when it is stopped, and one they asked for would", async () => {
+    const [held, plain] = [await ready(), await ready()];
+    for (const ctx of [held, plain]) await mark(ctx, "FAIL");
+    const staff = await createUser({ role: "ADMIN" });
+    actAs(staff);
+    expect((await startRefund({ orderItemId: held.item.id, reason: "The site was down for a week." }))?.serverError).toBeUndefined();
+    const appeal = (ctx: typeof held) => {
+      actAs(ctx.learner);
+      return requestAppeal({ projectRunId: ctx.projectRun.id, reason: "The tests do pass when they are run from the root." });
+    };
+    expect((await appeal(held))?.serverError).toContain("doesn't count");
+
+    await staffOn(new Date(Date.now() + 20 * DAY), staff);
+    const { id: refundId } = await db.refund.findFirstOrThrow({ where: { orderItemId: held.item.id } });
+    expect((await decideRefund({ refundId, decision: "REJECTED", reason: "It was meant for somebody else." }))?.serverError).toBeUndefined();
+    expect((await appeal(held))?.serverError).toBeUndefined();
+    expect((await appeal(plain))?.serverError).toContain("time to appeal ended");
   });
 });
 

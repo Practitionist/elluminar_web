@@ -5,7 +5,15 @@ import { writeAudit } from "@/lib/audit";
 import { cohortStatusAt } from "@/lib/commerce/cohort-seats";
 import { db } from "@/lib/db";
 import { formatIstDate, istDay } from "@/lib/ist";
-import { cancelledWords, movedWords, nextMomentCancelled, nextMomentMoved, peopleInCohort } from "@/lib/learning/cohort-notices";
+import {
+  cancelledWords,
+  isLeftToBuyer,
+  movedWords,
+  nextMomentCancelled,
+  nextMomentMoved,
+  peopleInCohort,
+  withRefunds,
+} from "@/lib/learning/cohort-notices";
 import { notify } from "@/lib/notices";
 import { notifyStaff } from "@/lib/observability/staff-notice";
 import { ActionError } from "@/lib/safe-action";
@@ -90,16 +98,17 @@ export async function updateCohort(owned: Owned, data: CohortData, actor: Actor)
       // Ours, not the database's clock: the people in it are read as of this moment.
       data: { organizationId: cohort.organizationId, cohortId: cohort.id, ...move, createdAt: new Date() },
     });
+    const people = await withRefunds(tx, await peopleInCohort(tx, cohort.id, createdAt), createdAt);
     await notify(
       tx,
-      (await peopleInCohort(tx, cohort.id, createdAt)).map(({ userId, paid }) => ({
+      people.map(({ userId, refund }) => ({
         userId,
         kind: "cohort-change",
         startsAt: nextMomentMoved(move, createdAt),
         category: "LIVE",
         title: `New start on ${formatIstDate(move.toStartsAt)}: ${cohort.course.product.title}, ${saved.name}`,
-        body: movedWords(move, paid).join(" "),
-        actionUrl: paid ? "/learn/orders" : "/learn/classes",
+        body: movedWords(move, refund).join(" "),
+        actionUrl: refund ? "/learn/orders" : "/learn/classes",
       })),
     );
     await writeAudit(tx, {
@@ -148,17 +157,17 @@ export async function cancelCohort(owned: Owned, reason: string, actor: Actor): 
       data: { status: "CANCELLED", updatedAt: now },
     });
     const name = `${cohort.course.product.title}, ${cohort.name}`;
-    const people = await peopleInCohort(tx, cohort.id, now);
+    const people = await withRefunds(tx, await peopleInCohort(tx, cohort.id, now), now);
     const startsAt = await nextMomentCancelled(tx, cohort, now);
     await notify(tx, [
-      ...people.map(({ userId, paid }) => ({
+      ...people.map(({ userId, refund }) => ({
         userId,
         kind: "cohort-change" as const,
         startsAt,
         category: "LIVE" as const,
         title: `Cancelled: ${name}`,
-        body: cancelledWords(reason, paid).join(" "),
-        actionUrl: paid ? "/learn/orders" : "/learn",
+        body: cancelledWords(reason, refund).join(" "),
+        actionUrl: refund ? "/learn/orders" : "/learn",
       })),
       ...cohort.course.instructors
         .filter(({ userId }) => userId !== actor.actorId)
@@ -170,11 +179,11 @@ export async function cancelCohort(owned: Owned, reason: string, actor: Actor): 
           body: `The planned classes are called off, and the ${people.length === 1 ? "1 person" : `${people.length} people`} in it are told. The reason they read: ${reason}`,
         })),
     ]);
-    if (people.some((p) => p.paid)) {
+    if (people.some((p) => p.refund && !isLeftToBuyer(p.refund))) {
       await notifyStaff(tx, {
         category: "REFUND",
         title: `A cohort was cancelled: ${name}`,
-        body: "Each buyer's refund waits for your yes on the Refunds page.",
+        body: "The refund of each buyer who has not finished the course waits for your yes on the Refunds page.",
         actionUrl: "/admin/refunds",
       });
     }

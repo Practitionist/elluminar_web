@@ -63,7 +63,7 @@ export const preparePayout = adminActionClient
               ? "There is nothing to pay: what was given back or already paid is as much as what can be paid now, or more. It all goes into a later payout."
               : "There is nothing to pay yet.",
             waitingMinor > 0n
-              ? `${formatMoney(waitingMinor, account.currency)} is waiting: sales under ${SELLER_PAYOUT_WAIT_DAYS} days old, disputed or being refunded.`
+              ? `${formatMoney(waitingMinor, account.currency)} is waiting: sales under ${SELLER_PAYOUT_WAIT_DAYS} days old, disputed or being refunded, or seats whose cohort has not started or whose buyers can still ask for a refund.`
               : "",
           ]
             .join(" ")

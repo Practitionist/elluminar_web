@@ -414,6 +414,28 @@ promises. Until the policy says it, a buyer who reads only the policy writes to 
 | Notice and email when a cohort is cancelled | This cohort won't take place, and its planned classes are called off. The reason: [reason]. You get back everything you paid for your seat. You don't have to ask: the refund is prepared, and a person on our team confirms it. Your access to the lessons ends when the refund is sent. | The reason is typed by the studio or by us. |
 | Cart and receipt, when a seat is in it | A seat in a cohort can be refunded in that window only until the cohort starts. | The policy says so, and the cart did not. |
 
+**Changed later on 27 December 2026.** An earlier start takes no refund right away any more, and a certificate is not taken by a
+cancelled cohort alone. The rows above that say otherwise are replaced by these. Waiting for the owner as well.
+
+| Where | Wording | Why |
+|---|---|---|
+| Refund policy, cohort seats, in place of the row above about moving (not published yet) | If we move the start of a cohort after you ordered your seat, you keep at least the time you had to ask for a refund. You can also ask until the new start, and in any case for 7 days after we moved it, also when the cohort starts sooner. The 30% rule still applies. | A move must not take away a right that somebody paid for. |
+| Refund policy, cohort seats, after the sentence about cancelling (not published yet) | If you have finished the course by then, you keep it and your certificate, and nothing is refunded by itself. You can ask for the money instead. Your access and your certificate then end. | A refund ends the certificate, so only its holder decides. |
+| Refund policy, "Exceptions" (not published yet) | When we refund outside these rules, we start the refund ourselves and tell you why. | It is built this way. |
+| Notice and email when a cohort is moved | The start is now [date], not [date]. If the new date doesn't suit you, you can ask for a full refund on your Orders page until [date and time], as long as you have completed no more than 30% of the lessons. **When nothing can be refunded:** About a refund: [the reason]. **When one is open:** A refund of your seat is open already, and we decide about it as before. | The exact end, because it is not always the start. |
+| Purchase notice and receipt, when the start was moved between the order and the payment | “[title]” was moved after you had ordered it. [the two sentences above] | They were not told of the move, because they had no seat yet. |
+| Notice and email when a cohort is cancelled, for who paid | You get back everything you paid for your seat. You don't have to ask: the refund is prepared, and a person on our team confirms it. Your access to the lessons ends when the refund is sent. If you finish the course before that, we send nothing by itself, because a refund also ends your certificate. You can then choose. | What happens to the certificate is said before it happens. |
+| The same, and the Orders page, for who has finished the course | You have finished the course, so you keep it and your certificate and don't have to do anything. If you would rather have your money back, ask for a refund on your Orders page: you get back everything you paid. Your access and your certificate then end, and the public page of the certificate says that the purchase was refunded. | Keeping it is the default, and the price of the money is said. |
+| Question before that request | Request a refund for this item? Once it is sent, your access and your certificate end, and the public page of the certificate says that the purchase was refunded. This can't be undone. | |
+| Notice and email when somebody finished before our refund was sent ("Your refund is your choice") | You finished the course before your refund was sent, so we did not send it. You keep the course, and the certificate if you got one. If you would rather have your money back, ask for a refund on your Orders page: you get back everything you paid, and your access and the certificate then end. | |
+| Orders page, while that refund waits | You have finished the course since. We don't send this refund by itself, because it would end your certificate. When our team looks at it, you are told that you can choose. | |
+| Cart and receipt, when a seat is in it | A seat in a cohort can be refunded in that window only until the cohort starts. If we move the start after you ordered, you have at least 7 days from then to ask. | Said at the purchase. |
+| Refund notice and email, when staff started it, and the Orders page | We started this refund ourselves. The reason: [reason] | The reason is typed by our staff, for the buyer to read. |
+| Refund notice and email, when a certificate ended with it | Your certificate for it ended with the refund. Its public page says that the purchase was refunded. | |
+| Notice when staff stop a refund that they had started | We are not refunding this after all / We had started a refund of “[title]” and stopped it. You keep what you bought. Why: [reason] | |
+| Project page and call page, while a refund is open | A refund of this project is open. It is decided before work on the project goes on. | The buyer may not have asked for it. |
+| Project page of one that did not pass, while a refund that staff started is open | We decide the refund first. If it isn't sent, you can still appeal the final marking: the time until then doesn't count. | We must not use up their time to appeal. |
+
 ## What staff decide: certificates, mentors, coupons
 
 **Waiting for the owner.** Drafts of 27 December 2026 (issue #165, package 4). "[reason]" and "[note]" are typed by our staff, and the

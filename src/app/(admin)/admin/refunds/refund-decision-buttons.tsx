@@ -14,10 +14,13 @@ import { ReasonDialog } from "../moderation/reason-dialog";
 export function RefundDecisionButtons({
   refundId,
   canReject,
+  byStaff,
 }: {
   refundId: string;
   /** False for a payment that gave the buyer nothing: it can only be returned. */
   canReject: boolean;
+  /** One of the team started it. */
+  byStaff: boolean;
 }) {
   const { execute, executeAsync, isPending } = useAction(decideRefund, {
     onSuccess: ({ data }) =>
@@ -25,7 +28,12 @@ export function RefundDecisionButtons({
         ? toast.info(
             "Approved. The payment provider hasn't confirmed yet — it will complete automatically.",
           )
-        : toast.success("Decision recorded"),
+        : data?.status === "left-to-buyer"
+          ? toast.info(
+              "Not sent. The student finished the course since, and a refund would end the certificate. We told them that they can ask for it.",
+              { duration: 10_000 },
+            )
+          : toast.success("Decision recorded"),
     onError: ({ error }) => toast.error(error.serverError ?? "Failed"),
   });
 
@@ -42,7 +50,11 @@ export function RefundDecisionButtons({
         <ReasonDialog
           label="Refuse"
           title="Refuse this refund"
-          effect="The student gets a notice and an email with your reason and how to object."
+          effect={
+            byStaff
+              ? "The student keeps what they bought, and gets a notice with your reason."
+              : "The student gets a notice and an email with your reason and how to object."
+          }
           reader="The student"
           max={REFUSAL_MAX}
           disabled={isPending}

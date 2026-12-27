@@ -121,7 +121,8 @@ describe("a message", () => {
     await sweepBrowserMessages();
     expect(fakePush.sent.map((s) => s.endpoint).sort()).toEqual([one.endpoint, two.endpoint].sort());
     expect(texts()[0]).toMatchObject({ body: expect.stringContaining("news about a result"), path: "/learn/projects/1" });
-    expect(fakePush.sent[0]!.text).not.toMatch(/91|Passed/);
+    // Not the whole payload: its tag is a random id.
+    expect(`${texts()[0]!.title} ${texts()[0]!.body}`).not.toMatch(/91|Passed/);
     expect((await db.browserSubscription.findFirstOrThrow()).lastOkAt).not.toBeNull();
   });
 

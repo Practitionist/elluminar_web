@@ -14,9 +14,12 @@ import {
 } from "@/components/ui/table";
 import { orderNoOf } from "@/lib/auth/find-person";
 import { requirePlatformAdmin } from "@/lib/auth/session";
+import { canStartRefund, staffRefundSelect } from "@/lib/commerce/refund-request";
 import { db } from "@/lib/db";
 import { formatIstDate } from "@/lib/ist";
 import { formatMoney } from "@/lib/money";
+
+import { StartRefund } from "./start-refund";
 
 export const metadata = { title: "Orders" };
 
@@ -37,7 +40,7 @@ export default async function AdminOrdersPage({
 }: {
   searchParams: Promise<{ q?: string | string[] }>;
 }) {
-  await requirePlatformAdmin();
+  const { user: staff } = await requirePlatformAdmin();
   const { q } = await searchParams;
   const typed = typeof q === "string" ? q.trim() : "";
   const orderNo = orderNoOf(typed);
@@ -48,7 +51,7 @@ export default async function AdminOrdersPage({
     take: 100,
     include: {
       user: { select: { id: true, name: true, email: true } },
-      items: { select: { title: true } },
+      items: { select: staffRefundSelect },
     },
   });
 
@@ -108,9 +111,16 @@ export default async function AdminOrdersPage({
                   <div className="text-xs text-muted-foreground">{o.user.email}</div>
                 </TableCell>
                 <TableCell className="max-w-xs">
-                  <p className="line-clamp-2 text-sm">
-                    {o.items.map((i) => i.title).join(", ")}
-                  </p>
+                  <ul className="space-y-2 text-sm">
+                    {o.items.map((i) => (
+                      <li key={i.id} className="space-y-1">
+                        <p className="line-clamp-2">{i.title}</p>
+                        {o.user.id !== staff.id && canStartRefund(i) ? (
+                          <StartRefund orderItemId={i.id} title={i.title} isProject={i.productType === "PROJECT"} />
+                        ) : null}
+                      </li>
+                    ))}
+                  </ul>
                 </TableCell>
                 <TableCell>
                   <Pill tone={ORDER_STATUS_TONE[o.status] ?? "neutral"}>

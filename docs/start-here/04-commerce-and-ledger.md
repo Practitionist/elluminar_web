@@ -52,6 +52,7 @@ Every number in the worked example below is invented for illustration.
 | The commission an organisation sells at | `src/lib/commerce/commission.ts` |
 | The lowest price of a project | `src/lib/commerce/project-price-floor.ts` |
 | When a course can be refunded | `src/lib/commerce/course-refund.ts` |
+| Asking for a refund, by the buyer or by staff | `src/lib/commerce/refund-request.ts` |
 | Assigning, replacing and taking off a mentor | `src/actions/mentor.ts`, `src/lib/learning/mentor-assignments.ts` |
 | Payouts: prepare, record as paid, cancel or fail | `src/actions/payouts.ts` |
 
@@ -364,7 +365,9 @@ Nobody types an amount. A payout lists the ledger entries it pays (`PayoutItem`)
 
 - **Waiting**: a sale under `SELLER_PAYOUT_WAIT_DAYS` (45) days old, on hold for a dispute, or being
   refunded. UPI customers have 45 days to dispute; a card dispute can come later, and is then taken from
-  the next payout.
+  the next payout. Also a seat in a cohort (`seatWaits`) until the cohort has started and its buyer can't ask for a refund any
+  more. A seat of a cancelled cohort waits until its refund is sent, or refused or closed by staff. Whoever completed the course keeps it, so
+  their seat waits 45 days from the cancelling; if they ask for the money later, it is taken from the next payout.
 - **Ready**: every other sale, mentor fees, and whatever was taken back. What was taken back never waits, so half a refund
   of a sale that is still waiting lowers the next payout before the sale itself is paid. A sale that came back in
   full and what took it back are both ready, and cancel out.
@@ -570,8 +573,25 @@ days it was on hold and waiting reviews are due 3 days from then (`resumeAfterRe
 **When a course can be refunded.** `courseRefundBlocker` decides, when the learner asks and again at
 approval as of the moment they asked: inside the window, at most 30 percent of the lessons completed, the
 course not completed, and a cohort not started. The Orders page and the course page print the answer of the same function
-(`courseRefundTerms`), to the minute. What we do to a cohort only ever adds to it: a move keeps the window open until the new
-start for whoever ordered before it (`CohortMove`), and a cancelled cohort is always refunded whole.
+(`courseRefundTerms`), to the minute. What we do to a cohort only ever adds to it. A cancelled cohort is always refunded whole.
+Whoever ordered before a move (`CohortMove`) can ask until the latest of these, so a later move never takes back what an
+earlier one gave, and moves don't add up:
+
+- the end of what they were sold: their window or the start they ordered for, whichever came first;
+- the start that each move since then set;
+- 7 days after each move.
+
+The start itself ends nothing for them then; the 30 percent and a completed course still do. Example: sold until 24 January for
+1 March, moved on 11 January to 12 January: the refund still ends on 24 January. Whoever ordered before a move and pays after
+it is told with the payment (`movedBeforePayment` in `fulfillment.ts`), in the notice and the receipt.
+
+**A refund that staff start.** `askForRefund` (`src/lib/commerce/refund-request.ts`) makes every request of a person, under the
+payment's lock. A buyer has the rules above. Staff start one from an order or a person's page (`startRefund`) for the whole
+item, whatever its rules say, with a reason that the buyer reads, and never for an order of their own. It is stored with the reason
+GOODWILL and the staff member as `requestedById`, by which `isStartedByStaff` knows it, waits on the Refunds page and is sent
+like any other. The buyer hears of it once, when it is sent. A project stops as with a buyer's request; one that has its result
+keeps it, and an open appeal is decided first. The time during which such a refund held a project that did not pass doesn't
+count against the 14 days to appeal (`appealDeadline`).
 
 **When a cohort is for sale.** `cohortSaleBlocker` (`src/lib/commerce/cohort-seats.ts`) is the one rule for the course page,
 the cart, the checkout under the cohort's lock, "Notify me" and the studio: open, before its start and not after its last day
@@ -583,11 +603,12 @@ any late one.
 gets a notice with the old and the new date, and an email. A cohort that has started can't be moved. The studio's owner or
 admin (`cohorts.cancel`) or staff cancel one that is not over, for good and with a reason that its people read. In one transaction the sale
 ends, the planned classes are called off without a notice each, and people are told. After it `requestCohortRefunds` asks for
-the money of every buyer, one request for each seat, and staff approve them on the Refunds page. The sweep repeats that step, so a
+the money of every buyer who has not completed the course, one request for each seat, and staff approve them on the Refunds page. The sweep repeats that step, so a
 crash loses nothing and a seat in dispute is asked for once the bank has decided for us. A request that staff refused is not made again.
 
 | Who has the seat | What happens |
 |---|---|
+| Paid, and completed the course | They keep the course and the certificate. The refund is theirs to ask for, without an end, and it ends both. If they complete it after our request was made, `leaveToFinished` closes that request instead of sending it, and asks them: at the approval, and again right before Razorpay is asked, also by the sweeper. One that Razorpay has already is only recorded |
 | Paid, also with a coupon or a member's discount | What they paid goes back in full. The coupon use is free again once nothing of the order is kept |
 | Free, or free after a coupon | They are told, and keep the lessons |
 | An unpaid order | Its payment is held for a refund (`holdForRefund`) |

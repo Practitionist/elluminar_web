@@ -8,6 +8,7 @@ import { postLedgerTransaction } from "@/lib/commerce/ledger";
 import { ledgerKeys, saleRecipe } from "@/lib/commerce/ledger-recipes";
 import { BRAND } from "@/lib/brand";
 import { owningOrderId } from "@/lib/commerce/ownership";
+import { seatRefunds } from "@/lib/commerce/course-refund";
 import { refundTermsFor } from "@/lib/commerce/refund-terms";
 import {
   couponCapReached,
@@ -20,6 +21,8 @@ import { reissueCourseCredentialAfterRepurchase } from "@/lib/credentials/issue"
 import { db } from "@/lib/db";
 import { sendEmail } from "@/lib/email";
 import { grantCourseAccess } from "@/lib/learning/access-grants";
+import { istDay } from "@/lib/ist";
+import { movedWords } from "@/lib/learning/cohort-notices";
 import { formatMoney } from "@/lib/money";
 import { sanitizeName, titleForEmail } from "@/lib/names";
 
@@ -50,6 +53,8 @@ export type FulfillmentOutcome =
       orderId: string;
       paymentId: string | null;
       courseEnrollmentIds: string[];
+      /** What the buyer is told about cohorts that were moved after they had ordered (`movedBeforePayment`). */
+      moved: string[];
     }
   /** Another call (webhook or browser) already granted it for this payment. */
   | { outcome: "already-fulfilled"; orderId: string }
@@ -214,6 +219,7 @@ async function afterFulfilment(result: Extract<FulfillmentOutcome, { outcome: "f
         result.paymentId ? "Thanks for your purchase! You're in." : "You're in. There was nothing to pay.",
         "",
         ...order.items.map((i) => `• ${titleForEmail(i.title)} — ${formatMoney(i.totalMinor)}`),
+        ...result.moved.flatMap((words) => ["", words]),
         "",
         `Total: ${formatMoney(order.totalMinor)}${order.taxMinor > 0n ? ` (includes ${formatMoney(order.taxMinor)} GST)` : ""}`,
         "",
@@ -533,13 +539,14 @@ async function fulfillTx(
     const projects = order.items.filter((i) => i.productType === "PROJECT");
     if (projects.length > 0) await notifyStaff(tx, mentorWanted(projects.map((i) => i.title)));
 
+    const moved = await movedBeforePayment(tx, order.items, new Date());
     await notify(tx, {
       userId: order.userId,
       kind: "payment",
       category: "ORDER",
       title: payment ? "Purchase confirmed" : "You're enrolled",
-      body: `Order #${order.orderNo} — you're in! Your items are ready in your dashboard.`,
-      actionUrl: "/learn",
+      body: [`Order #${order.orderNo} — you're in! Your items are ready in your dashboard.`, ...moved].join("\n"),
+      actionUrl: moved.length > 0 ? "/learn/orders" : "/learn",
     });
 
     return {
@@ -547,8 +554,40 @@ async function fulfillTx(
       orderId: order.id,
       paymentId: payment?.id ?? null,
       courseEnrollmentIds,
+      moved,
     };
   }, FULFILLMENT_TX_OPTIONS);
+}
+
+/**
+ * What a buyer has to know whose cohort got another start between their order and their payment. Nobody told them at the
+ * move, because they were not in the cohort yet, and it is told once, with the payment. The caller holds the cohorts' locks,
+ * so a move that comes now is told by itself.
+ */
+async function movedBeforePayment(
+  tx: Prisma.TransactionClient,
+  items: Array<{ id: string; title: string; cohortId: string | null; totalMinor: bigint; createdAt: Date }>,
+  now: Date,
+): Promise<string[]> {
+  const words: string[] = [];
+  for (const item of items) {
+    if (!item.cohortId) continue;
+    const moves = await tx.cohortMove.findMany({
+      where: { cohortId: item.cohortId, createdAt: { gt: item.createdAt } },
+      orderBy: { createdAt: "asc" },
+    });
+    const [first, last] = [moves[0], moves.at(-1)];
+    // Moved, and moved back: it starts on the day they ordered it for.
+    if (!first || !last || istDay(first.fromStartsAt) === istDay(last.toStartsAt)) continue;
+    const refund = item.totalMinor > 0n ? (await seatRefunds(tx, [item.id], now)).get(item.id)! : null;
+    words.push(
+      `“${titleForEmail(item.title)}” was moved after you had ordered it. ${movedWords(
+        { fromStartsAt: first.fromStartsAt, toStartsAt: last.toStartsAt },
+        refund,
+      ).join(" ")}`,
+    );
+  }
+  return words;
 }
 
 /**

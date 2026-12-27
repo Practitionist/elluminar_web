@@ -1,16 +1,92 @@
 import "server-only";
 
 import type { Prisma } from "@/generated/prisma/client";
+import type { RefundReason, RefundStatus } from "@/generated/prisma/enums";
+import {
+  courseRefundInclude,
+  courseRefundStateOf,
+  courseRefundTerms,
+  type CourseRefundTerms,
+  MOVE_NOTICE_MS,
+} from "@/lib/commerce/course-refund";
 import { HOLDING_DISPUTE_SQL } from "@/lib/commerce/dispute-hold";
 import { PAYABLE } from "@/lib/commerce/payout-lines";
+import { isLeftToBuyerRefund } from "@/lib/commerce/refund-terms";
 
 /**
- * A seller is paid for a sale once it is this many days old, the time UPI customers have to dispute it.
+ * A seller is paid for a sale once it is this many days old, the time UPI customers have to dispute it. A seat in a cohort
+ * may wait longer (`seatWaits`).
  * Mentor fees do not wait and are never held.
  */
 export const SELLER_PAYOUT_WAIT_DAYS = 45;
 
 const DAY_MS = 86_400_000;
+
+/**
+ * Whether a seat in a cohort still waits, whatever its age: a seat is earned when its cohort has started and its buyer can't
+ * ask for a refund any more (`courseRefundTerms`). In a cancelled cohort it waits for its refund. Once staff refused or
+ * closed that, it waits no longer; and a buyer who completed the course, and so keeps it, has as many days from the
+ * cancelling to ask as any sale waits.
+ */
+export function seatWaits(
+  seat: {
+    terms: Pick<CourseRefundTerms, "until" | "finished">;
+    cohort: { startsAt: Date; cancelledAt: Date | null };
+    refunds: Array<{
+      reason: RefundReason;
+      status: RefundStatus;
+      requestedById: string | null;
+      decidedById: string | null;
+      refusalReason: string | null;
+      failureClosedAt: Date | null;
+    }>;
+  },
+  now: Date,
+): boolean {
+  const { terms, cohort } = seat;
+  if (cohort.cancelledAt === null) return cohort.startsAt > now || (terms.until !== null && terms.until >= now);
+  const refunds = seat.refunds.filter((r) => r.reason === "COHORT_CANCELLED");
+  // A failed request of ours that was closed to ask the buyer settles nothing. What they then asked for can.
+  const isLeft = refunds.some(isLeftToBuyerRefund);
+  const isSettled = refunds.some(
+    (r) =>
+      (r.status === "REJECTED" && r.decidedById !== null) ||
+      (r.failureClosedAt !== null && (!isLeft || r.requestedById !== null)),
+  );
+  if (isSettled) return false;
+  return !terms.finished || now.getTime() < cohort.cancelledAt.getTime() + SELLER_PAYOUT_WAIT_DAYS * DAY_MS;
+}
+
+/** The seats sold through these accounts that still wait. The query leaves out only what cannot wait. */
+async function waitingSeats(
+  tx: Pick<Prisma.TransactionClient, "orderItem">,
+  accountIds: string[],
+  now: Date,
+): Promise<string[]> {
+  const lately = new Date(now.getTime() - MOVE_NOTICE_MS);
+  const seats = await tx.orderItem.findMany({
+    where: {
+      fulfillmentStatus: "FULFILLED",
+      totalMinor: { gt: 0n },
+      ledgerTransactions: { some: { kind: "SALE", entries: { some: { accountId: { in: accountIds } } } } },
+      // Not `cohort: { isNot: null }`: that lets lines without a cohort through.
+      cohortId: { not: null },
+      OR: [
+        { cohort: { status: "CANCELLED" } },
+        { cohort: { startsAt: { gt: now } } },
+        { refundableUntil: { gte: now } },
+        { cohort: { moves: { some: { OR: [{ toStartsAt: { gte: now } }, { createdAt: { gte: lately } }] } } } },
+      ],
+    },
+    include: { ...courseRefundInclude, cohort: { include: { moves: true } }, refunds: true },
+  });
+  return seats
+    .filter((seat) => {
+      const terms = courseRefundTerms(courseRefundStateOf(seat), now);
+      return seatWaits({ terms, cohort: seat.cohort!, refunds: seat.refunds }, now);
+    })
+    .map((seat) => seat.id);
+}
 
 const kindsPayable = (when: "AFTER_WAIT" | "AT_ONCE") =>
   Object.entries(PAYABLE).flatMap(([kind, payable]) => (payable === when ? [kind] : []));
@@ -22,7 +98,7 @@ export type UnpaidEntry = {
   id: string;
   /** Minus for what is taken back. */
   amountMinor: bigint;
-  /** A sale that is too new, disputed or being refunded, or a kind that `PAYABLE` does not let out. What is taken back never waits. */
+  /** A sale that is too new, disputed or being refunded, a seat whose cohort has not started or that can still be refunded, or a kind that `PAYABLE` does not let out. What is taken back never waits. */
   waiting: boolean;
   /** The prepared payout that lists it, if any. */
   payoutId: string | null;
@@ -37,7 +113,7 @@ export type PayoutPosition = {
   preparedMinor: bigint;
   /** What the next payout would be. */
   eligibleMinor: bigint;
-  /** Owed, but not yet: too new, disputed, or being refunded. */
+  /** Owed, but not yet: too new, disputed, being refunded, or a seat that waits for its cohort. */
   waitingMinor: bigint;
 };
 
@@ -86,13 +162,14 @@ const atLeastZero = (minor: bigint) => (minor > 0n ? minor : 0n);
  * Where it decides a payout, call it under the account's row lock.
  */
 export async function unpaidEntries(
-  tx: Pick<Prisma.TransactionClient, "$queryRaw">,
+  tx: Pick<Prisma.TransactionClient, "$queryRaw" | "orderItem">,
   accountIds: string[],
   now: Date,
 ): Promise<Map<string, UnpaidEntry[]>> {
   const byAccount = new Map<string, UnpaidEntry[]>(accountIds.map((id) => [id, []]));
   if (accountIds.length === 0) return byAccount;
   const soldBy = new Date(now.getTime() - SELLER_PAYOUT_WAIT_DAYS * DAY_MS);
+  const seats = await waitingSeats(tx, accountIds, now);
   const rows = await tx.$queryRaw<Array<UnpaidEntry & { accountId: string }>>`
     WITH sales AS (
       -- An order item's entries are one sale. Any other sale, such as a credit-pool redemption, waits on its own.
@@ -107,6 +184,7 @@ export async function unpaidEntries(
       SELECT s.* FROM sales s
       WHERE s.owed > 0 AND (
         s.sold_at > ${soldBy}::timestamptz
+        OR s."order_item_id" = ANY(${seats}::uuid[])
         OR EXISTS (
           SELECT 1 FROM "refunds" r
           WHERE r."order_item_id" = s."order_item_id"
@@ -147,7 +225,7 @@ export async function unpaidEntries(
 
 /** Payout positions of earnings accounts, for pages. */
 export async function payoutPositions(
-  tx: Pick<Prisma.TransactionClient, "$queryRaw">,
+  tx: Pick<Prisma.TransactionClient, "$queryRaw" | "orderItem">,
   accountIds: string[],
   now: Date,
 ): Promise<Map<string, PayoutPosition>> {
