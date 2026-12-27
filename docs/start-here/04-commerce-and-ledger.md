@@ -36,7 +36,8 @@ Every number in the worked example below is invented for illustration.
 | Razorpay webhook and event processing | `src/app/api/webhooks/razorpay/route.ts`, `src/lib/commerce/razorpay-events.ts` |
 | Refunds | `src/actions/refunds.ts`, `src/lib/commerce/refunds.ts` |
 | Disputes: recording, holding, reversing a loss | `src/lib/commerce/disputes.ts`, `src/lib/commerce/dispute-rules.ts`, `src/lib/commerce/dispute-hold.ts`, `src/lib/commerce/sale-reversal.ts` |
-| What a seller can be paid today | `src/lib/commerce/payout-eligibility.ts` |
+| What a seller can be paid today, and the lines of a payout in words | `src/lib/commerce/payout-eligibility.ts`, `src/lib/commerce/payout-lines.ts` |
+| Which refund rule a sale has | `src/lib/commerce/refund-rule.ts` |
 | Reconciliation of paid-but-unfulfilled orders | `src/lib/commerce/reconcile.ts` |
 | Subscriptions | `src/actions/subscribe.ts`, `src/lib/commerce/subscriptions.ts` |
 | Entitlements | `src/lib/commerce/entitlements.ts` |
@@ -52,7 +53,7 @@ Every number in the worked example below is invented for illustration.
 | The lowest price of a project | `src/lib/commerce/project-price-floor.ts` |
 | When a course can be refunded | `src/lib/commerce/course-refund.ts` |
 | Assigning, replacing and taking off a mentor | `src/actions/mentor.ts`, `src/lib/learning/mentor-assignments.ts` |
-| Payouts (manual) | `src/actions/ops.ts` |
+| Payouts: prepare, record as paid, cancel or fail | `src/actions/payouts.ts` |
 
 ## Money rules
 
@@ -65,7 +66,9 @@ Every number in the worked example below is invented for illustration.
   `getPlatformSettings` and `getGstRateBps` in `src/lib/commerce/pricing.ts`.
 - Each order item snapshots its price, tax, tax rate, commission rate, platform fee and seller
   earnings at checkout (`src/actions/checkout.ts`). Later price or commission changes never
-  alter a past order.
+  alter a past order: once it is paid, a trigger refuses any change of a line except its delivery status and refund date.
+- Each order item also keeps the version of the refund rules it was sold under (`refundRuleVersion`). `projectRefund` and
+  `courseRefundBlocker` judge it by that version, and an unknown one is an error.
 
 ## Where the commercial values live
 
@@ -161,7 +164,7 @@ Each row is a recipe in `src/lib/commerce/ledger-recipes.ts`. Keys come from `le
 | Licence payment recorded (`recordLicensePayment`) | CONTRACT_PAYMENT | `license-payment:<paymentId>` | Same as a subscription charge; tax the buyer deducted is Dr TAX_DEDUCTED beside the cash |
 | Credit-pool redemption (`redeemFromCreditPool`) | POOL_REDEMPTION | `pool-redemption:<redemptionId>` | Dr PLATFORM_REVENUE seller earnings; Cr seller EARNINGS_PAYABLE seller earnings |
 | Review completed, whatever its decision (`postMentorFee`) | MENTOR_FEE | `mentor-fee:<projectReviewId>` | Dr PLATFORM_REVENUE fee; Cr mentor EARNINGS_PAYABLE fee |
-| Payout recorded (`recordPayout`) | PAYOUT | `payout:<payoutId>` | Dr EARNINGS_PAYABLE amount; Cr GATEWAY_CLEARING amount |
+| Payout paid (`recordPayoutPaid`) | PAYOUT | `payout:<payoutId>` | Dr EARNINGS_PAYABLE amount; Cr GATEWAY_CLEARING amount |
 | Licence payment taken back (`reverseLicensePayment`) | CONTRACT_PAYMENT_REVERSAL | `license-payment-reversed:<paymentId>` | The payment's posted entries with every direction flipped |
 
 **What each kind names.** A row can never be corrected, so it names its cause by foreign key and not only in its
@@ -207,12 +210,10 @@ creator organisation for a tax-inclusive price of Rs 1,180.00.
    the mentor completes that review, whether the learner passes or fails, MENTOR_FEE posts
    Dr platform PLATFORM_REVENUE 12000, Cr mentor EARNINGS_PAYABLE 12000. The organisation is still
    owed 89000 paise.
-4. An admin records a payout for the organisation. `recordPayout` takes the account's row lock
-   with `SELECT ... FOR UPDATE`, sums the account's entries inside the same transaction and
-   refuses any amount above that sum, less the sales that must still wait (below). Once the sale is
-   45 days old, 89000 paise is accepted and 89001 is not. A second payout
-   from the same account waits for the first to commit, so it sees the reduced balance. The
-   PAYOUT posts Dr EARNINGS_PAYABLE 89000, Cr GATEWAY_CLEARING 89000.
+4. Once the sale is 45 days old, an admin prepares a payout for the organisation. `preparePayout` takes the
+   account's row lock with `SELECT ... FOR UPDATE`, lists every entry that can be paid now and adds them up: one line,
+   89000 paise. The admin pays it at the bank and enters the reference. The PAYOUT then posts
+   Dr EARNINGS_PAYABLE 89000, Cr GATEWAY_CLEARING 89000.
 5. If the course sale in step 2 is refunded, `refundRecipe` posts the step 2 table with debits
    and credits swapped, and the seller's account is reduced by the same 89000 paise.
 6. If the item were a project refunded by half, `splitSale` takes 59000 of the 118000 paise: tax 9000, the
@@ -358,21 +359,35 @@ next sale of the course brings it to 0, and the one after that can be paid out.
 
 ## What a seller can be paid
 
-`payoutPositions` splits a balance in two, and `recordPayout` applies it under the account's lock:
+Nobody types an amount. A payout lists the ledger entries it pays (`PayoutItem`), and its amount is their sum
+([ADR 0034](../decisions/0034-payout-lines.md)). An entry is one of these:
 
-- **Waiting**: sales under `SELLER_PAYOUT_WAIT_DAYS` (45) days old, on hold for a dispute, or being
+- **Waiting**: a sale under `SELLER_PAYOUT_WAIT_DAYS` (45) days old, on hold for a dispute, or being
   refunded. UPI customers have 45 days to dispute; a card dispute can come later, and is then taken from
-  later payouts.
-- **Can be paid now**: the rest of the balance, never below zero.
+  the next payout.
+- **Ready**: every other sale, mentor fees, and whatever was taken back. What was taken back never waits, so half a refund
+  of a sale that is still waiting lowers the next payout before the sale itself is paid. A sale that came back in
+  full and what took it back are both ready, and cancel out.
+- **In a payout**: listed by a prepared or paid one. An entry is never in two.
 
-A transfer that has already left the bank is recorded when staff tick "already sent", which the audit log
-keeps: a sale can be disputed, or lost, between the transfer and its recording, and refusing it would let the
-same money be paid again. The most that can be recorded is the balance plus what refunds and lost disputes
-took back since the last recorded payout, counting only sales that were 45 days old by then. So the balance
-can go below zero, and the seller's later sales make up for it.
+| Step | What happens |
+|---|---|
+| Prepare (`preparePayout`) | Every ready entry becomes a line of a DRAFT payout. Nothing is posted. At zero or less there is no payout; the entries wait. If one is prepared already, that one is returned |
+| Pay | Staff send the money at the bank |
+| Record as paid (`recordPayoutPaid`) | The bank reference is stored, the payout is PAID and the PAYOUT is posted. A PAID payout is final |
+| Cancel, or the transfer failed (`releasePayout`) | CANCELLED or FAILED. Its lines are released, so the next payout lists their entries again |
 
-Money is not earmarked. If a disputed sale was already paid out, the same amount is kept back from the
-seller's other earnings until the dispute ends. Mentor fees have no wait and no hold.
+A refund or a lost dispute between preparing and paying changes nothing in the prepared payout and is a minus line of the
+next one. If a sale in a prepared payout goes on hold, the admin page says so: staff cancel it if the money has not left
+yet, and record it if it has. A sale that was paid out and is disputed later holds back nothing else; a loss is taken from the
+next payout, so the balance can go below zero.
+
+The studio's earnings page and the mentor's page show each payout with its lines. A payout from before December 2026 has none;
+its own ledger entry is a minus line of the account's next payout. A paid transfer that the bank returns later has no way
+back yet: a developer has to correct the books.
+
+A new kind of sale has to be added to `unpaidEntries`, which knows a sale by its order item or its redemption. Until then its
+earnings would count as ready at once.
 
 ## The price before a discount
 
@@ -608,12 +623,17 @@ something in the cart gets a specific reason (expired, already used, limit reach
 switched off or not started, and one for another studio or kind of item all get the same sentence, so the
 box cannot be used to find codes. Tries are rate limited per student.
 
+**One order per click.** A paid checkout locks the buyer's row first, then looks for their unpaid order with the same
+lines, total, tax and coupon and returns it. So a double click and two tabs end at one order and one payment. The cart
+page also sends a random key for each visit to the pay button (`Order.requestKey`, unique per buyer): the same key returns
+the same order, or is refused once that order expired, was paid or no longer matches the cart. If the call to Razorpay
+failed or two clicks made it at once, the first stored reference is the only one anybody is shown.
+
 **Seats and coupon uses are held by unpaid orders.** Checkout locks the coupon and each cohort, counts,
 and creates the order in one transaction (`src/lib/commerce/reservations.ts`). An order counts against
 both for 30 minutes (`Order.expiresAt`), so opening many checkouts multiplies neither, and two people
 cannot both take the last seat. Expiry frees the hold without a job; a refunded seat is free at once.
-A person has at most one unpaid order open per coupon and per cohort with limited seats, and paying again
-for the same cart returns that order. A coupon that cannot be applied stops the checkout instead of
+A person has at most one unpaid order open per coupon and per cohort with limited seats. A coupon that cannot be applied stops the checkout instead of
 charging the full price.
 
 An order paid after its hold expired is honoured, because the money has arrived, and reported if that
@@ -623,11 +643,8 @@ So a late payment whose buyer has already used the coupon as often as they may g
 (`holdForRefund`): the learner is told, staff are alerted, and a refund of the whole payment waits on the
 admin refunds page. It can be approved but not rejected, and reverses no sale, because there was none.
 
-**Payouts, credit pools and licences.** `recordPayout` (`src/actions/ops.ts`) pays only an
-EARNINGS_PAYABLE account of an organisation or mentor. It locks the account row, sums its
-entries, refuses an amount above what can be paid now, then creates the `Payout` (PAID, MANUAL) and posts the
-PAYOUT in the same transaction. The bank reference is required and unique per account, so one transfer
-cannot be recorded twice.
+**Payouts, credit pools and licences.** Only an EARNINGS_PAYABLE account of an organisation or mentor is paid out ("What a
+seller can be paid", above). The bank reference is required and unique per account, so one transfer cannot be recorded twice.
 
 `redeemFromCreditPool` locks the licence row and compares the current catalogue price with what is left:
 **captured payments for the licence, plus an allowance staff set with a reason, less what was spent**.

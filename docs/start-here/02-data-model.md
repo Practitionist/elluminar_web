@@ -81,7 +81,7 @@ erDiagram
 | Learning and assessment | Enrollment, EnrollmentGrant, LessonProgress, LiveSession, Quiz, QuizQuestion, QuizOption, QuizAttempt, QuizAnswer, QuizAnswerSelection, Assignment, AssignmentSubmission, SubmissionFile |
 | Projects and mentorship | Project, ProjectVersion, ProjectStep, ProjectRun, ProjectDayCredit, MentorAssignment, StepSubmission, Rubric, RubricCriterion, RubricLevel, ProjectReview, RubricScore, VerdictAppeal, MentorProfile |
 | Commerce | Price, PricePeriod, Cart, CartItem, Coupon, CouponScopeItem, CouponRedemption, Order, OrderItem, Payment, Refund, ExternalRefund, PaymentDispute, SubscriptionPlan, PlanProviderRef, Subscription, SubscriptionCredit, Invoice, InvoiceLine, InvoiceSeries, Proforma |
-| Ledger | LedgerAccount, LedgerTransaction, LedgerEntry, Payout |
+| Ledger | LedgerAccount, LedgerTransaction, LedgerEntry, Payout, PayoutItem |
 | Enterprise | Program, ProgramItem, ProgramGroup, License, LicenseScopeItem, PoolRedemption, LicenseSeat, ProgramEnrollment, ReportExport |
 | Credentials and portfolio | CertificateTemplate, Credential, PortfolioProfile |
 | Community | DiscussionThread, DiscussionPost |
@@ -262,8 +262,8 @@ Accounts form a small chart, one per owner, kind and currency:
 | `ORGANIZATION`, `MENTOR` | `EARNINGS_PAYABLE` |
 | `USER` | `CREDIT` |
 
-There is no cached balance column. A balance is the sum of an account's entries, and the payout
-guard reads that sum under a row lock on the account. How each event posts is in
+There is no cached balance column. A balance is the sum of an account's entries. A payout lists the
+entries it pays, chosen under a row lock on the account. How each event posts is in
 [Commerce and ledger](04-commerce-and-ledger.md).
 
 ## Invariants and what enforces them
@@ -298,6 +298,10 @@ Unique and partial-unique indexes on plain columns are declared in `prisma/schem
 | The live refunds of a payment never exceed it | Trigger `refunds_within_paid_amount`, under the payment's row lock (SQL) |
 | A dispute has one row, its final status, settlement and payment never change, a staff finding names who, when and why, and it is never deleted | Unique on `(provider, providerDisputeRef)` (schema), `payment_disputes_*` CHECKs and triggers (SQL) |
 | A paid payout carries a bank reference, once per account, in the account's currency | `payouts_reference_present` (SQL), unique on `(accountId, providerRef)`, composite foreign key (schema) |
+| A prepared or paid payout is the sum of its live lines, a failed or cancelled one has none, a line is its entry's amount, and a paid, failed or cancelled payout is final | Deferred constraint triggers `payouts_add_up`, `payout_items_add_up`, triggers `payout_items_only_released`, `payouts_final` (SQL) |
+| A ledger entry is in one live payout, of its own account | Partial unique `payout_items_one_live_per_entry_key`, two composite foreign keys (schema) |
+| A buyer's request key makes one order | Unique on `(userId, requestKey)` (schema) |
+| A sold line never changes once its order is paid, except its delivery status and refund date | Trigger `order_items_frozen_once_paid` (SQL) |
 | Gateway money says whether it is test or live | `*_mode_matches_provider` CHECKs (SQL) |
 | An order's total is its subtotal less discount, and an item's split adds up | `orders_total_adds_up`, `order_items_total_adds_up` (SQL) |
 | One payment row per provider order and per provider payment | Uniques on `(provider, providerOrderRef)` and `(provider, providerPaymentRef)` (schema) |

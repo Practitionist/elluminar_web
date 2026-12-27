@@ -184,7 +184,12 @@ session or a user to the local database; nothing else is written by hand.
   refunds and payouts; a loss reversed once, also after the seller was paid; a refund asked for, unsent or
   already sent when the dispute arrives; partial, unknown, subscription and licence payments; what staff can
   record about a closed dispute; a mandate cancelled after a failure; a sale paid out on its 45th day and not
-  its 44th, and a transfer recorded after its sale went on hold or was lost.
+  its 44th, and a prepared transfer recorded after its sale went on hold or was lost.
+- **Payout lines** (`payout-lines.test.ts`): a refund between preparing and paying lands in the next payout; two people at
+  once get one payout; a failed one frees its entries; an older payout without lines is taken off the next; the database
+  refuses a wrong sum, an entry in two payouts and a changed line.
+- **One order per click** (`one-order.test.ts`): the same key, two tabs, and a first call to Razorpay that failed; a sold
+  line that refuses a change; an old sale keeps its refund rule.
 - **Project steps and reviews** (`project-steps.test.ts`): parallel hand-ins, a new mentor and extra reviews
   never spend more than a run has, and one is always left for the final marking; a self-check opens no review
   and pays no fee; a failed marking needs staff and new work before it is marked again; an approved version
@@ -201,7 +206,7 @@ session or a user to the local database; nothing else is written by hand.
   moves the due date once, and never for a day that a vacancy or a missed kickoff gave back; no FAIL is given
   while a review waits; days on hold for a refund are given back; each reminder is sent once and stops when its reason is gone.
 - **Schema** (`schema.test.ts`): every `public` table has row-level security; one payment
-  row per provider order; concurrent payouts cannot overdraw.
+  row per provider order.
 
 Not yet covered: a purchase of a subscription, real payments at Razorpay, email as delivered to a real mailbox (its
 rules are unit-tested), files in the real storage, and phones.
