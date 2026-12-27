@@ -1,18 +1,19 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { addToCart } from "@/actions/cart";
 import { confirmCheckout, createCheckout } from "@/actions/checkout";
 import { cancelCohort, upsertCohort } from "@/actions/course";
 import { notifyMe } from "@/actions/interests";
 import { rescheduleLiveSession, scheduleLiveSession } from "@/actions/live";
-import { decideRefund, requestRefund } from "@/actions/refunds";
+import { decideRefund, requestRefund, settleFailedRefund } from "@/actions/refunds";
 import OrdersPage from "@/app/(learn)/learn/orders/page";
 import CoursePage from "@/app/(marketing)/courses/[tenantSlug]/[courseSlug]/page";
 import { desiredChats } from "@/lib/chat/members";
 import { requestCohortRefunds } from "@/lib/commerce/cohort-refunds";
 import { db } from "@/lib/db";
 import { sendEmail } from "@/lib/email";
-import { formatIstDate, istDay, istDayStart } from "@/lib/ist";
+import { payoutPositions } from "@/lib/commerce/payout-eligibility";
+import { formatIstDate, formatIstDateTime, istDay, istDayStart } from "@/lib/ist";
 import { sweepReminders } from "@/lib/reminders";
 import { loadStaffWork } from "@/lib/staff-work";
 
@@ -31,6 +32,9 @@ const mail = vi.mocked(sendEmail);
 beforeEach(() => {
   mail.mockReset();
   mail.mockResolvedValue({ id: "resend_1" });
+});
+afterEach(() => {
+  vi.useRealTimers();
 });
 
 async function shop(opts: Parameters<typeof createCohort>[1] = {}) {
@@ -219,6 +223,96 @@ describe("moving the start", () => {
     expect(decided?.data?.status).toBe("processed");
   });
 
+  it("to an earlier day leaves the buyer the window they were sold, also after the new start", async () => {
+    const place = await shop();
+    const buyer = await createUser();
+    const item = await buySeat(buyer, place.cohort);
+    expect((await save(place, { startsAt: dayFromToday(1) }))?.serverError).toBeUndefined();
+    await sweepReminders();
+
+    const until = formatIstDateTime(item.refundableUntil!);
+    const [notice] = await noticesOf(buyer, "New start");
+    const [email] = mailTo(buyer, "New start");
+    for (const text of [notice!.body, email!.text, await ordersPage(buyer)]) expect(text).toContain(until);
+
+    // The cohort has begun by the time they ask, and staff decide later still.
+    vi.useFakeTimers({ toFake: ["Date"], now: inDays(10) });
+    expect((await runAs(buyer, () => requestRefund({ orderItemId: item.id })))?.serverError).toBeUndefined();
+    vi.useRealTimers();
+    const refund = await db.refund.findFirstOrThrow({ where: { orderItemId: item.id } });
+    expect(refund.amountMinor).toBe(item.totalMinor);
+    actAs(await createUser({ role: "ADMIN" }));
+    expect((await decideRefund({ refundId: refund.id, decision: "APPROVED" }))?.data?.status).toBe("processed");
+  });
+
+  it("leaves at least 7 days to ask, also when the window was closed, and a second move takes nothing back", async () => {
+    const place = await shop();
+    const buyer = await createUser();
+    const item = await buySeat(buyer, place.cohort);
+    await db.orderItem.update({ where: { id: item.id }, data: { refundableUntil: inDays(-1) } });
+    await save(place, { startsAt: dayFromToday(2) });
+    const move = await db.cohortMove.findFirstOrThrow();
+    const sevenDays = new Date(move.createdAt.getTime() + 7 * 86_400_000);
+    expect(await ordersPage(buyer)).toContain(`Refundable until ${formatIstDateTime(sevenDays)}`);
+
+    await save(place, { startsAt: dayFromToday(40) });
+    await save(place, { startsAt: dayFromToday(1) });
+    expect(await ordersPage(buyer)).toContain(`Refundable until ${formatIstDate(dayFromToday(39))}, 11:59 pm IST`);
+    const after = await runAs(buyer, () => {
+      vi.useFakeTimers({ toFake: ["Date"], now: dayFromToday(41) });
+      return requestRefund({ orderItemId: item.id });
+    });
+    expect(after?.serverError).toContain("window");
+  });
+
+  it("is told with the payment to who ordered before it and paid after, and by nothing else", async () => {
+    const place = await shop();
+    const buyer = await createUser();
+    const { ref } = await orderSeat(buyer, place.cohort);
+    const startsAt = dayFromToday(45);
+    await save(place, { startsAt });
+    await pay(ref);
+    await sweepReminders();
+    expect(await noticesOf(buyer, "New start")).toEqual([]);
+    expect(mailTo(buyer, "New start")).toEqual([]);
+    const [notice, ...more] = await noticesOf(buyer, "Purchase confirmed");
+    expect(more).toEqual([]);
+    const [receipt, ...others] = mailTo(buyer, "Receipt");
+    expect(others).toEqual([]);
+    for (const text of [notice!.body, receipt!.text]) {
+      expect(text).toContain("was moved after you had ordered it");
+      expect(text).toContain(formatIstDate(place.cohort.startsAt));
+      expect(text).toContain(formatIstDate(startsAt));
+      expect(text).toContain(`until ${formatIstDate(dayFromToday(44))}, 11:59 pm IST`);
+    }
+  });
+
+  it("is told exactly once when the payment arrives at the same moment", async () => {
+    const place = await shop();
+    const buyer = await createUser();
+    const { ref } = await orderSeat(buyer, place.cohort);
+    await Promise.all([pay(ref), save(place, { startsAt: dayFromToday(45) })]);
+    await sweepReminders();
+    const told = (texts: string[]) => texts.filter((text) => text.includes(formatIstDate(dayFromToday(45)))).length;
+    const notices = await db.notification.findMany({ where: { userId: buyer.id } });
+    expect(told(notices.map((n) => `${n.title} ${n.body}`))).toBe(1);
+    expect(told(mail.mock.calls.map(([m]) => m).filter((m) => m.to === buyer.email).map((m) => m.text))).toBe(1);
+  });
+
+  it("says nothing with the payment when nothing was moved, or it was moved back", async () => {
+    const place = await shop();
+    const [plain, back] = [await createUser(), await createUser()];
+    await buySeat(plain, place.cohort);
+    const { ref } = await orderSeat(back, place.cohort);
+    await save(place, { startsAt: dayFromToday(45) });
+    await save(place, { startsAt: istDayStart(istDay(place.cohort.startsAt)) });
+    await pay(ref);
+    for (const user of [plain, back]) {
+      expect((await noticesOf(user, "Purchase confirmed"))[0]!.body).not.toContain("moved");
+      expect(mailTo(user, "Receipt")[0]!.text).not.toContain("was moved after");
+    }
+  });
+
   it("is refused once it has started", async () => {
     const place = await shop();
     await change(place.cohort, { startsAt: inDays(-1) });
@@ -263,9 +357,13 @@ describe("cancelling", () => {
     const [buyer, guest, staff] = [await createUser(), await createUser(), await createUser({ role: "ADMIN" })];
     const item = await buySeat(buyer, cohort);
     await enrol(guest, course.id, { cohortId: cohort.id });
-    // Neither a closed window nor a finished course stands in the way.
+    // Neither a closed window nor completed lessons stand in the way.
     await db.orderItem.update({ where: { id: item.id }, data: { refundableUntil: inDays(-1) } });
-    await db.enrollment.updateMany({ where: { userId: buyer.id }, data: { completedAt: new Date() } });
+    const { id: enrollmentId } = await db.enrollment.findFirstOrThrow({ where: { userId: buyer.id } });
+    const { id: lessonId } = await db.lesson.findFirstOrThrow({ where: { courseId: course.id } });
+    await db.lessonProgress.create({
+      data: { enrollmentId, lessonId, status: "COMPLETED", completedAt: new Date() },
+    });
     const plan = () =>
       runAs(owner, () =>
         scheduleLiveSession({
@@ -317,6 +415,108 @@ describe("cancelling", () => {
       db.enrollmentGrant.count({ where: { enrollment: { userId: user.id }, revokedAt: null } });
     expect([await access(buyer), await access(guest)]).toEqual([0, 1]);
     expect(await requestCohortRefunds()).toEqual({ refundsRequested: 0 });
+  });
+
+  /** The buyer completes the course and gets its certificate. */
+  async function finish(buyer: TestUser, { course }: Shop) {
+    const enrollment = await db.enrollment.findFirstOrThrow({ where: { userId: buyer.id, courseId: course.id } });
+    await db.enrollment.update({ where: { id: enrollment.id }, data: { completedAt: new Date() } });
+    const { id } = await db.credential.create({
+      data: {
+        userId: buyer.id,
+        kind: "COURSE",
+        courseId: course.id,
+        enrollmentId: enrollment.id,
+        verificationCode: `CODE-${buyer.id}`,
+        holderName: buyer.name,
+        title: course.title,
+        issuerName: "I",
+      },
+    });
+    return async () => (await db.credential.findUniqueOrThrow({ where: { id } })).revokedAt === null;
+  }
+
+  it("leaves who has finished the course their certificate, and the choice to have the money instead", async () => {
+    const place = await shop();
+    const [done, other, staff] = [await createUser(), await createUser(), await createUser({ role: "ADMIN" })];
+    const [seat, open] = [await buySeat(done, place.cohort), await buySeat(other, place.cohort)];
+    const isValid = await finish(done, place);
+    expect((await cancel(place, place.owner))?.data).toEqual({ ok: true });
+    await requestCohortRefunds();
+    expect((await db.refund.findMany()).map((r) => r.orderItemId)).toEqual([open.id]);
+    await sweepReminders();
+    const [notice] = await noticesOf(done, "Cancelled: ");
+    const [email] = mailTo(done, "Cancelled: ");
+    for (const text of [notice!.body, email!.text, await ordersPage(done)]) {
+      expect(text).toContain("you keep it and your certificate");
+      expect(text).toContain("Your access and your certificate then end");
+    }
+    expect((await noticesOf(other, "Cancelled: "))[0]!.body).toContain("You don't have to ask");
+
+    expect((await runAs(done, () => requestRefund({ orderItemId: seat.id })))?.serverError).toBeUndefined();
+    const chosen = await db.refund.findFirstOrThrow({ where: { orderItemId: seat.id } });
+    expect(chosen).toMatchObject({ amountMinor: seat.totalMinor, requestedById: done.id, status: "REQUESTED" });
+    expect(await isValid()).toBe(true);
+    actAs(staff);
+    expect((await decideRefund({ refundId: chosen.id, decision: "APPROVED" }))?.data?.status).toBe("processed");
+    expect(await isValid()).toBe(false);
+    await sweepReminders();
+    expect(mailTo(done, "Your refund: ")[0]!.text).toContain("Your certificate for it ended with the refund");
+  });
+
+  it("works when everybody has finished, and then there is nothing for staff", async () => {
+    const place = await shop();
+    const [done, staff] = [await createUser(), await createUser({ role: "ADMIN" })];
+    await buySeat(done, place.cohort);
+    const isValid = await finish(done, place);
+    expect((await cancel(place, place.owner))?.data).toEqual({ ok: true });
+    expect((await db.cohort.findUniqueOrThrow({ where: { id: place.cohort.id } })).status).toBe("CANCELLED");
+    expect(await db.refund.count()).toBe(0);
+    expect(await noticesOf(staff, "A cohort was cancelled")).toEqual([]);
+    expect(await isValid()).toBe(true);
+  });
+
+  it("does not send our own request once its buyer has finished meanwhile, but asks them", async () => {
+    const place = await shop();
+    const [buyer, staff] = [await createUser(), await createUser({ role: "ADMIN" })];
+    const seat = await buySeat(buyer, place.cohort);
+    await cancel(place, place.owner);
+    const ours = await db.refund.findFirstOrThrow({ where: { orderItemId: seat.id } });
+    const isValid = await finish(buyer, place);
+    const approve = (refundId: string) => runAs(staff, () => decideRefund({ refundId, decision: "APPROVED" }));
+    expect((await approve(ours.id))?.data?.status).toBe("left-to-buyer");
+    expect((await approve(ours.id))?.serverError).toContain("already decided");
+    expect(fakeProvider.refundCalls).toBe(0);
+    expect(await isValid()).toBe(true);
+    expect(await requestCohortRefunds()).toEqual({ refundsRequested: 0 });
+    expect(await noticesOf(buyer, "Your refund is your choice")).toHaveLength(1);
+    await sweepReminders();
+    await sweepReminders();
+    expect(mailTo(buyer, "Your refund is your choice")).toHaveLength(1);
+    const page = await ordersPage(buyer);
+    expect(page).toContain("you keep it and your certificate");
+    expect(page).not.toContain("refund refused");
+
+    expect((await runAs(buyer, () => requestRefund({ orderItemId: seat.id })))?.serverError).toBeUndefined();
+    const chosen = await db.refund.findFirstOrThrow({ where: { orderItemId: seat.id, status: "REQUESTED" } });
+    expect((await approve(chosen.id))?.data?.status).toBe("processed");
+    expect(await isValid()).toBe(false);
+  });
+
+  it("nor when it failed at the payment company and is tried again", async () => {
+    const place = await shop();
+    const [buyer, staff] = [await createUser(), await createUser({ role: "ADMIN" })];
+    const seat = await buySeat(buyer, place.cohort);
+    await cancel(place, place.owner);
+    const ours = await db.refund.findFirstOrThrow({ where: { orderItemId: seat.id } });
+    await db.refund.update({ where: { id: ours.id }, data: { status: "FAILED", failureReason: "No balance." } });
+    const isValid = await finish(buyer, place);
+    const again = await runAs(staff, () => settleFailedRefund({ refundId: ours.id, step: "RETRY" }));
+    expect(again?.serverError).toContain("finished the course");
+    expect(await isValid()).toBe(true);
+    expect(await db.refund.count({ where: { status: "FAILED", failureClosedAt: null } })).toBe(0);
+    expect(await noticesOf(buyer, "Your refund is your choice")).toHaveLength(1);
+    expect((await runAs(buyer, () => requestRefund({ orderItemId: seat.id })))?.serverError).toBeUndefined();
   });
 
   it("tells of its classes only with the cohort's own notice, also of one that begins soon or was just moved", async () => {
@@ -476,5 +676,68 @@ describe("cancelling", () => {
     await expect(
       db.cohort.update({ where: { id: other.cohort.id }, data: { status: "OPEN" } }),
     ).rejects.toThrow();
+  });
+});
+
+describe("the seller of a seat is paid", () => {
+  /** What could be paid out so many days from now. The whole balance stays the same. */
+  async function payable({ tenant }: Shop, day: number) {
+    const account = await db.ledgerAccount.findFirstOrThrow({
+      where: { organizationId: tenant.id, kind: "EARNINGS_PAYABLE" },
+    });
+    const { balanceMinor, eligibleMinor, waitingMinor } = (await payoutPositions(db, [account.id], inDays(day))).get(
+      account.id,
+    )!;
+    expect(eligibleMinor + waitingMinor).toBe(balanceMinor);
+    return eligibleMinor;
+  }
+
+  it("only once its cohort has started and its buyer can't ask for a refund any more", async () => {
+    const place = await shop();
+    await change(place.cohort, { startsAt: dayFromToday(60) });
+    const seat = await buySeat(await createUser(), place.cohort);
+    const earned = seat.sellerEarningsMinor!;
+    expect(await payable(place, 46)).toBe(0n);
+    expect(await payable(place, 61)).toBe(earned);
+
+    // Moved: later it waits longer. The refund of who ordered before then runs to the latest start.
+    await save(place, { startsAt: dayFromToday(90) });
+    expect(await payable(place, 61)).toBe(0n);
+    await save(place, { startsAt: dayFromToday(50) });
+    expect(await payable(place, 61)).toBe(0n);
+    expect(await payable(place, 91)).toBe(earned);
+  });
+
+  it("not for a cancelled cohort before the refund is settled", async () => {
+    const place = await shop();
+    const seat = await buySeat(await createUser(), place.cohort);
+    const earned = seat.sellerEarningsMinor!;
+    await cancel(place, place.owner);
+    expect(await payable(place, 100)).toBe(0n);
+    // Also while nobody has asked for the money yet.
+    const refund = await db.refund.findFirstOrThrow();
+    await db.refund.delete({ where: { id: refund.id } });
+    expect(await payable(place, 100)).toBe(0n);
+    await requestCohortRefunds();
+    const { id: refundId } = await db.refund.findFirstOrThrow();
+    actAs(await createUser({ role: "ADMIN" }));
+    await decideRefund({ refundId, decision: "REJECTED", reason: "The bank has returned the money already." });
+    expect(await payable(place, 44)).toBe(0n);
+    expect(await payable(place, 46)).toBe(earned);
+  });
+
+  it("nothing for one that was given back, and for a finished buyer's 45 days after the cancelling", async () => {
+    const place = await shop();
+    const [back, done] = [await createUser(), await createUser()];
+    await buySeat(back, place.cohort);
+    const seat = await buySeat(done, place.cohort);
+    await db.enrollment.updateMany({ where: { userId: done.id }, data: { completedAt: new Date() } });
+    await cancel(place, place.owner);
+    const { id: refundId } = await db.refund.findFirstOrThrow();
+    actAs(await createUser({ role: "ADMIN" }));
+    expect((await decideRefund({ refundId, decision: "APPROVED" }))?.data?.status).toBe("processed");
+    await db.cohort.update({ where: { id: place.cohort.id }, data: { cancelledAt: inDays(10) } });
+    expect(await payable(place, 50)).toBe(0n);
+    expect(await payable(place, 56)).toBe(seat.sellerEarningsMinor!);
   });
 });

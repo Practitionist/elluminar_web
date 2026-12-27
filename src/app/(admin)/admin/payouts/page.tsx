@@ -70,8 +70,9 @@ export default async function AdminPayoutsPage() {
         </h1>
         <p className="mt-1 text-sm text-muted-foreground">
           Balances owed to studios and mentors, paid by hand. A sale can be paid out once it is{" "}
-          {SELLER_PAYOUT_WAIT_DAYS} days old, unless it is disputed or being refunded. Mentor fees
-          have no wait. What was given back is taken from the next payout.
+          {SELLER_PAYOUT_WAIT_DAYS} days old, unless it is disputed or being refunded. A seat in a
+          cohort also waits until the cohort has started and its buyer can&apos;t ask for a refund any more, and in a
+          cancelled cohort until its refund is settled. Mentor fees have no wait. What was given back is taken from the next payout.
         </p>
       </div>
 
@@ -152,7 +153,8 @@ export default async function AdminPayoutsPage() {
                 </div>
                 {hasSaleInDoubt(entries.get(p.accountId) ?? [], p.id) ? (
                   <p role="alert" className="text-sm font-semibold text-destructive">
-                    A sale in this payout is disputed, is being refunded or was given back. If you
+                    A sale in this payout is disputed, is being refunded or was given back, or its cohort was
+                    moved or cancelled. If you
                     have not sent the money yet, cancel this payout and prepare it again. If you
                     have, enter its reference: the next payout takes it back.
                   </p>

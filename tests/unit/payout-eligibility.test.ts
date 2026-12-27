@@ -4,9 +4,11 @@ import {
   hasSaleInDoubt,
   nextPayout,
   payoutPosition,
+  seatWaits,
   SELLER_PAYOUT_WAIT_DAYS,
   type UnpaidEntry,
 } from "@/lib/commerce/payout-eligibility";
+import { LEFT_TO_BUYER } from "@/lib/commerce/refund-terms";
 import { entryInWords } from "@/lib/commerce/payout-lines";
 
 let id = 0;
@@ -58,6 +60,55 @@ describe("what can be paid out", () => {
       eligibleMinor: 30n,
       waitingMinor: 0n,
     });
+  });
+});
+
+describe("a seat in a cohort", () => {
+  const now = new Date("2027-03-01T06:00:00Z");
+  const days = (n: number) => new Date(now.getTime() + n * 86_400_000);
+  type Seat = Parameters<typeof seatWaits>[0];
+  const waits = (startsAt: number, until: number | null, more: Partial<Seat> & { cancelled?: number } = {}) =>
+    seatWaits(
+      {
+        terms: { until: until === null ? null : days(until), ...more.terms },
+        cohort: { startsAt: days(startsAt), cancelledAt: more.cancelled === undefined ? null : days(more.cancelled) },
+        refunds: more.refunds ?? [],
+      },
+      now,
+    );
+  const refund = (over: Partial<Seat["refunds"][number]>) => ({
+    reason: "COHORT_CANCELLED" as const,
+    status: "REJECTED" as const,
+    decidedById: null,
+    refusalReason: null,
+    failureClosedAt: null,
+    ...over,
+  });
+
+  it("waits until it has started and can't be refunded any more", () => {
+    expect(waits(30, -40)).toBe(true);
+    expect(waits(-1, 5)).toBe(true);
+    expect(waits(-1, 0)).toBe(true);
+    expect(waits(-1, -1)).toBe(false);
+    expect(waits(-1, null)).toBe(false);
+  });
+
+  it("of a cancelled cohort waits until its refund is settled", () => {
+    const cancelled = -200;
+    expect(waits(-230, null, { cancelled })).toBe(true);
+    // An own request from before the cancelling settles nothing: ours follows it.
+    expect(waits(-230, null, { cancelled, refunds: [refund({ reason: "WITHIN_WINDOW", decidedById: "s" })] })).toBe(true);
+    expect(waits(-230, null, { cancelled, refunds: [refund({ decidedById: "s", refusalReason: "Paid back." })] })).toBe(false);
+    expect(waits(-230, null, { cancelled, refunds: [refund({ status: "FAILED", failureClosedAt: days(-1) })] })).toBe(false);
+  });
+
+  it("whose buyer finished waits for their choice for 45 days, also when our request was closed", () => {
+    const finished = { terms: { until: null, finished: { certificateEnds: true } } };
+    const left = [refund({ status: "FAILED", failureClosedAt: days(-3) }), refund({ refusalReason: LEFT_TO_BUYER })];
+    for (const refunds of [[], left]) {
+      expect(waits(-60, null, { ...finished, cancelled: -44, refunds })).toBe(true);
+      expect(waits(-60, null, { ...finished, cancelled: -45, refunds })).toBe(false);
+    }
   });
 });
 
