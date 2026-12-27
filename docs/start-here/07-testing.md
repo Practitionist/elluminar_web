@@ -181,6 +181,9 @@ session or a user to the local database; nothing else is written by hand.
   anybody else, is erased, and is then searched for in every text column of every table and in the stand-ins of the suppliers. A new
   text column is searched by itself. Also: stopping it, two runs at once, everything that holds it up, a supplier that is down, and
   the same address signing up again.
+- **The end of a cohort** (`cohort-end.test.ts`): no seat is sold after the last day to join or the start, also when that comes
+  while a checkout runs; a move and a cancelling tell everybody once; each buyer's money is asked for once, however often it
+  runs; a payment that arrives after the cancelling goes back.
 - **Uploaded video** (`video.test.ts`, `class-recordings.test.ts`): a lesson gets a video only once the host says it is
   ready, and staff see each change; forged, repeated and unknown events; the studio's limit under two uploads at once; who can watch; what is
   deleted and what stays; recordings: the question before joining, only the cohort, hidden after a withdrawal, deleted
