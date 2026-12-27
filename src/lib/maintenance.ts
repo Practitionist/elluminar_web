@@ -22,6 +22,7 @@ import { finalizeExpiredQuizAttempts } from "@/lib/learning/quiz-attempts";
 import { remindAboutKickoffLinks } from "@/lib/learning/kickoff-call";
 import { remindAboutVacancies } from "@/lib/learning/vacancy-reminders";
 import { createRunReporter } from "@/lib/observability/throttled-capture";
+import { purgeHeldAddresses } from "@/lib/portfolio/address";
 import { purgeReviews } from "@/lib/reviews/daily";
 import { clearUnfinishedUploads } from "@/lib/storage";
 import { clearUnusedVideos, remindAboutVideoMinutes } from "@/lib/video/jobs";
@@ -103,6 +104,11 @@ const STEPS: Record<string, Step> = {
   /** Who waited for a course or project: told, taken back, never confirmed, or a year old. */
   async interests(now) {
     return { interestsPurged: await purgeInterests(now) };
+  },
+
+  /** Portfolio addresses that somebody gave up a year ago. */
+  async portfolioAddresses(now) {
+    return { portfolioAddressesFreed: await purgeHeldAddresses(now) };
   },
 
   /** Files whose upload was started and never finished. */
