@@ -105,7 +105,7 @@ Runbook: [`docs/deployment/01-deployment-runbook.md`](docs/deployment/01-deploym
 - **better-auth** — email/password, Google, admin, 2FA. Organisations, memberships and invitations are our own tables; there is no SSO and there are no teams ([ADR 0015](docs/decisions/0015-organization-and-typed-membership.md))
 - **Zod 4** everywhere (env, actions, forms, entitlements)
 - **Razorpay** (orders + subscriptions + refunds) behind a provider interface; Dodo Payments post-MVP
-- **Fermion** for video/DRM, live classes and code labs is parked behind `src/lib/fermion` ([ADR 0011](docs/decisions/0011-fermion-parked.md)); lessons use external video URLs meanwhile
+- **Fermion** for video/DRM, live classes and code labs is given up ([ADR 0011](docs/decisions/0011-fermion-parked.md)); its module `src/lib/fermion` goes with the video work, and lessons use external video URLs meanwhile
 - **Sentry** (@sentry/nextjs) — error capture, structured logs, traces, session replay (with consent), cron check-ins
 - Tailwind v4 + shadcn/ui, Resend (plain-text email)
 
@@ -160,7 +160,7 @@ Each environment gets its own database: the dev Supabase project now, and a sepa
 
 ### Video, live classes and labs (Fermion, parked)
 
-- **`FERMION_API_KEY`, `FERMION_WEBHOOK_SECRET` and `FERMION_API_BASE_URL`:** not required. Without a key, lessons play external video URLs. Live sessions always need an external meeting link. The webhook refuses every request when its secret is unset. See [decision 0011](docs/decisions/0011-fermion-parked.md).
+- **`FERMION_API_KEY`, `FERMION_WEBHOOK_SECRET` and `FERMION_API_BASE_URL`:** not required. Without a key, lessons play external video URLs. Live sessions always need an external meeting link. No stored video, class or event names Fermion any more, and the webhook refuses every request. See [decision 0011](docs/decisions/0011-fermion-parked.md).
 
 ### Observability (Sentry)
 

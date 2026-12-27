@@ -17,7 +17,6 @@ after it. Decision:
 | Work | Trigger | File |
 |---|---|---|
 | Payment, refund and subscription events | Razorpay webhook | `src/app/api/webhooks/razorpay/route.ts`, `src/lib/commerce/razorpay-events.ts` |
-| Video and live-session events | Fermion webhook | `src/app/api/webhooks/fermion/route.ts` |
 | Chat events | Stream webhook, then the sweeper for a failed one | `src/app/api/webhooks/stream/route.ts`, `src/lib/chat/events.ts` |
 | Who is in each chat | `after()` in the action that changes access, then the sweeper for all chats | `src/lib/chat/sync.ts`; see [Chat](08-chat.md) |
 | Daily maintenance | Vercel Schedule calling `/api/cron/maintenance` with a bearer secret | `vercel.ts`, `src/app/api/cron/maintenance/route.ts` |
@@ -39,8 +38,7 @@ inline, and returns 500 on failure so Razorpay retries. A signed payload of a sh
 recognise, or a body that is not JSON, is stored as `SKIPPED` with the reason in `error` and
 answered 2xx; so is a well-formed event we do not act on. A failure no retry can fix (the provider's amount contradicts ours) is answered with
 2xx and kept as `FAILED` with an error starting `PERMANENT:`, because Razorpay disables a webhook
-whose deliveries fail for 24 hours. The Fermion handler refuses every request when its secret is
-unset, and returns 5xx when processing fails.
+whose deliveries fail for 24 hours.
 
 Processing stays inline on purpose. Razorpay's retries are the first line of recovery;
 acknowledging before processing would throw them away. Razorpay treats a response slower than five

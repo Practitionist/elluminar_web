@@ -2,7 +2,7 @@ import "server-only";
 
 import type { Prisma } from "@/generated/prisma/client";
 import type { ChatSide } from "@/generated/prisma/enums";
-import { CONTENT_TEAM_ROLES } from "@/lib/auth/roles";
+import { rolesWith } from "@/lib/auth/permissions";
 import type { ChatRef } from "@/lib/chat/provider";
 import { db } from "@/lib/db";
 import { accessGrantingEnrollmentWhere } from "@/lib/learning/enrollment";
@@ -65,6 +65,7 @@ const isWorking = (o: { status: string; sellStatus: string }) =>
  *  - Cohort: every student whose access is live, and the course's instructors who are still on the studio's team.
  *    It can be read, not written in, once the cohort is over.
  *
+ * Whether a course or project is still on sale is not asked: the people who have it keep it.
  * Staff of a college or company are in none, whatever they pay for: their role there is not asked about.
  */
 export async function desiredChats(scope: ChatScope, now = new Date()): Promise<DesiredChat[]> {
@@ -186,7 +187,7 @@ async function cohortChats(scope: ChatScope, now: Date): Promise<DesiredChat[]> 
             where: {
               membership: {
                 status: "ACTIVE",
-                role: { in: [...CONTENT_TEAM_ROLES] },
+                role: { in: rolesWith("students.teach") },
                 user: reachable,
               },
             },

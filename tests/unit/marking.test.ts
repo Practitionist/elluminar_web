@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { shortBrief } from "@/lib/credentials/public-view";
 import { appealBlocker, type AppealableVerdict } from "@/lib/learning/appeals";
-import { levelReached, markingGaps, overallScoreBps } from "@/lib/learning/marking";
+import { levelReached, markingGaps, overallScoreBps, reviewedWorkText } from "@/lib/learning/marking";
 import { mentorBlocker } from "@/lib/learning/mentor-assignments";
 
 const guide = [
@@ -116,5 +116,18 @@ describe("the short brief on a public page", () => {
     expect(long.length).toBeLessThanOrEqual(281);
     expect(long).toMatch(/word…$/);
     expect(shortBrief("")).toBe("");
+  });
+});
+
+describe("the line that says what a review was about", () => {
+  const work = (title: string, position: number, attemptNo: number) => ({
+    stepSubmission: { attemptNo, projectStep: { title, position } },
+  });
+
+  it("names each hand-in in the order of the steps, and says nothing without any", () => {
+    expect(reviewedWorkText([work("Report", 1, 1), work("Service", 0, 3)])).toBe(
+      "Work reviewed: Service (attempt 3), Report (attempt 1).",
+    );
+    expect(reviewedWorkText([])).toBeNull();
   });
 });

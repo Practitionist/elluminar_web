@@ -6,6 +6,7 @@ import {
   liveSubscriptionWhere,
   SUBSCRIPTION_GRACE_MS,
 } from "@/lib/commerce/pricing";
+import { canBeInContract } from "@/lib/enterprise/contract-items";
 import { grantCourseAccess } from "@/lib/learning/access-grants";
 import { accessGrantingEnrollmentWhere } from "@/lib/learning/enrollment";
 
@@ -17,6 +18,7 @@ import type { Prisma } from "@/generated/prisma/client";
  *  2. an ACTIVATED seat on an in-window CATALOG license whose scope covers the
  *     course → a licence grant that expires with the license, else
  *  3. an active subscription with libraryAccess → a subscription grant.
+ * A catalogue licence opens only what a contract may include (`contract-items.ts`).
  * CREDIT_POOL licenses never grant lazily — redemption spends money and is
  * always an explicit action (src/lib/enterprise/credit.ts).
  */
@@ -34,9 +36,22 @@ export async function resolveCourseAccess(userId: string, courseId: string) {
   // course by id — a draft, another tenant's private programme.
   const course = await db.course.findUnique({
     where: { id: courseId },
-    select: { status: true, visibility: true },
+    select: {
+      status: true,
+      visibility: true,
+      organizationId: true,
+      organization: { select: { isPlatform: true } },
+    },
   });
-  if (!course || course.status !== "PUBLISHED") return { access: false as const, enrollment: null };
+  if (!course) return { access: false as const, enrollment: null };
+  // Taken off sale, it opens for nobody new. Someone who was in it keeps it when their
+  // subscription or their organization's licence is renewed.
+  if (course.status !== "PUBLISHED") {
+    const wasIn = await db.enrollmentGrant.count({
+      where: { source: { in: ["SUBSCRIPTION", "ORG_LICENSE"] }, enrollment: { userId, courseId } },
+    });
+    if (wasIn === 0) return { access: false as const, enrollment: null };
+  }
   const publiclyListed = course.visibility === "MARKETPLACE";
 
   // CATALOG seat access (never CREDIT_POOL — those redeem explicitly).
@@ -53,8 +68,10 @@ export async function resolveCourseAccess(userId: string, courseId: string) {
     orderBy: { activatedAt: "desc" },
   });
   // scopeAll covers the public catalog; otherwise only the listed courses (none listed grants nothing).
-  const seat = seats.find((s) =>
-    s.license.scopeAll ? publiclyListed : s.license.scopeItems.length > 0,
+  const seat = seats.find(
+    (s) =>
+      canBeInContract(course, s.license.organizationId) &&
+      (s.license.scopeAll ? publiclyListed : s.license.scopeItems.length > 0),
   );
   if (seat) {
     const enrollment = await db.$transaction(async (tx) => {

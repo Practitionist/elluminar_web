@@ -202,7 +202,7 @@ export async function importRosterRows(
       if (license.kind === "CREDIT_POOL") {
         // Pools have no seats: members redeem directly, so importing a pool's
         // roster only invites the addresses to the organization (the caller sends
-        // MEMBER invitations; accepting one creates the membership).
+        // ORG_STUDENT invitations; accepting one creates the membership).
         const result: ImportResult = {
           invited: rows.map((r) => r.email).filter((email) => !refusals.has(email)),
           alreadySeated: [],
@@ -413,7 +413,7 @@ export async function revokeSeatCore(
       { licenseId: seat.licenseId, userId: seat.userId },
       "SEAT_REVOKED",
     );
-    // A plain MEMBER is a learner here because of the seat; without another
+    // An ORG_STUDENT is a learner here because of the seat; without another
     // activated seat in this organization the membership goes with it, or a revoked
     // employee could keep drawing on the credit pool. Higher roles are untouched.
     const otherSeats = await tx.licenseSeat.count({
@@ -421,7 +421,7 @@ export async function revokeSeatCore(
     });
     if (otherSeats === 0) {
       await tx.membership.updateMany({
-        where: { organizationId, userId: seat.userId, role: "MEMBER", status: "ACTIVE" },
+        where: { organizationId, userId: seat.userId, role: "ORG_STUDENT", status: "ACTIVE" },
         data: { status: "REMOVED" },
       });
     }

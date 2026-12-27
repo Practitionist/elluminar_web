@@ -87,7 +87,7 @@ export default async function OrgReportsPage({
   params: Promise<{ tenantSlug: string }>;
 }) {
   const { tenantSlug } = await params;
-  const { tenant } = await requireOrgTenant(tenantSlug, ["OWNER", "ADMIN"]);
+  const { tenant } = await requireOrgTenant(tenantSlug, "reports.view");
 
   const [groups, exports] = await Promise.all([
     db.programGroup.findMany({

@@ -7,7 +7,12 @@ import { issueInvoice } from "@/lib/commerce/invoices";
 import { postLedgerTransaction } from "@/lib/commerce/ledger";
 import { ledgerKeys, saleRecipe } from "@/lib/commerce/ledger-recipes";
 import { refundTermsFor } from "@/lib/commerce/refund-terms";
-import { couponCapReached, lockCohortSeats, lockCouponUsage } from "@/lib/commerce/reservations";
+import {
+  couponCapReached,
+  lockCohortSeats,
+  lockCouponUsage,
+  offSaleItemWhere,
+} from "@/lib/commerce/reservations";
 import { reissueCourseCredentialAfterRepurchase } from "@/lib/credentials/issue";
 import { db } from "@/lib/db";
 import { sendEmail } from "@/lib/email";
@@ -46,7 +51,10 @@ export type FulfillmentOutcome =
   | { outcome: "unknown-order" }
   /** Money arrived that cannot be applied to the order. Nothing was granted. */
   | { outcome: "orphan"; orderId: string }
-  /** A late payment that would have used a coupon again. Nothing was granted; staff have the refund to approve. */
+  /**
+   * A late payment that would have used a coupon again, or one for something taken off sale meanwhile. Nothing was
+   * granted; staff have the refund to approve.
+   */
   | { outcome: "held-for-refund"; orderId: string; heldNow: boolean };
 
 /** The provider's amount or currency disagrees with our order. Nothing is written. */
@@ -113,7 +121,7 @@ export async function fulfillCapturedPayment(
   }
 
   if (result.outcome === "held-for-refund" && result.heldNow) {
-    Sentry.captureMessage("late payment would use a coupon again: approve its refund", {
+    Sentry.captureMessage("a payment could not be applied to its order: approve its refund", {
       level: "error",
       tags: { area: "fulfillment" },
       extra: {
@@ -349,7 +357,11 @@ async function claimFreeOrder(
       status: "PENDING_PAYMENT",
       totalMinor: 0n,
       payments: { none: {} },
-      items: { some: {}, none: { OR: [{ totalMinor: { gt: 0n } }, { itemType: "PROJECT" }] } },
+      items: {
+        some: {},
+        // Off sale: staff took it down between the price and this moment.
+        none: { OR: [{ totalMinor: { gt: 0n } }, { itemType: "PROJECT" }, offSaleItemWhere] },
+      },
     },
     data: { status: "PAID", paidAt: new Date() },
   });
@@ -534,10 +546,14 @@ async function fulfillTx(
 }
 
 /**
- * Holds a capture for staff to refund instead of fulfilling it, when the order's hold had expired and
- * its buyer has since used the coupon as often as they may. Without this, someone could open one
- * discounted checkout after another, let each expire, and pay them all. Every other late payment is
- * honoured. Returns null, or whether this call held the payment ("now") or an earlier one did.
+ * Holds a capture for staff to refund instead of fulfilling it, in two cases. Every other late payment is honoured.
+ *
+ * - Staff took something in the order off sale while it was being paid: the provider's order cannot be cancelled, so
+ *   the money can still arrive. The whole order is returned, also what was still for sale in it.
+ * - The order's hold had expired and its buyer has since used the coupon as often as they may. Without this, someone
+ *   could open one discounted checkout after another, let each expire, and pay them all.
+ *
+ * Returns null, or whether this call held the payment ("now") or an earlier one did.
  *
  * The request is a refund of the whole payment that names no order item: there was no sale to reverse,
  * so approving it returns the money and touches nothing else. The caller holds the order's lock.
@@ -555,12 +571,17 @@ async function holdForRefund(
     where: { id: orderId },
     select: { orderNo: true, userId: true, status: true, expiresAt: true, couponId: true },
   });
-  const expired =
-    order.status === "EXPIRED" ||
-    (order.status === "PENDING_PAYMENT" && order.expiresAt !== null && order.expiresAt <= new Date());
-  if (!expired || !order.couponId) return null;
-  const usage = await lockCouponUsage(tx, order.couponId, order.userId, orderId);
-  if (couponCapReached(usage) !== "user") return null;
+  // An order that is paid already is none of this function's business.
+  if (!PAYABLE_ORDER_STATUSES.some((status) => status === order.status)) return null;
+  const offSale = (await tx.orderItem.count({ where: { orderId, ...offSaleItemWhere } })) > 0;
+  if (!offSale) {
+    const expired =
+      order.status === "EXPIRED" ||
+      (order.status === "PENDING_PAYMENT" && order.expiresAt !== null && order.expiresAt <= new Date());
+    if (!expired || !order.couponId) return null;
+    const usage = await lockCouponUsage(tx, order.couponId, order.userId, orderId);
+    if (couponCapReached(usage) !== "user") return null;
+  }
 
   await tx.payment.update({
     where: { id: paymentId },
@@ -582,7 +603,9 @@ async function holdForRefund(
       amountMinor: input.paidAmountMinor,
       currency: input.currency,
       reason: "OTHER",
-      note: "Paid after the checkout expired, when the buyer had already used its coupon as often as allowed. Nothing was given for it.",
+      note: offSale
+        ? "Paid after something in this order was taken off sale. Nothing was given for it."
+        : "Paid after the checkout expired, when the buyer had already used its coupon as often as allowed. Nothing was given for it.",
     },
   });
   await tx.auditLog.create({
@@ -595,7 +618,9 @@ async function holdForRefund(
         create: [
           { field: "providerPaymentRef", after: input.providerPaymentRef },
           { field: "paidAmountMinor", after: input.paidAmountMinor.toString() },
-          { field: "couponId", after: order.couponId },
+          offSale
+            ? { field: "why", after: "off-sale" }
+            : { field: "couponId", after: order.couponId },
         ],
       },
     },
@@ -605,7 +630,9 @@ async function holdForRefund(
       userId: order.userId,
       category: "REFUND",
       title: "We're returning a payment",
-      body: `Your payment for order #${order.orderNo} arrived after the checkout had expired, and you had already used its coupon. We're refunding it in full.`,
+      body: offSale
+        ? `Something in order #${order.orderNo} was taken off sale before your payment arrived. We're refunding it in full.`
+        : `Your payment for order #${order.orderNo} arrived after the checkout had expired, and you had already used its coupon. We're refunding it in full.`,
       actionUrl: "/learn/orders",
     },
   });

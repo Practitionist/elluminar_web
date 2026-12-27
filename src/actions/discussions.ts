@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
-import { CONTENT_TEAM_ROLES, hasOrgRole } from "@/lib/auth/roles";
+import { roleMay } from "@/lib/auth/permissions";
 import { db } from "@/lib/db";
 import { requireActiveEnrollment } from "@/lib/learning/enrollment";
 import { ActionError, authActionClient, rateLimit } from "@/lib/safe-action";
@@ -68,7 +68,7 @@ export const replyToThread = authActionClient
       throw new ActionError("Thread is not open.");
     }
     // Course staff answer without enrolling. Membership alone is not staff:
-    // enterprise and university learners hold a plain `MEMBER` row, so the role
+    // enterprise and university learners hold an `ORG_STUDENT` row, so the role
     // is what counts (same reasoning as `canGrade`).
     const membership = await db.membership.findFirst({
       where: {
@@ -78,7 +78,7 @@ export const replyToThread = authActionClient
       },
       select: { role: true },
     });
-    if (!hasOrgRole(membership?.role, CONTENT_TEAM_ROLES)) {
+    if (!roleMay(membership?.role, "students.teach")) {
       await requireEnrolled(ctx.session.user.id, thread.course.id);
     }
 

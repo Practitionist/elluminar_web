@@ -8,7 +8,7 @@ import { accountEnding, bankHoldUntil } from "@/lib/commerce/billing-details";
 import { db } from "@/lib/db";
 import { formatIstDateTime } from "@/lib/ist";
 import { emailStaff, notifyStaff } from "@/lib/observability/staff-notice";
-import { ActionError, adminActionClient, orgActionClient } from "@/lib/safe-action";
+import { ActionError, adminActionClient, tenantActionClient } from "@/lib/safe-action";
 import {
   bankDetailsSchema,
   billingDetailsSchema,
@@ -16,7 +16,7 @@ import {
 } from "@/lib/validation/enterprise";
 
 /** The owner answers for what the organization is called on paper. Platform staff pass every role check. */
-const ownerClient = orgActionClient(["OWNER"]);
+const ownerClient = tenantActionClient("billing.edit");
 
 const actorOf = (ctx: { membership: unknown; session: { user: { id: string } } }) => ({
   actorId: ctx.session.user.id,

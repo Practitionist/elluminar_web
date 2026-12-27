@@ -18,7 +18,13 @@ import { kickoffMoveBlocker } from "@/lib/learning/kickoff";
 import { KICKOFF_WAIT_MINUTES, kickoffState } from "@/lib/learning/kickoff-call";
 import { isStartedRun, workNotOpenReason } from "@/lib/learning/project-runs";
 import { GUIDE_CRITERIA } from "@/lib/learning/project-versions";
-import { isStepDone, loadRunProgress, stepsToMark } from "@/lib/learning/review-rounds";
+import { reviewedWorkText } from "@/lib/learning/marking";
+import {
+  isStepDone,
+  loadRunProgress,
+  reviewedWorkSelect,
+  stepsToMark,
+} from "@/lib/learning/review-rounds";
 import { KICKOFF_OUTCOMES } from "@/lib/validation/mentor";
 import { getSignedReadUrl, isStorageConfigured } from "@/lib/storage";
 import { parseUuidParam } from "@/lib/route-params";
@@ -60,7 +66,10 @@ export default async function MentorRunPage({
         orderBy: { submittedAt: "desc" },
         include: { files: { include: { mediaAsset: { select: { filename: true } } } } },
       },
-      projectReviews: { orderBy: { createdAt: "desc" } },
+      projectReviews: {
+        orderBy: { createdAt: "desc" },
+        include: { reviewedWork: { select: reviewedWorkSelect } },
+      },
     },
   });
   if (!run) notFound();
@@ -75,6 +84,8 @@ export default async function MentorRunPage({
   const shownSubmissionIds = steps.flatMap((s) =>
     s.latest && submissionById.has(s.latest.id) ? [s.latest.id] : [],
   );
+  // The newest one counts. While a project is marked again after an appeal, nothing of the first marking is shown.
+  const marking = run.projectReviews.find((r) => r.kind === "MENTOR_FINAL" && r.status === "COMPLETED");
   const finalized = ["PASSED", "FAILED", "REFUNDED", "WITHDRAWN"].includes(run.status);
 
   const now = new Date();
@@ -300,6 +311,11 @@ export default async function MentorRunPage({
           <CardTitle className="text-base">Submission history</CardTitle>
         </CardHeader>
         <CardContent className="space-y-2 text-sm">
+          {finalized && marking && marking.reviewedWork.length > 0 ? (
+            <p className="text-muted-foreground">
+              Final marking of {formatIstDate(marking.completedAt!)}. {reviewedWorkText(marking.reviewedWork)}
+            </p>
+          ) : null}
           {run.stepSubmissions.length === 0 ? (
             <p className="text-muted-foreground">Nothing submitted yet.</p>
           ) : (

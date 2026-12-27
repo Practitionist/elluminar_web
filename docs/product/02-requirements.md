@@ -34,8 +34,8 @@ The word people read, and the name the code keeps. Roles are defined in
 
 | On screen | In code and data |
 |---|---|
-| Student | learner, `Enrollment.userId`, `ProjectRun.userId`, `OrgRole.MEMBER` in a company or college |
-| Instructor | `OrgRole.INSTRUCTOR` |
+| Student | learner, `Enrollment.userId`, `ProjectRun.userId`, `OrganizationRole.ORG_STUDENT` in a company or college |
+| Instructor | `OrganizationRole.ORG_INSTRUCTOR` |
 | Author | No field of its own yet; written in the studio |
 | Mentor | `MentorProfile` |
 | Studio | An `Organization` that sells (`sellStatus`), of type `STUDIO` today; "creator" in some file and function names |

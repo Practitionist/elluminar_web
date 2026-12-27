@@ -1,6 +1,6 @@
 import { BillingDetailsForm } from "@/components/billing/billing-details-form";
 import { DetailsList } from "@/components/billing/details-list";
-import { hasOrgRole } from "@/lib/auth/roles";
+import { roleMay } from "@/lib/auth/permissions";
 import { requireOrgTenant } from "@/lib/auth/session";
 import { billingDetailsOf } from "@/lib/commerce/billing-details";
 import { GST_STATES } from "@/lib/validation/gst";
@@ -13,10 +13,10 @@ export default async function OrgSettingsPage({
   params: Promise<{ tenantSlug: string }>;
 }) {
   const { tenantSlug } = await params;
-  const { tenant, membership } = await requireOrgTenant(tenantSlug, ["OWNER", "ADMIN"]);
+  const { tenant, membership } = await requireOrgTenant(tenantSlug, "billing.view");
   const details = billingDetailsOf(tenant);
   // No membership here means platform staff.
-  const mayEdit = !membership || hasOrgRole(membership.role, ["OWNER"]);
+  const mayEdit = !membership || roleMay(membership.role, "billing.edit");
 
   return (
     <div className="max-w-2xl space-y-6">

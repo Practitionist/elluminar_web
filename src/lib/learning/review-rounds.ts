@@ -115,6 +115,13 @@ export const runReviewSelect = {
   stepSubmission: { select: { projectStepId: true } },
 } satisfies Prisma.ProjectReviewSelect;
 
+/** What `reviewedWorkText` reads. */
+export const reviewedWorkSelect = {
+  stepSubmission: {
+    select: { attemptNo: true, projectStep: { select: { title: true, position: true } } },
+  },
+} satisfies Prisma.ReviewedSubmissionSelect;
+
 /** The steps of a run's own version, each with its latest hand-in. Read it under the run's lock to act on it. */
 export async function loadRunSteps(
   tx: Pick<Prisma.TransactionClient, "projectStep">,

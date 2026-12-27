@@ -9,7 +9,7 @@ export const metadata = { title: "Messages" };
 
 export default async function StudioMessagesPage({ params }: { params: Promise<{ tenantSlug: string }> }) {
   const { tenantSlug } = await params;
-  const { session } = await requireStudioTenant(tenantSlug);
+  const { session } = await requireStudioTenant(tenantSlug, "students.teach");
   if (!(await chatProvider())) notFound();
   const chats = await listChats(session.user.id, "TEAM", { kind: "COHORT", organizationSlug: tenantSlug });
   return (

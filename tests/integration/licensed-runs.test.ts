@@ -15,6 +15,7 @@ import {
   createProjectRun,
   createTenant,
   createUser,
+  platformShop,
   scoreAll,
   workShown,
 } from "./support/fixtures";
@@ -26,7 +27,7 @@ const DAY = 86_400_000;
 
 /** A learner seated on a programme licence, enrolled into a course and a project through it. */
 async function seatedLearner() {
-  const { tenant: seller } = await createTenant();
+  const seller = await platformShop();
   const { course } = await createCourse(seller.id);
   const template = await createProjectRun({
     organizationId: seller.id,
@@ -63,7 +64,7 @@ async function seatedLearner() {
   });
   const learner = await createUser();
   await db.membership.create({
-    data: { organizationId: tenant.id, userId: learner.id, role: "MEMBER" },
+    data: { organizationId: tenant.id, userId: learner.id, role: "ORG_STUDENT" },
   });
   const seat = await db.licenseSeat.create({
     data: {

@@ -23,6 +23,7 @@ import {
   reportChat,
   setUpChat,
 } from "@/actions/chat";
+import { takeOffline } from "@/actions/moderation";
 import { listChats, loadChatPage, projectChatLink } from "@/lib/chat/access";
 import { receiveChatEvent, retryChatEvents } from "@/lib/chat/events";
 import { unreadChatEmails } from "@/lib/chat/notices";
@@ -129,7 +130,7 @@ describe("a project's chat", () => {
 
     const college = await createTenant({ type: "COLLEGE" });
     await db.membership.create({
-      data: { organizationId: college.tenant.id, userId: ctx.learner.id, role: "MEMBER" },
+      data: { organizationId: college.tenant.id, userId: ctx.learner.id, role: "ORG_STUDENT" },
     });
     const otherMentor = await createUser();
     await db.mentorProfile.create({ data: { userId: otherMentor.id, headline: "Other", status: "ACTIVE" } });
@@ -252,10 +253,28 @@ describe("a cohort's chat", () => {
     expect((await chatOf({ cohortId: ctx.cohort.id })).closedAt).toBeNull();
   });
 
+  it("goes on when the course is taken off sale, for the people who have it and a new instructor", async () => {
+    const ctx = await cohortChat(1);
+    const admin = await createUser({ role: "admin" });
+    actAs(admin);
+    const taken = await takeOffline({ itemType: "COURSE", itemId: ctx.course.id, reason: "Lesson 2 is copied from a book." });
+    expect(taken?.serverError).toBeUndefined();
+    const second = await createUser();
+    await db.membership.create({ data: { organizationId: ctx.tenant.id, userId: second.id, role: "ORG_INSTRUCTOR" } });
+    await db.courseInstructor.create({
+      data: { organizationId: ctx.tenant.id, courseId: ctx.course.id, userId: second.id, position: 1 },
+    });
+    await syncChats({ all: true });
+    const learner = ctx.people[0]!;
+    expect(service().rooms.get(ctx.chatId)?.open).toBe(true);
+    expect(service().membersOf(ctx.chatId)).toEqual([team(ctx.owner.id), team(second.id), student(learner.id)].sort());
+    expect((await loadChatPage(ctx.chatId, learner.id, "STUDENT"))?.open).toBe(true);
+  });
+
   it("has no one from the studio who does not teach the course, and none who left the team", async () => {
     const ctx = await cohortChat(1);
     const colleague = await createUser();
-    await db.membership.create({ data: { organizationId: ctx.tenant.id, userId: colleague.id, role: "ADMIN" } });
+    await db.membership.create({ data: { organizationId: ctx.tenant.id, userId: colleague.id, role: "ORG_ADMIN" } });
     await syncChats({ all: true });
     expect(service().membersOf(ctx.chatId)).not.toContain(team(colleague.id));
     await db.membership.updateMany({

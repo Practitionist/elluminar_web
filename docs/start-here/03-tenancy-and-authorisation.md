@@ -27,13 +27,13 @@ both amended by ADR 0015, and [ADR 0028](../decisions/0028-buy-and-sell-sides.md
   platform itself is not an organisation: it is the `PLATFORM` owner in the ledger
   ([Commerce and ledger](04-commerce-and-ledger.md)).
 - A **member** is a `Membership` row: one user, one organisation, one `role`
-  (`MemberRole` enum: OWNER, ADMIN, INSTRUCTOR, MEMBER) and a `status`
+  (`OrganizationRole` enum: ORG_OWNER, ORG_ADMIN, ORG_INSTRUCTOR, ORG_STUDENT) and a `status`
   (`MemberStatus`: ACTIVE, SUSPENDED, REMOVED). `(organizationId, userId)` is unique, so a
   person holds exactly one role per organisation. A role is one enum value, not a
   comma-separated string, so a typo cannot be stored.
-- A **platform role** is `User.role` (`PlatformRole` enum: USER, SUPPORT, ADMIN), read by
+- A **platform role** is `User.role` (`PlatformRole` enum: USER, STAFF, ADMIN), read by
   better-auth's admin plugin, whose own endpoints are switched off ([Security](06-security.md)). Only ADMIN is checked anywhere. `isPlatformAdmin` in
-  `src/lib/auth/roles.ts` is the one predicate to use. SUPPORT exists in the enum and grants
+  `src/lib/auth/roles.ts` is the one predicate to use. STAFF exists in the enum and grants
   nothing yet. `getSession` gives a staff role only to a session that has passed two-factor
   ([Security](06-security.md), "Two-factor for platform staff").
 - A **mentor** is a user with a `MentorProfile`; access to a project run comes from a
@@ -46,33 +46,33 @@ backed by composite foreign keys (below). There is no per-tenant row-level secur
 security with no policies is enabled on every table only to close Supabase's Data API
 ([Security](06-security.md)).
 
-## The role matrix
+## The permission table
 
-What each role may act as is `ORG_ROLE_GRANTS` in `src/lib/auth/roles.ts`. A caller passes the
-roles an action needs; `hasOrgRole` passes if the caller's role grants any of them.
+`RIGHTS` in `src/lib/auth/permissions.ts` says what each role may do, and nothing else does
+([ADR 0029](../decisions/0029-permission-table.md)). A right has a name, the side it works for (`sell`,
+`buy` or `whole`), its roles, and whether staff must have approved that side first. In short:
 
-| Membership role | May act as |
+| Role | May |
 |---|---|
-| OWNER | OWNER, ADMIN, INSTRUCTOR, MEMBER |
-| ADMIN | ADMIN, INSTRUCTOR, MEMBER |
-| INSTRUCTOR | INSTRUCTOR, MEMBER |
-| MEMBER | MEMBER |
+| ORG_OWNER | Everything. Only an owner manages the team, invites an admin and changes billing details |
+| ORG_ADMIN | The rest: content, prices, coupons, earnings and instructors of a studio; contracts, people, programmes, reports and invoices of a buyer |
+| ORG_INSTRUCTOR | Content, prices, live classes, students' questions and grading |
+| ORG_STUDENT | Nothing here. The learners of a company or college are members too, and must never grade a peer |
 
-`CONTENT_TEAM_ROLES` (OWNER, ADMIN, INSTRUCTOR) is the default for studio actions.
-`canGrade` lets platform admins and the content team grade learner work; a plain MEMBER never
-grades, because enterprise and university learners are provisioned as MEMBER. The matrix is
-pinned by `tests/unit/org-roles.test.ts`. Nothing else defines roles: the former second system
-of better-auth access-control statements is gone.
+Name a right, never a list of roles: `tenantActionClient(right)` for an action, `requireStudioTenant(slug, right)`
+or `requireOrgTenant(slug, right)` for a page, `roleMay(role, right)` for a menu entry or part of a page, and
+`rolesWith(right)` in a query. `tests/unit/permissions.test.ts` pins the table for every role, and fails when an
+organisation's action or page names no right or when a right is unused.
 
 ## Where checks run
 
 | Layer | File | What it checks |
 |---|---|---|
 | Proxy | `src/proxy.ts` | Only that a session cookie exists on protected prefixes |
-| Decision | `resolveTenantAccess` in `src/lib/auth/session.ts` | Membership, side, status, role. Returns a decision; has no side effect |
+| Decision | `resolveTenantAccess` in `src/lib/auth/session.ts` | Membership, side, status, right. Returns a decision; has no side effect |
 | Pure predicates | `src/lib/auth/tenant-access.ts` | `canSell`, `canBuy`, `isSeller`, `isBuyer` and the same four for queries (`APPROVED_SELLER`, `APPROVED_BUYER`, `SELLER`, `BUYER`); `tenantDenial`, `tenantHomePath`. The only place that knows what selling and buying mean |
 | Layouts and pages | `src/lib/auth/session.ts` | `requireUser`, `requirePlatformAdmin`, `requireStudioTenant`, `requireOrgTenant`: turn a denial into a redirect |
-| Server actions | `src/lib/safe-action.ts` | `authActionClient`, `adminActionClient`, `studioActionClient(roles, opts)`, `orgActionClient(roles, opts)`: turn a denial into an error |
+| Server actions | `src/lib/safe-action.ts` | `authActionClient`, `adminActionClient`, `tenantActionClient(right)`: turn a denial into an error |
 | Rate limits | `rateLimit(policy)` in `src/lib/safe-action.ts`, `src/lib/rate-limit.ts` | Per-action sliding window, keyed by user or client IP ([Security](06-security.md)) |
 
 Pages and actions share one decision function, `resolveTenantAccess`, so they cannot drift. It
@@ -84,13 +84,11 @@ checks in this order, and the order matters:
 3. The tenant does not have the side this surface works for (`wrong-surface`). A college's owner cannot open the
    creator studio just because the membership and role would otherwise pass.
 4. Status of the side and the account (`inactive` or `not-approved`, below).
-5. Role missing from the allowed list (`role`).
+5. The role does not have the right (`role`).
 
 Pages turn a denial into a redirect to the tenant's own home (`tenantHomePath`); actions throw
 an `ActionError` with a message from `TENANT_DENIAL_MESSAGE` in `src/lib/safe-action.ts`.
-`studioActionClient` allows organisations that sell and defaults to the content team.
-`orgActionClient` allows organisations that buy and has no default role list: every
-caller states its roles, so INSTRUCTOR is never granted licence and roster work by accident.
+`tenantActionClient` takes the side and the need for approval from the right.
 Platform admins pass every membership, surface and status check.
 
 ## The 18+ gate
@@ -118,7 +116,7 @@ organisation and SSO plugins are removed (ADR 0015), so there is no vendor endpo
 organisations (old#97); nothing of it exists today.
 
 **Creating an organisation** is `createOrganizationWithOwner` in `src/lib/auth/organizations.ts`.
-It inserts the `Organization`, the creator's OWNER `Membership` and the audit row in one
+It inserts the `Organization`, the creator's ORG_OWNER `Membership` and the audit row in one
 transaction, so an organisation never exists without an owner. Non-staff users may own at most
 `OWNED_ORGANIZATION_LIMIT` (3) organisations; a taken slug is caught as a unique violation
 (`slug-taken`). It has three callers:
@@ -127,7 +125,7 @@ transaction, so an organisation never exists without an owner. Non-staff users m
   `src/actions/enterprise-tenant.ts`: self-service, rate-limited, status APPLIED.
 - `adminCreateEnterpriseTenant` in `src/actions/enterprise-tenant.ts`: the sales-led path. A
   platform admin creates an APPROVED COMPANY or COLLEGE organisation (recording
-  `approvedById` and `approvedAt`) and invites the customer's first admin as OWNER.
+  `approvedById` and `approvedAt`) and invites the customer's first admin as ORG_OWNER.
 
 `reviewTenant` in `src/actions/tenant.ts` is the approval step: platform admins only, and a
 compare-and-swap on the status the admin saw, so two reviews cannot both apply.
@@ -136,7 +134,7 @@ compare-and-swap on the status the admin saw, so two reviews cannot both apply.
 stores only its SHA-256 (`tokenHash`, unique); the plain token exists only in the emailed link
 (`/accept-invitation/<token>`), so a database read cannot be turned into a membership. Rules it
 enforces: the email is lower-cased, an ACTIVE member cannot be invited again, a lapsed PENDING
-invitation (`invitationTtlMs`: 14 days for a MEMBER, 72 hours for a role with powers) is first moved to EXPIRED, and a second PENDING
+invitation (`invitationTtlMs`: 14 days for an ORG_STUDENT, 72 hours for a role with powers) is first moved to EXPIRED, and a second PENDING
 invitation for the same organisation and email is refused. The last rule is also held by the
 partial unique index `invitations_pending_per_org_email_key` in
 `prisma/migrations/0_init/migration.sql`.
@@ -153,8 +151,9 @@ An import or a transfer never writes again to an address that declined, and
 answers why (`addressesNotToInvite`). Stopping the reminders is no refusal: anyone who holds the email can do it. Only an owner can send a declined one again, one at a time.
 
 Callers: `inviteMember` and `acceptInvitation` in `src/actions/tenant.ts` (studio invitations
-are offered only to ADMIN, INSTRUCTOR and MEMBER; nobody invites an OWNER through the form),
-`adminCreateEnterpriseTenant` (OWNER), and the roster actions in `src/actions/roster.ts` (MEMBER).
+are offered only to ORG_ADMIN and ORG_INSTRUCTOR, and only an owner invites an ORG_ADMIN; nobody invites an ORG_OWNER through the form, and an
+ORG_STUDENT comes in through a roster. Studios have older ORG_STUDENT rows from before; they stay valid),
+`adminCreateEnterpriseTenant` (ORG_OWNER), and the roster actions in `src/actions/roster.ts` (ORG_STUDENT).
 
 **Limits.** Inviting and importing need an APPROVED organisation. They are rate limited per user
 and per organisation, and an organisation (and an inviter) may send at most `INVITATIONS_PER_DAY`
@@ -165,8 +164,8 @@ seats, and sends its mail after the response in small batches
 (`src/lib/enterprise/invitation-mail.ts`).
 
 **Managing the team** is owner-only: `src/actions/members.ts` removes a member, changes a role, and
-cancels or resends an invitation, also a declined one, for studio and org alike. Every change that could remove an OWNER
-takes the organisation's row lock and is refused when no other active OWNER is left. Removing a
+cancels or resends an invitation, also a declined one, for studio and org alike. Every change that could remove an ORG_OWNER
+takes the organisation's row lock and is refused when no other active ORG_OWNER is left. Removing a
 member also revokes their licence seats and cancels the pending invitations they sent in that
 organisation and the learner invitations to them, under every address it knew them by. A seat reserved by a cancelled invitation stays reserved: revoke it and import the
 address again to send a new one. Resending replaces the token, so the old link stops working.
@@ -269,7 +268,7 @@ transaction-mode pooler.
   show it a banner on purpose). A suspended side is blocked, and a SUSPENDED or CLOSED account is
   blocked from everything. Staff approve or suspend a side (`reviewTenant` in `src/actions/tenant.ts`),
   and the account follows: open while a side is approved, suspended when none is left.
-  A capability that needs the platform's approval passes `requireApproved`: minting coupons
+  A right that needs the platform's approval says so in the table (`approval`): minting coupons
   (`createTenantCoupon` in `src/actions/ops.ts`), and in the org portal every licence, roster,
   programme and invitation action. A licence of an unapproved organisation cannot be activated,
   not even by staff. Only APPROVED organisations have a public page, and only approved sellers appear in the catalogue
@@ -280,7 +279,7 @@ transaction-mode pooler.
 - **There is no preview bypass.** Authorisation is the same in every environment. Dashboards are
   reviewed with seeded accounts, one per role.
 - **Every page calls its own guard.** Admin pages call `requirePlatformAdmin()`; studio and org
-  pages pass the role list they need.
+  pages name the right they need.
 - **`isPlatformAdmin` is the only admin predicate**, including in `adminActionClient`.
 - **Administrative changes are audited in the same transaction**, through `writeAudit` in
   `src/lib/audit.ts`, which accepts only a transaction client.
@@ -288,11 +287,36 @@ transaction-mode pooler.
   change while a licence for it is ACTIVE or is a draft that has taken money, or an organisation
   could pay for one course and add the rest of the marketplace. Platform staff can, with an audit row.
 
+## What staff approve, see afterwards and take down
+
+| What the studio does | Before it is online | Afterwards |
+|---|---|---|
+| Sends a course | Staff read every lesson on `/admin/moderation/courses/[courseId]` and approve exactly what they read, or send it back with a reason (`reviewCourse`) | |
+| Changes a lesson, a title, the words on the page or a name of something published | Nothing: it is online at once | One row on the staff list per item until staff mark it as seen or take the item off sale |
+| Changes the organisation's name, or the partner on its certificates | Nothing | One row for the organisation |
+| Changes a project's brief, steps, marking guide or number of reviews | The next version waits for staff ([ADR 0027](../decisions/0027-project-versions.md)) | |
+
+- **The list is `ContentChange`**: what kind of change, first and last time, who. It holds no copy of the content. `noteChange` in
+  `src/lib/moderation.ts` writes it in the transaction of the change, under the item's row lock. Marking a row as seen
+  names the moment of the last change, so a newer one stays on the list. A course that waits for approval has a row too, and an
+  approval that does not name it is refused.
+- **Taking off sale** is `takeOffline` in `src/actions/moderation.ts`, for staff only and with a reason. The item becomes a
+  draft: it leaves every list at once, carts refuse it, and money for a checkout that was open is held for a refund. People
+  who have it keep it, also when their subscription or licence is renewed. Only a new approval puts it back.
+- **The reason is `ContentDecision`.** The studio reads it on the item's page and in a notice to its owner, its admins and whoever made the item.
+  The audit row says what happened without the reason, because it can never be erased.
+- **A course that is not published opens as a preview** at its public address, for the studio's teaching roles and staff
+  (`canPreviewItem`). Lessons in it are read in the studio's editor and on the staff page only.
+- **Staff open any course discussion** and can remove a question or one reply (`removeDiscussion`). The text stays in the
+  database, nobody can open it, and its author is told why.
+
+`tests/integration/take-down.test.ts` holds these rules.
+
 ## Who is named on a course or project
 
-An OWNER or ADMIN of the studio chooses the instructors of a course (`setCourseInstructors`) and the author of a project
+An ORG_OWNER or ORG_ADMIN of the studio chooses the instructors of a course (`setCourseInstructors`) and the author of a project
 (`setProjectAuthor`), among active members with a teaching role (`nameableWhere` in `src/lib/content-names.ts`). An
-INSTRUCTOR sees the names and cannot change them. The change is audited and, like the title and summary, takes effect
+ORG_INSTRUCTOR sees the names and cannot change them. The change is audited and, like the title and summary, takes effect
 on a published page at once, without another staff review. Being named is never read by an access check.
 
 A public page shows a name only while that person agrees to it (`CONTENT_NAME_PUBLIC`, off by default, chosen in

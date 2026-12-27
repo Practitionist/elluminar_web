@@ -1,7 +1,8 @@
 import { DashboardShell } from "@/components/dashboard/dashboard-shell";
-import type { NavSection } from "@/components/dashboard/types";
+import type { NavItem, NavSection } from "@/components/dashboard/types";
 import { Pill } from "@/components/shared";
-import { canGrade , isPlatformAdmin as isAdminRole } from "@/lib/auth/roles";
+import { canGrade, type RightOn, roleMay } from "@/lib/auth/permissions";
+import { isPlatformAdmin as isAdminRole } from "@/lib/auth/roles";
 import { requireStudioTenant } from "@/lib/auth/session";
 import { canSell, sellingStatus } from "@/lib/auth/tenant-access";
 import { chatProvider } from "@/lib/chat/current";
@@ -21,13 +22,14 @@ export default async function StudioTenantLayout({
   const messages = (await chatProvider()) !== null;
   const base = `/studio/${tenantSlug}`;
 
-  // Grading queue is visible to content-team roles; badge = pending submissions.
-  // Same predicate the grading action enforces, so nav and authority can't drift.
-  const canGradeHere = canGrade({
+  // Each entry names the right its page asks for, so nobody is offered a page that sends them back.
+  const viewer = {
     membershipRole: membership?.role,
     isPlatformAdmin: isAdminRole(session.user.role),
-  });
-  const pendingSubmissions = canGradeHere
+  };
+  const forRight = (right: RightOn<"sell">, item: NavItem): NavItem[] =>
+    viewer.isPlatformAdmin || roleMay(viewer.membershipRole, right) ? [item] : [];
+  const pendingSubmissions = canGrade(viewer)
     ? await db.assignmentSubmission.count({
         where: {
           status: { in: ["SUBMITTED", "RESUBMIT_REQUESTED"] },
@@ -40,24 +42,22 @@ export default async function StudioTenantLayout({
     {
       items: [
         { href: base, label: "Overview", icon: "overview", exact: true },
-        { href: `${base}/courses`, label: "Courses", icon: "courses" },
-        { href: `${base}/projects`, label: "Projects", icon: "projects" },
-        ...(canGradeHere
-          ? [
-              {
-                href: `${base}/grading`,
-                label: "Grading",
-                icon: "reviews",
-                badge: pendingSubmissions > 0 ? pendingSubmissions : undefined,
-              },
-            ]
+        ...forRight("content.edit", { href: `${base}/courses`, label: "Courses", icon: "courses" }),
+        ...forRight("content.edit", { href: `${base}/projects`, label: "Projects", icon: "projects" }),
+        ...forRight("work.grade", {
+          href: `${base}/grading`,
+          label: "Grading",
+          icon: "reviews",
+          badge: pendingSubmissions > 0 ? pendingSubmissions : undefined,
+        }),
+        ...forRight("students.teach", { href: `${base}/cohorts`, label: "Cohorts", icon: "cohorts" }),
+        ...(messages
+          ? forRight("students.teach", { href: `${base}/messages`, label: "Messages", icon: "messages" })
           : []),
-        { href: `${base}/cohorts`, label: "Cohorts", icon: "cohorts" },
-        ...(messages ? [{ href: `${base}/messages`, label: "Messages", icon: "messages" }] : []),
-        { href: `${base}/coupons`, label: "Coupons", icon: "coupons" },
-        { href: `${base}/earnings`, label: "Earnings", icon: "earnings" },
-        { href: `${base}/members`, label: "Team", icon: "members" },
-        { href: `${base}/settings`, label: "Settings", icon: "settings" },
+        ...forRight("coupons.view", { href: `${base}/coupons`, label: "Coupons", icon: "coupons" }),
+        ...forRight("earnings.view", { href: `${base}/earnings`, label: "Earnings", icon: "earnings" }),
+        ...forRight("team.view", { href: `${base}/members`, label: "Team", icon: "members" }),
+        ...forRight("studio.edit", { href: `${base}/settings`, label: "Settings", icon: "settings" }),
       ],
     },
     {

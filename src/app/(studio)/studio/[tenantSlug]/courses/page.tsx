@@ -10,7 +10,6 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { CONTENT_TEAM_ROLES } from "@/lib/auth/roles";
 import { requireStudioTenant } from "@/lib/auth/session";
 import { db } from "@/lib/db";
 import { formatMoney } from "@/lib/money";
@@ -29,7 +28,7 @@ export default async function StudioCoursesPage({
   params: Promise<{ tenantSlug: string }>;
 }) {
   const { tenantSlug } = await params;
-  const { tenant } = await requireStudioTenant(tenantSlug, CONTENT_TEAM_ROLES);
+  const { tenant } = await requireStudioTenant(tenantSlug, "content.edit");
 
   const courses = await db.course.findMany({
     where: { organizationId: tenant.id },

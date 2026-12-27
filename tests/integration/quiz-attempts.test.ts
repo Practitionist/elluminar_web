@@ -184,7 +184,15 @@ describe("an empty quiz", () => {
     expect(submitted?.serverError).toMatch(/at least one question/);
 
     actAs(await createUser({ role: "admin" }));
-    const published = await reviewCourse({ courseId: q.course.id, decision: "PUBLISHED" });
+    const { updatedAt } = await db.course.update({
+      where: { id: q.course.id },
+      data: { status: "IN_REVIEW" },
+    });
+    const published = await reviewCourse({
+      courseId: q.course.id,
+      decision: "PUBLISHED",
+      seen: { updatedAt, changedAt: null },
+    });
     expect(published?.serverError).toMatch(/at least one question/);
   });
 });

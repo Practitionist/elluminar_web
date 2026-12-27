@@ -129,7 +129,7 @@ describe("the notice", () => {
     const { tenant } = await college();
     const person = await createUser();
     await db.membership.create({
-      data: { organizationId: tenant.id, userId: person.id, role: "MEMBER" },
+      data: { organizationId: tenant.id, userId: person.id, role: "ORG_STUDENT" },
     });
     expect(await loadPersonOrganizations(person.id)).toMatchObject([{ upToDate: false, readAt: null }]);
     const input = { organizationId: tenant.id, notice: ORGANIZATION_NOTICE_KEY };
@@ -351,7 +351,7 @@ describe("addresses that look alike", () => {
     const other = await createUser();
     await db.user.update({ where: { id: other.id }, data: { email: "john.doe@example.test" } });
     await db.membership.create({
-      data: { organizationId: tenant.id, userId: other.id, role: "MEMBER" },
+      data: { organizationId: tenant.id, userId: other.id, role: "ORG_STUDENT" },
     });
     // Neither "already a member" nor "already seated" because of the other person.
     expect(await invite("john_doe@example.test")).toMatchObject({ invited: 1, alreadySeated: 0 });
@@ -371,7 +371,7 @@ describe("addresses that look alike", () => {
     const underscore = await createUser();
     await db.user.update({ where: { id: underscore.id }, data: { email: "jane_doe@example.test" } });
     await db.membership.create({
-      data: { organizationId: tenant.id, userId: underscore.id, role: "MEMBER" },
+      data: { organizationId: tenant.id, userId: underscore.id, role: "ORG_STUDENT" },
     });
     await invite("jane.doe@example.test");
     expect(await activateSeatsForUser(underscore.id, "jane_doe@example.test")).toBe(0);
@@ -416,7 +416,7 @@ describe("somebody who was removed", () => {
     const created = await createOrgInvitation({
       organizationId: tenant.id,
       email: third.email,
-      role: "MEMBER",
+      role: "ORG_STUDENT",
       inviterId: owner.id,
     });
     if (!created.ok) throw new Error(created.reason);
@@ -445,7 +445,7 @@ describe("somebody who was removed", () => {
     const created = await createOrgInvitation({
       organizationId: tenant.id,
       email: person.email,
-      role: "ADMIN",
+      role: "ORG_ADMIN",
       inviterId: owner.id,
     });
     if (!created.ok) throw new Error(created.reason);
@@ -608,9 +608,9 @@ describe("the files of an organization", () => {
     const mine = () => db.membership.findFirstOrThrow({ where: { userId: person.id } });
     const { id: membershipId, leftEmail } = await mine();
     expect(leftEmail).toBe(person.email);
-    const result = await changeMemberRole({ tenantSlug: tenant.slug, membershipId, role: "ADMIN" });
+    const result = await changeMemberRole({ tenantSlug: tenant.slug, membershipId, role: "ORG_ADMIN" });
     expect(result?.serverError).toBeUndefined();
-    expect(await mine()).toMatchObject({ role: "ADMIN", leftName: null, leftEmail: null });
+    expect(await mine()).toMatchObject({ role: "ORG_ADMIN", leftName: null, leftEmail: null });
   });
 
   it("made before the change are withdrawn, and people who had left are kept as they are", async () => {
@@ -618,7 +618,7 @@ describe("the files of an organization", () => {
     await csv();
     const staying = await createUser();
     await db.membership.create({
-      data: { organizationId: tenant.id, userId: staying.id, role: "MEMBER" },
+      data: { organizationId: tenant.id, userId: staying.id, role: "ORG_STUDENT" },
     });
     /** Runs the data changes of the migration again; each can be repeated. */
     const migrate = async () => {
@@ -627,6 +627,8 @@ describe("the files of an organization", () => {
       const updates = readFileSync(file, "utf8")
         // The table has another name since 20261228000000.
         .replaceAll('"org_licenses"', '"licenses"')
+        // And the role since 20270103000000.
+        .replaceAll("'MEMBER'", "'ORG_STUDENT'")
         .match(/^UPDATE [^;]*;/gm)!;
       expect(updates).toHaveLength(5);
       for (const sql of updates) await db.$executeRawUnsafe(sql);

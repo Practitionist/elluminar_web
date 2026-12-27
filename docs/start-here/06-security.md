@@ -189,9 +189,9 @@ The seed creates its demo tenants and users on reserved `.test` addresses, witho
 | Suspended tenants kept access | `tenantDenial`; unit and integration tests |
 | Preview and `dev` deployments unlocked every dashboard for any signed-in user | Bypass deleted; a unit test fails if `src/lib/deploy-context.ts` exports anything that could widen access |
 | Double refunds; refunds stranded mid-way | Compare-and-swap, idempotent provider call, sweeper; `tests/integration/refunds.test.ts` |
-| Fermion webhook unauthenticated when its secret was unset | Route refuses every request without a secret |
+| Fermion webhook unauthenticated when its secret was unset | Route is closed: it refuses every request |
 | Sentry example page and API route deployed without authentication | Deleted |
-| Webhook signature comparison could throw on a multibyte input | Byte lengths compared before `timingSafeEqual` (Razorpay and Fermion) |
+| Webhook signature comparison could throw on a multibyte input | Byte lengths compared before `timingSafeEqual` |
 | Helpers exported from a `"use server"` file were callable endpoints | Moved to `src/lib/commerce/cart.ts`; `tests/unit/actions-are-actions.test.ts` |
 
 ## Claims on public pages

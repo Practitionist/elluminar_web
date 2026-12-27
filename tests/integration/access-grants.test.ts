@@ -19,6 +19,7 @@ import {
   createTenant,
   createUser,
   enrol,
+  platformShop,
   scoreAll,
   workShown,
   type TestUser,
@@ -107,7 +108,7 @@ async function liveSubscription(user: TestUser) {
 
 describe("lazy course access over an existing enrollment", () => {
   it("a licence seat adds its own grant to a row whose access had run out", async () => {
-    const { tenant: seller } = await createTenant();
+    const seller = await platformShop();
     const { course } = await createCourse(seller.id);
     const { tenant } = await enterprise();
     const learner = await createUser();
@@ -126,6 +127,50 @@ describe("lazy course access over an existing enrollment", () => {
       expiresAt: l.endsAt,
     });
     expect(await db.enrollment.count({ where: { userId: learner.id } })).toBe(1);
+  });
+
+  it("a course taken off sale opens for nobody new, and stays open for a member who was in it", async () => {
+    const { tenant } = await createTenant();
+    const { course } = await createCourse(tenant.id);
+    const [member, newcomer] = [await createUser(), await createUser()];
+    const sub = await liveSubscription(member);
+    await liveSubscription(newcomer);
+    // The last period ended, and the subscription has been renewed since.
+    await enrol(member, course.id, {
+      grant: { ...lapsedGrant, source: "SUBSCRIPTION", subscriptionId: sub.id },
+    });
+    await db.course.update({ where: { id: course.id }, data: { status: "DRAFT" } });
+    expect(await canOpen(member, course.id)).toBe(true);
+    expect(await canOpen(newcomer, course.id)).toBe(false);
+  });
+
+  it("a renewed licence keeps a course taken off sale for who was in it, but never an outside studio's", async () => {
+    const { course: ours } = await createCourse((await platformShop()).id);
+    const { course: outside } = await createCourse((await createTenant()).tenant.id);
+    const { tenant } = await enterprise();
+    const [old, renewed] = [
+      await licence(tenant.id, {
+        startsAt: lapsedGrant.startsAt,
+        endsAt: lapsedGrant.expiresAt,
+        status: "EXPIRED",
+      }),
+      await licence(tenant.id),
+    ];
+    const [student, newcomer] = [await createUser(), await createUser()];
+    for (const { id: userId } of [student, newcomer]) {
+      await db.licenseSeat.create({
+        data: { organizationId: tenant.id, licenseId: renewed.id, userId, status: "ACTIVATED", activatedAt: new Date() },
+      });
+    }
+    for (const course of [ours, outside]) {
+      await enrol(student, course.id, {
+        grant: { ...lapsedGrant, source: "ORG_LICENSE", licenseId: old.id },
+      });
+    }
+    await db.course.updateMany({ data: { status: "DRAFT" } });
+    expect(await canOpen(student, ours.id)).toBe(true);
+    expect(await canOpen(newcomer, ours.id)).toBe(false);
+    expect(await canOpen(student, outside.id)).toBe(false);
   });
 
   it("a renewed subscription moves its grant's end instead of adding another", async () => {
@@ -241,7 +286,7 @@ describe("seats, membership and credit pools", () => {
     });
 
     await db.membership.create({
-      data: { organizationId: tenant.id, userId: learner.id, role: "MEMBER" },
+      data: { organizationId: tenant.id, userId: learner.id, role: "ORG_STUDENT" },
     });
     await importRosterRows(tenant.id, seats.id, [{ email: learner.email }]);
     expect(await activateSeatsForUser(learner.id, learner.email)).toBe(1);
@@ -284,7 +329,7 @@ describe("seats, membership and credit pools", () => {
     const { tenant } = await enterprise();
     const learner = await createUser();
     await db.membership.create({
-      data: { organizationId: tenant.id, userId: learner.id, role: "MEMBER" },
+      data: { organizationId: tenant.id, userId: learner.id, role: "ORG_STUDENT" },
     });
     const pool = await licence(tenant.id, {
       kind: "CREDIT_POOL",
@@ -350,8 +395,8 @@ describe("seats, membership and credit pools", () => {
     const admin = await createUser();
     await db.membership.createMany({
       data: [
-        { organizationId: tenant.id, userId: removed.id, role: "ADMIN", status: "REMOVED" },
-        { organizationId: tenant.id, userId: admin.id, role: "ADMIN", status: "ACTIVE" },
+        { organizationId: tenant.id, userId: removed.id, role: "ORG_ADMIN", status: "REMOVED" },
+        { organizationId: tenant.id, userId: admin.id, role: "ORG_ADMIN", status: "ACTIVE" },
       ],
     });
     await db.licenseSeat.createMany({
@@ -371,7 +416,7 @@ describe("seats, membership and credit pools", () => {
     });
     expect(roles.find((m) => m.userId === removed.id)).toMatchObject({ status: "REMOVED" });
     expect(roles.find((m) => m.userId === admin.id)).toMatchObject({
-      role: "ADMIN",
+      role: "ORG_ADMIN",
       status: "ACTIVE",
     });
   });
@@ -383,8 +428,8 @@ describe("seats, membership and credit pools", () => {
     const admin = await createUser();
     await db.membership.createMany({
       data: [
-        { organizationId: tenant.id, userId: member.id, role: "MEMBER", status: "ACTIVE" },
-        { organizationId: tenant.id, userId: admin.id, role: "ADMIN", status: "ACTIVE" },
+        { organizationId: tenant.id, userId: member.id, role: "ORG_STUDENT", status: "ACTIVE" },
+        { organizationId: tenant.id, userId: admin.id, role: "ORG_ADMIN", status: "ACTIVE" },
       ],
     });
     await db.licenseSeat.createMany({
@@ -409,7 +454,7 @@ describe("seats, membership and credit pools", () => {
     });
     expect(after.find((m) => m.userId === member.id)).toMatchObject({ status: "REMOVED" });
     expect(after.find((m) => m.userId === admin.id)).toMatchObject({
-      role: "ADMIN",
+      role: "ORG_ADMIN",
       status: "ACTIVE",
     });
   });

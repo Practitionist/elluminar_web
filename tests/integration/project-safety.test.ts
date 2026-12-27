@@ -33,6 +33,7 @@ import {
   createTenant,
   createUser,
   createVersion,
+  makePlatform,
   scoreAll,
   workShown,
   TEST_FEES,
@@ -177,7 +178,7 @@ describe("a project that needs a live defense", () => {
     const { tenant } = await createTenant({ type: "COMPANY" });
     const member = await createUser();
     await db.membership.create({
-      data: { organizationId: tenant.id, userId: member.id, role: "MEMBER" },
+      data: { organizationId: tenant.id, userId: member.id, role: "ORG_STUDENT" },
     });
     const pool = await db.license.create({
       data: {
@@ -210,6 +211,7 @@ describe("a project that needs a live defense", () => {
 
   it("cannot be added to a programme, and an existing programme gives everything else", async () => {
     const project = await onSale({ tier: "CAPSTONE" });
+    await makePlatform(project.organizationId);
     const { course } = await createCourse(project.organizationId);
     const { tenant, owner } = await createTenant({ type: "COMPANY" });
     const program = await db.program.create({

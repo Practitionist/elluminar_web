@@ -4,6 +4,7 @@ import {
   MAX_UPLOAD_BYTES,
   RESOURCE_MIME_ALLOWLIST,
 } from "@/lib/learning/uploads";
+import { reviewDecisionSchema } from "@/lib/validation/moderation";
 import { personIdSchema, slugSchema } from "@/lib/validation/tenant";
 import { optionalHttpUrlSchema } from "@/lib/validation/url";
 
@@ -88,7 +89,6 @@ export const upsertLessonSchema = z.object({
   body: z.string().max(50000).optional(),
   videoAssetId: z.uuid().optional().nullable(),
   externalVideoUrl: optionalHttpUrlSchema,
-  labRef: z.string().max(200).optional().nullable(),
 }).superRefine((lesson, ctx) => {
   if (lesson.type !== "EMBED") return;
   const url = embedUrlSchema.safeParse(lesson.body ?? "");
@@ -134,10 +134,17 @@ export const upsertCohortSchema = z.object({
 
 export const submitCourseForReviewSchema = courseIdInput;
 
-export const reviewCourseSchema = z.object({
-  courseId: z.uuid(),
-  decision: z.enum(["PUBLISHED", "DRAFT"]),
-});
+export const reviewCourseSchema = z
+  .object({
+    courseId: z.uuid(),
+    /** What staff were looking at. An approval is about exactly this, so any change since refuses it. */
+    seen: z.object({
+      updatedAt: z.coerce.date(),
+      /** The last change to its lessons or names (`ContentChange`), or null without one. */
+      changedAt: z.coerce.date().nullable(),
+    }),
+  })
+  .and(reviewDecisionSchema);
 
 // Quiz authoring
 export const upsertQuizSchema = z.object({

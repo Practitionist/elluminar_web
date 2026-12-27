@@ -18,7 +18,8 @@ everywhere and has never talked to the real service. Decision: [ADR 0031](../dec
 | Project | The student and the current mentor | A mentor is assigned | The result, a withdrawal or a refund; also while an accepted appeal is being marked |
 | Cohort | Students whose access is live, and the course's instructors who are on the studio's team | The first student joins | The cohort's end date, or its cancelling |
 
-A studio that is suspended has its chats set to read only. Staff of a college or company are in no chat. Platform staff are
+A studio that is suspended has its chats set to read only. Taking a course or project off sale changes nothing in
+its chats, because the people who have it keep it. Staff of a college or company are in no chat. Platform staff are
 in none either: they read our copy, and only while a report or a complaint about it is open.
 
 ## Who may join: one function

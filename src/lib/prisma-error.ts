@@ -23,6 +23,9 @@ import { Prisma } from "@/generated/prisma/client";
  */
 const INDEX_COLUMNS: Record<string, string[]> = {
   carts_one_active_per_user_key: ["user_id"],
+  content_changes_one_open_per_course_key: ["course_id"],
+  content_changes_one_open_per_organization_key: ["organization_id"],
+  content_changes_one_open_per_project_key: ["project_id"],
   credentials_one_per_course_key: ["user_id", "course_id"],
   credentials_one_per_program_enrollment_key: ["program_enrollment_id"],
   credentials_one_per_project_run_key: ["project_run_id"],

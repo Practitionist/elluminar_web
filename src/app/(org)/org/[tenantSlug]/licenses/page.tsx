@@ -11,6 +11,7 @@ import {
 } from "@/components/ui/table";
 import { requireOrgTenant } from "@/lib/auth/session";
 import { LISTED_WHERE } from "@/lib/catalog-visibility";
+import { contractItemWhere } from "@/lib/enterprise/contract-items";
 import { db } from "@/lib/db";
 import { contractState } from "@/lib/enterprise/contract-state";
 import { licenseFundsMinor, poolBalanceMinor, settledMinor } from "@/lib/enterprise/credit-math";
@@ -27,7 +28,7 @@ export default async function OrgLicensesPage({
   params: Promise<{ tenantSlug: string }>;
 }) {
   const { tenantSlug } = await params;
-  const { tenant } = await requireOrgTenant(tenantSlug, ["OWNER", "ADMIN"]);
+  const { tenant } = await requireOrgTenant(tenantSlug, "portal.view");
 
   const [licenses, programs, courses] = await Promise.all([
     db.license.findMany({
@@ -46,7 +47,7 @@ export default async function OrgLicensesPage({
       select: { id: true, title: true },
     }),
     db.course.findMany({
-      where: LISTED_WHERE,
+      where: { ...LISTED_WHERE, AND: [contractItemWhere(tenant.id)] },
       select: { id: true, title: true },
       orderBy: { enrollments: { _count: "desc" } },
       take: 200,

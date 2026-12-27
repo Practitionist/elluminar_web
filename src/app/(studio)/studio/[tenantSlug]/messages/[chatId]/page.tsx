@@ -14,7 +14,7 @@ export default async function StudioChatPage({
 }) {
   const { tenantSlug, chatId: rawChatId } = await params;
   const chatId = parseUuidParam(rawChatId);
-  const { session } = await requireStudioTenant(tenantSlug);
+  const { session } = await requireStudioTenant(tenantSlug, "students.teach");
   const chat = await loadChatPage(chatId, session.user.id, "TEAM");
   if (chat?.kind !== "COHORT" || chat.organizationSlug !== tenantSlug) notFound();
   return <ChatView chat={chat} back={{ href: `/studio/${tenantSlug}/messages`, label: "Messages" }} />;

@@ -3,7 +3,7 @@ import "server-only";
 import { randomBytes } from "node:crypto";
 
 import type { Prisma } from "@/generated/prisma/client";
-import type { ActorKind, MemberRole } from "@/generated/prisma/enums";
+import type { ActorKind, OrganizationRole } from "@/generated/prisma/enums";
 import { writeAudit } from "@/lib/audit";
 import {
   hashInvitationToken,
@@ -26,7 +26,7 @@ export class MemberError extends Error {}
 type Actor = { userId: string; kind: ActorKind };
 
 /**
- * Every change that can take an OWNER away runs behind this lock, so two owners removing each
+ * Every change that can take an ORG_OWNER away runs behind this lock, so two owners removing each
  * other at the same moment take turns and the second one sees that it would be the last.
  */
 async function lockOrganization(tx: Prisma.TransactionClient, organizationId: string) {
@@ -39,7 +39,7 @@ async function assertAnotherOwner(
   membershipId: string,
 ) {
   const others = await tx.membership.count({
-    where: { organizationId, role: "OWNER", status: "ACTIVE", id: { not: membershipId } },
+    where: { organizationId, role: "ORG_OWNER", status: "ACTIVE", id: { not: membershipId } },
   });
   if (others === 0) {
     throw new MemberError(
@@ -67,7 +67,7 @@ export async function removeMember(input: {
       select: { userId: true, role: true, user: { select: { email: true } } },
     });
     if (!member) throw new MemberError("Member not found.");
-    if (member.role === "OWNER") await assertAnotherOwner(tx, organizationId, membershipId);
+    if (member.role === "ORG_OWNER") await assertAnotherOwner(tx, organizationId, membershipId);
 
     const removed = await tx.membership.updateMany({
       where: { id: membershipId, organizationId, status: "ACTIVE", role: member.role },
@@ -116,7 +116,7 @@ export async function removeMember(input: {
 export async function changeMemberRole(input: {
   organizationId: string;
   membershipId: string;
-  role: MemberRole;
+  role: OrganizationRole;
   actor: Actor;
 }) {
   const { organizationId, membershipId, role, actor } = input;
@@ -128,7 +128,7 @@ export async function changeMemberRole(input: {
     });
     if (!member) throw new MemberError("Member not found.");
     if (member.role === role) return;
-    if (member.role === "OWNER") await assertAnotherOwner(tx, organizationId, membershipId);
+    if (member.role === "ORG_OWNER") await assertAnotherOwner(tx, organizationId, membershipId);
 
     const changed = await tx.membership.updateMany({
       where: { id: membershipId, organizationId, status: "ACTIVE", role: member.role },
@@ -137,7 +137,7 @@ export async function changeMemberRole(input: {
     if (changed.count !== 1)
       throw new MemberError("The member changed meanwhile. Reload and retry.");
     // Someone on the staff is in the organization without a seat, so they are shown as they are now.
-    if (role !== "MEMBER") await recordDepartures(tx, organizationId, member.userId);
+    if (role !== "ORG_STUDENT") await recordDepartures(tx, organizationId, member.userId);
     await writeAudit(tx, {
       actorId: actor.userId,
       actorKind: actor.kind,

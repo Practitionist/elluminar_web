@@ -22,12 +22,11 @@ flowchart LR
     P --> R[App Router pages and layouts<br/>guards in src/lib/auth/session.ts]
     B --> A[Server actions<br/>clients in src/lib/safe-action.ts]
     RZ[Razorpay] --> W[/api/webhooks/razorpay/]
-    FM[Fermion] --> WF[/api/webhooks/fermion/]
     CR[Scheduler] --> C[/api/cron/maintenance/]
-    R & A & W & WF & C --> L[src/lib domain modules]
+    R & A & W & C --> L[src/lib domain modules]
     L --> DB[(Supabase Postgres<br/>Mumbai)]
     L --> ST[Supabase Storage]
-    L --> EXT[Razorpay · Resend · Fermion]
+    L --> EXT[Razorpay · Resend]
     A --> RD[(Upstash Redis<br/>rate limits)]
 ```
 
@@ -37,12 +36,12 @@ flowchart LR
 |---|---|---|
 | Framework | Next.js 16 App Router, React 19, server actions through `next-safe-action` | `src/app`, `src/actions`, `src/lib/safe-action.ts` |
 | Database | Supabase Postgres 17, region `ap-south-1` | `src/lib/db.ts` |
-| ORM | Prisma 7 with `@prisma/adapter-pg`, one schema file (102 models), a baseline migration and additive ones, client generated under `src/generated/` (gitignored) | `prisma/schema.prisma`, `prisma/migrations/0_init/migration.sql` |
+| ORM | Prisma 7 with `@prisma/adapter-pg`, one schema file (105 models), a baseline migration and additive ones, client generated under `src/generated/` (gitignored) | `prisma/schema.prisma`, `prisma/migrations/0_init/migration.sql` |
 | Auth | better-auth 1.7: email and password (a new address is confirmed with a 6-digit code), Google, admin, two-factor. No organization or SSO plugin; organisations and memberships are our own tables ([ADR 0015](../decisions/0015-organization-and-typed-membership.md)) | `src/lib/auth/` |
 | Payments | Razorpay behind a `PaymentProvider` interface | `src/lib/payments/` |
 | Email | Resend, plain text | `src/lib/email/` |
 | Files | Supabase Storage with the service-role key and presigned uploads | `src/lib/storage.ts` |
-| Video, live, labs | Fermion, parked ([ADR 0011](../decisions/0011-fermion-parked.md)) | `src/lib/fermion/` |
+| Video, live | External links; Fermion is given up ([ADR 0011](../decisions/0011-fermion-parked.md)) | `src/lib/fermion/`, until the video work removes it |
 | Rate limiting | Counters in Upstash Redis, for auth endpoints and for server actions; nothing else is kept there | `src/lib/auth/rate-limit-storage.ts`, `src/lib/rate-limit.ts` |
 | Observability | Sentry: errors, logs, traces, replay with consent, cron monitors | `sentry.*.config.ts`, `src/lib/sentry-env.ts`, `src/lib/sentry-privacy.ts` |
 | Validation | Zod 4; environment through `@t3-oss/env-nextjs` | `src/env.ts`, `src/lib/validation/` |

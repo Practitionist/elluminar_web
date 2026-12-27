@@ -148,12 +148,12 @@ seller's payout for it are held by themselves.
 If a payout was sent before the sale went on hold but is not recorded yet, record it on `/admin/payouts` with
 "I have already sent this money", so that it is not paid twice.
 
-## 3. Fermion (parked)
+## 3. Fermion (given up)
 
-Not required. Without `FERMION_API_KEY` lessons play external video URLs and labs show a
+Not used; set none of its keys. Lessons play external video URLs and labs show a
 placeholder. A live session needs a Google Meet, Zoom or Microsoft Teams link typed in when
-it is scheduled (`src/lib/meeting-link.ts`); it cannot be scheduled without one. If the webhook is ever configured, set
-`FERMION_WEBHOOK_SECRET`; see [ADR 0011](../decisions/0011-fermion-parked.md).
+it is scheduled (`src/lib/meeting-link.ts`); it cannot be scheduled without one. Its webhook refuses
+every request; see [ADR 0011](../decisions/0011-fermion-parked.md).
 
 ## 3a. Stream (chat)
 
@@ -161,7 +161,7 @@ Not required. Without the two keys there is no chat anywhere. How it works: [Cha
 
 **Before you switch it on:** the privacy page and the notice for students must name the chat service.
 
-1. **Account.** Sign up at getstream.io. A company of up to five people can apply for the free Maker account.
+1. **Account.** Sign up at getstream.io. A team of fewer than five people with less than 10,000 US dollars of monthly income can apply for the free Maker account.
 2. **One app for each environment**: "practice" and "production". Never share one: messages, people and the webhook would mix. For
    the data region choose Mumbai if the form offers it. The region cannot be changed later.
 3. **Keys.** Copy the app's API key and secret into the hosting settings of that environment, as `STREAM_API_KEY` and
