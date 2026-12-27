@@ -35,6 +35,13 @@ export const MENTOR_NAME_NOTICE =
 export const CONTENT_NAME_NOTICE =
   "Show my name on the public pages of the courses I teach and the projects I wrote, for every studio I work with. Anyone can open these pages, and search engines can list them. Only my name is shown, never my email address or picture. A course stops showing my name when I leave its studio. A project I wrote keeps showing it, because I wrote it. I can turn this off at any time, and my name then disappears from all of these pages.";
 
+/**
+ * DRAFT, waiting for the owner. Beside the box on the form of a review, off until ticked. Kept word for word with each
+ * answer.
+ */
+export const REVIEW_NAME_NOTICE =
+  "Show my first name and the first letter of my last name, for example \u201cAsha M.\u201d, with this review and with every other review where I tick this. Anyone can open these pages, and search engines can list them. Nothing else about me is shown. Without a tick the review says \u201cA student\u201d. I can take the tick away at any time, and my name then disappears from the review.";
+
 /** How long a recording of a class stays after its cohort has ended. Part of what students agree to. */
 export const RECORDING_KEEP_DAYS = 90;
 
