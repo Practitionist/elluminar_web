@@ -139,6 +139,7 @@ model User {
   featureFlagsUpdated   FeatureFlag[]
 
   coursesCreated        Course[]               @relation("CourseCreatedBy")
+  productsCreated       Product[]              @relation("ProductCreatedBy")
   projectsCreated       Project[]              @relation("ProjectCreatedBy")
   programsCreated       Program[]              @relation("ProgramCreatedBy")
   enrollments           Enrollment[]
@@ -299,6 +300,7 @@ model Organization {
   memberships          Membership[]
   invitations          Invitation[]
   socialLinks          OrgSocialLink[]
+  products             Product[]
   courses              Course[]
   courseSections       CourseSection[]
   lessons              Lesson[]
@@ -473,10 +475,61 @@ model Category {
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
+  products Product[]
   courses  Course[]
   projects Project[]
 
   @@map("categories")
+}
+
+/// What is sold and what the catalogue lists: a course, a project or a plan (ADR 0030). It has the id of its course, project
+/// or plan, which holds the rest. A cohort is a variant of its course, not a product, and a programme is neither. The type
+/// and the seller never change, and there is always exactly one row of the type: triggers.
+model Product {
+  id                 String            @id @default(uuid(7)) @db.Uuid
+  type               ProductType
+  /// The studio that sells it. Null for a plan, which the platform sells, and only then: SQL CHECK.
+  organizationId     String?           @map("organization_id") @db.Uuid
+  organization       Organization?     @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  createdById        String?           @map("created_by_id") @db.Uuid
+  createdBy          User?             @relation("ProductCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  title              String
+  /// Its web address inside the studio, where a course and a project may have the same. Of a plan: its code.
+  slug               String
+  /// The line under the title. A project always has one: SQL CHECK.
+  summary            String?
+  /// A plan is PUBLISHED or ARCHIVED. A project never waits for staff here, its open version does: SQL CHECK.
+  status             PublishStatus     @default(DRAFT)
+  visibility         CatalogVisibility @default(MARKETPLACE)
+  categoryId         String?           @map("category_id") @db.Uuid
+  category           Category?         @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  tags               String[]          @default([])
+  thumbnailAssetId   String?           @map("thumbnail_asset_id") @db.Uuid
+  thumbnailAsset     MediaAsset?       @relation("ProductThumbnail", fields: [organizationId, thumbnailAssetId], references: [organizationId, id], onDelete: Restrict)
+  /// Projects only. The version on sale, or the last one that was while the project is off sale. Only an approved one: trigger.
+  publishedVersionId String?           @map("published_version_id") @db.Uuid
+  publishedVersion   ProjectVersion?   @relation("PublishedVersion", fields: [id, publishedVersionId], references: [projectId, id], onDelete: Restrict)
+  publishedAt        DateTime?         @map("published_at") @db.Timestamptz(3)
+  createdAt          DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  course  Course?
+  project Project?
+  plan    SubscriptionPlan?
+
+  @@unique([organizationId, type, slug])
+  @@unique([organizationId, id, type])
+  @@unique([id, type])
+  @@index([type, status, visibility])
+  @@index([categoryId])
+  @@index([organizationId, thumbnailAssetId])
+  @@map("products")
+}
+
+enum ProductType {
+  COURSE
+  PROJECT
+  PLAN
 }
 
 /// One course with a delivery-mode toggle (self-paced, live or both).
@@ -484,6 +537,9 @@ model Course {
   id                    String               @id @default(uuid(7)) @db.Uuid
   organizationId        String               @map("organization_id") @db.Uuid
   organization          Organization         @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  productType           ProductType          @default(COURSE) @map("product_type")
+  /// Its shared half, with the same id and the same seller.
+  product               Product              @relation(fields: [organizationId, id, productType], references: [organizationId, id, type], onDelete: Restrict)
   createdById           String?              @map("created_by_id") @db.Uuid
   createdBy             User?                @relation("CourseCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
   kind                  CourseKind           @default(COURSE)
@@ -529,6 +585,7 @@ model Course {
   licenseScopeItems LicenseScopeItem[]
   couponScopeItems  CouponScopeItem[]
 
+  @@unique([organizationId, id, productType])
   @@unique([organizationId, slug])
   @@unique([organizationId, id])
   @@index([status, visibility])
@@ -1109,6 +1166,9 @@ model Project {
   id                     String               @id @default(uuid(7)) @db.Uuid
   organizationId         String               @map("organization_id") @db.Uuid
   organization           Organization         @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  productType            ProductType          @default(PROJECT) @map("product_type")
+  /// Its shared half, with the same id and the same seller.
+  product                Product              @relation(fields: [organizationId, id, productType], references: [organizationId, id, type], onDelete: Restrict)
   createdById            String?              @map("created_by_id") @db.Uuid
   createdBy              User?                @relation("ProjectCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
   /// Who wrote it, for the name on its page. No rights, no money. Reached through the membership, like a course's instructors.
@@ -1133,7 +1193,7 @@ model Project {
   defenseRequired        Boolean              @default(false) @map("defense_required")
   /// The version on sale, or the last one that was while the project is off sale. Only an approved one — trigger.
   publishedVersionId     String?              @map("published_version_id") @db.Uuid
-  publishedVersion       ProjectVersion?      @relation("PublishedVersion", fields: [id, publishedVersionId], references: [projectId, id], onDelete: Restrict)
+  publishedVersion       ProjectVersion?      @relation("ProjectPublishedVersion", fields: [id, publishedVersionId], references: [projectId, id], onDelete: Restrict)
   partnerCompanyName     String?              @map("partner_company_name")
   prerequisites          String[]             @default([])
   outcomes               String[]             @default([])
@@ -1155,6 +1215,7 @@ model Project {
   poolRedemptions   PoolRedemption[]
   couponScopeItems  CouponScopeItem[]
 
+  @@unique([organizationId, id, productType])
   @@unique([organizationId, slug])
   @@unique([organizationId, id])
   @@index([organizationId, authorId])
@@ -1185,10 +1246,11 @@ model ProjectVersion {
   /// Every save changes it, so a save or a decision made on what was read earlier is refused.
   updatedAt       DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  steps       ProjectStep[]
-  publishedBy Project[]     @relation("PublishedVersion")
-  orderItems  OrderItem[]
-  runs        ProjectRun[]
+  steps              ProjectStep[]
+  publishedBy        Product[]     @relation("PublishedVersion")
+  publishedByProject Project[]     @relation("ProjectPublishedVersion")
+  orderItems         OrderItem[]
+  runs               ProjectRun[]
 
   @@unique([organizationId, id])
   @@unique([projectId, id])
@@ -2192,6 +2254,9 @@ enum DisputeStaffDecision {
 /// Subscription plans. Entitlements are typed columns read by src/lib/commerce/entitlements.
 model SubscriptionPlan {
   id          String       @id @default(uuid(7)) @db.Uuid
+  productType ProductType  @default(PLAN) @map("product_type")
+  /// Its shared half, with the same id and the same seller.
+  product     Product      @relation(fields: [id, productType], references: [id, type], onDelete: Restrict)
   code        String       @unique
   audience    PlanAudience @default(LEARNER)
   name        String
@@ -2217,6 +2282,7 @@ model SubscriptionPlan {
   orderItems       OrderItem[]
   couponScopeItems CouponScopeItem[]
 
+  @@unique([id, productType])
   @@map("subscription_plans")
 }
 
@@ -3189,6 +3255,7 @@ model MediaAsset {
   updatedAt      DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   courseThumbnails  Course[]         @relation("CourseThumbnail")
+  productThumbnails Product[]        @relation("ProductThumbnail")
   projectThumbnails Project[]        @relation("ProjectThumbnail")
   lessonResources   LessonResource[]
   submissionFiles   SubmissionFile[]

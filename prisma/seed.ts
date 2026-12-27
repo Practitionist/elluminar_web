@@ -2,7 +2,7 @@ import "dotenv/config";
 
 import { PrismaPg } from "@prisma/adapter-pg";
 
-import { PrismaClient } from "../src/generated/prisma/client";
+import { type Prisma, PrismaClient } from "../src/generated/prisma/client";
 import { readSeedCommercials, type SeedCommercials } from "./seeds/commercial";
 import { seedComplexMockData } from "./seeds/complex-mock";
 import { planSeed } from "./seeds/guard";
@@ -83,10 +83,10 @@ type PlanSeed = {
   name: string;
   tagline: string;
   position: number;
-  features: Partial<Parameters<typeof db.subscriptionPlan.create>[0]["data"]>;
+  features: Partial<Prisma.SubscriptionPlanUncheckedCreateInput>;
   /** Placeholder packaging and round prices, written only with demo data. */
   demo?: {
-    features?: Partial<Parameters<typeof db.subscriptionPlan.create>[0]["data"]>;
+    features?: Partial<Prisma.SubscriptionPlanUncheckedCreateInput>;
     prices: Array<{ interval: "MONTHLY" | "ANNUAL"; amount: bigint }>;
   };
 };

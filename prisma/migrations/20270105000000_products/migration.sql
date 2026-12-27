@@ -1,0 +1,190 @@
+-- One table for what is sold and listed (ADR 0030). A course, a project and a plan each get a row in `products` with
+-- the same id. A cohort is a variant of its course.
+--
+-- Parts 1 and 2 are replayed over rows of the old shape by tests/integration/product-migration.test.ts.
+
+-- ─── Part 1: the table ───────────────────────────────────────────────────────────────────────────
+
+CREATE TYPE "ProductType" AS ENUM ('COURSE', 'PROJECT', 'PLAN');
+
+CREATE TABLE "products" (
+    "id" UUID NOT NULL,
+    "type" "ProductType" NOT NULL,
+    "organization_id" UUID,
+    "created_by_id" UUID,
+    "title" TEXT NOT NULL,
+    "slug" TEXT NOT NULL,
+    "summary" TEXT,
+    "status" "PublishStatus" NOT NULL DEFAULT 'DRAFT',
+    "visibility" "CatalogVisibility" NOT NULL DEFAULT 'MARKETPLACE',
+    "category_id" UUID,
+    "tags" TEXT[] DEFAULT ARRAY[]::TEXT[],
+    "thumbnail_asset_id" UUID,
+    "published_version_id" UUID,
+    "published_at" TIMESTAMPTZ(3),
+    "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updated_at" TIMESTAMPTZ(3) NOT NULL,
+
+    CONSTRAINT "products_pkey" PRIMARY KEY ("id")
+);
+
+ALTER TABLE "courses" ADD COLUMN     "product_type" "ProductType" NOT NULL DEFAULT 'COURSE';
+ALTER TABLE "projects" ADD COLUMN     "product_type" "ProductType" NOT NULL DEFAULT 'PROJECT';
+ALTER TABLE "subscription_plans" ADD COLUMN     "product_type" "ProductType" NOT NULL DEFAULT 'PLAN';
+
+-- ─── Part 2: filling it ──────────────────────────────────────────────────────────────────────────
+
+INSERT INTO "products" ("id", "type", "organization_id", "created_by_id", "title", "slug", "summary", "status",
+  "visibility", "category_id", "tags", "thumbnail_asset_id", "published_at", "created_at", "updated_at")
+SELECT "id", 'COURSE', "organization_id", "created_by_id", "title", "slug", "subtitle", "status",
+  "visibility", "category_id", "tags", "thumbnail_asset_id", "published_at", "created_at", "updated_at"
+  FROM "courses";
+
+INSERT INTO "products" ("id", "type", "organization_id", "created_by_id", "title", "slug", "summary", "status",
+  "visibility", "category_id", "tags", "thumbnail_asset_id", "published_version_id", "published_at", "created_at",
+  "updated_at")
+SELECT "id", 'PROJECT', "organization_id", "created_by_id", "title", "slug", "summary", "status",
+  "visibility", "category_id", "tags", "thumbnail_asset_id", "published_version_id", "published_at", "created_at",
+  "updated_at"
+  FROM "projects";
+
+INSERT INTO "products" ("id", "type", "title", "slug", "status", "created_at", "updated_at")
+SELECT "id", 'PLAN', "name", "code", CASE WHEN "active" THEN 'PUBLISHED' ELSE 'ARCHIVED' END::"PublishStatus",
+  "created_at", "updated_at"
+  FROM "subscription_plans";
+
+-- ─── Part 3: keys and indexes ────────────────────────────────────────────────────────────────────
+
+CREATE INDEX "products_type_status_visibility_idx" ON "products"("type", "status", "visibility");
+CREATE INDEX "products_category_id_idx" ON "products"("category_id");
+CREATE INDEX "products_organization_id_thumbnail_asset_id_idx" ON "products"("organization_id", "thumbnail_asset_id");
+-- A plan has no seller, and two plans still can't share a code.
+CREATE UNIQUE INDEX "products_organization_id_type_slug_key" ON "products"("organization_id", "type", "slug") NULLS NOT DISTINCT;
+CREATE UNIQUE INDEX "products_organization_id_id_type_key" ON "products"("organization_id", "id", "type");
+CREATE UNIQUE INDEX "products_id_type_key" ON "products"("id", "type");
+CREATE UNIQUE INDEX "courses_organization_id_id_product_type_key" ON "courses"("organization_id", "id", "product_type");
+CREATE UNIQUE INDEX "projects_organization_id_id_product_type_key" ON "projects"("organization_id", "id", "product_type");
+CREATE UNIQUE INDEX "subscription_plans_id_product_type_key" ON "subscription_plans"("id", "product_type");
+
+ALTER TABLE "products" ADD CONSTRAINT "products_organization_id_fkey" FOREIGN KEY ("organization_id") REFERENCES "organizations"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "products" ADD CONSTRAINT "products_created_by_id_fkey" FOREIGN KEY ("created_by_id") REFERENCES "users"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "products" ADD CONSTRAINT "products_category_id_fkey" FOREIGN KEY ("category_id") REFERENCES "categories"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+ALTER TABLE "products" ADD CONSTRAINT "products_organization_id_thumbnail_asset_id_fkey" FOREIGN KEY ("organization_id", "thumbnail_asset_id") REFERENCES "media_assets"("organization_id", "id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "products" ADD CONSTRAINT "products_id_published_version_id_fkey" FOREIGN KEY ("id", "published_version_id") REFERENCES "project_versions"("project_id", "id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "courses" ADD CONSTRAINT "courses_organization_id_id_product_type_fkey" FOREIGN KEY ("organization_id", "id", "product_type") REFERENCES "products"("organization_id", "id", "type") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "projects" ADD CONSTRAINT "projects_organization_id_id_product_type_fkey" FOREIGN KEY ("organization_id", "id", "product_type") REFERENCES "products"("organization_id", "id", "type") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "subscription_plans" ADD CONSTRAINT "subscription_plans_id_product_type_fkey" FOREIGN KEY ("id", "product_type") REFERENCES "products"("id", "type") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- Each table holds one type, so with the keys above a product can't be two things, or have a row of another type.
+ALTER TABLE "courses" ADD CONSTRAINT "courses_product_type_fixed" CHECK ("product_type" = 'COURSE');
+ALTER TABLE "projects" ADD CONSTRAINT "projects_product_type_fixed" CHECK ("product_type" = 'PROJECT');
+ALTER TABLE "subscription_plans" ADD CONSTRAINT "subscription_plans_product_type_fixed" CHECK ("product_type" = 'PLAN');
+
+ALTER TABLE "products" ADD CONSTRAINT "products_seller_matches_type"
+  CHECK (("type" = 'PLAN') = ("organization_id" IS NULL));
+-- A project on sale has a version that is. It never waits for staff itself: its open version does.
+ALTER TABLE "products" ADD CONSTRAINT "products_project_fields" CHECK (
+  CASE WHEN "type" = 'PROJECT' THEN
+    "summary" IS NOT NULL AND "status" <> 'IN_REVIEW' AND ("status" <> 'PUBLISHED' OR "published_version_id" IS NOT NULL)
+  ELSE "published_version_id" IS NULL END
+);
+
+-- src/lib/catalog.ts searches with exactly this expression.
+CREATE INDEX "products_fts_idx" ON "products" USING GIN (
+  to_tsvector('english', coalesce("title", '') || ' ' || coalesce("summary", ''))
+);
+
+-- ─── Part 4: guards ──────────────────────────────────────────────────────────────────────────────
+
+CREATE TRIGGER "products_version_approved" BEFORE INSERT OR UPDATE OF "published_version_id" ON "products"
+  FOR EACH ROW EXECUTE FUNCTION project_version_must_be_approved('published_version_id');
+
+-- What it is and who sells it never change: prices, orders and the books are about exactly that.
+CREATE TRIGGER "products_identity_immutable"
+  BEFORE UPDATE OF "id", "type", "organization_id" ON "products" FOR EACH ROW
+  WHEN ((OLD."id", OLD."type", OLD."organization_id") IS DISTINCT FROM (NEW."id", NEW."type", NEW."organization_id"))
+  EXECUTE FUNCTION reject_mutation();
+
+-- Every product has its course, project or plan by the time the transaction ends. The keys above allow no second one.
+CREATE FUNCTION product_has_its_row() RETURNS trigger
+LANGUAGE plpgsql SET search_path = public, pg_temp AS $$
+DECLARE product_id uuid := CASE WHEN TG_OP = 'DELETE' THEN OLD."id" ELSE NEW."id" END;
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM "products" p WHERE p."id" = product_id
+       AND NOT EXISTS (SELECT 1 FROM "courses" c WHERE c."id" = p."id")
+       AND NOT EXISTS (SELECT 1 FROM "projects" j WHERE j."id" = p."id")
+       AND NOT EXISTS (SELECT 1 FROM "subscription_plans" s WHERE s."id" = p."id")
+  ) THEN
+    RAISE EXCEPTION 'product % has no course, project or plan', product_id USING ERRCODE = 'integrity_constraint_violation';
+  END IF;
+  RETURN NULL;
+END $$;
+CREATE CONSTRAINT TRIGGER "products_have_their_row" AFTER INSERT ON "products"
+  DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION product_has_its_row();
+CREATE CONSTRAINT TRIGGER "courses_leave_no_product" AFTER DELETE ON "courses"
+  DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION product_has_its_row();
+CREATE CONSTRAINT TRIGGER "projects_leave_no_product" AFTER DELETE ON "projects"
+  DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION product_has_its_row();
+CREATE CONSTRAINT TRIGGER "subscription_plans_leave_no_product" AFTER DELETE ON "subscription_plans"
+  DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION product_has_its_row();
+
+-- TEMPORARY, until the code writes `products` itself: a course, project or plan written the old way gets its product.
+-- Triggers of one event run in the order of their names, so the capital letters put this before the key check (RI_…).
+CREATE FUNCTION mirror_product() RETURNS trigger
+LANGUAGE plpgsql SET search_path = public, pg_temp AS $$
+DECLARE p "products";
+BEGIN
+  p."id" := NEW."id";
+  p."type" := NEW."product_type";
+  p."visibility" := 'MARKETPLACE';
+  p."tags" := ARRAY[]::text[];
+  p."created_at" := NEW."created_at";
+  p."updated_at" := NEW."updated_at";
+  IF NEW."product_type" = 'PLAN' THEN
+    p."title" := NEW."name";
+    p."slug" := NEW."code";
+    p."status" := CASE WHEN NEW."active" THEN 'PUBLISHED' ELSE 'ARCHIVED' END;
+  ELSE
+    p."organization_id" := NEW."organization_id";
+    p."created_by_id" := NEW."created_by_id";
+    p."title" := NEW."title";
+    p."slug" := NEW."slug";
+    p."status" := NEW."status";
+    p."visibility" := NEW."visibility";
+    p."category_id" := NEW."category_id";
+    p."tags" := NEW."tags";
+    p."thumbnail_asset_id" := NEW."thumbnail_asset_id";
+    p."published_at" := NEW."published_at";
+    IF NEW."product_type" = 'COURSE' THEN
+      p."summary" := NEW."subtitle";
+    ELSE
+      p."summary" := NEW."summary";
+      p."published_version_id" := NEW."published_version_id";
+    END IF;
+  END IF;
+  INSERT INTO "products" SELECT p.* ON CONFLICT ("id") DO UPDATE SET
+    "created_by_id" = EXCLUDED."created_by_id", "title" = EXCLUDED."title", "slug" = EXCLUDED."slug",
+    "summary" = EXCLUDED."summary", "status" = EXCLUDED."status", "visibility" = EXCLUDED."visibility",
+    "category_id" = EXCLUDED."category_id", "tags" = EXCLUDED."tags",
+    "thumbnail_asset_id" = EXCLUDED."thumbnail_asset_id", "published_version_id" = EXCLUDED."published_version_id",
+    "published_at" = EXCLUDED."published_at", "updated_at" = EXCLUDED."updated_at";
+  RETURN NULL;
+END $$;
+CREATE TRIGGER "MIRROR_product" AFTER INSERT OR UPDATE ON "courses" FOR EACH ROW EXECUTE FUNCTION mirror_product();
+CREATE TRIGGER "MIRROR_product" AFTER INSERT OR UPDATE ON "projects" FOR EACH ROW EXECUTE FUNCTION mirror_product();
+CREATE TRIGGER "MIRROR_product" AFTER INSERT OR UPDATE ON "subscription_plans" FOR EACH ROW EXECUTE FUNCTION mirror_product();
+
+-- Close the new table and functions to Supabase's Data API: row-level security with no policies, and no privileges.
+ALTER TABLE "products" ENABLE ROW LEVEL SECURITY;
+REVOKE EXECUTE ON FUNCTION product_has_its_row(), mirror_product() FROM PUBLIC;
+DO $$
+DECLARE role_name text;
+BEGIN
+  FOREACH role_name IN ARRAY ARRAY['anon', 'authenticated', 'service_role'] LOOP
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = role_name) THEN
+      EXECUTE format('REVOKE ALL ON TABLE public."products" FROM %I', role_name);
+      EXECUTE format('REVOKE ALL ON FUNCTION public.product_has_its_row(), public.mirror_product() FROM %I', role_name);
+    END IF;
+  END LOOP;
+END $$;
