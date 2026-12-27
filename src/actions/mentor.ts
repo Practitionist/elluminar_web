@@ -852,6 +852,8 @@ export const grantReviewRound = adminActionClient
       projectRunId: z.uuid(),
       /** How many were allowed on top when staff decided, so two decisions at once allow one. */
       extraReviews: z.number().int().min(0),
+      /** Whether staff saw a project that did not pass, and so decided to open it again. */
+      reopen: z.boolean(),
       /** After a FAIL: open the run without its mentor, so staff can assign another (`replaceMentor`). */
       findNewMentor: z.boolean().default(false),
     }),
@@ -870,6 +872,13 @@ export const grantReviewRound = adminActionClient
       }
       if (run.extraReviews !== parsedInput.extraReviews) {
         throw new ActionError("Another review was allowed meanwhile. Reload the page.");
+      }
+      if (failed !== parsedInput.reopen) {
+        throw new ActionError(
+          failed
+            ? "The mentor gave the final marking meanwhile, and the project did not pass. Reload the page and decide again."
+            : "This project was opened again meanwhile. Reload the page.",
+        );
       }
       if (await hasOpenRefund(tx, run.orderItemId)) {
         throw new ActionError("The student has a refund open for this project. Decide it first.");

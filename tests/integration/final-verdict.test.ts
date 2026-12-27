@@ -288,7 +288,7 @@ describe("an appeal", () => {
     expect(own?.serverError).toBe("Admin access required.");
     actAs(ctx.admin);
     const grant = () =>
-      grantReviewRound({ projectRunId: ctx.projectRun.id, extraReviews: 0 });
+      grantReviewRound({ projectRunId: ctx.projectRun.id, extraReviews: 0, reopen: true });
     expect((await grant())?.serverError).toContain("Decide the appeal first");
     const declined = await decideAppeal({
       decision: "DECLINED",
@@ -436,7 +436,7 @@ describe("an appeal", () => {
     expect((await appeal(ctx))?.serverError).toMatch(/never handed in.*M1.*Contact support/);
     expect(await db.verdictAppeal.count()).toBe(0);
     actAs(ctx.admin);
-    const granted = await grantReviewRound({ projectRunId: ctx.projectRun.id, extraReviews: 0 });
+    const granted = await grantReviewRound({ projectRunId: ctx.projectRun.id, extraReviews: 0, reopen: true });
     expect(granted?.serverError).toBeUndefined();
     actAs(ctx.learner);
     const handedIn = await submitStep({

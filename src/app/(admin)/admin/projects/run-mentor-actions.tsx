@@ -227,7 +227,7 @@ export function GrantReviewRoundButton({
   });
   const allow = (question: string, findNewMentor: boolean) => {
     if (window.confirm(`${question} The mentor earns another review fee for it.`)) {
-      execute({ projectRunId, extraReviews, findNewMentor });
+      execute({ projectRunId, extraReviews, reopen: failed, findNewMentor });
     }
   };
   return (

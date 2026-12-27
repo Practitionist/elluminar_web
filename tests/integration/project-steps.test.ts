@@ -110,9 +110,14 @@ const verdict = async (
     stepSubmissionIds,
   });
 };
-const grant = (ctx: Bought, extraReviews: number) => {
+const grant = async (ctx: Bought, extraReviews: number, seen?: "FAILED" | "IN_PROGRESS") => {
+  const status = seen ?? (await reload(ctx)).status;
   actAs(ctx.admin);
-  return grantReviewRound({ projectRunId: ctx.projectRun.id, extraReviews });
+  return grantReviewRound({
+    projectRunId: ctx.projectRun.id,
+    extraReviews,
+    reopen: status === "FAILED",
+  });
 };
 const reload = (ctx: Bought) =>
   db.projectRun.findUniqueOrThrow({ where: { id: ctx.projectRun.id } });
@@ -291,6 +296,23 @@ describe("the reviews a project includes", () => {
     expect(await feesPaid()).toBe(2);
   });
 
+  it("a review allowed for a step does not open a project that has failed since", async () => {
+    const ctx = await running();
+    await submit(ctx);
+    await review(ctx, "CHANGES_REQUESTED");
+    await db.projectRun.update({
+      where: { id: ctx.projectRun.id },
+      data: { dueAt: new Date(Date.now() - 2 * DAY) },
+    });
+    expect((await verdict(ctx, "FAIL"))?.serverError).toBeUndefined();
+
+    // A FAIL leaves the number of extra reviews as it was, so that alone does not tell.
+    const late = await grant(ctx, 0, "IN_PROGRESS");
+    expect(late?.serverError).toContain("gave the final marking meanwhile");
+    expect(await reload(ctx)).toMatchObject({ status: "FAILED", extraReviews: 0 });
+    expect((await grant(ctx, 0))?.serverError).toBeUndefined();
+  });
+
   it("a full mentor's failed run opens only with a free place, or for another mentor", async () => {
     const ctx = await running({ status: "FAILED", completedAt: new Date() });
     const limit = (maxActiveRuns: number) =>
@@ -303,6 +325,7 @@ describe("the reviews a project includes", () => {
     const opened = await grantReviewRound({
       projectRunId: ctx.projectRun.id,
       extraReviews: 0,
+      reopen: true,
       findNewMentor: true,
     });
     expect(opened?.serverError).toBeUndefined();
