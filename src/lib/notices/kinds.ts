@@ -89,7 +89,7 @@ export const NOTICE_KINDS = {
     email: "choice",
   },
   case: {
-    label: "Your complaints, and what we removed",
+    label: "Your complaints, requests about your data, and what we removed",
     why: "You need to know what we decided and what you can do about it.",
     app: "always",
     email: "always",

@@ -14,6 +14,7 @@ const NAV: NavSection[] = [
       { href: "/admin/projects", label: "Projects & mentors", icon: "projects" },
       { href: "/admin/moderation", label: "Moderation", icon: "moderation" },
       { href: "/admin/complaints", label: "Complaints", icon: "complaints" },
+      { href: "/admin/privacy", label: "Personal data", icon: "profile" },
       { href: "/admin/chats", label: "Chats", icon: "messages" },
     ],
   },

@@ -6,6 +6,7 @@ import { getSession } from "@/lib/auth/session";
 import { BRAND } from "@/lib/brand";
 import { getCompanyDetails } from "@/lib/company";
 import { LEGAL_EFFECTIVE_DATE } from "@/lib/consent/notices";
+import { dataRequestsOn } from "@/lib/privacy/requests";
 
 import { ComplaintForm } from "./complaint-form";
 import { ComplaintLookup } from "./complaint-lookup";
@@ -16,7 +17,7 @@ export const metadata = {
 };
 
 export default async function ComplaintsPage() {
-  const [session, company] = await Promise.all([getSession(), getCompanyDetails()]);
+  const [session, company, dataPage] = await Promise.all([getSession(), getCompanyDetails(), dataRequestsOn()]);
 
   return (
     <LegalShell title="Complaints" effectiveDate={LEGAL_EFFECTIVE_DATE}>
@@ -28,7 +29,10 @@ export default async function ComplaintsPage() {
           yours. To ask for a refund, use <strong>Orders → Request refund</strong> instead: it
           is faster.
         </p>
-        <ComplaintForm account={session ? { name: session.user.name, email: session.user.email } : null} />
+        <ComplaintForm
+          account={session ? { name: session.user.name, email: session.user.email } : null}
+          dataPage={dataPage}
+        />
       </LegalSection>
 
       <LegalSection heading="How long it takes">

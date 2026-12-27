@@ -24,6 +24,8 @@ import { remindAboutKickoffLinks } from "@/lib/learning/kickoff-call";
 import { remindAboutVacancies } from "@/lib/learning/vacancy-reminders";
 import { purgeNotices } from "@/lib/notices";
 import { createRunReporter } from "@/lib/observability/throttled-capture";
+import { runErasures } from "@/lib/privacy/erase";
+import { remindAboutRequests } from "@/lib/privacy/requests";
 import { clearUnfinishedUploads } from "@/lib/storage";
 import { clearUnusedVideos, remindAboutVideoMinutes } from "@/lib/video/jobs";
 
@@ -94,6 +96,11 @@ const STEPS: Record<string, Step> = {
   /** Closed complaints past their time, which hold personal data. */
   async closedComplaints(now) {
     return { complaintsPurged: await purgeComplaints(now) };
+  },
+
+  /** Accounts whose owners asked for erasure, once the waiting time is over and nothing is in the way. */
+  async erasures(now) {
+    return runErasures(now);
   },
 
   /** Notices in the app that are a year old. */
@@ -192,6 +199,11 @@ const STEPS: Record<string, Step> = {
   /** Complaints with a legal limit: staff are reminded, and mail that could not go out is sent. */
   async complaints(now) {
     return followUpComplaints(now);
+  },
+
+  /** Requests about personal data, which have a deadline too: staff are reminded. */
+  async privacyRequests(now) {
+    return remindAboutRequests(now);
   },
 
   /** Yearly sales against the turnover at which GST registration is due. */
