@@ -6,6 +6,7 @@ import { formatIstDate } from "@/lib/ist";
 import { cn } from "@/lib/utils";
 
 import { MarkAllReadButton } from "./mark-all-read-button";
+import { NoticeLink } from "./notice-link";
 
 export const metadata = { title: "Notifications" };
 
@@ -26,6 +27,12 @@ export default async function NotificationsPage() {
           </h1>
           <MarkAllReadButton />
         </div>
+        <Link
+          href="/account/notifications"
+          className="text-sm font-semibold text-primary hover:underline"
+        >
+          Choose what we tell you about
+        </Link>
         {notifications.length === 0 ? (
           <div className="rounded-2xl border border-border bg-card px-6 py-12 text-center text-sm text-muted-foreground">
             Nothing yet.
@@ -33,8 +40,10 @@ export default async function NotificationsPage() {
         ) : (
           <div className="space-y-2">
             {notifications.map((n) => (
-              <Link
+              <NoticeLink
                 key={n.id}
+                id={n.id}
+                unread={!n.readAt}
                 href={n.actionUrl ?? "/learn"}
                 className={cn(
                   "block rounded-2xl border bg-card p-4 transition-all hover:-translate-y-0.5 hover:shadow-md",
@@ -48,7 +57,7 @@ export default async function NotificationsPage() {
                   </span>
                 </div>
                 {n.body && <p className="mt-1 whitespace-pre-line text-sm text-muted-foreground">{n.body}</p>}
-              </Link>
+              </NoticeLink>
             ))}
           </div>
         )}

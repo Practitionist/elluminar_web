@@ -2,15 +2,33 @@
 
 import { z } from "zod";
 
-import { db } from "@/lib/db";
-import { authActionClient } from "@/lib/safe-action";
+import { markRead } from "@/lib/notices";
+import { setChoice } from "@/lib/notices/choices";
+import { isNoticeKind } from "@/lib/notices/kinds";
+import { ActionError, authActionClient, ownerActionClient } from "@/lib/safe-action";
 
 export const markAllNotificationsRead = authActionClient
   .inputSchema(z.object({}))
   .action(async ({ ctx }) => {
-    await db.notification.updateMany({
-      where: { userId: ctx.session.user.id, readAt: null },
-      data: { readAt: new Date() },
-    });
+    await markRead(ctx.session.user.id);
+    return { ok: true };
+  });
+
+export const markNotificationRead = authActionClient
+  .inputSchema(z.object({ id: z.uuid() }))
+  .action(async ({ parsedInput, ctx }) => {
+    await markRead(ctx.session.user.id, parsedInput.id);
+    return { ok: true };
+  });
+
+/** Switches one kind of notice or email on or off. */
+export const chooseNotice = ownerActionClient
+  .inputSchema(
+    z.object({ kind: z.string().refine(isNoticeKind), channel: z.enum(["APP", "EMAIL"]), on: z.boolean() }),
+  )
+  .action(async ({ parsedInput, ctx }) => {
+    if (!(await setChoice({ userId: ctx.session.user.id, ...parsedInput, from: "PAGE" }))) {
+      throw new ActionError("This always arrives and can't be switched off.");
+    }
     return { ok: true };
   });

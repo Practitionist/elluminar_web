@@ -19,7 +19,7 @@ export function MarkAllReadButton() {
       disabled={isPending}
       onClick={() => execute({})}
     >
-      {isPending ? "Marking…" : "Mark all read"}
+      {isPending ? "Marking…" : "Mark all as read"}
     </Button>
   );
 }
