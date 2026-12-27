@@ -1,4 +1,5 @@
 import { BRAND } from "@/lib/brand";
+import { RETENTION } from "@/lib/retention";
 
 /**
  * The words people are shown when they confirm their age and accept the legal pages. Each acceptance
@@ -36,7 +37,7 @@ export const CONTENT_NAME_NOTICE =
   "Show my name on the public pages of the courses I teach and the projects I wrote, for every studio I work with. Anyone can open these pages, and search engines can list them. Only my name is shown, never my email address or picture. A course stops showing my name when I leave its studio. A project I wrote keeps showing it, because I wrote it. I can turn this off at any time, and my name then disappears from all of these pages.";
 
 /** How long a recording of a class stays after its cohort has ended. Part of what students agree to. */
-export const RECORDING_KEEP_DAYS = 90;
+export const RECORDING_KEEP_DAYS = RETENTION.classRecordings.days;
 
 /**
  * DRAFT, waiting for the owner. Shown before joining a class that is recorded, and kept word for word with each answer.

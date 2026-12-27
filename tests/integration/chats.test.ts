@@ -27,10 +27,11 @@ import { takeOffline } from "@/actions/moderation";
 import { listChats, loadChatPage, projectChatLink } from "@/lib/chat/access";
 import { receiveChatEvent, retryChatEvents } from "@/lib/chat/events";
 import { unreadChatEmails } from "@/lib/chat/notices";
-import { CHAT_RETENTION_DAYS, maintainChats, syncChats } from "@/lib/chat/sync";
+import { maintainChats, syncChats } from "@/lib/chat/sync";
 import { db } from "@/lib/db";
 import { sendEmail } from "@/lib/email";
 import { sweepReminders } from "@/lib/reminders";
+import { RETENTION } from "@/lib/retention";
 
 import type { createFakeChat } from "../support/fake-chat";
 import { databaseMessage } from "./support/database-error";
@@ -378,7 +379,7 @@ describe("our own copy", () => {
     await say(ctx.chatId, ctx.learner.id);
     actAs(ctx.learner);
     await reportChat({ chatId: ctx.chatId, reason: "OTHER" });
-    await db.chat.update({ where: { id: ctx.chatId }, data: { closedAt: ago((CHAT_RETENTION_DAYS + 1) * DAY) } });
+    await db.chat.update({ where: { id: ctx.chatId }, data: { closedAt: ago((RETENTION.chats.days + 1) * DAY) } });
     expect(await maintainChats()).toMatchObject({ chatsDeleted: 0 });
     const admin = await createUser({ role: "admin" });
     actAs(admin);

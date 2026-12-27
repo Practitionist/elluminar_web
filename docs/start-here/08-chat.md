@@ -66,7 +66,7 @@ seconds. Every step may run twice and in any order: a message is stored once by 
 kept, and the time of the last reading only moves forward.
 
 `ChatMessage` is our copy for reports and complaints. A deleted message keeps its text there. The whole chat goes, at the
-service and here, `CHAT_RETENTION_DAYS` after it closed, unless a report is open. When an account is erased, the person and
+service and here, a fixed time (`RETENTION.chats` in `src/lib/retention.ts`) after it closed, unless a report is open. When an account is erased, the person and
 their messages are deleted at the service and the text in our copy is emptied, also after an open report is closed.
 
 ## Notices and email

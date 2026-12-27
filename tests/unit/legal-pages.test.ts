@@ -3,8 +3,8 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { COMPLAINT_KEPT_DAYS, SPAM_KEPT_DAYS } from "@/lib/complaints/daily";
 import { APPEAL_WINDOW_DAYS } from "@/lib/learning/appeals";
+import { RETENTION } from "@/lib/retention";
 
 /** What a visitor reads on a page, with the line breaks of the source taken out. */
 const page = (name: string) =>
@@ -42,7 +42,7 @@ describe("the legal pages", () => {
     expect(text).not.toContain("Nothing is deleted on a timer");
     expect(text).toContain("after 90 days");
     expect(text).toContain("30 days after their time");
-    expect([COMPLAINT_KEPT_DAYS, SPAM_KEPT_DAYS]).toEqual([730, 90]);
+    expect([RETENTION.complaints.days, RETENTION.spamComplaints.days]).toEqual([730, 90]);
     expect(text).toContain("2 years after we answered it");
   });
 

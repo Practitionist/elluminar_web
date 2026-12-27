@@ -11,15 +11,12 @@ import type { ChatProvider } from "@/lib/chat/provider";
 import { db } from "@/lib/db";
 import { notifyStaffDaily } from "@/lib/observability/staff-notice";
 import { createRunReporter } from "@/lib/observability/throttled-capture";
+import { keptSince } from "@/lib/retention";
 
 /**
  * Makes the provider's chats match `desiredChats`. Doors that take access away call `chatsChanged`; the sweep repeats
  * the comparison for all chats every 15 minutes, which also catches what ends by date and whatever a door missed.
  */
-
-/** How long a chat and our copy of it are kept after it closed. */
-export const CHAT_RETENTION_DAYS = 365;
-const EVENT_RETENTION_DAYS = 30;
 
 const MINUTE = 60_000;
 const DAY = 1_440 * MINUTE;
@@ -202,7 +199,7 @@ export async function maintainChats(now = new Date()) {
 
   const old = await db.chat.findMany({
     where: {
-      closedAt: { lt: new Date(now.getTime() - CHAT_RETENTION_DAYS * DAY) },
+      closedAt: { lt: keptSince("chats", now) },
       reports: { none: { closedAt: null } },
     },
     select: { id: true, projectRunId: true },
@@ -223,7 +220,7 @@ export async function maintainChats(now = new Date()) {
   failures.flush();
   // The messages have their own table; these rows only prove that an event was handled.
   await db.webhookEvent.deleteMany({
-    where: { provider: "STREAM", receivedAt: { lt: new Date(now.getTime() - EVENT_RETENTION_DAYS * DAY) } },
+    where: { provider: "STREAM", receivedAt: { lt: keptSince("chatEvents", now) } },
   });
 
   const users = await db.chatAccount.count({
