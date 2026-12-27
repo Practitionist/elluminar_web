@@ -78,6 +78,10 @@ jobs:
       - name: Start the app and take screenshots
         run: |
           mkdir -p screenshots
+          # A pair for this run only, so that the page shows messages in the browser. Nothing is sent.
+          keys=$(pnpm exec web-push generate-vapid-keys --json)
+          export WEB_PUSH_PUBLIC_KEY="$(jq -r .publicKey <<<"$keys")"
+          export WEB_PUSH_PRIVATE_KEY="$(jq -r .privateKey <<<"$keys")"
           pnpm start > screenshots/server.log 2>&1 &
           timeout 90 bash -c 'until curl -sf -o /dev/null http://localhost:3000/sign-in; do sleep 2; done'
           pnpm exec tsx scripts/ci/screenshots.ts

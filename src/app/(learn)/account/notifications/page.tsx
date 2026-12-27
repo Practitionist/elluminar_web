@@ -1,6 +1,9 @@
 import Link from "next/link";
 
 import { requireUser } from "@/lib/auth/session";
+import { publicPushKey } from "@/lib/browser-messages/config";
+import { allowedBrowsers } from "@/lib/browser-messages/devices";
+import { formatIstDate } from "@/lib/ist";
 import { getAccessibleSurfaces } from "@/lib/nav/surfaces";
 import { loadChoices } from "@/lib/notices/choices";
 import { NOTICE_KINDS } from "@/lib/notices/kinds";
@@ -8,19 +11,22 @@ import { zoneName } from "@/lib/notices/quiet-hours";
 import { personFor } from "@/lib/notices/settings";
 
 import { AccountSection } from "../section";
+import { BrowserMessages } from "./browser-messages";
 import { ChoiceSwitch } from "./choice-switch";
 import { QuietHoursForm } from "./quiet-hours-form";
 
 export const metadata = { title: "Notifications and email" };
 
-const WAYS = { APP: "On this site", EMAIL: "Email" } as const;
+const WAYS = { APP: "On this site", EMAIL: "Email", BROWSER: "In the browser" } as const;
 
 export default async function NoticeChoicesPage() {
   const session = await requireUser("/account/notifications");
-  const [choices, surfaces, person] = await Promise.all([
+  const publicKey = publicPushKey();
+  const [choices, surfaces, person, browsers] = await Promise.all([
     loadChoices(session.user.id),
     getAccessibleSurfaces(session),
     personFor(session.user.id),
+    publicKey ? allowedBrowsers(session.user.id, session.session.id) : [],
   ]);
   const shown = choices.flatMap((choice) => {
     if (choice.kind === "daily-summary") return [];
@@ -50,6 +56,17 @@ export default async function NoticeChoicesPage() {
           />
         </div>
       </AccountSection>
+      {publicKey ? (
+        <AccountSection
+          title="Messages in the browser"
+          description="A short message on this device, also when the site is closed. It never says a mark, an amount or a name. They end when you sign out on the device."
+        >
+          <BrowserMessages
+            publicKey={publicKey}
+            browsers={browsers.map(({ since, ...browser }) => ({ ...browser, since: formatIstDate(since) }))}
+          />
+        </AccountSection>
+      ) : null}
       <AccountSection
         title="Notifications and email"
         description="Choose what we tell you about, and how. A change counts at once, also for an email that is waiting to go out."

@@ -10,6 +10,7 @@ import { grantPeriodCredits } from "@/lib/commerce/subscriptions";
 import { remindAboutGstLimit } from "@/lib/commerce/turnover";
 import { issueMissingProjectCredentials, restoreCourseCredentials } from "@/lib/credentials/retry";
 import { followUpComplaints, purgeComplaints } from "@/lib/complaints/daily";
+import { purgeBrowserMessages } from "@/lib/browser-messages/outbox";
 import { db } from "@/lib/db";
 import { purgeOutbox } from "@/lib/email/outbox";
 import { remindAboutContractPayments } from "@/lib/enterprise/contract-payments";
@@ -94,6 +95,11 @@ const STEPS: Record<string, Step> = {
   /** Reminder emails, which hold personal data. */
   async outboxEmails(now) {
     return { outboxEmailsPurged: await purgeOutbox(now) };
+  },
+
+  /** Messages in the browser, which say who was told of what. */
+  async browserMessages(now) {
+    return { browserMessagesPurged: await purgeBrowserMessages(now) };
   },
 
   /** Closed complaints past their time, which hold personal data. */

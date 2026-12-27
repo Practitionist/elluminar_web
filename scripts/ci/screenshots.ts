@@ -57,6 +57,8 @@ type Target = {
   click?: string;
   /** Name of a tab to open before the shot. */
   tab?: string;
+  /** Runs in the page before its own scripts, to stand for another browser. */
+  before?: string;
   /** For a picture of the page that is meant to be missing. */
   notFound?: boolean;
 };
@@ -673,6 +675,20 @@ async function prepareData() {
      select gen_random_uuid(), id, 'daily-summary', 'EMAIL', true, 'PAGE' from users where email = $1 on conflict do nothing`,
     [NEWCOMER],
   );
+  // Two devices with messages in the browser.
+  for (const agent of ["Mozilla/5.0 (Linux; Android 15) Chrome/130.0 Mobile", "Mozilla/5.0 (Windows NT 10.0) Firefox/140.0"]) {
+    const session = randomUUID();
+    await db.query(
+      `insert into sessions (id, token, user_id, expires_at, user_agent, updated_at)
+       select $1, $2, id, now() + interval '6 days', $3, now() from users where email = $4`,
+      [session, randomUUID(), agent, SEEDED("learner1")],
+    );
+    await db.query(
+      `insert into browser_subscriptions (id, user_id, session_id, endpoint, p256dh, auth)
+       select gen_random_uuid(), id, $1, $2, 'x', 'x' from users where email = $3`,
+      [session, `https://fcm.googleapis.com/fcm/send/${session}`, SEEDED("learner1")],
+    );
+  }
   // More unread notices than the bell counts.
   await db.query(
     `insert into notifications (id, user_id, category, title, body, action_url)
@@ -937,6 +953,17 @@ async function buildTargets() {
   learn("account-email", "/account/email");
   learn("account-devices", "/account/devices");
   learn("account-notifications", "/account/notifications", LEARNER, true);
+  // An iPhone that has not put the site on its home screen, and a browser that has not been asked yet.
+  add({
+    area: "learner", name: "account-notifications-iphone", route: "/account/notifications", path: "/account/notifications",
+    email: APPLICANT, mobile: true,
+    before: `delete window.PushManager; Object.defineProperty(navigator, "userAgent", { get: () => "iPhone" });`,
+  });
+  add({
+    area: "learner", name: "account-notifications-allow", route: "/account/notifications", path: "/account/notifications",
+    email: APPLICANT, mobile: true,
+    before: `Object.defineProperty(Notification, "permission", { get: () => "default" });`,
+  });
   // Without quiet hours, and with one email a day.
   learn("account-notifications-summary", "/account/notifications", NEWCOMER);
   learn("account-consent", "/account/consent");
@@ -1402,6 +1429,7 @@ async function capture(browser: Browser, t: Target, mobile: boolean): Promise<Re
   const page = await context.newPage();
   // tsx keeps function names by wrapping them in `__name`, which the browser does not have.
   await page.addInitScript("globalThis.__name = (fn) => fn;");
+  if (t.before) await page.addInitScript(t.before);
   page.on("console", (m) => {
     if (m.type() === "error") result.consoleErrors.push(m.text().slice(0, 300));
   });

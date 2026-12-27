@@ -44,10 +44,13 @@ export async function whoGets(
 
 /** Every kind with its rules and whether this person gets it, for the account page. */
 export async function loadChoices(userId: string) {
-  const [stored, agreed] = await Promise.all([
+  const [stored, agreed, browsers] = await Promise.all([
     db.noticePreference.findMany({ where: { userId } }),
     consentedUserIds([userId], "MARKETING_EMAIL"),
+    db.browserSubscription.count({ where: { userId } }),
   ]);
+  // Without a browser that allows them, there is nothing to choose about messages there.
+  const channels: NoticeChannel[] = browsers > 0 ? ["APP", "EMAIL", "BROWSER"] : ["APP", "EMAIL"];
   const read = (kind: NoticeKind, channel: NoticeChannel) => {
     const rule = ruleOf(kind, channel);
     const choice = stored.find((s) => s.kind === kind && s.channel === channel);
@@ -55,7 +58,7 @@ export async function loadChoices(userId: string) {
   };
   return (Object.keys(NOTICE_KINDS) as NoticeKind[]).map((kind) => ({
     kind,
-    ways: [read(kind, "APP"), read(kind, "EMAIL")].filter((way) => way.rule !== null),
+    ways: channels.map((channel) => read(kind, channel)).filter((way) => way.rule !== null),
   }));
 }
 

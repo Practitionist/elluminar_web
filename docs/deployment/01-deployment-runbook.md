@@ -250,6 +250,31 @@ message that should go out throws and is reported to Sentry; its body is never l
 | A preview where no mail should leave | `EMAIL_DELIVERY_MODE=log` | Recipient and subject logged, nothing sent |
 | Your machine | nothing | With no key, mail is logged with its body (the links); with a key, the allowlist applies |
 
+## 4a. Messages in the browser
+
+Not required. Without the two keys nobody sees the feature. No account anywhere is needed and it costs nothing. How it works:
+[Async and reliability](../start-here/05-async-and-reliability.md), "Messages in the browser".
+
+**Before you switch it on:** the privacy page must name it (draft in [Legal wording to review](../product/legal-wording-review.md)).
+
+1. **Make the pair**, once for each environment, on your own machine:
+
+   ```bash
+   pnpm exec web-push generate-vapid-keys
+   ```
+
+2. **Enter it** in the hosting settings, for Production only: the public key as `WEB_PUSH_PUBLIC_KEY`, the private one as
+   `WEB_PUSH_PRIVATE_KEY`, marked as sensitive. Never in git, a chat or an issue. Leave previews without keys: their database can hold real
+   people. `NEXT_PUBLIC_APP_URL` must be the public https address. Deploy.
+3. **Try it** on a computer with Chrome and with Firefox, an Android phone, and an iPhone with the site on its home screen: allow, cause a notice
+   from a second account, wait for the next sweep, click, then sign out and cause another. The last one must not come.
+
+| What you see | What to do |
+|---|---|
+| "The push service refused a message" in Sentry, for everybody | The pair is wrong or was changed. See the next line |
+| The private key leaked, or the pair was changed | Make a new pair, enter both, deploy. Every permission belongs to the old pair, so the owner deletes all rows of `browser_subscriptions`. People press the button once more |
+| It has to stop now | Remove both keys and deploy |
+
 ## 5. better-auth
 
 - `BETTER_AUTH_SECRET`: `openssl rand -base64 32`. It also encrypts the authenticator secrets: after

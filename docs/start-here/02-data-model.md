@@ -13,7 +13,7 @@ from the first real customer data; until then the baseline may still be correcte
 ([ADR 0014](../decisions/0014-single-file-schema-rewrite.md)). It is one file again since 27 December 2026
 ([ADR 0035](../decisions/0035-one-clean-start.md)).
 
-The schema has 117 models and 111 enums in one file. It is applied to a new, empty Supabase project;
+The schema has 119 models and 112 enums in one file. It is applied to a new, empty Supabase project;
 no data is carried over from the old database, which held seed data only.
 
 ## Conventions
@@ -90,7 +90,7 @@ erDiagram
 | Enterprise | Program, ProgramItem, ProgramGroup, License, LicenseScopeItem, PoolRedemption, LicenseSeat, ProgramEnrollment, ReportExport |
 | Credentials and portfolio | CertificateTemplate, Credential, PortfolioProfile, PortfolioLink, PortfolioItem, PortfolioHeldAddress |
 | Community | DiscussionThread, DiscussionPost, Chat, ChatMember, ChatMessage, ChatReport, ChatBlock, ChatAccount, ProductInterest, ProductReview, ProductReviewVersion, ProductReviewReport |
-| Platform | MediaAsset, VideoAsset, WebhookEvent, Notification, NoticePreference, NoticeSettings, OutboxEmail, ContentDecision, ContentChange, Complaint, PrivacyRequest, AuditLog, AuditLogChange, AuditRequestContext, NoticeVersion, ConsentRecord, FeatureFlag, PlatformSettings, MentorFeeRate |
+| Platform | MediaAsset, VideoAsset, WebhookEvent, Notification, NoticePreference, NoticeSettings, BrowserSubscription, BrowserMessage, OutboxEmail, ContentDecision, ContentChange, Complaint, PrivacyRequest, AuditLog, AuditLogChange, AuditRequestContext, NoticeVersion, ConsentRecord, FeatureFlag, PlatformSettings, MentorFeeRate |
 
 ## Identity, organizations and roles
 
@@ -420,6 +420,7 @@ Unique and partial-unique indexes on plain columns are declared in `prisma/schem
 | An outbox email is unique per kind, subject, time and recipient, and is only tried within 24 hours | Uniques on `outbox_emails` (schema), `outbox_emails_useful_within_a_day` (SQL) |
 | An outbox email goes to an account, to an invitation's address or to somebody who waits for an item, and only to one of them | `outbox_emails_exactly_one_recipient` (SQL) |
 | Quiet hours have both ends or none, and last at most 16 hours. A daily summary goes to an account and is no line of another | `notice_settings_quiet_hours_valid`, `outbox_emails_summary_is_alone` (SQL) |
+| A browser is allowed once per session and goes with it; its address starts with https; a message is stored once per browser and key, and a reminder in it names all of what it is about or nothing | Uniques and cascades on `browser_subscriptions` and `browser_messages` (schema), `browser_subscriptions_https_only`, `browser_messages_own_page`, `browser_messages_reminder_complete`, `browser_messages_attempts_recorded` (SQL) |
 | One entry per account or address and item that somebody waits for, with "no cohort" counted as a value; an address is lower case, only an address is asked to confirm, and one question or message is stored per address or entry and day | `product_interests_one_per_user_key`, `product_interests_one_per_email_key` (schema, recreated `NULLS NOT DISTINCT` in SQL), `outbox_emails_one_per_interest_key` (schema), `product_interests_*` CHECKs (SQL) |
 | The Supabase Data API can read and write nothing | Row-level security on every table with no policies; `REVOKE` from `anon`, `authenticated` and `service_role`, including default privileges; function execution revoked from `PUBLIC`; every function pins `search_path` (SQL) |
 

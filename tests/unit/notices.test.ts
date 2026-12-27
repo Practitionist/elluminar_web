@@ -4,14 +4,14 @@ import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
-  createMany: vi.fn(async ({ data }: { data: unknown[] }) => ({ count: data.length })),
+  createMany: vi.fn(async ({ data }: { data: unknown[] }) => data.map(() => ({ id: "n" }))),
   /** Everybody asked about, staff or not, and nobody has switched anything off. */
   findPeople: vi.fn(async (query: { where: { id?: { in: string[] } } }) =>
     (query.where.id?.in ?? ["s1", "s2"]).map((id) => ({ id, noticePreferences: [] })),
   ),
 }));
 vi.mock("@/lib/db", () => ({
-  db: { notification: { createMany: mocks.createMany }, user: { findMany: mocks.findPeople } },
+  db: { notification: { createManyAndReturn: mocks.createMany }, user: { findMany: mocks.findPeople } },
 }));
 vi.mock("@/lib/email", () => ({ sendEmail: vi.fn() }));
 
@@ -34,7 +34,7 @@ describe("a notice that is sent once", () => {
     const row = { userId: "u", category: "PROJECT" as const, title: "T", dedupeKey: "k" };
     const notice = { ...row, kind: "due-soon" as const };
     expect(await notifyOnce([notice])).toBe(1);
-    expect(mocks.createMany).toHaveBeenCalledWith({ data: [row], skipDuplicates: true });
+    expect(mocks.createMany).toHaveBeenCalledWith(expect.objectContaining({ data: [row], skipDuplicates: true }));
     expect(await notifyOnce([])).toBe(0);
     expect(mocks.createMany).toHaveBeenCalledOnce();
   });
@@ -122,6 +122,8 @@ describe("the kinds of notice", () => {
       notify(db, notice),
       // @ts-expect-error codes are sent by email only
       notify(db, { ...notice, kind: "sign-in" }),
+      // @ts-expect-error a class that moved says when, because a near one does not wait at night
+      notify(db, { ...notice, kind: "class-change" }),
     ];
     expect(wrong).toBeTypeOf("function");
   });
@@ -139,6 +141,10 @@ describe("the kinds of notice", () => {
     expect(using(/\boutboxEmail\s*\.\s*(create|upsert)|\boutboxEmails:\s*\{\s*create/)).toEqual([
       "lib/email/outbox.ts",
     ]);
+    expect(using(/\bbrowserMessage\s*\.\s*(create|upsert)/)).toEqual(["lib/browser-messages/outbox.ts"]);
+    expect(using(/\bbrowserSubscription\s*\.\s*(create|upsert)/)).toEqual(["lib/browser-messages/devices.ts"]);
+    expect(using(/from "web-push"/)).toEqual(["lib/browser-messages/push.ts"]);
+    expect(using(/requestPermission/)).toEqual(["app/(learn)/account/notifications/browser-messages.tsx"]);
     expect(using(/\bnoticeSettings\s*\.\s*(create|upsert|update)/)).toEqual(["lib/notices/settings.ts"]);
     expect(using(/\bnoticePreference\s*\.\s*(create|upsert|update|delete)/)).toEqual([
       "lib/notices/choices.ts",

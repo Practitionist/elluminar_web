@@ -122,6 +122,8 @@ model User {
   noticePreferences NoticePreference[]
   noticeSettings    NoticeSettings?
 
+  browserSubscriptions BrowserSubscription[]
+
   memberships            Membership[]
   invitationsSent        Invitation[]     @relation("InvitationInviter")
   invitationsAccepted    Invitation[]     @relation("InvitationAcceptedBy")
@@ -225,6 +227,8 @@ model Session {
   impersonatedBy String?  @map("impersonated_by")
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  browserSubscription BrowserSubscription?
 
   @@index([userId, createdAt])
   @@index([expiresAt])
@@ -3925,6 +3929,8 @@ model Notification {
   readAt    DateTime?            @map("read_at") @db.Timestamptz(3)
   createdAt DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
 
+  browserMessages BrowserMessage[]
+
   @@unique([userId, dedupeKey])
   @@index([userId, createdAt(sort: Desc)])
   /// Keeps the number in the menu cheap.
@@ -3981,6 +3987,8 @@ enum NoticeChannel {
   /// The notices on this site.
   APP
   EMAIL
+  /// Messages of the browser, on each device where the person allowed them.
+  BROWSER
 }
 
 enum NoticeChoiceSource {
@@ -3988,6 +3996,73 @@ enum NoticeChoiceSource {
   PAGE
   /// The link in an email, or the mail program's own button. Nobody was signed in.
   EMAIL_LINK
+}
+
+/// A browser in which a person allowed messages. It hangs on the session, so it ends with it: signing out there or from another
+/// device, a new password and an erasure all delete the session.
+model BrowserSubscription {
+  id        String    @id @default(uuid(7)) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sessionId String    @unique @map("session_id") @db.Uuid
+  session   Session   @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  /// The address at the browser maker's push service (src/lib/browser-messages/endpoints.ts says which are allowed), and the two
+  /// keys that a message is encrypted with, so that only this browser can read it.
+  endpoint  String    @unique
+  p256dh    String
+  auth      String
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  /// When the push service last took a message.
+  lastOkAt  DateTime? @map("last_ok_at") @db.Timestamptz(3)
+
+  messages BrowserMessage[]
+
+  @@index([userId])
+  @@map("browser_subscriptions")
+}
+
+/// A message to one browser, waiting to be sent or done. Its words are not stored: they come from its kind.
+model BrowserMessage {
+  id             String               @id @default(uuid(7)) @db.Uuid
+  subscriptionId String               @map("subscription_id") @db.Uuid
+  subscription   BrowserSubscription  @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+  /// A key of NOTICE_KINDS in src/lib/notices/kinds.ts.
+  kind           String
+  /// What it is about, so that a browser is told once.
+  key            String
+  /// The page of ours that a click opens.
+  path           String
+  /// The notice in the app about the same thing. Once that is read, the message is not sent.
+  noticeId       String?              @map("notice_id") @db.Uuid
+  notice         Notification?        @relation(fields: [noticeId], references: [id], onDelete: Cascade)
+  /// For a reminder: its kind in REMINDER_EMAILS, what it is about and the time it announces, to ask whether it is still true.
+  reminder       String?
+  aboutId        String?              @map("about_id") @db.Uuid
+  aboutAt        DateTime?            @map("about_at") @db.Timestamptz(3)
+  usefulUntil    DateTime             @map("useful_until") @db.Timestamptz(3)
+  status         BrowserMessageStatus @default(PENDING)
+  attempts       Int                  @default(0)
+  /// A claim moves it forward, so it is also the claim's lease.
+  nextAttemptAt  DateTime             @map("next_attempt_at") @db.Timestamptz(3)
+  lastAttemptAt  DateTime?            @map("last_attempt_at") @db.Timestamptz(3)
+  createdAt      DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@unique([subscriptionId, key])
+  @@index([status, nextAttemptAt])
+  @@index([noticeId])
+  @@index([usefulUntil])
+  @@map("browser_messages")
+}
+
+enum BrowserMessageStatus {
+  /// Waiting, being sent, or waiting for a retry.
+  PENDING
+  /// The push service took it.
+  SENT
+  /// Not sent: read before, no longer wanted or true, over the day's limit, or its time passed.
+  DROPPED
+  /// Tried and not sent, and reported.
+  FAILED
 }
 
 /// Why staff sent a course or project back or took it off sale (one of the two, SQL CHECK). The studio reads the reason. Written

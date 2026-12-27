@@ -25,6 +25,7 @@ after it. Decision:
 | Report export | `after()` in the action, with the daily job as backstop | `src/actions/reports.ts` |
 | Email | Inline, awaited, after the transaction commits; one choke point, `sendEmail` | `src/lib/email/` |
 | Reminder email | The last step of the sweeper, from the `OutboxEmail` table | `src/lib/reminders.ts`, `src/lib/email/outbox.ts` |
+| Messages in the browser | Queued with the notice; sent by the sweeper from the `BrowserMessage` table | `src/lib/browser-messages/` |
 | Notices in the app | Inline, with the event, through one function, `notify` | `src/lib/notices/` |
 
 There is no queue, worker or retry service. Postgres is the only durable store.
@@ -86,6 +87,8 @@ one step failing does not skip the others:
    delays a check but does not lose it. An order paid later than that needs a manual check.
 5. **Reminder email** that is due is queued and sent (`sweepReminders`), see "Reminder email" below. It
    comes after the money steps and stops after a minute, so a slow email provider never holds up the money steps.
+
+   **Messages in the browser** come next, for at most 30 seconds (`sweepBrowserMessages`).
 
 6. **Uploaded videos** that should be ready by now are asked about at the host (`sweepVideos` in
    `src/lib/video/jobs.ts`), 20 per run for at most 30 seconds, the one asked about longest ago first. It is the net
@@ -211,6 +214,39 @@ became due in the half hour after a summary, because an email lives 24 hours.
 
 Reminders of an invitation are never in it, because their links are made when they are sent. The link to stop, in the
 summary, ends the summary and leads to all choices.
+
+## Messages in the browser
+
+A person can allow messages on each device, under Account, Notifications. It is a way of its own in `NOTICE_KINDS` (`browser`),
+next to the app and email: null for codes, money, rights and offers, and otherwise a choice. Without the two `WEB_PUSH_*` keys
+the feature is nowhere. The code is in `src/lib/browser-messages/`.
+
+- **Allowing** needs a press on our own button. Only then the browser asks its own question and `public/sw.js` is registered. That
+  script shows a message and opens a page of ours on a click. It keeps no page and sees no request.
+- **A device is a session** (`BrowserSubscription.sessionId`, deleted with it). So messages end when the person signs out there or
+  signs that device out from another one, when a new password ends all sessions, and with an erasure. The sweep also ends those of
+  a banned person and of a sign-in that ran out. A device that the push service calls gone (404 or 410) is deleted.
+- **What it says** comes from `words.ts` alone, one sentence for each kind: no title, mark, result, amount or name, because it can be
+  read on a locked screen. It is encrypted for the one browser, so its maker's servers carry it without reading it.
+- **When it is queued**: `notify` queues it with a notice that is new, in the same transaction. A reminder before a class has no
+  notice, so the sweep queues it with the email.
+- **When it is sent**: by the sweep, so up to 15 minutes later, on the free hosting plan up to 30. Before each one it asks whether
+  the notice was read, the kind switched off, the class cancelled, and whether it is night. A class that was moved or cancelled
+  names its first time (`startsAt`), so one before noon is told at once. The daily summary is for email only.
+- **Failures**: a service that is busy or down is asked again after 10, 30 and 120 minutes, and one that refuses is not. A message
+  tried twice carries one tag, so a browser shows it once. There is no key as at Resend: a try that timed out and arrived can make a phone ring twice.
+- **Limit**: `BROWSER_DAILY_LIMIT` in 24 hours for one person, of which `PATIENT_BROWSER_LIMIT` for what is not about a class.
+- **Where we send**: only to the four known push services, over https (`endpoints.ts`), checked when stored and before each
+  message, and no redirect is followed. Anybody can send us an address, and our server would otherwise write to it. A browser with another service can't be allowed; add
+  its host there.
+- **iPhone and iPad** show messages only for a site on the home screen (iOS 16.4 or later). `src/app/manifest.ts` makes that possible,
+  and the page says how.
+
+**The package** is `web-push`, the library of the web-push-libs project, pinned to one version. We use it to encrypt and sign, and
+send with our own `fetch`. Reasons on 27 December 2026: a version from November 2026, about 15 million downloads a week, four direct
+dependencies (`jws`, `asn1.js`, `http_ece`, `https-proxy-agent`). `@pushforge/builder` and
+`@block65/webcrypto-web-push` have fewer dependencies, but each has one maintainer and far fewer users. Writing the
+encryption ourselves was rejected. `tests/unit/browser-messages.test.ts` opens a message as a browser would.
 
 ## Email delivery
 

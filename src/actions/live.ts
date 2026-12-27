@@ -70,6 +70,7 @@ export const scheduleLiveSession = tenantActionClient("students.teach")
       await notify(db, enrollments.map((e) => ({
         userId: e.userId,
         kind: "class-change",
+        startsAt: parsedInput.scheduledStartAt,
         category: "LIVE",
         title: `Live class scheduled: ${parsedInput.title}`,
         body: `${cohort.course.product.title} · ${formatIstDateTime(parsedInput.scheduledStartAt)}`,
@@ -96,6 +97,7 @@ const CLASS_GONE = "Only a class that is scheduled and hasn't ended can be chang
 async function notifyCohort(
   tx: Prisma.TransactionClient,
   cohortId: string | null,
+  startsAt: Date,
   title: string,
   body: string,
 ) {
@@ -107,6 +109,7 @@ async function notifyCohort(
   await notify(tx, enrollments.map((e) => ({
     userId: e.userId,
     kind: "class-change" as const,
+    startsAt,
     category: "LIVE" as const,
     title,
     body,
@@ -146,6 +149,10 @@ export const rescheduleLiveSession = tenantActionClient("students.teach")
       await notifyCohort(
         tx,
         session.cohortId,
+        // Whoever would come at the old time must hear of it before that.
+        scheduledStartAt < session.scheduledStartAt || session.scheduledStartAt <= now
+          ? scheduledStartAt
+          : session.scheduledStartAt,
         `Live class moved: ${session.title}`,
         `Now ${formatIstDateTime(scheduledStartAt)}, not ${formatIstDateTime(session.scheduledStartAt)}. If you added it to your calendar, add it again.`,
       );
@@ -168,6 +175,7 @@ export const cancelLiveSession = tenantActionClient("students.teach")
       await notifyCohort(
         tx,
         session.cohortId,
+        session.scheduledStartAt,
         `Live class cancelled: ${session.title}`,
         `The class on ${formatIstDateTime(session.scheduledStartAt)} won't happen. If you added it to your calendar, remove it there.`,
       );
@@ -197,6 +205,7 @@ export const setLiveSessionLink = tenantActionClient("students.teach")
       await notifyCohort(
         tx,
         session.cohortId,
+        session.scheduledStartAt,
         `Meeting link updated: ${session.title}`,
         `Join from your Elluminar classes on ${formatIstDateTime(session.scheduledStartAt)}.`,
       );

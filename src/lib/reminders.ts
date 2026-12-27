@@ -2,10 +2,10 @@ import "server-only";
 
 import { env } from "@/env";
 import { BRAND } from "@/lib/brand";
-import type { OutboxEmail } from "@/generated/prisma/client";
+import { type AskedReminder, queueReminderMessages, sendBrowserMessages } from "@/lib/browser-messages/outbox";
 import { unreadChatEmails } from "@/lib/chat/notices";
 import { db } from "@/lib/db";
-import { queueEmails, type ReminderKind, sendDueEmails, type NewReminder } from "@/lib/email/outbox";
+import { queueEmails, REMINDER_EMAILS, type ReminderKind, sendDueEmails, type NewReminder } from "@/lib/email/outbox";
 import { EVENT_EMAILS } from "@/lib/event-emails";
 import { formatIstDate, formatIstDateTime, istDay, istDayStart } from "@/lib/ist";
 import { mentorNotice, mentorNoticeKey, studentNotice, studentNoticeKey } from "@/lib/learning/due-date-reminders";
@@ -333,7 +333,9 @@ export async function sweepReminders(now = new Date()) {
   let queued = 0;
   for (const kind of Object.keys(REMINDERS) as ReminderKind[]) {
     try {
-      queued += await queueEmails(kind, await REMINDERS[kind](now));
+      const reminders = await REMINDERS[kind](now);
+      queued += await queueEmails(kind, reminders);
+      await queueReminderMessages(kind, REMINDER_EMAILS[kind].notice, reminders);
     } catch (err) {
       failures.add(`${kind}-not-queued`, err);
     }
@@ -349,8 +351,14 @@ export async function askNow(waiterKey: string, now = new Date()): Promise<void>
   await sendDueEmails(stillWanted, now, { kind, aboutId: waiterKey });
 }
 
-async function stillWanted(email: OutboxEmail, at: Date): Promise<boolean> {
-  const { kind, aboutId, aboutAt, userId } = email;
+/** Sends the messages that wait for a browser, after asking about each reminder among them once more. */
+export const sweepBrowserMessages = (now = new Date()) =>
+  sendBrowserMessages(async (reminder, at) => Object.hasOwn(REMINDERS, reminder.kind) && stillWanted(reminder, at), now);
+
+async function stillWanted(
+  { kind, aboutId, aboutAt, userId }: Omit<AskedReminder, "userId"> & { userId: string | null },
+  at: Date,
+): Promise<boolean> {
   // `sendDueEmails` asks only about kinds it knows.
   const wanted = await REMINDERS[kind as ReminderKind](at, { aboutId, userId: userId ?? undefined });
   return wanted.some((reminder) => reminder.aboutAt.getTime() === aboutAt.getTime());

@@ -25,6 +25,11 @@ export type Kind = {
   app: Exclude<Rule, "consent" | "opt-in">;
   email: Rule;
   /**
+   * In a browser where the person allowed our messages; without one, nothing is sent. Null for money, rights and codes: a
+   * message can be read on a locked screen. What it says: `src/lib/browser-messages/words.ts`.
+   */
+  browser: "choice" | null;
+  /**
    * In quiet hours, and for somebody who wants one email a day: `now` never waits; the others wait until the morning, unless
    * fewer than `leaves` minutes of their use would be left then. Those go out at once, also at night. No kind goes out
    * before the quiet hours instead: nothing is known of a message before it is due, and near a class later is better.
@@ -44,6 +49,7 @@ export const NOTICE_KINDS = {
     why: "You need them to get in, and to notice when somebody else tries.",
     app: null,
     email: "always",
+    browser: null,
     // The person waits for the code, or must notice a stranger.
     quiet: "now",
   },
@@ -52,6 +58,7 @@ export const NOTICE_KINDS = {
     why: "They are your record of what you paid and what you got back.",
     app: "always",
     email: "always",
+    browser: null,
     // A buyer waits for the receipt. A refund takes days anyway.
     quiet: { leaves: IN_TIME },
     atOnceWhenAsked: true,
@@ -62,6 +69,7 @@ export const NOTICE_KINDS = {
     why: "The time to appeal runs from them.",
     app: "always",
     email: "always",
+    browser: "choice",
     // There are 14 days to appeal.
     quiet: { leaves: IN_TIME },
   },
@@ -70,6 +78,7 @@ export const NOTICE_KINDS = {
     why: "You need them to go on.",
     app: "always",
     email: null,
+    browser: "choice",
     // Nobody works on it at night.
     quiet: { leaves: IN_TIME },
   },
@@ -78,6 +87,7 @@ export const NOTICE_KINDS = {
     why: "They say what you have to do now, and by when.",
     app: "always",
     email: "always",
+    browser: "choice",
     // What there is to do takes longer than a night.
     quiet: { leaves: IN_TIME },
   },
@@ -86,6 +96,7 @@ export const NOTICE_KINDS = {
     why: "Without them you could come at the wrong time.",
     app: "always",
     email: null,
+    browser: "choice",
     // A class today or tomorrow morning: four hours after 08:00 is noon.
     quiet: { leaves: 4 * 60 },
   },
@@ -94,6 +105,7 @@ export const NOTICE_KINDS = {
     why: "You need the new date, and to know what you can do about your money.",
     app: "always",
     email: "always",
+    browser: "choice",
     // A new date or a refund can wait for the morning. The notice on this site is there at once.
     quiet: { leaves: IN_TIME },
   },
@@ -101,6 +113,7 @@ export const NOTICE_KINDS = {
     label: "Reminder before a class, kickoff or live defense",
     app: null,
     email: "choice",
+    browser: "choice",
     // A class within the hour does not wait. One at 08:30 is told at 07:15, not at 08:00 with everybody else.
     quiet: { leaves: 60 },
   },
@@ -109,6 +122,7 @@ export const NOTICE_KINDS = {
     why: "The notice on this site stays, so that no date passes without a word.",
     app: "always",
     email: "choice",
+    browser: "choice",
     // The day is long, and its email can go out until 09:00 the next day.
     quiet: { leaves: IN_TIME },
   },
@@ -116,6 +130,7 @@ export const NOTICE_KINDS = {
     label: "New chat messages",
     app: "choice",
     email: "choice",
+    browser: "choice",
     // An answer in the morning is soon enough.
     quiet: { leaves: IN_TIME },
   },
@@ -123,6 +138,7 @@ export const NOTICE_KINDS = {
     label: "Replies to your questions",
     app: "choice",
     email: null,
+    browser: "choice",
     // As above.
     quiet: { leaves: IN_TIME },
   },
@@ -131,6 +147,7 @@ export const NOTICE_KINDS = {
     why: "Only you can answer it, and it comes only when they send it.",
     app: null,
     email: "always",
+    browser: null,
     // Whoever invites sees at once whether it went out, and often says "look in your mailbox".
     quiet: "now",
   },
@@ -138,6 +155,7 @@ export const NOTICE_KINDS = {
     label: "Reminder of an invitation you have not answered",
     app: null,
     email: "choice",
+    browser: null,
     // It comes days after the invitation.
     quiet: { leaves: IN_TIME },
   },
@@ -145,6 +163,7 @@ export const NOTICE_KINDS = {
     label: "One question after you finish a course or project: will you review it?",
     app: null,
     email: "choice",
+    browser: null,
     // Nothing depends on it.
     quiet: { leaves: IN_TIME },
   },
@@ -152,6 +171,7 @@ export const NOTICE_KINDS = {
     label: "The one message you asked for, when a course or project opens",
     app: null,
     email: "choice",
+    browser: null,
     // Whoever has just typed an address waits for the question. The message about the course does not hurry.
     quiet: { leaves: IN_TIME },
     atOnceWhenAsked: true,
@@ -161,6 +181,7 @@ export const NOTICE_KINDS = {
     why: "You need to know what we decided and what you can do about it.",
     app: "always",
     email: "always",
+    browser: null,
     // Answers about a right, some with a legal limit in hours.
     quiet: "now",
     evenBanned: true,
@@ -170,6 +191,7 @@ export const NOTICE_KINDS = {
     why: "A student is waiting for you.",
     app: "always",
     email: null,
+    browser: "choice",
     // A review has days.
     quiet: { leaves: IN_TIME },
     area: "mentor",
@@ -179,6 +201,7 @@ export const NOTICE_KINDS = {
     why: "They say what the public can see, and what you can do about it.",
     app: "always",
     email: null,
+    browser: "choice",
     // The decision is made; nothing gets worse by the morning.
     quiet: { leaves: IN_TIME },
     area: "studio",
@@ -188,6 +211,7 @@ export const NOTICE_KINDS = {
     why: "Somebody has to act on it.",
     app: "always",
     email: "always",
+    browser: null,
     // Takedowns and failures: somebody has to act.
     quiet: "now",
     area: "admin",
@@ -196,6 +220,7 @@ export const NOTICE_KINDS = {
     label: "News and offers",
     app: null,
     email: "consent",
+    browser: null,
     // Never urgent.
     quiet: { leaves: IN_TIME },
   },
@@ -203,13 +228,14 @@ export const NOTICE_KINDS = {
     label: "One email a day for everything that can wait",
     app: null,
     email: "opt-in",
+    browser: null,
     // It is made for the morning. A second try after a failure still keeps the quiet hours.
     quiet: { leaves: IN_TIME },
   },
 } as const satisfies Record<string, Kind>;
 
 export type NoticeKind = keyof typeof NOTICE_KINDS;
-type WithRule<Channel extends "app" | "email", R extends Rule> = {
+type WithRule<Channel extends "app" | "email" | "browser", R extends Rule> = {
   [K in NoticeKind]: (typeof NOTICE_KINDS)[K][Channel] extends R ? K : never;
 }[NoticeKind];
 
@@ -219,12 +245,19 @@ export type AppKind = WithRule<"app", "always" | "choice">;
 export type FixedEmailKind = WithRule<"email", "always">;
 /** Email that can be stopped, and so must carry a link that does it. */
 export type StoppableEmailKind = WithRule<"email", "choice" | "consent" | "opt-in">;
+/** What a browser can be told. */
+export type BrowserKind = WithRule<"browser", "choice">;
 export type EmailKind = FixedEmailKind | StoppableEmailKind;
 
 export const isNoticeKind = (kind: string): kind is NoticeKind => Object.hasOwn(NOTICE_KINDS, kind);
 
+const WAY = { APP: "app", EMAIL: "email", BROWSER: "browser" } as const satisfies Record<NoticeChannel, string>;
+
+export const isBrowserKind = (kind: string): kind is BrowserKind =>
+  isNoticeKind(kind) && NOTICE_KINDS[kind].browser !== null;
+
 export const ruleOf = (kind: NoticeKind, channel: NoticeChannel): Rule =>
-  NOTICE_KINDS[kind][channel === "APP" ? "app" : "email"];
+  NOTICE_KINDS[kind][WAY[channel]];
 
 /** How a kind waits. Something its reader has just asked for doesn't, where the kind says so. */
 export function patienceOf(kind: NoticeKind, asked = false): Patience {
