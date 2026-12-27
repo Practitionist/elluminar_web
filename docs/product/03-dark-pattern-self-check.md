@@ -9,7 +9,7 @@ last-reviewed: 2026-12-27
 
 The 13 patterns of the [Guidelines for Prevention and Regulation of Dark Patterns, 2023](https://consumeraffairs.gov.in/public/upload/files/The%20Guidelines%20for%20Prevention%20and%20Regulation%20of%20Dark%20Patterns%2C%202023_1732707717.pdf),
 what our screens do, and where to look. From 1 January 2027 every online seller does this once a year
-and shows the result ([ADR 0025](../decisions/0025-consumer-rules-2027.md)).
+and shows the result ([ADR 0026](../decisions/0026-consumer-rules-2027.md)).
 
 **This is a check of the code, made on 2026-12-27. Nobody has clicked through the running site with
 this list yet.** Do that, then record it on `/admin/company`. The contact page shows it for a year.

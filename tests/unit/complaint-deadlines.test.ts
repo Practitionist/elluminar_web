@@ -39,6 +39,8 @@ describe("complaintDeadlines", () => {
     expect(complaintDeadlines("INTIMATE_OR_IMPERSONATION", from).resolveBy).toEqual(
       at("2027-01-10T08:00:00Z"),
     );
+    expect(complaintDeadlines("LEGAL_ORDER", from).resolveBy).toEqual(at("2027-01-10T09:00:00Z"));
+    expect(isUrgentComplaint("LEGAL_ORDER")).toBe(true);
     expect(isUrgentComplaint("CONTENT")).toBe(true);
     expect(isUrgentComplaint("PURCHASE")).toBe(false);
   });

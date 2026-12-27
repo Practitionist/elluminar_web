@@ -81,6 +81,8 @@ export const submitComplaint = openActionClient
       copy: complaintCopy(complaint),
       email: complaint.email,
       mailed: await mailCopy(complaint),
+      /** Whether the email holds the copy, or only the number. */
+      copyMailed: complaint.userId !== null,
     };
   });
 
@@ -98,6 +100,7 @@ export const findComplaint = openActionClient
       answerBy: found.closedAt ? null : formatIstDateTime(found.resolveBy),
       closed: found.closedAt ? formatIstDateTime(found.closedAt) : null,
       answer: found.answer,
+      copy: complaintCopy(found),
     };
   });
 
@@ -126,49 +129,66 @@ export const acknowledgeComplaint = adminActionClient
     return { mailed };
   });
 
-/** Answers and closes a complaint, or closes what is not one without writing to anybody. */
+/** Answers and closes a complaint. */
 export const closeComplaint = adminActionClient
   .inputSchema(
-    z.discriminatedUnion("decision", [
-      z.object({
-        complaintId: z.uuid(),
-        decision: z.literal("ANSWER"),
-        answer: z.string().trim().min(10, "Write the answer the person gets.").max(5000),
-      }),
-      z.object({ complaintId: z.uuid(), decision: z.literal("SPAM") }),
-    ]),
+    z.object({
+      complaintId: z.uuid(),
+      answer: z.string().trim().min(10, "Write the answer the person gets.").max(5000),
+    }),
   )
-  .action(async ({ parsedInput, ctx }) => {
-    const { complaintId } = parsedInput;
-    const answer = parsedInput.decision === "ANSWER" ? parsedInput.answer : null;
-    const status = answer ? ("CLOSED" as const) : ("SPAM" as const);
+  .action(async ({ parsedInput: { complaintId, answer }, ctx }) => {
     const closed = await db.$transaction(async (tx) => {
       const now = new Date();
-      const before = await tx.complaint.findUnique({ where: { id: complaintId } });
-      if (!before) throw new ActionError("Complaint not found.");
+      // An answer also confirms that it was read.
+      const { count: unread } = await tx.complaint.updateMany({
+        where: { id: complaintId, status: "OPEN" },
+        data: { status: "ACKNOWLEDGED", acknowledgedAt: now },
+      });
       const { count } = await tx.complaint.updateMany({
-        where: { id: complaintId, status: { in: [...WAITING] }, updatedAt: before.updatedAt },
-        data: {
-          status,
-          answer,
-          closedAt: now,
-          closedById: ctx.session.user.id,
-          // An answer also confirms that it was read.
-          acknowledgedAt: before.acknowledgedAt ?? (answer ? now : null),
-        },
+        where: { id: complaintId, status: "ACKNOWLEDGED" },
+        data: { status: "CLOSED", answer, closedAt: now, closedById: ctx.session.user.id },
       });
       if (count !== 1) throw new ActionError("This complaint has changed. Reload the page.");
       await writeAudit(tx, {
         actorUserId: ctx.session.user.id,
         actorKind: "ADMIN",
-        action: answer ? "complaint.answered" : "complaint.closed_as_spam",
+        action: "complaint.answered",
         entityType: "Complaint",
         entityId: complaintId,
-        changes: [{ field: "status", before: before.status, after: status }],
+        changes: [
+          { field: "status", before: unread === 1 ? "OPEN" : "ACKNOWLEDGED", after: "CLOSED" },
+        ],
       });
       return tx.complaint.findUniqueOrThrow({ where: { id: complaintId } });
     });
-    const mailed = answer ? await mailAnswer(closed) : true;
+    const mailed = await mailAnswer(closed);
     revalidatePath("/admin/complaints");
     return { mailed };
+  });
+
+/** Closes what is no complaint, one or many, without writing to anybody. */
+export const closeAsSpam = adminActionClient
+  .inputSchema(z.object({ complaintIds: z.array(z.uuid()).min(1, "Tick at least one.").max(50) }))
+  .action(async ({ parsedInput, ctx }) => {
+    const closed = await db.$transaction(async (tx) => {
+      const rows = await tx.complaint.updateManyAndReturn({
+        where: { id: { in: parsedInput.complaintIds }, status: { in: [...WAITING] } },
+        data: { status: "SPAM", closedAt: new Date(), closedById: ctx.session.user.id },
+        select: { id: true },
+      });
+      for (const { id } of rows) {
+        await writeAudit(tx, {
+          actorUserId: ctx.session.user.id,
+          actorKind: "ADMIN",
+          action: "complaint.closed_as_spam",
+          entityType: "Complaint",
+          entityId: id,
+          changes: [{ field: "status", after: "SPAM" }],
+        });
+      }
+      return rows.length;
+    });
+    revalidatePath("/admin/complaints");
+    return { closed };
   });

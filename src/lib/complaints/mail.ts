@@ -5,25 +5,31 @@ import * as Sentry from "@sentry/nextjs";
 import { env } from "@/env";
 import type { Complaint } from "@/generated/prisma/client";
 import { BRAND } from "@/lib/brand";
-import { COMPLAINT_KINDS } from "@/lib/complaints/kinds";
+import { COMPLAINT_KINDS, WAITING } from "@/lib/complaints/kinds";
 import { db } from "@/lib/db";
 import { sendEmail } from "@/lib/email";
 import { formatIstDateTime } from "@/lib/ist";
 
 /**
- * Email about complaints. The form is open to anyone, so an address on it may be somebody else's: what
- * goes to a typed address is counted, per address and in all, in the database, so the limit holds without
- * Redis. Over the limit the complaint is still recorded and its copy is on the screen; the email waits
- * for the daily job.
+ * Email about complaints. The form is open to anyone, so an address typed on it may be somebody else's.
+ * Such an address never gets a word of what was typed: only the number, and where to read the complaint
+ * with it. Someone signed in has proven theirs and gets the full copy. Both are counted in the database,
+ * so the limits hold without Redis; over one, the complaint is still recorded and its copy is on the screen.
  */
 
-/** Copies a day to an address that no account has proven. */
+/** Emails a day to one address that no account has proven. */
 export const COPIES_PER_ADDRESS = 3;
 /** Copies a day in all. Resend's free plan sends 100 emails a day, sign-up and receipts among them. */
 export const COPIES_PER_DAY = 20;
+/** Urgent mail a day to our own grievance officer. Copies do not use it up. */
+export const URGENT_PER_DAY = 20;
 /** Unsent mail the daily job tries in one run. */
 const RETRY_BATCH = 10;
 const SEND_TIMEOUT_MS = 10_000;
+/** An email to an unproven address is of no use to its owner days later. */
+const UNPROVEN_FOR_MS = 86_400_000;
+/** Any constant: it only has to be the same for every claim. */
+const CLAIM_LOCK = 26_002;
 
 export const complaintsUrl = () => `${env.NEXT_PUBLIC_APP_URL}/complaints`;
 
@@ -32,7 +38,7 @@ type Recorded = Pick<
   "number" | "kind" | "name" | "email" | "reference" | "text" | "createdAt" | "acknowledgeBy" | "resolveBy"
 >;
 
-/** The complaint exactly as it was recorded. The person gets it by email, and on the screen at once. */
+/** The complaint exactly as it was recorded. It is on the screen at once, and mailed only to a proven address. */
 export const complaintCopy = (c: Recorded) =>
   [
     `Complaint number: ${c.number}`,
@@ -60,26 +66,53 @@ async function deliver(key: string, to: string, subject: string, lines: string[]
   }
 }
 
-async function mayMailCopy(complaint: Complaint, now: Date): Promise<boolean> {
-  const today = { copySentAt: { gte: new Date(new Date(now).setUTCHours(0, 0, 0, 0)) } };
-  if ((await db.complaint.count({ where: today })) >= COPIES_PER_DAY) return false;
-  if (complaint.userId) return true;
-  const toAddress = await db.complaint.count({ where: { ...today, email: complaint.email } });
-  return toAddress < COPIES_PER_ADDRESS;
+const isProven = (complaint: Complaint) => complaint.userId !== null;
+/** A typed name is typed text too. */
+const greeting = (complaint: Complaint) => (isProven(complaint) ? `Hi ${complaint.name},` : "Hello,");
+const IGNORE = "If you did not send us anything, someone typed your address by mistake. You can ignore this email.";
+
+/**
+ * Takes a place among today's emails before anything is sent. One claim at a time, so that requests that
+ * come together cannot all take the last place. A place stays used when the sending then fails.
+ */
+async function claim(
+  complaint: Complaint,
+  column: "copyClaimedAt" | "urgentClaimedAt",
+  now: Date,
+): Promise<boolean> {
+  const midnight = new Date(new Date(now).setUTCHours(0, 0, 0, 0));
+  return db.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(${CLAIM_LOCK}::bigint)`;
+    const today = { id: { not: complaint.id }, [column]: { gte: midnight } };
+    const limit = column === "copyClaimedAt" ? COPIES_PER_DAY : URGENT_PER_DAY;
+    if ((await tx.complaint.count({ where: today })) >= limit) return false;
+    if (column === "copyClaimedAt" && !isProven(complaint)) {
+      const toAddress = await tx.complaint.count({ where: { ...today, email: complaint.email } });
+      if (toAddress >= COPIES_PER_ADDRESS) return false;
+    }
+    await tx.complaint.update({ where: { id: complaint.id }, data: { [column]: now } });
+    return true;
+  });
 }
 
+/** The copy, or for an unproven address the way to it. */
 export async function mailCopy(complaint: Complaint, now = new Date()): Promise<boolean> {
-  if (!(await mayMailCopy(complaint, now))) return false;
+  if (!(await claim(complaint, "copyClaimedAt", now))) return false;
   const sent = await deliver(
     `complaint-copy/${complaint.id}`,
     complaint.email,
     `Your complaint ${complaint.number} to ${BRAND.name}`,
-    [
-      `Hi ${complaint.name},`,
-      `This is a copy of your complaint as we recorded it. Keep the number. You can see where it stands at ${complaintsUrl()}.`,
-      complaintCopy(complaint),
-      "If you did not send this, someone typed your address. You can ignore it.",
-    ],
+    isProven(complaint)
+      ? [
+          greeting(complaint),
+          `This is a copy of your complaint as we recorded it. Keep the number. You can see where it stands at ${complaintsUrl()}.`,
+          complaintCopy(complaint),
+        ]
+      : [
+          greeting(complaint),
+          `We have recorded a complaint with the number ${complaint.number}. To read it and to see where it stands, open ${complaintsUrl()} and type this number and your email address.`,
+          IGNORE,
+        ],
   );
   if (sent) {
     // A message held back by the delivery guard counts as sent: it is a preview, not a failure.
@@ -97,7 +130,7 @@ export const mailAcknowledgement = (complaint: Complaint) =>
     complaint.email,
     `We have read your complaint ${complaint.number}`,
     [
-      `Hi ${complaint.name},`,
+      greeting(complaint),
       `Our grievance officer has read your complaint ${complaint.number}. You get an answer by ${formatIstDateTime(complaint.resolveBy)}.`,
       `You can see where it stands at ${complaintsUrl()}.`,
     ],
@@ -109,8 +142,10 @@ export async function mailAnswer(complaint: Complaint, now = new Date()): Promis
     complaint.email,
     `The answer to your complaint ${complaint.number}`,
     [
-      `Hi ${complaint.name},`,
+      greeting(complaint),
       complaint.answer ?? "",
+      // The copy never went out, and this is the last email.
+      ...(isProven(complaint) && !complaint.copySentAt ? [complaintCopy(complaint)] : []),
       `This closes complaint ${complaint.number}. If it does not settle the matter, send a new complaint with this number at ${complaintsUrl()}, or call the National Consumer Helpline on 1915.`,
     ],
   );
@@ -125,12 +160,11 @@ export async function mailAnswer(complaint: Complaint, now = new Date()): Promis
 
 /** For the kinds where hours count. Says nothing of what was written. */
 export async function mailUrgentNotice(complaint: Complaint, now = new Date()): Promise<void> {
-  if (!(await mayMailCopy(complaint, now))) return;
   const settings = await db.platformSettings.findUnique({
     where: { id: 1 },
     select: { grievanceEmail: true },
   });
-  if (!settings?.grievanceEmail) return;
+  if (!settings?.grievanceEmail || !(await claim(complaint, "urgentClaimedAt", now))) return;
   await deliver(
     `complaint-urgent/${complaint.id}`,
     settings.grievanceEmail,
@@ -142,23 +176,31 @@ export async function mailUrgentNotice(complaint: Complaint, now = new Date()): 
   );
 }
 
-/** Copies and answers that could not be sent at the time. People with an account come first. */
+/**
+ * Answers and copies that could not be sent at the time. Answers go first, then copies to people with an
+ * account. An unproven address is tried once more within a day, and then left alone. The first retry comes
+ * within the 24 hours in which Resend sends a message with the same key only once.
+ */
 export async function mailUnsent(now: Date): Promise<number> {
-  const unsent = await db.complaint.findMany({
+  const answers = await db.complaint.findMany({
+    where: { status: "CLOSED", answerSentAt: null },
+    orderBy: { closedAt: "asc" },
+    take: RETRY_BATCH,
+  });
+  const copies = await db.complaint.findMany({
     where: {
+      status: { in: [...WAITING] },
+      copySentAt: null,
       OR: [
-        { status: "CLOSED", answerSentAt: null },
-        { status: { in: ["OPEN", "ACKNOWLEDGED"] }, copySentAt: null },
+        { userId: { not: null } },
+        { createdAt: { gt: new Date(now.getTime() - UNPROVEN_FOR_MS) } },
       ],
     },
     orderBy: [{ userId: { sort: "asc", nulls: "last" } }, { createdAt: "asc" }],
-    take: RETRY_BATCH,
+    take: RETRY_BATCH - answers.length,
   });
   let sent = 0;
-  for (const complaint of unsent) {
-    const done =
-      complaint.status === "CLOSED" ? await mailAnswer(complaint, now) : await mailCopy(complaint, now);
-    if (done) sent += 1;
-  }
+  for (const complaint of answers) if (await mailAnswer(complaint, now)) sent += 1;
+  for (const complaint of copies) if (await mailCopy(complaint, now)) sent += 1;
   return sent;
 }

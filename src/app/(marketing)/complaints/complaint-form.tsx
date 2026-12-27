@@ -25,8 +25,10 @@ export function ComplaintForm({ account }: { account: { name: string; email: str
         <p className="text-lg font-extrabold text-foreground">Your complaint number is {sent.number}</p>
         <p>
           {sent.mailed
-            ? `We have emailed this copy to ${sent.email}.`
-            : `We could not email the copy to ${sent.email} yet. Please save or print this page. We try again within a day.`}
+            ? sent.copyMailed
+              ? `We have emailed this copy to ${sent.email}.`
+              : `This is your copy: please print or save it. We have emailed the number to ${sent.email}. With it you can read this copy again below.`
+            : `This is your copy: please print or save it. We could not send an email to ${sent.email} now. With the number you can read this copy again below.`}
         </p>
         <pre className="overflow-x-auto rounded-xl bg-muted/60 p-4 text-sm whitespace-pre-wrap break-words text-foreground">
           {sent.copy}

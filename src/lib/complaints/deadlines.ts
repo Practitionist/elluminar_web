@@ -15,12 +15,12 @@ function oneMonthAfter(at: Date): Date {
 }
 
 /**
- * The legal limits for a complaint received at `at` (sources: docs/decisions/0025-consumer-rules-2027.md).
+ * The legal limits for a complaint received at `at` (sources: docs/decisions/0026-consumer-rules-2027.md).
  *
  * - Any consumer complaint: acknowledged in 48 hours, resolved in one month. Consumer Protection
  *   (E-Commerce) Rules 2020, rule 4(5).
  * - A request to take something down: 24 and 36 hours. A private or faked picture, or someone posing as
- *   the person: 2 hours. IT Rules 2021, rule 3(2). They bind us for what other people post; we use them
+ *   the person: 2 hours. An order of a court or of the government: 3 hours. IT Rules 2021, rule 3. They bind us for what other people post; we use them
  *   for everything on the site.
  */
 export function complaintDeadlines(kind: ComplaintKind, at: Date) {
@@ -28,6 +28,8 @@ export function complaintDeadlines(kind: ComplaintKind, at: Date) {
   switch (kind) {
     case "INTIMATE_OR_IMPERSONATION":
       return { acknowledgeBy: after(2), resolveBy: after(2) };
+    case "LEGAL_ORDER":
+      return { acknowledgeBy: after(3), resolveBy: after(3) };
     case "CONTENT":
       return { acknowledgeBy: after(24), resolveBy: after(36) };
     default:
@@ -37,4 +39,4 @@ export function complaintDeadlines(kind: ComplaintKind, at: Date) {
 
 /** Hours count for these, so staff are emailed at once. */
 export const isUrgentComplaint = (kind: ComplaintKind) =>
-  kind === "CONTENT" || kind === "INTIMATE_OR_IMPERSONATION";
+  kind === "CONTENT" || kind === "INTIMATE_OR_IMPERSONATION" || kind === "LEGAL_ORDER";

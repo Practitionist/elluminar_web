@@ -7,15 +7,28 @@ import { db } from "@/lib/db";
 import { formatIstDateTime } from "@/lib/ist";
 
 import { ComplaintActions } from "./complaint-actions";
+import { SpamForm } from "./spam-form";
 
 export const metadata = { title: "Complaints" };
 
 const RECENT = 50;
+const SHOWN = 50;
 
 export default async function AdminComplaintsPage() {
   await requirePlatformAdmin();
-  const [waiting, closed] = await Promise.all([
-    db.complaint.findMany({ where: { status: { in: [...WAITING] } } }),
+  // The next legal limit is a different column for each, so the first of both are taken and put in order.
+  const [unread, read, total, closed] = await Promise.all([
+    db.complaint.findMany({
+      where: { status: "OPEN" },
+      orderBy: { acknowledgeBy: "asc" },
+      take: SHOWN,
+    }),
+    db.complaint.findMany({
+      where: { status: "ACKNOWLEDGED" },
+      orderBy: { resolveBy: "asc" },
+      take: SHOWN,
+    }),
+    db.complaint.count({ where: { status: { in: [...WAITING] } } }),
     db.complaint.findMany({
       where: { status: { notIn: [...WAITING] } },
       orderBy: { closedAt: "desc" },
@@ -25,9 +38,11 @@ export default async function AdminComplaintsPage() {
   ]);
   const now = new Date();
   /** The next legal limit: confirming that it was read, then the answer. */
-  const next = (c: (typeof waiting)[number]) =>
+  const next = (c: (typeof unread)[number]) =>
     c.status === "OPEN" ? c.acknowledgeBy : c.resolveBy;
-  waiting.sort((a, b) => next(a).getTime() - next(b).getTime());
+  const waiting = [...unread, ...read]
+    .sort((a, b) => next(a).getTime() - next(b).getTime())
+    .slice(0, SHOWN);
 
   return (
     <div className="space-y-8">
@@ -44,13 +59,27 @@ export default async function AdminComplaintsPage() {
       </div>
 
       <section className="space-y-4">
-        <h2 className="text-base font-extrabold">Waiting for you ({waiting.length})</h2>
+        <h2 className="text-base font-extrabold">Waiting for you ({total})</h2>
+        {total > waiting.length ? (
+          <p className="text-sm text-muted-foreground">
+            These are the {waiting.length} most urgent. The others appear as you close them.
+          </p>
+        ) : null}
+        {waiting.length > 0 ? <SpamForm /> : null}
         {waiting.length === 0 ? (
           <p className="text-sm text-muted-foreground">Nothing is waiting.</p>
         ) : (
           waiting.map((c) => (
             <article key={c.id} className="space-y-3 rounded-2xl border border-border p-5 text-sm">
               <div className="flex flex-wrap items-center gap-2">
+                <input
+                  type="checkbox"
+                  form="not-complaints"
+                  name="complaintId"
+                  value={c.id}
+                  aria-label={`Tick ${c.number}`}
+                  className="size-4 accent-primary"
+                />
                 <h3 className="font-extrabold">{c.number}</h3>
                 <Pill tone="neutral">{COMPLAINT_KINDS[c.kind]}</Pill>
                 {next(c) < now ? <Pill tone="destructive">past its legal limit</Pill> : null}
@@ -70,7 +99,7 @@ export default async function AdminComplaintsPage() {
               <p className="whitespace-pre-line break-words">{c.text}</p>
               {c.copySentAt ? null : (
                 <p className="text-muted-foreground">
-                  The copy has not been emailed yet. The daily job tries again.
+                  Nothing has been emailed to them yet.
                 </p>
               )}
               <ComplaintActions complaintId={c.id} unread={c.status === "OPEN"} />

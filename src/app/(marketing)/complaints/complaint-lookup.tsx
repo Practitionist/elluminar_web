@@ -48,6 +48,10 @@ export function ComplaintLookup() {
             Received {found.received}.{" "}
             {found.closed ? `Closed ${found.closed}.` : `You get an answer by ${found.answerBy}.`}
           </p>
+          <pre className="rounded-xl bg-muted/60 p-4 whitespace-pre-wrap break-words text-foreground">
+            {found.copy}
+          </pre>
+          {found.answer ? <p className="font-semibold text-foreground">Our answer:</p> : null}
           {found.answer ? <p className="whitespace-pre-line text-foreground">{found.answer}</p> : null}
         </div>
       ) : null}

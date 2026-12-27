@@ -133,6 +133,10 @@ async function buildTargets() {
   pub("privacy", "/privacy");
   pub("terms", "/terms");
   pub("refund-policy", "/refund-policy");
+  pub("complaints", "/complaints", "/complaints", true);
+  pub("content-removal", "/content-removal");
+  pub("delivery", "/delivery");
+  pub("about", "/about");
   pub("verify", "/verify");
   pub("sign-in", "/sign-in", "/sign-in", true);
   pub("sign-up", "/sign-up");

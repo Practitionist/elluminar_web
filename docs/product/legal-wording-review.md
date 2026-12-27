@@ -12,7 +12,7 @@ Every sentence of the legal pages that issue #40 changed or added, old and new, 
 **All of it is a draft.** The owner approves it, a lawyer checks it, and the pages keep their "Draft" banner until launch.
 Words in [square brackets] are filled in from `/admin/company`; until then the page says "not published yet".
 The date on the pages, and so the version people accept, becomes 28 December 2026. Why the rules are what they are, with
-sources: [ADR 0025](../decisions/0025-consumer-rules-2027.md).
+sources: [ADR 0026](../decisions/0026-consumer-rules-2027.md).
 
 ## Terms of Service (`/terms`)
 
@@ -79,7 +79,7 @@ sources: [ADR 0025](../decisions/0025-consumer-rules-2027.md).
 ### Change 11: 11. Grievance officer
 
 - **Old:** In accordance with Indian law, complaints may be addressed to our Grievance Officer at grievance@example.com. We acknowledge complaints within 48 hours and resolve them within the timelines prescribed by applicable rules.
-- **New:** Send a complaint on our complaints page, with or without an account. You get a number and a copy of what we recorded. We confirm that we have read it within 48 hours and settle it within one month. Our Grievance Officer is [grievance officer name], [grievance officer title] (email: [grievance email], phone: [grievance phone]).
+- **New:** Send a complaint on our complaints page, with or without an account. You get a number and a copy of what we recorded. We confirm that we have read it within 48 hours and settle it within one month. Our Grievance Officer is [grievance officer name], [grievance officer title] (email: [grievance email], phone: [grievance phone], [grievance landline]).
 - **Why:** Rules 4(4), 4(5) and 7(1)(f): a named officer, a copy, a number, one month.
 
 ## Privacy Policy (`/privacy`)
@@ -159,7 +159,7 @@ Compared with the code: the 14 days, the 30% rule, the kickoff, the half refund 
 ### Change 23: Support
 
 - **Old:** For help with your account, purchases, courses, or projects, email support@example.com.
-- **New:** For help with your account, purchases, courses, or projects, write to us or call. / Email: [company email] / Phone: [company phone]
+- **New:** For help with your account, purchases, courses, or projects, write to us or call. / Email: [company email] / Phone: [company phone], [support landline]
 - **Why:** Placeholder. The rules ask for a phone number too.
 
 ### Change 24: Refunds and billing
@@ -171,7 +171,7 @@ Compared with the code: the 14 days, the 30% rule, the kickoff, the half refund 
 ### Change 25: Grievance officer, now "Complaints and grievance officer"
 
 - **Old:** Complaints under the Information Technology Act, the Consumer Protection (E-Commerce) Rules, or the DPDP Act, 2023 — including content takedown and data-rights requests — may be addressed to the Grievance Officer at grievance@example.com. We acknowledge within 48 hours.
-- **New:** Send a complaint, a request to take something down or a request about your personal data on the complaints page. You get a number at once and a copy by email. We confirm that we have read it within 48 hours and settle it within one month. / Grievance officer: [grievance officer name], [grievance officer title] / Email: [grievance email] / Phone: [grievance phone]
+- **New:** Send a complaint, a request to take something down or a request about your personal data on the complaints page. You see its number and a copy at once. We confirm that we have read it within 48 hours and settle it within one month. / Grievance officer: [grievance officer name], [grievance officer title] / Email: [grievance email] / Phone: [grievance phone], [grievance landline]
 - **Why:** As in the Terms.
 
 ### Change 26: Registered office, now "Company"
@@ -200,7 +200,7 @@ Compared with the code: the 14 days, the 30% rule, the kickoff, the half refund 
 
 **Send a complaint**
 
-- You don't need an account. You get a number and a copy of what we recorded as soon as you send it. To ask for a refund, use Orders → Request refund instead: it is faster.
+- You don't need an account. As soon as you send it, you see its number and a copy of what we recorded, which you can print or save. If you are signed in, we also email you the copy; otherwise we email only the number, because we can't know that the address is yours. To ask for a refund, use Orders → Request refund instead: it is faster.
 **How long it takes**
 
 - We confirm that we have read your complaint within 48 hours.
@@ -213,14 +213,14 @@ Compared with the code: the 14 days, the 30% rule, the kickoff, the half refund 
 
 - Grievance officer: [grievance officer name], [grievance officer title]
 - Email: [grievance email]
-- Phone: [grievance phone]
+- Phone: [grievance phone], [grievance landline]
 **If we don’t settle it**
 
 - You can call the National Consumer Helpline of the Government of India on 1915 or use consumerhelpline.gov.in. You can also go to a consumer commission. You can do either at any time, whatever we answer.
 
 ### Content Removal (`/content-removal`)
 
-**Why:** The takedown rule for `/admin/moderation` and `/admin/complaints`. The hours are those of the IT Rules.
+**Why:** The takedown rule for `/admin/moderation` and `/admin/complaints`. The hours are those of the IT Rules, as an aim: there is no take-down button yet (#48).
 
 **What this covers**
 
@@ -237,17 +237,18 @@ Compared with the code: the 14 days, the 30% rule, the kickoff, the half refund 
 - We don't take something down only because it is critical of us or of a mentor.
 **How to ask**
 
-- Use the complaints page. Give the link, say what is wrong, and say why you may ask: for example, that you are the person in the picture, or that you made the work. You don't need an account.
+- Use the complaints page. Give the link, say what is wrong, and say why you may ask: for example, that you are the person in the picture, or that you made the work. For an order of a court or of the government, choose that in the form and give its number and date. You don't need an account.
 **How fast**
 
-- A private or faked picture, or someone posing as you: taken down within 2 hours.
-- An order of a court or of the government: within 3 hours.
-- Anything else you ask us to take down: we confirm that we have read it within 24 hours, and decide within 36 hours.
+- A person reads your request, decides, and takes the content down by hand as fast as they can. The times the law sets are what we aim for:
+- A private or faked picture, or someone posing as you: 2 hours.
+- An order of a court or of the government: 3 hours.
+- Anything else you ask us to take down: 24 hours to confirm that we have read it, and 36 hours to decide.
 **What happens then**
 
 - A person decides, not a program.
 - You are told what we decided and why.
-- The person who put it here is told what was taken down and why, unless the law forbids it. They can answer with a complaint of their own.
+- If someone else put it here, they can ask us why it was taken down, and send a complaint of their own.
 - If something you paid for is taken down and you can no longer use it, write to us and we will handle it by hand.
 - If the same person does it again, we may suspend their account.
 
@@ -309,6 +310,13 @@ Compared with the code: the 14 days, the 30% rule, the kickoff, the half refund 
 6. Is 2 years right for keeping an answered complaint, and may its text be deleted then?
 7. Does a coupon that a person types count as an announced price reduction, and is the lowest listed price the right prior
    price?
-8. Is a statement by ourselves enough as the dark-pattern certificate?
-9. The notice students read before they accept a college's invitation, and the privacy paragraphs that match it (#108).
+8. Do we meet the duty to give a copy when a person who is not signed in sees it on the screen, can print it and can read
+   it again with the number, but gets only the number by email? We don't mail the text to an address nobody has proven.
+9. Must there be both a landline and a mobile number for customer care and for the officer ("contact details like ...")? We
+   ask for both before live payments, for the officer too.
+10. May memberships go on renewing while a company detail is missing?
+11. A course that comes back on sale at its reduced price starts a new reduction in our reading. Is that right?
+12. The content removal page gives the legal hours as an aim, because we take things down by hand. Is that wording safe?
+13. Is a statement by ourselves enough as the dark-pattern certificate?
+14. The notice students read before they accept a college's invitation, and the privacy paragraphs that match it (#108).
 

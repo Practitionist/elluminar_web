@@ -8,6 +8,7 @@ export const COMPLAINT_KINDS: Record<ComplaintKind, string> = {
   CONTENT: "Something on this site that should be taken down",
   INTIMATE_OR_IMPERSONATION:
     "A private or faked picture of me, or someone pretending to be me",
+  LEGAL_ORDER: "An order of a court or of the government to take something down",
   OTHER: "Something else",
 };
 

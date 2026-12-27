@@ -2,12 +2,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   acknowledgeComplaint,
+  closeAsSpam,
   closeComplaint,
   findComplaint,
   submitComplaint,
 } from "@/actions/complaints";
 import { followUpComplaints, purgeComplaints } from "@/lib/complaints/daily";
-import { COPIES_PER_ADDRESS } from "@/lib/complaints/mail";
+import { COPIES_PER_ADDRESS, COPIES_PER_DAY, URGENT_PER_DAY } from "@/lib/complaints/mail";
 import { removeUnconfirmedAccount } from "@/lib/consent/remove-unconfirmed";
 import { db } from "@/lib/db";
 import { sendEmail } from "@/lib/email";
@@ -55,7 +56,9 @@ describe("sending a complaint", () => {
     expect(mail).toHaveBeenCalledTimes(1);
     const [message] = mail.mock.calls[0]!;
     expect(message.to).toBe("asha@example.test");
-    expect(message.text).toContain(copy);
+    // Nobody has proven this address, so it gets the number and nothing that was typed.
+    expect(message.text).toContain(number);
+    expect(JSON.stringify(message)).not.toMatch(/Asha Rao|1042|paid twice/);
     expect(copy).toContain(form.text);
     expect(await db.notification.count({ where: { userId: admin.id, category: "COMPLAINT" } })).toBe(1);
   });
@@ -63,7 +66,9 @@ describe("sending a complaint", () => {
   it("uses the proven address of someone signed in, whatever was typed", async () => {
     const user = await createUser();
     actAs(user);
-    const { row } = await send({ email: "victim@example.test" });
+    const { row, copy } = await send({ email: "victim@example.test" });
+    expect(mail.mock.calls[0]![0]).toMatchObject({ to: user.email.toLowerCase() });
+    expect(mail.mock.calls[0]![0].text).toContain(copy);
     expect(row).toMatchObject({ userId: user.id, email: user.email.toLowerCase() });
   });
 
@@ -93,6 +98,12 @@ describe("sending a complaint", () => {
     expect(await db.complaint.count()).toBe(COPIES_PER_ADDRESS + 1);
   });
 
+  it("keeps the limit when requests come together", async () => {
+    const all = await Promise.all(Array.from({ length: COPIES_PER_ADDRESS + 4 }, () => send()));
+    expect(all.filter((c) => c.mailed)).toHaveLength(COPIES_PER_ADDRESS);
+    expect(mail).toHaveBeenCalledTimes(COPIES_PER_ADDRESS);
+  });
+
   it("still gives the number when the email fails, and the daily job sends the copy", async () => {
     mail.mockRejectedValueOnce(new Error("provider down"));
     const { mailed, row } = await send();
@@ -112,6 +123,46 @@ describe("sending a complaint", () => {
     expect(urgent?.subject).toContain("Urgent");
     expect(urgent?.text).not.toContain(form.text);
     expect(urgent?.text).not.toContain("Asha");
+
+    // The day's copies are used up; the urgent mail has places of its own, and its own end.
+    const row = await db.complaint.findFirstOrThrow();
+    const fill = (column: string, count: number) =>
+      db.complaint.createMany({
+        data: Array.from({ length: count }, (_, i) => ({
+          number: `${column}-${i}`,
+          kind: "OTHER" as const,
+          name: "x",
+          email: `x${i}@example.test`,
+          text: "x",
+          acknowledgeBy: row.acknowledgeBy,
+          resolveBy: row.resolveBy,
+          copySentAt: new Date(),
+          [column]: new Date(),
+        })),
+      });
+    await fill("copyClaimedAt", COPIES_PER_DAY);
+    mail.mockClear();
+    expect((await send({ kind: "LEGAL_ORDER" })).mailed).toBe(false);
+    expect(mail.mock.calls.map(([m]) => m.to)).toEqual(["officer@supplier.test"]);
+    await fill("urgentClaimedAt", URGENT_PER_DAY);
+    mail.mockClear();
+    await send({ kind: "LEGAL_ORDER" });
+    expect(mail).not.toHaveBeenCalled();
+  });
+
+  it("tries an unproven address again for a day only, and answers before copies", async () => {
+    mail.mockRejectedValue(new Error("provider down"));
+    const [open, answered] = [await send(), await send()];
+    await staff();
+    await closeComplaint({ complaintId: answered.row.id, answer: "It is settled now." });
+    mail.mockReset().mockResolvedValue({ id: "test" });
+    await expect(followUpComplaints(new Date(Date.now() + 25 * 3_600_000))).resolves.toMatchObject({
+      complaintMailSent: 1,
+    });
+    expect(mail.mock.calls[0]![0].subject).toContain(answered.number);
+    expect(
+      (await db.complaint.findUniqueOrThrow({ where: { id: open.row.id } })).copySentAt,
+    ).toBeNull();
   });
 });
 
@@ -120,6 +171,7 @@ describe("looking one up", () => {
     const { number } = await send();
     const found = await findComplaint({ number: number.toLowerCase(), email: "ASHA@example.test" });
     expect(found?.data).toMatchObject({ number, answer: null });
+    expect(found?.data?.copy).toContain(form.text);
     const other = await findComplaint({ number, email: "someone@example.test" });
     expect(other?.data).toBeUndefined();
     expect(other?.serverError).toBeTruthy();
@@ -133,7 +185,7 @@ describe("staff", () => {
     expect((await acknowledgeComplaint({ complaintId: row.id }))?.data).toEqual({ mailed: true });
     expect((await acknowledgeComplaint({ complaintId: row.id }))?.serverError).toBeTruthy();
     const answer = "We have returned the second payment today.";
-    const close = () => closeComplaint({ complaintId: row.id, decision: "ANSWER", answer });
+    const close = () => closeComplaint({ complaintId: row.id, answer });
     expect((await close())?.data).toEqual({ mailed: true });
     expect((await close())?.serverError).toBeTruthy();
 
@@ -155,12 +207,15 @@ describe("staff", () => {
   });
 
   it("close what is no complaint without writing to anyone", async () => {
-    const { row } = await send();
+    const rows = [(await send()).row, (await send()).row];
     mail.mockClear();
     await staff();
-    await closeComplaint({ complaintId: row.id, decision: "SPAM" });
+    const close = () => closeAsSpam({ complaintIds: rows.map((r) => r.id) });
+    expect((await close())?.data).toEqual({ closed: 2 });
+    expect((await close())?.data).toEqual({ closed: 0 });
     expect(mail).not.toHaveBeenCalled();
-    expect((await db.complaint.findUniqueOrThrow({ where: { id: row.id } })).status).toBe("SPAM");
+    expect(await db.complaint.count({ where: { status: "SPAM" } })).toBe(2);
+    expect(await db.auditLog.count({ where: { action: "complaint.closed_as_spam" } })).toBe(2);
   });
 
   it("are the only ones who can", async () => {
@@ -168,7 +223,7 @@ describe("staff", () => {
     actAs(await createUser());
     expect((await acknowledgeComplaint({ complaintId: row.id }))?.serverError).toBeTruthy();
     expect(
-      (await closeComplaint({ complaintId: row.id, decision: "SPAM" }))?.serverError,
+      (await closeAsSpam({ complaintIds: [row.id] }))?.serverError,
     ).toBeTruthy();
     expect((await db.complaint.findUniqueOrThrow({ where: { id: row.id } })).status).toBe("OPEN");
   });
@@ -191,10 +246,9 @@ describe("the daily job", () => {
     await staff();
     await closeComplaint({
       complaintId: answered.row.id,
-      decision: "ANSWER",
       answer: "It is settled now.",
     });
-    await closeComplaint({ complaintId: spam.row.id, decision: "SPAM" });
+    await closeAsSpam({ complaintIds: [spam.row.id] });
     const later = (days: number) => new Date(Date.now() + days * DAY);
     await expect(purgeComplaints(later(89))).resolves.toBe(0);
     await expect(purgeComplaints(later(91))).resolves.toBe(1);

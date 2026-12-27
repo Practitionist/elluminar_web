@@ -26,7 +26,8 @@ export default async function ContactPage() {
           <br />
           Email: <CompanyDetail details={company} field="sellerEmail" />
           <br />
-          Phone: <CompanyDetail details={company} field="sellerPhone" />
+          Phone: <CompanyDetail details={company} field="sellerPhone" />,{" "}
+          <CompanyDetail details={company} field="supportLandline" />
         </p>
       </LegalSection>
 
@@ -45,7 +46,7 @@ export default async function ContactPage() {
           <Link href="/complaints" className="underline underline-offset-4">
             complaints page
           </Link>
-          . You get a number at once and a copy by email. We confirm that we have
+          . You see its number and a copy at once. We confirm that we have
           read it within 48 hours and settle it within one month.
         </p>
         <p>
@@ -54,7 +55,8 @@ export default async function ContactPage() {
           <br />
           Email: <CompanyDetail details={company} field="grievanceEmail" />
           <br />
-          Phone: <CompanyDetail details={company} field="grievancePhone" />
+          Phone: <CompanyDetail details={company} field="grievancePhone" />,{" "}
+          <CompanyDetail details={company} field="grievanceLandline" />
         </p>
       </LegalSection>
 

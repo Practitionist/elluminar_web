@@ -172,7 +172,8 @@ export default async function TermsPage() {
           <CompanyDetail details={company} field="grievanceOfficerName" />,{" "}
           <CompanyDetail details={company} field="grievanceOfficerTitle" /> (email:{" "}
           <CompanyDetail details={company} field="grievanceEmail" />, phone:{" "}
-          <CompanyDetail details={company} field="grievancePhone" />).
+          <CompanyDetail details={company} field="grievancePhone" />,{" "}
+          <CompanyDetail details={company} field="grievanceLandline" />).
         </p>
       </LegalSection>
 

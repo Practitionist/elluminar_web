@@ -42,23 +42,28 @@ export default function ContentRemovalPage() {
             complaints page
           </Link>
           . Give the link, say what is wrong, and say why you may ask: for example,
-          that you are the person in the picture, or that you made the work. You
-          don&rsquo;t need an account.
+          that you are the person in the picture, or that you made the work. For an
+          order of a court or of the government, choose that in the form and give its
+          number and date. You don&rsquo;t need an account.
         </p>
       </LegalSection>
 
       <LegalSection heading="How fast">
+        <p>
+          A person reads your request, decides, and takes the content down by hand as
+          fast as they can. The times the law sets are what we aim for:
+        </p>
         <ul>
           <li>
-            <strong>A private or faked picture, or someone posing as you:</strong> taken
-            down within 2 hours.
+            <strong>A private or faked picture, or someone posing as you:</strong> 2
+            hours.
           </li>
           <li>
-            <strong>An order of a court or of the government:</strong> within 3 hours.
+            <strong>An order of a court or of the government:</strong> 3 hours.
           </li>
           <li>
-            <strong>Anything else you ask us to take down:</strong> we confirm that we
-            have read it within 24 hours, and decide within 36 hours.
+            <strong>Anything else you ask us to take down:</strong> 24 hours to confirm that we
+            have read it, and 36 hours to decide.
           </li>
         </ul>
       </LegalSection>
@@ -68,8 +73,8 @@ export default function ContentRemovalPage() {
           <li>A person decides, not a program.</li>
           <li>You are told what we decided and why.</li>
           <li>
-            The person who put it here is told what was taken down and why, unless the
-            law forbids it. They can answer with a complaint of their own.
+            If someone else put it here, they can ask us why it was taken down, and send
+            a complaint of their own.
           </li>
           <li>
             If something you paid for is taken down and you can no longer use it, write

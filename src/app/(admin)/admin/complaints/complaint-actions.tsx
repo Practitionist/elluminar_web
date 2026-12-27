@@ -48,21 +48,9 @@ export function ComplaintActions({ complaintId, unread }: { complaintId: string;
           size="sm"
           variant="outline"
           disabled={busy || answer.trim().length < 10}
-          onClick={() => close.execute({ complaintId, decision: "ANSWER", answer })}
+          onClick={() => close.execute({ complaintId, answer })}
         >
           Send the answer and close
-        </Button>
-        <Button
-          size="sm"
-          variant="ghost"
-          disabled={busy}
-          onClick={() => {
-            if (window.confirm("Close this as not a complaint? Nobody is written to, and it is deleted after 90 days.")) {
-              close.execute({ complaintId, decision: "SPAM" });
-            }
-          }}
-        >
-          Not a complaint
         </Button>
       </div>
     </div>

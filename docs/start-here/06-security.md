@@ -148,7 +148,9 @@ Held by `tests/unit/staff-two-factor.test.ts` and `tests/integration/staff-two-f
 
 `/complaints` takes a complaint from anyone, also someone signed in who has not confirmed their age; its
 actions use `openActionClient`, and nothing else does. The form can make us write to an address its
-sender typed, so copies are counted in the database: 3 a day per unproven address and 20 in all
+sender typed, so such an address gets only the complaint number and a link, never the typed text; the full
+copy goes to a signed-in person's own address. Emails are counted in the database under a lock before they are sent: 3 a day per
+unproven address and 20 in all, and 20 urgent ones to the grievance officer apart from these
 (`src/lib/complaints/mail.ts`). Over that the complaint is still recorded. A status needs the random
 number and the address. Audit rows hold no name, address or text. A complaint is deleted 2 years after it
 was answered. Known limit: without Redis nothing limits how many complaints are recorded.

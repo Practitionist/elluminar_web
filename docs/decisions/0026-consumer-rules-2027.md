@@ -35,13 +35,13 @@ Two law firms on the amendment: Khaitan & Co (above) and [Poovayya & Co](https:/
 
 ## Decision
 
-**Company details are settings.** Ten columns of `PlatformSettings`, filled in on `/admin/company`, are shown in the footer and on the contact, complaints and legal pages. A missing one reads "not published yet". `livePaymentProblem` (`src/lib/company.ts`) refuses a new live payment while one is missing; checkout and membership both ask it. Test payments work without them. A payment already started is still taken.
+**Company details are settings.** Twelve columns of `PlatformSettings`, filled in on `/admin/company`, are shown in the footer and on the contact, complaints and legal pages. A missing one reads "not published yet". `livePaymentProblem` (`src/lib/company.ts`) refuses a new live payment while one is missing; checkout and membership both ask it. Test payments work without them. A payment already started is still taken. Memberships that already run go on renewing while a detail is missing: the person agreed to them when everything was shown, and stopping them would end access that they want. The admin page says so.
 
-**Complaints.** `/complaints` is open to everyone. The person gets a number and the recorded text on the screen, and by email. `complaintDeadlines` stores both legal limits with the complaint, using the shorter ones of the IT Rules for a takedown. Staff confirm reading, answer and close on `/admin/complaints`, each with an audit row. The daily job reminds them, sends mail that failed and deletes complaints 2 years after they were answered.
+**Complaints.** `/complaints` is open to everyone. The person sees a number and the recorded text at once, to print or save, and can read both again with the number and their address. Someone signed in also gets the text by email. `complaintDeadlines` stores both legal limits with the complaint, using the shorter ones of the IT Rules for a takedown. Staff confirm reading, answer and close on `/admin/complaints`, each with an audit row. The daily job reminds them, sends mail that failed and deletes complaints 2 years after they were answered.
 
-**The form cannot be used to send spam.** It is limited per account or IP address. An address nobody has proven gets at most 3 copies a day, and 20 copies are sent a day in all; beyond that the complaint is recorded, the copy is on the screen and the email waits. A signed-in person's own address is used.
+**The form cannot be used to send spam.** It is limited per account or IP address. A signed-in person's own address is used. An address nobody has proven gets only the number and a link, never a word of what was typed, at most 3 times a day; 20 such emails and copies go out a day in all. A place is taken under a lock before an email is sent. Beyond the limits the complaint is recorded and its copy is on the screen. Urgent mail to the grievance officer has 20 places of its own. The daily job sends answers first, and leaves an unproven address alone after a day.
 
-**The prior price comes from history.** A database trigger on `prices` writes a `PricePeriod` row at each change, so no writer can forget it. What is struck through is that price, never the one the seller typed. The typed one only says that a reduction is meant. When the item was not on sale for more in the 30 days before, no discount is shown.
+**The prior price comes from history.** Database triggers write a `PricePeriod` row when a price changes, or when its course, cohort, project or studio goes on or off sale, so no writer can forget it. Only time when somebody could have bought it counts, so the price of a draft never does. What is struck through is that price, never the one the seller typed. The typed one only says that a reduction is meant. When the item was not on sale for more in the 30 days before, no discount is shown.
 
 **Example.** A course costs Rs 1,000 for months and is reduced to Rs 800; its author types "before: Rs 5,000". Students see Rs 800, Rs 1,000 struck through, and "Lowest price in the 30 days before". Had it cost Rs 800 all along, they would see Rs 800 and no discount.
 
@@ -60,12 +60,13 @@ Two law firms on the amendment: Khaitan & Co (above) and [Poovayya & Co](https:/
 1. The wording in [Legal wording to review](../product/legal-wording-review.md).
 2. Keeping answered complaints for 2 years.
 3. Striking through the prior price instead of the seller's own.
-4. Following the IT Rules' hours for everything, which one person cannot always keep at night.
+4. Aiming at the IT Rules' hours for everything, which one person cannot always keep at night.
 
 ## Consequences
 
-- Prices that exist when the migration runs have a history from their last change on, so a reduction already on show disappears until there is one.
-- There is no button to take down a published course, project or post. Until there is one, a developer does it.
+- Prices that exist when the migration runs have a history from that day on, so a reduction already on show disappears until there is one.
+- There is no button to take down a published course, project or post. Until there is one (#48), a developer does it, so the public page gives the legal hours as an aim and not as a promise.
+- The end of a cohort's enrolment by date, and a project shown as "coming soon", are not recorded as off sale. Neither can show a struck-through price.
 - Registering with the helpline, naming the officer and the yearly check are the owner's work; the code only shows them.
 
 ## Revisit when

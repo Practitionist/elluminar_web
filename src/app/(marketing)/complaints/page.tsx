@@ -22,8 +22,10 @@ export default async function ComplaintsPage() {
     <LegalShell title="Complaints" effectiveDate={LEGAL_EFFECTIVE_DATE}>
       <LegalSection heading="Send a complaint">
         <p>
-          You don&rsquo;t need an account. You get a number and a copy of what we recorded as soon as
-          you send it. To ask for a refund, use <strong>Orders → Request refund</strong> instead: it
+          You don&rsquo;t need an account. As soon as you send it, you see its number and a copy of
+          what we recorded, which you can print or save. If you are signed in, we also email you the
+          copy; otherwise we email only the number, because we can&rsquo;t know that the address is
+          yours. To ask for a refund, use <strong>Orders → Request refund</strong> instead: it
           is faster.
         </p>
         <ComplaintForm account={session ? { name: session.user.name, email: session.user.email } : null} />
@@ -58,7 +60,8 @@ export default async function ComplaintsPage() {
           <br />
           Email: <CompanyDetail details={company} field="grievanceEmail" />
           <br />
-          Phone: <CompanyDetail details={company} field="grievancePhone" />
+          Phone: <CompanyDetail details={company} field="grievancePhone" />,{" "}
+          <CompanyDetail details={company} field="grievanceLandline" />
         </p>
       </LegalSection>
 
