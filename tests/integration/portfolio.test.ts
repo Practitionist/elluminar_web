@@ -1,23 +1,31 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 
-import { savePortfolio, sharePortfolio } from "@/actions/portfolio";
+import { allowPortfolio, hidePortfolio, savePortfolio, sharePortfolio } from "@/actions/portfolio";
+import AdminPortfoliosPage from "@/app/(admin)/admin/portfolios/page";
+import OwnPortfolioPage from "@/app/(learn)/learn/portfolio/page";
 import PortfolioPage, { generateMetadata } from "@/app/(marketing)/p/[slug]/page";
 import sitemap from "@/app/sitemap";
 import type { PortfolioVisibility } from "@/generated/prisma/enums";
 import { hasConsent } from "@/lib/consent";
 import { issueProjectCredential } from "@/lib/credentials/issue";
 import { db } from "@/lib/db";
-import { purgeHeldAddresses } from "@/lib/portfolio/address";
+import { addressHash, purgeHeldAddresses } from "@/lib/portfolio/address";
 import { loadOwnPortfolio } from "@/lib/portfolio/own";
 
 import { renderPage, textOf } from "../support/render";
 import { databaseMessage } from "./support/database-error";
 import { createProjectRun, createTenant, createUser, type TestUser } from "./support/fixtures";
-import { runAs } from "./support/session";
+import { actAs, runAs } from "./support/session";
 
 /** The portfolio page: who sees it, what is on it, and whose address it is (issue #46). */
 
 const DAY = 86_400_000;
+
+beforeEach(async () => {
+  await db.featureFlag.create({ data: { key: "portfolio", enabled: true } });
+});
+const switchOff = () => db.featureFlag.update({ where: { key: "portfolio" }, data: { enabled: false } });
+
 type Form = Parameters<typeof savePortfolio>[0];
 
 const save = async (user: TestUser, change: Partial<Form> = {}) => {
@@ -234,8 +242,12 @@ describe("an address", () => {
     await share(owner);
     await save(owner, { slug: "asha-new" });
 
-    const held = await db.portfolioHeldAddress.findUniqueOrThrow({ where: { slug: "asha-mehta" } });
-    expect(Math.round((held.heldUntil.getTime() - Date.now()) / DAY)).toBe(365);
+    const held = await db.portfolioHeldAddress.findUniqueOrThrow({ where: { addressHash: addressHash("asha-mehta") } });
+    // Nobody can read which address it was.
+    expect(JSON.stringify(held)).not.toContain("asha");
+    const days = (held.heldUntil.getTime() - Date.now()) / DAY;
+    expect(days).toBeGreaterThan(365);
+    expect(days).toBeLessThanOrEqual(366);
     expect(await purgeHeldAddresses(new Date(held.heldUntil.getTime() - 1))).toBe(0);
     await db.portfolioHeldAddress.updateMany({ data: { heldUntil: new Date() } });
     expect(await errorOf(save(other, { slug: "asha-mehta" }))).toBeUndefined();
@@ -268,5 +280,111 @@ describe("an address", () => {
     for (const n of [1, 2, 3]) expect(await errorOf(save(user, { slug: `asha-${n}` }))).toBeUndefined();
     expect(await errorOf(save(user, { slug: "asha-4" }))).toMatch(/too often/);
     expect(await errorOf(save(user, { slug: "asha-0" }))).toBeUndefined();
+  });
+});
+
+describe("the switch", () => {
+  it("off: no page, no editor, nothing saved or shared, but a page can be taken back", async () => {
+    const { user } = await graduate();
+    await save(user);
+    await share(user, "PUBLIC", true);
+    await switchOff();
+    await isGone();
+    expect(await inSitemap()).toBe(false);
+    await expect(runAs(user, () => OwnPortfolioPage())).rejects.toThrow("NOT_FOUND");
+    expect(await errorOf(save(user, { headline: "New" }))).toMatch(/not available yet/);
+    expect(await errorOf(share(user))).toMatch(/not available yet/);
+    expect(await errorOf(share(user, "PRIVATE"))).toBeUndefined();
+  });
+});
+
+describe("a page that staff hide", () => {
+  const about = async (user: TestUser) => {
+    const { id, updatedAt } = await db.portfolioProfile.findUniqueOrThrow({ where: { userId: user.id } });
+    return { portfolioId: id, seen: updatedAt };
+  };
+  async function hidden() {
+    const [{ user }, staff] = [await graduate(), await createUser({ role: "admin" })];
+    await save(user, { headline: "Buy my course" });
+    await share(user);
+    const page = await about(user);
+    const hide = () => runAs(staff, () => hidePortfolio({ ...page, reason: "ADVERTISING" }));
+    const allow = async () => {
+      const now = await about(user);
+      return runAs(staff, () => allowPortfolio(now));
+    };
+    return { user, staff, hide, allow };
+  }
+
+  it("is gone, its person is told why, and it comes back only after a change and a yes of staff", async () => {
+    const { user, staff, hide, allow } = await hidden();
+    expect(await errorOf(hide())).toBeUndefined();
+    await isGone();
+    expect(await db.notification.findFirstOrThrow({ where: { userId: user.id, title: { contains: "hid" } } })).toMatchObject({
+      body: expect.stringContaining("It advertises something"),
+    });
+    expect(await db.auditLog.findFirstOrThrow({ where: { action: "portfolio.hidden" }, include: { changes: true } })).toMatchObject({
+      actorId: staff.id,
+      changes: [{ field: "reason", after: "ADVERTISING" }],
+    });
+    expect(textOf(await runAs(user, async () => renderPage(await OwnPortfolioPage())))).toContain("It advertises something");
+
+    // Neither the person alone nor staff alone.
+    for (const visibility of ["PUBLIC", "UNLISTED"] as const) {
+      expect(await errorOf(share(user, visibility))).toMatch(/staff hid this page/);
+    }
+    expect(await errorOf(allow())).toMatch(/has changed/);
+    expect(await errorOf(save(user, { headline: "Buy my course" }))).toBeUndefined();
+    expect(await errorOf(allow()), "saved without a change").toMatch(/has changed/);
+
+    expect(await errorOf(save(user, { headline: "Backend developer" }))).toBeUndefined();
+    await isGone();
+    expect(await db.notification.count({ where: { userId: staff.id, title: { contains: "was changed" } } })).toBe(1);
+    expect(await errorOf(share(user))).toMatch(/staff hid this page/);
+    expect(await errorOf(allow())).toBeUndefined();
+    expect(await read()).toContain("Backend developer");
+    expect(await db.auditLog.count({ where: { action: "portfolio.allowed" } })).toBe(1);
+  });
+
+  it("stays hidden when its person took it back meanwhile", async () => {
+    const { user, hide, allow } = await hidden();
+    await hide();
+    expect(await errorOf(share(user, "PRIVATE"))).toBeUndefined();
+    await save(user, { headline: "Backend developer" });
+    expect(await errorOf(allow())).toBeUndefined();
+    await isGone();
+    expect(await errorOf(share(user))).toBeUndefined();
+    expect(await read()).toContain("Backend developer");
+  });
+
+  it("is decided by staff only, about the page they saw", async () => {
+    const { user, hide } = await hidden();
+    const page = await about(user);
+    expect(await errorOf(runAs(user, () => hidePortfolio({ ...page, reason: "INSULT" })))).toMatch(/Admin access/);
+    await save(user, { headline: "Changed meanwhile" });
+    expect(await errorOf(hide())).toMatch(/has changed/);
+    expect(await read()).toContain("Changed meanwhile");
+  });
+
+  it("is found by the link of a report, and one that is private is not", async () => {
+    const { user, staff } = await hidden();
+    const find = async () => {
+      actAs(staff);
+      const q = "https://app.test/p/asha-mehta";
+      return textOf(await renderPage(await AdminPortfoliosPage({ searchParams: Promise.resolve({ q }) })));
+    };
+    expect(await find()).toContain("Buy my course");
+    await share(user, "PRIVATE");
+    expect(await find()).not.toContain("Buy my course");
+  });
+
+  it("the database wants the whole story and a reason that fits a page", async () => {
+    const { user, staff } = await hidden();
+    const whole = { hiddenReason: "NOT_ABOUT_ITEM", hiddenById: staff.id, hiddenAt: new Date() } as const;
+    for (const data of [whole, { hiddenAt: new Date() }, { reworkedAt: new Date() }]) {
+      await expect(db.portfolioProfile.update({ where: { userId: user.id }, data })).rejects.toSatisfy((e) =>
+        /portfolio_profiles_hidden_complete/.test(databaseMessage(e)),
+      );
+    }
   });
 });
