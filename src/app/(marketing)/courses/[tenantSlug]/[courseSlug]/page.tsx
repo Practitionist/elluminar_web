@@ -7,6 +7,7 @@ import { cache } from "react";
 import { AddToCartButton } from "@/components/catalog/add-to-cart-button";
 import { EnrolFreeButton } from "@/components/catalog/enrol-free-button";
 import { GradientThumb, Pill } from "@/components/shared";
+import { FormattedText } from "@/components/shared/formatted-text";
 import { JsonLd } from "@/components/shared/json-ld";
 import { env } from "@/env";
 import { canOpenItem, canPreviewItem, isPublicItem } from "@/lib/catalog-visibility";
@@ -15,8 +16,11 @@ import { joinNames, NAMED_MEMBER, publicInstructorNames } from "@/lib/content-na
 import { db } from "@/lib/db";
 import { formatIstDate } from "@/lib/ist";
 import { accessGrantingEnrollmentWhere } from "@/lib/learning/enrollment";
+import { opensAsPreview } from "@/lib/learning/lesson-fields";
+import { markdownToText } from "@/lib/markdown";
 import { courseJsonLd } from "@/lib/seo/course-json-ld";
 import { shareMetadata, shortText, unsharedMetadata } from "@/lib/seo/share";
+import { PICTURE_SELECT, pictureOf } from "@/lib/ui/picture";
 import { PRIOR_PRICE_NOTE, priceDisplay, type PriceDisplay } from "@/lib/ui/price";
 import { cn } from "@/lib/utils";
 
@@ -48,6 +52,7 @@ const loadCourse = cache(async (tenantSlug: string, courseSlug: string) => {
         include: {
           category: true,
           prices: { where: OWN_LIST_PRICE, include: { periods: true } },
+          thumbnailAsset: PICTURE_SELECT.thumbnailAsset,
         },
       },
     },
@@ -74,7 +79,7 @@ export async function generateMetadata({
   if (status !== "PUBLISHED" || !isPublicItem(course)) return unsharedMetadata(title);
   return shareMetadata({
     title,
-    description: summary || course.description,
+    description: summary || markdownToText(course.description ?? ""),
     path: `/courses/${tenantSlug}/${courseSlug}`,
   });
 }
@@ -97,6 +102,9 @@ export default async function CourseDetailPage({
     ? priceDisplay(course.product.prices[0] ?? null)
     : { label: "Taught in cohorts", isFree: false };
   const description = course.description;
+  const picture = pictureOf(course.product);
+  // The same rule as the page of a preview lesson. A private course has no visitors to open one.
+  const lessonsOpen = preview || isPublicItem(course);
   const lessonCount = course.sections.reduce((n, s) => n + s.lessons.length, 0);
 
   const studioUrl = `${env.NEXT_PUBLIC_APP_URL}/c/${course.organization.slug}`;
@@ -113,7 +121,10 @@ export default async function CourseDetailPage({
         <JsonLd
           data={courseJsonLd({
             title: course.product.title,
-            description: shortText(course.product.summary || course.description || course.product.title, 500),
+            description: shortText(
+              course.product.summary || markdownToText(description ?? "") || course.product.title,
+              500,
+            ),
             url: `${env.NEXT_PUBLIC_APP_URL}/courses/${tenantSlug}/${courseSlug}`,
             studio: { name: course.organization.displayName, url: studioUrl },
             estimatedMinutes: course.estimatedMinutes,
@@ -171,9 +182,7 @@ export default async function CourseDetailPage({
           </div>
 
           {description ? (
-            <p className="mt-6 leading-relaxed whitespace-pre-line text-foreground/90">
-              {description}
-            </p>
+            <FormattedText text={description} className="mt-6 leading-relaxed text-foreground/90" />
           ) : null}
 
           {course.outcomes.length > 0 ? (
@@ -215,13 +224,22 @@ export default async function CourseDetailPage({
                         className="flex items-center justify-between px-5 py-2.5 text-sm text-muted-foreground"
                       >
                         <span className="flex items-center gap-2.5">
-                          <Icon className="size-4 text-muted-foreground/70" />
-                          {lesson.title}
+                          <Icon className="size-4 shrink-0 text-muted-foreground/70" />
+                          {lessonsOpen && opensAsPreview(lesson) ? (
+                            <Link
+                              href={`/courses/${tenantSlug}/${courseSlug}/lessons/${lesson.id}`}
+                              className="font-semibold text-foreground underline underline-offset-4"
+                            >
+                              {lesson.title}
+                            </Link>
+                          ) : (
+                            lesson.title
+                          )}
                         </span>
                         <span className="flex items-center gap-2">
-                          {lesson.isFreePreview ? (
+                          {lessonsOpen && opensAsPreview(lesson) ? (
                             <Pill tone="success" className="px-2 py-0.5 text-[10px]">
-                              preview
+                              free preview
                             </Pill>
                           ) : null}
                           {lesson.durationSec
@@ -241,7 +259,11 @@ export default async function CourseDetailPage({
           {/* Off sale, every button in here is off. */}
           <fieldset disabled={preview} className="sticky top-20 min-w-0 space-y-4">
             <div className="overflow-hidden rounded-2xl border border-border bg-card">
-              <GradientThumb keyer={course.product.slug} className="h-24" />
+              <GradientThumb
+                keyer={course.product.slug}
+                picture={picture}
+                className={picture ? "aspect-video" : "h-24"}
+              />
               <div className="space-y-4 p-5">
                 <div className="flex items-baseline gap-2">
                   <span

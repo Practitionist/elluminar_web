@@ -27,7 +27,13 @@ describe("a project that needs a live defense", () => {
       toProjectCardData({
         ...project(tier),
         organization: { slug: "org", displayName: "Org" },
-        product: { title: "Project", slug: "project", prices: [{ amountMinor: 100n }] },
+        product: {
+          title: "Project",
+          slug: "project",
+          prices: [{ amountMinor: 100n }],
+          thumbnailAlt: null,
+          thumbnailAsset: null,
+        },
       });
     expect(card("CAPSTONE").comingSoon).toBe(true);
     expect(card("SPRINT").comingSoon).toBe(false);

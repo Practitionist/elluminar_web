@@ -1,5 +1,6 @@
 import Link from "next/link";
 
+import type { Picture } from "@/lib/ui/picture";
 import type { PriceDisplay } from "@/lib/ui/price";
 import { cn } from "@/lib/utils";
 
@@ -20,6 +21,7 @@ export type ProjectCardData = {
   /** Not on sale yet: the card says so in place of the price. */
   comingSoon?: boolean;
   gradientKey?: string;
+  picture?: Picture | null;
   variant?: "light" | "dark";
 };
 
@@ -42,11 +44,20 @@ export function ProjectCard({
     >
       <GradientThumb
         keyer={key}
+        picture={project.picture}
         variant={variant}
         className="h-32"
         topLeft={
           project.durationLabel ? (
-            <span className="rounded-md bg-white/15 px-2.5 py-1 font-mono text-[11px] font-bold text-white backdrop-blur-sm">
+            <span
+              className={cn(
+                "rounded-md px-2.5 py-1 font-mono text-[11px] font-bold",
+                // Readable on any picture.
+                project.picture
+                  ? "bg-foreground/80 text-background"
+                  : "bg-white/15 text-white backdrop-blur-sm",
+              )}
+            >
               {project.durationLabel}
             </span>
           ) : undefined

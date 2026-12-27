@@ -133,6 +133,26 @@ export async function revokeCourseAccess(
   return count;
 }
 
+/**
+ * Access to a course that costs nothing. Something a coupon made free is not: joining again would need the coupon again.
+ */
+export const freeGrantWhere = {
+  revokedAt: null,
+  OR: [{ source: "FREE" }, { source: "PURCHASE", orderItem: { unitAmountMinor: 0n } }],
+} satisfies Prisma.EnrollmentGrantWhereInput;
+
+/**
+ * The student leaves a free course. Their progress and every other grant stay, and joining again adds a new grant to the
+ * same enrollment. Returns how many grants ended: none when the course isn't theirs or isn't free.
+ */
+export async function leaveFreeCourse(userId: string, enrollmentId: string): Promise<number> {
+  const { count } = await db.enrollmentGrant.updateMany({
+    where: { enrollmentId, enrollment: { userId }, ...freeGrantWhere },
+    data: { revokedAt: new Date(), revokeReason: "LEFT" },
+  });
+  return count;
+}
+
 /** Ends the grants of subscriptions that lapsed and are past the period that was paid for. */
 export async function revokeLapsedSubscriptionAccess(now = new Date()): Promise<number> {
   const { count } = await db.enrollmentGrant.updateMany({

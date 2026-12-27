@@ -12,7 +12,7 @@ import { HERO_SHOWCASE_TAG } from "@/lib/marketing/hero-picks";
  * What staff decide about courses and projects, and what they get to see afterwards.
  *
  * - `ContentDecision`: the reason of a refusal or a take-down. The studio reads it.
- * - `ContentChange`: lessons, titles and names go online without an approval, so each published item that changed
+ * - `ContentChange`: lessons, titles, names and pictures go online without an approval, so each published item that changed
  *   has one open row until staff mark it as seen or take the item offline.
  */
 

@@ -18,7 +18,8 @@ export type Playback =
   /** No video yet, or it can't be shown at the moment. */
   | { kind: "none" };
 
-type Viewer = { id: string; role?: string | null };
+/** Null for a visitor who isn't signed in. */
+type Viewer = { id: string; role?: string | null } | null;
 
 const HOUR = 3_600_000;
 const LONGEST_MS = 6 * HOUR;
@@ -59,8 +60,8 @@ export function signedPlayback(
 }
 
 /**
- * Whether this person may watch a lesson of a course: the studio's content team and platform staff always; anyone for a
- * free preview of a course that is on sale; a student with access once the lesson is unlocked.
+ * Whether this person may watch a lesson of a course: the studio's content team and platform staff always; anyone, also
+ * without an account, for a free preview of a course that is on sale; a student with access once the lesson is unlocked.
  */
 async function mayWatchLesson(
   viewer: Viewer,
@@ -76,7 +77,7 @@ async function mayWatchLesson(
     };
   },
 ): Promise<boolean> {
-  if (isPlatformAdmin(viewer.role)) return true;
+  if (isPlatformAdmin(viewer?.role)) return true;
   const { product, organization } = lesson.course;
   if (
     lesson.isFreePreview &&
@@ -85,6 +86,7 @@ async function mayWatchLesson(
   ) {
     return true;
   }
+  if (!viewer) return false;
   const { access, enrollment } = await resolveCourseAccess(viewer.id, lesson.courseId);
   if (access && isLessonUnlocked(lesson, enrollment).unlocked) return true;
   const team = await db.lesson.count({

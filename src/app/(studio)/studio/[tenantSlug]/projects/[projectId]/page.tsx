@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 
 import { Pill, type PillTone } from "@/components/shared";
 import { DecisionNote } from "@/components/studio/decision-note";
+import { PictureForm } from "@/components/studio/picture-form";
 import { roleMay } from "@/lib/auth/permissions";
 import { isPlatformAdmin } from "@/lib/auth/roles";
 import { requireStudioTenant } from "@/lib/auth/session";
@@ -13,6 +14,8 @@ import { db } from "@/lib/db";
 import { lastDecision } from "@/lib/moderation";
 import { taxFromInclusive } from "@/lib/money";
 import { parseUuidParam } from "@/lib/route-params";
+import { isStorageConfigured } from "@/lib/storage";
+import { PICTURE_SELECT, pictureOf } from "@/lib/ui/picture";
 
 import { projectGaps } from "@/lib/learning/project-content";
 import { NEWEST_VERSION, VERSION_CONTENT } from "@/lib/learning/project-versions";
@@ -47,6 +50,7 @@ export default async function ProjectEditorPage({
       product: {
         include: {
           prices: { where: OWN_LIST_PRICE },
+          thumbnailAsset: PICTURE_SELECT.thumbnailAsset,
           publishedVersion: { select: { number: true, includedReviews: true } },
         },
       },
@@ -129,6 +133,15 @@ export default async function ProjectEditorPage({
           seniorRupees: seniorPrice ? Number(seniorPrice.amountMinor) / 100 : null,
           principalRupees: principalPrice ? Number(principalPrice.amountMinor) / 100 : null,
         }}
+      />
+
+      <PictureForm
+        tenantSlug={tenantSlug}
+        itemType="PROJECT"
+        itemId={project.id}
+        slug={project.product.slug}
+        picture={pictureOf(project.product)}
+        canUpload={isStorageConfigured()}
       />
 
       <AuthorForm

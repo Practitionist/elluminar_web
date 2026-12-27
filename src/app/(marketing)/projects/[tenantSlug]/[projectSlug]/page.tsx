@@ -15,6 +15,7 @@ import { db } from "@/lib/db";
 import { includedReviewsText } from "@/lib/learning/project-content";
 import { VERSION_CONTENT } from "@/lib/learning/project-versions";
 import { shareMetadata, unsharedMetadata } from "@/lib/seo/share";
+import { PICTURE_SELECT, pictureOf } from "@/lib/ui/picture";
 import { priceDisplay } from "@/lib/ui/price";
 import { cn } from "@/lib/utils";
 
@@ -29,6 +30,7 @@ const loadProject = cache(async (tenantSlug: string, projectSlug: string) => {
         include: {
           publishedVersion: { include: VERSION_CONTENT },
           prices: { where: OWN_LIST_PRICE },
+          thumbnailAsset: PICTURE_SELECT.thumbnailAsset,
         },
       },
     },
@@ -80,6 +82,7 @@ export default async function ProjectDetailPage({
   );
   const levelPrices = comingSoon ? [] : project.product.prices.filter((p) => p.mentorLevel !== null);
   const { brief, steps } = version;
+  const picture = pictureOf(project.product);
 
   return (
     <div className="mx-auto w-full max-w-6xl px-4 py-12">
@@ -199,7 +202,12 @@ export default async function ProjectDetailPage({
 
         <aside>
           <div className="sticky top-20 overflow-hidden rounded-2xl border border-border bg-card">
-            <GradientThumb keyer={project.product.slug} variant="dark" className="h-24" />
+            <GradientThumb
+              keyer={project.product.slug}
+              picture={picture}
+              variant="dark"
+              className={picture ? "aspect-video" : "h-24"}
+            />
             <div className="space-y-4 p-5">
               <div>
                 <div

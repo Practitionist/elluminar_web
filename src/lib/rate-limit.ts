@@ -34,6 +34,8 @@ export const ACTION_RATE_LIMITS = {
   // An open editor asks every 10 seconds while a video is being prepared.
   "video-status": { requests: 120, window: "10 m" },
   "video-playback": { requests: 60, window: "10 m" },
+  // Per address, so a class behind one connection has to fit.
+  "lesson-preview": { requests: 120, window: "10 m" },
   "discussion-post": { requests: 20, window: "10 m" },
   // One for each page opened and each hour on it.
   "chat-connect": { requests: 60, window: "10 m" },

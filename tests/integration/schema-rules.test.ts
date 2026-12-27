@@ -287,13 +287,19 @@ describe("links stay inside one organization", () => {
           data: { organizationId: mine, lessonId: lesson.id, mediaAssetId },
         }),
       (thumbnailAssetId: string) =>
-        db.product.update({ where: { id: course.id }, data: { thumbnailAssetId } }),
+        db.product.update({ where: { id: course.id }, data: { thumbnailAssetId, thumbnailAlt: "A queue" } }),
       (thumbnailAssetId: string) =>
-        db.product.update({ where: { id: project.id }, data: { thumbnailAssetId } }),
+        db.product.update({ where: { id: project.id }, data: { thumbnailAssetId, thumbnailAlt: "A queue" } }),
     ];
     for (const use of uses) {
       await expect(use(foreign.id)).rejects.toSatisfy(otherOrganization);
       await use(own.id);
+    }
+    // A picture and the words that describe it come and go together.
+    for (const half of [{ thumbnailAlt: null }, { thumbnailAlt: "  " }, { thumbnailAssetId: null }]) {
+      await expect(db.product.update({ where: { id: course.id }, data: half })).rejects.toSatisfy(
+        refused("products_picture_has_alt"),
+      );
     }
   });
 

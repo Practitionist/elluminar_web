@@ -157,6 +157,10 @@ session or a user to the local database; nothing else is written by hand.
 - **Take-down, preview and later changes** (`take-down.test.ts`): what staff take off sale leaves the catalogue, carts and open
   checkouts and stays with who has it; it returns only by an approval of what staff read; a draft's page and lessons open for
   the right people only; edits at once make one row, and one made while staff mark it stays; a removed reply is gone for all.
+- **Course editor** (`course-editor.test.ts`): a picture is on the page and in the catalogue at once and its old file is
+  deleted; a studio can't touch another's; a description is formatted and harmless; a visitor opens a free preview and nothing
+  else; leaving a free course ends only that access and keeps the progress. What a text can't do is in the unit test
+  `formatted-text.test.ts`.
 - **Tenancy** (`tenancy.test.ts`): each course-authoring action refuses another tenant's child
   id and changes nothing; a non-member gets the same answer as a missing tenant; a suspended
   tenant can do nothing; an applicant may draft but not mint coupons; a tenant coupon never
