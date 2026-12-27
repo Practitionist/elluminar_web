@@ -11,6 +11,7 @@ import {
   indianFinancialYear,
   type InvoiceSeriesCode,
 } from "../../src/lib/commerce/invoice-number";
+import { REFUND_RULE_VERSION } from "../../src/lib/commerce/refund-rule";
 import type { SeedCommercials } from "./commercial";
 import {
   daysAgo,
@@ -436,6 +437,7 @@ export async function seedComplexMockData(db: PrismaClient, commercials: SeedCom
         commissionBps: commercials.commissionBps,
         platformFeeMinor: platformFee,
         sellerEarningsMinor: sellerEarnings,
+        refundRuleVersion: REFUND_RULE_VERSION,
         fulfillmentStatus: status === "PENDING_PAYMENT" ? "PENDING" : "FULFILLED",
       },
     });
@@ -694,6 +696,7 @@ export async function seedComplexMockData(db: PrismaClient, commercials: SeedCom
           initiatedById: admin.id,
           approvedById: admin.id,
           processedAt: daysAgo(5),
+          items: { create: { ledgerEntryId: sale.id, amountMinor: sale.amountMinor } },
         },
       });
       await postLedger(

@@ -7,7 +7,7 @@ import { issueInvoice } from "@/lib/commerce/invoices";
 import { postLedgerTransaction } from "@/lib/commerce/ledger";
 import { ledgerKeys, saleRecipe } from "@/lib/commerce/ledger-recipes";
 import { refundTermsFor } from "@/lib/commerce/refund-terms";
-import { couponCapReached, lockCohortSeats, lockCouponUsage } from "@/lib/commerce/reservations";
+import { couponCapReached, lockBuyer, lockCohortSeats, lockCouponUsage } from "@/lib/commerce/reservations";
 import { reissueCourseCredentialAfterRepurchase } from "@/lib/credentials/issue";
 import { db } from "@/lib/db";
 import { sendEmail } from "@/lib/email";
@@ -143,7 +143,7 @@ export async function fulfillFreeOrder(
   ) => Promise<{ placedOrderId: string } | { doneOrderId: string }>,
 ): Promise<{ orderId: string }> {
   const result = await fulfillTx(async (tx) => {
-    await tx.$queryRaw`SELECT "id" FROM "users" WHERE "id" = ${userId}::uuid FOR NO KEY UPDATE`;
+    await lockBuyer(tx, userId);
     const placed = await place(tx);
     return "doneOrderId" in placed
       ? { settled: { outcome: "already-fulfilled", orderId: placed.doneOrderId } }

@@ -11,6 +11,11 @@ import type { Prisma } from "@/generated/prisma/client";
 
 type Tx = Prisma.TransactionClient;
 
+/** Holds the buyer until the transaction ends, so two of their clicks take turns. The first lock of a checkout. */
+export async function lockBuyer(tx: Tx, userId: string) {
+  await tx.$queryRaw`SELECT "id" FROM "users" WHERE "id" = ${userId}::uuid FOR NO KEY UPDATE`;
+}
+
 export type CohortSeats = {
   name: string;
   status: string;

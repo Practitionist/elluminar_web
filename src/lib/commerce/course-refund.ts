@@ -1,6 +1,7 @@
 import "server-only";
 
 import type { Prisma } from "@/generated/prisma/client";
+import { refundRuleOf } from "@/lib/commerce/refund-rule";
 
 /**
  * Whether a course or cohort seat can still be refunded. `requestRefund` asks as of now and
@@ -12,6 +13,7 @@ import type { Prisma } from "@/generated/prisma/client";
 const MAX_CONSUMED = 0.3;
 
 export type CourseRefundState = {
+  refundRuleVersion: number;
   refundableUntil: Date | null;
   /** Null when the purchase opened no course. */
   enrollment: {
@@ -23,8 +25,16 @@ export type CourseRefundState = {
   } | null;
 };
 
+/** By the version the course was sold under. */
+const RULES: Record<number, (state: CourseRefundState, at: Date) => string | null> = {
+  1: courseRefundBlockerV1,
+};
+
 /** The reason in words for the learner, or null when the refund is allowed. */
-export function courseRefundBlocker(state: CourseRefundState, at: Date): string | null {
+export const courseRefundBlocker = (state: CourseRefundState, at: Date): string | null =>
+  refundRuleOf(RULES, state.refundRuleVersion)(state, at);
+
+function courseRefundBlockerV1(state: CourseRefundState, at: Date): string | null {
   if (!state.refundableUntil || state.refundableUntil < at) {
     return "The refund window for this item has closed.";
   }
@@ -58,6 +68,7 @@ export async function loadCourseRefundState(
   const item = await tx.orderItem.findUniqueOrThrow({
     where: { id: orderItemId },
     select: {
+      refundRuleVersion: true,
       refundableUntil: true,
       enrollmentGrants: {
         orderBy: { createdAt: "desc" },
@@ -82,6 +93,7 @@ export async function loadCourseRefundState(
   });
   const enrollment = item.enrollmentGrants[0]?.enrollment;
   return {
+    refundRuleVersion: item.refundRuleVersion,
     refundableUntil: item.refundableUntil,
     enrollment: enrollment
       ? {

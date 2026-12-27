@@ -16,6 +16,7 @@ const state = (
   over: Partial<NonNullable<CourseRefundState["enrollment"]>> = {},
   refundableUntil: Date | null = days(5),
 ): CourseRefundState => ({
+  refundRuleVersion: 1,
   refundableUntil,
   enrollment: { completedAt: null, cohortStartsAt: null, lessons, completions: [], ...over },
 });

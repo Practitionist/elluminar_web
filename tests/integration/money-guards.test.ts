@@ -170,6 +170,7 @@ describe("cohort seats", () => {
                 ...seat(cohort),
                 sellerOrganizationId: cohort.organizationId,
                 title: "Seat",
+                refundRuleVersion: 1,
                 unitAmountMinor: 0n,
                 totalMinor: 0n,
               },

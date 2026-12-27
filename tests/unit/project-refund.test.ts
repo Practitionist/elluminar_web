@@ -29,6 +29,7 @@ const run = (over: Partial<RefundState> = {}): RefundState => ({
   startedAt: daysAgo(25),
   mentorAssignments: [mentor()],
   projectReviews: [],
+  orderItem: { refundRuleVersion: 1 },
   ...over,
 });
 

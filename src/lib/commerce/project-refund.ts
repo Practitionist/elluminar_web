@@ -1,5 +1,6 @@
 import type { ProjectReviewKind, ProjectReviewStatus } from "@/generated/prisma/enums";
 import type { Prisma } from "@/generated/prisma/client";
+import { REFUND_RULE_VERSION, refundRuleOf } from "@/lib/commerce/refund-rule";
 import { formatIstDate, formatIstDateTime } from "@/lib/ist";
 import {
   DAY_MS,
@@ -24,6 +25,7 @@ import { formatMoney } from "@/lib/money";
 export const refundStateSelect = {
   ...runStateSelect,
   projectReviews: { select: { kind: true, status: true, completedAt: true } },
+  orderItem: { select: { refundRuleVersion: true } },
 } satisfies Prisma.ProjectRunSelect;
 
 export type RefundState = RunState & {
@@ -32,6 +34,8 @@ export type RefundState = RunState & {
     status: ProjectReviewStatus;
     completedAt: Date | null;
   }>;
+  /** Null for a run nobody paid for here, which has no refund. */
+  orderItem: { refundRuleVersion: number } | null;
 };
 
 export type ProjectRefund =
@@ -39,7 +43,13 @@ export type ProjectRefund =
   | { share: "HALF"; why: "NOT_REVIEWED" }
   | { share: "NONE"; why: "REVIEWED" | "OVER" };
 
-export function projectRefund(run: RefundState, at: Date): ProjectRefund {
+/** By the version the project was sold under. */
+const RULES: Record<number, (run: RefundState, at: Date) => ProjectRefund> = { 1: projectRefundV1 };
+
+export const projectRefund = (run: RefundState, at: Date): ProjectRefund =>
+  refundRuleOf(RULES, run.orderItem?.refundRuleVersion ?? REFUND_RULE_VERSION)(run, at);
+
+function projectRefundV1(run: RefundState, at: Date): ProjectRefund {
   if (!isUnfinishedRun(run.status)) return { share: "NONE", why: "OVER" };
   if (mentorMissedKickoff(run)) return { share: "FULL", why: "MENTOR_MISSED_KICKOFF" };
   if (isBeforeKickoff(run, at)) return { share: "FULL", why: "NOT_STARTED" };

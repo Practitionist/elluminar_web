@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useAction } from "next-safe-action/hooks";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { confirmCheckout, createCheckout } from "@/actions/checkout";
@@ -40,6 +40,9 @@ export function CheckoutButton({
 }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
+  // One for as long as this cart and coupon are on screen (the parent's keys): a click that is sent twice, or one after
+  // the payment window was closed, finds the same order.
+  const requestKey = useRef<string | null>(null);
 
   const confirm = useAction(confirmCheckout, {
     onSuccess: ({ data }) => {
@@ -102,6 +105,8 @@ export function CheckoutButton({
     },
     onError({ error }) {
       toast.error(error.serverError ?? "Checkout failed");
+      // Refused, so the next click is a new try. Without an answer the first one may still have arrived.
+      if (error.serverError) requestKey.current = null;
       setBusy(false);
     },
   });
@@ -112,7 +117,8 @@ export function CheckoutButton({
       disabled={disabled || busy || create.isPending || confirm.isPending}
       onClick={() => {
         setBusy(true);
-        create.execute({ couponCode });
+        requestKey.current ??= crypto.randomUUID();
+        create.execute({ couponCode, requestKey: requestKey.current });
       }}
     >
       {busy || create.isPending

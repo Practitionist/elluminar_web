@@ -502,10 +502,8 @@ describe("project refunds and final verdicts", () => {
   });
 
   it("a line discounted to zero is refused with a message, not a constraint error", async () => {
-    const ctx = await boughtProject();
-    await db.orderItem.update({
-      where: { id: ctx.item.id },
-      data: {
+    const ctx = await boughtProject({
+      item: {
         discountMinor: 118_000n,
         taxMinor: 0n,
         totalMinor: 0n,
