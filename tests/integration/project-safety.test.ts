@@ -714,7 +714,9 @@ describe("the refund of a project", () => {
     await ageVacancy(ctx, daysAgo(8));
     const next = await newMentor();
     actAs(ctx.learner);
-    const asking = requestRefund({ orderItemId: ctx.item.id });
+    // With the full amount that the page showed, as the page sends it. If the new mentor comes first it is only half by
+    // then, and nothing is requested.
+    const asking = requestRefund({ orderItemId: ctx.item.id, expectedMinor: String(ctx.item.totalMinor) });
     await new Promise((resolve) => setTimeout(resolve, 5));
     actAs(ctx.admin);
     const replacing = replaceMentor({
