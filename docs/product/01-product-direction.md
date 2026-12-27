@@ -81,7 +81,10 @@ organisation, and a programme is a list of courses and projects from its own and
 - **Instructors** teach courses; **authors** write a project once.
 - **Pooled mentors** (and a studio's own assistants) do the reviewing, so an author's time is
   not the limit on how many students a project can serve.
-- Revenue is split between author, grading mentor and platform. The percentages are kept in Notion (Elluminar / Business Model & Pricing).
+- **How each is paid.** The studio that sells a course or project and the platform share the income of a sale. A mentor
+  gets a fixed fee from the platform for each completed review, pass or fail, and no part of the sale
+  ([ADR 0019](../decisions/0019-mentor-fee-per-review.md)). An author is paid once, outside the product for now. The
+  values are kept in Notion (Elluminar / Business Model & Pricing).
 
 ## Horizon 1 (committed): make it safe to take money
 

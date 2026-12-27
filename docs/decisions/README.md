@@ -33,6 +33,7 @@ would make us revisit it. Business decisions are kept in Notion (Elluminar / Dec
 | [0026](0026-consumer-rules-2027.md) | Company details as settings, complaints with legal limits, the lowest price of 30 days beside a discount | Yes; the wording is approved as a draft, a lawyer checks it before the first sale |
 | [0027](0027-project-versions.md) | A project has versions: an approved one never changes and stays on sale while the next is written | Yes; replaces the freezing part of 0021 |
 | [0028](0028-buy-and-sell-sides.md) | An organisation sells and buys through two sides with their own approval; its type is a label | Yes; both sides at once are refused for now |
+| [0033](0033-three-database-designs.md) | Three database designs compared: what all share, what we took, what we rejected and what waits | Partly; the order is in issue #113 |
 
 New records take the next number and are never renumbered. A superseded record stays and
 links to its replacement.
