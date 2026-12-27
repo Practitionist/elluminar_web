@@ -197,9 +197,9 @@ export default async function ProjectWorkspacePage({
   const daysBack = countDays(await daysGivenBack(db, run.id));
   const openReview = await db.projectReview.findFirst({
     where: { projectRunId: run.id, status: { in: OPEN_REVIEW_STATUSES } },
-    select: { turnaroundTargetAt: true },
+    select: { dueAt: true },
   });
-  const reviewDue = openReview ? openReview.turnaroundTargetAt : run.finalMarkingDueAt;
+  const reviewDue = openReview ? openReview.dueAt : run.finalMarkingDueAt;
   // The same rules `extendDueDate` applies.
   const extended = run.dueAt
     ? capToFunding(run, run.dueAt, addDays(run.dueAt, EXTENSION_DAYS), now)

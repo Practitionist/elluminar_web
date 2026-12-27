@@ -1407,7 +1407,7 @@ model ProjectReview {
   /// Mentor time spent, as the mentor reports it.
   minutesSpent          Int?                 @map("minutes_spent")
   /// When the review is due (`reviewDueAt`). Null while there is no mentor.
-  turnaroundTargetAt    DateTime?            @map("turnaround_target_at") @db.Timestamptz(3)
+  dueAt    DateTime?            @map("due_at") @db.Timestamptz(3)
   startedAt             DateTime?            @map("started_at") @db.Timestamptz(3)
   completedAt           DateTime?            @map("completed_at") @db.Timestamptz(3)
   createdAt             DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
@@ -1422,7 +1422,7 @@ model ProjectReview {
   @@unique([projectRunId, kind, supersedesReviewId], map: "project_reviews_superseded_once_key")
   @@unique([projectRunId, kind, secondMarkOfId], map: "project_reviews_second_marked_once_key")
   @@index([projectRunId, kind])
-  @@index([status, turnaroundTargetAt])
+  @@index([status, dueAt])
   @@index([reviewerId])
   @@index([stepSubmissionId])
   @@index([mentorAssignmentId])

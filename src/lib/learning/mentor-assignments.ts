@@ -175,7 +175,7 @@ export async function startVacancy(
       status: "PENDING",
       reviewerId: null,
       mentorAssignmentId: null,
-      turnaroundTargetAt: null,
+      dueAt: null,
     },
   });
 

@@ -79,7 +79,7 @@ async function waitingFor(ctx: Run, days: number) {
   expect((await submit(ctx))?.data?.inReview).toBe(true);
   await db.projectReview.updateMany({
     where: { projectRunId: ctx.id, status: "PENDING" },
-    data: { turnaroundTargetAt: reviewDueAt(inDays(-days)) },
+    data: { dueAt: reviewDueAt(inDays(-days)) },
   });
 }
 async function review(ctx: Run, decision: "APPROVED" | "CHANGES_REQUESTED", mentor = ctx.mentor) {
@@ -264,7 +264,7 @@ describe("a late review", () => {
     const next = await replace(ctx);
     expect(await daysMoved(ctx)).toBe(5);
     const open = await db.projectReview.findFirstOrThrow({ where: { projectRunId: ctx.id } });
-    expect(open.turnaroundTargetAt).toEqual(reviewDueAt(new Date()));
+    expect(open.dueAt).toEqual(reviewDueAt(new Date()));
     expect((await review(ctx, "APPROVED", next))?.serverError).toBeUndefined();
     expect(await daysMoved(ctx)).toBe(5);
   });
@@ -425,7 +425,7 @@ describe("a refund request that ends with the project going on", () => {
     // One day late before the request, then four on hold.
     expect(await daysMoved(ctx)).toBe(5);
     const open = await db.projectReview.findFirstOrThrow({ where: { projectRunId: ctx.id } });
-    expect(open.turnaroundTargetAt).toEqual(reviewDueAt(new Date()));
+    expect(open.dueAt).toEqual(reviewDueAt(new Date()));
     expect(await told(ctx.learner.id, "Your due date has moved")).toBe(1);
     expect((await review(ctx, "APPROVED"))?.serverError).toBeUndefined();
     expect(await daysMoved(ctx)).toBe(5);
@@ -467,7 +467,7 @@ describe("a new mentor while a kickoff is owed", () => {
     });
     await replace(ctx);
     const open = await db.projectReview.findFirstOrThrow({ where: { projectRunId: ctx.id } });
-    expect(open.turnaroundTargetAt).toEqual(reviewDueAt(kickoffAt));
+    expect(open.dueAt).toEqual(reviewDueAt(kickoffAt));
   });
 });
 

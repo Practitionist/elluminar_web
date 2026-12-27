@@ -218,8 +218,8 @@ export default async function MentorRunPage({
               </CardTitle>
             </CardHeader>
             <CardContent className="space-y-4">
-              {review.turnaroundTargetAt ? (
-                <p className="text-sm">Please review it by {formatIstDate(review.turnaroundTargetAt)}.</p>
+              {review.dueAt ? (
+                <p className="text-sm">Please review it by {formatIstDate(review.dueAt)}.</p>
               ) : null}
               <SubmittedWork submission={submission} files={fileLinks.get(submission.id) ?? []} />
               {!plan.canReview(projectStep.id) ? (

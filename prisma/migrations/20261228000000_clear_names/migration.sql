@@ -35,6 +35,7 @@ ALTER TABLE "step_submissions" RENAME COLUMN "project_instance_id" TO "project_r
 ALTER TABLE "step_submissions" RENAME COLUMN "milestone_id" TO "project_step_id";
 ALTER TABLE "project_reviews" RENAME COLUMN "project_instance_id" TO "project_run_id";
 ALTER TABLE "project_reviews" RENAME COLUMN "milestone_submission_id" TO "step_submission_id";
+ALTER TABLE "project_reviews" RENAME COLUMN "turnaround_target_at" TO "due_at";
 ALTER TABLE "mentor_profiles" RENAME COLUMN "max_active_instances" TO "max_active_runs";
 ALTER TABLE "order_items" RENAME COLUMN "title_snapshot" TO "title";
 ALTER TABLE "order_items" RENAME COLUMN "commission_bps_snapshot" TO "commission_bps";
@@ -134,6 +135,7 @@ ALTER INDEX "milestone_submissions_milestone_id_idx" RENAME TO "step_submissions
 ALTER INDEX "milestone_submissions_project_instance_id_milestone_id_atte_key" RENAME TO "step_submissions_project_run_id_project_step_id_attempt_no_key";
 ALTER INDEX "milestone_submissions_project_instance_id_id_key" RENAME TO "step_submissions_project_run_id_id_key";
 ALTER INDEX "project_reviews_project_instance_id_kind_idx" RENAME TO "project_reviews_project_run_id_kind_idx";
+ALTER INDEX "project_reviews_status_turnaround_target_at_idx" RENAME TO "project_reviews_status_due_at_idx";
 ALTER INDEX "project_reviews_milestone_submission_id_idx" RENAME TO "project_reviews_step_submission_id_idx";
 ALTER INDEX "project_reviews_project_instance_id_kind_id_key" RENAME TO "project_reviews_project_run_id_kind_id_key";
 ALTER INDEX "payments_org_license_id_idx" RENAME TO "payments_license_id_idx";

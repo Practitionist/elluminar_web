@@ -462,7 +462,7 @@ describe("a mentor is lost", () => {
     });
     const moved = await db.projectReview.findUniqueOrThrow({ where: { id: waiting.id } });
     expect(moved).toMatchObject({ reviewerId: next.user.id, mentorAssignmentId: assignment.id });
-    expect(moved.turnaroundTargetAt!.getTime()).toBeGreaterThan(Date.now());
+    expect(moved.dueAt!.getTime()).toBeGreaterThan(Date.now());
 
     const done = await db.projectReview.findMany({
       where: { projectRunId: id, status: "COMPLETED" },

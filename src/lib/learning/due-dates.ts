@@ -213,12 +213,12 @@ export async function lateNow(tx: Tx, projectRunId: string, now: Date): Promise<
     select: {
       finalMarkingDueAt: true,
       projectReviews: {
-        where: { status: { in: OPEN_REVIEW_STATUSES }, turnaroundTargetAt: { not: null } },
-        select: { turnaroundTargetAt: true },
+        where: { status: { in: OPEN_REVIEW_STATUSES }, dueAt: { not: null } },
+        select: { dueAt: true },
       },
     },
   });
-  return [run.finalMarkingDueAt, ...run.projectReviews.map((r) => r.turnaroundTargetAt)].flatMap(
+  return [run.finalMarkingDueAt, ...run.projectReviews.map((r) => r.dueAt)].flatMap(
     (dueAt) => (dueAt ? [lateSpan(dueAt, now)] : []),
   );
 }
@@ -276,9 +276,9 @@ export async function restartReviews(tx: Tx, projectRunId: string, from: Date) {
     where: {
       projectRunId,
       status: { in: OPEN_REVIEW_STATUSES },
-      turnaroundTargetAt: { not: null },
+      dueAt: { not: null },
     },
-    data: { turnaroundTargetAt: dueAt },
+    data: { dueAt },
   });
   await tx.projectRun.updateMany({
     where: { id: projectRunId, finalMarkingDueAt: { not: null } },
@@ -513,12 +513,12 @@ function owedWhere(now: Date, filter: OwedFilter) {
     review: {
       status: { in: OPEN_REVIEW_STATUSES },
       kind: { not: "AI_FIRST_PASS" },
-      turnaroundTargetAt: due,
+      dueAt: due,
       projectRun: run,
       ...(after && {
         OR: [
-          { turnaroundTargetAt: { gt: after.dueAt } },
-          { turnaroundTargetAt: after.dueAt, projectRunId: { gt: after.projectRunId } },
+          { dueAt: { gt: after.dueAt } },
+          { dueAt: after.dueAt, projectRunId: { gt: after.projectRunId } },
         ],
       }),
     } satisfies Prisma.ProjectReviewWhereInput,
@@ -550,9 +550,9 @@ export async function loadOwedReviews(now: Date, filter: OwedFilter = {}, take =
   const [reviews, finalMarkings] = await Promise.all([
     db.projectReview.findMany({
       where: where.review,
-      orderBy: [{ turnaroundTargetAt: "asc" }, { projectRunId: "asc" }],
+      orderBy: [{ dueAt: "asc" }, { projectRunId: "asc" }],
       take,
-      select: { turnaroundTargetAt: true, projectRun: { select } },
+      select: { dueAt: true, projectRun: { select } },
     }),
     db.projectRun.findMany({
       where: where.finalMarking,
@@ -564,7 +564,7 @@ export async function loadOwedReviews(now: Date, filter: OwedFilter = {}, take =
   return [
     ...reviews.map((r) => ({
       run: r.projectRun,
-      dueAt: r.turnaroundTargetAt!,
+      dueAt: r.dueAt!,
       what: "review" as const,
     })),
     ...finalMarkings.map((run) => ({

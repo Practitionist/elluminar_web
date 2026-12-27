@@ -410,7 +410,7 @@ describe("a half refund that goes wrong", () => {
     await handIn(ctx);
     await db.projectReview.updateMany({
       where: { projectRunId: ctx.id },
-      data: { turnaroundTargetAt: reviewDueAt(inDays(-8)) },
+      data: { dueAt: reviewDueAt(inDays(-8)) },
     });
     await ask(ctx);
     const { id } = await latestRefund(ctx);

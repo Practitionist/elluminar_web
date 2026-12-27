@@ -446,7 +446,7 @@ export const replaceMentor = adminActionClient
           status: "PENDING",
           reviewerId: profile.userId,
           mentorAssignmentId: assignment.id,
-          turnaroundTargetAt: reviewsDueAt,
+          dueAt: reviewsDueAt,
         },
       });
       const { steps } = await loadRunProgress(tx, run);

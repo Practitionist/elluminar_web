@@ -196,7 +196,7 @@ buys after staff approve the change gets A, B and C.
   they accepted a student's appeal (`VerdictAppeal`). No screen writes a second mark yet.
 - A final marking has a score for every criterion of the run's own guide; one left out is missing, never
   zero. `overallScoreBps` in `src/lib/learning/marking.ts` computes the result from the weights.
-- A review is due 3 days after the hand-in (`turnaroundTargetAt`), and the final marking 3 days after the last
+- A review is due 3 days after the hand-in (`ProjectReview.dueAt`), and the final marking 3 days after the last
   step was done (`ProjectRun.finalMarkingDueAt`, because its row is written only when it is given). Both are
   null while the run has no mentor.
 - `ProjectRun.dueAt` moves for the student's one extension (`dueDateExtendedAt`), for time staff add and for

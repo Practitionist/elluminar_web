@@ -240,7 +240,7 @@ export const submitStep = authActionClient
           mentorAssignmentId: assignment?.id ?? null,
           status: "PENDING",
           // With no mentor the 3 days start when one takes over (`replaceMentor`).
-          turnaroundTargetAt: assignment ? dueAt : null,
+          dueAt: assignment ? dueAt : null,
         },
       });
       if (assignment) {

@@ -149,7 +149,7 @@ export async function seedScreenStates(
           mentorAssignmentId: run.assignmentId,
           reviewerId: input.mentorUserId,
           kind: "MENTOR_CHECKPOINT",
-          turnaroundTargetAt: dueAt,
+          dueAt: dueAt,
         },
       });
     };
