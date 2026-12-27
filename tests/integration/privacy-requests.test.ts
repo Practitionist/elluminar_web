@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+
 import { revalidatePath } from "next/cache";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -319,9 +321,9 @@ async function fullLife() {
     },
   });
   const { course: wanted } = await createCourse(tenant.id);
-  await db.productInterest.create({ data: { productId: wanted.id, userId: person.id, confirmedAt: new Date() } });
+  await db.productInterest.create({ data: { productId: wanted.id, userId: person.id, waiterKey: person.id, confirmedAt: new Date() } });
   const typed = await db.productInterest.create({
-    data: { productId: course.id, email: person.email, confirmedAt: new Date(), mailedAt: new Date() },
+    data: { productId: course.id, email: person.email, waiterKey: randomUUID(), confirmedAt: new Date() },
   });
   const opens = later(1);
   await db.outboxEmail.create({
