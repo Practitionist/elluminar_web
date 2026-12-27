@@ -37,10 +37,18 @@ vi.mock("next/cache", () => ({
   unstable_cache: <T extends (...args: never[]) => unknown>(fn: T) => fn,
 }));
 
+/** Work of `after()` that has not ended. The next test waits for it, or it would meet the emptying of the tables. */
+const unfinished = vi.hoisted(() => new Set<Promise<unknown>>());
+
 // `after()` needs a request scope. Tests run the work at once instead.
 vi.mock("next/server", async (original) => ({
   ...(await original<typeof import("next/server")>()),
-  after: (work: () => unknown) => void work(),
+  after: (work: () => unknown) => {
+    const running = Promise.resolve(work());
+    unfinished.add(running);
+    // Not caught, so that work that fails still fails the run.
+    void running.finally(() => unfinished.delete(running));
+  },
 }));
 
 vi.mock("next/navigation", () => ({
@@ -87,6 +95,8 @@ beforeEach(async () => {
   const { fakeProvider } = await import("./support/fake-provider");
   const { actAs, cookieJar } = await import("./support/session");
   const { seedTestSettings } = await import("./support/fixtures");
+
+  while (unfinished.size > 0) await Promise.allSettled(unfinished);
 
   const tables = await db.$queryRaw<Array<{ tablename: string }>>`
     SELECT tablename FROM pg_tables
