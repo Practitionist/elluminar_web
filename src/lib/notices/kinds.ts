@@ -41,7 +41,7 @@ export const NOTICE_KINDS = {
     evenBanned: true,
   },
   result: {
-    label: "Results of final markings and appeals",
+    label: "Results of live defenses, final markings and appeals",
     why: "The time to appeal runs from them.",
     app: "always",
     email: "always",
@@ -59,13 +59,13 @@ export const NOTICE_KINDS = {
     email: "always",
   },
   "class-change": {
-    label: "A class or kickoff is set, moved or cancelled",
+    label: "A class, kickoff or live defense is set, moved or cancelled",
     why: "Without them you could come at the wrong time.",
     app: "always",
     email: null,
   },
   "class-reminder": {
-    label: "Reminder before a class or kickoff",
+    label: "Reminder before a class, kickoff or live defense",
     app: null,
     email: "choice",
   },

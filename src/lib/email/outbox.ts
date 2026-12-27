@@ -108,6 +108,7 @@ export const REMINDER_EMAILS = {
   "refund-sent": reminder("payment", "we refunded a payment of yours", "See your orders"),
   "live-class": reminder("class-reminder", "you are enrolled in this class", "Open your dashboard"),
   kickoff: reminder("class-reminder", "you are the student or the mentor of this project", "Open the project"),
+  defense: reminder("class-reminder", "you are the student or the mentor of this project", "Open the project"),
   "project-due": reminder("due-soon", ...DUE),
   "project-past-due": reminder("project-change", ...DUE),
   "review-due": reminder("due-soon", "you are the mentor of this project", "Open the project"),

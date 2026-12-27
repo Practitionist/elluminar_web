@@ -24,6 +24,13 @@ export const KICKOFF_OUTCOMES = {
 
 export type KickoffOutcome = keyof typeof KICKOFF_OUTCOMES;
 
+/** What can be reported about a live defense whose time has come. How it went is the mentor's to record. */
+export const DEFENSE_OUTCOMES = {
+  HELD: "The live defense was held",
+  STUDENT_ABSENT: "The student did not come",
+  MENTOR_ABSENT: "The mentor did not come",
+} as const satisfies Record<KickoffOutcome, string>;
+
 export const kickoffOutcomeSchema = z.enum(
   Object.keys(KICKOFF_OUTCOMES) as [KickoffOutcome, ...KickoffOutcome[]],
 );

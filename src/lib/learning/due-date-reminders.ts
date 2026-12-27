@@ -57,7 +57,7 @@ export function studentNotice(
 
 export const mentorNotice = (owed: Pick<OwedReview, "title" | "dueAt" | "what">): Notice => ({
   title: "A review is due tomorrow",
-  body: `The student of “${owed.title}” is waiting for your ${owed.what}. It is due on ${formatIstDate(owed.dueAt)}. After that, their due date moves by the days they wait.`,
+  body: `The student of “${owed.title}” is waiting for ${owed.what === "live defense" ? "the live defense" : `your ${owed.what}`}. It is due on ${formatIstDate(owed.dueAt)}. After that, their due date moves by the days they wait.`,
 });
 
 /** The daily look at due dates: students and mentors are reminded, and staff get one summary. */

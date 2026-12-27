@@ -1,7 +1,9 @@
 import "server-only";
 
-import { kickoffEvent, liveClassEvent, type CalendarEvent } from "@/lib/calendar";
+import { defenseEvent, kickoffEvent, liveClassEvent, type CalendarEvent } from "@/lib/calendar";
 import { db } from "@/lib/db";
+import { defenseJoinUrl } from "@/lib/learning/defense-call";
+import { kickoffMentorWhere } from "@/lib/learning/kickoff";
 import { kickoffJoinUrl } from "@/lib/learning/kickoff-call";
 import { classJoinUrl, studentClassWhere, teamClassWhere } from "@/lib/learning/live-access";
 import { STARTED_RUN_STATUSES } from "@/lib/learning/project-runs";
@@ -51,6 +53,23 @@ export async function findCalendarEvent(
     return run?.mentorKickoffAt
       ? kickoffEvent({ ...run, mentorKickoffAt: run.mentorKickoffAt }, kickoffJoinUrl(run.id))
       : null;
+  }
+  if (kind === "defense") {
+    const run = await db.projectRun.findFirst({
+      where: {
+        id,
+        status: { in: STARTED_RUN_STATUSES },
+        OR: [{ userId }, { mentorAssignments: { some: kickoffMentorWhere(userId) } }],
+      },
+      select: {
+        id: true,
+        createdAt: true,
+        project: { select: { product: { select: { title: true } } } },
+        liveSessions: { where: { purpose: "DEFENSE", outcome: null }, take: 1 },
+      },
+    });
+    const call = run?.liveSessions[0];
+    return run && call ? defenseEvent(run, call, defenseJoinUrl(run.id)) : null;
   }
   return null;
 }

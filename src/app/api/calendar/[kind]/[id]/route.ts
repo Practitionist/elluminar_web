@@ -6,7 +6,7 @@ import { buildIcs } from "@/lib/calendar";
 import { hasConfirmedAdulthood } from "@/lib/consent/gate";
 import { findCalendarEvent } from "@/lib/learning/calendar-access";
 
-/** `/api/calendar/class/<live session id>` and `/api/calendar/kickoff/<run id>`: an .ics download. */
+/** `/api/calendar/class/<live session id>`, `/api/calendar/kickoff/<run id>` and `/api/calendar/defense/<run id>`: an .ics download. */
 export async function GET(
   _request: Request,
   { params }: { params: Promise<{ kind: string; id: string }> },

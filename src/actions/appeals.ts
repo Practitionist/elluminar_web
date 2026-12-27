@@ -16,6 +16,7 @@ import {
   neverHandedIn,
   neverHandedInMessage,
 } from "@/lib/learning/appeals";
+import { defenseUsedUp, loadDefense } from "@/lib/learning/defense";
 import { reviewDueAt } from "@/lib/learning/due-dates";
 import {
   createPrimaryAssignment,
@@ -203,12 +204,17 @@ export const decideAppeal = adminActionClient
       if (await hasOpenRefund(tx, run.orderItemId)) {
         throw new ActionError("The student has a refund open for this project. Decide it first.");
       }
+      // Without a passed defense the new marking could only be a FAIL, so the different mentor holds one first.
+      const defense = await loadDefense(tx, run.id);
+      const extraDefenses = run.extraDefenses + (defenseUsedUp(defense) ? 1 : 0);
+      const defenseFirst = defense.needed && !defense.passed;
       const reviewed = (await loadRunSteps(tx, run)).filter((s) => s.isReviewCheckpoint);
       const reopened = await tx.projectRun.updateMany({
         where: { id: run.id, status: "FAILED", extraReviews: run.extraReviews },
         data: {
           status: "IN_PROGRESS",
           extraReviews: run.extraReviews + 1,
+          extraDefenses,
           completedAt: null,
           finalScoreBps: null,
           finalMarkingDueAt: reviewDueAt(now),
@@ -246,7 +252,7 @@ export const decideAppeal = adminActionClient
           kind: "result",
           category: "PROJECT",
           title: "Your appeal was accepted",
-          body: `A different mentor will mark “${run.project.product.title}” once more, as you handed it in. That result is final.`,
+          body: `A different mentor will mark “${run.project.product.title}” once more, as you handed it in.${defenseFirst ? " First they hold one more live defense with you." : ""} That result is final.`,
           actionUrl: `/learn/projects/${run.id}`,
         },
         {
@@ -254,7 +260,7 @@ export const decideAppeal = adminActionClient
           kind: "mentor-work",
           category: "MENTOR",
           title: "A project to mark after an appeal",
-          body: `Give “${run.project.product.title}” a new final marking. The student can't change the work meanwhile. Please give it by ${formatIstDate(reviewDueAt(now))}.`,
+          body: `Give “${run.project.product.title}” a new final marking. The student can't change the work meanwhile. ${defenseFirst ? "First hold a live defense: please set a time for it" : "Please give it"} by ${formatIstDate(reviewDueAt(now))}.`,
           actionUrl: `/mentor/instances/${run.id}`,
         },
         ...former
@@ -278,6 +284,15 @@ export const decideAppeal = adminActionClient
             before: String(run.extraReviews),
             after: String(run.extraReviews + 1),
           },
+          ...(extraDefenses > run.extraDefenses
+            ? [
+                {
+                  field: "extraDefenses",
+                  before: String(run.extraDefenses),
+                  after: String(extraDefenses),
+                },
+              ]
+            : []),
         ],
       });
     }, APPEAL_TX_OPTIONS);

@@ -2,9 +2,9 @@ import type { ProjectTier } from "@/generated/prisma/enums";
 import { hasDefense } from "@/lib/commerce/mentor-fees";
 
 /**
- * Whether a mentor can hold and record a live defense. While this is false, a project that needs one
- * is shown as "Coming soon" and nobody can start a new run of it: its credential could never be
- * issued. Runs that already exist carry on. Set it to true in the pull request that builds defenses.
+ * Whether projects that end with a live defense are on sale. While this is false they are shown as "Coming soon" and nobody
+ * can start a new run of one. The defense itself works either way (`src/actions/defense.ts`), so runs that already exist
+ * carry on. Setting it to true is the owner's decision; the public words that say "planned" change with it.
  */
 export const LIVE_DEFENSE_AVAILABLE: boolean = false;
 

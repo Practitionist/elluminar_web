@@ -5,6 +5,8 @@ import type { ActorKind, DayCreditReason, ProjectRunStatus } from "@/generated/p
 import { writeAudit } from "@/lib/audit";
 import { db } from "@/lib/db";
 import { formatIstDate, isoDay, istDay, istDayStart } from "@/lib/ist";
+import { plannedCall } from "@/lib/learning/calls";
+import { defensePlan, defenseSelect } from "@/lib/learning/defense";
 import {
   DAY_MS,
   HOLDING_REFUND_WHERE,
@@ -456,6 +458,7 @@ export async function resumeAfterRefund(
       userId: true,
       sellerOrganizationId: true,
       dueAt: true,
+      liveSessions: defenseSelect.liveSessions,
       project: { select: { product: { select: { title: true } } } },
     },
   });
@@ -472,7 +475,10 @@ export async function resumeAfterRefund(
     },
     actor,
   );
-  await restartReviews(tx, run.id, reviewsCanStart(run, now));
+  // The final marking comes after a defense that is planned.
+  const defense = plannedCall(run.liveSessions)?.scheduledStartAt;
+  const opensAt = reviewsCanStart(run, now);
+  await restartReviews(tx, run.id, defense && defense > opensAt ? defense : opensAt);
   if (days === 0 || !run.dueAt) return;
   const dueAt = addDays(run.dueAt, days);
   await tx.projectRun.updateMany({
@@ -574,12 +580,18 @@ function owedWhere(now: Date, filter: OwedFilter) {
   };
 }
 
+const defenseFirst = (run: Parameters<typeof defensePlan>[0]) => {
+  const { left, undecided } = defensePlan(run);
+  return left || undecided !== null;
+};
+
 /** Reviews that a mentor owes and could give now, the one due first at the top. At most `take`. */
 export async function loadOwedReviews(now: Date, filter: OwedFilter = {}, take = 500) {
   const where = owedWhere(now, filter);
   const select = {
     id: true,
-    project: { select: { product: { select: { title: true } } } },
+    ...defenseSelect,
+    project: { select: { product: { select: { title: true } }, tier: true, defenseRequired: true } },
     user: person,
     mentorAssignments: {
       where: ON_DUTY,
@@ -609,7 +621,8 @@ export async function loadOwedReviews(now: Date, filter: OwedFilter = {}, take =
     ...finalMarkings.map((run) => ({
       run,
       dueAt: run.finalMarkingDueAt!,
-      what: "final marking" as const,
+      // The defense comes first, and the mentor plans it.
+      what: defenseFirst(run) ? ("live defense" as const) : ("final marking" as const),
     })),
   ]
     .map(({ run, dueAt, what }) => ({

@@ -114,7 +114,7 @@ export function googleCalendarUrl(event: CalendarEvent): string {
   return `https://calendar.google.com/calendar/render?${params}`;
 }
 
-/** No end is stored for a kickoff call: it can be joined, and is in the calendar, for this long. */
+/** How long a call with a mentor can be joined and is in the calendar, a kickoff as well as a defense. */
 export const KICKOFF_MS = 60 * 60 * 1000;
 
 /** Seconds from creation to the last change: 0 at first, larger after every reschedule. */
@@ -160,6 +160,22 @@ export function kickoffEvent(
     title: `Kickoff: ${run.project.product.title}`,
     startsAt: run.mentorKickoffAt,
     endsAt: new Date(run.mentorKickoffAt.getTime() + KICKOFF_MS),
+    url: joinUrl,
+  };
+}
+
+/** One entry for each project, so a new time replaces the old one. `joinUrl` is our join address (`defenseJoinUrl`). */
+export function defenseEvent(
+  run: { id: string; createdAt: Date; project: { product: { title: string } } },
+  call: { scheduledStartAt: Date; updatedAt: Date },
+  joinUrl: string,
+): CalendarEvent {
+  return {
+    uid: `defense-${run.id}`,
+    sequence: sequenceOf({ createdAt: run.createdAt, updatedAt: call.updatedAt }),
+    title: `Live defense: ${run.project.product.title}`,
+    startsAt: call.scheduledStartAt,
+    endsAt: new Date(call.scheduledStartAt.getTime() + KICKOFF_MS),
     url: joinUrl,
   };
 }
