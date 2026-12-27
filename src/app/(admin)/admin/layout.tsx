@@ -13,6 +13,7 @@ const NAV: NavSection[] = [
       { href: "/admin/mentors", label: "Mentor vetting", icon: "mentor" },
       { href: "/admin/projects", label: "Projects & mentors", icon: "projects" },
       { href: "/admin/moderation", label: "Moderation", icon: "moderation" },
+      { href: "/admin/complaints", label: "Complaints", icon: "complaints" },
     ],
   },
   {
@@ -28,6 +29,7 @@ const NAV: NavSection[] = [
   {
     label: "Organisations",
     items: [
+      { href: "/admin/company", label: "Company details", icon: "org" },
       { href: "/admin/licenses", label: "Licenses", icon: "licenses" },
       { href: "/admin/flags", label: "Feature flags", icon: "flags" },
     ],

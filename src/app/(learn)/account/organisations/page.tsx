@@ -2,7 +2,6 @@ import Link from "next/link";
 
 import { OrganizationNotice } from "@/components/learning/organization-notice";
 import { requireUser } from "@/lib/auth/session";
-import { BRAND } from "@/lib/brand";
 import { ORGANIZATION_NOTICE_KEY } from "@/lib/consent/organization-notice";
 import { loadPersonOrganizations } from "@/lib/consent/organization-records";
 import { formatIstDate } from "@/lib/ist";
@@ -48,8 +47,15 @@ export default async function OrganisationsPage() {
                 ) : null}
                 {!o.left ? (
                   <p className="text-muted-foreground">
-                    To leave, ask {o.supportEmail ?? "its administrators"}, or write to{" "}
-                    {BRAND.grievanceEmail}. What you have through it is under{" "}
+                    To leave, ask {o.supportEmail ?? "its administrators"}, or write to us on
+                    the{" "}
+                    <Link
+                      href="/complaints"
+                      className="text-primary font-semibold hover:underline"
+                    >
+                      complaints page
+                    </Link>
+                    . What you have through it is under{" "}
                     <Link href="/learn/org" className="text-primary font-semibold hover:underline">
                       Org benefits
                     </Link>

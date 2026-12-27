@@ -2,8 +2,10 @@ import type { ReactNode } from "react";
 import Link from "next/link";
 
 import { CookieSettingsLink } from "@/components/cookie-consent";
+import { CompanyDetail } from "@/components/marketing/company-details";
 import { Button } from "@/components/ui/button";
 import { BRAND } from "@/lib/brand";
+import { getCompanyDetails } from "@/lib/company";
 
 const COLUMNS: { title: string; links: [string, string][]; extra?: ReactNode }[] = [
   {
@@ -19,7 +21,9 @@ const COLUMNS: { title: string; links: [string, string][]; extra?: ReactNode }[]
     title: "Company",
     links: [
       ["Become an instructor", "/onboarding"],
+      ["About us", "/about"],
       ["Contact us", "/contact"],
+      ["Complaints", "/complaints"],
       ["Sign in", "/sign-in"],
       ["Get started", "/sign-up"],
     ],
@@ -30,12 +34,16 @@ const COLUMNS: { title: string; links: [string, string][]; extra?: ReactNode }[]
       ["Privacy", "/privacy"],
       ["Terms", "/terms"],
       ["Refund policy", "/refund-policy"],
+      ["Delivery", "/delivery"],
+      ["Content removal", "/content-removal"],
     ],
     extra: <CookieSettingsLink />,
   },
 ];
 
-export function SiteFooter() {
+/** Indian law wants the company's details on the home page, so they are in the footer of every page. */
+export async function SiteFooter() {
+  const company = await getCompanyDetails();
   const year = new Date().getFullYear();
 
   return (
@@ -98,6 +106,25 @@ export function SiteFooter() {
               </ul>
             </div>
           ))}
+        </div>
+
+        <div className="space-y-1 border-t border-white/15 py-6 text-sm text-white/80">
+          <p>
+            Company: <CompanyDetail details={company} field="sellerLegalName" /> · CIN:{" "}
+            <CompanyDetail details={company} field="sellerCin" />
+          </p>
+          <p>
+            Registered office: <CompanyDetail details={company} field="sellerAddress" />
+          </p>
+          <p>
+            Support: <CompanyDetail details={company} field="sellerEmail" /> ·{" "}
+            <CompanyDetail details={company} field="sellerPhone" />
+          </p>
+          <p>
+            Grievance officer: <CompanyDetail details={company} field="grievanceOfficerName" /> ·{" "}
+            <CompanyDetail details={company} field="grievanceEmail" /> ·{" "}
+            <CompanyDetail details={company} field="grievancePhone" />
+          </p>
         </div>
 
         {/* Bottom bar */}
