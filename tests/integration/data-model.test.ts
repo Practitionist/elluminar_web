@@ -101,9 +101,7 @@ describe("review verdicts", () => {
 
   it("are final; an appeal supersedes once and a second mark is someone else's", async () => {
     const { rubric, verdict } = await run();
-    const criterion = await db.rubricCriterion.create({
-      data: { rubricId: rubric.id, name: "C", weightBps: 10_000 },
-    });
+    const criterion = await db.rubricCriterion.findFirstOrThrow({ where: { rubricId: rubric.id } });
     const original = await verdict("FAIL");
     await expect(
       db.projectReview.update({ where: { id: original.id }, data: { decision: "PASS" } }),

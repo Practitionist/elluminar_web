@@ -657,7 +657,8 @@ describe("editing a project", () => {
     // Enough for two reviews with GST, and not for four.
     const low = Math.ceil(fees(2n) * 1.18) + 1;
     expect(low).toBeLessThan(fees(4n));
-    await author.saveSteps([oneStep("A"), oneStep("B")], 4);
+    const saved = await author.saveSteps([oneStep("First"), oneStep("Second")], 4);
+    expect(saved?.data).toBeDefined();
     // A draft does not hold back what is on sale.
     expect((await price(low))?.serverError).toBeUndefined();
     expect((await author.send())?.serverError).toContain("too low");
