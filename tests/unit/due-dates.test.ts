@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { mentorNotice, staffSummary, studentNotice } from "@/lib/learning/due-date-reminders";
+import { mentorNotice, studentNotice } from "@/lib/learning/due-date-reminders";
 import {
   capToFunding,
   countDays,
@@ -228,16 +228,5 @@ describe("what people are told", () => {
     expect(
       mentorNotice({ title: "Search", dueAt: jan(10), what: "final marking" }).body,
     ).toMatch(/final marking.*10 Jan 2027/);
-  });
-
-  it("is one summary for staff, and nothing when nothing is late", () => {
-    const none = { reviewsLate: 0, longestDays: 0, toChange: 0, projectsPastDue: 0 };
-    expect(staffSummary(none)).toBeNull();
-    expect(
-      staffSummary({ reviewsLate: 2, longestDays: 10, toChange: 1, projectsPastDue: 3 })?.body,
-    ).toBe(
-      "Reviews that took longer than 3 days: 2. The longest is 10 days late. Waiting 7 days or more: 1. Change the mentor. Projects past their due date: 3.",
-    );
-    expect(staffSummary({ ...none, projectsPastDue: 1 })?.body).toBe("Projects past their due date: 1.");
   });
 });

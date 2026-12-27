@@ -65,8 +65,9 @@ import { addressHash } from "@/lib/portfolio/address";
 import { findBlockers } from "@/lib/privacy/blockers";
 import { eraseInDatabase, erasedAddress, runErasures } from "@/lib/privacy/erase";
 import { PERSONAL_DATA, TABLE_RULES } from "@/lib/privacy/personal-data";
-import { COPIES_PER_DAY, remindAboutRequests } from "@/lib/privacy/requests";
+import { COPIES_PER_DAY } from "@/lib/privacy/requests";
 import { BLOCKER_TEXT, ERASED, KEPT } from "@/lib/privacy/words";
+import { tellStaffWhatWaits } from "@/lib/staff-work";
 
 import type { Prisma } from "@/generated/prisma/client";
 
@@ -899,13 +900,13 @@ describe("staff", () => {
     const request = await db.privacyRequest.findFirstOrThrow();
     expect(request).toMatchObject({ kind: "CORRECT", status: "OPEN", userId: person.id, handledById: admin.id });
 
-    expect(await remindAboutRequests()).toEqual({ privacyStaffTold: 1 });
-    expect(await remindAboutRequests()).toEqual({ privacyStaffTold: 0 });
+    expect(await tellStaffWhatWaits()).toEqual({ staffToldWhatWaits: 1 });
+    expect(await tellStaffWhatWaits()).toEqual({ staffToldWhatWaits: 0 });
 
     mail.mockClear();
     ok(await finishPrivacyRequest({ requestId: request.id, outcome: "DONE", note: "We have corrected the address." }));
     expect(mail.mock.calls[0]![0]).toMatchObject({ to: person.email });
-    expect(await remindAboutRequests(later(2))).toEqual({ privacyStaffTold: 0 });
+    expect(await tellStaffWhatWaits(later(2))).toEqual({ staffToldWhatWaits: 0 });
   });
 
   it("open an erasure for somebody who can't sign in: the account's own address hears of it", async () => {

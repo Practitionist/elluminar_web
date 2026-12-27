@@ -11,7 +11,7 @@ import { db } from "@/lib/db";
 import { sendEmail } from "@/lib/email";
 import { formatIstDate, formatIstDateTime } from "@/lib/ist";
 import { sanitizeName } from "@/lib/names";
-import { notifyStaff, notifyStaffDaily } from "@/lib/observability/staff-notice";
+import { notifyStaff } from "@/lib/observability/staff-notice";
 import { isUniqueViolationOn } from "@/lib/prisma-error";
 import { BLOCKER_TEXT, ERASE_WAIT_DAYS, OUTCOME, REQUEST_KINDS } from "@/lib/privacy/words";
 import { ActionError } from "@/lib/safe-action";
@@ -24,8 +24,6 @@ export const PRIVACY_FLAG = "privacy-requests";
 export const OPEN_REQUESTS = ["WAITING_PERIOD", "OPEN", "BLOCKED"] as const satisfies readonly PrivacyRequestStatus[];
 /** Holds without Redis too. Making a copy reads every table. */
 export const COPIES_PER_DAY = 5;
-/** Staff hear of a deadline this long before it. */
-const LEAD_DAYS = 7;
 
 export const dataPageUrl = () => `${env.NEXT_PUBLIC_APP_URL}/account/data`;
 
@@ -240,27 +238,3 @@ export const mailErased = (requestId: string, person: Person, outcome: string) =
     ],
     null,
   );
-
-/** What waits for staff: everything but an erasure in its waiting time. Once a day, and only when there is something to do. */
-export async function remindAboutRequests(now = new Date()) {
-  const open = { status: { in: [...OPEN_REQUESTS] } };
-  const [byHand, blocked, soon, late] = await Promise.all([
-    db.privacyRequest.count({ where: { ...open, kind: { not: "ERASE" } } }),
-    db.privacyRequest.count({ where: { status: "BLOCKED" } }),
-    db.privacyRequest.count({ where: { ...open, dueAt: { gte: now, lt: new Date(now.getTime() + LEAD_DAYS * DAY) } } }),
-    db.privacyRequest.count({ where: { ...open, dueAt: { lt: now } } }),
-  ]);
-  if (byHand + blocked + soon + late === 0) return { privacyStaffTold: 0 };
-  return {
-    privacyStaffTold: await notifyStaffDaily(
-      "privacy-requests",
-      {
-        category: "COMPLAINT",
-        title: "Requests about personal data are waiting",
-        body: `Copies and corrections: ${byHand}. Erasures that something holds up: ${blocked}. Due within ${LEAD_DAYS} days: ${soon}. Past the deadline: ${late}.`,
-        actionUrl: "/admin/privacy",
-      },
-      now,
-    ),
-  };
-}

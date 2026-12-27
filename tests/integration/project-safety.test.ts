@@ -735,7 +735,8 @@ describe("the daily job", () => {
     const notices = (userId: string, title: string) =>
       db.notification.count({ where: { userId, title } });
     const learnerTold = () => notices(ctx.learner.id, "You can ask for a refund");
-    const staffTold = () => notices(ctx.admin.id, "Projects need a mentor");
+    const staffTold = () => 
+      db.notification.count({ where: { userId: ctx.admin.id, title: { startsWith: "Waiting for our team" } } });
 
     const first = await runDailyMaintenance();
     expect(first.failedSteps).toEqual([]);
