@@ -8,6 +8,7 @@ import { AddToCartButton } from "@/components/catalog/add-to-cart-button";
 import { EnrolFreeButton } from "@/components/catalog/enrol-free-button";
 import { GradientThumb, Pill } from "@/components/shared";
 import { canOpenItem } from "@/lib/catalog-visibility";
+import { joinNames, NAMED_MEMBER, publicInstructorNames } from "@/lib/content-names";
 import { db } from "@/lib/db";
 import { formatIstDate } from "@/lib/ist";
 import { accessGrantingEnrollmentWhere } from "@/lib/learning/enrollment";
@@ -21,6 +22,7 @@ const loadCourse = cache(async (tenantSlug: string, courseSlug: string) => {
     include: {
       organization: { select: { slug: true, displayName: true, status: true } },
       category: true,
+      instructors: { orderBy: { position: "asc" }, select: { membership: NAMED_MEMBER } },
       sections: {
         where: { archivedAt: null },
         orderBy: { position: "asc" },
@@ -67,6 +69,7 @@ export default async function CourseDetailPage({
   const course = await loadCourse(tenantSlug, courseSlug);
   if (!course) notFound();
 
+  const instructorNames = await publicInstructorNames(course.instructors);
   // The course's own price buys self-paced access; without that, only the cohorts are for sale.
   const price: PriceDisplay = course.selfPacedEnabled
     ? priceDisplay(course.prices[0] ?? null)
@@ -103,6 +106,12 @@ export default async function CourseDetailPage({
                 {course.organization.displayName}
               </Link>
             </span>
+            {instructorNames.length > 0 ? (
+              <>
+                <span aria-hidden>·</span>
+                <span>Taught by {joinNames(instructorNames)}</span>
+              </>
+            ) : null}
             <span aria-hidden>·</span>
             <span>{lessonCount} lessons</span>
             {course.estimatedMinutes ? (

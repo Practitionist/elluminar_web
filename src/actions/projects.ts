@@ -5,17 +5,19 @@ import { z } from "zod";
 
 import type { Prisma } from "@/generated/prisma/client";
 import { writeAudit } from "@/lib/audit";
+import { isPublicItem } from "@/lib/catalog-visibility";
 import { amountInputToMinor } from "@/lib/commerce/amounts";
 import { saveListPrice } from "@/lib/commerce/list-price";
 import { getGstRateBps } from "@/lib/commerce/pricing";
 import { PRICE_FLOOR_SELLER_MESSAGE, projectNetBlocker } from "@/lib/commerce/project-price-floor";
+import { nameableWhere, NAMING_ROLES, notifyNamed } from "@/lib/content-names";
 import { db } from "@/lib/db";
 import { licencesFacingMoreReviews } from "@/lib/enterprise/project-licences";
 import { projectGaps } from "@/lib/learning/project-content";
 import { taxFromInclusive } from "@/lib/money";
 import { ActionError, adminActionClient, studioActionClient } from "@/lib/safe-action";
 import { saveMarkingGuideSchema, saveProjectStepsSchema } from "@/lib/validation/project";
-import { slugSchema } from "@/lib/validation/tenant";
+import { personIdSchema, slugSchema } from "@/lib/validation/tenant";
 
 const editorClient = studioActionClient(["OWNER", "ADMIN", "INSTRUCTOR"]);
 
@@ -117,6 +119,63 @@ export const updateProjectBasics = editorClient
       },
     });
     revalidatePath(`/studio/${ctx.tenant.slug}/projects/${parsedInput.projectId}`);
+    return { ok: true };
+  });
+
+/**
+ * Sets the name on the project's page. Like the title and summary, it takes effect at once, without
+ * another staff review.
+ */
+export const setProjectAuthor = studioActionClient(NAMING_ROLES)
+  .inputSchema(
+    z.object({ tenantSlug: slugSchema, projectId: z.uuid(), userId: personIdSchema.nullable() }),
+  )
+  .action(async ({ parsedInput, ctx }) => {
+    const { projectId, userId } = parsedInput;
+    const organizationId = ctx.tenant.id;
+    const project = await assertProjectInTenant(projectId, organizationId);
+    // Also keeps an author who has left since.
+    if (project.authorId === userId) return { ok: true };
+    await db.$transaction(async (tx) => {
+      if (userId) {
+        const allowed = await tx.membership.count({
+          where: { ...nameableWhere(organizationId), userId },
+        });
+        if (allowed !== 1) {
+          throw new ActionError("Only people on your team who can teach can be named. Reload the page.");
+        }
+      }
+      const { count } = await tx.project.updateMany({
+        where: { id: projectId, organizationId, authorId: project.authorId },
+        data: { authorId: userId },
+      });
+      if (count !== 1) throw new ActionError(EDITED_MEANWHILE);
+      // The update holds the row, so this is what the project is when the notice goes out.
+      const now = await tx.project.findFirstOrThrow({
+        where: { id: projectId, organizationId },
+        select: { title: true, status: true, visibility: true },
+      });
+      await writeAudit(tx, {
+        actorId: ctx.session.user.id,
+        actorKind: ctx.membership ? "USER" : "ADMIN",
+        organizationId,
+        action: "project.author_changed",
+        entityType: "Project",
+        entityId: projectId,
+        changes: [{ field: "authorId", before: project.authorId, after: userId }],
+      });
+      await notifyNamed(tx, {
+        userIds: userId ? [userId] : [],
+        actorId: ctx.session.user.id,
+        as: "author",
+        studio: ctx.tenant.displayName,
+        title: now.title,
+        published:
+          now.status === "PUBLISHED" &&
+          isPublicItem({ visibility: now.visibility, organization: ctx.tenant }),
+      });
+    });
+    revalidatePath(`/studio/${ctx.tenant.slug}/projects/${projectId}`);
     return { ok: true };
   });
 

@@ -9,6 +9,7 @@ import { GradientThumb, Pill } from "@/components/shared";
 import { canOpenItem } from "@/lib/catalog-visibility";
 import { isProjectComingSoon } from "@/lib/commerce/project-availability";
 import { PROJECT_REFUND_TERMS } from "@/lib/commerce/refund-terms";
+import { NAMED_MEMBER, publicAuthorName } from "@/lib/content-names";
 import { db } from "@/lib/db";
 import { includedReviewsText } from "@/lib/learning/project-content";
 import { priceDisplay } from "@/lib/ui/price";
@@ -20,6 +21,7 @@ const loadProject = cache(async (tenantSlug: string, projectSlug: string) => {
     where: { organization: { slug: tenantSlug }, slug: projectSlug, status: "PUBLISHED" },
     include: {
       organization: { select: { slug: true, displayName: true, status: true } },
+      author: NAMED_MEMBER,
       steps: { orderBy: { position: "asc" } },
       rubric: { include: { criteria: { orderBy: { position: "asc" } } } },
       prices: { where: { active: true, currency: "INR", region: null } },
@@ -55,6 +57,7 @@ export default async function ProjectDetailPage({
   const project = await loadProject(tenantSlug, projectSlug);
   if (!project) notFound();
 
+  const authorName = await publicAuthorName(project.author);
   const comingSoon = isProjectComingSoon(project);
   const basePrice = priceDisplay(
     project.prices.find((p) => p.mentorLevel === null) ?? null,
@@ -94,6 +97,7 @@ export default async function ProjectDetailPage({
             >
               {project.organization.displayName}
             </Link>
+            {authorName ? <> · Written by {authorName}</> : null}
           </p>
 
           {project.techStack.length > 0 ? (

@@ -3,10 +3,13 @@ import Link from "next/link";
 import type { ConsentDecision, ConsentPurpose } from "@/generated/prisma/enums";
 import { requireUser } from "@/lib/auth/session";
 import { isConsentGranted } from "@/lib/consent/current";
+import { CONTENT_NAME_NOTICE } from "@/lib/consent/notices";
+import { loadOwnNaming } from "@/lib/content-names";
 import { db } from "@/lib/db";
 import { formatIstDateTime } from "@/lib/ist";
 
 import { AccountSection } from "../section";
+import { ContentNameChoice } from "./content-name-choice";
 import { WithdrawMarketingButton } from "./withdraw-marketing-button";
 
 export const metadata = { title: "Consent" };
@@ -19,6 +22,7 @@ const PURPOSES: Record<ConsentPurpose, string> = {
   MARKETING_EMAIL: "Marketing email",
   MENTOR_NAME_PUBLIC: "Your name on students' credentials",
   ORGANIZATION_ACCESS: "What a college or company can see",
+  CONTENT_NAME_PUBLIC: "Your name on courses and projects",
 };
 const DECISIONS: Record<ConsentDecision, string> = {
   GRANTED: "Agreed",
@@ -36,6 +40,7 @@ export default async function ConsentPage() {
       organization: { select: { displayName: true } },
     },
   });
+  const naming = await loadOwnNaming(user.id);
   const marketing = records.filter((r) => r.purpose === "MARKETING_EMAIL");
 
   return (
@@ -52,6 +57,24 @@ export default async function ConsentPage() {
           </p>
         )}
       </AccountSection>
+      {naming ? (
+        <AccountSection title="Your name on courses and projects">
+          <p className="text-sm text-muted-foreground">{CONTENT_NAME_NOTICE}</p>
+          {naming.pages.length > 0 ? (
+            <div className="text-sm">
+              <p>A studio has named you on:</p>
+              <ul className="mt-1 list-disc pl-5">
+                {naming.pages.map((p) => (
+                  <li key={p.id}>
+                    {p.title}, {p.studio}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+          <ContentNameChoice shown={naming.shown} />
+        </AccountSection>
+      ) : null}
       <AccountSection
         title="What you agreed to"
         description={

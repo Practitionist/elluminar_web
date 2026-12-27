@@ -381,6 +381,9 @@ model Membership {
   createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt      DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
 
+  coursesTaught   CourseInstructor[]
+  projectsWritten Project[]
+
   @@unique([organizationId, userId])
   @@index([userId, status])
   @@index([organizationId, role, status])
@@ -491,6 +494,7 @@ model Course {
   createdAt             DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt             DateTime             @updatedAt @map("updated_at") @db.Timestamptz(3)
 
+  instructors       CourseInstructor[]
   sections          CourseSection[]
   lessons           Lesson[]
   cohorts           Cohort[]
@@ -517,6 +521,25 @@ model Course {
 enum CourseKind {
   COURSE
   MINI
+}
+
+/// Who teaches a course, for the names on its page. It gives no rights and no money. The person is reached through their
+/// membership, so the database refuses someone who never belonged to the course's studio. A cohort has its course's.
+model CourseInstructor {
+  id             String     @id @default(uuid(7)) @db.Uuid
+  organizationId String     @map("organization_id") @db.Uuid
+  courseId       String     @map("course_id") @db.Uuid
+  course         Course     @relation(fields: [organizationId, courseId], references: [organizationId, id], onDelete: Cascade)
+  userId         String     @map("user_id") @db.Uuid
+  membership     Membership @relation(fields: [organizationId, userId], references: [organizationId, userId], onDelete: Restrict)
+  /// The order of the names.
+  position       Int
+  createdAt      DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@unique([courseId, userId])
+  @@unique([courseId, position])
+  @@index([organizationId, userId])
+  @@map("course_instructors")
 }
 
 model CourseSection {
@@ -1068,6 +1091,9 @@ model Project {
   organization           Organization         @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   createdById            String?              @map("created_by_id") @db.Uuid
   createdBy              User?                @relation("ProjectCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  /// Who wrote it, for the name on its page. No rights, no money. Reached through the membership, like a course's instructors.
+  authorId               String?              @map("author_id") @db.Uuid
+  author                 Membership?          @relation(fields: [organizationId, authorId], references: [organizationId, userId], onDelete: Restrict)
   title                  String
   slug                   String
   tier                   ProjectTier
@@ -1117,6 +1143,7 @@ model Project {
 
   @@unique([organizationId, slug])
   @@unique([organizationId, id])
+  @@index([organizationId, authorId])
   @@index([status, visibility, tier])
   @@index([categoryId])
   @@index([thumbnailAssetId])
@@ -3253,6 +3280,8 @@ enum NotificationCategory {
   LIVE
   DISCUSSION
   COMPLAINT
+  /// A person is named on a course or project.
+  CONTENT
 }
 
 /// A complaint from anyone, with or without an account, and what became of it. Holds personal data: the daily job
@@ -3406,6 +3435,8 @@ enum ConsentPurpose {
   MENTOR_NAME_PUBLIC
   /// What a college or company can see. Per organization: organizationId is set (SQL CHECK).
   ORGANIZATION_ACCESS
+  /// A person's name on the pages of courses they teach and projects they wrote.
+  CONTENT_NAME_PUBLIC
 }
 
 /// One person's answer to one notice. Append-only (trigger): withdrawing consent is a new row, and the latest row per

@@ -113,8 +113,10 @@ export default async function PrivacyPage() {
             ends.
           </li>
           <li>
-            <strong>Public pages</strong> — the page of a credential can be seen
-            by anyone who has its code or link. It shows your name, the title, who
+            <strong>Public pages</strong> — the page of a course or project names
+            the people who teach or wrote it only if they agreed, and they can take
+            that back at any time in their account. It shows only their name. The
+            page of a credential can be seen by anyone who has its code or link. It shows your name, the title, who
             issued it and when, any grade on it, and whether it is valid or
             revoked. For a project it also shows the start of the brief, what was
             marked and how much each part counts, your scores and overall result,

@@ -2,8 +2,9 @@
 
 import { z } from "zod";
 
-import { recordAdultAcceptance, setMentorNamePublic } from "@/lib/consent";
+import { recordAdultAcceptance, setNamePublic } from "@/lib/consent";
 import { removeUnconfirmedAccount } from "@/lib/consent/remove-unconfirmed";
+import { mayAgreeToNaming } from "@/lib/content-names";
 import { db } from "@/lib/db";
 import { ActionError, ownerActionClient, unconfirmedActionClient } from "@/lib/safe-action";
 
@@ -41,7 +42,19 @@ export const chooseMentorNamePublic = ownerActionClient
     const userId = ctx.session.user.id;
     const mentor = await db.mentorProfile.findUnique({ where: { userId }, select: { id: true } });
     if (!mentor) throw new ActionError("Only a mentor can choose this.");
-    await setMentorNamePublic(userId, parsedInput.show);
+    await setNamePublic(userId, "MENTOR_NAME_PUBLIC", parsedInput.show);
+    return { ok: true };
+  });
+
+/** An instructor or author chooses whether the pages of their courses and projects name them. */
+export const chooseContentNamePublic = ownerActionClient
+  .inputSchema(z.object({ show: z.boolean() }))
+  .action(async ({ parsedInput, ctx }) => {
+    const userId = ctx.session.user.id;
+    if (parsedInput.show && !(await mayAgreeToNaming(userId))) {
+      throw new ActionError("Only an instructor or author can choose this.");
+    }
+    await setNamePublic(userId, "CONTENT_NAME_PUBLIC", parsedInput.show);
     return { ok: true };
   });
 

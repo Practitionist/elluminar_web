@@ -1,15 +1,18 @@
 import { notFound } from "next/navigation";
 
 import { Pill, type PillTone } from "@/components/shared";
+import { hasOrgRole, isPlatformAdmin } from "@/lib/auth/roles";
 import { requireStudioTenant } from "@/lib/auth/session";
 import { getGstRateBps } from "@/lib/commerce/pricing";
 import { projectNetBlocker } from "@/lib/commerce/project-price-floor";
+import { loadNameChoices, NAMING_ROLES } from "@/lib/content-names";
 import { db } from "@/lib/db";
 import { taxFromInclusive } from "@/lib/money";
 import { parseUuidParam } from "@/lib/route-params";
 
 import { projectGaps } from "@/lib/learning/project-content";
 
+import { AuthorForm } from "./author-form";
 import { MarkingGuideEditor, StepsEditor } from "./project-content-editor";
 import { ProjectEditorForms } from "./project-editor-forms";
 
@@ -29,11 +32,12 @@ export default async function ProjectEditorPage({
 }) {
   const { tenantSlug, projectId: rawProjectId } = await params;
   const projectId = parseUuidParam(rawProjectId);
-  const { tenant } = await requireStudioTenant(tenantSlug, ["OWNER", "ADMIN", "INSTRUCTOR"]);
+  const { tenant, session, membership } = await requireStudioTenant(tenantSlug, ["OWNER", "ADMIN", "INSTRUCTOR"]);
 
   const found = await db.project.findFirst({
     where: { id: projectId, organizationId: tenant.id },
     include: {
+      author: { select: { user: { select: { id: true, name: true } } } },
       steps: { orderBy: { position: "asc" } },
       rubric: {
         include: {
@@ -74,6 +78,8 @@ export default async function ProjectEditorPage({
     if (await projectNetBlocker(db, project, taxableMinor)) blockedPrices.push(label);
   }
 
+  const nameChoices = await loadNameChoices(tenant.id);
+
   return (
     <div className="max-w-3xl space-y-6">
       <div className="flex flex-wrap items-center gap-2.5">
@@ -102,6 +108,14 @@ export default async function ProjectEditorPage({
           seniorRupees: seniorPrice ? Number(seniorPrice.amountMinor) / 100 : null,
           principalRupees: principalPrice ? Number(principalPrice.amountMinor) / 100 : null,
         }}
+      />
+
+      <AuthorForm
+        tenantSlug={tenantSlug}
+        projectId={project.id}
+        canEdit={hasOrgRole(membership?.role, NAMING_ROLES) || isPlatformAdmin(session.user.role)}
+        choices={nameChoices}
+        current={project.author ? { userId: project.author.user.id, name: project.author.user.name } : null}
       />
 
       <StepsEditor

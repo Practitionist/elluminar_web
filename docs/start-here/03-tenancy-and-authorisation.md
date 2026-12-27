@@ -283,6 +283,28 @@ transaction-mode pooler.
   change while a licence for it is ACTIVE or is a draft that has taken money, or an organisation
   could pay for one course and add the rest of the marketplace. Platform staff can, with an audit row.
 
+## Who is named on a course or project
+
+An OWNER or ADMIN of the studio chooses the instructors of a course (`setCourseInstructors`) and the author of a project
+(`setProjectAuthor`), among active members with a teaching role (`nameableWhere` in `src/lib/content-names.ts`). An
+INSTRUCTOR sees the names and cannot change them. The change is audited and, like the title and summary, takes effect
+on a published page at once, without another staff review. Being named is never read by an access check.
+
+A public page shows a name only while that person agrees to it (`CONTENT_NAME_PUBLIC`, off by default, chosen in
+`/account/consent`). Without a yes the page names the studio alone. It shows the name only: no picture, email address or link.
+
+| What happened to the person | Instructor of a course | Author of a project |
+|---|---|---|
+| Took their consent back | Hidden | Hidden |
+| Left the studio, or lost the teaching role | Hidden: they no longer teach it | Shown: they still wrote it |
+| Membership suspended, account banned or erased | Hidden | Hidden |
+
+Whoever is newly named gets one in-app notice (`notifyNamed`), unless they named themselves: which studio, which course or
+project, whether their name is shown, and how to object. A new order or an unchanged save sends nothing.
+
+The record stays in every case, so a name comes back if the reason ends. `tests/integration/content-names.test.ts` holds
+these cases.
+
 ## Gaps closed after pull request old#93 (hardening follow-ups)
 
 Each is held by a case in `tests/integration/state-gaps.test.ts`.

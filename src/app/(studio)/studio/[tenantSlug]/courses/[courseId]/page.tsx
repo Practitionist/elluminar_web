@@ -3,7 +3,9 @@ import { notFound } from "next/navigation";
 
 import { Pill, type PillTone } from "@/components/shared";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { hasOrgRole, isPlatformAdmin } from "@/lib/auth/roles";
 import { requireStudioTenant } from "@/lib/auth/session";
+import { loadNameChoices, NAMING_ROLES } from "@/lib/content-names";
 import { db } from "@/lib/db";
 import { parseUuidParam } from "@/lib/route-params";
 
@@ -11,6 +13,7 @@ import { CohortsPanel } from "./cohorts-panel";
 import { CoursePricingForm } from "./course-pricing-form";
 import { CourseSettingsForm } from "./course-settings-form";
 import { CurriculumBuilder } from "./curriculum-builder";
+import { InstructorsForm } from "./instructors-form";
 import { PublishControls } from "./publish-controls";
 
 export const metadata = { title: "Edit course" };
@@ -28,7 +31,7 @@ export default async function CourseEditorPage({
 }) {
   const { tenantSlug, courseId: rawCourseId } = await params;
   const courseId = parseUuidParam(rawCourseId);
-  const { tenant } = await requireStudioTenant(tenantSlug, [
+  const { tenant, session, membership } = await requireStudioTenant(tenantSlug, [
     "OWNER",
     "ADMIN",
     "INSTRUCTOR",
@@ -37,6 +40,10 @@ export default async function CourseEditorPage({
   const course = await db.course.findFirst({
     where: { id: courseId, organizationId: tenant.id },
     include: {
+      instructors: {
+        orderBy: { position: "asc" },
+        select: { membership: { select: { user: { select: { id: true, name: true } } } } },
+      },
       sections: {
         where: { archivedAt: null },
         orderBy: { position: "asc" },
@@ -61,6 +68,7 @@ export default async function CourseEditorPage({
   if (!course) notFound();
 
   const categories = await db.category.findMany({ orderBy: { position: "asc" } });
+  const nameChoices = await loadNameChoices(tenant.id);
   const price = course.prices.find((p) => p.active);
 
   return (
@@ -121,7 +129,7 @@ export default async function CourseEditorPage({
             }))}
           />
         </TabsContent>
-        <TabsContent value="settings" className="mt-6">
+        <TabsContent value="settings" className="mt-6 space-y-6">
           <CourseSettingsForm
             tenantSlug={tenantSlug}
             courseId={course.id}
@@ -140,6 +148,18 @@ export default async function CourseEditorPage({
               estimatedHours: course.estimatedMinutes != null ? course.estimatedMinutes / 60 : null,
               certificateEnabled: course.certificateEnabled,
             }}
+          />
+          <InstructorsForm
+            tenantSlug={tenantSlug}
+            courseId={course.id}
+            canEdit={
+              hasOrgRole(membership?.role, NAMING_ROLES) || isPlatformAdmin(session.user.role)
+            }
+            choices={nameChoices}
+            current={course.instructors.map(({ membership: { user } }) => ({
+              userId: user.id,
+              name: user.name,
+            }))}
           />
         </TabsContent>
         <TabsContent value="pricing" className="mt-6">

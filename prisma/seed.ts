@@ -295,6 +295,12 @@ async function seedDemoContent() {
       publishedAt: new Date(),
     },
   });
+  // Their name stays off the public page until they agree to it, under Account, Consent.
+  await db.courseInstructor.upsert({
+    where: { courseId_userId: { courseId: course.id, userId: ownerUser.id } },
+    update: {},
+    create: { organizationId: org.id, courseId: course.id, userId: ownerUser.id, position: 0 },
+  });
 
   if ((await db.courseSection.count({ where: { courseId: course.id } })) === 0) {
     const base = { organizationId: org.id, courseId: course.id };
@@ -497,6 +503,7 @@ async function seedDemoContent() {
     create: {
       organizationId: org.id,
       createdById: ownerUser.id,
+      authorId: ownerUser.id,
       title: "Real-Time Collaborative Editor",
       slug: "realtime-collab-editor",
       tier: "CAPSTONE",

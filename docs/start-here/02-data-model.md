@@ -12,7 +12,7 @@ last-reviewed: 2026-12-27
 from the first real customer data; until then the baseline may still be corrected in place
 ([ADR 0014](../decisions/0014-single-file-schema-rewrite.md)).
 
-The schema has 93 models and 95 enums in one file. It is applied to a new, empty Supabase project;
+The schema has 94 models and 95 enums in one file. It is applied to a new, empty Supabase project;
 no data is carried over from the old database, which held seed data only.
 
 ## Conventions
@@ -75,7 +75,7 @@ erDiagram
 |---|---|
 | Identity (Better Auth) | User, Session, Account, Verification, TwoFactor |
 | Organizations | Organization, OrgSocialLink, Membership, Invitation |
-| Catalog | Category, Course, CourseSection, Lesson, LessonResource, Cohort |
+| Catalog | Category, Course, CourseInstructor, CourseSection, Lesson, LessonResource, Cohort |
 | Learning and assessment | Enrollment, EnrollmentGrant, LessonProgress, LiveSession, Quiz, QuizQuestion, QuizOption, QuizAttempt, QuizAnswer, QuizAnswerSelection, Assignment, AssignmentSubmission, SubmissionFile |
 | Projects and mentorship | Project, ProjectStep, ProjectRun, MentorAssignment, StepSubmission, Rubric, RubricCriterion, RubricLevel, ProjectReview, RubricScore, VerdictAppeal, MentorProfile |
 | Commerce | Price, PricePeriod, Cart, CartItem, Coupon, CouponScopeItem, CouponRedemption, Order, OrderItem, Payment, Refund, ExternalRefund, PaymentDispute, SubscriptionPlan, PlanProviderRef, Subscription, SubscriptionCredit, Invoice, InvoiceLine, InvoiceSeries, Proforma |
@@ -131,6 +131,20 @@ Other links that must agree are composite too: a lesson's video, a live session'
 step submission's step and run, a review's assignment and session, and a credential's
 learner. A project may use a platform rubric (no organization) or its own organization's, which a
 foreign key cannot say, so a trigger checks it.
+
+## Who teaches a course and who wrote a project
+
+`createdById` only says who typed a course or project in. `CourseInstructor` (course, person, position) says who teaches
+the course, and `Project.authorId` who wrote the project. A course can have several instructors. A project has one
+author, because one person writes a brief; a table like the course's can be added if that changes. A cohort has no list
+of its own: it shows its course's, and the host of a class is on `LiveSession.hostId`.
+
+Both reach the person through `(organizationId, userId)` of `Membership`, so the database refuses anyone who was never in
+that studio. A membership is never deleted, only marked `REMOVED`, so the record stays when someone leaves.
+
+Being named gives no rights and no money; the money goes to the studio. A share per person would be a basis-points column on
+`CourseInstructor` and on `Project`; neither exists. When a name is shown is in
+[Tenancy and authorisation](03-tenancy-and-authorisation.md#who-is-named-on-a-course-or-project).
 
 ## Access to a course
 
@@ -298,6 +312,7 @@ Unique and partial-unique indexes on plain columns are declared in `prisma/schem
 | Ledger and audit rows are append-only; entries are written only in the database transaction that inserted their ledger transaction | Triggers `ledger_*_immutable`, `audit_logs_immutable`, `audit_log_changes_immutable`, `ledger_entries_open_transaction_only` (SQL) |
 | Tables whose rows are final also refuse `TRUNCATE` | Triggers `*_no_truncate` (SQL) |
 | A ledger account never changes owner, kind or currency and is never deleted | Trigger `ledger_accounts_identity_immutable` (SQL) |
+| An instructor of a course and the author of a project have, or had, a membership in its studio; a person is an instructor of a course once | Composite foreign keys to `memberships`, unique `(course_id, user_id)` (schema) |
 | A lesson belongs to a section of its own course, in its own organization | Composite foreign keys (schema) |
 | An outbox email is unique per kind, subject, time and recipient, and is only tried within 24 hours | Uniques on `outbox_emails` (schema), `outbox_emails_useful_within_a_day` (SQL) |
 | An outbox email goes to an account or to an invitation's address, never both | `outbox_emails_exactly_one_recipient` (SQL) |

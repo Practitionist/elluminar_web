@@ -47,7 +47,7 @@ export default async function NotificationsPage() {
                     {formatIstDate(n.createdAt)}
                   </span>
                 </div>
-                {n.body && <p className="mt-1 text-sm text-muted-foreground">{n.body}</p>}
+                {n.body && <p className="mt-1 whitespace-pre-line text-sm text-muted-foreground">{n.body}</p>}
               </Link>
             ))}
           </div>

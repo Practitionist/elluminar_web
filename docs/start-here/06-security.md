@@ -223,6 +223,8 @@ that are not built are refused by `tests/unit/public-claims.test.ts`.
   mentor is named only while they consent (`MENTOR_NAME_PUBLIC`, off by default). It never holds what the
   mentor wrote, an email address, the student's work, an earlier attempt, or why a credential was
   revoked, except that a refund is named as one.
+- The public page of a course or project names its instructors or author only while each of them consents
+  (`CONTENT_NAME_PUBLIC`, off by default); `src/lib/content-names.ts` is the only reader for it.
 - India's Digital Personal Data Protection Rules were notified in November 2025. The main
   obligations (notice, security safeguards, breach intimation, erasure, data-principal rights)
   apply from about 13 May 2027. Export and erasure tooling is issue old#24. The policy register
