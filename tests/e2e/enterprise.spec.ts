@@ -100,7 +100,7 @@ test("the college downloads its report", async ({ browser }) => {
   const csv = await readFile(await download.path(), "utf8");
   const [header, ...rows] = csv.split("\n");
   expect(header).toBe("Student,Email,Program,Cohort,Status,Completed at,Items detail");
-  expect(rows.find((row) => row.startsWith("Rahul Nair,"))).toContain("Rate-Limited Public API: passed");
-  expect(rows.find((row) => row.startsWith("Aditi Verma,"))).toContain("Rate-Limited Public API: not started");
+  expect(rows.find((row) => row.startsWith("Rahul Nair,"))).toContain("Job Queue with Retries: passed");
+  expect(rows.find((row) => row.startsWith("Aditi Verma,"))).toContain("Job Queue with Retries: not started");
   expect(csv).not.toMatch(/fail/i);
 });

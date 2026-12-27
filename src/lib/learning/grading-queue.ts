@@ -51,3 +51,6 @@ export function queueCursorFilter(cursor: QueueCursor | null): QueueCursorFilter
     ],
   };
 }
+
+/** Shown in place of the form, and by `gradeAssignmentSubmission`. The database refuses it too. */
+export const OWN_HOMEWORK_MESSAGE = "This is your own work, so someone else has to grade it.";

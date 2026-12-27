@@ -19,6 +19,7 @@ import {
   createTenant,
   createUser,
   enrol,
+  platformShop,
   scoreAll,
   workShown,
   type TestUser,
@@ -107,7 +108,7 @@ async function liveSubscription(user: TestUser) {
 
 describe("lazy course access over an existing enrollment", () => {
   it("a licence seat adds its own grant to a row whose access had run out", async () => {
-    const { tenant: seller } = await createTenant();
+    const seller = await platformShop();
     const { course } = await createCourse(seller.id);
     const { tenant } = await enterprise();
     const learner = await createUser();

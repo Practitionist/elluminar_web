@@ -116,7 +116,6 @@ export default async function CourseEditorPage({
                 releaseAfterDays: l.releaseAfterDays,
                 durationSec: l.durationSec,
                 videoStatus: l.videoAsset?.status ?? null,
-                labRef: l.labRef,
                 body: l.body,
                 resources: l.resources.map((r) => ({
                   id: r.id,

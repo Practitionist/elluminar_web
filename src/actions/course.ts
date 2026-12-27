@@ -248,7 +248,6 @@ export const upsertLesson = editorClient
         parsedInput.lessonId && parsedInput.type === "VIDEO" && !videoAssetId
           ? undefined
           : videoAssetIdForLessonType(parsedInput.type, videoAssetId),
-      labRef: parsedInput.labRef || undefined,
     };
 
     let lessonId = parsedInput.lessonId;

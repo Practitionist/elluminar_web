@@ -5,6 +5,7 @@ import { LISTED_WHERE } from "@/lib/catalog-visibility";
 import { getPlatformSettings } from "@/lib/commerce/pricing";
 import { db } from "@/lib/db";
 import { APPROVED_BUYER } from "@/lib/auth/tenant-access";
+import { requireContractItems } from "@/lib/enterprise/contract-items";
 import { enrollSeatsInProgramGroup, SeatEnrolledElsewhereError } from "@/lib/enterprise/fanout";
 import { activateSeatsOnLicense, importRosterRows } from "@/lib/enterprise/roster";
 import { formatIstDate, istDay, istDayStart } from "@/lib/ist";
@@ -67,6 +68,11 @@ export async function createTrial(tx: Prisma.TransactionClient, trial: NewTrial,
   ) {
     throw new ActionError("One of the selected courses isn't available.");
   }
+  await requireContractItems(tx, {
+    organizationId,
+    programId: kind === "PROGRAM" ? programId : null,
+    courseIds,
+  });
   return tx.license
     .create({
       data: {

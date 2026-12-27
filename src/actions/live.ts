@@ -169,7 +169,7 @@ export const cancelLiveSession = tenantActionClient("students.teach")
     return { ok: true };
   });
 
-/** Gives a class a meeting link, or replaces it. This is also how an old Fermion class gets one. */
+/** Gives a class a meeting link, or replaces it. */
 export const setLiveSessionLink = tenantActionClient("students.teach")
   .inputSchema(
     z.object({ tenantSlug: slugSchema, liveSessionId: z.uuid(), joinUrl: optionalMeetingLinkSchema }),

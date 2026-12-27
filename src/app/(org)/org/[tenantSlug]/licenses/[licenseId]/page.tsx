@@ -135,7 +135,7 @@ export default async function LicenseDetailPage({
               <StatCard
                 icon="licenses"
                 label="Catalog scope"
-                value={license.scopeAll ? "Full catalog" : `${license._count.scopeItems} courses`}
+                value={license.scopeAll ? "All Elluminar courses" : `${license._count.scopeItems} courses`}
                 tone="neutral"
               />
             )}

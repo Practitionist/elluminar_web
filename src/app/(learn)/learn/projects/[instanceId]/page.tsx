@@ -47,7 +47,9 @@ import {
   isStepDone,
   loadRunProgress,
   readyForFinalMarking,
+  reviewedWorkSelect,
 } from "@/lib/learning/review-rounds";
+import { reviewedWorkText } from "@/lib/learning/marking";
 import { formatMoney } from "@/lib/money";
 import { isStorageConfigured } from "@/lib/storage";
 import { parseUuidParam } from "@/lib/route-params";
@@ -141,6 +143,7 @@ export default async function ProjectWorkspacePage({
             orderBy: { rubricCriterion: { position: "asc" } },
             include: { rubricCriterion: true },
           },
+          reviewedWork: { select: reviewedWorkSelect },
         },
       },
       credentials: { orderBy: { issuedAt: "desc" } },
@@ -524,6 +527,9 @@ export default async function ProjectWorkspacePage({
                     )}
                   </span>
                 </div>
+                {r.reviewedWork.length > 0 && (
+                  <p className="text-muted-foreground mt-1 text-xs">{reviewedWorkText(r.reviewedWork)}</p>
+                )}
                 <p className="mt-2 text-sm whitespace-pre-line">{r.summary ?? ""}</p>
                 {r.rubricScores.length > 0 && (
                   <div className="text-muted-foreground mt-3 grid gap-1 text-xs sm:grid-cols-3">
