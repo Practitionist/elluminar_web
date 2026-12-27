@@ -1602,15 +1602,16 @@ model Price {
   @@map("prices")
 }
 
-/// What a price was from a moment on, until the next row. Written by a trigger on `prices` (SQL), never by the
-/// application, so that no writer can forget it. Read by src/lib/commerce/price-history.ts for the lowest price of the
+/// What a price was from a moment on, until the next row. Written by triggers on `prices` and on what decides whether
+/// the item is on sale (SQL), never by the application, so that no writer can forget it. Read by src/lib/commerce/price-history.ts for the lowest price of the
 /// last 30 days.
 model PricePeriod {
   id          String   @id @default(uuid(7)) @db.Uuid
   priceId     String   @map("price_id") @db.Uuid
   price       Price    @relation(fields: [priceId], references: [id], onDelete: Cascade)
   amountMinor BigInt   @map("amount_minor")
-  active      Boolean
+  /// Whether a buyer could have paid it: the price was active and its item published by an approved studio.
+  onSale      Boolean  @map("on_sale")
   /// Whether it was shown as a reduction: compareAtMinor was above amountMinor.
   reduced     Boolean
   startedAt   DateTime @map("started_at") @db.Timestamptz(3)
@@ -3291,37 +3292,41 @@ enum NotificationCategory {
 /// A complaint from anyone, with or without an account, and what became of it. Holds personal data: the daily job
 /// deletes it 2 years after it was closed (spam: 90 days). Written by src/actions/complaints.ts.
 model Complaint {
-  id             String          @id @default(uuid(7)) @db.Uuid
+  id              String          @id @default(uuid(7)) @db.Uuid
   /// What the person quotes. Random, so it cannot be guessed or counted.
-  number         String          @unique
-  kind           ComplaintKind
-  status         ComplaintStatus @default(OPEN)
+  number          String          @unique
+  kind            ComplaintKind
+  status          ComplaintStatus @default(OPEN)
   /// The account it was sent from, if any. An account that is deleted leaves the complaint behind.
-  userId         String?         @map("user_id") @db.Uuid
-  user           User?           @relation("ComplaintFrom", fields: [userId], references: [id], onDelete: SetNull)
-  name           String
+  userId          String?         @map("user_id") @db.Uuid
+  user            User?           @relation("ComplaintFrom", fields: [userId], references: [id], onDelete: SetNull)
+  name            String
   /// Lower case (SQL CHECK).
-  email          String
+  email           String
   /// An order number or a link, as typed. Not checked.
-  reference      String?
-  text           String          @db.Text
+  reference       String?
+  text            String          @db.Text
   /// The legal limits, worked out when it arrives (src/lib/complaints/deadlines.ts).
-  acknowledgeBy  DateTime        @map("acknowledge_by") @db.Timestamptz(3)
-  resolveBy      DateTime        @map("resolve_by") @db.Timestamptz(3)
-  acknowledgedAt DateTime?       @map("acknowledged_at") @db.Timestamptz(3)
-  answer         String?         @db.Text
-  closedAt       DateTime?       @map("closed_at") @db.Timestamptz(3)
-  closedById     String?         @map("closed_by_id") @db.Uuid
-  closedBy       User?           @relation("ComplaintClosedBy", fields: [closedById], references: [id], onDelete: Restrict)
+  acknowledgeBy   DateTime        @map("acknowledge_by") @db.Timestamptz(3)
+  resolveBy       DateTime        @map("resolve_by") @db.Timestamptz(3)
+  acknowledgedAt  DateTime?       @map("acknowledged_at") @db.Timestamptz(3)
+  answer          String?         @db.Text
+  closedAt        DateTime?       @map("closed_at") @db.Timestamptz(3)
+  closedById      String?         @map("closed_by_id") @db.Uuid
+  closedBy        User?           @relation("ComplaintClosedBy", fields: [closedById], references: [id], onDelete: Restrict)
   /// When the copy of what was recorded, and the answer, were emailed. Null: not yet, and the daily job tries again.
-  copySentAt     DateTime?       @map("copy_sent_at") @db.Timestamptz(3)
-  answerSentAt   DateTime?       @map("answer_sent_at") @db.Timestamptz(3)
-  createdAt      DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt      DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
+  copySentAt      DateTime?       @map("copy_sent_at") @db.Timestamptz(3)
+  answerSentAt    DateTime?       @map("answer_sent_at") @db.Timestamptz(3)
+  /// A place among the day's copies, and among its urgent mails to staff, taken before the mail is sent.
+  copyClaimedAt   DateTime?       @map("copy_claimed_at") @db.Timestamptz(3)
+  urgentClaimedAt DateTime?       @map("urgent_claimed_at") @db.Timestamptz(3)
+  createdAt       DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   @@index([status, resolveBy])
   @@index([email, createdAt])
-  @@index([copySentAt])
+  @@index([copyClaimedAt])
+  @@index([urgentClaimedAt])
   @@index([userId])
   @@index([closedById])
   @@map("complaints")
@@ -3335,6 +3340,8 @@ enum ComplaintKind {
   CONTENT
   /// An intimate or faked picture of the person, or someone posing as them: hours count.
   INTIMATE_OR_IMPERSONATION
+  /// An order of a court or of the government to take something down.
+  LEGAL_ORDER
   OTHER
 }
 
@@ -3508,6 +3515,9 @@ model PlatformSettings {
   grievanceOfficerTitle   String?   @map("grievance_officer_title")
   grievanceEmail          String?   @map("grievance_email")
   grievancePhone          String?   @map("grievance_phone")
+  /// The second number the rule names beside the mobile one, which sellerPhone and grievancePhone hold.
+  supportLandline         String?   @map("support_landline")
+  grievanceLandline       String?   @map("grievance_landline")
   /// When staff last checked every screen against the dark-pattern guidelines and found none. Shown for a year.
   darkPatternCheckedAt    DateTime? @map("dark_pattern_checked_at") @db.Timestamptz(3)
   /// Yearly turnover at which GST registration becomes due. The default is the public legal figure, Rs 20 lakh.

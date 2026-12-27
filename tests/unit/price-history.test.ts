@@ -9,7 +9,7 @@ const daysAgo = (n: number) => new Date(NOW.getTime() - n * DAY);
 /** A price in rupees from so many days ago on. */
 const from = (days: number, rupees: number, flags: Partial<PricePeriodLike> = {}): PricePeriodLike => ({
   amountMinor: BigInt(rupees * 100),
-  active: true,
+  onSale: true,
   reduced: false,
   startedAt: daysAgo(days),
   ...flags,
@@ -27,9 +27,21 @@ describe("lowestBefore", () => {
   });
 
   it("leaves out the time it was not on sale, and knows when it never was", () => {
-    expect(lowestBefore([from(20, 500, { active: false }), from(10, 1000)], NOW)).toBe(100_000n);
-    expect(lowestBefore([from(20, 500, { active: false })], NOW)).toBeNull();
+    expect(lowestBefore([from(20, 500, { onSale: false }), from(10, 1000)], NOW)).toBe(100_000n);
+    expect(lowestBefore([from(20, 500, { onSale: false })], NOW)).toBeNull();
     expect(lowestBefore([], NOW)).toBeNull();
+  });
+
+  it("never counts a draft's price", () => {
+    // Typed at 5,000, changed to 800 as reduced, then published.
+    const off = { onSale: false };
+    const drafted = [from(9, 5000, off), from(8, 800, { ...off, ...reduced }), from(7, 800, reduced)];
+    expect(lowestBefore(drafted, daysAgo(7))).toBeNull();
+    expect(priorPrice(drafted)).toBeNull();
+    // Sold at 1,000, taken off sale to change the price, and published again.
+    expect(
+      priorPrice([from(90, 1000), from(9, 1000, off), from(8, 800, { ...off, ...reduced }), from(7, 800, reduced)]),
+    ).toBe(100_000n);
   });
 
   it("does not need the rows in order", () => {

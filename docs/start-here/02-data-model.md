@@ -266,7 +266,7 @@ Unique and partial-unique indexes on plain columns are declared in `prisma/schem
 | One active cart per signed-in user | Partial unique `carts_one_active_per_user_key` (schema) |
 | One live (trialing, active, past-due or paused) subscription per user | Partial unique `subscriptions_one_live_per_user_key` (schema) |
 | One active price per target, currency, region, interval and mentor level, NULLs counted as values | `prices_one_active_key` (schema, recreated `NULLS NOT DISTINCT` in SQL) |
-| Every change of a price is kept, whoever makes it | Trigger `prices_record_period` writes `price_periods` (SQL) |
+| Every change of a price, and of whether its item is on sale, is kept, whoever makes it | Triggers `prices_record_period` and `*_record_price_periods` write `price_periods` (SQL) |
 | A complaint's status agrees with its dates, its answer and who closed it | `complaints_status_matches_facts`, `complaints_email_lower_case` (SQL) |
 | Emails and coupon codes are unique case-insensitively | `users_email_ci_key`, `coupons_code_ci_key` (SQL) |
 | One pending invitation per organization and email | `invitations_pending_per_org_email_key` (SQL) |

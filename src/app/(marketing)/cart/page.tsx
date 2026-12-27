@@ -54,6 +54,7 @@ export default async function CartPage() {
     );
   }
 
+  const lowest = await lowestPricesOfDiscounted(pricing.lines);
   const buyerEmail = session
     ? ((await db.user.findUnique({ where: { id: session.user.id } }))?.email ?? "")
     : null;
@@ -74,6 +75,8 @@ export default async function CartPage() {
               amount: formatMoney(l.unitAmountMinor),
               discounted:
                 l.discountMinor > 0n ? formatMoney(l.unitAmountMinor - l.discountMinor) : null,
+              // Not the listed price, which may have been raised a day ago.
+              before: lowest.find((p) => p.cartItemId === l.cartItemId && p.above)?.amount ?? null,
             })),
             ...pricing.unavailable.map((l) => ({
               cartItemId: l.cartItemId,
@@ -82,6 +85,7 @@ export default async function CartPage() {
               detail: `${l.reason} Remove it to check out.`,
               amount: "Not available",
               discounted: null,
+              before: null,
             })),
           ]}
         />
@@ -92,7 +96,7 @@ export default async function CartPage() {
             </div>
             <OrderSummary
               key={`${cartFingerprint(pricing.lines)}/${pricing.unavailable.length}`}
-              summary={cartSummary(pricing, await lowestPricesOfDiscounted(pricing.lines))}
+              summary={cartSummary(pricing, lowest)}
               buyerEmail={buyerEmail}
               blocked={pricing.unavailable.length > 0}
             />
