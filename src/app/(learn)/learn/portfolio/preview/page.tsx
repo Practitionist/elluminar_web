@@ -5,11 +5,13 @@ import { notFound } from "next/navigation";
 import { PortfolioView } from "@/components/shared/portfolio-view";
 import { requireUser } from "@/lib/auth/session";
 import { previewPortfolio } from "@/lib/portfolio/public-view";
+import { portfoliosOn } from "@/lib/portfolio/switch";
 
 export const metadata = { title: "Preview of your portfolio" };
 
 export default async function PortfolioPreviewPage() {
   const { user } = await requireUser("/learn/portfolio/preview");
+  if (!(await portfoliosOn())) notFound();
   const portfolio = await previewPortfolio(user.id);
   if (!portfolio) notFound();
   return (

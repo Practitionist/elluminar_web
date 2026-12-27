@@ -22,10 +22,13 @@ export function ShareForm({
   address,
   visibility,
   inSearch,
+  hiddenByStaff,
 }: {
   address: string;
   visibility: PortfolioVisibility;
   inSearch: boolean;
+  /** Then the person can only take back what they had chosen. */
+  hiddenByStaff: boolean;
 }) {
   const router = useRouter();
   const [choice, setChoice] = useState(visibility);
@@ -48,7 +51,9 @@ export function ShareForm({
       }}
     >
       <div className="text-sm">
-        {shared ? (
+        {hiddenByStaff ? (
+          <p className="font-bold">Your page can be opened again once our staff allow it.</p>
+        ) : shared ? (
           <p>
             Your page is open at{" "}
             <a href={address} className="font-bold break-all text-primary hover:underline">
@@ -64,7 +69,7 @@ export function ShareForm({
       </div>
       <fieldset className="space-y-2">
         <legend className="text-sm font-bold">Who can open it?</legend>
-        {CHOICES.map(([value, label, hint]) => (
+        {CHOICES.filter(([value]) => !hiddenByStaff || value === "PRIVATE" || value === visibility).map(([value, label, hint]) => (
           <label key={value} className="flex items-start gap-2.5 text-sm">
             <input
               type="radio"
@@ -92,7 +97,7 @@ export function ShareForm({
         </label>
       ) : null}
       {choice !== "PRIVATE" ? <p className="text-sm text-muted-foreground">{PORTFOLIO_NOTICE}</p> : null}
-      <Button type="submit" disabled={isPending || unchanged}>
+      <Button type="submit" disabled={isPending || unchanged || (hiddenByStaff && choice !== "PRIVATE")}>
         {isPending ? "Saving…" : choice === "PRIVATE" ? "Hide my page" : shared ? "Save" : "I agree, share my page"}
       </Button>
     </form>

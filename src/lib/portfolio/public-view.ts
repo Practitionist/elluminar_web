@@ -6,14 +6,15 @@ import type { Prisma } from "@/generated/prisma/client";
 import { consentedUserIds, hasConsent } from "@/lib/consent";
 import { db } from "@/lib/db";
 import { formatScore } from "@/lib/learning/marking";
+import { portfoliosOn } from "@/lib/portfolio/switch";
 import { httpUrlSchema } from "@/lib/validation/url";
 import { slugSchema } from "@/lib/validation/tenant";
 
 /**
  * Everything a portfolio page may show, and nothing else: the page reads only this.
  *
- * - It is there only while its owner shares it, agrees to it (`PORTFOLIO_PUBLIC`), and is neither banned nor erased. For
- *   everybody else it is null, exactly as for an address that never was.
+ * - It is there only while its owner shares it, agrees to it (`PORTFOLIO_PUBLIC`), and is neither banned nor erased, staff have
+ *   not hidden it, and the switch `portfolio` is on. Otherwise it is null, exactly as for an address that never was.
  * - A passed project is shown through its certificate. One that is revoked or expired is left out without a word, and so is a
  *   project that did not pass. Nothing counts or names what is left out.
  * - Left out on purpose: email, phone, college or company, who issued a certificate, the mentor, and scores that were hidden.
@@ -88,13 +89,17 @@ function view(row: Row) {
 }
 export type Portfolio = ReturnType<typeof view>;
 
-const ownerWhere = { banned: false, erasedAt: null } satisfies Prisma.UserWhereInput;
+const openWhere = {
+  visibility: { not: "PRIVATE" },
+  hiddenAt: null,
+  user: { banned: false, erasedAt: null },
+} satisfies Prisma.PortfolioProfileWhereInput;
 
 /** Once a request: the page and what it says about itself read the same answer. */
 export const loadPublicPortfolio = cache(async (slug: string): Promise<Portfolio | null> => {
-  if (!slugSchema.safeParse(slug).success) return null;
+  if (!slugSchema.safeParse(slug).success || !(await portfoliosOn())) return null;
   const row = await db.portfolioProfile.findFirst({
-    where: { slug, visibility: { not: "PRIVATE" }, user: ownerWhere },
+    where: { slug, ...openWhere },
     select: select(new Date()),
   });
   if (!row || !(await hasConsent({ userId: row.userId, purpose: "PORTFOLIO_PUBLIC" }))) return null;
@@ -109,8 +114,9 @@ export async function previewPortfolio(userId: string): Promise<Portfolio | null
 
 /** The pages whose owners switched search engines on, for the sitemap. */
 export async function portfoliosInSearch(): Promise<Array<{ slug: string; updatedAt: Date }>> {
+  if (!(await portfoliosOn())) return [];
   const rows = await db.portfolioProfile.findMany({
-    where: { visibility: "PUBLIC", inSearch: true, user: ownerWhere },
+    where: { ...openWhere, visibility: "PUBLIC", inSearch: true },
     select: { userId: true, slug: true, updatedAt: true },
     take: 5000,
   });

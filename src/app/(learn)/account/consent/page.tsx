@@ -7,6 +7,7 @@ import { CONTENT_NAME_NOTICE } from "@/lib/consent/notices";
 import { loadOwnNaming } from "@/lib/content-names";
 import { db } from "@/lib/db";
 import { formatIstDateTime } from "@/lib/ist";
+import { portfoliosOn } from "@/lib/portfolio/switch";
 
 import { AccountSection } from "../section";
 import { ContentNameChoice } from "./content-name-choice";
@@ -44,6 +45,7 @@ export default async function ConsentPage() {
       liveSession: { select: { id: true, title: true } },
     },
   });
+  const portfolio = await portfoliosOn();
   const naming = await loadOwnNaming(user.id);
   const marketing = records.filter((r) => r.purpose === "MARKETING_EMAIL");
   const recorded = [
@@ -98,7 +100,7 @@ export default async function ConsentPage() {
           </p>
         </AccountSection>
       ) : null}
-      {isConsentGranted(records.filter((r) => r.purpose === "PORTFOLIO_PUBLIC")) ? (
+      {portfolio && isConsentGranted(records.filter((r) => r.purpose === "PORTFOLIO_PUBLIC")) ? (
         <AccountSection title="Your portfolio page">
           <p className="text-sm text-muted-foreground">
             Others can open it. You can hide it at any time on{" "}

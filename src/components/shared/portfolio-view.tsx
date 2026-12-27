@@ -79,7 +79,10 @@ export function PortfolioView({ portfolio }: { portfolio: Portfolio }) {
       <p className="mt-10 text-center text-xs font-semibold text-muted-foreground">
         {projects.length + certificates.length > 0
           ? "Each certificate can be checked on its own page. The text and the links were added by the owner of this page, and we have not checked them."
-          : "The text and the links were added by the owner of this page, and we have not checked them."}
+          : "The text and the links were added by the owner of this page, and we have not checked them."}{" "}
+        <Link href="/content-removal" className="underline underline-offset-4">
+          Report this page
+        </Link>
       </p>
     </div>
   );

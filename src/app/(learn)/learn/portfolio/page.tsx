@@ -1,11 +1,13 @@
 import Link from "next/link";
+import { notFound } from "next/navigation";
 
 import { env } from "@/env";
 import { requireUser } from "@/lib/auth/session";
 import { linkedInAddress } from "@/lib/credentials/linkedin";
 import { formatIstDate } from "@/lib/ist";
 import { loadOwnPortfolio } from "@/lib/portfolio/own";
-import { suggestedAddress } from "@/lib/portfolio/rules";
+import { hidingReason, suggestedAddress } from "@/lib/portfolio/rules";
+import { portfoliosOn } from "@/lib/portfolio/switch";
 
 import { PortfolioForm } from "./portfolio-form";
 import { ShareForm } from "./share-form";
@@ -14,6 +16,7 @@ export const metadata = { title: "Your portfolio" };
 
 export default async function OwnPortfolioPage() {
   const { user } = await requireUser("/learn/portfolio");
+  if (!(await portfoliosOn())) notFound();
   const { profile, credentials } = await loadOwnPortfolio(user.id);
   const base = env.NEXT_PUBLIC_APP_URL;
   return (
@@ -25,12 +28,27 @@ export default async function OwnPortfolioPage() {
         </p>
       </div>
 
-      {profile ? (
+      {profile?.hiddenReason ? (
+        <p role="note" className="rounded-2xl border border-border bg-muted px-5 py-4 text-sm">
+          Our staff hid this page, so nobody else can open it. {hidingReason(profile.hiddenReason)}.{" "}
+          {profile.reworkedAt
+            ? "You have changed it since, and our staff look at it again. You get a notice when they allow it."
+            : "Change what is wrong below and save it. Our staff then look at it again."}{" "}
+          If you don&apos;t agree, write to us on the{" "}
+          <Link href="/complaints" className="underline underline-offset-4">
+            complaints page
+          </Link>
+          .
+        </p>
+      ) : null}
+
+      {profile && !(profile.hiddenAt && profile.visibility === "PRIVATE") ? (
         <ShareForm
           key={`${profile.visibility}:${profile.inSearch}`}
           address={`${base}/p/${profile.slug}`}
           visibility={profile.visibility}
           inSearch={profile.inSearch}
+          hiddenByStaff={profile.hiddenAt !== null}
         />
       ) : null}
 

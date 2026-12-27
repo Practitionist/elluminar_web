@@ -343,7 +343,18 @@ export const PERSONAL_DATA = {
     other: ["verificationCode", "title", "issuerName", "description", "grade", "coBrandPartnerName", "revokeReason"],
     copy: "certificates",
   },
-  PortfolioProfile: { rows: "DELETED", why: "The person's own page.", people: ["userId"], other: ["slug", "headline", "about"], copy: "portfolio" },
+  PortfolioProfile: { rows: "DELETED", why: "The person's own page.", people: ["hiddenById", "userId"], other: ["slug", "headline", "about"], copy: "portfolio" },
+  PortfolioLink: { rows: "DELETED", why: "Goes with the page.", people: ["userId"], other: ["label", "url"], copy: "portfolio" },
+  PortfolioItem: { rows: "DELETED", why: "Goes with the page.", people: ["userId"], other: ["workUrl"], copy: "portfolio" },
+  PortfolioHeldAddress: {
+    rows: "STAYS",
+    why:
+      "So that nobody else gets the address before its time, the one of the erased page too. Its link to the person is cut, and " +
+      "it holds a keyed hash that nobody can read.",
+    people: ["userId"],
+    other: ["addressHash"],
+    copy: "portfolio",
+  },
 
   // ── Conversations ────────────────────────────────────────────────────
   DiscussionThread: {

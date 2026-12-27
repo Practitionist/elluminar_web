@@ -176,7 +176,8 @@ model User {
   reportExportsRequested ReportExport[]      @relation("ReportRequestedBy")
 
   credentials        Credential[]
-  portfolioProfile   PortfolioProfile?
+  portfolioProfile   PortfolioProfile?      @relation("PortfolioOf")
+  portfoliosHidden   PortfolioProfile[]     @relation("PortfolioHiddenBy")
   portfolioAddresses PortfolioHeldAddress[]
   discussionThreads  DiscussionThread[]
   discussionPosts    DiscussionPost[]
@@ -3156,23 +3157,32 @@ enum CredentialKind {
 /// A person's public page at /p/[slug]. Read by others only through src/lib/portfolio/public-view.ts, and only while the
 /// person agrees (consent PORTFOLIO_PUBLIC).
 model PortfolioProfile {
-  id         String              @id @default(uuid(7)) @db.Uuid
-  userId     String              @unique @map("user_id") @db.Uuid
-  user       User                @relation(fields: [userId], references: [id], onDelete: Restrict)
-  slug       String              @unique
-  headline   String?
-  about      String?             @db.Text
-  visibility PortfolioVisibility @default(PRIVATE)
+  id           String               @id @default(uuid(7)) @db.Uuid
+  userId       String               @unique @map("user_id") @db.Uuid
+  user         User                 @relation("PortfolioOf", fields: [userId], references: [id], onDelete: Restrict)
+  slug         String               @unique
+  headline     String?
+  about        String?              @db.Text
+  visibility   PortfolioVisibility  @default(PRIVATE)
   /// Whether search engines may list it. Only for a PUBLIC page (SQL CHECK).
-  inSearch   Boolean             @default(false) @map("in_search")
+  inSearch     Boolean              @default(false) @map("in_search")
   /// When others could first open it at this address. Null: nobody can have the address yet.
-  sharedAt   DateTime?           @map("shared_at") @db.Timestamptz(3)
-  createdAt  DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt  DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
+  sharedAt     DateTime?            @map("shared_at") @db.Timestamptz(3)
+  /// Staff hid it, with a reason that fits a page. All three are set, or none (SQL CHECK).
+  hiddenReason ReviewRemovalReason? @map("hidden_reason")
+  hiddenById   String?              @map("hidden_by_id") @db.Uuid
+  hiddenBy     User?                @relation("PortfolioHiddenBy", fields: [hiddenById], references: [id], onDelete: Restrict)
+  hiddenAt     DateTime?            @map("hidden_at") @db.Timestamptz(3)
+  /// When its person changed it after that. Staff can allow it again only then.
+  reworkedAt   DateTime?            @map("reworked_at") @db.Timestamptz(3)
+  createdAt    DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime             @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   links PortfolioLink[]
   items PortfolioItem[]
 
+  @@index([hiddenAt])
+  @@index([hiddenById])
   @@map("portfolio_profiles")
 }
 
@@ -3215,13 +3225,15 @@ model PortfolioItem {
 }
 
 /// An address somebody gave up after others could open it. Nobody else gets it before `heldUntil`, so an old link never
-/// leads to another person. The daily job deletes it then.
+/// leads to another person. The daily job deletes it then. An address is often a name, so only a keyed hash of it is here.
 model PortfolioHeldAddress {
-  id        String   @id @default(uuid(7)) @db.Uuid
-  slug      String   @unique
-  userId    String   @map("user_id") @db.Uuid
-  user      User     @relation(fields: [userId], references: [id], onDelete: Restrict)
-  heldUntil DateTime @map("held_until") @db.Timestamptz(3)
+  id          String   @id @default(uuid(7)) @db.Uuid
+  /// Made by `addressHash` in src/lib/portfolio/address.ts.
+  addressHash String   @unique @map("address_hash")
+  /// Null after an erasure: the address still waits, and says nothing about whose it was.
+  userId      String?  @map("user_id") @db.Uuid
+  user        User?    @relation(fields: [userId], references: [id], onDelete: Restrict)
+  heldUntil   DateTime @map("held_until") @db.Timestamptz(3)
 
   @@index([userId])
   @@index([heldUntil])

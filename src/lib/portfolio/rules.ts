@@ -1,9 +1,11 @@
 import { z } from "zod";
 
+import type { ReviewRemovalReason } from "@/generated/prisma/enums";
 import { BRAND } from "@/lib/brand";
 import { holdsContact } from "@/lib/chat/text";
 import { withoutHidden } from "@/lib/names";
-import { holdsInsult, plainText } from "@/lib/reviews/rules";
+import { RETENTION } from "@/lib/retention";
+import { holdsInsult, plainText, REVIEW_REMOVAL_REASONS } from "@/lib/reviews/rules";
 import { slugSchema } from "@/lib/validation/tenant";
 import { httpUrlSchema } from "@/lib/validation/url";
 
@@ -18,11 +20,11 @@ export const ITEMS_MAX = 50;
 const URL_MAX = 500;
 
 /**
- * How long nobody else gets an address that others could open. An old CV or profile still points to it, and its readers
+ * How long (`givenUpAddresses`) nobody else gets an address that others could open. An old CV or profile still points to it, and its readers
  * would take the next owner for the person they looked for. A year outlives most of those links, and the address holds a
  * name, so it is not kept for good.
  */
-export const HOLD_ADDRESS_DAYS = 365;
+export const HOLD_ADDRESS_DAYS = RETENTION.givenUpAddresses.days;
 /** So that nobody collects addresses by changing theirs again and again. */
 export const HELD_ADDRESSES_MAX = 3;
 
@@ -93,6 +95,14 @@ export const savePortfolioSchema = z.object({
   /** When the page was last saved, as the form was opened. Null for a new one. */
   seen: z.coerce.date().nullable(),
 });
+
+/** Why staff hide a page: the reasons for a review that fit a page about its own writer. */
+export const HIDING_REASONS = ["INSULT", "PERSONAL_DATA", "ADVERTISING", "UNLAWFUL"] as const satisfies readonly ReviewRemovalReason[];
+export const hidingReason = (reason: ReviewRemovalReason) => REVIEW_REMOVAL_REASONS[reason];
+
+/** What staff decide about: the page as it was on theirs. */
+export const seenPortfolioSchema = z.object({ portfolioId: z.uuid(), seen: z.coerce.date() });
+export const hidePortfolioSchema = seenPortfolioSchema.extend({ reason: z.enum(HIDING_REASONS) });
 
 export const sharePortfolioSchema = z.object({
   visibility: z.enum(["PUBLIC", "UNLISTED", "PRIVATE"]),

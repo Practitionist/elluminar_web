@@ -73,6 +73,7 @@ export const KEPT_LISTS = {
   reportExportsRequested: true,
   credentials: true,
   portfolioAddresses: true,
+  portfoliosHidden: true,
   discussionThreads: true,
   discussionPosts: true,
   chatMemberships: true,
