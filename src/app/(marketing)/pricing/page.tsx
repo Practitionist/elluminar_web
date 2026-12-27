@@ -125,7 +125,7 @@ export default async function PricingPage() {
 
       <p className="mt-6 text-center text-xs font-semibold text-muted-foreground">
         {onSale
-          ? `${taxNote}A cancelled plan keeps access to the end of the paid period.`
+          ? `${taxNote}A plan renews by itself, every month or every year, at its price until you cancel it under Billing. A cancelled plan keeps access to the end of the paid period.`
           : "Paid plans are not on sale yet. Pricing is announced at launch."}
       </p>
 

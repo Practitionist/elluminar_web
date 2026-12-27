@@ -65,7 +65,7 @@ export default async function BillingPage() {
               <p className="text-sm text-muted-foreground">
                 {sub.interval === "MONTHLY" ? "Monthly" : "Annual"} billing
                 {sub.currentPeriodEnd
-                  ? ` · renews ${formatIstDate(sub.currentPeriodEnd)}`
+                  ? ` · ${sub.cancelAtPeriodEnd ? "ends" : "renews by itself on"} ${formatIstDate(sub.currentPeriodEnd)}`
                   : ""}
               </p>
               {sub.credits.length > 0 && (
