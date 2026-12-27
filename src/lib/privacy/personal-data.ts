@@ -203,7 +203,7 @@ export const PERSONAL_DATA = {
     rows: "EMPTIED",
     why: "The books and the markings point to it. What the mentor wrote about themselves goes.",
     people: ["userId", "vettedById"],
-    emptied: ["headline", "bio", "expertiseTags"],
+    emptied: ["headline", "bio", "expertiseTags", "decisionReason"],
     copy: "mentoring",
   },
 
@@ -341,8 +341,9 @@ export const PERSONAL_DATA = {
     rows: "EMPTIED",
     why: "It stays valid without the name, so that somebody can still check it. The whole row goes if the person asks for that.",
     people: ["userId"],
-    emptied: ["holderName"],
-    other: ["verificationCode", "title", "issuerName", "description", "grade", "coBrandPartnerName", "revokeReason"],
+    // The reason only when staff took it back: "refunded" names nobody and is needed.
+    emptied: ["holderName", "revokeReason"],
+    other: ["verificationCode", "title", "issuerName", "description", "grade", "coBrandPartnerName"],
     copy: "certificates",
   },
   PortfolioProfile: { rows: "DELETED", why: "The person's own page.", people: ["hiddenById", "userId"], other: ["slug", "headline", "about"], copy: "portfolio" },

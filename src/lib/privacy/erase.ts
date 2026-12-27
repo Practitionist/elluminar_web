@@ -7,6 +7,7 @@ import { forgetInChats } from "@/lib/chat/sync";
 import { recordConsent } from "@/lib/consent";
 import { isConsentGranted } from "@/lib/consent/current";
 import { forgetBrowsers } from "@/lib/browser-messages/devices";
+import { TAKEN_BACK_WHERE } from "@/lib/credentials/revoke";
 import { db } from "@/lib/db";
 import { revokeSeatCore } from "@/lib/enterprise/roster";
 import { revokeCourseAccess } from "@/lib/learning/access-grants";
@@ -305,7 +306,7 @@ async function clearRecords(tx: Tx, user: { id: string }, addresses: string[], n
   await erasePortfolio(tx, userId, now);
   await tx.mentorProfile.updateMany({
     where: { userId },
-    data: { headline: GONE.mentorHeadline, bio: null, expertiseTags: [], status: "EXITED" },
+    data: { headline: GONE.mentorHeadline, bio: null, expertiseTags: [], decisionReason: null, status: "EXITED" },
   });
   await tx.mentorAssignment.updateMany({ where: { mentorProfile: { userId } }, data: { kickoffUrl: null } });
   // The link of a class is the studio's.
@@ -314,7 +315,11 @@ async function clearRecords(tx: Tx, user: { id: string }, addresses: string[], n
 
 async function clearCertificates(tx: Tx, userId: string, remove: boolean) {
   if (remove) await tx.credential.deleteMany({ where: { userId } });
-  else await tx.credential.updateMany({ where: { userId }, data: { holderName: GONE.certificateName } });
+  else {
+    await tx.credential.updateMany({ where: { userId }, data: { holderName: GONE.certificateName } });
+    // What staff wrote about the person. The certificate stays revoked, and says so.
+    await tx.credential.updateMany({ where: { userId, ...TAKEN_BACK_WHERE }, data: { revokeReason: null } });
+  }
 }
 
 /** Last, because it signs the person out everywhere. */

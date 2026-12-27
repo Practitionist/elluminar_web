@@ -1779,6 +1779,8 @@ model MentorProfile {
   vettedById    String?      @map("vetted_by_id") @db.Uuid
   vettedBy      User?        @relation("MentorVettedBy", fields: [vettedById], references: [id], onDelete: Restrict)
   vettedAt      DateTime?    @map("vetted_at") @db.Timestamptz(3)
+  /// Why staff refused or suspended them, in the words the mentor reads.
+  decisionReason String?     @map("decision_reason")
   maxActiveRuns Int          @default(5) @map("max_active_runs")
   createdAt     DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt     DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
@@ -1797,6 +1799,8 @@ enum MentorStatus {
   PAUSED
   SUSPENDED
   EXITED
+  /// The application was not approved. Always with a reason (SQL CHECK).
+  REFUSED
 }
 
 //////////////////////////////////////////////////////////////// COMMERCE ////////////////////////////////////////////////////////////////

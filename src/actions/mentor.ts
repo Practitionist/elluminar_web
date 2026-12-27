@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
 import type { Prisma } from "@/generated/prisma/client";
-import { emailMentorAnswer } from "@/lib/application-answers";
+import { emailMentorAnswer, mentorAnswerKey } from "@/lib/application-answers";
 import { writeAudit } from "@/lib/audit";
 import { isPlatformAdmin } from "@/lib/auth/roles";
 import { chatsChanged } from "@/lib/chat/sync";
@@ -42,12 +42,22 @@ import {
 import {
   createPrimaryAssignment,
   dueDateAfterReplacement,
-  FEES_STAY,
   FORMER_MENTOR_TITLE,
   lockMentor,
   mentorBlocker,
+  paidForMore,
   startVacancy,
 } from "@/lib/learning/mentor-assignments";
+import {
+  asSentence,
+  FEES_STAY,
+  mayDecide,
+  MENTOR_DECISION_CODES,
+  mentorDecisionNotice,
+  MENTOR_LEVELS,
+  MENTOR_LIMIT_MAX,
+  MENTOR_REASON_MAX,
+} from "@/lib/learning/mentor-decisions";
 import {
   DAY_MS,
   dueDateAfterReopening,
@@ -58,6 +68,7 @@ import {
   isPastDue,
   isStartedRun,
   isUnfinishedRun,
+  isWorkingMentor,
   lockRun,
   MENTOR_VACANCY_REFUND_DAYS,
   mentorMissedKickoff,
@@ -67,6 +78,7 @@ import {
   vacancyDays,
   vacancyIsOverdue,
   vacantSince,
+  WORKING_MENTOR_STATUSES,
 } from "@/lib/learning/project-runs";
 import { fundReopening, lockRunForExtraReview } from "@/lib/learning/reopen";
 import {
@@ -116,18 +128,26 @@ export const applyAsMentor = authActionClient
   });
 
 /**
- * Staff decide on an application, or suspend a working mentor. A suspended mentor can do no more
+ * Staff decide on an application, pause or suspend a working mentor, or look at a refused one again
+ * (`MENTOR_DECISIONS`), never about themselves. A paused mentor keeps their projects. A suspended one can do no more
  * reviews, so every run in their hands loses its mentor in the same transaction.
  */
 export const vetMentor = adminActionClient
   .inputSchema(
-    z.object({
-      mentorProfileId: z.uuid(),
-      decision: z.enum(["ACTIVE", "SUSPENDED"]),
-      level: z.enum(["ASSOCIATE", "SENIOR", "PRINCIPAL"]).optional(),
-    }),
+    z
+      .object({
+        mentorProfileId: z.uuid(),
+        decision: z.enum(MENTOR_DECISION_CODES),
+        level: z.enum(MENTOR_LEVELS).optional(),
+        /** What the mentor reads. A refusal always has one. */
+        reason: z.string().trim().max(MENTOR_REASON_MAX).optional(),
+      })
+      .refine((v) => v.decision !== "REFUSED" || v.reason, "Say why, in words for the applicant."),
   )
   .action(async ({ parsedInput, ctx }) => {
+    const { decision } = parsedInput;
+    const reason =
+      parsedInput.reason && ["REFUSED", "SUSPENDED"].includes(decision) ? asSentence(parsedInput.reason) : null;
     const now = new Date();
     const actorId = ctx.session.user.id;
     await db.$transaction(async (tx) => {
@@ -135,15 +155,22 @@ export const vetMentor = adminActionClient
         where: { id: parsedInput.mentorProfileId },
       });
       if (!profile) throw new ActionError("Mentor not found.");
-      const level = parsedInput.level ?? profile.level;
+      if (profile.userId === actorId) throw new ActionError("Somebody else on the team has to decide about you.");
+      if (!mayDecide(profile.status, decision)) {
+        throw new ActionError("That doesn't fit how things stand with this mentor. Reload the page.");
+      }
+      // With an approval only. Later it changes through `setMentorTerms`, which asks what students paid for.
+      const applied = profile.status === "APPLIED" || profile.status === "IN_REVIEW";
+      const level = (applied && decision === "ACTIVE" && parsedInput.level) || profile.level;
       // Holds the mentor's row, so no run can be assigned to them until this commits.
       const vetted = await tx.mentorProfile.updateMany({
         where: { id: profile.id, status: profile.status },
         data: {
-          status: parsedInput.decision,
+          status: decision,
           level,
-          // Pressed again it is no new answer: the email about the first one is known by its time.
-          ...(profile.status === parsedInput.decision ? {} : { vettedById: actorId, vettedAt: now }),
+          decisionReason: reason,
+          vettedById: actorId,
+          vettedAt: now,
         },
       });
       if (vetted.count !== 1) {
@@ -156,36 +183,24 @@ export const vetMentor = adminActionClient
         entityType: "MentorProfile",
         entityId: profile.id,
         changes: [
-          { field: "status", before: profile.status, after: parsedInput.decision },
+          { field: "status", before: profile.status, after: decision },
           { field: "level", before: profile.level, after: level },
         ],
       });
-
-      const wasActive = profile.status === "ACTIVE";
-      // Pressed again, it changes nothing. Another level is no answer to anybody.
-      if (profile.status === parsedInput.decision) return;
-      // Somebody who works here already is told in the app; an applicant doesn't look in every day.
-      if (!wasActive) await emailMentorAnswer(tx, profile.id);
+      // An applicant doesn't look in every day, so the answer goes out by email too. Whoever works here already, or did, is
+      // told in the app.
+      const isAnswer = applied && (decision === "ACTIVE" || decision === "REFUSED");
+      if (isAnswer) await emailMentorAnswer(tx, profile.id);
       await notify(tx, {
         userId: profile.userId,
-        kind: wasActive ? "mentor-work" : "application",
+        kind: applied || decision === "IN_REVIEW" ? "application" : "mentor-work",
         category: "MENTOR",
-        title:
-          parsedInput.decision === "ACTIVE"
-            ? "You're approved as a mentor 🎉"
-            : wasActive
-              ? "Your mentor access is suspended"
-              : "Mentor application update",
-        body:
-          parsedInput.decision === "ACTIVE"
-            ? "Your mentor workspace is live — assignments will start flowing."
-            : wasActive
-              ? `Your projects are moving to other mentors. ${FEES_STAY}`
-              : "Your application wasn't approved at this time.",
+        ...mentorDecisionNotice(profile.status, decision, reason),
         actionUrl: "/mentor",
+        dedupeKey: isAnswer ? mentorAnswerKey(profile.id, now) : undefined,
       });
 
-      if (parsedInput.decision !== "SUSPENDED") return;
+      if (decision !== "SUSPENDED") return;
       const runs = await tx.mentorAssignment.findMany({
         where: {
           mentorProfileId: profile.id,
@@ -213,6 +228,50 @@ export const vetMentor = adminActionClient
       }
     }, MENTOR_TX_OPTIONS);
     chatsChanged({ all: true });
+    revalidatePath("/admin/mentors");
+    revalidatePath("/admin/projects");
+    return { ok: true };
+  });
+
+/** Staff change a mentor's level and how many students they can have at once. Fees were agreed for each project and stay. */
+export const setMentorTerms = adminActionClient
+  .inputSchema(
+    z.object({
+      mentorProfileId: z.uuid(),
+      level: z.enum(MENTOR_LEVELS),
+      maxActiveRuns: z.number().int().min(1).max(MENTOR_LIMIT_MAX),
+      /** What staff saw, so that two changes at once are not mixed. */
+      seen: z.object({ level: z.enum(MENTOR_LEVELS), maxActiveRuns: z.number().int() }),
+    }),
+  )
+  .action(async ({ parsedInput, ctx }) => {
+    const { mentorProfileId, level, maxActiveRuns, seen } = parsedInput;
+    const actorId = ctx.session.user.id;
+    await db.$transaction(async (tx) => {
+      const { profile } = await lockMentor(tx, mentorProfileId);
+      if (profile.userId === actorId) throw new ActionError("Somebody else on the team has to decide about you.");
+      if (await paidForMore(tx, mentorProfileId, level)) {
+        throw new ActionError(
+          "A student of theirs paid for a mentor of a higher level. Give that project another mentor first.",
+        );
+      }
+      const changed = await tx.mentorProfile.updateMany({
+        where: { id: mentorProfileId, status: { in: WORKING_MENTOR_STATUSES }, ...seen },
+        data: { level, maxActiveRuns },
+      });
+      if (changed.count !== 1) throw new ActionError("The mentor changed meanwhile. Reload and retry.");
+      await writeAudit(tx, {
+        actorId,
+        actorKind: "ADMIN",
+        action: "mentor.terms_changed",
+        entityType: "MentorProfile",
+        entityId: mentorProfileId,
+        changes: [
+          { field: "level", before: seen.level, after: level },
+          { field: "maxActiveRuns", before: String(seen.maxActiveRuns), after: String(maxActiveRuns) },
+        ].filter((change) => change.before !== change.after),
+      });
+    }, MENTOR_TX_OPTIONS);
     revalidatePath("/admin/mentors");
     revalidatePath("/admin/projects");
     return { ok: true };
@@ -965,7 +1024,8 @@ export const grantReviewRound = adminActionClient
         await fundReopening(tx, run, now);
         // A finished run takes no place, so opening it again needs a free one, as an assignment does.
         if (
-          mentor?.profile.status === "ACTIVE" &&
+          mentor &&
+          isWorkingMentor(mentor.profile.status) &&
           !parsedInput.findNewMentor &&
           mentor.activeRuns >= mentor.profile.maxActiveRuns
         ) {
@@ -1020,7 +1080,7 @@ export const grantReviewRound = adminActionClient
           },
           data: { status: "CHANGES_REQUESTED" },
         });
-        const suspended = mentor?.profile.status !== "ACTIVE";
+        const suspended = !mentor || !isWorkingMentor(mentor.profile.status);
         if (mentor && (suspended || parsedInput.findNewMentor)) {
           await startVacancy(tx, {
             projectRunId,

@@ -292,20 +292,33 @@ describe("a studio", () => {
 
 describe("somebody who applied to be a mentor", () => {
   it.each([
-    ["ACTIVE", "You are approved as a mentor"],
-    ["SUSPENDED", "Your application to be a mentor"],
-  ] as const)("gets the answer %s in the app and by email, once", async (decision, subject) => {
+    ["ACTIVE", "You are approved as a mentor", undefined],
+    ["REFUSED", "Your application to be a mentor", "Your profile shows no work that is in use."],
+  ] as const)("gets the answer %s in the app and by email, once, with the reason of a refusal", async (decision, subject, reason) => {
     const [staff, person] = [await staffMember(), await createUser()];
     actAs(person);
     await applyAsMentor({ headline: "Backend engineer", bio: "I have built services for more than ten years.", expertiseTags: ["go"], level: "SENIOR" });
     const { id } = await db.mentorProfile.findUniqueOrThrow({ where: { userId: person.id } });
-    const vet = () => runAs(staff, () => vetMentor({ mentorProfileId: id, decision }));
+    const vet = () => runAs(staff, () => vetMentor({ mentorProfileId: id, decision, reason }));
     await Promise.all([vet(), vet()]);
     await vet();
     await sweepReminders();
     await sweepReminders();
     expect(mailsTo(person).map((m) => [m.kind, m.subject])).toEqual([["application", subject]]);
-    expect(await notices(person)).toHaveLength(1);
+    const told = await notices(person);
+    expect(told).toHaveLength(1);
+    for (const text of [mailsTo(person)[0]!.text, told[0]!.body]) {
+      expect(text?.includes("If you don't agree")).toBe(reason !== undefined);
+      if (reason) expect(text).toContain(`The reason: ${reason}`);
+    }
+    // From here on they work here, and are told in the app alone.
+    if (decision !== "ACTIVE") return;
+    for (const next of ["PAUSED", "SUSPENDED", "ACTIVE"] as const) {
+      expect((await runAs(staff, () => vetMentor({ mentorProfileId: id, decision: next })))?.serverError).toBeUndefined();
+    }
+    await sweepReminders();
+    expect(mailsTo(person)).toHaveLength(1);
+    expect(await notices(person)).toHaveLength(4);
   });
 });
 

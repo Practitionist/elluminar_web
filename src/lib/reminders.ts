@@ -4,6 +4,7 @@ import { after as afterResponse } from "next/server";
 
 import { env } from "@/env";
 import { BRAND } from "@/lib/brand";
+import type { Prisma } from "@/generated/prisma/client";
 import { type AskedReminder, queueReminderMessages, sendBrowserMessages } from "@/lib/browser-messages/outbox";
 import { classChangeEmails, type NearChange } from "@/lib/class-changes";
 import { unreadChatEmails } from "@/lib/chat/notices";
@@ -15,7 +16,7 @@ import { mentorNotice, mentorNoticeKey, studentNotice, studentNoticeKey } from "
 import { dayFromToday, loadOwedReviews, loadRunsWithWorkLeft } from "@/lib/learning/due-dates";
 import { cohortCancelledEmails, cohortMovedEmails } from "@/lib/learning/cohort-notices";
 import { accessGrantingEnrollmentWhere } from "@/lib/learning/enrollment";
-import { STARTED_RUN_STATUSES } from "@/lib/learning/project-runs";
+import { STARTED_RUN_STATUSES, WORKING_MENTOR_STATUSES } from "@/lib/learning/project-runs";
 import { findWaitingInvitations } from "@/lib/enterprise/waiting-invitations";
 import { interestEmails, interestQuestions, questionsToAsk } from "@/lib/interests/mail";
 import { mentorDecidedEmails, organizationDecidedEmails } from "@/lib/application-answers";
@@ -106,8 +107,8 @@ const kickoff: FindReminders = async (now, only) => {
   const mentorOnDuty = {
     role: "PRIMARY",
     unassignedAt: null,
-    mentorProfile: { status: "ACTIVE" },
-  } as const;
+    mentorProfile: { status: { in: WORKING_MENTOR_STATUSES } },
+  } satisfies Prisma.MentorAssignmentWhereInput;
   const runs = await db.projectRun.findMany({
     where: {
       id: only?.aboutId,
@@ -170,7 +171,7 @@ const defense: FindReminders = async (now, only) => {
       outcome: null,
       scheduledStartAt: { gt: now, lte: after(now, KICKOFF_LEAD_MS) },
       projectRun: { status: { in: STARTED_RUN_STATUSES } },
-      mentorAssignment: { unassignedAt: null, mentorProfile: { status: "ACTIVE" } },
+      mentorAssignment: { unassignedAt: null, mentorProfile: { status: { in: WORKING_MENTOR_STATUSES } } },
     },
     select: {
       id: true,

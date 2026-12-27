@@ -6,7 +6,7 @@ import { defenseJoinUrl } from "@/lib/learning/defense-call";
 import { kickoffMentorWhere } from "@/lib/learning/kickoff";
 import { kickoffJoinUrl } from "@/lib/learning/kickoff-call";
 import { classJoinUrl, studentClassWhere, teamClassWhere } from "@/lib/learning/live-access";
-import { STARTED_RUN_STATUSES } from "@/lib/learning/project-runs";
+import { STARTED_RUN_STATUSES, WORKING_MENTOR_STATUSES } from "@/lib/learning/project-runs";
 
 /**
  * The event this person may put in their calendar, or null. The access rule is part of the read, so
@@ -43,7 +43,7 @@ export async function findCalendarEvent(
           { userId },
           {
             mentorAssignments: {
-              some: { unassignedAt: null, mentorProfile: { userId, status: "ACTIVE" } },
+              some: { unassignedAt: null, mentorProfile: { userId, status: { in: WORKING_MENTOR_STATUSES } } },
             },
           },
         ],

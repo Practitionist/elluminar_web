@@ -6,6 +6,15 @@ import { isGrantLive } from "@/lib/learning/enrollment";
 /** The verification page says "refunded" for this reason, and names no other. Also what marks a certificate that buying again may restore. */
 export const REFUND_REVOKE_REASON = "The purchase it was earned through was refunded";
 
+/**
+ * What staff took back (`staff-revoke.ts`), for whatever reason. Nothing that rests on the certificate counts then: no review
+ * says "passed", and no programme is completed by it. One of a refund still shows what the person learned.
+ */
+export const TAKEN_BACK_WHERE = {
+  revokedAt: { not: null },
+  OR: [{ revokeReason: null }, { revokeReason: { not: REFUND_REVOKE_REASON } }],
+} satisfies Prisma.CredentialWhereInput;
+
 type GrantWindow = Pick<EnrollmentGrant, "startsAt" | "expiresAt" | "revokedAt" | "revokeReason">;
 
 /**

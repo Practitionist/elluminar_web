@@ -7,7 +7,7 @@ import { formatIstDate } from "@/lib/ist";
 export function CertificateCard({
   certificate: c,
 }: {
-  certificate: { title: string; verificationCode: string; issuedAt: Date; revokedAt: Date | null };
+  certificate: { title: string; verificationCode: string; issuedAt: Date; revokedAt: Date | null; revokeReason?: string | null };
 }) {
   return (
     <div className="flex items-start gap-3 rounded-2xl border border-border bg-card p-4">
@@ -20,6 +20,16 @@ export function CertificateCard({
           {c.revokedAt ? `Revoked ${formatIstDate(c.revokedAt)}` : `Issued ${formatIstDate(c.issuedAt)}`} ·{" "}
           <span className="font-mono">{c.verificationCode}</span>
         </div>
+        {c.revokedAt && c.revokeReason ? (
+          <p className="mt-1.5 text-xs break-words whitespace-pre-line">
+            {c.revokeReason}
+            {/[.!?…]$/.test(c.revokeReason) ? "" : "."} If you don&apos;t agree, write to us on the{" "}
+            <Link href="/complaints" className="underline underline-offset-4">
+              complaints page
+            </Link>
+            .
+          </p>
+        ) : null}
         <div className="mt-1.5 flex flex-wrap gap-x-4 text-xs font-bold text-primary">
           <Link href={`/verify/${c.verificationCode}`} className="hover:underline">
             Check page

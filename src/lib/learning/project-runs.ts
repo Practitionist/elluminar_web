@@ -4,6 +4,7 @@ import type { Prisma } from "@/generated/prisma/client";
 import type {
   KickoffOutcome,
   MentorAssignmentRole,
+  MentorStatus,
   ProjectRunStatus,
   ProjectReviewStatus,
   RefundStatus,
@@ -38,6 +39,10 @@ export const UNFINISHED_RUN_STATUSES = [
 ] satisfies ProjectRunStatus[];
 
 export const OPEN_REVIEW_STATUSES = ["PENDING", "IN_PROGRESS"] satisfies ProjectReviewStatus[];
+
+/** A mentor who may work on the projects they have. A paused one keeps them and gets no new ones (`mentorBlocker`). */
+export const WORKING_MENTOR_STATUSES = ["ACTIVE", "PAUSED"] satisfies MentorStatus[];
+export const isWorkingMentor = (status: MentorStatus) => status === "ACTIVE" || status === "PAUSED";
 
 /** Session rows that are not a call with a mentor (`calls.ts`). A call has its own pages and its own rule about who may join. */
 export const NOT_A_CALL = { mentorAssignmentId: null } satisfies Prisma.LiveSessionWhereInput;

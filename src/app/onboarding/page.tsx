@@ -34,7 +34,7 @@ export default async function OnboardingPage() {
         decisions: { orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 1, select: { reason: true } },
       },
     }),
-    db.mentorProfile.findUnique({ where: { userId }, select: { status: true } }),
+    db.mentorProfile.findUnique({ where: { userId }, select: { status: true, decisionReason: true } }),
   ]);
   const owns = (o: (typeof organizations)[number]) => roleMay(o.memberships[0]?.role, "application.view");
   const own = organizations.filter(owns);
@@ -68,7 +68,7 @@ export default async function OnboardingPage() {
               <ApplicationRow
                 name="Mentor"
                 href="/mentor"
-                application={mentorApplication(mentor.status)}
+                application={mentorApplication(mentor.status, mentor.decisionReason)}
               />
             ) : null}
           </ul>

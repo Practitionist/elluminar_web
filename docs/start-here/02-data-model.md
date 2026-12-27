@@ -281,6 +281,12 @@ print the copy. A source has one unrevoked credential at a time. Refunding a pur
 certificate earned only through it, and buying the course again issues a new one with a new code;
 a certificate revoked for any other reason is replaced only when someone asks for it.
 
+Staff take one back for cheating at `/admin/accounts`, with a reason that the person reads (`revokeReason`) and the public page never
+shows, and can give the same one back (`src/lib/credentials/staff-revoke.ts`). The public page, the scores and the portfolio follow from `revokedAt`,
+as with a refund. Because the result itself is in doubt, more goes than with a refund (`TAKEN_BACK_WHERE` in `revoke.ts`): a review no longer says "passed",
+and the work completes no programme. A programme's certificate is a row of its own and is taken back by itself. If the purchase was refunded meanwhile, giving back
+only changes the reason to the refund.
+
 Every passed project gets a credential, whatever `Project.certificateEnabled` says, and
 `issueProjectCredential` refuses a run that has not passed. The pass commits first; the daily job issues
 one that failed. Public pages read a credential only through `loadPublicCredential`, which holds the list

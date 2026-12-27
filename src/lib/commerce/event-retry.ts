@@ -1,3 +1,5 @@
+import type { Prisma } from "@/generated/prisma/client";
+
 /**
  * When the sweeper retries a failed webhook event. Pure, so the schedule is
  * testable without a database.
@@ -31,3 +33,24 @@ export function retryDueWhere(now: Date) {
 export function isExhausted(attempts: number) {
   return attempts >= MAX_EVENT_ATTEMPTS;
 }
+
+/** Starts the stored error of a failure that no retry can fix. */
+export const PERMANENT_PREFIX = "PERMANENT: ";
+
+const HOUR_MS = 3_600_000;
+
+/** Failed for good: no retry can fix it, or every try was used. One whose last try broke off an hour ago counts too. */
+export const failedForGoodWhere = (now = new Date()) =>
+  ({
+    provider: "RAZORPAY",
+    signatureValid: true,
+    OR: [
+      { status: "FAILED", error: { startsWith: PERMANENT_PREFIX } },
+      { status: "FAILED", attempts: { gte: MAX_EVENT_ATTEMPTS } },
+      {
+        status: "PROCESSING",
+        attempts: { gte: MAX_EVENT_ATTEMPTS },
+        lastAttemptedAt: { lt: new Date(now.getTime() - HOUR_MS) },
+      },
+    ],
+  }) satisfies Prisma.WebhookEventWhereInput;

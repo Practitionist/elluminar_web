@@ -1,4 +1,5 @@
 import type { MentorStatus, OrgSideStatus, OrgStatus } from "@/generated/prisma/enums";
+import { HOW_TO_OBJECT } from "@/lib/learning/mentor-decisions";
 import { buyingStatus, isSeller, sellingStatus } from "@/lib/auth/tenant-access";
 
 /**
@@ -6,7 +7,7 @@ import { buyingStatus, isSeller, sellingStatus } from "@/lib/auth/tenant-access"
  * refuses an application and switches off something that was open, so "Not open" says both.
  */
 export type Application = {
-  label: "Under review" | "Approved" | "Paused" | "Ended" | "Not open";
+  label: "Under review" | "Approved" | "Paused" | "Ended" | "Not open" | "Not approved";
   tone: "distinction" | "success" | "neutral";
   next: string;
 };
@@ -14,7 +15,7 @@ export type Application = {
 const REFUSED = {
   label: "Not open",
   tone: "neutral",
-  next: "We didn't approve this, or we switched it off. Write to us through the contact page to ask why, or to have it looked at again.",
+  next: "We didn't approve this, or we switched it off. If you want us to look at it again, write to us through the contact page.",
 } satisfies Application;
 
 const waiting = (next: string): Application => ({
@@ -48,7 +49,8 @@ export function organizationApplication(org: {
   }
 }
 
-export function mentorApplication(status: MentorStatus): Application {
+/** `reason`: why staff refused or suspended them (`MentorProfile.decisionReason`). */
+export function mentorApplication(status: MentorStatus, reason?: string | null): Application {
   switch (status) {
     case "APPLIED":
     case "IN_REVIEW":
@@ -61,7 +63,7 @@ export function mentorApplication(status: MentorStatus): Application {
       return {
         label: "Paused",
         tone: "neutral",
-        next: "You get no new projects for now. Write to us through the contact page to start again.",
+        next: "You keep the students you have, and get no new projects for now. Write to us through the contact page to start again.",
       };
     case "EXITED":
       return {
@@ -69,7 +71,13 @@ export function mentorApplication(status: MentorStatus): Application {
         tone: "neutral",
         next: "You no longer review projects here. Write to us through the contact page if you want to come back.",
       };
+    case "REFUSED":
+      return {
+        label: "Not approved",
+        tone: "neutral",
+        next: `We didn't approve your application. The reason: ${reason} ${HOW_TO_OBJECT}`,
+      };
     case "SUSPENDED":
-      return REFUSED;
+      return reason ? { ...REFUSED, next: `We switched off your mentor access. The reason: ${reason} If you don't agree, write to us through the contact page, and we look at it again.` } : REFUSED;
   }
 }

@@ -29,6 +29,7 @@ import {
   lockRun,
   OPEN_REVIEW_STATUSES,
   UNFINISHED_RUN_STATUSES,
+  WORKING_MENTOR_STATUSES,
 } from "@/lib/learning/project-runs";
 import {
   attemptsAllowed,
@@ -317,7 +318,7 @@ export const reviewStepSubmission = authActionClient
           mentorAssignments: {
             some: {
               unassignedAt: null,
-              mentorProfile: { userId: ctx.session.user.id, status: "ACTIVE" },
+              mentorProfile: { userId: ctx.session.user.id, status: { in: WORKING_MENTOR_STATUSES } },
             },
           },
         },
@@ -578,7 +579,7 @@ export const finalizeProjectRun = authActionClient
         mentorAssignments: {
           some: {
             unassignedAt: null,
-            mentorProfile: { userId: ctx.session.user.id, status: "ACTIVE" },
+            mentorProfile: { userId: ctx.session.user.id, status: { in: WORKING_MENTOR_STATUSES } },
           },
         },
       },

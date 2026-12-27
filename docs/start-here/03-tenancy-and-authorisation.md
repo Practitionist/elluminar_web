@@ -132,8 +132,10 @@ compare-and-swap on the status the admin saw, so two reviews cannot both apply.
 **Where an application stands** is on `/onboarding` for studios, companies, colleges and mentors, with what
 happens next (`src/lib/applications.ts`). Belonging to a college or another organisation stops nobody from
 applying. The guards send the owner of an organisation that is refused or switched off there
-(`requireTenantMember`); its other members go to their dashboard. An owner gets no message about a
-decision; a mentor gets a notice.
+(`requireTenantMember`); its other members go to their dashboard. The answer goes out as a notice and an email
+(`src/lib/application-answers.ts`). A refused mentor (`REFUSED`, always with `MentorProfile.decisionReason`) reads why in both and there, and staff can
+look at the application again. Whoever mentors already gets a notice alone when they are paused, suspended or let in again.
+A paused one keeps every project they have (`WORKING_MENTOR_STATUSES`) and is offered for no new one.
 
 **Invitations** are `Invitation` rows. `createOrgInvitation` generates a random 32-byte token and
 stores only its SHA-256 (`tokenHash`, unique); the plain token exists only in the emailed link

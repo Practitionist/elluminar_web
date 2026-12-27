@@ -3,6 +3,7 @@ import "server-only";
 import { cache } from "react";
 
 import { env } from "@/env";
+import { failedForGoodWhere } from "@/lib/commerce/event-retry";
 import { payoutPositions } from "@/lib/commerce/payout-eligibility";
 import { WAITING } from "@/lib/complaints/kinds";
 import { db } from "@/lib/db";
@@ -125,6 +126,21 @@ const QUEUES = {
         (await db.refund.findMany({ where: OWED_REFUND_WHERE, select: { createdAt: true } })).map((r) => ({
           since: r.createdAt,
         })),
+        now,
+      ),
+  },
+  "payment-messages": {
+    label: "Payment messages that failed for good",
+    href: "/admin/payment-messages",
+    // It waits for staff since its last try.
+    load: async (now) =>
+      tally(
+        (
+          await db.webhookEvent.findMany({
+            where: failedForGoodWhere(now),
+            select: { receivedAt: true, lastAttemptedAt: true },
+          })
+        ).map((m) => ({ since: m.lastAttemptedAt ?? m.receivedAt })),
         now,
       ),
   },

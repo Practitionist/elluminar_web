@@ -474,7 +474,7 @@ async function whatElse(userId: string) {
         where: { userId },
         select: {
           headline: true, bio: true, expertiseTags: true, level: true, status: true, appliedAt: true, vettedAt: true,
-          maxActiveRuns: true,
+          maxActiveRuns: true, decisionReason: true,
           assignments: {
             orderBy: { assignedAt: "asc" },
             select: {
@@ -602,7 +602,7 @@ async function whatElse(userId: string) {
   };
 }
 
-const mentorProfile = ({ headline, bio, expertiseTags, level, status, appliedAt, vettedAt, maxActiveRuns }: {
+const mentorProfile = ({ headline, bio, expertiseTags, level, status, appliedAt, vettedAt, maxActiveRuns, decisionReason }: {
   headline: string;
   bio: string | null;
   expertiseTags: string[];
@@ -611,4 +611,5 @@ const mentorProfile = ({ headline, bio, expertiseTags, level, status, appliedAt,
   appliedAt: Date;
   vettedAt: Date | null;
   maxActiveRuns: number;
-}) => ({ headline, bio, expertiseTags, level, status, appliedAt, vettedAt, maxActiveRuns });
+  decisionReason: string | null;
+}) => ({ headline, bio, expertiseTags, level, status, appliedAt, vettedAt, maxActiveRuns, decisionReason });

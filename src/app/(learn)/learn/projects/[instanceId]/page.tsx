@@ -199,6 +199,8 @@ export default async function ProjectWorkspacePage({
           ? "Your appeal was accepted. A different mentor is marking your work once more, so you can't change it now."
           : run.status === "PASSED" && !credential
             ? "You passed. Your credential is being prepared and will appear here within a day."
+            : run.status === "PASSED" && credential?.revokedAt
+              ? "The certificate of this project was taken back."
             : allDone && run.status === "IN_PROGRESS"
               ? `Your mentor has everything they mark and ${defenseNext ? "holds your live defense" : "gives the final marking"} next.${selfChecksLeft ? " It doesn't wait for the steps you check yourself, so finish those now if you want your mentor to see them." : ""}`
               : STATUS_HINT[run.status]));
@@ -318,7 +320,16 @@ export default async function ProjectWorkspacePage({
                 <Award className="size-4" />
                 Credential: {credential.verificationCode}
               </Link>
-              {credential.revokedAt ? null : (
+              {credential.revokedAt ? (
+                <p className="mt-1 max-w-xl text-sm break-words">
+                  <span className="font-bold">Taken back on {formatIstDate(credential.revokedAt)}.</span>{" "}
+                  {credential.revokeReason} If you don&apos;t agree,{" "}
+                  <Link href="/complaints" className="underline underline-offset-4">
+                    write to us on the complaints page
+                  </Link>
+                  .
+                </p>
+              ) : (
                 <ScoresChoice credentialId={credential.id} shown={credential.showScores} />
               )}
             </>

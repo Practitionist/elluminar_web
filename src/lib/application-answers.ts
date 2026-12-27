@@ -8,6 +8,7 @@ import { type OrgSide, tenantHomePath } from "@/lib/auth/tenant-access";
 import { BRAND } from "@/lib/brand";
 import { db } from "@/lib/db";
 import { type NewReminder, queueEmails } from "@/lib/email/outbox";
+import { HOW_TO_OBJECT } from "@/lib/learning/mentor-decisions";
 import { titleForEmail } from "@/lib/names";
 import { notify } from "@/lib/notices";
 
@@ -132,12 +133,15 @@ export async function emailMentorAnswer(tx: Tx, mentorProfileId: string): Promis
   await queueEmails("mentor-decided", await mentorDecidedEmails(new Date(), { aboutId: mentorProfileId }, tx), tx);
 }
 
-/** Queued with the answer only: a mentor who is suspended later gets a notice, not this. */
+/** Of the notice, so that the daily summary leaves the email out once the notice was read. */
+export const mentorAnswerKey = (mentorProfileId: string, at: Date) => `mentor-decided:${mentorProfileId}:${at.getTime()}`;
+
+/** Queued with the answer only: a mentor who is paused or suspended later gets a notice, not this. */
 export async function mentorDecidedEmails(_now: Date, only?: Only, client: Tx = db): Promise<NewReminder[]> {
   if (!only) return [];
   const profile = await client.mentorProfile.findFirst({
-    where: { id: only.aboutId, userId: only.userId, status: { in: ["ACTIVE", "SUSPENDED"] }, vettedAt: { not: null } },
-    select: { id: true, userId: true, status: true, vettedAt: true },
+    where: { id: only.aboutId, userId: only.userId, status: { in: ["ACTIVE", "REFUSED"] }, vettedAt: { not: null } },
+    select: { id: true, userId: true, status: true, vettedAt: true, decisionReason: true },
   });
   if (!profile) return [];
   const approved = profile.status === "ACTIVE";
@@ -147,14 +151,15 @@ export async function mentorDecidedEmails(_now: Date, only?: Only, client: Tx = 
       aboutId: profile.id,
       aboutAt: at,
       userId: profile.userId,
+      noticeKey: mentorAnswerKey(profile.id, at),
       ...window(at),
       subject: approved ? "You are approved as a mentor" : "Your application to be a mentor",
       text: [
         approved
           ? `You are approved as a mentor on ${BRAND.name}. Projects to review come to your mentor desk.`
-          : `We did not approve your application to be a mentor on ${BRAND.name} this time.`,
+          : `We did not approve your application to be a mentor on ${BRAND.name}.`,
         `See where it stands: ${page("/mentor")}`,
-        ...(approved ? [] : ["To ask why, or to have it looked at again, write to us through the contact page."]),
+        ...(approved ? [] : [`The reason: ${profile.decisionReason}`, HOW_TO_OBJECT]),
       ].join("\n\n"),
     },
   ];

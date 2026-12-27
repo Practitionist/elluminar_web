@@ -414,6 +414,30 @@ promises. Until the policy says it, a buyer who reads only the policy writes to 
 | Notice and email when a cohort is cancelled | This cohort won't take place, and its planned classes are called off. The reason: [reason]. You get back everything you paid for your seat. You don't have to ask: the refund is prepared, and a person on our team confirms it. Your access to the lessons ends when the refund is sent. | The reason is typed by the studio or by us. |
 | Cart and receipt, when a seat is in it | A seat in a cohort can be refunded in that window only until the cohort starts. | The policy says so, and the cart did not. |
 
+## What staff decide: certificates, mentors, coupons
+
+**Waiting for the owner.** Drafts of 27 December 2026 (issue #165, package 4). "[reason]" and "[note]" are typed by our staff, and the
+forms ask them to name nobody else.
+
+| Where | Wording | Why |
+|---|---|---|
+| Reasons to take a certificate back (`certificate-reasons.ts`), each followed by [note] | The work, or a large part of it, was copied from somebody else. / Somebody else did the work, or took part in the calls in your place. / AI made the work, or a large part of it, and you handed it in as your own without saying so. / The certificate was gained in another dishonest way. | Section 6 of the terms names them. |
+| Email "We took a certificate back" | We have taken back your certificate for “[title]”. / The reason: [reason] [note] / Anybody who checks its code now reads that it is revoked, and since when, but not why. It is no longer on your portfolio page. Your access to the course or project is not touched by this. / If you don't agree, write to us on the complaints page and tell us why. Somebody reads what you write and answers you, and we give the certificate back if we were wrong. | The person must know why, and what they can do. |
+| Notice about it | We took a certificate back / “[title]”. The reason: [reason] [note] [the last paragraph above] | As above. |
+| My certificates, and the page of the project | Revoked [date] / Taken back on [date]. [reason] [note] If you don't agree, write to us on the complaints page. / The certificate of this project was taken back. | The reason stays readable after the notice is gone. |
+| Notice and email when it is given back | Your certificate is valid again / We looked again at your certificate for “[title]” and gave it back. Its link and its code are the same as before. / Email only: If something is still not right, write to us on the complaints page. | |
+| The same, when its purchase was refunded meanwhile | We withdraw what we said about your certificate / We looked again at your certificate for “[title]”, and no longer say that something was wrong with your work. It stays revoked for one reason only: the purchase was refunded meanwhile. | The accusation must go, and the refund still counts. |
+| Notice to a refused mentor | Your mentor application was not approved / The reason: [reason] If you don't agree, or something has changed, write to us through the contact page, and we look at it again. | |
+| Email to a refused mentor | We did not approve your application to be a mentor on elluminar. / See where it stands: [link] / The reason: [reason] / If you don't agree, or something has changed, write to us through the contact page, and we look at it again. | Replaces "To ask why, or to have it looked at again". |
+| Mentor desk of a refused one | Not approved / We didn't approve your application. The reason: [reason] If you don't agree, or something has changed, write to us through the contact page, and we look at it again. | |
+| Notice when an application is looked at again | We're looking at your mentor application again / You get a notice here once it is decided. | |
+| Notice to a paused mentor | You get no new projects for now / We paused you as a mentor. You keep the students you have, so please finish with them as planned. Your fees for the reviews you completed are not affected. | |
+| Mentor desk of a paused one | You are paused. You keep the students you have, and get no new projects for now. Write to us through the contact page to start again. | |
+| Notice to a suspended mentor | Your mentor access is suspended / The reason: [reason] Your projects are moving to other mentors. Your fees for the reviews you completed are not affected. If you don't agree, write to us through the contact page. | |
+| Mentor desk of a suspended one | We switched off your mentor access. The reason: [reason] If you don't agree, write to us through the contact page, and we look at it again. | |
+| Notice when a pause or suspension ends | You can take new projects again / Your mentor access is open. New projects come to your mentor desk. | |
+| Checkout, when a coupon was stopped a moment before | That coupon doesn't work any more. Remove it to continue. | Nobody pays the full price by surprise. |
+
 ## Questions for the lawyer
 
 1. Are we a seller of our own stock ("inventory") while only our own content is sold, and are we an "intermediary" for what

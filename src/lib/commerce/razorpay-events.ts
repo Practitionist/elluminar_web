@@ -4,7 +4,7 @@ import * as Sentry from "@sentry/nextjs";
 
 import { lockPayment } from "@/lib/commerce/dispute-hold";
 import { recordDisputeEvent } from "@/lib/commerce/disputes";
-import { isExhausted, MAX_EVENT_ATTEMPTS, retryDueWhere } from "@/lib/commerce/event-retry";
+import { isExhausted, MAX_EVENT_ATTEMPTS, PERMANENT_PREFIX, retryDueWhere } from "@/lib/commerce/event-retry";
 import {
   fulfillCapturedPayment,
   PaymentMismatchError,
@@ -34,6 +34,7 @@ import {
   type RazorpayEventPayload,
 } from "@/lib/payments/razorpay-event-schema";
 
+import type { Prisma, WebhookEvent } from "@/generated/prisma/client";
 import type { ProviderMode } from "@/generated/prisma/enums";
 
 /**
@@ -341,41 +342,54 @@ export async function retryFailedRazorpayEvents(now = new Date()) {
 
   const tally = { recovered: 0, stillFailing: 0 };
   for (const event of candidates) {
-    // Claim by compare-and-swap on the attempt count: a redelivery or another
-    // sweeper that got there first changes it, and this run steps aside. The
-    // increment is also what makes the attempt limit real for sweeper retries.
-    const claimed = await db.webhookEvent.updateMany({
-      where: { id: event.id, status: event.status, attempts: event.attempts },
-      data: { status: "PROCESSING", attempts: { increment: 1 }, lastAttemptedAt: new Date() },
-    });
-    if (claimed.count !== 1) continue;
-
-    // The stored body is the signed bytes; it is parsed and validated again here.
-    let body: unknown;
-    try {
-      body = JSON.parse(event.rawBody);
-    } catch {
-      body = undefined;
-    }
-    const parsed =
-      body === undefined
-        ? ({ ok: false, reason: "body is not JSON" } as const)
-        : parseRazorpayEvent(body);
-    if (!parsed.ok) {
-      await markSkipped(event.id, parsed.reason);
-      continue;
-    }
-    const outcome = await runRazorpayEvent(event.id, parsed.payload, {
-      attempts: event.attempts + 1,
-      mode,
-    });
-    if (outcome.ok) tally.recovered += 1;
-    else tally.stillFailing += 1;
+    const outcome = await rerunStoredEvent(event, mode);
+    if (outcome === "recovered") tally.recovered += 1;
+    else if (outcome === "still-failing") tally.stillFailing += 1;
   }
   return tally;
 }
 
-const PERMANENT_PREFIX = "PERMANENT: ";
+/**
+ * Processes a stored event once more, from its text. The claim is a compare-and-swap on the attempt count: a redelivery,
+ * the sweeper or a member of staff that got there first changes it, and this run steps aside. The increment is also what
+ * makes the attempt limit real. `inClaim` writes with the claim.
+ */
+export async function rerunStoredEvent(
+  event: Pick<WebhookEvent, "id" | "status" | "attempts" | "rawBody">,
+  mode: ProviderMode,
+  inClaim?: (tx: Prisma.TransactionClient) => Promise<void>,
+): Promise<"taken" | "skipped" | "recovered" | "still-failing"> {
+  const claimed = await db.$transaction(async (tx) => {
+    const { count } = await tx.webhookEvent.updateMany({
+      where: { id: event.id, status: event.status, attempts: event.attempts },
+      data: { status: "PROCESSING", attempts: { increment: 1 }, lastAttemptedAt: new Date() },
+    });
+    if (count === 1) await inClaim?.(tx);
+    return count === 1;
+  });
+  if (!claimed) return "taken";
+
+  // The stored body is the signed bytes; it is parsed and validated again here.
+  let body: unknown;
+  try {
+    body = JSON.parse(event.rawBody);
+  } catch {
+    body = undefined;
+  }
+  const parsed =
+    body === undefined
+      ? ({ ok: false, reason: "body is not JSON" } as const)
+      : parseRazorpayEvent(body);
+  if (!parsed.ok) {
+    await markSkipped(event.id, parsed.reason);
+    return "skipped";
+  }
+  const outcome = await runRazorpayEvent(event.id, parsed.payload, {
+    attempts: event.attempts + 1,
+    mode,
+  });
+  return outcome.ok ? "recovered" : "still-failing";
+}
 
 /** Recorded, never processed, never retried. */
 export async function markSkipped(eventId: string, reason: string) {

@@ -18,6 +18,7 @@ import {
   vacancyDays,
   vacantSince,
   type KickoffFacts,
+  WORKING_MENTOR_STATUSES,
 } from "@/lib/learning/project-runs";
 import { notify } from "@/lib/notices";
 
@@ -527,7 +528,7 @@ const goingOnWhere = (now: Date) =>
 const ON_DUTY = {
   role: "PRIMARY",
   unassignedAt: null,
-  mentorProfile: { status: "ACTIVE" },
+  mentorProfile: { status: { in: WORKING_MENTOR_STATUSES } },
 } satisfies Prisma.MentorAssignmentWhereInput;
 
 const person = { select: { id: true, name: true, erasedAt: true, banned: true } } as const;
@@ -551,7 +552,7 @@ function owedWhere(now: Date, filter: OwedFilter) {
     ...goingOnWhere(now),
     id: filter.projectRunId,
     mentorAssignments: {
-      some: { ...ON_DUTY, mentorProfile: { status: "ACTIVE", userId: filter.mentorUserId } },
+      some: { ...ON_DUTY, mentorProfile: { status: { in: WORKING_MENTOR_STATUSES }, userId: filter.mentorUserId } },
     },
   } satisfies Prisma.ProjectRunWhereInput;
   return {

@@ -6,7 +6,7 @@ import { rolesWith } from "@/lib/auth/permissions";
 import type { ChatRef } from "@/lib/chat/provider";
 import { db } from "@/lib/db";
 import { accessGrantingEnrollmentWhere } from "@/lib/learning/enrollment";
-import { STARTED_RUN_STATUSES } from "@/lib/learning/project-runs";
+import { STARTED_RUN_STATUSES, WORKING_MENTOR_STATUSES } from "@/lib/learning/project-runs";
 import { currentVerdictWhere } from "@/lib/learning/verdict";
 
 export type ChatPerson = { userId: string; name: string; side: ChatSide };
@@ -107,7 +107,7 @@ async function projectChats(scope: ChatScope): Promise<DesiredChat[]> {
         where: {
           role: "PRIMARY",
           unassignedAt: null,
-          mentorProfile: { status: "ACTIVE", user: reachable },
+          mentorProfile: { status: { in: WORKING_MENTOR_STATUSES }, user: reachable },
         },
         select: { mentorProfile: { select: { user: person } } },
       },
