@@ -83,6 +83,7 @@ export async function ensureLedgerAccount(tx: Tx, ref: LedgerAccountRef, currenc
   return (await tx.ledgerAccount.findUniqueOrThrow({ where, select: { id: true } })).id;
 }
 
+/** The database refuses a kind without its links, or with another's (`ledger_transactions_links_match_kind`). */
 export type LedgerPosting = {
   kind: LedgerTransactionKind;
   /** Natural key of the business event (see `ledgerKeys`); a second posting with it is a no-op. */
@@ -100,6 +101,8 @@ export type LedgerPosting = {
   /** The completed review a MENTOR_FEE pays for. */
   projectReviewId?: string;
   subscriptionId?: string;
+  /** The credit-pool redemption a POOL_REDEMPTION pays the seller for. */
+  licenseConsumptionId?: string;
   createdById?: string;
 };
 
@@ -133,6 +136,7 @@ export async function postLedgerTransaction(
         projectInstanceId: posting.projectInstanceId,
         projectReviewId: posting.projectReviewId,
         subscriptionId: posting.subscriptionId,
+        licenseConsumptionId: posting.licenseConsumptionId,
         createdById: posting.createdById,
       },
     ],

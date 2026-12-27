@@ -616,7 +616,9 @@ describe("the refund of a project", () => {
     expect((await reload(ctx.instance.id)).status).toBe("REFUNDED");
     expect(await openReviews(ctx.instance.id)).toBe(0);
     expect(await db.ledgerTransaction.count({ where: { kind: "MENTOR_FEE" } })).toBe(1);
-    expect(await db.ledgerTransaction.count({ where: { kind: "MENTOR_FEE_REVERSAL" } })).toBe(0);
+    // The fee stands: nothing was taken back from a mentor.
+    const taken = { direction: "DEBIT" as const, account: { ownerKind: "MENTOR" as const } };
+    expect(await db.ledgerEntry.count({ where: taken })).toBe(0);
     expect(await db.ledgerTransaction.count({ where: { refundId: refund.id } })).toBe(1);
   });
 

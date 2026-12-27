@@ -68,9 +68,9 @@ export async function payoutPositions(
       JOIN "ledger_transactions" t ON t."id" = e."transaction_id"
       JOIN "ledger_accounts" a ON a."id" = e."account_id"
       WHERE e."account_id" = ANY(${accountIds}::uuid[]) AND a."owner_kind" = 'ORGANIZATION'
-        AND (t."order_item_id" IS NOT NULL OR t."kind" = 'SALE')
-      -- A credit-pool redemption names no order item, so it is a sale of its own.
-      GROUP BY e."account_id", t."order_item_id", CASE WHEN t."order_item_id" IS NULL THEN t."id" END
+        AND (t."order_item_id" IS NOT NULL OR t."kind" = 'POOL_REDEMPTION')
+      -- A credit-pool redemption waits like a sale, each on its own: it names no order item.
+      GROUP BY e."account_id", t."order_item_id", t."license_consumption_id"
     )
     SELECT s."account_id"::text AS "accountId", sum(s.owed)::bigint AS "heldMinor"
     FROM sales s
