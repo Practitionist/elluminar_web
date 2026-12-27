@@ -44,6 +44,7 @@ each is for.
 | [05 Async and reliability](start-here/05-async-and-reliability.md) | Webhooks, scheduled work, failure handling |
 | [06 Security](start-here/06-security.md) | Trust boundaries, what leaves the application, closed findings, personal data, environments |
 | [07 Testing](start-here/07-testing.md) | What is tested, the integration harness, CI |
+| [08 Chat](start-here/08-chat.md) | Who is in which chat, the chat service, our copy, reports |
 
 ## Decisions
 

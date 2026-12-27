@@ -1,6 +1,6 @@
 # Start here
 
-Seven overviews, one per subsystem. Together they are readable in about half an hour without
+Eight overviews, one per subsystem. Together they are readable in about half an hour without
 the code open. Each says which parts describe `dev` today and which are decided but not landed.
 
 ## Reading order
@@ -14,6 +14,7 @@ the code open. Each says which parts describe `dev` today and which are decided 
 | [05 Async and reliability](05-async-and-reliability.md) | Webhooks, scheduled work, what recovers a failure | [Decision 0007](../decisions/0007-postgres-as-the-queue.md) |
 | [06 Security](06-security.md) | Trust boundaries, closed findings, personal data, environments | [Decision 0003](../decisions/0003-database-and-data-api.md) |
 | [07 Testing](07-testing.md) | What is tested, how, and what CI runs | [Decision 0008](../decisions/0008-integration-tests-on-postgres.md) |
+| [08 Chat](08-chat.md) | Who is in which chat, how that stays right, what is kept, what staff may read | [Decision 0031](../decisions/0031-chat-with-stream.md) |
 
 ## Rules for these pages
 
