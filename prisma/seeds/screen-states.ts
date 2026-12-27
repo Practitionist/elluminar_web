@@ -178,8 +178,12 @@ export async function seedScreenStates(
       finalScoreBps: 4200,
     },
     async (tx, run) => {
-      for (const step of steps) await handIn(tx, run.id, step.id, "SUBMITTED", daysAgo(4));
-      // The scores go in before the review completes: a completed review is final.
+      const marked: Array<{ stepSubmissionId: string }> = [];
+      for (const step of steps) {
+        const { id } = await handIn(tx, run.id, step.id, "SUBMITTED", daysAgo(4));
+        if (step.isReviewCheckpoint) marked.push({ stepSubmissionId: id });
+      }
+      // The scores and the hand-ins go in before the review completes: a completed review is final.
       const review = await tx.projectReview.create({
         data: {
           projectRunId: run.id,
@@ -189,6 +193,7 @@ export async function seedScreenStates(
           rubricScores: {
             create: criteria.map((c) => ({ rubricCriterionId: c.id, scoreBps: 4200 })),
           },
+          reviewedWork: { create: marked },
         },
       });
       await tx.projectReview.update({

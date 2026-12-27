@@ -4,9 +4,10 @@ import { notFound } from "next/navigation";
 import { Pill, type PillTone } from "@/components/shared";
 import { DecisionNote } from "@/components/studio/decision-note";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { hasOrgRole, isPlatformAdmin } from "@/lib/auth/roles";
+import { roleMay } from "@/lib/auth/permissions";
+import { isPlatformAdmin } from "@/lib/auth/roles";
 import { requireStudioTenant } from "@/lib/auth/session";
-import { loadNameChoices, NAMING_ROLES } from "@/lib/content-names";
+import { loadNameChoices } from "@/lib/content-names";
 import { db } from "@/lib/db";
 import { lastDecision } from "@/lib/moderation";
 import { parseUuidParam } from "@/lib/route-params";
@@ -33,11 +34,7 @@ export default async function CourseEditorPage({
 }) {
   const { tenantSlug, courseId: rawCourseId } = await params;
   const courseId = parseUuidParam(rawCourseId);
-  const { tenant, session, membership } = await requireStudioTenant(tenantSlug, [
-    "OWNER",
-    "ADMIN",
-    "INSTRUCTOR",
-  ]);
+  const { tenant, session, membership } = await requireStudioTenant(tenantSlug, "content.edit");
 
   const course = await db.course.findFirst({
     where: { id: courseId, organizationId: tenant.id },
@@ -133,7 +130,6 @@ export default async function CourseEditorPage({
                 releaseAfterDays: l.releaseAfterDays,
                 durationSec: l.durationSec,
                 videoStatus: l.videoAsset?.status ?? null,
-                labRef: l.labRef,
                 body: l.body,
                 resources: l.resources.map((r) => ({
                   id: r.id,
@@ -167,7 +163,7 @@ export default async function CourseEditorPage({
             tenantSlug={tenantSlug}
             courseId={course.id}
             canEdit={
-              hasOrgRole(membership?.role, NAMING_ROLES) || isPlatformAdmin(session.user.role)
+              roleMay(membership?.role, "names.choose") || isPlatformAdmin(session.user.role)
             }
             choices={nameChoices}
             current={course.instructors.map(({ membership: { user } }) => ({

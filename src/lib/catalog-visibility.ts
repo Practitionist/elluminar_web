@@ -1,7 +1,8 @@
 import "server-only";
 
 import type { CatalogVisibility, OrgSideStatus, OrgStatus } from "@/generated/prisma/enums";
-import { CONTENT_TEAM_ROLES, isPlatformAdmin } from "@/lib/auth/roles";
+import { rolesWith } from "@/lib/auth/permissions";
+import { isPlatformAdmin } from "@/lib/auth/roles";
 import { APPROVED_SELLER, canSell } from "@/lib/auth/tenant-access";
 import { getSession } from "@/lib/auth/session";
 import { db } from "@/lib/db";
@@ -42,7 +43,7 @@ export async function canPreviewItem(organizationId: string): Promise<boolean> {
       organizationId,
       userId: user.id,
       status: "ACTIVE",
-      role: { in: [...CONTENT_TEAM_ROLES] },
+      role: { in: rolesWith("content.edit") },
     },
   });
   return writes > 0;

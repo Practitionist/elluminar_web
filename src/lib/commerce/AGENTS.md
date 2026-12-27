@@ -58,6 +58,8 @@ rules; a change here needs one that fails without it.
     money received; the tax goes to `TAX_DEDUCTED`, never to `GATEWAY_CLEARING`.
 19. A contract payment is never booked without its invoice, and never edited or deleted: `reverseContractPayment` takes back one
     recorded by mistake. A licence of basis TRIAL takes no payment and no proforma.
+20. A contract or free trial includes only the platform's own and the buyer's own items until a studio's share has a rule
+    (issue #127). Ask only `src/lib/enterprise/contract-items.ts`; credit pools are not concerned.
 
 ## Lock order
 

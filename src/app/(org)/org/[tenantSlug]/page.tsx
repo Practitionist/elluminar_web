@@ -2,7 +2,7 @@ import { redirect } from "next/navigation";
 
 import { StatCard } from "@/components/dashboard/stat-card";
 import type { PillTone } from "@/components/shared";
-import { hasOrgRole } from "@/lib/auth/roles";
+import { roleMay } from "@/lib/auth/permissions";
 import { requireOrgTenant } from "@/lib/auth/session";
 import { licenseFundsMinor, poolBalanceMinor } from "@/lib/enterprise/credit-math";
 import { tenantLabels } from "@/lib/enterprise/labels";
@@ -20,7 +20,7 @@ export default async function OrgOverviewPage({
   const { tenant, membership } = await requireOrgTenant(tenantSlug);
   // Seat, spend and headcount totals are the administrators' business. A learner's own page is
   // /learn/org. (No membership here means platform staff.)
-  if (membership && !hasOrgRole(membership.role, ["OWNER", "ADMIN"])) redirect("/learn/org");
+  if (membership && !roleMay(membership.role, "portal.view")) redirect("/learn/org");
   const labels = tenantLabels(tenant.type);
 
   const [licenses, memberCount, programCount, activeCohorts] =

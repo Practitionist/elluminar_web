@@ -111,7 +111,7 @@ export default async function CoursePlayerPage({
   }
   const assignment =
     unlocked && activeLesson.type === "ASSIGNMENT"
-      ? await db.assignment.findUnique({
+      ? await db.courseAssignment.findUnique({
           where: { lessonId: activeLesson.id },
           include: {
             submissions: {

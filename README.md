@@ -105,7 +105,7 @@ Runbook: [`docs/deployment/01-deployment-runbook.md`](docs/deployment/01-deploym
 - **better-auth** — email/password, Google, admin, 2FA. Organisations, memberships and invitations are our own tables; there is no SSO and there are no teams ([ADR 0015](docs/decisions/0015-organization-and-typed-membership.md))
 - **Zod 4** everywhere (env, actions, forms, entitlements)
 - **Razorpay** (orders + subscriptions + refunds) behind a provider interface; Dodo Payments post-MVP
-- **Fermion** for video/DRM, live classes and code labs is parked behind `src/lib/fermion` ([ADR 0011](docs/decisions/0011-fermion-parked.md)); lessons use external video URLs meanwhile
+- **Fermion** for video/DRM, live classes and code labs is given up ([ADR 0011](docs/decisions/0011-fermion-parked.md)); its module `src/lib/fermion` goes with the video work, and lessons use external video URLs meanwhile
 - **Sentry** (@sentry/nextjs) — error capture, structured logs, traces, session replay (with consent), cron check-ins
 - Tailwind v4 + shadcn/ui, Resend (plain-text email)
 
@@ -138,7 +138,7 @@ Each environment gets its own database: the dev Supabase project now, and a sepa
 
 - **`DATABASE_URL` and `DIRECT_URL`** (secret, required): both from the Supabase dashboard's connection settings. `DATABASE_URL` is the Supavisor transaction pooler on port 6543, used by the app at runtime. `DIRECT_URL` is the session connection on port 5432, used by the Prisma CLI and migrations; `prisma migrate deploy` needs a session, so it must never point at 6543.
 - **`DATABASE_CA_CERT`:** optional; the certificate authority of the database, as PEM text. Remote connections always use TLS; with this set the server is verified as well (`src/lib/db-pool-config.ts`).
-- **`NEXT_PUBLIC_SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`:** the project URL is public. The service-role key is a server-only secret that bypasses row-level security and is used for Storage only; it must never get a `NEXT_PUBLIC_` prefix.
+- **`NEXT_PUBLIC_SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`:** the project URL is public. The service-role key is a server-only secret that bypasses row-level security and is used for Storage only; it must never get a `NEXT_PUBLIC_` prefix. [Supabase says](https://supabase.com/docs/guides/getting-started/migrating-to-new-api-keys) it deprecates the `anon` and `service_role` keys in early 2027: use a secret key (`sb_secret_…`) here. Uploads with a secret key are untested.
 - **`NEXT_PUBLIC_SUPABASE_ANON_KEY`:** declared but not needed. The application does not use Supabase's Data API, and that API is closed (see [Security](docs/start-here/06-security.md)). Leave it unset.
 
 ### Authentication (better-auth and Google)
@@ -160,7 +160,7 @@ Each environment gets its own database: the dev Supabase project now, and a sepa
 
 ### Video, live classes and labs (Fermion, parked)
 
-- **`FERMION_API_KEY`, `FERMION_WEBHOOK_SECRET` and `FERMION_API_BASE_URL`:** not required. Without a key, lessons play external video URLs. Live sessions always need an external meeting link. The webhook refuses every request when its secret is unset. See [decision 0011](docs/decisions/0011-fermion-parked.md).
+- **`FERMION_API_KEY`, `FERMION_WEBHOOK_SECRET` and `FERMION_API_BASE_URL`:** not required. Without a key, lessons play external video URLs. Live sessions always need an external meeting link. No stored video, class or event names Fermion any more, and the webhook refuses every request. See [decision 0011](docs/decisions/0011-fermion-parked.md).
 
 ### Observability (Sentry)
 
@@ -193,8 +193,8 @@ Each environment gets its own database: the dev Supabase project now, and a sepa
 - [ ] `RESEND_API_KEY` is set and the sending domain is verified
 - [ ] `CRON_SECRET` is set and the scheduled jobs are running
 - [ ] `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` are set
-- [ ] The Razorpay webhook is subscribed to `order.paid`, `payment.captured`, `payment.failed`, `refund.processed`, `refund.failed` and the `subscription.*` events
-- [ ] Payment keys switched from test to live only at launch, with the legal entity details in `src/lib/brand.ts` real
+- [ ] The Razorpay webhook is subscribed to the events in the [deployment runbook](docs/deployment/01-deployment-runbook.md), section 2
+- [ ] Payment keys switched from test to live only at launch, with the company details filled in on `/admin/company` (`src/lib/company.ts`)
 - [ ] `DEV_DISABLE_AUTH`, `EMAIL_DELIVERY_MODE=log` and `NEXT_PUBLIC_SENTRY_FORCE_ENABLE` are absent
 - [ ] `EMAIL_ALLOWLIST` is set on the `dev` deploy and previews, and `EMAIL_DELIVERY_MODE` is not `live` there
 - [ ] Production has its own database before any real user signs up ([decision 0003](docs/decisions/0003-database-and-data-api.md))

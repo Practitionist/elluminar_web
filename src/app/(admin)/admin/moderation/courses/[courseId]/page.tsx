@@ -188,7 +188,7 @@ async function LessonForStaff({ id }: { id: string }) {
       ) : null}
       {type === "CODE_LAB" ? (
         <p className="text-sm text-muted-foreground">
-          Students see that code labs aren&apos;t available yet. Reference: {lesson.labRef || "none"}
+          Students see that code labs aren&apos;t available yet.
         </p>
       ) : null}
       {type === "ASSIGNMENT" ? (

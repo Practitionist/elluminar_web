@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { INVITABLE_ROLES } from "@/lib/auth/permissions";
 import { organizationNameSchema } from "@/lib/names";
 import { optionalHttpUrlSchema } from "@/lib/validation/url";
 
@@ -40,7 +41,7 @@ export const updateTenantSettingsSchema = z.object({
 export const inviteMemberSchema = z.object({
   tenantSlug: slugSchema,
   email: z.email(),
-  role: z.enum(["ADMIN", "INSTRUCTOR", "MEMBER"]),
+  role: z.enum(INVITABLE_ROLES),
 });
 
 /** Owner-only team management (`src/actions/members.ts`). */
@@ -50,7 +51,7 @@ export const memberActionSchema = z.object({
 });
 
 export const changeMemberRoleSchema = memberActionSchema.extend({
-  role: z.enum(["OWNER", "ADMIN", "INSTRUCTOR", "MEMBER"]),
+  role: z.enum(["ORG_OWNER", "ORG_ADMIN", "ORG_INSTRUCTOR", "ORG_STUDENT"]),
 });
 
 export const invitationActionSchema = z.object({

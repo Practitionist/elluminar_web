@@ -110,7 +110,7 @@ async function prepareData() {
   ]) {
     await db.query(
       `insert into invitations (id, organization_id, email, role, token_hash, expires_at, inviter_id, updated_at)
-       select $1, o.id, $2, 'MEMBER', $3, now() + interval '3 days', u.id, now()
+       select $1, o.id, $2, 'ORG_STUDENT', $3, now() + interval '3 days', u.id, now()
        from organizations o, users u where o.slug = $4 and u.email = $5
        on conflict do nothing`,
       [randomUUID(), NEWCOMER, createHash("sha256").update(token).digest("hex"), slug, inviter],
@@ -394,7 +394,7 @@ async function buildTargets() {
     { area: "studio", name: "course-editor", route: "/studio/[tenantSlug]/courses/[courseId]", email: OWNER },
     (r) => `/studio/demo-academy/courses/${r.id}`,
   );
-  for (const [kind, table] of [["quiz", "quizzes"], ["assignment", "assignments"]]) {
+  for (const [kind, table] of [["quiz", "quizzes"], ["assignment", "course_assignments"]]) {
     addDynamic(
       await one(
         `studio ${kind}`,

@@ -188,7 +188,7 @@ beforeEach(() => {
 });
 
 describe("staff without two-factor", () => {
-  it.each(["ADMIN", "SUPPORT"])("%s has no staff power, and is sent to set it up", async (role) => {
+  it.each(["ADMIN", "STAFF"])("%s has no staff power, and is sent to set it up", async (role) => {
     await account(role);
     const b = browser();
     await b.signIn();

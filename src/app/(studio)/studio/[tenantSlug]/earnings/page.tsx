@@ -27,7 +27,7 @@ export default async function EarningsPage({
   params: Promise<{ tenantSlug: string }>;
 }) {
   const { tenantSlug } = await params;
-  const { tenant } = await requireStudioTenant(tenantSlug, ["OWNER", "ADMIN"]);
+  const { tenant } = await requireStudioTenant(tenantSlug, "earnings.view");
 
   const account = await db.ledgerAccount.findUnique({
     where: {

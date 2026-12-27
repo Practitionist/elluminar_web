@@ -4,10 +4,12 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
 import { db } from "@/lib/db";
-import { canGrade , isPlatformAdmin as isAdminRole } from "@/lib/auth/roles";
+import { canGrade } from "@/lib/auth/permissions";
+import { isPlatformAdmin as isAdminRole } from "@/lib/auth/roles";
 import { formatIstDate } from "@/lib/ist";
 import { evaluateDeadline } from "@/lib/learning/deadline";
 import { accessGrantingEnrollmentWhere, requireActiveEnrollment } from "@/lib/learning/enrollment";
+import { OWN_HOMEWORK_MESSAGE } from "@/lib/learning/grading-queue";
 import { isLessonUnlocked } from "@/lib/learning/lesson-access";
 import { completeLesson, refreshCourseProgress, startLesson } from "@/lib/learning/progress";
 import {
@@ -184,7 +186,7 @@ export const submitAssignment = authActionClient
   .inputSchema(submitAssignmentSchema)
   .action(async ({ parsedInput, ctx }) => {
     const enrollment = await requireActiveEnrollment(ctx.session.user.id, parsedInput.courseId);
-    const assignment = await db.assignment.findUnique({
+    const assignment = await db.courseAssignment.findUnique({
       where: { lessonId: parsedInput.lessonId },
       select: {
         id: true,
@@ -324,7 +326,7 @@ export const gradeAssignmentSubmission = authActionClient
       },
     });
     // Membership alone is not authority to grade: enterprise and university
-    // learners hold a plain `MEMBER` row in the buying org (seat claim on
+    // learners hold an `ORG_STUDENT` row in the buying org (seat claim on
     // sign-in), so the role check is what stops a learner
     // grading a peer. The studio route is already role-gated; this closes the
     // direct server-action call.
@@ -335,6 +337,9 @@ export const gradeAssignmentSubmission = authActionClient
       })
     ) {
       throw new ActionError("Not authorized to grade this.");
+    }
+    if (submission.userId === ctx.session.user.id) {
+      throw new ActionError(OWN_HOMEWORK_MESSAGE);
     }
 
     // Only pending work is gradeable; grading twice would double-complete.

@@ -15,6 +15,7 @@ import { LISTED_WHERE } from "@/lib/catalog-visibility";
 import { contractDescription } from "@/lib/commerce/billing-details";
 import { getPlatformSettings } from "@/lib/commerce/pricing";
 import { db } from "@/lib/db";
+import { contractItemWhere } from "@/lib/enterprise/contract-items";
 import { contractState } from "@/lib/enterprise/contract-state";
 import { settledMinor } from "@/lib/enterprise/credit-math";
 import { formatIstDate } from "@/lib/ist";
@@ -45,7 +46,7 @@ export default async function AdminLicensesPage() {
       select: { id: true, displayName: true, programs: { select: { id: true, title: true } } },
     }),
     db.course.findMany({
-      where: LISTED_WHERE,
+      where: { ...LISTED_WHERE, AND: [contractItemWhere(null)] },
       select: { id: true, title: true },
       orderBy: { title: "asc" },
       take: 200,

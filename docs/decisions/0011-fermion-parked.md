@@ -1,6 +1,9 @@
 # ADR 0011: Fermion stays parked behind its module
 
-- **Status**: Accepted on 2026-11-11 by the owner.
+- **Status**: Ended on 2026-12-27 by the owner: Fermion is given up. Accepted on 2026-11-11, and kept until then. The values
+  that only Fermion used (`FERMION` as provider of a video, a class or a webhook event, and `Lesson.labRef`) left the
+  database with issue #113. The module `src/lib/fermion` goes with the video work (issue #45); until then nothing in the
+  database leads to it. The text below is the decision as it was.
 - **Date**: 2026-11-11
 - **Author**: Platform engineering
 - **Related**: [System design](../start-here/01-system-design.md)

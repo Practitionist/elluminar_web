@@ -4,7 +4,7 @@ import { revalidatePath, revalidateTag } from "next/cache";
 
 import type { Prisma } from "@/generated/prisma/client";
 import type { ContentChangeKind, ContentDecisionKind } from "@/generated/prisma/enums";
-import { CONTENT_TEAM_ROLES } from "@/lib/auth/roles";
+import { rolesWith } from "@/lib/auth/permissions";
 import { db } from "@/lib/db";
 import { HERO_SHOWCASE_TAG } from "@/lib/marketing/hero-picks";
 
@@ -155,8 +155,8 @@ export async function recordDecision(
       organizationId: organization.id,
       status: "ACTIVE",
       OR: [
-        { role: { in: ["OWNER", "ADMIN"] } },
-        ...(createdById ? [{ userId: createdById, role: { in: [...CONTENT_TEAM_ROLES] } }] : []),
+        { role: { in: rolesWith("studio.edit") } },
+        ...(createdById ? [{ userId: createdById, role: { in: rolesWith("content.edit") } }] : []),
       ],
     },
     select: { userId: true },

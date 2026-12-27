@@ -188,9 +188,10 @@ model User {
   @@map("users")
 }
 
+/// The platform's own people. What someone may do in an organization is OrganizationRole. STAFF has no powers yet.
 enum PlatformRole {
   USER
-  SUPPORT
+  STAFF
   ADMIN
 }
 
@@ -309,7 +310,7 @@ model Organization {
   cohorts              Cohort[]
   quizzes              Quiz[]
   quizQuestions        QuizQuestion[]
-  assignments          Assignment[]
+  assignments          CourseAssignment[]
   enrollments          Enrollment[]
   liveSessions         LiveSession[]
   projects             Project[]
@@ -390,18 +391,18 @@ enum SocialLinkKind {
 }
 
 model Membership {
-  id             String       @id @default(uuid(7)) @db.Uuid
-  organizationId String       @map("organization_id") @db.Uuid
-  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  userId         String       @map("user_id") @db.Uuid
-  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
-  role           MemberRole
-  status         MemberStatus @default(ACTIVE)
+  id             String           @id @default(uuid(7)) @db.Uuid
+  organizationId String           @map("organization_id") @db.Uuid
+  organization   Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  userId         String           @map("user_id") @db.Uuid
+  user           User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role           OrganizationRole
+  status         MemberStatus     @default(ACTIVE)
   /// Name and email on the day the person left, which is what the organization keeps seeing. Both or neither (SQL CHECK).
-  leftName       String?      @map("left_name")
-  leftEmail      String?      @map("left_email")
-  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt      DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+  leftName       String?          @map("left_name")
+  leftEmail      String?          @map("left_email")
+  createdAt      DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   coursesTaught   CourseInstructor[]
   projectsWritten Project[]
@@ -412,12 +413,13 @@ model Membership {
   @@map("memberships")
 }
 
-/// One role per membership. OWNER and ADMIN can teach; what each role may do is the permission matrix in src/lib/auth.
-enum MemberRole {
-  OWNER
-  ADMIN
-  INSTRUCTOR
-  MEMBER
+/// One role per membership. ORG_OWNER and ORG_ADMIN can teach; what each role may do is the table in src/lib/auth/permissions.ts.
+enum OrganizationRole {
+  ORG_OWNER
+  ORG_ADMIN
+  ORG_INSTRUCTOR
+  /// Someone the organization brings in to learn. A studio no longer invites one; older rows there stay valid.
+  ORG_STUDENT
 }
 
 enum MemberStatus {
@@ -433,7 +435,7 @@ model Invitation {
   organization       Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   /// Always lower case (SQL CHECK).
   email              String
-  role               MemberRole       @default(MEMBER)
+  role               OrganizationRole @default(ORG_STUDENT)
   tokenHash          String           @unique @map("token_hash")
   status             InvitationStatus @default(PENDING)
   expiresAt          DateTime         @map("expires_at") @db.Timestamptz(3)
@@ -609,8 +611,6 @@ model Lesson {
   body             String?       @db.Text
   videoAssetId     String?       @map("video_asset_id") @db.Uuid
   videoAsset       VideoAsset?   @relation(fields: [organizationId, videoAssetId], references: [organizationId, id], onDelete: Restrict)
-  /// External lab reference for CODE_LAB lessons.
-  labRef           String?       @map("lab_ref")
   /// Set instead of deleting a lesson that has learner history; archived lessons are hidden and do not count.
   archivedAt       DateTime?     @map("archived_at") @db.Timestamptz(3)
   createdAt        DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
@@ -619,7 +619,7 @@ model Lesson {
   resources         LessonResource[]
   progress          LessonProgress[]
   quiz              Quiz?
-  assignment        Assignment?
+  assignment        CourseAssignment?
   discussionThreads DiscussionThread[]
   recordingSources  LiveSession[]      @relation("RecordingLesson")
 
@@ -730,7 +730,8 @@ model Enrollment {
 /// One reason a learner may open a course: a purchase, a subscription, a licence, a programme, a free enrolment or
 /// a staff decision. An enrollment grants access while any of its grants is live: not revoked, started, not expired.
 /// Ending one source revokes only its own grant. A revoked grant is final; the same source granting again adds a row.
-/// The reference that is set matches source — SQL CHECK. Only src/lib/learning/access-grants.ts writes this table.
+/// The reference that is set matches source — SQL CHECK. An order line belongs to the learner's own order — trigger.
+/// Only src/lib/learning/access-grants.ts writes this table.
 model EnrollmentGrant {
   id                  String                    @id @default(uuid(7)) @db.Uuid
   enrollmentId        String                    @map("enrollment_id") @db.Uuid
@@ -866,7 +867,6 @@ enum LiveSessionPurpose {
 
 enum LiveProvider {
   EXTERNAL_LINK
-  FERMION
 }
 
 enum LiveSessionStatus {
@@ -1014,7 +1014,7 @@ model QuizAnswerSelection {
   @@map("quiz_answer_selections")
 }
 
-model Assignment {
+model CourseAssignment {
   id                String           @id @default(uuid(7)) @db.Uuid
   organizationId    String           @map("organization_id") @db.Uuid
   organization      Organization     @relation(fields: [organizationId], references: [id], onDelete: Restrict)
@@ -1036,7 +1036,7 @@ model Assignment {
   submissions AssignmentSubmission[]
 
   @@unique([organizationId, lessonId])
-  @@map("assignments")
+  @@map("course_assignments")
 }
 
 enum GradingType {
@@ -1051,10 +1051,11 @@ enum SubmissionKind {
   URL
 }
 
+/// Never graded by the student who handed it in — SQL CHECK.
 model AssignmentSubmission {
   id           String           @id @default(uuid(7)) @db.Uuid
   assignmentId String           @map("assignment_id") @db.Uuid
-  assignment   Assignment       @relation(fields: [assignmentId], references: [id], onDelete: Restrict)
+  assignment   CourseAssignment @relation(fields: [assignmentId], references: [id], onDelete: Restrict)
   userId       String           @map("user_id") @db.Uuid
   user         User             @relation(fields: [userId], references: [id], onDelete: Restrict)
   enrollmentId String           @map("enrollment_id") @db.Uuid
@@ -1233,6 +1234,7 @@ model ProjectStep {
 }
 
 /// A learner's run of a project. mentorKickoffAt is the refund cutoff. source says which FK granted it — SQL CHECK.
+/// An order line belongs to the learner's own order — trigger.
 /// An unfinished run paid for by a licence is withdrawn when the seat or licence ends; a finished one stays.
 model ProjectRun {
   id                     String              @id @default(uuid(7)) @db.Uuid
@@ -1428,8 +1430,9 @@ model StepSubmission {
   createdAt        DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt        DateTime             @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  files   SubmissionFile[]
-  reviews ProjectReview[]
+  files      SubmissionFile[]
+  reviews    ProjectReview[]
+  reviewedIn ReviewedSubmission[]
 
   @@unique([projectRunId, projectStepId, attemptNo])
   @@unique([projectRunId, id])
@@ -1459,7 +1462,7 @@ model Rubric {
 
   criteria    RubricCriterion[]
   versions    ProjectVersion[]
-  assignments Assignment[]
+  assignments CourseAssignment[]
 
   @@map("rubrics")
 }
@@ -1502,7 +1505,7 @@ model RubricLevel {
 /// The verdict of a MENTOR_FINAL or DEFENSE is one original review; an appeal is a new review that supersedes it
 /// (each review superseded at most once), so the current verdict is the one nothing supersedes. A second mark is an
 /// independent opinion on a review and is never the verdict itself. The reviewer is the mentor of the assignment, and
-/// after an accepted appeal someone else than before — trigger.
+/// after an accepted appeal someone else than before, who marks exactly the same hand-ins — trigger.
 model ProjectReview {
   id                 String              @id @default(uuid(7)) @db.Uuid
   projectRunId       String              @map("project_run_id") @db.Uuid
@@ -1537,6 +1540,7 @@ model ProjectReview {
   updatedAt          DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   rubricScores       RubricScore[]
+  reviewedWork       ReviewedSubmission[]
   ledgerTransactions LedgerTransaction[]
   appeal             VerdictAppeal?
   dayCredits         ProjectDayCredit[]
@@ -1574,6 +1578,22 @@ enum ReviewDecision {
   CHANGES_REQUESTED
   PASS
   FAIL
+}
+
+/// A hand-in that a completed review looked at: the one of a step review, or the latest of each step the final marking
+/// is about. Written before the review completes and final from then on (trigger). A marking from before this table has
+/// no row where it is not certain which hand-ins it was about.
+model ReviewedSubmission {
+  projectReviewId  String         @map("project_review_id") @db.Uuid
+  projectReview    ProjectReview  @relation(fields: [projectRunId, projectReviewId], references: [projectRunId, id], onDelete: Restrict)
+  stepSubmissionId String         @map("step_submission_id") @db.Uuid
+  stepSubmission   StepSubmission @relation(fields: [projectRunId, stepSubmissionId], references: [projectRunId, id], onDelete: Restrict)
+  /// The run of both.
+  projectRunId     String         @map("project_run_id") @db.Uuid
+
+  @@id([projectReviewId, stepSubmissionId])
+  @@index([stepSubmissionId])
+  @@map("reviewed_submissions")
 }
 
 /// A student's request to have a FAIL marked once more by a different mentor: at most one per final marking.
@@ -3257,7 +3277,6 @@ model VideoAsset {
 
 enum VideoProvider {
   EXTERNAL
-  FERMION
 }
 
 enum VideoStatus {
@@ -3292,7 +3311,6 @@ model WebhookEvent {
 
 enum WebhookProvider {
   RAZORPAY
-  FERMION
 }
 
 enum WebhookStatus {
@@ -3552,6 +3570,7 @@ model AuditLog {
 
 enum ActorKind {
   USER
+  /// Platform staff acting as staff, whichever PlatformRole they have. An organization's own admin is USER.
   ADMIN
   SYSTEM
   AI

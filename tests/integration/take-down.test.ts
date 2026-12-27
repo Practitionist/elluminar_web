@@ -85,7 +85,7 @@ async function studio(status: "DRAFT" | "PUBLISHED" = "PUBLISHED") {
   return { tenant, owner, admin, course, section, lesson, ids, down, page, now, seen, write, open };
 }
 
-const join = async (organizationId: string, role: "INSTRUCTOR" | "MEMBER") => {
+const join = async (organizationId: string, role: "ORG_INSTRUCTOR" | "ORG_STUDENT") => {
   const user = await createUser();
   await db.membership.create({ data: { organizationId, userId: user.id, role } });
   return user;
@@ -234,7 +234,7 @@ describe("taking a project off sale", () => {
 describe("the page before it is on sale", () => {
   it("opens for the studio's teachers and staff, with nothing to buy, and for nobody else", async () => {
     const s = await studio("DRAFT");
-    for (const person of [s.owner, await join(s.tenant.id, "INSTRUCTOR"), s.admin]) {
+    for (const person of [s.owner, await join(s.tenant.id, "ORG_INSTRUCTOR"), s.admin]) {
       const html = await s.page(person);
       expect(textOf(html)).toContain(s.course.title);
       expect(textOf(html)).toContain("Preview.");
@@ -245,7 +245,7 @@ describe("the page before it is on sale", () => {
     const others = [
       null,
       student,
-      await join(s.tenant.id, "MEMBER"),
+      await join(s.tenant.id, "ORG_STUDENT"),
       (await createTenant()).owner,
     ];
     for (const person of others) await expect(s.page(person)).rejects.toThrow("NOT_FOUND");
@@ -353,7 +353,7 @@ describe("the list of what changed after approval", () => {
     const s = await studio();
     await s.write("First edit.");
     const [before] = await s.open();
-    const teacher = await join(s.tenant.id, "INSTRUCTOR");
+    const teacher = await join(s.tenant.id, "ORG_INSTRUCTOR");
     await s.write("Second edit.", teacher);
     actAs(s.owner);
     await setCourseInstructors({ ...s.ids, userIds: [teacher.id] });

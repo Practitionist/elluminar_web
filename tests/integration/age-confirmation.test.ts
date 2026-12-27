@@ -107,7 +107,7 @@ describe("an account without a record", () => {
     const invited = await createOrgInvitation({
       organizationId: tenant.id,
       email: user.email,
-      role: "MEMBER",
+      role: "ORG_STUDENT",
       inviterId: owner.id,
     });
     if (!invited.ok) throw new Error(invited.reason);

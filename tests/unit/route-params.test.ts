@@ -30,7 +30,7 @@ describe("platformRoles (Better Auth admin plugin)", () => {
   const ban = { user: ["ban"] } as const;
 
   it("is keyed by the PlatformRole enum values", () => {
-    expect(Object.keys(platformRoles).sort()).toEqual(["ADMIN", "SUPPORT", "USER"]);
+    expect(Object.keys(platformRoles).sort()).toEqual(["ADMIN", "STAFF", "USER"]);
   });
 
   it("authorises ADMIN on admin endpoints", () => {
@@ -38,8 +38,8 @@ describe("platformRoles (Better Auth admin plugin)", () => {
     expect(platformRoles.ADMIN.authorize(ban).success).toBe(true);
   });
 
-  it("does not authorise USER or SUPPORT", () => {
-    for (const role of [platformRoles.USER, platformRoles.SUPPORT]) {
+  it("does not authorise USER or STAFF", () => {
+    for (const role of [platformRoles.USER, platformRoles.STAFF]) {
       expect(role.authorize(listUsers).success).toBe(false);
       expect(role.authorize(ban).success).toBe(false);
     }

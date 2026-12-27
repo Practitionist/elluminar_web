@@ -2,11 +2,12 @@ import { notFound } from "next/navigation";
 
 import { Pill, type PillTone } from "@/components/shared";
 import { DecisionNote } from "@/components/studio/decision-note";
-import { hasOrgRole, isPlatformAdmin } from "@/lib/auth/roles";
+import { roleMay } from "@/lib/auth/permissions";
+import { isPlatformAdmin } from "@/lib/auth/roles";
 import { requireStudioTenant } from "@/lib/auth/session";
 import { getGstRateBps } from "@/lib/commerce/pricing";
 import { projectNetBlocker } from "@/lib/commerce/project-price-floor";
-import { loadNameChoices, NAMING_ROLES } from "@/lib/content-names";
+import { loadNameChoices } from "@/lib/content-names";
 import { db } from "@/lib/db";
 import { lastDecision } from "@/lib/moderation";
 import { taxFromInclusive } from "@/lib/money";
@@ -35,7 +36,7 @@ export default async function ProjectEditorPage({
 }) {
   const { tenantSlug, projectId: rawProjectId } = await params;
   const projectId = parseUuidParam(rawProjectId);
-  const { tenant, session, membership } = await requireStudioTenant(tenantSlug, ["OWNER", "ADMIN", "INSTRUCTOR"]);
+  const { tenant, session, membership } = await requireStudioTenant(tenantSlug, "content.edit");
 
   const project = await db.project.findFirst({
     where: { id: projectId, organizationId: tenant.id },
@@ -128,7 +129,7 @@ export default async function ProjectEditorPage({
       <AuthorForm
         tenantSlug={tenantSlug}
         projectId={project.id}
-        canEdit={hasOrgRole(membership?.role, NAMING_ROLES) || isPlatformAdmin(session.user.role)}
+        canEdit={roleMay(membership?.role, "names.choose") || isPlatformAdmin(session.user.role)}
         choices={nameChoices}
         current={project.author ? { userId: project.author.user.id, name: project.author.user.name } : null}
       />

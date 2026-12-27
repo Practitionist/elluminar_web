@@ -28,7 +28,7 @@ export async function findWaitingInvitations(input: {
     where: {
       id: only?.aboutId,
       status: "PENDING",
-      role: "MEMBER",
+      role: "ORG_STUDENT",
       expiresAt: { gt: now },
       organization: APPROVED_BUYER,
       // An attempt that failed may still have arrived, so it counts. One not tried yet does not.
