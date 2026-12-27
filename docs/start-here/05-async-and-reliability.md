@@ -18,6 +18,8 @@ after it. Decision:
 |---|---|---|
 | Payment, refund and subscription events | Razorpay webhook | `src/app/api/webhooks/razorpay/route.ts`, `src/lib/commerce/razorpay-events.ts` |
 | Uploaded videos that are ready or failed | Webhook of the video host | `src/app/api/webhooks/video/route.ts` |
+| Chat events | Stream webhook, then the sweeper for a failed one | `src/app/api/webhooks/stream/route.ts`, `src/lib/chat/events.ts` |
+| Who is in each chat | `after()` in the action that changes access, then the sweeper for all chats | `src/lib/chat/sync.ts`; see [Chat](08-chat.md) |
 | Daily maintenance | Vercel Schedule calling `/api/cron/maintenance` with a bearer secret | `vercel.ts`, `src/app/api/cron/maintenance/route.ts` |
 | Money-path sweeper, every 15 minutes on Hobby, 10 on Pro | Vercel Schedule calling `/api/cron/sweep` with the same secret | `vercel.ts`, `src/app/api/cron/sweep/route.ts` |
 | Report export | `after()` in the action, with the daily job as backstop | `src/actions/reports.ts` |
@@ -28,7 +30,7 @@ There is no queue, worker or retry service. Postgres is the only durable store.
 
 ## Webhook inbox
 
-Both webhook routes refuse a body over 256 KB with 413 before buffering it
+All webhook routes refuse a body over 256 KB with 413 before buffering it
 (`readBodyCapped` in `src/lib/http-guards.ts`). Every incoming event is written to
 `WebhookEvent`, unique on `(provider, eventRef)`, before it is processed. The Razorpay handler
 verifies the signature (failing closed, against the current or the previous secret), skips

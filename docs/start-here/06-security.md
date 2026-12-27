@@ -18,6 +18,7 @@ findings that were closed, with the test that holds each one. To report a vulner
 | Browser → page or server action | ids, slugs, amounts, roles in the request | Session from better-auth; membership and role from the database; ownership predicate on every id ([Tenancy and authorisation](03-tenancy-and-authorisation.md)) |
 | Browser → payment confirmation | the order id, the claim "I paid" | Signature over provider references, then the provider's own record of the amount ([Commerce and ledger](04-commerce-and-ledger.md)) |
 | Vendor → webhook | the body, including `notes` we set ourselves | Body capped at 256 KB; HMAC of the raw body with the webhook secret (Razorpay: current or previous); payload validated against a schema; ids resolved from our rows |
+| Browser → chat service | which chats exist, who is in them | An hour-long token from `connectChat`, made only after `desiredChats` has the person in the chat; every right not needed is taken away at the service ([Chat](08-chat.md)) |
 | Scheduler → cron route | the caller | Bearer `CRON_SECRET`, compared in constant time |
 | Internet → database | everything | No path except through the application |
 
@@ -138,6 +139,8 @@ Held by `tests/unit/staff-two-factor.test.ts` and `tests/integration/staff-two-f
   the sender.
 - **Breached-password check.** Five characters of a hash, sent from the server without the person's
   address or IP (above).
+- **Chat.** Once it is switched on, the names of the people in a chat and what they write go to the chat service. No email address, phone number
+  or picture does. What happens to it later: [Chat](08-chat.md).
 - **Files.** An upload becomes usable only after storage reports the announced size and type
   (`completeMediaUpload` in `src/lib/storage.ts`); a mismatch is deleted. PDFs and common images
   open in the browser, and every other type is sent as a download.

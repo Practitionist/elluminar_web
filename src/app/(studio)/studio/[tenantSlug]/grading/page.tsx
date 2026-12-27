@@ -6,6 +6,7 @@ import { requireStudioTenant } from "@/lib/auth/session";
 import { db } from "@/lib/db";
 import { formatIstDateTime } from "@/lib/ist";
 import {
+  OWN_HOMEWORK_MESSAGE,
   parseQueueCursor,
   queueCursorFilter,
   serializeQueueCursor,
@@ -32,7 +33,7 @@ export default async function GradingQueuePage({
   searchParams: Promise<{ after?: string }>;
 }) {
   const { tenantSlug } = await params;
-  const { tenant } = await requireStudioTenant(tenantSlug, ["ORG_OWNER", "ORG_ADMIN", "ORG_INSTRUCTOR"]);
+  const { tenant, session } = await requireStudioTenant(tenantSlug, "work.grade");
 
   // Bounded window: one signed-URL call per visible file, never unbounded.
   // Keyset, not offset — this queue shrinks as rows are graded, so an offset
@@ -193,7 +194,11 @@ export default async function GradingQueuePage({
                   )}
                 </div>
 
-                <GradeForm submissionId={s.id} maxPoints={s.assignment.maxPoints} />
+                {s.userId === session.user.id ? (
+                  <p className="mt-4 text-sm text-muted-foreground">{OWN_HOMEWORK_MESSAGE}</p>
+                ) : (
+                  <GradeForm submissionId={s.id} maxPoints={s.assignment.maxPoints} />
+                )}
               </div>
             );
             })}

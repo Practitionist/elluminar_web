@@ -1,4 +1,6 @@
 import { TeamList } from "@/components/team/team-list";
+import { invitableRoles } from "@/lib/auth/permissions";
+import { isPlatformAdmin } from "@/lib/auth/roles";
 import { requireStudioTenant } from "@/lib/auth/session";
 import { canSell } from "@/lib/auth/tenant-access";
 
@@ -13,7 +15,7 @@ export default async function StudioMembersPage({
 }) {
   const { tenantSlug } = await params;
   // Lists member emails and pending invitations — not for instructors.
-  const { tenant, membership } = await requireStudioTenant(tenantSlug, ["ORG_OWNER", "ORG_ADMIN"]);
+  const { session, tenant, membership } = await requireStudioTenant(tenantSlug, "team.view");
 
   return (
     <div className="max-w-2xl space-y-6">
@@ -22,13 +24,19 @@ export default async function StudioMembersPage({
           Team
         </h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          Owners manage everything; admins manage content and commerce;
+          Owners manage everything, and only they add admins; admins manage content and commerce;
           instructors create and teach.
         </p>
       </div>
 
       {canSell(tenant) ? (
-        <InviteMemberForm tenantSlug={tenant.slug} />
+        <InviteMemberForm
+          tenantSlug={tenant.slug}
+          roles={invitableRoles({
+            membershipRole: membership?.role,
+            isPlatformAdmin: isPlatformAdmin(session.user.role),
+          })}
+        />
       ) : (
         <p className="text-sm text-muted-foreground">
           You can invite your team once your studio is approved.

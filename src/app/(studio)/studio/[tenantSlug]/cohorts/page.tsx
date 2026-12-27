@@ -1,6 +1,5 @@
 import { CalendarLinks } from "@/components/learning/calendar-links";
 import { Pill, type PillTone } from "@/components/shared";
-import { CONTENT_TEAM_ROLES } from "@/lib/auth/roles";
 import { requireStudioTenant } from "@/lib/auth/session";
 import { liveClassEvent } from "@/lib/calendar";
 import { db } from "@/lib/db";
@@ -32,7 +31,7 @@ export default async function StudioCohortsPage({
   params: Promise<{ tenantSlug: string }>;
 }) {
   const { tenantSlug } = await params;
-  const { tenant } = await requireStudioTenant(tenantSlug, CONTENT_TEAM_ROLES);
+  const { tenant } = await requireStudioTenant(tenantSlug, "students.teach");
 
   const cohorts = await db.cohort.findMany({
     where: { organizationId: tenant.id },

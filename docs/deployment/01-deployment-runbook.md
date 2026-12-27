@@ -199,6 +199,32 @@ approved the text in `src/lib/consent/notices.ts` and the privacy page names the
 `src/lib/video/index.ts` and add its addresses to `next.config.ts`. Videos remember their host, so both must stay
 configured until the old ones are moved.
 
+## 3a. Stream (chat)
+
+Not required. Without the two keys there is no chat anywhere. How it works: [Chat](../start-here/08-chat.md).
+
+**Before you switch it on:** the privacy page and the notice for students must name the chat service.
+
+1. **Account.** Sign up at getstream.io. A team of fewer than five people with less than 10,000 US dollars of monthly income can apply for the free Maker account.
+2. **One app for each environment**: "practice" and "production". Never share one: messages, people and the webhook would mix. For
+   the data region choose Mumbai if the form offers it. The region cannot be changed later.
+3. **Keys.** Copy the app's API key and secret into the hosting settings of that environment, as `STREAM_API_KEY` and
+   `STREAM_API_SECRET`. Set `STREAM_MONTHLY_USER_LIMIT` to the number of monthly users of the plan. Deploy again. Leave previews without keys.
+4. **Set up.** Sign in as staff, open `/admin/chats` and press **Set up and turn on**. It locks what a new account leaves open,
+   makes our two kinds of chat and enters the webhook. Nothing has to be filled in at the service.
+5. **Check.** `NEXT_PUBLIC_APP_URL` must be the public address, because the service sends its events there. Write a message
+   between a test student and a test mentor. It must appear for both, and in `/admin/chats` after you report it.
+6. **Moderation.** Look at `/admin/chats` when staff get the notice "A chat was reported".
+
+| What you see | What to do |
+|---|---|
+| Set-up fails | The error is in Sentry. Usually a wrong key, or a key of another app |
+| Chats open, but staff see no messages in a report | Events don't arrive. Check the address in step 5, then press **Set up again** |
+| "The chat can't be reached" for everybody | Look at the service's status page. Nothing is lost: the sweep catches up |
+| Notice "Chat is close to its monthly limit" | Raise the plan, then change `STREAM_MONTHLY_USER_LIMIT` |
+| Chat has to stop now | Switch off the flag `chat` on `/admin/flags`. The pages go at once. A tab that is already open gets no new token, so it stops within about an hour |
+| The secret leaked | Make a new one at the service, change it in the hosting settings, deploy, set up again |
+
 ## 4. Resend (email)
 
 `RESEND_API_KEY` and a verified sending domain → `EMAIL_FROM`. On a deploy without a key, a

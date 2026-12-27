@@ -5,6 +5,7 @@ import * as Sentry from "@sentry/nextjs";
 import type { Prisma } from "@/generated/prisma/client";
 import type { VideoStatus } from "@/generated/prisma/enums";
 import { db } from "@/lib/db";
+import { noteChange } from "@/lib/moderation";
 import { createRunReporter } from "@/lib/observability/throttled-capture";
 import { getVideoHost } from "@/lib/video";
 import { VideoHostError } from "@/lib/video/host";
@@ -16,7 +17,8 @@ import { reservedSeconds, UPLOAD_LIFETIME_MS } from "@/lib/video/limits";
  *   startVideoUpload      row UPLOAD_PENDING, then UPLOADING once the host has given an address
  *   (the browser sends the file to the host)
  *   syncVideo             asks the host: PROCESSING, READY or FAILED. A webhook, the open editor and the sweeper call it
- *   READY                 only now the lesson or class gets the video, and the one it replaces is removed
+ *   READY                 only now the lesson or class gets the video, staff see that the course changed, and the video it
+ *                         replaces is removed
  *   removeVideoIfUnused   nothing uses it: deleted at the host, then the row
  *
  * What a webhook or a browser says is only a reason to ask the host.
@@ -227,19 +229,28 @@ async function markReady(
       data: { status: "READY", ...facts },
     });
     if (count !== 1) return null;
-    const { organizationId, targetLessonId, targetLiveSessionId } =
+    const { organizationId, uploadedById, targetLessonId, targetLiveSessionId } =
       await tx.videoAsset.findUniqueOrThrow({ where: { id: videoId } });
 
     let place: { replaced: string | null } | undefined;
     if (targetLessonId) {
-      [place] = await tx.$queryRaw<Array<{ replaced: string | null }>>`
-        SELECT "video_asset_id" AS "replaced" FROM "lessons"
+      const [lesson] = await tx.$queryRaw<Array<{ replaced: string | null; courseId: string }>>`
+        SELECT "video_asset_id" AS "replaced", "course_id" AS "courseId" FROM "lessons"
         WHERE "id" = ${targetLessonId}::uuid AND "organization_id" = ${organizationId}::uuid
           AND "type" = 'VIDEO' AND "archived_at" IS NULL FOR UPDATE`;
-      if (place) {
+      place = lesson;
+      if (lesson) {
         await tx.lesson.update({
           where: { id: targetLessonId, organizationId },
           data: { videoAssetId: videoId, durationSec: facts.durationSec },
+        });
+        // `startVideoUpload` always writes the uploader. Without one, staff could not be told, so nothing is shown.
+        if (!uploadedById) throw new Error(`Video ${videoId} has no uploader`);
+        await noteChange(tx, {
+          organizationId,
+          actorId: uploadedById,
+          item: { courseId: lesson.courseId },
+          kinds: ["LESSONS"],
         });
       }
     } else if (targetLiveSessionId) {
@@ -263,6 +274,10 @@ async function markReady(
   if (unused) await removeVideoIfUnused(unused);
 }
 
+/** Videos to remove once a change is committed: unfinished uploads, and videos that lost their lesson. */
+export type UnusedVideos = { givenUp: string[]; detached: string[] };
+export const NO_VIDEOS: UnusedVideos = { givenUp: [], detached: [] };
+
 /**
  * Takes the videos off lessons that are being deleted or archived, and gives up their uploads. Call `clearVideos` with the
  * answer after the commit.
@@ -271,7 +286,7 @@ export async function takeVideosOffLessons(
   tx: Prisma.TransactionClient,
   organizationId: string,
   lessonIds: string[],
-): Promise<{ givenUp: string[]; detached: string[] }> {
+): Promise<UnusedVideos> {
   const givenUp = await giveUpUploads(tx, { organizationId, targetLessonId: { in: lessonIds } });
   const lessons = await tx.lesson.findMany({
     where: { id: { in: lessonIds }, organizationId, videoAssetId: { not: null } },
@@ -284,7 +299,7 @@ export async function takeVideosOffLessons(
   return { givenUp, detached: lessons.flatMap((l) => l.videoAssetId ?? []) };
 }
 
-export async function clearVideos(videos: { givenUp: string[]; detached: string[] }): Promise<void> {
+export async function clearVideos(videos: UnusedVideos): Promise<void> {
   await finishRemovals(videos.givenUp);
   for (const id of new Set(videos.detached)) await removeVideoIfUnused(id);
 }

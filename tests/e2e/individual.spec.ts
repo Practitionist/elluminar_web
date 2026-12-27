@@ -47,7 +47,7 @@ test("a student opens the project that the college gave them", async ({ browser 
   );
   const page = await (await signedIn(browser, student)).newPage();
   await open(page, `/learn/projects/${run!.id}`);
-  await expect(page.getByRole("heading", { name: "Rate-Limited Public API" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Job Queue with Retries" })).toBeVisible();
   await expect(page.getByText("pending kickoff")).toBeVisible();
 });
 

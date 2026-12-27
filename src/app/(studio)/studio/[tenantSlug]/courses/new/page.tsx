@@ -11,7 +11,7 @@ export default async function NewCoursePage({
   params: Promise<{ tenantSlug: string }>;
 }) {
   const { tenantSlug } = await params;
-  await requireStudioTenant(tenantSlug, ["ORG_OWNER", "ORG_ADMIN", "ORG_INSTRUCTOR"]);
+  await requireStudioTenant(tenantSlug, "content.edit");
   const categories = await db.category.findMany({ orderBy: { position: "asc" } });
 
   return (

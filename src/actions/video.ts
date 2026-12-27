@@ -5,14 +5,14 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
 import { writeAudit } from "@/lib/audit";
-import { CONTENT_TEAM_ROLES } from "@/lib/auth/roles";
 import { db } from "@/lib/db";
+import { noteChange } from "@/lib/moderation";
 import {
   ActionError,
   adminActionClient,
   authActionClient,
   rateLimit,
-  studioActionClient,
+  tenantActionClient,
 } from "@/lib/safe-action";
 import {
   lessonVideoSchema,
@@ -34,7 +34,7 @@ import { VideoHostError } from "@/lib/video/host";
 import { GENERATED_CAPTION_LANGUAGE } from "@/lib/video/limits";
 import { lessonPlayback } from "@/lib/video/playback";
 
-const editorClient = studioActionClient(CONTENT_TEAM_ROLES);
+const editorClient = tenantActionClient("content.edit");
 
 /** A video lesson this studio may edit. */
 async function videoLesson(lessonId: string, organizationId: string) {
@@ -105,9 +105,19 @@ export const removeLessonVideo = editorClient
   .inputSchema(lessonVideoSchema)
   .action(async ({ parsedInput, ctx }) => {
     const lesson = await videoLesson(parsedInput.lessonId, ctx.tenant.id);
-    const videos = await db.$transaction((tx) =>
-      takeVideosOffLessons(tx, ctx.tenant.id, [lesson.id]),
-    );
+    const videos = await db.$transaction(async (tx) => {
+      const taken = await takeVideosOffLessons(tx, ctx.tenant.id, [lesson.id]);
+      // An upload that is given up was never part of the course.
+      if (taken.detached.length > 0) {
+        await noteChange(tx, {
+          organizationId: ctx.tenant.id,
+          actorId: ctx.session.user.id,
+          item: { courseId: lesson.courseId },
+          kinds: ["LESSONS"],
+        });
+      }
+      return taken;
+    });
     await clearVideos(videos);
     revalidatePath(`/studio/${ctx.tenant.slug}/courses/${lesson.courseId}`);
     return { ok: true };
@@ -128,12 +138,36 @@ export const refreshLessonVideo = authActionClient
 
 /** The uploaded, finished video of a lesson at its host. Captions of a pasted link live with that link. */
 async function captionedVideo(lessonId: string, organizationId: string) {
-  const { videoAsset: video } = await videoLesson(lessonId, organizationId);
+  const { videoAsset: video, courseId } = await videoLesson(lessonId, organizationId);
   const host = getVideoHost();
   if (!video?.providerVideoRef || video.status !== "READY" || video.provider !== host?.provider) {
     throw new ActionError("Upload a video first. Captions can be added when it is ready.");
   }
-  return { host, videoRef: video.providerVideoRef };
+  return { host, courseId, videoRef: video.providerVideoRef };
+}
+
+/**
+ * Changes captions, and puts that on the staff list. Captions live at the host, outside our transaction: the change is
+ * written before, so that it is never missing, and again after, so that an approval of a page opened in between is refused.
+ */
+async function changeCaptions<T>(
+  ctx: { tenant: { id: string }; session: { user: { id: string } } },
+  courseId: string,
+  change: () => Promise<T>,
+): Promise<T> {
+  const note = () =>
+    db.$transaction((tx) =>
+      noteChange(tx, {
+        organizationId: ctx.tenant.id,
+        actorId: ctx.session.user.id,
+        item: { courseId },
+        kinds: ["LESSONS"],
+      }),
+    );
+  await note();
+  const result = await atHost(change);
+  await note();
+  return result;
 }
 
 async function atHost<T>(call: () => Promise<T>): Promise<T> {
@@ -162,8 +196,10 @@ export const uploadLessonCaptions = editorClient
   .use(rateLimit("video-upload"))
   .inputSchema(uploadCaptionsSchema)
   .action(async ({ parsedInput, ctx }) => {
-    const { host, videoRef } = await captionedVideo(parsedInput.lessonId, ctx.tenant.id);
-    await atHost(() => host.uploadCaptions(videoRef, parsedInput.language, parsedInput.vtt));
+    const { host, courseId, videoRef } = await captionedVideo(parsedInput.lessonId, ctx.tenant.id);
+    await changeCaptions(ctx, courseId, () =>
+      host.uploadCaptions(videoRef, parsedInput.language, parsedInput.vtt),
+    );
     return { captions: await atHost(() => host.listCaptions(videoRef)) };
   });
 
@@ -172,20 +208,22 @@ export const generateLessonCaptions = editorClient
   .use(rateLimit("video-upload"))
   .inputSchema(lessonVideoSchema)
   .action(async ({ parsedInput, ctx }) => {
-    const { host, videoRef } = await captionedVideo(parsedInput.lessonId, ctx.tenant.id);
+    const { host, courseId, videoRef } = await captionedVideo(parsedInput.lessonId, ctx.tenant.id);
     const captions = await atHost(() => host.listCaptions(videoRef));
     if (captions.some((c) => c.language === GENERATED_CAPTION_LANGUAGE)) {
       throw new ActionError("This video has English captions already. Remove them first.");
     }
-    await atHost(() => host.generateCaptions(videoRef, GENERATED_CAPTION_LANGUAGE));
+    await changeCaptions(ctx, courseId, () =>
+      host.generateCaptions(videoRef, GENERATED_CAPTION_LANGUAGE),
+    );
     return { captions: await atHost(() => host.listCaptions(videoRef)) };
   });
 
 export const removeLessonCaptions = editorClient
   .inputSchema(removeCaptionsSchema)
   .action(async ({ parsedInput, ctx }) => {
-    const { host, videoRef } = await captionedVideo(parsedInput.lessonId, ctx.tenant.id);
-    await atHost(() => host.deleteCaptions(videoRef, parsedInput.language));
+    const { host, courseId, videoRef } = await captionedVideo(parsedInput.lessonId, ctx.tenant.id);
+    await changeCaptions(ctx, courseId, () => host.deleteCaptions(videoRef, parsedInput.language));
     return { captions: await atHost(() => host.listCaptions(videoRef)) };
   });
 

@@ -3,7 +3,8 @@
 import { revalidatePath } from "next/cache";
 
 import { db } from "@/lib/db";
-import { ActionError, studioActionClient, rateLimit } from "@/lib/safe-action";
+import { editLessons } from "@/lib/moderation";
+import { ActionError, tenantActionClient, rateLimit } from "@/lib/safe-action";
 import {
   attachLessonResourcesSchema,
   removeLessonResourceSchema,
@@ -20,7 +21,7 @@ import {
   UPLOAD_PROBLEM,
 } from "@/lib/storage";
 
-const editorClient = studioActionClient(["ORG_OWNER", "ORG_ADMIN", "ORG_INSTRUCTOR"]);
+const editorClient = tenantActionClient("content.edit");
 
 async function assertCourseInTenant(courseId: string, organizationId: string) {
   const course = await db.course.findFirst({ where: { id: courseId, organizationId } });
@@ -106,14 +107,16 @@ export const attachLessonResources = editorClient
       }
     }
 
-    await db.lessonResource.createMany({
-      data: parsedInput.resources.map((r) => ({
-        organizationId: ctx.tenant.id,
-        lessonId: parsedInput.lessonId,
-        mediaAssetId: r.assetId,
-        title: r.title,
-      })),
-    });
+    await editLessons(ctx, parsedInput.courseId, (tx) =>
+      tx.lessonResource.createMany({
+        data: parsedInput.resources.map((r) => ({
+          organizationId: ctx.tenant.id,
+          lessonId: parsedInput.lessonId,
+          mediaAssetId: r.assetId,
+          title: r.title,
+        })),
+      }),
+    );
     revalidatePath(`/studio/${ctx.tenant.slug}/courses/${parsedInput.courseId}`);
     return { ok: true };
   });
@@ -130,12 +133,14 @@ export const removeLessonResource = editorClient
     if (!resource || resource.lesson.courseId !== parsedInput.courseId) {
       throw new ActionError("Attachment not found.");
     }
-    await db.lessonResource.delete({
-      where: {
-        id: parsedInput.resourceId,
-        lesson: { courseId: parsedInput.courseId, course: { organizationId: ctx.tenant.id } },
-      },
-    });
+    await editLessons(ctx, parsedInput.courseId, (tx) =>
+      tx.lessonResource.delete({
+        where: {
+          id: parsedInput.resourceId,
+          lesson: { courseId: parsedInput.courseId, course: { organizationId: ctx.tenant.id } },
+        },
+      }),
+    );
     // Detaching was the last thing holding this file — don't leave the row and
     // the stored object behind (the orphan class tracked in old#68).
     await deleteMediaAssetIfUnreferenced(resource.mediaAssetId);

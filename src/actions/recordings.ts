@@ -5,7 +5,6 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
 import { writeAudit } from "@/lib/audit";
-import { CONTENT_TEAM_ROLES } from "@/lib/auth/roles";
 import { publishedNotice, recordConsent, withdrawConsent } from "@/lib/consent";
 import { CLASS_RECORDING_NOTICE } from "@/lib/consent/notices";
 import { db } from "@/lib/db";
@@ -23,7 +22,7 @@ import {
   authActionClient,
   ownerActionClient,
   rateLimit,
-  studioActionClient,
+  tenantActionClient,
 } from "@/lib/safe-action";
 import { slugSchema } from "@/lib/validation/tenant";
 import { videoFileSchema } from "@/lib/validation/video";
@@ -35,7 +34,7 @@ import {
   VideoUploadError,
 } from "@/lib/video/assets";
 
-const editorClient = studioActionClient(CONTENT_TEAM_ROLES).use(async ({ next, ctx }) => {
+const editorClient = tenantActionClient("students.teach").use(async ({ next, ctx }) => {
   if (!(await recordingsOn())) throw new ActionError("Classes can't be recorded at the moment.");
   return next({ ctx });
 });

@@ -2,7 +2,7 @@ import "server-only";
 
 import { env } from "@/env";
 import type { Prisma } from "@/generated/prisma/client";
-import { CONTENT_TEAM_ROLES } from "@/lib/auth/roles";
+import { rolesWith, type RightOn } from "@/lib/auth/permissions";
 import { db } from "@/lib/db";
 import { accessGrantingEnrollmentWhere } from "@/lib/learning/enrollment";
 import { classState, JOIN_OPENS_MINUTES, joinPath } from "@/lib/learning/live-class";
@@ -23,13 +23,13 @@ export function studentClassWhere(userId: string, now = new Date()) {
   } satisfies Prisma.LiveSessionWhereInput;
 }
 
-/** Studios whose content team this person is in, as long as the studio may work. */
-export const teamStudioWhere = (userId: string) =>
+/** Studios where this person has a right of the studio's team, as long as the studio may work. */
+export const teamStudioWhere = (userId: string, right: RightOn<"sell">) =>
   ({
     sellStatus: { in: ["PENDING", "APPROVED"] },
     status: { notIn: ["SUSPENDED", "CLOSED"] },
     memberships: {
-      some: { userId, status: "ACTIVE", role: { in: [...CONTENT_TEAM_ROLES] } },
+      some: { userId, status: "ACTIVE", role: { in: rolesWith(right) } },
     },
   }) satisfies Prisma.OrganizationWhereInput;
 
@@ -40,7 +40,7 @@ export function teamClassWhere(
   isPlatformAdmin = false,
 ): Prisma.LiveSessionWhereInput {
   if (isPlatformAdmin) return { id: liveSessionId };
-  return { organization: teamStudioWhere(userId) };
+  return { organization: teamStudioWhere(userId, "students.teach") };
 }
 
 export type JoinResult =

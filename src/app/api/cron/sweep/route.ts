@@ -2,6 +2,8 @@ import * as Sentry from "@sentry/nextjs";
 import { NextResponse, type NextRequest } from "next/server";
 
 import { env } from "@/env";
+import { retryChatEvents } from "@/lib/chat/events";
+import { syncChats } from "@/lib/chat/sync";
 import { sweepDisputes } from "@/lib/commerce/disputes";
 import { retryFailedRazorpayEvents } from "@/lib/commerce/razorpay-events";
 import { reconcileUnpaidOrders } from "@/lib/commerce/reconcile";
@@ -17,9 +19,11 @@ import { sweepVideos } from "@/lib/video/jobs";
  *  2. refunds stuck in PROCESSING (crash or provider timeout) → finish or fail
  *  3. disputes whose payment was recorded after them, or whose loss waited for a refund → settle
  *  4. orders that expired in the last day → ask the provider whether they were paid
- *  5. reminder emails that are due → send, within a time budget
- *  6. uploaded videos that should be ready by now → ask the video host, within a time budget
- * The last two come after the money steps, so that a slow provider never holds those up.
+ *  5. chats: events that failed → handle; who is in each chat → compare and correct
+ *  6. reminder emails that are due → send
+ *  7. uploaded videos that should be ready by now → ask the video host
+ *
+ * The last three ask other services and have a time budget each, so a slow one never holds up the money steps.
  *
  * Each step is idempotent and bounded, and one step failing does not skip the
  * others. Vercel Schedules (`vercel.ts`) calls it with GET.
@@ -30,6 +34,7 @@ const STEPS = {
   // After the refunds, because a lost dispute waits for the one in flight.
   disputes: () => sweepDisputes(),
   unpaidOrders: () => reconcileUnpaidOrders(),
+  chats: async () => ({ ...(await retryChatEvents()), ...(await syncChats({ all: true })) }),
   reminders: () => sweepReminders(),
   videos: () => sweepVideos(),
 };

@@ -8,6 +8,7 @@ import {
   INVITATIONS_PER_DAY,
 } from "@/lib/auth/organizations";
 import { writeAudit } from "@/lib/audit";
+import { chatsChanged } from "@/lib/chat/sync";
 import { db } from "@/lib/db";
 import { queueInvitationEmails } from "@/lib/enterprise/invitation-mail";
 import { addressesNotToInvite, closeInvitationsOfSeat } from "@/lib/enterprise/person-invitations";
@@ -20,7 +21,7 @@ import {
   revokeSeatCore,
   RosterError,
 } from "@/lib/enterprise/roster";
-import { ActionError, orgActionClient, rateLimit } from "@/lib/safe-action";
+import { ActionError, tenantActionClient, rateLimit } from "@/lib/safe-action";
 import {
   importRosterSchema,
   ROSTER_MAX_ROWS,
@@ -29,7 +30,7 @@ import {
 } from "@/lib/validation/enterprise";
 
 // Seats and invitations reach people outside the organization, so it must be approved.
-const orgAdminClient = orgActionClient(["ORG_OWNER", "ORG_ADMIN"], { requireApproved: true });
+const orgAdminClient = tenantActionClient("people.import");
 
 async function assertLicenseInTenant(licenseId: string, organizationId: string) {
   const license = await db.license.findFirst({ where: { id: licenseId, organizationId } });
@@ -174,6 +175,7 @@ export const revokeSeat = orgAdminClient
       .catch((err: unknown) => {
         throw toActionError(err);
       });
+    chatsChanged({ all: true });
     revalidatePath(`/org/${ctx.tenant.slug}/roster`);
     return { ok: true };
   });
@@ -225,6 +227,7 @@ export const transferSeat = orgAdminClient
       .catch((err: unknown) => {
         throw toActionError(err);
       });
+    chatsChanged({ all: true });
 
     await inviteToOrganization(ctx.tenant, ctx.session.user, [parsedInput.newEmail]);
     await activateMembers(seat.licenseId);

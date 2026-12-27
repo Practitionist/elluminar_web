@@ -26,6 +26,8 @@ A teacher could only paste the address of a video file kept somewhere else. Anyo
 
 **Addresses after the access check.** They are signed for one video and last for its length plus an hour, six hours at most. The player gets new ones before they end, with the access checked again. Team, platform staff, students with access and an unlocked lesson, and anyone signed in for a free preview of a course on sale can watch.
 
+**Staff see it.** A new, replaced or removed video and every change of captions are on the staff list of changes, under the name of the uploader. A video that becomes ready while staff read a course makes them read again before they approve it. Automatic captions are listed when they are asked for, not when the host has written them. Staff play uploaded videos on the course's page in the admin area. When a course is taken off sale, its students keep watching and its free previews stop; an address made before ends by itself.
+
 **Nothing is stored for nobody.** A video that is replaced, removed or belonged to a deleted lesson is deleted at the host and then here. An upload not finished after a day is given up.
 
 ## Recordings of classes: proposed, switched off
@@ -68,7 +70,6 @@ Read on 27 December 2026. How Indian course platforms handle recordings was not 
 - Someone with access can still record the screen, or share an address for some hours.
 - Watching costs money for each minute, and nothing stops it by itself.
 - One webhook address per account: every deployment besides production relies on asking.
-- The database still has the old supplier's values; #113 removes them. `lessons.lab_ref` is no longer written.
 - Nothing has run against a real account.
 
 ## Revisit when

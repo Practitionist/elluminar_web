@@ -3,12 +3,14 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 
 import { Pill } from "@/components/shared";
+import { isPlatformAdmin } from "@/lib/auth/roles";
 import { requireUser } from "@/lib/auth/session";
 import { resolveCourseAccess } from "@/lib/commerce/entitlements";
 import { db } from "@/lib/db";
 import { formatIstDate } from "@/lib/ist";
 import { parseUuidParam } from "@/lib/route-params";
 
+import { RemoveDiscussionDialog } from "./remove-discussion-dialog";
 import { ReplyForm } from "./reply-form";
 
 export const metadata = { title: "Discussion" };
@@ -29,8 +31,10 @@ export default async function ThreadPage({
     select: { slug: true, organization: { select: { slug: true } } },
   });
   if (!course) notFound();
+  // Staff read it to decide what has to be removed, without joining the course.
+  const staff = isPlatformAdmin(session.user.role);
   const { access } = await resolveCourseAccess(session.user.id, courseId);
-  if (!access) redirect(`/courses/${course.organization.slug}/${course.slug}`);
+  if (!access && !staff) redirect(`/courses/${course.organization.slug}/${course.slug}`);
 
   // A removed thread is gone for readers too, not only from the list.
   const thread = await db.discussionThread.findFirst({
@@ -75,6 +79,11 @@ export default async function ThreadPage({
             {formatIstDate(thread.createdAt)}
           </p>
           <p className="mt-3 text-sm whitespace-pre-line">{thread.body}</p>
+          {staff ? (
+            <div className="mt-3">
+              <RemoveDiscussionDialog what="THREAD" id={thread.id} courseId={courseId} />
+            </div>
+          ) : null}
         </div>
 
         <div className="space-y-3">
@@ -93,15 +102,22 @@ export default async function ThreadPage({
                 {post.id === thread.acceptedPostId && <Pill tone="success">accepted answer ✓</Pill>}
               </div>
               <p className="mt-2 text-sm whitespace-pre-line">{post.body}</p>
+              {staff ? (
+                <div className="mt-3">
+                  <RemoveDiscussionDialog what="POST" id={post.id} courseId={courseId} />
+                </div>
+              ) : null}
             </div>
           ))}
         </div>
 
-        <ReplyForm
-          threadId={thread.id}
-          canAccept={isAuthor && thread.status !== "RESOLVED"}
-          posts={posts.map((p) => ({ id: p.id, author: p.author.name }))}
-        />
+        {access ? (
+          <ReplyForm
+            threadId={thread.id}
+            canAccept={isAuthor && thread.status !== "RESOLVED"}
+            posts={posts.map((p) => ({ id: p.id, author: p.author.name }))}
+          />
+        ) : null}
       </div>
     </div>
   );

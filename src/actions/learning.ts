@@ -4,10 +4,12 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
 import { db } from "@/lib/db";
-import { canGrade , isPlatformAdmin as isAdminRole } from "@/lib/auth/roles";
+import { canGrade } from "@/lib/auth/permissions";
+import { isPlatformAdmin as isAdminRole } from "@/lib/auth/roles";
 import { formatIstDate } from "@/lib/ist";
 import { evaluateDeadline } from "@/lib/learning/deadline";
 import { accessGrantingEnrollmentWhere, requireActiveEnrollment } from "@/lib/learning/enrollment";
+import { OWN_HOMEWORK_MESSAGE } from "@/lib/learning/grading-queue";
 import { isLessonUnlocked } from "@/lib/learning/lesson-access";
 import { completeLesson, refreshCourseProgress, startLesson } from "@/lib/learning/progress";
 import {
@@ -335,6 +337,9 @@ export const gradeAssignmentSubmission = authActionClient
       })
     ) {
       throw new ActionError("Not authorized to grade this.");
+    }
+    if (submission.userId === ctx.session.user.id) {
+      throw new ActionError(OWN_HOMEWORK_MESSAGE);
     }
 
     // Only pending work is gradeable; grading twice would double-complete.

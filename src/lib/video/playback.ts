@@ -80,7 +80,7 @@ async function mayWatchLesson(
   const { access, enrollment } = await resolveCourseAccess(viewer.id, lesson.courseId);
   if (access && isLessonUnlocked(lesson, enrollment).unlocked) return true;
   const team = await db.lesson.count({
-    where: { id: lesson.id, organization: teamStudioWhere(viewer.id) },
+    where: { id: lesson.id, organization: teamStudioWhere(viewer.id, "content.edit") },
   });
   return team > 0;
 }

@@ -181,6 +181,21 @@ export async function createTenant(
   return { tenant, owner };
 }
 
+/**
+ * The platform's own organization, made on first use: there is only one. A contract with a college names only its items,
+ * or the college's own (`src/lib/enterprise/contract-items.ts`).
+ */
+export async function platformShop() {
+  const existing = await db.organization.findFirst({ where: { isPlatform: true } });
+  if (existing) return existing;
+  const { tenant } = await createTenant();
+  return makePlatform(tenant.id);
+}
+
+/** Turns the organization that sells something already into the platform's own. */
+export const makePlatform = (organizationId: string) =>
+  db.organization.update({ where: { id: organizationId }, data: { isPlatform: true } });
+
 /** A published course with one section, one lesson and an INR price. */
 export async function createCourse(
   organizationId: string,

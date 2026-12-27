@@ -8,9 +8,9 @@ import { refreshLessonVideo, removeLessonVideo } from "@/actions/video";
 import { showActionError } from "@/app/(learn)/account/action-error";
 import { Button } from "@/components/ui/button";
 import { LessonCaptions } from "@/components/video/lesson-captions";
+import { LessonPlayer } from "@/components/video/lesson-player";
 import { UploadBox } from "@/components/video/upload-box";
 import type { VideoUploads } from "@/components/video/use-video-uploads";
-import { VideoPlayer } from "@/components/video/video-player";
 import type { Playback } from "@/lib/video/playback";
 
 /** The uploaded video of one lesson in the course editor. */
@@ -46,10 +46,7 @@ export function LessonVideo({
   return (
     <div className="space-y-4 rounded-xl border border-border p-3">
       {playback && playback.kind !== "none" && (hasUploadedVideo || hasLink) ? (
-        <VideoPlayer
-          playback={playback}
-          renew={async () => (await refreshLessonVideo({ lessonId }))?.data ?? null}
-        />
+        <LessonPlayer lessonId={lessonId} playback={playback} />
       ) : null}
       {hasUploadedVideo || hasLink ? (
         <div className="flex flex-wrap items-center gap-2">

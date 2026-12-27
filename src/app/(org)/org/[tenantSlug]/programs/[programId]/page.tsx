@@ -7,6 +7,7 @@ import { requireOrgTenant } from "@/lib/auth/session";
 import { LISTED_WHERE } from "@/lib/catalog-visibility";
 import { isProjectComingSoon } from "@/lib/commerce/project-availability";
 import { db } from "@/lib/db";
+import { contractItemWhere } from "@/lib/enterprise/contract-items";
 import { freezingLicenseWhere, PROGRAM_FROZEN_MESSAGE } from "@/lib/enterprise/program-freeze";
 import { parseUuidParam } from "@/lib/route-params";
 
@@ -30,7 +31,7 @@ export default async function ProgramBuilderPage({
 }) {
   const { tenantSlug, programId: rawProgramId } = await params;
   const programId = parseUuidParam(rawProgramId);
-  const { session, tenant } = await requireOrgTenant(tenantSlug, ["ORG_OWNER", "ORG_ADMIN"]);
+  const { session, tenant } = await requireOrgTenant(tenantSlug, "portal.view");
 
   const program = await db.program.findFirst({
     where: { id: programId, organizationId: tenant.id },
@@ -73,11 +74,12 @@ export default async function ProgramBuilderPage({
   // Platform staff may still change them; the action writes that to the audit log.
   const readOnly = frozen && !isPlatformAdmin(session.user.role);
 
-  // Same set `addProgramItem` accepts: the org's own titles plus the marketplace.
+  // Same set `addProgramItem` accepts: the org's own titles plus the marketplace, as far as a contract may include it.
   // PUBLISHED alone would list every tenant's private and storefront-only titles.
   const attachable = {
     status: "PUBLISHED" as const,
     OR: [{ organizationId: tenant.id }, LISTED_WHERE],
+    AND: [contractItemWhere(tenant.id)],
   };
   const [courses, projects] = await Promise.all([
     db.course.findMany({

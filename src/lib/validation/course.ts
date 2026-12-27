@@ -5,6 +5,7 @@ import {
   RESOURCE_MIME_ALLOWLIST,
 } from "@/lib/learning/uploads";
 import { EMBED_HELP, isAllowedEmbed } from "@/lib/learning/embed-hosts";
+import { reviewDecisionSchema } from "@/lib/validation/moderation";
 import { personIdSchema, slugSchema } from "@/lib/validation/tenant";
 import { optionalHttpUrlSchema } from "@/lib/validation/url";
 
@@ -132,10 +133,17 @@ export const upsertCohortSchema = z.object({
 
 export const submitCourseForReviewSchema = courseIdInput;
 
-export const reviewCourseSchema = z.object({
-  courseId: z.uuid(),
-  decision: z.enum(["PUBLISHED", "DRAFT"]),
-});
+export const reviewCourseSchema = z
+  .object({
+    courseId: z.uuid(),
+    /** What staff were looking at. An approval is about exactly this, so any change since refuses it. */
+    seen: z.object({
+      updatedAt: z.coerce.date(),
+      /** The last change to its lessons or names (`ContentChange`), or null without one. */
+      changedAt: z.coerce.date().nullable(),
+    }),
+  })
+  .and(reviewDecisionSchema);
 
 // Quiz authoring
 export const upsertQuizSchema = z.object({

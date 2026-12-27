@@ -28,7 +28,7 @@ const SEAT_STATUS_TONE: Record<SeatStatus, PillTone> = {
 
 export default async function RosterPage({ params }: { params: Promise<{ tenantSlug: string }> }) {
   const { tenantSlug } = await params;
-  const { tenant, membership } = await requireOrgTenant(tenantSlug, ["ORG_OWNER", "ORG_ADMIN"]);
+  const { tenant, membership } = await requireOrgTenant(tenantSlug, "portal.view");
   const labels = tenantLabels(tenant.type);
 
   const licenses = await db.license.findMany({

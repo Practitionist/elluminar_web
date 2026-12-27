@@ -11,7 +11,7 @@ import { ledgerKeys, payoutRecipe } from "@/lib/commerce/ledger-recipes";
 import { payoutPositions, SELLER_PAYOUT_WAIT_DAYS } from "@/lib/commerce/payout-eligibility";
 import { formatMoney } from "@/lib/money";
 import { isUniqueViolationOn } from "@/lib/prisma-error";
-import { ActionError, adminActionClient, studioActionClient, rateLimit } from "@/lib/safe-action";
+import { ActionError, adminActionClient, tenantActionClient, rateLimit } from "@/lib/safe-action";
 import { slugSchema } from "@/lib/validation/tenant";
 
 /** Manual payout recording (bank/UPI executed outside; RazorpayX automation is issue #14). */
@@ -174,7 +174,7 @@ export const createPlatformCoupon = adminActionClient
   });
 
 // A coupon discounts real sales, so only an approved seller may mint one.
-export const createTenantCoupon = studioActionClient(["ORG_OWNER", "ORG_ADMIN"], { requireApproved: true })
+export const createTenantCoupon = tenantActionClient("coupons.create")
   .use(rateLimit("coupon-create"))
   .inputSchema(z.object({ tenantSlug: slugSchema, ...couponBase }))
   .action(async ({ parsedInput, ctx }) => {

@@ -28,6 +28,7 @@ import { activateSeatsForUser, takeUpWaitingSeats } from "@/lib/enterprise/roste
 import {
   createCourse,
   createTenant,
+  platformShop,
   createUser,
   enrol,
   proformaFor,
@@ -81,7 +82,7 @@ async function programme(organizationId: string) {
   const program = await db.program.create({
     data: { organizationId, title: "Programme", slug: "programme" },
   });
-  const { tenant: seller } = await createTenant();
+  const seller = await platformShop();
   const first = await createCourse(seller.id);
   const extra = await createCourse(seller.id);
   const item = await db.programItem.create({
@@ -494,6 +495,26 @@ describe("team management", () => {
     });
   });
 
+  it("only an owner invites an admin of a studio; an admin invites instructors", async () => {
+    const { tenant, owner } = await createTenant();
+    const admin = await createUser();
+    await db.membership.create({
+      data: { organizationId: tenant.id, userId: admin.id, role: "ORG_ADMIN" },
+    });
+    const invite = (email: string, role: "ORG_ADMIN" | "ORG_INSTRUCTOR") =>
+      inviteMember({ tenantSlug: tenant.slug, email, role });
+    actAs(admin);
+    expect((await invite("one@example.test", "ORG_ADMIN"))?.serverError).toBe(
+      "Only an owner can invite an admin.",
+    );
+    expect(await db.invitation.count()).toBe(0);
+    expect((await invite("two@example.test", "ORG_INSTRUCTOR"))?.data).toEqual({ ok: true });
+    actAs(owner);
+    expect((await invite("three@example.test", "ORG_ADMIN"))?.data).toEqual({ ok: true });
+    actAs(await createUser({ role: "ADMIN" }));
+    expect((await invite("four@example.test", "ORG_ADMIN"))?.data).toEqual({ ok: true });
+  });
+
   it("never loses the last owner, also when two owners remove each other at once", async () => {
     const t = await team();
     actAs(t.owner);
@@ -614,7 +635,7 @@ describe("late grading", () => {
         submittedAt: new Date(),
       },
     });
-    return { owner, enrollment, submission };
+    return { organizationId: tenant.id, owner, enrollment, submission };
   }
 
   it.each([
@@ -630,6 +651,23 @@ describe("late grading", () => {
     expect(await db.enrollment.findUniqueOrThrow({ where: { id: enrollment.id } })).toEqual(before);
     expect(await db.lessonProgress.count()).toBe(0);
     expect(await db.credential.count()).toBe(0);
+  });
+
+  it("nobody grades their own work, not even as owner or by a direct write", async () => {
+    const author = await createUser();
+    const { submission, organizationId, owner } = await submitted(author);
+    await db.membership.create({ data: { organizationId, userId: author.id, role: "ORG_OWNER" } });
+    actAs(author);
+    const own = await gradeAssignmentSubmission({ submissionId: submission.id, scorePoints: 100 });
+    expect(own?.serverError).toBe("This is your own work, so someone else has to grade it.");
+    const where = { id: submission.id };
+    expect((await db.assignmentSubmission.findUniqueOrThrow({ where })).status).toBe("SUBMITTED");
+    await expect(
+      db.assignmentSubmission.update({ where, data: { gradedById: author.id } }),
+    ).rejects.toThrow(/graded_by_someone_else/);
+    actAs(owner);
+    const theirs = await gradeAssignmentSubmission({ submissionId: submission.id, scorePoints: 90 });
+    expect(theirs?.serverError).toBeUndefined();
   });
 
   it("still completes a course the learner holds", async () => {

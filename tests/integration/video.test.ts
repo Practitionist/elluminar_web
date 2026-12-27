@@ -8,7 +8,8 @@ vi.mock("@/lib/video", async () => {
   return { getVideoHost: () => fakeVideoHost, isVideoUploadAvailable: () => true };
 });
 
-import { deleteEntity, upsertLesson } from "@/actions/course";
+import { deleteEntity, reviewCourse, submitCourseForReview, upsertLesson } from "@/actions/course";
+import { takeOffline } from "@/actions/moderation";
 import {
   cancelLessonVideoUpload,
   checkLessonVideo,
@@ -20,12 +21,14 @@ import {
   startLessonVideo,
   uploadLessonCaptions,
 } from "@/actions/video";
+import CourseForStaffPage from "@/app/(admin)/admin/moderation/courses/[courseId]/page";
 import { POST } from "@/app/api/webhooks/video/route";
 import { db } from "@/lib/db";
 import { runDailyMaintenance } from "@/lib/maintenance";
 import { studioVideoSeconds, syncVideo } from "@/lib/video/assets";
 import { sweepVideos } from "@/lib/video/jobs";
 
+import { renderPage, textOf } from "../support/render";
 import { fakeVideoHost as host } from "./support/fake-video-host";
 import { createCourse, createTenant, createUser, enrol } from "./support/fixtures";
 import { actAs, runAs } from "./support/session";
@@ -425,4 +428,113 @@ describe("captions", () => {
     const foreign = { tenantSlug: tenant.slug, lessonId: s.lesson.id };
     expect((await listLessonCaptions(foreign))?.serverError).toBe("Lesson not found.");
   });
+});
+
+describe("what staff see of it", () => {
+  const changes = () => db.contentChange.findMany({ where: { seenAt: null } });
+  const clear = () => db.contentChange.updateMany({ data: { seenAt: new Date() } });
+
+  it("lists a video when it is on the lesson, by its uploader, and when it is replaced or removed", async () => {
+    const s = await studio();
+    const upload = await start(s);
+    host.arrive(upload.uploadUrl);
+    await syncVideo(upload.videoId);
+    expect(await changes()).toEqual([]);
+    // The webhook has no signed-in person.
+    actAs(null);
+    await post(host.event(host.finish(upload.uploadUrl)));
+    expect(await changes()).toMatchObject([
+      { courseId: s.course.id, kinds: ["LESSONS"], lastChangedById: s.owner.id },
+    ]);
+
+    actAs(s.owner);
+    await clear();
+    await start(s);
+    await cancelLessonVideoUpload(s.ref);
+    expect(await changes()).toEqual([]);
+    await removeLessonVideo(s.ref);
+    expect(await changes()).toHaveLength(1);
+    await clear();
+    await removeLessonVideo(s.ref);
+    expect(await changes()).toEqual([]);
+  });
+
+  it("lists every change of captions, and nothing of a course that is only a draft", async () => {
+    const s = await studio();
+    await withVideo(s);
+    for (const change of [
+      () => uploadLessonCaptions({ ...s.ref, language: "hi", vtt: "WEBVTT" }),
+      () => generateLessonCaptions(s.ref),
+      () => removeLessonCaptions({ ...s.ref, language: "hi" }),
+    ]) {
+      await clear();
+      expect((await change())?.serverError).toBeUndefined();
+      expect(await changes()).toMatchObject([{ courseId: s.course.id, lastChangedById: s.owner.id }]);
+    }
+    await clear();
+    await withVideo(await studio({ status: "DRAFT" }));
+    expect(await changes()).toEqual([]);
+  });
+
+  it("refuses an approval when a video became ready after staff opened the page", async () => {
+    const s = await studio({ status: "DRAFT" });
+    const upload = await start(s);
+    expect(
+      (await submitCourseForReview({ tenantSlug: s.tenant.slug, courseId: s.course.id }))?.serverError,
+    ).toBeUndefined();
+    const seen = async () => ({
+      updatedAt: (await db.course.findUniqueOrThrow({ where: { id: s.course.id } })).updatedAt,
+      changedAt: (await changes())[0]?.lastChangedAt ?? null,
+    });
+    const before = await seen();
+    host.finish(upload.uploadUrl);
+    await syncVideo(upload.videoId);
+    actAs(await createUser({ role: "ADMIN" }));
+    const approve = async (read: Awaited<ReturnType<typeof seen>>) =>
+      reviewCourse({ courseId: s.course.id, decision: "PUBLISHED", seen: read });
+    expect((await approve(before))?.serverError).toContain("after you opened the page");
+    expect((await approve(await seen()))?.serverError).toBeUndefined();
+  });
+
+  it("plays on the staff page of the course", async () => {
+    const s = await studio({ status: "DRAFT" });
+    const open = async () =>
+      renderPage(
+        CourseForStaffPage({
+          params: Promise.resolve({ courseId: s.course.id }),
+          searchParams: Promise.resolve({}),
+        }),
+      );
+    const admin = await createUser({ role: "ADMIN" });
+    actAs(admin);
+    expect(textOf(await open())).toContain("This video isn't available yet");
+    actAs(s.owner);
+    await withVideo(s);
+    actAs(admin);
+    expect(await open()).toMatch(/<video[^>]*poster="https:\/\/play\.example\.test\/video1/);
+  });
+});
+
+it("a course taken off sale: its students keep watching, its free preview stops", async () => {
+  const s = await studio();
+  await withVideo(s);
+  await db.lesson.update({ where: { id: s.lesson.id }, data: { isFreePreview: true } });
+  const student = await createUser();
+  await enrol(student, s.course.id);
+  const visitor = await createUser();
+  const kind = async (who: typeof student) => {
+    actAs(who);
+    return (await refreshLessonVideo({ lessonId: s.lesson.id }))?.data?.kind;
+  };
+  expect(await kind(visitor)).toBe("hosted");
+  actAs(await createUser({ role: "ADMIN" }));
+  const down = await takeOffline({
+    itemType: "COURSE",
+    itemId: s.course.id,
+    reason: "Lesson 2 is copied from a book.",
+  });
+  expect(down?.serverError).toBeUndefined();
+  expect(await kind(student)).toBe("hosted");
+  expect(await kind(s.owner)).toBe("hosted");
+  expect(await kind(visitor)).toBeUndefined();
 });

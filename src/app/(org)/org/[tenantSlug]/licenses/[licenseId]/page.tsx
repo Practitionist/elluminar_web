@@ -5,7 +5,7 @@ import { PurchaseOrderForm } from "@/components/billing/billing-details-form";
 import { ProformaList } from "@/components/billing/proforma-list";
 import { StatCard } from "@/components/dashboard/stat-card";
 import { InvoiceLinks, Pill } from "@/components/shared";
-import { hasOrgRole } from "@/lib/auth/roles";
+import { roleMay } from "@/lib/auth/permissions";
 import { requireOrgTenant } from "@/lib/auth/session";
 import { db } from "@/lib/db";
 import { contractState } from "@/lib/enterprise/contract-state";
@@ -23,7 +23,7 @@ export default async function LicenseDetailPage({
   params: Promise<{ tenantSlug: string; licenseId: string }>;
 }) {
   const { tenantSlug, licenseId: rawLicenseId } = await params;
-  const { tenant, membership } = await requireOrgTenant(tenantSlug, ["ORG_OWNER", "ORG_ADMIN"]);
+  const { tenant, membership } = await requireOrgTenant(tenantSlug, "portal.view");
 
   const licenseId = parseUuidParam(rawLicenseId);
   const license = await db.license.findFirst({
@@ -72,7 +72,7 @@ export default async function LicenseDetailPage({
   const trial = license.basis === "TRIAL";
   const value = license.confirmedValueMinor ?? license.contractValueMinor;
   // No membership here means platform staff.
-  const mayEditBilling = !membership || hasOrgRole(membership.role, ["ORG_OWNER"]);
+  const mayEditBilling = !membership || roleMay(membership.role, "billing.edit");
   const consumed = license.redemptions.reduce((s, c) => s + c.amountMinor, 0n);
 
   return (
@@ -135,7 +135,7 @@ export default async function LicenseDetailPage({
               <StatCard
                 icon="licenses"
                 label="Catalog scope"
-                value={license.scopeAll ? "Full catalog" : `${license._count.scopeItems} courses`}
+                value={license.scopeAll ? "All Elluminar courses" : `${license._count.scopeItems} courses`}
                 tone="neutral"
               />
             )}
