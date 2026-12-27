@@ -241,6 +241,14 @@ that are not built are refused by `tests/unit/public-claims.test.ts`.
   (`CONTENT_NAME_PUBLIC`, off by default); `src/lib/content-names.ts` is the only reader for it.
 - A review shows a short name only while its writer agrees (`REVIEW_NAME_PUBLIC`, off by default). Its text can hold anything a
   person typed; it is shown as plain text, never as a link. Earlier texts are in `product_review_versions` for 90 days.
+- A portfolio is hidden until its person shares it and agrees (`PORTFOLIO_PUBLIC`); `src/lib/portfolio/public-view.ts` is the only
+  reader for it. It never holds an email address, a phone number, an issuer, a mentor or a hidden score. Its text is plain text;
+  text and links with an insult, a phone number or an email address are refused when they are saved. Links are http and https
+  only, carry `nofollow`, and go straight to their target.
+  The page and its editor are switched off (`portfolio` at `/admin/flags`) until their words are approved.
+- An address that somebody gave up is stored as an HMAC with a purpose of its own (`addressHash` in `src/lib/portfolio/address.ts`). It
+  can be compared with a new address and not read. An erasure cuts its link to the person. If `BETTER_AUTH_SECRET` changes,
+  the addresses that wait are free at once.
 - `product_interests.email` holds addresses of people without an account. Nobody but the jobs reads them, and they go after 3
   days without a yes, a day after the message, or after 12 months ([Async and reliability](05-async-and-reliability.md)).
 - India's Digital Personal Data Protection Rules were notified in November 2025. The main
@@ -289,6 +297,7 @@ yes. The lawyer has confirmed none of them (issue #40).
 | Who waits for a course or project ("Notify me") | `waitingAddresses` | 12 months, less when the item is gone for good | To send the one message | Proposal |
 | An address that never said yes to that | `unconfirmedAddresses` | 3 days | The question in the mailbox works that long | Proposal |
 | An entry whose message went out, or whose owner said no | `finishedWaiting` | 1 day | The limits of a day are counted from it | Proposal |
+| A portfolio address that somebody gave up, as a hash that nobody can read | `givenUpAddresses` | 12 months | An old CV still leads to it, and its readers would take the next owner for the person | Proposal |
 | Chats: our copy, and at the chat service | `chats` | 12 months after the chat closed, longer while a report is open | To settle a complaint or an appeal | Proposal |
 | Proof that a chat event was handled, without its text | `chatEvents` | 30 days | So that it is not handled twice | Proposal |
 | Recordings of classes | `classRecordings` | 90 days after the cohort ended | To watch a class again. Students are told this number | Proposal |

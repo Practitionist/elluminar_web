@@ -25,6 +25,7 @@ import { remindAboutKickoffLinks } from "@/lib/learning/kickoff-call";
 import { remindAboutVacancies } from "@/lib/learning/vacancy-reminders";
 import { purgeNotices } from "@/lib/notices";
 import { createRunReporter } from "@/lib/observability/throttled-capture";
+import { purgeHeldAddresses } from "@/lib/portfolio/address";
 import { runErasures } from "@/lib/privacy/erase";
 import { remindAboutRequests } from "@/lib/privacy/requests";
 import { purgeReviews } from "@/lib/reviews/daily";
@@ -108,6 +109,11 @@ const STEPS: Record<string, Step> = {
   /** Who waited for a course or project: told, taken back, never confirmed, or a year old. */
   async interests(now) {
     return { interestsPurged: await purgeInterests(now) };
+  },
+
+  /** Portfolio addresses that somebody gave up a year ago. */
+  async portfolioAddresses(now) {
+    return { portfolioAddressesFreed: await purgeHeldAddresses(now) };
   },
 
   /** Accounts whose owners asked for erasure, once the waiting time is over and nothing is in the way. */

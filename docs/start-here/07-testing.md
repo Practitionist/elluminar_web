@@ -233,6 +233,10 @@ session or a user to the local database; nothing else is written by hand.
 - **"Notify me"** (`notify-me.test.ts`): one message although two jobs run at once; a typed address gets only the question, once a
   day, and the same answer as any other; a no holds; another person's link or id confirms nothing; ten people for a free seat and
   ten more a day later; what is deleted and when.
+- **Portfolio** (`portfolio.test.ts`): a hidden, a banned person's, an erased person's and an unknown page are one and the same 404;
+  another person's, a revoked and a failed one's certificate refused, by the database too; what is never shown; search engines only
+  when switched on; an address that was given up waits a year, also when two people act at once; a page that staff hid comes back only
+  with a yes of staff, who are asked again only after a change; nothing is there while the switch is off.
 - **Schema** (`schema.test.ts`): every `public` table has row-level security; one payment
   row per provider order.
 

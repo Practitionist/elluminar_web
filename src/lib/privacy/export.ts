@@ -114,7 +114,7 @@ async function aboutThem(userId: string) {
 }
 
 async function whatTheyLearned(userId: string) {
-  const [courses, quizzes, homework, projects, certificates, portfolio, files] = await Promise.all([
+  const [courses, quizzes, homework, projects, certificates, portfolio, givenUp, files] = await Promise.all([
     db.enrollment.findMany({
       where: { userId },
       orderBy: { activatedAt: "asc" },
@@ -187,8 +187,14 @@ async function whatTheyLearned(userId: string) {
     }),
     db.portfolioProfile.findUnique({
       where: { userId },
-      select: { slug: true, headline: true, about: true, visibility: true },
+      select: {
+        slug: true, headline: true, about: true, visibility: true, inSearch: true, sharedAt: true, hiddenReason: true,
+        hiddenAt: true, createdAt: true, updatedAt: true,
+        links: { orderBy: { position: "asc" }, select: { label: true, url: true } },
+        items: { orderBy: { position: "asc" }, select: { workUrl: true, credential: { select: { title: true, verificationCode: true } } } },
+      },
     }),
+    db.portfolioHeldAddress.findMany({ where: { userId }, select: { heldUntil: true } }),
     filesOf(userId),
   ]);
   return {
@@ -222,7 +228,12 @@ async function whatTheyLearned(userId: string) {
       daysAdded: dayCredits,
     })),
     certificates: certificates.map((c) => ({ ...c, page: `${env.NEXT_PUBLIC_APP_URL}/verify/${c.verificationCode}` })),
-    portfolio,
+    portfolio: portfolio && {
+      ...portfolio,
+      items: portfolio.items.map(({ credential, workUrl }) => ({ ...credential, workUrl })),
+      // Which ones they were is not stored in a form that can be read.
+      addressesYouGaveUp: givenUp,
+    },
     files,
   };
 }

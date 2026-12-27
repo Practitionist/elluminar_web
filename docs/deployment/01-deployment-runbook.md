@@ -522,6 +522,10 @@ Sources: [Prisma, failed migrations](https://www.prisma.io/docs/orm/v7/prisma-mi
 **Switching on `/account/data`.** The owner approves the words in `src/lib/privacy/words.ts` and the new text of the privacy page, which
 says that there is no such tool yet. Publish that page, then turn on `privacy-requests` at `/admin/flags`.
 
+**Switching on portfolios.** The owner approves the words under "Portfolio" in the
+[legal wording](../product/legal-wording-review.md). Put its three sentences on the privacy page, take "Planned:" off the portfolio line in
+`src/components/marketing/pricing-section.tsx`, and publish both. Then turn on `portfolio` at `/admin/flags`.
+
 **After a restore from a backup**, erasures that happened after the backup was made are undone by it. Before the site opens again:
 
 1. In the database that was replaced, or in its newest copy, list them:

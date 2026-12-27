@@ -54,12 +54,14 @@ import { finalizeProjectRun } from "@/actions/project-work";
 import AdminPrivacyPage from "@/app/(admin)/admin/privacy/page";
 import DataPage from "@/app/(learn)/account/data/page";
 import { saveReview } from "@/actions/reviews";
+import { savePortfolio, sharePortfolio } from "@/actions/portfolio";
 import { waitingInvitations } from "@/lib/auth/organizations";
 import { publishNotice, recordConsent } from "@/lib/consent";
 import { issueMissingProjectCredentials } from "@/lib/credentials/retry";
 import { db } from "@/lib/db";
 import { sendEmail } from "@/lib/email";
 import { activateSeatsForUser } from "@/lib/enterprise/roster";
+import { addressHash } from "@/lib/portfolio/address";
 import { findBlockers } from "@/lib/privacy/blockers";
 import { eraseInDatabase, erasedAddress, runErasures } from "@/lib/privacy/erase";
 import { PERSONAL_DATA, TABLE_RULES } from "@/lib/privacy/personal-data";
@@ -161,6 +163,23 @@ async function writeReviews(person: TestUser, courseId: string, projectId: strin
   ok(await saveReview({ ...words, productId: courseId, body: `The first words about ${TYPED} and the lessons.` }));
   ok(await saveReview({ ...words, productId: courseId, body: `Better words about ${TYPED} and the lessons.` }));
   ok(await saveReview({ ...words, productId: projectId, body: `The project about ${TYPED} took me two weeks.` }));
+}
+
+/** A page that others can open, at a new address after the first one was given up. */
+async function publishPortfolio(person: TestUser) {
+  await db.featureFlag.create({ data: { key: "portfolio", enabled: true } });
+  actAs(person);
+  const certificate = await db.credential.findFirstOrThrow({ where: { userId: person.id } });
+  const page = {
+    headline: TYPED,
+    about: person.name,
+    links: [{ label: TYPED, url: `https://example.test/${TYPED}/page` }],
+    items: [{ credentialId: certificate.id, workUrl: "" }],
+  };
+  ok(await savePortfolio({ ...page, slug: `${TYPED}-old`, seen: null }));
+  ok(await sharePortfolio({ visibility: "PUBLIC", inSearch: true }));
+  const { updatedAt } = await db.portfolioProfile.findUniqueOrThrow({ where: { userId: person.id } });
+  ok(await savePortfolio({ ...page, slug: `${TYPED}-new`, seen: updatedAt }));
 }
 
 /** Somebody who has used all of it: courses, homework, a project, chat, a college, money, a certificate. */
@@ -439,7 +458,7 @@ async function fullLife() {
       { identifier: `email-verification-otp-not-${person.email}`, value: "somebody else", expiresAt: later(1) },
     ],
   });
-  await db.portfolioProfile.create({ data: { userId: person.id, slug: "p", headline: TYPED, about: person.name } });
+  await publishPortfolio(person);
   await db.notification.create({ data: { userId: person.id, category: "PROJECT", title: `Hello ${person.name}` } });
   await db.noticePreference.create({
     data: { userId: person.id, kind: "chat-message", channel: "EMAIL", enabled: false, changedFrom: "PAGE" },
@@ -496,6 +515,12 @@ describe("a person with everything: copy, erasure, search", () => {
     }
     expect(copy.account).toMatchObject({ name: person.name, email: person.email, phone: PHONE });
     expect(copy.waitingFor).toHaveLength(2);
+    expect(copy.portfolio).toMatchObject({
+      slug: `${TYPED}-new`,
+      links: [{ label: TYPED }],
+      items: [{ title: "Course" }],
+      addressesYouGaveUp: [{}],
+    });
     expect(text).toContain("The first words about");
     expect(copy.files).toEqual([expect.objectContaining({ link: "https://storage.example.test/signed" })]);
     expect(bucket.createSignedUrl.mock.calls[0]![1]).toBe(3600);
@@ -549,12 +574,16 @@ describe("a person with everything: copy, erasure, search", () => {
     for (const gone of [
       db.session.count({ where: { userId } }), db.account.count({ where: { userId } }), db.cart.count({ where: { userId } }),
       db.notification.count({ where: { userId } }), db.outboxEmail.count({ where: { userId } }),
-      db.portfolioProfile.count({ where: { userId } }), db.submissionFile.count(), db.chatBlock.count(),
+      db.portfolioProfile.count({ where: { userId } }), db.portfolioLink.count(), db.portfolioItem.count(), db.submissionFile.count(), db.chatBlock.count(),
       db.mediaAsset.count({ where: { uploadedById: userId } }), db.productReview.count(), db.productReviewVersion.count(),
       db.productReviewReport.count(), db.productInterest.count(),
     ]) {
       expect(await gone).toBe(0);
     }
+    // Both addresses wait for their time, and nothing says whose they were.
+    const held = await db.portfolioHeldAddress.findMany();
+    expect(new Set(held.map((h) => h.addressHash))).toEqual(new Set([addressHash(`${TYPED}-old`), addressHash(`${TYPED}-new`)]));
+    expect(held.map((h) => h.userId)).toEqual([null, null]);
     expect(await db.ledgerEntry.count()).toBe(entries);
     expect(await db.invoice.findMany()).toEqual(invoices);
     // The pages of both items are built anew, because their average has changed.
@@ -562,8 +591,8 @@ describe("a person with everything: copy, erasure, search", () => {
     expect(rebuilt).toEqual(
       expect.arrayContaining([`/courses/${life.tenant.slug}/${life.course.slug}`, `/projects/${life.tenant.slug}/${life.project.slug}`]),
     );
-    // Every answer stays, and each yes is taken back: marketing, the name of a mentor, the name on reviews.
-    expect(await db.consentRecord.count()).toBe(consents + 3);
+    // Every answer stays, and each yes is taken back: marketing, the name of a mentor, the name on reviews, the portfolio.
+    expect(await db.consentRecord.count()).toBe(consents + 4);
     expect(await db.credential.findFirstOrThrow({ where: { userId } })).toMatchObject({ holderName: "Name removed", revokedAt: null });
     expect(await db.discussionPost.findFirstOrThrow({ where: { authorId: other.id } })).toMatchObject({
       body: "The answer of somebody else",

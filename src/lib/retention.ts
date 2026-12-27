@@ -34,6 +34,8 @@ export const RETENTION = {
   unconfirmedAddresses: { days: 3, confirmed: "PROPOSAL", from: "typing the address" },
   /** A day later and not at once, because the day's limits are counted from the rows. */
   finishedWaiting: { days: 1, confirmed: "PROPOSAL", from: "the message, or the no" },
+  /** A portfolio address that others could open. An old CV still leads to it, and the next owner is another person. */
+  givenUpAddresses: { days: 365, confirmed: "PROPOSAL", from: "giving it up" },
   chats: { days: 365, confirmed: "PROPOSAL", from: "the day the chat closed" },
   /** Rows without text: they only prove that an event was handled. */
   chatEvents: { days: 30, confirmed: "PROPOSAL", from: "its arrival" },

@@ -13,6 +13,7 @@ import { forgetChoices } from "@/lib/notices/choices";
 import { createRunReporter } from "@/lib/observability/throttled-capture";
 import { getPaymentProvider } from "@/lib/payments";
 import { cancelRazorpaySubscription, fetchRazorpaySubscription } from "@/lib/payments/razorpay";
+import { erasePortfolio } from "@/lib/portfolio/address";
 import { findBlockers } from "@/lib/privacy/blockers";
 import { mailBlocked, mailErased, OPEN_REQUESTS } from "@/lib/privacy/requests";
 import { GONE, OUTCOME } from "@/lib/privacy/words";
@@ -109,7 +110,7 @@ export async function eraseInDatabase(requestId: string, now = new Date()): Prom
       await clearAddresses(tx, user, addresses);
       await clearWork(tx, userId);
       await clearConversations(tx, userId, now);
-      await clearRecords(tx, user, addresses);
+      await clearRecords(tx, user, addresses, now);
       await clearCertificates(tx, userId, request.removeCertificates);
       await clearSignIn(tx, user);
 
@@ -192,9 +193,9 @@ async function endWhatTheyHold(tx: Tx, user: { id: string; email: string }, now:
   });
   for (const { id: subscriptionId } of ended) await revokeCourseAccess(tx, { subscriptionId }, "SUBSCRIPTION_ENDED");
 
-  // Being recorded, being named, marketing email. Taking back a recording hides it until the studio has cut the person out.
+  // Being recorded, being named, the portfolio, marketing email. Taking back a recording hides it until the studio has cut the person out.
   const answers = await tx.consentRecord.findMany({
-    where: { userId, purpose: { in: ["SESSION_RECORDING", "MARKETING_EMAIL", "MENTOR_NAME_PUBLIC", "CONTENT_NAME_PUBLIC", "REVIEW_NAME_PUBLIC"] } },
+    where: { userId, purpose: { in: ["SESSION_RECORDING", "MARKETING_EMAIL", "MENTOR_NAME_PUBLIC", "CONTENT_NAME_PUBLIC", "REVIEW_NAME_PUBLIC", "PORTFOLIO_PUBLIC"] } },
     orderBy: { recordedAt: "desc" },
   });
   for (const given of Map.groupBy(answers, (a) => `${a.purpose}:${a.liveSessionId}`).values()) {
@@ -281,7 +282,7 @@ async function clearConversations(tx: Tx, userId: string, now: Date) {
   await tx.chatBlock.deleteMany({ where: { OR: [{ blockerId: userId }, { blockedId: userId }] } });
 }
 
-async function clearRecords(tx: Tx, user: { id: string }, addresses: string[]) {
+async function clearRecords(tx: Tx, user: { id: string }, addresses: string[], now: Date) {
   const { id: userId } = user;
   await tx.cart.deleteMany({ where: { userId } });
   await tx.notification.deleteMany({ where: { userId } });
@@ -291,7 +292,7 @@ async function clearRecords(tx: Tx, user: { id: string }, addresses: string[]) {
     where: { OR: [{ userId }, { email: { in: addresses } }] },
     data: { name: GONE.name, email: erasedAddress(userId) },
   });
-  await tx.portfolioProfile.deleteMany({ where: { userId } });
+  await erasePortfolio(tx, userId, now);
   await tx.mentorProfile.updateMany({
     where: { userId },
     data: { headline: GONE.mentorHeadline, bio: null, expertiseTags: [], status: "EXITED" },
