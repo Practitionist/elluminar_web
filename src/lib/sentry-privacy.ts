@@ -33,7 +33,7 @@ export const SENTRY_DATA_COLLECTION = {
 const URL_QUERY = /((?:https?:\/\/|\/)[^\s"'<>?#]{0,2048})\?[^\s"'<>#]*/gi;
 /** Every page of ours with a secret in its path. A unit test holds this against the folders in src/app. */
 const TOKEN_PATH =
-  /((?:accept-invitation|invitation-reminders|notify-me(?:(?:\/|%(?:25)*2F)stop)?|unsubscribe|reset-password)(?:\/|%(?:25)*2F))[A-Za-z0-9_.~-]{16,}/gi;
+  /((?:accept-invitation|invitation-reminders|notify-me(?:(?:\/|%(?:25)*2F)stop)?|unsubscribe|data-copy|reset-password)(?:\/|%(?:25)*2F))[A-Za-z0-9_.~-]{16,}/gi;
 /** The video host puts the permission to play, or to upload, into the path of the address. */
 const VIDEO_PATH =
   /((?:\/|%(?:25)*2F)[\w.-]*\b(?:cloudflarestream\.com|videodelivery\.net)(?:\/|%(?:25)*2F))[^\s"'<>&]+/gi;

@@ -51,7 +51,7 @@ async function aboutThem(userId: string) {
       where: { id: userId },
       select: {
         id: true, name: true, email: true, emailVerified: true, image: true, phone: true, timezone: true, locale: true,
-        createdAt: true, adultConfirmedAt: true, banned: true,
+        createdAt: true, adultConfirmedAt: true, banned: true, banReason: true,
       },
     }),
     db.session.findMany({
@@ -88,8 +88,10 @@ async function aboutThem(userId: string) {
     }),
     db.invitation.count({ where: { inviterId: userId } }),
   ]);
+  const { banned, banReason, ...own } = account;
   return {
-    account,
+    // The reason is what the person was told in the email about it.
+    account: { ...own, blocked: banned ? { reason: banReason } : null },
     devices: devices.map(({ userAgent, ...d }) => ({ device: deriveDeviceLabel(userAgent), browser: userAgent, ...d })),
     waysToSignIn: waysToSignIn.map((a) => ({
       with: a.providerId === "credential" ? "email and password" : a.providerId,

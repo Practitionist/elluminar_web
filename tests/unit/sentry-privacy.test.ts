@@ -43,6 +43,7 @@ describe("scrubText", () => {
     [`/accept-invitation/${INVITE}`, "/accept-invitation/[Filtered]"],
     [`/invitation-reminders/${INVITE}.${INVITE}`, "/invitation-reminders/[Filtered]"],
     [`/unsubscribe/${INVITE}.due-soon.${INVITE}`, "/unsubscribe/[Filtered]"],
+    [`/data-copy/${INVITE}.1798300800000.${INVITE}`, "/data-copy/[Filtered]"],
     [`/api/auth/reset-password/${RESET}`, "/api/auth/reset-password/[Filtered]"],
     [`/sign-in?next=%2Faccept-invitation%2F${INVITE}`, "/sign-in"],
     [`next=%2Faccept-invitation%2F${INVITE}`, "next=%2Faccept-invitation%2F[Filtered]"],

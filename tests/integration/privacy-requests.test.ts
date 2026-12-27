@@ -48,11 +48,14 @@ import {
   finishPrivacyRequest,
   openPrivacyRequest,
   requestErasure,
+  sendDataCopyLink,
   stopMyErasure,
 } from "@/actions/privacy";
 import { finalizeProjectRun } from "@/actions/project-work";
 import AdminPrivacyPage from "@/app/(admin)/admin/privacy/page";
+import DataCopyPage from "@/app/(auth)/data-copy/[token]/page";
 import DataPage from "@/app/(learn)/account/data/page";
+import { POST as takeCopyRoute } from "@/app/api/data-copy/route";
 import { saveReview } from "@/actions/reviews";
 import { savePortfolio, sharePortfolio } from "@/actions/portfolio";
 import { waitingInvitations } from "@/lib/auth/organizations";
@@ -928,8 +931,103 @@ describe("staff", () => {
   it("are the only ones who can", async () => {
     actAs(await createUser());
     const id = crypto.randomUUID();
+    expect((await sendDataCopyLink({ requestId: id, checkedBy: "PHONE" }))?.serverError).toBe("Admin access required.");
     expect((await openPrivacyRequest({ complaintId: id, kind: "ERASE", checkedWhoItIs: true }))?.serverError).toBe("Admin access required.");
     expect((await finishPrivacyRequest({ requestId: id, outcome: "DONE", note: "Not allowed at all." }))?.serverError).toBe("Admin access required.");
+  });
+});
+
+describe("somebody who can't sign in", () => {
+  /** Blocked, and asked for a copy on the complaints page without signing in. */
+  async function blockedAndAsking() {
+    const person = await createUser();
+    const reason = "The account was used to attack or disturb the service.";
+    await db.user.update({ where: { id: person.id }, data: { banned: true, banReason: reason } });
+    const admin = await createUser({ role: "admin" });
+    actAs(null);
+    ok(await submitComplaint({ kind: "PERSONAL_DATA", name: "A", email: person.email, text: "Please send me a copy of my data." }));
+    const { id: complaintId } = await db.complaint.findFirstOrThrow({ where: { email: person.email } });
+    actAs(admin);
+    mail.mockClear();
+    ok(await openPrivacyRequest({ complaintId, kind: "EXPORT", checkedWhoItIs: true }));
+    const answer = mail.mock.calls[0]![0].text;
+    const { id: requestId } = await db.privacyRequest.findFirstOrThrow({ where: { userId: person.id } });
+    const send = async () => {
+      mail.mockClear();
+      expect(ok(await sendDataCopyLink({ requestId, checkedBy: "MAILBOX" }))).toEqual({ mailed: true });
+      expect(mail.mock.calls[0]![0]).toMatchObject({ to: person.email, kind: "case" });
+      return mail.mock.calls[0]![0].action!.url.split("/data-copy/")[1]!;
+    };
+    return { person, admin, reason, answer, requestId, send };
+  }
+  const take = (token: string) =>
+    takeCopyRoute(new Request("http://localhost/api/data-copy", { method: "POST", body: new URLSearchParams({ token }) }));
+  const open = (token: string) => DataCopyPage({ params: Promise.resolve({ token }) });
+  const ENDED = "/data-copy/ended";
+
+  it("gets the copy with one link, once, and reads in it why the account is blocked", async () => {
+    const { person, admin, reason, answer, requestId, send } = await blockedAndAsking();
+    // The answer sends nobody back to where they came from.
+    expect(answer).toContain("you don't have to do anything");
+    expect(answer).not.toContain("new complaint");
+    const token = await send();
+    const made = await db.auditLog.findFirstOrThrow({ where: { action: "privacy.copy_link_made" }, include: { changes: true } });
+    expect(made).toMatchObject({ actorId: admin.id, entityId: requestId, changes: [{ field: "checkedBy", after: "MAILBOX" }] });
+    // The link itself is nowhere in the database.
+    expect(await whereFound([token, token.split(".")[2]!])).toEqual([]);
+    expect(textOf(await renderPage(await AdminPrivacyPage()))).toContain("A link to the copy was made on");
+
+    actAs(null);
+    // A mail program that opens the link uses nothing up, and the page names nobody.
+    for (let i = 0; i < 2; i += 1) expect(textOf(await renderPage(await open(token)))).not.toContain(person.email);
+    const answers = await Promise.all([take(token), take(token)]);
+    const [got] = answers.filter((a) => a.status === 200);
+    expect(answers.map((a) => a.status).sort()).toEqual([200, 303]);
+    expect(got!.headers.get("cache-control")).toBe("no-store");
+    expect(got!.headers.get("content-disposition")).toMatch(/^attachment; filename="my-data-/);
+    expect(await got!.json()).toMatchObject({ account: { id: person.id, email: person.email, blocked: { reason } } });
+    expect(await db.privacyRequest.findUniqueOrThrow({ where: { id: requestId } })).toMatchObject({ status: "DONE" });
+    expect(await db.auditLog.count({ where: { action: "privacy.copy_made", entityId: requestId } })).toBe(1);
+    expect((await take(token)).headers.get("location")).toBe(ENDED);
+    await expect(open(token)).rejects.toThrow(`REDIRECT:${ENDED}`);
+  });
+
+  it("gets nothing with a link that is changed, too old, for another request, or after the address changed", async () => {
+    const [mine, other] = [await blockedAndAsking(), await blockedAndAsking()];
+    const token = await mine.send();
+    const [id, ends, signature] = token.split(".");
+    const wrong = [
+      "", "x", `${id}.${ends}.`, `${id}.${ends}`,
+      `${id}.${Number(ends) + 1}.${signature}`,
+      `${other.requestId}.${ends}.${signature}`,
+      `${token}x`,
+    ];
+    for (const t of wrong) expect((await take(t)).headers.get("location"), t).toBe(ENDED);
+    vi.useFakeTimers({ toFake: ["Date"], now: later(2.01) });
+    expect((await take(token)).status).toBe(303);
+    vi.useRealTimers();
+
+    await db.featureFlag.update({ where: { key: "privacy-requests" }, data: { enabled: false } });
+    expect((await take(token)).status).toBe(303);
+    actAs(mine.admin);
+    expect((await sendDataCopyLink({ requestId: mine.requestId, checkedBy: "PHONE" }))?.serverError).toContain("privacy-requests");
+    await db.featureFlag.update({ where: { key: "privacy-requests" }, data: { enabled: true } });
+
+    await db.user.update({ where: { id: mine.person.id }, data: { email: "moved@example.test" } });
+    expect((await take(token)).status).toBe(303);
+    await db.user.update({ where: { id: mine.person.id }, data: { email: mine.person.email } });
+    expect((await take(token)).status).toBe(200);
+  });
+
+  it("gets no link for a request that is not for a copy, is closed, or without a word on how it was checked", async () => {
+    const { requestId, admin, person } = await blockedAndAsking();
+    actAs(admin);
+    expect(await sendDataCopyLink({ requestId } as never)).toHaveProperty("validationErrors");
+    const correction = await db.privacyRequest.create({ data: { userId: person.id, kind: "CORRECT", dueAt: later(30) } });
+    ok(await finishPrivacyRequest({ requestId, outcome: "REFUSED", note: "We could not make sure who is asking." }));
+    for (const id of [correction.id, requestId]) {
+      expect((await sendDataCopyLink({ requestId: id, checkedBy: "PHONE" }))?.serverError).toContain("has changed");
+    }
   });
 });
 

@@ -579,6 +579,10 @@ Sources: [Prisma, failed migrations](https://www.prisma.io/docs/orm/v7/prisma-mi
 **Switching on `/account/data`.** The owner approves the words in `src/lib/privacy/words.ts` and the new text of the privacy page, which
 says that there is no such tool yet. Publish that page, then turn on `privacy-requests` at `/admin/flags`.
 
+**A copy for somebody who can't sign in**, for example because the account is blocked. Open the request from their complaint, then
+press **Send the link** at `/admin/privacy`. Check first who is asking, best by an email to the address of the account that they
+answer. It needs the same switch. If it has ended unused, send another one.
+
 **Switching on portfolios.** The owner approves the words under "Portfolio" in the
 [legal wording](../product/legal-wording-review.md). Put its three sentences on the privacy page, take "Planned:" off the portfolio line in
 `src/components/marketing/pricing-section.tsx`, and publish both. Then turn on `portfolio` at `/admin/flags`.
