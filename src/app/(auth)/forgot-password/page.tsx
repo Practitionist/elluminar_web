@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { Suspense, useState } from "react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -15,8 +16,10 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { authClient } from "@/lib/auth/client";
+import { safeNextPath, withNext } from "@/lib/auth/safe-redirect";
 
-export default function ForgotPasswordPage() {
+function ForgotPasswordForm() {
+  const next = safeNextPath(useSearchParams().get("next"));
   const [sent, setSent] = useState(false);
   const [loading, setLoading] = useState(false);
 
@@ -26,7 +29,7 @@ export default function ForgotPasswordPage() {
     setLoading(true);
     const { error } = await authClient.requestPasswordReset({
       email,
-      redirectTo: "/reset-password",
+      redirectTo: withNext("/reset-password", next),
     });
     setLoading(false);
     if (error) {
@@ -61,11 +64,22 @@ export default function ForgotPasswordPage() {
           </form>
         )}
         <p className="text-center text-sm text-muted-foreground">
-          <Link href="/sign-in" className="font-semibold text-primary hover:underline">
+          <Link
+            href={withNext("/sign-in", next)}
+            className="font-semibold text-primary hover:underline"
+          >
             Back to sign in
           </Link>
         </p>
       </CardContent>
     </Card>
+  );
+}
+
+export default function ForgotPasswordPage() {
+  return (
+    <Suspense>
+      <ForgotPasswordForm />
+    </Suspense>
   );
 }
