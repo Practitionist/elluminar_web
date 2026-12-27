@@ -197,6 +197,15 @@ export async function resolveCartPricing(cartId: string, opts: PricingOptions) {
   return resolvePricing(items, opts);
 }
 
+/** Prices what one of the buyer's own orders holds, as the lists are today: for paying that order later. */
+export async function resolveOrderPricing(orderId: string, userId: string, couponCode?: string) {
+  const items = await db.orderItem.findMany({
+    where: { orderId, order: { userId } },
+    include: PRICED_ITEM,
+  });
+  return resolvePricing(items, { userId, couponCode });
+}
+
 /** A course or cohort bought by itself, with no cart: the "Enrol for free" button. */
 export type SingleItem = { courseId: string } | { cohortId: string };
 

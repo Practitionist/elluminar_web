@@ -24,9 +24,11 @@ import {
   assertPurchasable,
   resolveCartPricing,
   resolveItemPricing,
+  resolveOrderPricing,
   type CartPricing,
 } from "@/lib/commerce/pricing";
 import { alreadyBought, owningOrderId } from "@/lib/commerce/ownership";
+import { ORDER_OUT_OF_DATE, REUSE_MIN_LEFT_MS, unpaidOrderBlocker } from "@/lib/commerce/pay-now";
 import { REFUND_RULE_VERSION } from "@/lib/commerce/refund-rule";
 import {
   couponCapReached,
@@ -49,16 +51,14 @@ import type { Prisma } from "@/generated/prisma/client";
 
 /** How long an unpaid order holds its cohort seats and coupon use. */
 const ORDER_HOLD_MS = 30 * 60_000;
-/** An unpaid order with less time than this left is not handed back to the buyer. */
-const REUSE_MIN_LEFT_MS = 5 * 60_000;
-
 const CHECKOUT_OVER = "This checkout has ended. Check your cart and try again.";
 
 /**
  * Creates an Order (full snapshot) from the active cart, or from one free course or
  * cohort (`freeItem`), at the prices in the database. With something to pay it stays
  * pending and the answer is the provider checkout payload for the browser (Razorpay
- * modal). With nothing to pay it is completed at once and no provider is called.
+ * modal). With nothing to pay it is completed at once and no provider is called. With `orderId` it pays that unpaid
+ * order of the buyer's, or refuses: it never makes another one.
  */
 export const createCheckout = authActionClient
   .use(rateLimit("checkout"))
@@ -69,6 +69,8 @@ export const createCheckout = authActionClient
       freeItem: z
         .union([z.strictObject({ courseId: z.uuid() }), z.strictObject({ cohortId: z.uuid() })])
         .optional(),
+      /** "Pay now" on an unpaid order. */
+      orderId: z.uuid().optional(),
       /** Made by the cart page for one visit to the pay button. The same key never makes a second order. */
       requestKey: z.uuid().optional(),
       billingName: z.string().max(120).optional(),
@@ -81,7 +83,7 @@ export const createCheckout = authActionClient
   .action(async ({ parsedInput, ctx }) => {
     const provider = getPaymentProvider();
     const mode = provider.mode();
-    const { freeItem, requestKey } = parsedInput;
+    const { freeItem, requestKey, orderId: payOrderId } = parsedInput;
     const quoteFor = { userId: ctx.session.user.id, couponCode: parsedInput.couponCode };
 
     // Asked before the cart, which is empty once its order is paid.
@@ -98,7 +100,21 @@ export const createCheckout = authActionClient
 
     let cartId: string | null = null;
     let pricing: CartPricing;
-    if (freeItem) {
+    if (payOrderId) {
+      const unpaid = await db.order.findFirst({
+        where: { id: payOrderId, userId: ctx.session.user.id },
+        include: {
+          coupon: { select: { code: true } },
+          items: { select: { cohortId: true, product: { select: { status: true } } } },
+          payments: { select: { status: true, mode: true } },
+        },
+      });
+      if (!unpaid) throw new ActionError("Order not found.");
+      const blocker = unpaidOrderBlocker(unpaid, mode);
+      if (blocker) throw new ActionError(blocker);
+      pricing = await resolveOrderPricing(unpaid.id, ctx.session.user.id, unpaid.coupon?.code);
+      if (pricing.unavailable.length > 0 || pricing.couponRefusal) throw new ActionError(ORDER_OUT_OF_DATE);
+    } else if (freeItem) {
       const refused = await assertPurchasable(freeItem);
       if (refused) throw new ActionError(refused);
       pricing = await resolveItemPricing(freeItem, quoteFor);
@@ -145,6 +161,7 @@ export const createCheckout = authActionClient
         where: {
           userId: user.id,
           status: "PENDING_PAYMENT",
+          id: payOrderId,
           // One that holds a seat or a coupon needs time left to pay it. Any other is honoured late anyway.
           expiresAt: { gt: new Date(Date.now() + (holdsSomething ? REUSE_MIN_LEFT_MS : 0)) },
           couponId: pricing.coupon?.id ?? null,
@@ -168,7 +185,7 @@ export const createCheckout = authActionClient
     // An open order of an older project version, or of something taken off sale, would keep the coupon or the seat for up
     // to 30 minutes. It is released with the new order, unless the buyer has started to pay it or the provider does not say.
     const toRelease: string[] = [];
-    if (holdsSomething && !free) {
+    if (holdsSomething && !free && !payOrderId) {
       const outdated = await outdatedOpenOrders(db, user.id, {
         couponId: pricing.coupon?.id ?? null,
         cohortIds: pricing.lines.flatMap((l) => l.cohortId ?? []),
@@ -361,6 +378,7 @@ export const createCheckout = authActionClient
       }
       const open = await openOrder(tx);
       if (open) return { order: open, payment: open.payments[0]! };
+      if (payOrderId) throw new ActionError(ORDER_OUT_OF_DATE);
       for (const orderId of toRelease) await releaseUnpaidOrder(tx, orderId, user.id);
       const order = await placeOrder(tx);
       // The single Payment row for this checkout, created with the order so an
