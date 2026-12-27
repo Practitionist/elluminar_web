@@ -28,6 +28,7 @@ import { activateSeatsForUser, takeUpWaitingSeats } from "@/lib/enterprise/roste
 import {
   createCourse,
   createTenant,
+  platformShop,
   createUser,
   enrol,
   proformaFor,
@@ -81,7 +82,7 @@ async function programme(organizationId: string) {
   const program = await db.program.create({
     data: { organizationId, title: "Programme", slug: "programme" },
   });
-  const { tenant: seller } = await createTenant();
+  const seller = await platformShop();
   const first = await createCourse(seller.id);
   const extra = await createCourse(seller.id);
   const item = await db.programItem.create({
@@ -632,7 +633,6 @@ describe("late grading", () => {
     expect(await db.credential.count()).toBe(0);
   });
 
-  it("still completes a course the learner holds", async () => {
   it("nobody grades their own work, not even as owner or by a direct write", async () => {
     const author = await createUser();
     const { submission, organizationId, owner } = await submitted(author);
@@ -650,6 +650,7 @@ describe("late grading", () => {
     expect(theirs?.serverError).toBeUndefined();
   });
 
+  it("still completes a course the learner holds", async () => {
     const { owner, enrollment, submission } = await submitted(await createUser());
     actAs(owner);
     await gradeAssignmentSubmission({ submissionId: submission.id, scorePoints: 90 });

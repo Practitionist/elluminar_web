@@ -13,6 +13,11 @@ import {
 } from "@/lib/commerce/project-availability";
 import { db } from "@/lib/db";
 import {
+  canBeInContract,
+  contractItemSelect,
+  outsideItemMessage,
+} from "@/lib/enterprise/contract-items";
+import {
   GroupMoveError,
   enrollSeatsInProgramGroup,
   moveSeatToProgramGroup,
@@ -196,22 +201,30 @@ export const addProgramItem = orgAdminClient
       status: "PUBLISHED" as const,
       OR: [{ organizationId: ctx.tenant.id }, LISTED_WHERE],
     };
+    // A programme is only ever used through a contract or a free trial.
+    const requireOurs = (item: Parameters<typeof canBeInContract>[0] & { title: string }) => {
+      if (!canBeInContract(item, ctx.tenant.id)) {
+        throw new ActionError(outsideItemMessage([item.title]));
+      }
+    };
     if (parsedInput.itemType === "COURSE") {
       const course = parsedInput.courseId
         ? await db.course.findFirst({
             where: { id: parsedInput.courseId, ...attachable },
-            select: { id: true },
+            select: contractItemSelect,
           })
         : null;
       if (!course) throw new ActionError("Pick a published course.");
+      requireOurs(course);
     } else {
       const project = parsedInput.projectId
         ? await db.project.findFirst({
             where: { id: parsedInput.projectId, ...attachable },
-            select: { tier: true, defenseRequired: true },
+            select: { ...contractItemSelect, tier: true, defenseRequired: true },
           })
         : null;
       if (!project) throw new ActionError("Pick a published project.");
+      requireOurs(project);
       if (isProjectComingSoon(project)) throw new ActionError(PROJECT_COMING_SOON_MESSAGE);
     }
 
@@ -304,7 +317,7 @@ export const setUnlockRule = orgAdminClient
 
 /**
  * Bulk-enrolls activated seats into a program group (idempotent fan-out). `comingSoon` names the
- * program's projects that are not available yet, and `runsUsedUp` those the licence has no mentored
+ * program's items that are not available yet, and `runsUsedUp` those the licence has no mentored
  * run left for: the learners did not get either.
  */
 export const bulkEnrollSeats = orgAdminClient
@@ -357,7 +370,7 @@ export const bulkEnrollSeats = orgAdminClient
           create: [
             { field: "enrolled", after: String(enrolled) },
             // Ids: the log is permanent, and a title is free text.
-            ...comingSoon.map(({ id }) => ({ field: "projectNotAvailableYet", after: id })),
+            ...comingSoon.map(({ id }) => ({ field: "itemNotAvailableYet", after: id })),
             ...runsUsedUp.map(({ id }) => ({ field: "projectRunsUsedUp", after: id })),
           ],
         },

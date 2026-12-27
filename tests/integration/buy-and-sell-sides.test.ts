@@ -17,7 +17,7 @@ import { getAccessibleSurfaces } from "@/lib/nav/surfaces";
 
 import { renderPage, tableRows } from "../support/render";
 import { databaseMessage } from "./support/database-error";
-import { createCourse, createTenant, createUser } from "./support/fixtures";
+import { createCourse, createTenant, createUser, makePlatform } from "./support/fixtures";
 import { replayMigration } from "./support/replay-migration";
 import { actAs } from "./support/session";
 
@@ -99,6 +99,7 @@ describe("each guard asks for the side", () => {
 
   it("only an approved buyer gets a free trial", async () => {
     const { tenant: seller } = await sellingCollege();
+    await makePlatform(seller.id);
     const { tenant: buyer } = await buyingStudio();
     const { course } = await createCourse(seller.id);
     actAs(await createUser({ role: "admin" }));
@@ -121,6 +122,7 @@ describe("each guard asks for the side", () => {
 
   it("a buyer asks for a contract of chosen courses", async () => {
     const { tenant: seller } = await sellingCollege();
+    await makePlatform(seller.id);
     const { tenant: buyer, owner } = await buyingStudio();
     const { course } = await createCourse(seller.id);
     actAs(owner);
