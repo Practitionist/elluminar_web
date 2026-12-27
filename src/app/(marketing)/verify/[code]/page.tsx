@@ -5,13 +5,18 @@ import Link from "next/link";
 import { Pill } from "@/components/shared";
 import { Button } from "@/components/ui/button";
 import { BRAND } from "@/lib/brand";
+import { credentialMetadata } from "@/lib/seo/credential";
 import { loadPublicCredential, type PublicCredential } from "@/lib/credentials/public-view";
 import { formatIstDate } from "@/lib/ist";
 
-export const metadata: Metadata = {
-  title: "Credential verification",
-  robots: { index: false },
-};
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ code: string }>;
+}): Promise<Metadata> {
+  const { code } = await params;
+  return credentialMetadata("Credential verification", code, "");
+}
 
 function initialsOf(name: string) {
   return (

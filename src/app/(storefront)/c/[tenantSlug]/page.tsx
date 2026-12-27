@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { CourseCard, GradientThumb, Pill, ProjectCard } from "@/components/shared";
 import { canBuy, canSell } from "@/lib/auth/tenant-access";
 import { db } from "@/lib/db";
+import { shareMetadata } from "@/lib/seo/share";
 import { toCourseCardData, toProjectCardData } from "@/lib/ui/catalog-card";
 
 function initialsOf(name: string) {
@@ -27,10 +28,11 @@ export async function generateMetadata({
     select: { displayName: true, about: true },
   });
   if (!tenant) return {};
-  return {
+  return shareMetadata({
     title: tenant.displayName,
-    description: (tenant.about ?? "").slice(0, 160) || undefined,
-  };
+    description: tenant.about,
+    path: `/c/${tenantSlug}`,
+  });
 }
 
 export default async function StorefrontPage({

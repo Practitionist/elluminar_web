@@ -6,13 +6,14 @@ import { cache } from "react";
 
 import { AddToCartButton } from "@/components/catalog/add-to-cart-button";
 import { GradientThumb, Pill } from "@/components/shared";
-import { canOpenItem } from "@/lib/catalog-visibility";
+import { canOpenItem, isPublicItem } from "@/lib/catalog-visibility";
 import { isProjectComingSoon } from "@/lib/commerce/project-availability";
 import { PROJECT_REFUND_TERMS } from "@/lib/commerce/refund-terms";
 import { NAMED_MEMBER, publicAuthorName } from "@/lib/content-names";
 import { db } from "@/lib/db";
 import { includedReviewsText } from "@/lib/learning/project-content";
 import { VERSION_CONTENT } from "@/lib/learning/project-versions";
+import { shareMetadata, unsharedMetadata } from "@/lib/seo/share";
 import { priceDisplay } from "@/lib/ui/price";
 import { cn } from "@/lib/utils";
 
@@ -41,7 +42,12 @@ export async function generateMetadata({
   const loaded = await loadProject(tenantSlug, projectSlug);
   if (!loaded) return {};
   const { project } = loaded;
-  return { title: project.title, description: project.summary };
+  if (!isPublicItem(project)) return unsharedMetadata(project.title);
+  return shareMetadata({
+    title: project.title,
+    description: project.summary,
+    path: `/projects/${tenantSlug}/${projectSlug}`,
+  });
 }
 
 const LEVEL_LABELS: Record<string, string> = {
