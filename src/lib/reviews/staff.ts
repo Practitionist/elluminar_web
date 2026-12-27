@@ -20,8 +20,8 @@ const STAFF_REVIEW = {
   reports: { where: { handledAt: null }, select: { reason: true }, orderBy: { createdAt: "asc" } },
 } satisfies Prisma.ProductReviewSelect;
 
-async function load(args: Pick<Prisma.ProductReviewFindManyArgs, "where" | "orderBy">) {
-  const rows = await db.productReview.findMany({ ...args, take: SHOWN, select: STAFF_REVIEW });
+async function load(args: Pick<Prisma.ProductReviewFindManyArgs, "where" | "orderBy" | "skip">) {
+  const rows = await db.productReview.findMany({ take: SHOWN, ...args, select: STAFF_REVIEW });
   const shown = await toPublicReviews(rows);
   return rows.map((row, i) => ({
     review: shown[i]!,
@@ -39,18 +39,21 @@ async function load(args: Pick<Prisma.ProductReviewFindManyArgs, "where" | "orde
 }
 export type StaffReview = Awaited<ReturnType<typeof load>>[number];
 
-/** What staff look at: reviews that wait, reported ones, and what they took down in the last 90 days. */
-export async function loadStaffReviews(now = new Date()) {
-  const [held, reported, takenDown, groups] = await Promise.all([
+/** What staff look at: reviews that wait, reported ones, and what they took down, page by page. */
+export async function loadStaffReviews(page = 1, now = new Date()) {
+  const takenDownWhere = { status: "TAKEN_DOWN" } as const;
+  const [held, reported, takenDown, takenDownTotal, groups] = await Promise.all([
     load({ where: { status: "HELD" }, orderBy: { updatedAt: "asc" } }),
     load({
       where: { status: "PUBLISHED", reports: { some: { handledAt: null } } },
       orderBy: { updatedAt: "asc" },
     }),
     load({
-      where: { status: "TAKEN_DOWN", takenDownAt: { gt: new Date(now.getTime() - 90 * DAY) } },
-      orderBy: { takenDownAt: "desc" },
+      where: takenDownWhere,
+      orderBy: [{ takenDownAt: "desc" }, { id: "desc" }],
+      skip: (page - 1) * SHOWN,
     }),
+    db.productReview.count({ where: takenDownWhere }),
     // Any number of stars: friends give five and rivals one. Nothing is held back for it.
     db.productReview.groupBy({
       by: ["productId", "stars"],
@@ -71,6 +74,8 @@ export async function loadStaffReviews(now = new Date()) {
     held,
     reported,
     takenDown,
+    takenDownTotal,
+    pages: Math.max(1, Math.ceil(takenDownTotal / SHOWN)),
     surges: many.map((g) => ({
       productId: g.productId,
       title: titles.find((t) => t.id === g.productId)?.title ?? "",
@@ -88,7 +93,7 @@ export async function loadStudioReviews(organizationId: string) {
   });
   if (products.length === 0) return [];
   const rows = await db.productReview.findMany({
-    where: { OR: products.map(shownReviewWhere) },
+    where: { OR: await Promise.all(products.map((product) => shownReviewWhere(product))) },
     orderBy: [{ answeredAt: { sort: "asc", nulls: "first" } }, { createdAt: "desc" }],
     take: 100,
     select: PUBLIC_REVIEW,

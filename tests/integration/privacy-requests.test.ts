@@ -157,7 +157,7 @@ const ALLOWED = readSchema().flatMap(({ model, table, texts }) =>
 /** One review of each, both with the short name. The first is changed once. */
 async function writeReviews(person: TestUser, courseId: string, projectId: string) {
   actAs(person);
-  const words = { stars: 4, showName: true, saysPassed: false };
+  const words = { stars: 4, showName: true, saysPassed: false, nameWasShown: false };
   ok(await saveReview({ ...words, productId: courseId, body: `The first words about ${TYPED} and the lessons.` }));
   ok(await saveReview({ ...words, productId: courseId, body: `Better words about ${TYPED} and the lessons.` }));
   ok(await saveReview({ ...words, productId: projectId, body: `The project about ${TYPED} took me two weeks.` }));
@@ -643,7 +643,7 @@ describe("reviews that the person keeps", () => {
       data: { status: "TAKEN_DOWN", takenDownReason: "ADVERTISING", takenDownById: other.id, takenDownAt: new Date() },
     });
     actAs(other);
-    ok(await saveReview({ productId: course.id, stars: 2, body: "Another opinion about it all.", showName: false, saysPassed: false }));
+    ok(await saveReview({ productId: course.id, stars: 2, body: "Another opinion about it all.", showName: false, saysPassed: false, nameWasShown: false }));
     const theirs = await db.productReview.findFirstOrThrow({ where: { userId: other.id } });
     await db.productReviewReport.create({ data: { reviewId: theirs.id, reporterId: person.id, reason: "INSULT" } });
     // As somebody of the studio, before they left it.

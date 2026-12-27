@@ -103,7 +103,7 @@ export type ProductReviews = {
 export async function loadProductReviews(
   product: Pick<ReviewedProduct, "id" | "organizationId">,
 ): Promise<ProductReviews> {
-  const where = shownReviewWhere(product);
+  const where = await shownReviewWhere(product);
   const [totals, rows] = await Promise.all([
     db.productReview.aggregate({ where, _count: true, _sum: { stars: true } }),
     db.productReview.findMany({

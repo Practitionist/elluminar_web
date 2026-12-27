@@ -21,7 +21,7 @@ import { renderPage, textOf } from "../support/render";
 
 const PRODUCT = "0190a5f0-0000-7000-8000-000000000001";
 const parse = (body: string, stars = 3) =>
-  saveReviewSchema.safeParse({ productId: PRODUCT, stars, body, showName: false, saysPassed: false });
+  saveReviewSchema.safeParse({ productId: PRODUCT, stars, body, showName: false, nameWasShown: false, saysPassed: false });
 const GOOD = "Clear lessons, and the exercises took me further.";
 
 const review = (over: Partial<PublicReview> = {}): PublicReview => ({

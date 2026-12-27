@@ -85,9 +85,7 @@ one step failing does not skip the others:
 5. **Reminder email** that is due is queued and sent (`sweepReminders`), see "Reminder email" below. It
    comes after the money steps and stops after a minute, so a slow email provider never holds up the money steps.
 
-6. **"Notify me"**: typed addresses that could not be asked at once are asked (`askWaitingAddresses`), 10 per run for at most
-   30 seconds.
-7. **Uploaded videos** that should be ready by now are asked about at the host (`sweepVideos` in
+6. **Uploaded videos** that should be ready by now are asked about at the host (`sweepVideos` in
    `src/lib/video/jobs.ts`), 20 per run for at most 30 seconds, the one asked about longest ago first. It is the net
    under the video webhook, and works without it.
 
@@ -298,18 +296,26 @@ There is no state for a planned course or a cohort that opens later: a draft is 
 waited for instead.
 
 - **Signed in**, one click is enough. The entry is confirmed, because the address is proven.
-- **A typed address** gets one question by email (`askAddress`) and nothing else until its owner opens the link and presses the
-  button. An address is asked once in 24 hours at most, and one yes covers every item that waits for an answer, which the page
-  lists. Everybody together gets `QUESTIONS_PER_DAY`, so sign-up mail keeps its room. What finds no place, or fails, is tried by
-  the sweep. After a no the address is left alone while its row exists.
+- **A typed address** gets one question by email and nothing else until its owner opens the link and presses the button. An
+  address is asked once in 24 hours at most, and one yes covers everything that waits for an answer, which the page lists, 50
+  at a time. After a no the address is left alone while its rows exist.
+- **Both emails go through the outbox**, so they come out of the share of reminders and never out of the reserve for codes and
+  receipts. Together they have `INTEREST_DAILY_LIMIT` a day, the questions, which any visitor can cause, `QUESTION_DAILY_LIMIT` of
+  it. The outbox also keeps the finished words for another try and picks up a send that was cut short. A question is sent
+  right after the page has answered (`askNow`); what finds no place or fails goes with a later sweep. One that the delivery
+  guard kept back counts as never asked.
 - **The answer on the page is the same** for every address, and the question is sent after it, so neither words nor time tell
   whether there is an account.
-- **Once.** `interestEmails` puts the message in the outbox, whose key is the entry and the day. A message that was tried once is
-  never queued again. Two runs at once read the line at one moment (repeatable read), so they pick the same ten.
-- **The links** (`src/lib/interests/links.ts`) are signed, name one entry and are not stored.
-- **Deleted by the daily job** (`purgeInterests`): a day after the message or after a no, an unconfirmed address after 3 days,
-  everything after 12 months, and entries of a cohort that has started. The day in between is needed because the daily limits
-  are counted from the rows.
+- **Once.** A message that was tried once is never queued again, and the database allows one row per entry and day, and one
+  question per address and day. Two runs at once read the line at one moment (repeatable read), so they pick the same ten.
+- **Whose turn it is** goes by when people asked. The ten of 24 hours count from the attempts and what is on its way. Whoever
+  is banned, switched it off or has the item by now is passed over before the ten are counted, also when an account has the
+  typed address (`tellable`), and is asked about again right before the send.
+- **The links** (`src/lib/interests/links.ts`) are signed and name the person (`waiterKey`), not an entry. So every one of them
+  reaches everything the person waits for: the page takes back one or all, and the mail program's button takes back all.
+- **Deleted by the daily job** (`purgeInterests`): after the message, a day after a no, an unconfirmed address after 3 days,
+  everything after 12 months, and entries of a cohort that has started. Never while an email of the entry counts towards a
+  limit of the last 24 hours, so taking something back frees no place.
 - **The studio and staff see numbers only** (`countWaiting`), on the editor's page of the course or project.
 
 ## Limits of reminder email

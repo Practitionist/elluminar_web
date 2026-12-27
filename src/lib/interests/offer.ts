@@ -1,11 +1,12 @@
 import "server-only";
 
 import type { Prisma } from "@/generated/prisma/client";
+import { getSession } from "@/lib/auth/session";
 import { isPublicItem } from "@/lib/catalog-visibility";
 import { cohortSeatBlocker, type CohortSeatBlock } from "@/lib/commerce/cohort-seats";
 import { OWN_LIST_PRICE } from "@/lib/commerce/list-price";
 import { isProjectComingSoon } from "@/lib/commerce/project-availability";
-import { lockCohortSeats } from "@/lib/commerce/reservations";
+import { countSeatsTaken, hasOpenCohortOrder } from "@/lib/commerce/reservations";
 import { db } from "@/lib/db";
 
 /**
@@ -51,13 +52,35 @@ export async function findOffer(productId: string): Promise<Offer | null> {
 export const offerPath = ({ type, slug, organization }: Offer) =>
   `/${type === "COURSE" ? "courses" : "projects"}/${organization!.slug}/${slug}`;
 
-/** Nobody is left out of the count, because it is nobody's own checkout. */
-const NOBODY = "00000000-0000-0000-0000-000000000000";
-
 /** Why a seat can't be had now, or null when one is free. Seats in an open checkout count as taken. */
 export async function seatBlocker(cohortId: string, now = new Date()): Promise<CohortSeatBlock> {
-  const seats = await db.$transaction((tx) => lockCohortSeats(tx, cohortId, NOBODY));
-  return seats ? cohortSeatBlocker({ ...seats, now }) : "not-open";
+  const cohort = await db.cohort.findUnique({
+    where: { id: cohortId },
+    select: { status: true, capacity: true, enrollmentClosesAt: true },
+  });
+  return cohort
+    ? cohortSeatBlocker({ ...cohort, taken: await countSeatsTaken(db, cohortId), now })
+    : "not-open";
+}
+
+/**
+ * The free seats of each cohort that has a limit, as this visitor finds them: a seat in somebody's open checkout is taken, and
+ * one in their own is not.
+ */
+export async function seatsLeft(
+  cohorts: Array<{ id: string; capacity: number | null }>,
+): Promise<Map<string, number>> {
+  const limited = cohorts.flatMap(({ id, capacity }) => (capacity === null ? [] : [{ id, capacity }]));
+  if (limited.length === 0) return new Map();
+  const userId = (await getSession())?.user.id;
+  return new Map(
+    await Promise.all(
+      limited.map(async ({ id, capacity }) => {
+        const mine = userId !== undefined && (await hasOpenCohortOrder(db, id, userId)) ? 1 : 0;
+        return [id, Math.max(0, capacity - (await countSeatsTaken(db, id)) + mine)] as const;
+      }),
+    ),
+  );
 }
 
 /** Whether something of the item can be had now: the course at one's own pace or a seat in any cohort, or the project. */
