@@ -5,16 +5,15 @@ import { Resend } from "resend";
 import { env } from "@/env";
 import { deployContext } from "@/lib/deploy-context";
 import { defaultDeliveryMode, parseAllowlist, planDelivery } from "@/lib/email/delivery-guard";
+import { renderEmail, type EmailContent } from "@/lib/email/layout";
 import {
   captureExceptionThrottled,
   captureMessageThrottled,
 } from "@/lib/observability/throttled-capture";
 
-type SendEmailInput = {
+type SendEmailInput = EmailContent & {
   to: string;
   subject: string;
-  html?: string;
-  text?: string;
 };
 
 /** A message that should have been sent could not be: no Resend key on a deploy. */
@@ -23,18 +22,6 @@ export class EmailNotConfiguredError extends Error {
     super("Email is not configured (RESEND_API_KEY is unset).");
     this.name = "EmailNotConfiguredError";
   }
-}
-
-const HTML_ENTITIES: Record<string, string> = {
-  "&": "&amp;",
-  "<": "&lt;",
-  ">": "&gt;",
-  '"': "&quot;",
-  "'": "&#39;",
-};
-
-function escapeHtml(text: string) {
-  return text.replace(/[&<>"']/g, (char) => HTML_ENTITIES[char]!);
 }
 
 /** A line break in a subject would start a new mail header. */
@@ -63,7 +50,8 @@ type RetrySafety = { key: string; timeoutMs: number };
 
 /**
  * Transactional email — the one choke point every message goes through, so
- * the delivery rules in `./delivery-guard.ts` hold for all of them.
+ * the delivery rules in `./delivery-guard.ts` hold for all of them, and all of them look alike
+ * (`./layout.ts`).
  *
  * Throws when a message should go out and cannot (no key on a deploy, or
  * Resend refuses). Callers that send after a committed transaction catch and
@@ -89,7 +77,7 @@ export async function sendEmail(input: SendEmailInput, retry?: RetrySafety) {
       // own machine may print them.
       console.info(
         `[email:log] to=${input.to} subject="${subject}"` +
-          (plan.includeBody ? `\n${input.text ?? input.html ?? ""}` : ""),
+          (plan.includeBody ? `\n${input.text}` : ""),
       );
       return { id: "logged" };
     case "refuse-not-configured": {
@@ -108,9 +96,7 @@ export async function sendEmail(input: SendEmailInput, retry?: RetrySafety) {
     from: env.EMAIL_FROM,
     to: input.to,
     subject,
-    // `text` holds names and titles people typed, so it is text in the HTML part too.
-    html: input.html ?? `<pre>${escapeHtml(input.text ?? "")}</pre>`,
-    text: input.text,
+    ...renderEmail(subject, input, env.NEXT_PUBLIC_APP_URL),
   };
   const { data, error } = await resend!.emails.send(
     message,

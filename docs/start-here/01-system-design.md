@@ -101,5 +101,5 @@ Compute runs in Mumbai (`bom1`), next to the database.
 
 ## Dependencies installed but not imported
 
-`@tanstack/react-table`, `@dnd-kit/*`, `date-fns`, `@react-email/components`. Remove them when the features that would use them land or
+`@tanstack/react-table`, `@dnd-kit/*`, `date-fns`. Remove them when the features that would use them land or
 are dropped.

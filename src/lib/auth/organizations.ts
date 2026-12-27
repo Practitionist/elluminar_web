@@ -210,6 +210,8 @@ export async function sendInvitationEmail(input: {
     to: input.to,
     subject: `You're invited to join ${organizationName}`,
     text: `${inviterName} invited you to join ${organizationName}.\n\nAccept: ${inviteUrl}`,
+    why: `You got this email because ${inviterName} entered this address in an invitation.`,
+    action: { label: "Accept the invitation", url: inviteUrl },
   });
 }
 
