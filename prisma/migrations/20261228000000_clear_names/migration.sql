@@ -21,6 +21,7 @@ ALTER TABLE "org_licenses" RENAME TO "licenses";
 ALTER TABLE "license_consumptions" RENAME TO "pool_redemptions";
 
 -- The columns
+ALTER TABLE "categories" RENAME COLUMN "sort" TO "position";
 ALTER TABLE "enrollments" RENAME COLUMN "organization_id" TO "seller_organization_id";
 ALTER TABLE "enrollment_grants" RENAME COLUMN "org_license_id" TO "license_id";
 ALTER TABLE "live_sessions" RENAME COLUMN "project_instance_id" TO "project_run_id";
@@ -35,6 +36,7 @@ ALTER TABLE "project_reviews" RENAME COLUMN "project_instance_id" TO "project_ru
 ALTER TABLE "project_reviews" RENAME COLUMN "milestone_submission_id" TO "step_submission_id";
 ALTER TABLE "mentor_profiles" RENAME COLUMN "max_active_instances" TO "max_active_runs";
 ALTER TABLE "payments" RENAME COLUMN "org_license_id" TO "license_id";
+ALTER TABLE "subscription_plans" RENAME COLUMN "sort" TO "position";
 ALTER TABLE "invoices" RENAME COLUMN "org_license_id" TO "license_id";
 ALTER TABLE "proformas" RENAME COLUMN "org_license_id" TO "license_id";
 ALTER TABLE "ledger_transactions" RENAME COLUMN "project_instance_id" TO "project_run_id";

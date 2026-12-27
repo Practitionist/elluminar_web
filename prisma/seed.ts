@@ -70,8 +70,8 @@ async function seedCategories() {
   for (const [i, c] of categories.entries()) {
     await db.category.upsert({
       where: { slug: c.slug },
-      update: { name: c.name, sort: i },
-      create: { ...c, sort: i },
+      update: { name: c.name, position: i },
+      create: { ...c, position: i },
     });
   }
   console.log(`✓ Categories (${categories.length})`);
@@ -82,7 +82,7 @@ type PlanSeed = {
   audience: "LEARNER";
   name: string;
   tagline: string;
-  sort: number;
+  position: number;
   features: Partial<Parameters<typeof db.subscriptionPlan.create>[0]["data"]>;
   /** Placeholder packaging and round prices, written only with demo data. */
   demo?: {
@@ -103,7 +103,7 @@ async function seedPlans(withDemo: boolean) {
       audience: "LEARNER",
       name: "Free",
       tagline: "Explore the marketplace",
-      sort: 0,
+      position: 0,
       features: {},
     },
     {
@@ -111,7 +111,7 @@ async function seedPlans(withDemo: boolean) {
       audience: "LEARNER",
       name: "Learn",
       tagline: "The full self-paced library",
-      sort: 1,
+      position: 1,
       features: { libraryAccess: true },
       demo: {
         features: { alaCarteDiscountBps: 1000 },
@@ -126,7 +126,7 @@ async function seedPlans(withDemo: boolean) {
       audience: "LEARNER",
       name: "Mentor",
       tagline: "Guided practice with real mentors",
-      sort: 2,
+      position: 2,
       features: { libraryAccess: true },
       demo: {
         features: {
@@ -145,7 +145,7 @@ async function seedPlans(withDemo: boolean) {
       audience: "LEARNER",
       name: "Career",
       tagline: "For learners who want to go further",
-      sort: 3,
+      position: 3,
       features: { libraryAccess: true },
       demo: {
         features: {
@@ -167,7 +167,7 @@ async function seedPlans(withDemo: boolean) {
       audience: p.audience,
       name: p.name,
       tagline: p.tagline,
-      sort: p.sort,
+      position: p.position,
       active: true,
       ...p.features,
       ...(withDemo ? p.demo?.features : {}),

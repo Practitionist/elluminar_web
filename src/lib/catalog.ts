@@ -82,7 +82,7 @@ export type CatalogProjectEntry = {
 export const getCatalogCategories = unstable_cache(
   async (): Promise<CatalogCategory[]> =>
     db.category.findMany({
-      orderBy: { sort: "asc" },
+      orderBy: { position: "asc" },
       // Explicit select: `Category` carries `Date` columns that would come back
       // from the cache as ISO strings.
       select: { id: true, slug: true, name: true },

@@ -447,7 +447,7 @@ model Category {
   slug      String   @unique
   name      String
   icon      String?
-  sort      Int      @default(0)
+  position     Int      @default(0)
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
@@ -2082,7 +2082,7 @@ model SubscriptionPlan {
   name        String
   tagline     String?
   description String?      @db.Text
-  sort        Int          @default(0)
+  position       Int          @default(0)
   active      Boolean      @default(true)
 
   // Learner entitlements
