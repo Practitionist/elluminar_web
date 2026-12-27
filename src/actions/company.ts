@@ -28,7 +28,7 @@ export const saveCompanyDetails = adminActionClient
         data: Object.fromEntries(changed.map((field) => [field, parsedInput[field] || null])),
       });
       await writeAudit(tx, {
-        actorUserId: ctx.session.user.id,
+        actorId: ctx.session.user.id,
         actorKind: "ADMIN",
         action: "company.details.changed",
         entityType: "PlatformSettings",
@@ -58,7 +58,7 @@ export const recordDarkPatternCheck = adminActionClient
       });
       if (count !== 1) throw new ActionError(NO_SETTINGS);
       await writeAudit(tx, {
-        actorUserId: ctx.session.user.id,
+        actorId: ctx.session.user.id,
         actorKind: "ADMIN",
         action: "company.dark_pattern_check.recorded",
         entityType: "PlatformSettings",

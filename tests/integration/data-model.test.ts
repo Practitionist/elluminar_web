@@ -401,7 +401,7 @@ describe("audit log", () => {
     const user = await createUser();
     await db.$transaction((tx) =>
       writeAudit(tx, {
-        actorUserId: user.id,
+        actorId: user.id,
         actorKind: "ADMIN",
         action: "test.touch",
         entityType: "FeatureFlag",

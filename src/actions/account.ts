@@ -165,7 +165,7 @@ export const confirmEmailChange = ownerActionClient
         where: { identifier: { startsWith: `change-email-otp-${user.id}:` } },
       });
       await writeAudit(tx, {
-        actorUserId: user.id,
+        actorId: user.id,
         actorKind: staff ? "ADMIN" : "USER",
         action: "user.email.changed",
         entityType: "User",
@@ -197,7 +197,7 @@ export const signOutDevice = ownerActionClient
       const { count } = await tx.session.deleteMany({ where: { id: sessionId, userId: user.id } });
       if (count !== 1) throw new ActionError("That device is already signed out.");
       await writeAudit(tx, {
-        actorUserId: user.id,
+        actorId: user.id,
         actorKind: staff ? "ADMIN" : "USER",
         action: "user.session.revoked",
         entityType: "Session",
@@ -216,7 +216,7 @@ export const signOutOtherDevices = ownerActionClient.action(async ({ ctx }) => {
     });
     if (ended.count === 0) return 0;
     await writeAudit(tx, {
-      actorUserId: user.id,
+      actorId: user.id,
       actorKind: staff ? "ADMIN" : "USER",
       action: "user.sessions.revoked_others",
       entityType: "User",

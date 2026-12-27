@@ -93,7 +93,7 @@ export const recordPayout = adminActionClient
         memo: "Manual payout",
       });
       await writeAudit(tx, {
-        actorUserId: ctx.session.user.id,
+        actorId: ctx.session.user.id,
         actorKind: "ADMIN",
         action: "payout.recorded",
         entityType: "Payout",
@@ -127,7 +127,7 @@ export const toggleFeatureFlag = adminActionClient
       });
       if (count !== 1) return;
       await writeAudit(tx, {
-        actorUserId: ctx.session.user.id,
+        actorId: ctx.session.user.id,
         actorKind: "ADMIN",
         action: "feature_flag.toggled",
         entityType: "FeatureFlag",
@@ -235,7 +235,7 @@ async function createCouponRow(input: {
     });
     // Not the code or the name: either can spell out a person's name, and this row is permanent.
     await writeAudit(tx, {
-      actorUserId: input.createdById,
+      actorId: input.createdById,
       actorKind: input.actorKind,
       organizationId: input.organizationId,
       action: "coupon.created",

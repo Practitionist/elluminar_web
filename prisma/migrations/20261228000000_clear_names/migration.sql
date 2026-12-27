@@ -47,6 +47,7 @@ ALTER TABLE "program_enrollments" RENAME COLUMN "program_cohort_id" TO "program_
 ALTER TABLE "report_exports" RENAME COLUMN "program_cohort_id" TO "program_group_id";
 ALTER TABLE "credentials" RENAME COLUMN "project_instance_id" TO "project_run_id";
 ALTER TABLE "discussion_threads" RENAME COLUMN "project_instance_id" TO "project_run_id";
+ALTER TABLE "audit_logs" RENAME COLUMN "actor_user_id" TO "actor_id";
 
 -- Primary and foreign keys
 ALTER TABLE "project_steps" RENAME CONSTRAINT "milestones_pkey" TO "project_steps_pkey";
@@ -101,6 +102,7 @@ ALTER TABLE "program_enrollments" RENAME CONSTRAINT "program_enrollments_organiz
 ALTER TABLE "report_exports" RENAME CONSTRAINT "report_exports_program_cohort_id_fkey" TO "report_exports_program_group_id_fkey";
 ALTER TABLE "credentials" RENAME CONSTRAINT "credentials_user_id_project_instance_id_fkey" TO "credentials_user_id_project_run_id_fkey";
 ALTER TABLE "discussion_threads" RENAME CONSTRAINT "discussion_threads_project_instance_id_fkey" TO "discussion_threads_project_run_id_fkey";
+ALTER TABLE "audit_logs" RENAME CONSTRAINT "audit_logs_actor_user_id_fkey" TO "audit_logs_actor_id_fkey";
 
 -- Indexes
 ALTER INDEX "enrollments_organization_id_course_id_idx" RENAME TO "enrollments_seller_organization_id_course_id_idx";
@@ -153,6 +155,7 @@ ALTER INDEX "program_enrollments_program_cohort_id_user_id_key" RENAME TO "progr
 ALTER INDEX "credentials_project_instance_id_idx" RENAME TO "credentials_project_run_id_idx";
 ALTER INDEX "credentials_one_per_project_instance_key" RENAME TO "credentials_one_per_project_run_key";
 ALTER INDEX "discussion_threads_project_instance_id_idx" RENAME TO "discussion_threads_project_run_id_idx";
+ALTER INDEX "audit_logs_actor_user_id_created_at_idx" RENAME TO "audit_logs_actor_id_created_at_idx";
 
 -- Rules written by hand, whose names Prisma does not know
 ALTER TABLE "pool_redemptions" RENAME CONSTRAINT "license_consumptions_target_matches_item_type" TO "pool_redemptions_target_matches_item_type";

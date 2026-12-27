@@ -85,7 +85,7 @@ export const requestAppeal = ownerActionClient
         actionUrl: "/admin/projects",
       });
       await writeAudit(tx, {
-        actorUserId: userId,
+        actorId: userId,
         actorKind: "USER",
         organizationId: run.sellerOrganizationId,
         action: APPEAL_REQUESTED,
@@ -121,7 +121,7 @@ export const decideAppeal = adminActionClient
   )
   .action(async ({ parsedInput, ctx }) => {
     const { appealId } = parsedInput;
-    const actorUserId = ctx.session.user.id;
+    const actorId = ctx.session.user.id;
     const now = new Date();
     const appealed = await db.verdictAppeal.findUnique({
       where: { id: appealId },
@@ -138,7 +138,7 @@ export const decideAppeal = adminActionClient
         accepted?.mentorProfileId,
       );
       if (!run) throw new ActionError("Appeal not found.");
-      if (run.userId === actorUserId) {
+      if (run.userId === actorId) {
         throw new ActionError("Someone else on the team has to decide your own appeal.");
       }
       const verdict = await loadVerdict(tx, run.id);
@@ -146,7 +146,7 @@ export const decideAppeal = adminActionClient
         throw new ActionError(ALREADY_DECIDED);
       }
       // Whoever gave the marking can send it to someone else, but cannot turn down a complaint about it.
-      if (!accepted && verdict.reviewerId === actorUserId) {
+      if (!accepted && verdict.reviewerId === actorId) {
         throw new ActionError(
           "You gave this final marking, so you can't decline its appeal. Accept it, or ask someone else on the team to decide.",
         );
@@ -156,13 +156,13 @@ export const decideAppeal = adminActionClient
         data: {
           status: parsedInput.decision,
           decidedAt: now,
-          decidedById: actorUserId,
+          decidedById: actorId,
           decisionNote: parsedInput.decision === "DECLINED" ? parsedInput.note : null,
         },
       });
       if (decided.count !== 1) throw new ActionError(ALREADY_DECIDED);
       const audit = {
-        actorUserId,
+        actorId,
         actorKind: "ADMIN" as const,
         organizationId: run.sellerOrganizationId,
         action: APPEAL_DECIDED,
@@ -232,7 +232,7 @@ export const decideAppeal = adminActionClient
         projectRunId: run.id,
         mentorProfileId: mentor.profile.id,
         project: run.project,
-        assignedById: actorUserId,
+        assignedById: actorId,
       });
       await tx.notification.createMany({
         data: [

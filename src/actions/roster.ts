@@ -116,7 +116,7 @@ export const importRoster = orgAdminClient
     // Written before the import, so no roster goes in without the admin's confirmation on record.
     await db.$transaction((tx) =>
       writeAudit(tx, {
-        actorUserId: ctx.session.user.id,
+        actorId: ctx.session.user.id,
         actorKind: "USER",
         organizationId: ctx.tenant.id,
         action: "roster.adults_confirmed",
@@ -162,7 +162,7 @@ export const revokeSeat = orgAdminClient
         const seat = await revokeSeatCore(tx, organizationId, parsedInput.seatId);
         await closeInvitationsOfSeat(tx, organizationId, seat);
         await writeAudit(tx, {
-          actorUserId: ctx.session.user.id,
+          actorId: ctx.session.user.id,
           actorKind: "USER",
           organizationId,
           action: "seat.revoked",
@@ -210,7 +210,7 @@ export const transferSeat = orgAdminClient
           throw new ActionError("That email already holds a seat on this license.");
         }
         await writeAudit(tx, {
-          actorUserId: ctx.session.user.id,
+          actorId: ctx.session.user.id,
           actorKind: "USER",
           organizationId,
           action: "seat.transferred",

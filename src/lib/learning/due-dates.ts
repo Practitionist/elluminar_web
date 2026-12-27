@@ -237,7 +237,7 @@ async function record(
 ) {
   if (spans.length === 0) return;
   await writeAudit(tx, {
-    actorUserId: actor.userId,
+    actorId: actor.userId,
     actorKind: actor.kind,
     organizationId: run.sellerOrganizationId,
     action: DAYS_GIVEN_BACK,

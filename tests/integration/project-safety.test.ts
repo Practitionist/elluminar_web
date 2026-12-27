@@ -409,7 +409,7 @@ describe("assigning a mentor", () => {
 
     expect((await assign(ctx.projectRun.id, senior.profile.id))?.serverError).toBeUndefined();
     const [entry] = await audited("project.mentor.assigned", ctx.projectRun.id);
-    expect(entry).toMatchObject({ actorUserId: ctx.admin.id, actorKind: "ADMIN" });
+    expect(entry).toMatchObject({ actorId: ctx.admin.id, actorKind: "ADMIN" });
     expect(entry!.changes).toContainEqual(
       expect.objectContaining({ field: "mentorProfileId", after: senior.profile.id }),
     );

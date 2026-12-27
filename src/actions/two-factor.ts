@@ -43,7 +43,7 @@ export const turnOffTwoFactor = freshCodeActionClient.action(async ({ ctx }) => 
     await tx.user.update({ where: { id: userId }, data: { twoFactorEnabled: false } });
     await tx.session.deleteMany({ where: { userId } });
     await writeAudit(tx, {
-      actorUserId: userId,
+      actorId: userId,
       actorKind: ctx.session.staff ? "ADMIN" : "USER",
       action: "user.two_factor.disabled",
       entityType: "User",
@@ -67,7 +67,7 @@ export const replaceBackupCodes = freshCodeActionClient.action(async ({ ctx }) =
     });
     if (count === 0) throw new ActionError(NOT_SET_UP);
     await writeAudit(tx, {
-      actorUserId: userId,
+      actorId: userId,
       actorKind: ctx.session.staff ? "ADMIN" : "USER",
       action: "user.two_factor.backup_codes_replaced",
       entityType: "User",

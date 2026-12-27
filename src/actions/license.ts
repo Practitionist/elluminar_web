@@ -138,7 +138,7 @@ export const createLicense = orgAdminClient
         },
       });
       await writeAudit(tx, {
-        actorUserId: ctx.session.user.id,
+        actorId: ctx.session.user.id,
         actorKind: "USER",
         organizationId: ctx.tenant.id,
         action: "license.created",
@@ -191,7 +191,7 @@ export const cancelLicense = orgAdminClient
         });
       }
       await writeAudit(tx, {
-        actorUserId: ctx.session.user.id,
+        actorId: ctx.session.user.id,
         actorKind: actorKindOf(ctx),
         organizationId: ctx.tenant.id,
         action: "license.cancelled",
@@ -302,7 +302,7 @@ export const recordLicensePayment = adminActionClient
       if ("blocked" in invoice) throw new ActionError(NO_INVOICE[invoice.blocked]);
       const becameActive = await activateLicenseIfPaid(tx, license.id);
       await writeAudit(tx, {
-        actorUserId: ctx.session.user.id,
+        actorId: ctx.session.user.id,
         actorKind: "ADMIN",
         organizationId: license.organizationId,
         action: "license.payment.recorded",
@@ -339,7 +339,7 @@ export const reverseLicensePayment = adminActionClient
         staffUserId: ctx.session.user.id,
       });
       await writeAudit(tx, {
-        actorUserId: ctx.session.user.id,
+        actorId: ctx.session.user.id,
         actorKind: "ADMIN",
         organizationId: reversed.organizationId,
         action: "license.payment.reversed",
@@ -384,7 +384,7 @@ export const confirmLicenseValue = adminActionClient
       }
       const becameActive = await activateLicenseIfPaid(tx, before.id);
       await writeAudit(tx, {
-        actorUserId: ctx.session.user.id,
+        actorId: ctx.session.user.id,
         actorKind: "ADMIN",
         organizationId: before.organizationId,
         action: "license.value.confirmed",
@@ -438,7 +438,7 @@ export const setLicenseCreditAllowance = adminActionClient
       });
       if (!before || count !== 1) throw new ActionError("Credit pool not found or already ended.");
       await writeAudit(tx, {
-        actorUserId: ctx.session.user.id,
+        actorId: ctx.session.user.id,
         actorKind: "ADMIN",
         organizationId: before.organizationId,
         action: "license.credit_allowance.set",
@@ -491,7 +491,7 @@ export const activateLicense = adminActionClient
         );
       }
       await writeAudit(tx, {
-        actorUserId: ctx.session.user.id,
+        actorId: ctx.session.user.id,
         actorKind: "ADMIN",
         organizationId: license.organizationId,
         action: "license.activated_without_payment",

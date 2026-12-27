@@ -206,7 +206,7 @@ async function startPaidContracts(
     if (!(await activateLicenseIfPaid(tx, id))) continue;
     started.push(id);
     await writeAudit(tx, {
-      actorUserId: staffUserId,
+      actorId: staffUserId,
       actorKind: "ADMIN",
       organizationId,
       action: "license.activated_on_approval",
@@ -239,7 +239,7 @@ export const reviewTenant = adminActionClient
         throw new ActionError("The organisation changed meanwhile. Reload and retry.");
       }
       await writeAudit(tx, {
-        actorUserId: ctx.session.user.id,
+        actorId: ctx.session.user.id,
         actorKind: "ADMIN",
         organizationId: tenant.id,
         action: `tenant.${parsedInput.decision.toLowerCase()}`,

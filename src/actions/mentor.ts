@@ -121,7 +121,7 @@ export const vetMentor = adminActionClient
   )
   .action(async ({ parsedInput, ctx }) => {
     const now = new Date();
-    const actorUserId = ctx.session.user.id;
+    const actorId = ctx.session.user.id;
     await db.$transaction(async (tx) => {
       const profile = await tx.mentorProfile.findUnique({
         where: { id: parsedInput.mentorProfileId },
@@ -131,13 +131,13 @@ export const vetMentor = adminActionClient
       // Holds the mentor's row, so no run can be assigned to them until this commits.
       const vetted = await tx.mentorProfile.updateMany({
         where: { id: profile.id, status: profile.status },
-        data: { status: parsedInput.decision, level, vettedById: actorUserId, vettedAt: now },
+        data: { status: parsedInput.decision, level, vettedById: actorId, vettedAt: now },
       });
       if (vetted.count !== 1) {
         throw new ActionError("The mentor changed meanwhile. Reload and retry.");
       }
       await writeAudit(tx, {
-        actorUserId,
+        actorId,
         actorKind: "ADMIN",
         action: "mentor.vetted",
         entityType: "MentorProfile",
@@ -191,7 +191,7 @@ export const vetMentor = adminActionClient
           projectRunId,
           mentorProfileId: profile.id,
           reason: "SUSPENDED",
-          actorUserId,
+          actorId,
           now,
         });
       }
@@ -217,7 +217,7 @@ export const assignMentorToRun = adminActionClient
   )
   .action(async ({ parsedInput, ctx }) => {
     const { projectRunId, mentorProfileId, kickoffAt } = parsedInput;
-    const actorUserId = ctx.session.user.id;
+    const actorId = ctx.session.user.id;
     const now = new Date();
     if (kickoffAt <= now) throw new ActionError("Kickoff must be in the future.");
 
@@ -254,11 +254,11 @@ export const assignMentorToRun = adminActionClient
         projectRunId: run.id,
         mentorProfileId: profile.id,
         project: run.project,
-        assignedById: actorUserId,
+        assignedById: actorId,
         kickoffUrl: parsedInput.joinUrl || null,
       });
       await writeAudit(tx, {
-        actorUserId,
+        actorId,
         actorKind: "ADMIN",
         organizationId: run.sellerOrganizationId,
         action: "project.mentor.assigned",
@@ -311,7 +311,7 @@ export const markMentorUnavailable = adminActionClient
         projectRunId,
         mentorProfileId: current.mentorProfileId,
         reason,
-        actorUserId: ctx.session.user.id,
+        actorId: ctx.session.user.id,
         now: new Date(),
       });
       if (!started) throw new ActionError("This project has no mentor to take off.");
@@ -339,7 +339,7 @@ export const replaceMentor = adminActionClient
   )
   .action(async ({ parsedInput, ctx }) => {
     const { projectRunId, reason } = parsedInput;
-    const actorUserId = ctx.session.user.id;
+    const actorId = ctx.session.user.id;
     const now = new Date();
     if (parsedInput.kickoffAt && parsedInput.kickoffAt <= now) {
       throw new ActionError("Kickoff must be in the future.");
@@ -406,7 +406,7 @@ export const replaceMentor = adminActionClient
           MISSED_KICKOFF: promised && shift ? [waitSpan(promised, shift.vacancyDays)] : [],
           LATE_REVIEW: current ? await lateNow(tx, run.id, now) : [],
         },
-        { userId: actorUserId, kind: "ADMIN" },
+        { userId: actorId, kind: "ADMIN" },
       );
       const dueAt = dueDateAfterReplacement({
         dueAt: run.dueAt,
@@ -427,7 +427,7 @@ export const replaceMentor = adminActionClient
         projectRunId: run.id,
         mentorProfileId: profile.id,
         project: run.project,
-        assignedById: actorUserId,
+        assignedById: actorId,
       });
       // Work that waits for a kickoff can only be reviewed after it.
       const reviewsDueAt = reviewDueAt(
@@ -503,7 +503,7 @@ export const replaceMentor = adminActionClient
         ],
       });
       await writeAudit(tx, {
-        actorUserId,
+        actorId,
         actorKind: "ADMIN",
         organizationId: run.sellerOrganizationId,
         action: "project.mentor.replaced",
@@ -607,11 +607,11 @@ export const rescheduleKickoff = authActionClient
   .inputSchema(z.object({ projectRunId: z.uuid(), kickoffAt: z.coerce.date() }))
   .action(async ({ parsedInput, ctx }) => {
     const { projectRunId, kickoffAt } = parsedInput;
-    const actorUserId = ctx.session.user.id;
+    const actorId = ctx.session.user.id;
     const isStaff = isPlatformAdmin(ctx.session.user.role);
     await db.$transaction(async (tx) => {
       const { run, paid, mentorUserId } = await runAwaitingKickoff(tx, projectRunId, {
-        id: actorUserId,
+        id: actorId,
         isStaff,
       });
       const now = new Date();
@@ -647,7 +647,7 @@ export const rescheduleKickoff = authActionClient
               run,
               missed ? promised : null,
               kickoffAt,
-              { userId: actorUserId, kind: isStaff ? "ADMIN" : "USER" },
+              { userId: actorId, kind: isStaff ? "ADMIN" : "USER" },
               now,
             )
           : 0,
@@ -678,14 +678,14 @@ export const rescheduleKickoff = authActionClient
         data: kickoffNotices(
           run,
           // Whoever moved it knows.
-          mentorUserId === actorUserId ? undefined : mentorUserId,
+          mentorUserId === actorId ? undefined : mentorUserId,
           "Kickoff rescheduled",
           `${news}${rights}`,
           news,
         ),
       });
       await writeAudit(tx, {
-        actorUserId,
+        actorId,
         actorKind: isStaff ? "ADMIN" : "USER",
         organizationId: run.sellerOrganizationId,
         action: KICKOFF_RESCHEDULED,
@@ -757,7 +757,7 @@ export const cancelKickoff = adminActionClient
         ),
       });
       await writeAudit(tx, {
-        actorUserId: ctx.session.user.id,
+        actorId: ctx.session.user.id,
         actorKind: "ADMIN",
         organizationId: run.sellerOrganizationId,
         action: KICKOFF_CANCELLED,
@@ -824,7 +824,7 @@ export const withdrawRun = adminActionClient
         },
       });
       await writeAudit(tx, {
-        actorUserId: ctx.session.user.id,
+        actorId: ctx.session.user.id,
         actorKind: "ADMIN",
         organizationId: run.sellerOrganizationId,
         action: "project.withdrawn",
@@ -857,7 +857,7 @@ export const grantReviewRound = adminActionClient
   )
   .action(async ({ parsedInput, ctx }) => {
     const { projectRunId } = parsedInput;
-    const actorUserId = ctx.session.user.id;
+    const actorId = ctx.session.user.id;
     const now = new Date();
     await db.$transaction(async (tx) => {
       const { run, mentor } = await lockRunForExtraReview(tx, projectRunId);
@@ -900,7 +900,7 @@ export const grantReviewRound = adminActionClient
       const pastDue = !failed && isPastDue(run.dueAt, now);
       // Days the student already waited come first, so they are not given again on top of these 14.
       const waited = pastDue
-        ? await giveWaitingBack(tx, run, { userId: actorUserId, kind: "ADMIN" }, now)
+        ? await giveWaitingBack(tx, run, { userId: actorId, kind: "ADMIN" }, now)
         : 0;
       const reopenedDueAt = dueDateAfterReopening(
         { ...run, dueAt: run.dueAt && addDays(run.dueAt, waited) },
@@ -938,13 +938,13 @@ export const grantReviewRound = adminActionClient
             projectRunId,
             mentorProfileId: mentor.profile.id,
             reason: suspended ? "SUSPENDED" : "OTHER",
-            actorUserId,
+            actorId,
             now,
           });
         }
       }
       await writeAudit(tx, {
-        actorUserId,
+        actorId,
         actorKind: "ADMIN",
         organizationId: run.sellerOrganizationId,
         action: REVIEW_ROUND_GRANTED,

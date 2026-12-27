@@ -115,7 +115,7 @@ export const acknowledgeComplaint = adminActionClient
       });
       if (count !== 1) throw new ActionError("This complaint is not waiting for that any more.");
       await writeAudit(tx, {
-        actorUserId: ctx.session.user.id,
+        actorId: ctx.session.user.id,
         actorKind: "ADMIN",
         action: "complaint.acknowledged",
         entityType: "Complaint",
@@ -151,7 +151,7 @@ export const closeComplaint = adminActionClient
       });
       if (count !== 1) throw new ActionError("This complaint has changed. Reload the page.");
       await writeAudit(tx, {
-        actorUserId: ctx.session.user.id,
+        actorId: ctx.session.user.id,
         actorKind: "ADMIN",
         action: "complaint.answered",
         entityType: "Complaint",
@@ -179,7 +179,7 @@ export const closeAsSpam = adminActionClient
       });
       for (const { id } of rows) {
         await writeAudit(tx, {
-          actorUserId: ctx.session.user.id,
+          actorId: ctx.session.user.id,
           actorKind: "ADMIN",
           action: "complaint.closed_as_spam",
           entityType: "Complaint",

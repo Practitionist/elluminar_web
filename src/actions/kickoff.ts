@@ -87,7 +87,7 @@ export const setKickoffLink = authActionClient
         throw new ActionError("The project changed meanwhile. Reload and retry.");
       }
       await writeAudit(tx, {
-        actorUserId: user.id,
+        actorId: user.id,
         actorKind: isStaff ? "ADMIN" : "USER",
         organizationId: run.sellerOrganizationId,
         action: "project.kickoff.link_set",
@@ -236,7 +236,7 @@ export const recordKickoffOutcome = authActionClient
         throw new ActionError("The project changed meanwhile. Reload and retry.");
       }
       await writeAudit(tx, {
-        actorUserId: user.id,
+        actorId: user.id,
         actorKind: isStaff ? "ADMIN" : "USER",
         organizationId: run.sellerOrganizationId,
         action: KICKOFF_REPORTED,

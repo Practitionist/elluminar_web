@@ -349,7 +349,7 @@ describe("resending an invitation", () => {
       db.auditLog.createMany({
         data: Array.from({ length: n }, () => ({
           organizationId: tenant.id,
-          actorUserId: owner.id,
+          actorId: owner.id,
           action: "invitation.resent",
           entityType: "Invitation",
           entityId: invitation.id,

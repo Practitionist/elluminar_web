@@ -193,7 +193,7 @@ export async function decideDispute(input: {
         ? await reverseSale(tx, dispute, payment, dispute.amountMinor, left.sold)
         : {};
     await writeAudit(tx, {
-      actorUserId: input.staffUserId,
+      actorId: input.staffUserId,
       actorKind: "ADMIN",
       action: "dispute.settled_by_staff",
       entityType: "PaymentDispute",

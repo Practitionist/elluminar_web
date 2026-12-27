@@ -64,7 +64,7 @@ async function editProgramItems(
     const change = await edit(tx);
     if (!frozen) return;
     await writeAudit(tx, {
-      actorUserId: ctx.session.user.id,
+      actorId: ctx.session.user.id,
       actorKind: "ADMIN",
       organizationId: ctx.tenant.id,
       action: "program.items.changed_while_licensed",
@@ -347,7 +347,7 @@ export const bulkEnrollSeats = orgAdminClient
 
     await db.auditLog.create({
       data: {
-        actorUserId: ctx.session.user.id,
+        actorId: ctx.session.user.id,
         actorKind: "USER",
         organizationId: ctx.tenant.id,
         action: "program.cohort.bulk_enrolled",
@@ -383,7 +383,7 @@ export const moveSeatToGroup = orgAdminClient
       programGroupId,
       audit: (tx, { programEnrollmentId, fromGroupId }) =>
         writeAudit(tx, {
-          actorUserId: ctx.session.user.id,
+          actorId: ctx.session.user.id,
           actorKind: "USER",
           organizationId: ctx.tenant.id,
           action: "program.cohort.learner_moved",

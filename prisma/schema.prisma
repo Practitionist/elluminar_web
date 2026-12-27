@@ -3323,8 +3323,8 @@ enum ComplaintStatus {
 /// holds no personal data: the caller's address is in AuditRequestContext, and people are referred to by id.
 model AuditLog {
   id             String        @id @default(uuid(7)) @db.Uuid
-  actorUserId    String?       @map("actor_user_id") @db.Uuid
-  actorUser      User?         @relation(fields: [actorUserId], references: [id], onDelete: Restrict)
+  actorId    String?       @map("actor_id") @db.Uuid
+  actor      User?         @relation(fields: [actorId], references: [id], onDelete: Restrict)
   actorKind      ActorKind     @default(USER) @map("actor_kind")
   organizationId String?       @map("organization_id") @db.Uuid
   organization   Organization? @relation(fields: [organizationId], references: [id], onDelete: Restrict)
@@ -3339,7 +3339,7 @@ model AuditLog {
 
   @@index([entityType, entityId])
   @@index([organizationId, createdAt])
-  @@index([actorUserId, createdAt])
+  @@index([actorId, createdAt])
   @@map("audit_logs")
 }
 

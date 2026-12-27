@@ -269,7 +269,7 @@ describe("a dispute that Razorpay closed", () => {
       where: { action: "dispute.settled_by_staff" },
       include: { changes: true },
     });
-    expect(audit).toMatchObject({ actorUserId: admin.id, entityId: dispute.id });
+    expect(audit).toMatchObject({ actorId: admin.id, entityId: dispute.id });
     expect(JSON.stringify(audit.changes)).not.toContain(NOTE);
     expect((await settleAs(admin, dispute.id, "MONEY_RETURNED"))?.serverError).toContain("already");
 

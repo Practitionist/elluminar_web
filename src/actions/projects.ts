@@ -132,7 +132,7 @@ const EDITED_MEANWHILE = "This project was changed in another window. Reload the
 async function backToDraft(
   tx: Prisma.TransactionClient,
   project: { id: string; organizationId: string },
-  actorUserId: string,
+  actorId: string,
 ) {
   const [before] = await tx.$queryRaw<Array<{ status: string }>>`
     SELECT "status"::text AS "status" FROM "projects" WHERE "id" = ${project.id}::uuid FOR UPDATE`;
@@ -142,7 +142,7 @@ async function backToDraft(
     data: { status: "DRAFT" },
   });
   await writeAudit(tx, {
-    actorUserId,
+    actorId,
     actorKind: "USER",
     organizationId: project.organizationId,
     action: "project.edited.back_to_draft",
@@ -351,7 +351,7 @@ export const reviewProject = adminActionClient
         }
       }
       await writeAudit(tx, {
-        actorUserId: ctx.session.user.id,
+        actorId: ctx.session.user.id,
         actorKind: "ADMIN",
         organizationId: project.organizationId,
         action: `project.review.${parsedInput.decision.toLowerCase()}`,

@@ -21,7 +21,7 @@ export const createFreeTrial = adminActionClient
     const trial = await db.$transaction(async (tx) => {
       const created = await createTrial(tx, parsedInput);
       await writeAudit(tx, {
-        actorUserId: ctx.session.user.id,
+        actorId: ctx.session.user.id,
         actorKind: "ADMIN",
         organizationId: created.organizationId,
         action: "license.trial.created",
@@ -54,7 +54,7 @@ export const moveStudentsToContract = adminActionClient
     );
     await db.$transaction((tx) =>
       writeAudit(tx, {
-        actorUserId: ctx.session.user.id,
+        actorId: ctx.session.user.id,
         actorKind: "ADMIN",
         organizationId,
         action: "license.trial.students_moved",
@@ -80,7 +80,7 @@ export const saveTrialLimits = adminActionClient
       const before = await tx.platformSettings.findUniqueOrThrow({ where: { id: 1 } });
       await tx.platformSettings.update({ where: { id: 1 }, data: parsedInput });
       await writeAudit(tx, {
-        actorUserId: ctx.session.user.id,
+        actorId: ctx.session.user.id,
         actorKind: "ADMIN",
         action: "platform.trial_limits.saved",
         entityType: "PlatformSettings",

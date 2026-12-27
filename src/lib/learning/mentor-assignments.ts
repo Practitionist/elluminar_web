@@ -151,7 +151,7 @@ export async function startVacancy(
     projectRunId: string;
     mentorProfileId: string;
     reason: MentorChangeReason | "SUSPENDED";
-    actorUserId: string;
+    actorId: string;
     now: Date;
   },
 ): Promise<boolean> {
@@ -192,7 +192,7 @@ export async function startVacancy(
     },
   });
   const lateDays = await giveDaysBack(tx, run, { LATE_REVIEW: late }, {
-    userId: input.actorUserId,
+    userId: input.actorId,
     kind: "ADMIN",
   });
   const dueAt = run.dueAt && addDays(run.dueAt, lateDays);
@@ -236,7 +236,7 @@ export async function startVacancy(
     ],
   });
   await writeAudit(tx, {
-    actorUserId: input.actorUserId,
+    actorId: input.actorId,
     actorKind: "ADMIN",
     organizationId: run.sellerOrganizationId,
     action: "project.mentor.unassigned",

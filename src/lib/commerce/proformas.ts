@@ -190,7 +190,7 @@ const SENT_COLUMN = { document: "sentAt", reminder: "remindedAt" } as const;
  * click after an unclear failure, does not send twice: the same message carries the same key.
  */
 export async function mailProforma(
-  input: { proformaId: string; kind: ProformaMail; actorUserId: string },
+  input: { proformaId: string; kind: ProformaMail; actorId: string },
   now = new Date(),
 ) {
   const { proformaId, kind } = input;
@@ -255,7 +255,7 @@ export async function mailProforma(
     });
     if (count !== 1) return;
     await writeAudit(tx, {
-      actorUserId: input.actorUserId,
+      actorId: input.actorId,
       actorKind: "ADMIN",
       organizationId: proforma.organizationId,
       action: kind === "document" ? "license.proforma.sent" : "license.proforma.reminded",

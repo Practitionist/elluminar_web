@@ -19,7 +19,7 @@ import {
 const ownerClient = orgActionClient(["OWNER"]);
 
 const actorOf = (ctx: { membership: unknown; session: { user: { id: string } } }) => ({
-  actorUserId: ctx.session.user.id,
+  actorId: ctx.session.user.id,
   actorKind: ctx.membership ? ("USER" as const) : ("ADMIN" as const),
 });
 
@@ -110,7 +110,7 @@ export const saveBankDetails = adminActionClient
       const from = accountEnding(before.bankAccountNumber);
       const to = accountEnding(parsedInput.bankAccountNumber);
       await writeAudit(tx, {
-        actorUserId: ctx.session.user.id,
+        actorId: ctx.session.user.id,
         actorKind: "ADMIN",
         action: "platform.bank_details.saved",
         entityType: "PlatformSettings",

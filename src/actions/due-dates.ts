@@ -110,7 +110,7 @@ export const extendDueDate = ownerActionClient
         });
       }
       await writeAudit(tx, {
-        actorUserId: userId,
+        actorId: userId,
         actorKind: "USER",
         organizationId: run.sellerOrganizationId,
         action: DUE_DATE_EXTENDED,
@@ -179,7 +179,7 @@ export const addProjectTime = adminActionClient
         },
       });
       await writeAudit(tx, {
-        actorUserId: ctx.session.user.id,
+        actorId: ctx.session.user.id,
         actorKind: "ADMIN",
         organizationId: run.sellerOrganizationId,
         action: DUE_DATE_SET_BY_STAFF,

@@ -163,7 +163,7 @@ export async function importRosterRows(
       const recordImport = async (r: ImportResult) => {
         if (!audit) return;
         await writeAudit(tx, {
-          actorUserId: audit.userId,
+          actorId: audit.userId,
           actorKind: "USER",
           organizationId,
           action: "roster.imported",

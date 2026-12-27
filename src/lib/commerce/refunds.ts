@@ -371,7 +371,7 @@ export async function adoptSentRefund(
     const id = await nextAttempt(tx, failed, staffUserId ?? failed.decidedById);
     if (staffUserId) {
       await writeAudit(tx, {
-        actorUserId: staffUserId,
+        actorId: staffUserId,
         actorKind: "ADMIN",
         action: "refund.already_paid_back",
         entityType: "Refund",
@@ -452,7 +452,7 @@ export async function retryFailedRefund(refundId: string, staffUserId: string): 
     }
     const id = await nextAttempt(tx, current, staffUserId);
     await writeAudit(tx, {
-      actorUserId: staffUserId,
+      actorId: staffUserId,
       actorKind: "ADMIN",
       action: "refund.retried",
       entityType: "Refund",
@@ -537,7 +537,7 @@ export async function settleByProviderRefund(input: {
     });
     if (recorded.count !== 1) return used;
     await writeAudit(tx, {
-      actorUserId: staffUserId,
+      actorId: staffUserId,
       actorKind: "ADMIN",
       action: "refund.external_recorded",
       entityType: "Payment",
@@ -607,7 +607,7 @@ export async function closeFailedRefund(
       await resumeAfterRefund(tx, runId, refund.createdAt, actor, now);
     }
     await writeAudit(tx, {
-      actorUserId: staffUserId,
+      actorId: staffUserId,
       actorKind: "ADMIN",
       action: "refund.failure_closed",
       entityType: "Refund",
