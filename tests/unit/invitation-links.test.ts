@@ -3,7 +3,9 @@ import { describe, expect, it } from "vitest";
 import {
   acceptLinkToken,
   isAcceptLinkFor,
+  isOpenLinkFor,
   linkedInvitationId,
+  openLinkToken,
   readStopLink,
   stopLinkToken,
   withInvitationLinks,
@@ -31,6 +33,15 @@ describe("the links in a reminder", () => {
     expect(readStopLink(stopLinkToken(invitation.id))).toBe(invitation.id);
     expect(isAcceptLinkFor(stopLinkToken(invitation.id), invitation)).toBe(false);
     expect(readStopLink(acceptLinkToken(invitation))).toBeNull();
+  });
+
+  it("tell a link that the app made from one that was in an email", () => {
+    const token = openLinkToken(invitation);
+    expect(acceptInvitationSchema.safeParse({ token }).success).toBe(true);
+    expect(isOpenLinkFor(token, invitation)).toBe(true);
+    expect(isOpenLinkFor(token, { ...invitation, tokenHash: "c" })).toBe(false);
+    expect(isAcceptLinkFor(token, invitation)).toBe(false);
+    expect(isOpenLinkFor(acceptLinkToken(invitation), invitation)).toBe(false);
   });
 
   it.each(["", ".", invitation.id, `${invitation.id}.`, `${invitation.id}.forged`, "x.y", `${stopLinkToken(invitation.id)}.z`])(

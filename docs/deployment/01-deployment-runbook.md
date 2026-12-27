@@ -523,5 +523,5 @@ Sources: [Prisma, failed migrations](https://www.prisma.io/docs/orm/v7/prisma-mi
   transfer that the bank returns later cannot be undone in the app.
 - Invoices are a page to print or save as a PDF. A college's state is asked for, a student's at checkout is
   not, so GST must not be switched on yet (issue #24).
-- No certificate PDFs; the `/verify` page is the credential (issue #46).
+- No certificate PDFs; the `/verify` page is the credential.
 - No data export or erasure tooling (issue #51).
